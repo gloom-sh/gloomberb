@@ -9,15 +9,16 @@ import {
   type DataTableCell,
   type QueryBarFilter,
 } from "../../../components";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
+import { usePaneResource } from "../shared/pane-resource";
 import { ageFooterSegment } from "../../../components/layout/pane/footer";
+import { retrievedAtOf, stampRetrievedAt, withSavedCopyMarkOf } from "../../../data/saved-copies";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { reportFooterSegment } from "../shared/source-footer";
 import { socialMentionsHeadless } from "./headless";
-import { useAsyncResource, useAutoRefresh, useMarketData, usePluginPaneState, useUpdatedAgo } from "../../../public/react";
+import { useMarketData, usePluginPaneState, useUpdatedAgo } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box } from "../../../ui";
-import { compareSortValues, nextHeaderSort } from "../../../utils/sort-values";
+import { nextHeaderSort, sortRowsBy } from "../../../utils/sort-values";
 import { SignInWall } from "../cloud/auth-actions";
 import type { CloudResource } from "../shared/cloud-resource";
 import { listingCell, missingCell, signedColor } from "../shared/research-cells";
@@ -58,6 +59,12 @@ interface SocialOutliersAnswer {
   resource: CloudResource<SocialOutliersPayload>;
 }
 
+function outliersAnswer(query: SocialOutliersQuery, resource: CloudResource<SocialOutliersPayload>): SocialOutliersAnswer {
+  const fetchedAt = retrievedAtOf(resource);
+  const answer = { query, resource };
+  return fetchedAt != null ? stampRetrievedAt(answer, fetchedAt) : withSavedCopyMarkOf(answer, resource);
+}
+
 /** A multiple this high reads in the warning tone, as it does in the ticker's own days. */
 const LOUD_RATIO = 2.5;
 
@@ -96,13 +103,16 @@ export function SocialOutliersView({ width, height, focused, renderTicker }: {
   // Each ticker is named as search names it, in one batched request with the ranking.
   const marketData = useMarketData();
   const loader = useCallback(
-    async (force: boolean): Promise<SocialOutliersAnswer> => ({ query, resource: await loadSocialOutliers(query, { force, names: marketData }) }),
+    async (force: boolean) => outliersAnswer(query, await loadSocialOutliers(query, { force, names: marketData })),
     [marketData, query, session.displayScope],
   );
-  const resource = useAsyncResource(loader, {
+  const detailOpen = !!openSymbol;
+  const resource = usePaneResource(loader, {
+    focused,
+    refreshKey: { enabled: !detailOpen },
     initialData: () => {
       const cached = cachedSocialOutliers(query);
-      return cached ? { query, resource: cached } : null;
+      return cached ? outliersAnswer(query, cached) : null;
     },
     clearOnError: (error) => error instanceof Error && isCloudSessionRequired(error.message),
     // Another window or filter keeps the rows on screen, loading, until its own arrive.
@@ -115,22 +125,12 @@ export function SocialOutliersView({ width, height, focused, renderTicker }: {
     if (!answered && resource.error) setFailedQuery(query);
   }, [answered, query, resource.error]);
   const shown = answered ?? (resource.loading && failedQuery !== query ? resource.data?.resource ?? null : null);
-  useAutoRefresh(resource.updatedAt, resource.load);
-  const detailOpen = !!openSymbol;
-  // An opened ticker refreshes itself.
-  usePaneRefreshKey(() => resource.reload(), { focused, enabled: !detailOpen });
 
   const data = shown?.payload ?? null;
   // Rows of the other window, kept on screen while this one loads, keep their own columns.
   const dataWindow: SocialOutlierWindow = data?.window ?? query.window;
   const rows = data?.rows ?? [];
-  const sortedRows = useMemo(() => {
-    const order = new Map(rows.map((row, index) => [row.symbol, index]));
-    return [...rows].sort((a, b) => (
-      compareSortValues(socialOutlierSortValue(a, sort.columnId), socialOutlierSortValue(b, sort.columnId), sort.direction)
-      || order.get(a.symbol)! - order.get(b.symbol)!
-    ));
-  }, [rows, sort]);
+  const sortedRows = useMemo(() => sortRowsBy(rows, sort.direction, (row) => socialOutlierSortValue(row, sort.columnId)), [rows, sort]);
   const columns = useMemo(() => buildSocialOutlierColumns(width, rows, dataWindow), [dataWindow, rows, width]);
   // The ticker stays open while the ranking refreshes, ranked or not: it reads its own history.
   const openRow = openSymbol ? rows.find((row) => row.symbol === openSymbol) ?? null : null;

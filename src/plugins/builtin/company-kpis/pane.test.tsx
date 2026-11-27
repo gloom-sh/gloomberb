@@ -10,7 +10,7 @@ import { createTestPluginRuntime } from "../../../test-support/plugin-runtime";
 import { Box } from "../../../ui";
 import { companyKpisCache } from "./client";
 import { CompanyGuidancePane, CompanyKpisPane } from "./pane";
-import { guide, guidancePayload, kpisPayload } from "./test-fixture";
+import { guide, guidancePayload, kpisPayload, observation } from "./test-fixture";
 
 const tui = createOpenTuiTestHarness();
 afterEach(() => { setCloudApiFetchTransport(null); companyKpisCache.reset(); });
@@ -44,7 +44,7 @@ test("preview keeps real values and evidence navigable at narrow size while lock
   await tui.emitKeypress({ name: "return" });
   const detail = await tui.waitForFrameToContain("Annualized recurring");
   expect(detail).toContain("GBP");
-  expect(detail).toContain("2026-04-01 to 2026-06-30");
+  expect(detail).toContain("01 Apr 2026 to 30 Jun 2026");
   await tui.emitKeypress({ name: "escape" });
   expect(await tui.waitForFrameToContain("METRIC")).toContain("125.00M");
 });
@@ -55,7 +55,7 @@ test.each([46, 52, 60])("a %s-column guide keeps its value and wraps its access 
   await mount({ guidance: true, width, height: 30 });
   const frame = await tui.waitForFrameToContain("110.00M");
   expect(frame).toContain("120.00M");
-  expect(frame).toContain("2026-05-20");
+  expect(frame).toContain("20 May 2026");
   expect(frame.replace(/\s+/g, " ")).toContain("Gloom Pro");
 });
 
@@ -100,5 +100,18 @@ test("the tracker keeps Issued in view at 90 cells and says what the guide did i
   await mount({ guidance: true, width: 90 });
   const frame = await tui.waitForFrameToContain("Raised");
   expect(frame).toContain("ISSUED");
-  expect(frame).toContain("2026-02-01");
+  expect(frame).toContain("01 Feb 2026");
+});
+
+test("quarterly and annual KPIs are separate views, each with its own change column", async () => {
+  const quarter = observation();
+  const year = observation({ id: "actual:fy", seriesKey: "arr:reported:GBP:year", value: 480_000_000,
+    period: { start: "2025-07-01", end: "2026-06-30", kind: "year", fiscalYear: 2026, fiscalQuarter: null, label: "FY2026" } });
+  const series = (latest: typeof quarter) => ({ key: latest.seriesKey, metric: latest.metric, unit: latest.unit, currency: latest.currency, basis: latest.basis, dimensions: {}, latest, observations: [latest] });
+  setCloudApiFetchTransport(async () => Response.json(kpisPayload({ series: [series(year), series(quarter)], totalRows: 2 })));
+  await mount();
+  const frame = await tui.waitForFrameToContain("125.00M");
+  expect(frame).toContain("Q/Q CHANGE");
+  expect(frame).not.toContain("480.00M");
+  expect(frame).toContain("Annual");
 });

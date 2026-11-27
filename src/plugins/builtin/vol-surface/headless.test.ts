@@ -86,6 +86,7 @@ describe("OVDV report", () => {
   test("--expiration takes a date and selects that expiry's smile", async () => {
     const date = new Date(listed[3]! * 1000).toISOString().slice(0, 10);
     const { titles, result } = await load({ tab: "smile", expiration: parseOptionExpiration(date)! });
+    // The title names the expiry as --expiration and --section take it.
     expect(titles).toEqual([`Smile ${date}`, "Clean quotes"]);
     expect(result.errors).toEqual([]);
     // A date the chain does not list names the listed ones, once.
@@ -108,9 +109,11 @@ test("the term tab reads the next FOMC off the expiries either side of it, with 
   } as Partial<HeadlessPaneApiClient>);
   expect(titles).toEqual(["Term structure", "Scheduled releases"]);
   const first = new Date(listed[0]! * 1000).toISOString().slice(0, 10);
-  // The first expiry past the decision names it.
+  // The first expiry past the decision names it. The rows keep the names exports always had; the text writes the day first.
   expect(table("Term structure").rows[0]).toMatchObject({ expiry: first, event: "FOMC 09-23" });
   expect(table("Scheduled releases").rows[0]).toMatchObject({ event: "FOMC 09-23", between: `now to ${first}` });
+  expect(text).toContain("FOMC 23 Sep");
+  expect(text).not.toContain("FOMC 09-23");
   // 50% for three days against 14.6% the week after it: the decision prices a move of about 3.5%, read as approximate.
   expect(cell("Scheduled releases", "impliedMove", 0)).toMatch(/^≈3\.\d\d%$/);
   expect(cell("Scheduled releases", "forwardVol", 0)).toBe("50.00%");
@@ -123,9 +126,14 @@ test("the term tab reads the next FOMC off the expiries either side of it, with 
 describe("OVDV --date", () => {
   const sessionDate = "2026-09-22";
   /** The report on a stored close: the live board fitted once is what a close capture stores. */
-  async function stored(options: Record<string, string | number>, { surface, dates }: { surface: boolean; dates: string[] }) {
+  async function stored(options: Record<string, string | number>, { surface, dates, aboveSpot }: { surface: boolean; dates: string[]; aboveSpot?: boolean }) {
     const live = (await load({})).result.metadata as unknown as SurfaceSnapshot;
-    const payload = storedSurfacePayload({ symbol: "AAPL", sessionDate, capturedAt: new Date(now).toISOString(), spot: 100, expiries: live.expiries });
+    const expiries = aboveSpot ? live.expiries.map((expiry) => ({ ...expiry, atmIV: null,
+      points: expiry.points.filter((point) => point.strike > 100).map((point, index) => index === 0
+        ? { ...point, strike: (100 + expiry.forward!) / 2 } : point),
+      expectedMove: { ...expiry.expectedMove, sigma: null, sigmaPercent: null },
+    })) : live.expiries;
+    const payload = storedSurfacePayload({ symbol: "AAPL", sessionDate, capturedAt: new Date(now).toISOString(), spot: 100, expiries });
     const paths: string[] = [];
     const apiClient = { impliedVolatility: async (path: string) => {
       paths.push(path);
@@ -158,6 +166,27 @@ describe("OVDV --date", () => {
       .rejects.toThrow(`The AAPL ${sessionDate} close capture is not shown yet: without real-time data a capture shows 15 minutes after it is taken.`);
   });
 
+  test("a close capture with quotes around the forward but above spot has Term IV only on the forward basis", async () => {
+    const fixture = { surface: true, dates: [sessionDate], aboveSpot: true };
+    const selected = { date: sessionDate, tab: "term" };
+    const spot = await stored(selected, fixture);
+    const forward = await stored({ ...selected, axis: "forward" }, fixture);
+    const grid = await stored({ date: sessionDate, axis: "forward" }, fixture);
+    const table = (report: typeof spot, title: string) => report.result.sections.find((part) => part.title === title && "rows" in part) as
+      Extract<HeadlessBundleResult["sections"][number], { rows: unknown[] }>;
+    expect(table(spot, "Term structure").rows).toHaveLength(0);
+    const terms = table(forward, "Term structure").rows;
+    expect(terms.length).toBeGreaterThan(1);
+    expect(forward.text).toContain("ATM forward");
+    const surface = table(grid, "Surface");
+    const atmKey = surface.columns!.find((column) => column.header === "100%")!.key;
+    for (const term of terms) {
+      const surfaceRow = surface.rows.find((row) => row.tenor === term.expiry);
+      expect(term).toMatchObject({ sigma: null, sigmaPercent: null });
+      expect(Number(term.atm)).toBeCloseTo(Number(surfaceRow?.[atmKey]), 10);
+    }
+  });
+
   test("a coin has no stored closes yet: it says so and names the live surface, asking nothing", async () => {
     const paths: string[] = [];
     const args = createTestHeadlessArgs({ rawArgument: "BTC-USD", argument: "BTC-USD", symbols: ["BTC-USD"],
@@ -170,8 +199,8 @@ describe("OVDV --date", () => {
   });
 });
 
-test("outside the options session a chain with nothing fitted says when the surface fills, with IV30 at the last close", async () => {
-  // Sat 26 Sep 2026: the delayed chain carries Friday's quotes, zeroed.
+test("outside the options session a chain with nothing fitted leads with its quotes, then when options reopen, promising no surface", async () => {
+  // Sat 26 Sep 2026: the chain carries Tuesday's quotes, all zero, which the cleaning removes.
   setSystemTime(Date.UTC(2026, 8, 26, 12));
   const zeroed = (expiration: number): OptionsChain => {
     const quoted = chain(expiration);
@@ -180,13 +209,16 @@ test("outside the options session a chain with nothing fitted says when the surf
   };
   const args = createTestHeadlessArgs({ rawArgument: "AAPL", argument: "AAPL", symbols: ["AAPL"],
     options: { tab: "surface", ivSource: "recomputed", priceSide: "mid", axis: "spot", tenors: "listed", limit: 18 } });
-  const result = await volSurfaceHeadless.load(args, createTestHeadlessContext({
+  const load = (dates: string[]) => volSurfaceHeadless.load(args, createTestHeadlessContext({
     marketData: createTestDataProvider({ id: "ovdv-closed", getQuote: async () => createTestQuote({ price: 100, lastUpdated: now }),
       getOptionsChain: async (_symbol, _exchange, expiration) => zeroed(expiration ?? listed[0]!) }),
     apiClient: { getCloudYieldCurve: async () => curve, impliedVolatility: async (path: string) => path.startsWith("surface-dates")
-      ? { version: 1, symbol: "AAPL", dates: ["2026-09-25", "2026-09-24"] }
+      ? { version: 1, symbol: "AAPL", dates }
       : { stats: { iv30: { value: 0.2815, date: "2026-09-25", method: "trade-close" }, iv90: null } } } as unknown as HeadlessPaneApiClient,
-  })) as HeadlessBundleResult;
-  expect(result.notes?.[0]).toBe("Options closed until Mon 13:30 UTC, 09:30 ET. The surface fills at the open. IV30 at the 2026-09-25 close: 28.15%."
-    + " The 2026-09-25 close surface: gloom fn OVDV AAPL --date 2026-09-25.");
+  })) as Promise<HeadlessBundleResult>;
+  const quotes = "Quotes from Tue 22 Sep did not pass cleaning. All 48 contracts across 3 expiries have a zero bid or ask.";
+  expect((await load(["2026-09-25", "2026-09-24"])).notes?.[0]).toBe(`${quotes} Options closed until Mon 13:30 UTC, 09:30 ET.`
+    + " IV30 at the 2026-09-25 close: 28.15%. The 2026-09-25 close surface: gloom fn OVDV AAPL --date 2026-09-25.");
+  expect((await load([])).notes?.[0]).toBe(`${quotes} No stored close for AAPL. Options closed until Mon 13:30 UTC, 09:30 ET.`
+    + " IV30 at the 2026-09-25 close: 28.15%.");
 });

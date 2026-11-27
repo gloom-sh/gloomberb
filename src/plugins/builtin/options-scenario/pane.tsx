@@ -1,3 +1,4 @@
+import { dayCell, formatDay } from "../../../components/ui/day-cell";
 import { MISSING_VALUE } from "../../../utils/format";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +29,7 @@ import { buildOptionQuoteKey, freshOptionQuote, OPTIONS_QUOTE_EXCHANGE } from ".
 import { liveScenarioPosition, scenarioLegContractSymbol } from "./live";
 import { ScenarioPayoffChart } from "./charts";
 import { ScenarioLegEditor, ScenarioSaveForm, ScenarioInputsForm } from "./editor";
-import { loadScenarioMarket, scenarioControlsFromSettings, scenarioPositionFromSettings, scenarioSpotBasis, scenarioSpotStamp, scenarioSpotStampVariants, suppliedScenarioInputs,
+import { loadScenarioMarket, optionQuoteTime, scenarioControlsFromSettings, scenarioPositionFromSettings, scenarioSpotBasis, scenarioSpotStamp, scenarioSpotStampVariants, suppliedScenarioInputs,
   type ScenarioMarketSnapshot } from "./client";
 import { earlierOptionSession, scenarioFreshness, scenarioQuoteTime } from "./freshness";
 import { loadScenarioFx, scenarioMoneyTotals, scenarioNeedsFx } from "./base-totals";
@@ -38,7 +39,7 @@ import { collarStatItems, scenarioCollar } from "./collar";
 import { useAssetData } from "../../runtime";
 import { extendedSession, formatSpotTime } from "../options/model-spot";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
-import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, scenarioCurrency, scenarioDateLabels, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,
+import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, scenarioCurrency, scenarioDateLabels, scenarioDayText, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,
   type ScenarioControls, validatePosition } from "./model";
 import { EMPTY_SAVED_STRATEGIES, restoreSavedStrategies, type SavedScenarioStrategy } from "./state";
 import { useScenarioEvidence } from "./evidence";
@@ -77,6 +78,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const [tab, setTab] = usePluginPaneState("activeTabId", "payoff");
   const [detail, setDetail] = useState<"chain" | "leg" | "save" | "inputs" | null>(null);
   const [editingLeg, setEditingLeg] = useState<ScenarioLeg | null>(null);
+  // When the leg being edited was priced off a chain, the time of that chain's quotes.
+  const [editingQuotesAt, setEditingQuotesAt] = useState<number | null | undefined>(undefined);
   const [gridIndex, setGridIndex] = useState(0);
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedLegId", null);
   const [rawSaved, setSaved] = usePluginState<SavedScenarioStrategy[]>("osa-strategies", EMPTY_SAVED_STRATEGIES, { schemaVersion: 1 });
@@ -222,7 +225,10 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     rate: settings.rate != null ? Number(settings.rate) / 100 : market?.rate ?? NaN,
     dividendYield: settings.dividendYield != null ? Number(settings.dividendYield) / 100 : market?.dividendYield ?? NaN,
     asOf: settings.asOf ? Date.parse(String(settings.asOf)) : market?.asOf ?? Date.now(), legs: [] };
-  const edit = (leg: ScenarioLeg) => { setEditingLeg(leg); setDetail(validatePosition({ ...baseline(), legs: [leg] }) ? "inputs" : "leg"); setLocalError(null); };
+  // A leg priced off a chain carries the time of its quotes, so the position says which session its entry and IV are from.
+  const edit = (leg: ScenarioLeg, quotesAt?: number | null) => {
+    setEditingLeg(leg); setEditingQuotesAt(quotesAt); setDetail(validatePosition({ ...baseline(), legs: [leg] }) ? "inputs" : "leg"); setLocalError(null);
+  };
   const addTyped = () => {
     const base = baseline();
     const expiration = base.legs[0]?.expiration ?? Math.floor(Date.parse(dateLabel((Number.isFinite(base.asOf) ? base.asOf : Date.now()) + 30 * 86_400_000)) / 1000);
@@ -233,10 +239,11 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     if (typeof raw !== "string" || raw === consumedSeed || resource.loading) return;
     try {
       const leg = JSON.parse(raw) as ScenarioLeg;
+      const quotesAt = typeof settings.optionQuotesAt === "string" ? Date.parse(settings.optionQuotesAt) : NaN;
       // Validate the complete candidate before displaying a persisted handoff.
-      edit(leg); setConsumedSeed(raw);
+      edit(leg, Number.isFinite(quotesAt) ? quotesAt : undefined); setConsumedSeed(raw);
     } catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); setConsumedSeed(raw); }
-  }, [settings.seedLeg, consumedSeed, resource.loading]);
+  }, [settings.seedLeg, settings.optionQuotesAt, consumedSeed, resource.loading]);
   const selected = position?.legs.find((leg) => leg.id === selectedId) ?? position?.legs[0];
   const remove = async () => {
     if (!selected || !position) return;
@@ -248,7 +255,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     const choices = saved.filter((entry) => entry.position.symbol === underlying && (!exchange || entry.position.exchange === exchange));
     if (!choices.length) { notify({ body: "No saved strategies for this ticker." }); return; }
     const id = await dialog.prompt<string>({ content: (ctx: PromptContext<string>) => <ChoiceDialog {...ctx} title="Load strategy"
-      choices={choices.map((entry) => ({ id: entry.id, label: entry.name, detail: dateLabel(entry.position.asOf) }))} /> }).catch(logFailure("options-scenario.pane", "Open saved strategy choices failed", ""));
+      choices={choices.map((entry) => ({ id: entry.id, label: entry.name, detail: formatDay(entry.position.asOf) }))} /> }).catch(logFailure("options-scenario.pane", "Open saved strategy choices failed", ""));
     const selected = choices.find((entry) => entry.id === id);
     // A saved strategy opens at its saved spot, date and vols; following the market is an explicit choice.
     if (selected) { setPosition(selected.position); setControls(selected.controls); setFollow(false); setLocalError(null); }
@@ -418,7 +425,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       emptyStateTitle="No scenario values." getItemKey={(row) => `${row.landmark ?? "step"}:${row.spot}`}
       columns={[{ id: "spot", label: `Spot ${position?.currency ?? ""}`, width: 14, align: "right" }, { id: "move", label: "Move %", width: 10, align: "right" },
         { id: "mark", label: "", width: 10, align: "left" },
-        ...scenarioDateLabels(scenario.dates).map((label, i) => ({ id: String(i), label: label.slice(5), width: 13, align: "right" as const }))]}
+        ...scenarioDateLabels(scenario.dates).map((label, i) => ({ id: String(i), label: scenarioDayText(label, "no-year"), width: 13, align: "right" as const }))]}
       renderCell={(row, column) => {
         const atSpot = row.move != null && Math.abs(row.move) < 1e-9;
         if (column.id === "spot") return { text: money(row.spot), color: row.landmark ? colors.warning : atSpot ? colors.textBright : colors.text };
@@ -435,10 +442,10 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       sortColumnId={sort.columnId} sortDirection={sort.direction} onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id))}
       emptyStateTitle="No position legs." columns={legColumns} getItemKey={(leg) => leg.id}
       selection={{ kind: "id", selectedId: selected?.id ?? null, getId: (leg) => leg.id, onChange: (id) => setSelectedId(id) }}
-      onActivate={edit} renderCell={(leg, column) => ({ text: column.id === "expiration" ? dateLabel(leg.expiration * 1000)
-        : column.id === "volatility" ? (leg.volatility * 100).toFixed(2)
-        : column.id === "price" || column.id === "strike" ? money(leg[column.id])
-        : String(leg[column.id as keyof ScenarioLeg]), color: column.id === "quantity" ? leg.quantity > 0 ? colors.positive : colors.negative : colors.text })} />;
+      onActivate={edit} renderCell={(leg, column) => ({ ...column.id === "expiration" ? dayCell(leg.expiration * 1000)
+        : { text: column.id === "volatility" ? (leg.volatility * 100).toFixed(2)
+          : column.id === "price" || column.id === "strike" ? money(leg[column.id])
+          : String(leg[column.id as keyof ScenarioLeg]) }, color: column.id === "quantity" ? leg.quantity > 0 ? colors.positive : colors.negative : colors.text })} />;
   const root = <>
     {tabStrip}
     {scenario && <>
@@ -446,7 +453,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
         width={width}
         filters={[
           { id: "date", label: "Scenario date", controlRef: dateControl, value: String(scenario.controls.date),
-            options: scenario.dates.map((date) => ({ value: String(date), label: `${dateLabel(date)} +${((date - scenario.position.asOf) / 86_400_000).toFixed(1)}d` })),
+            options: scenario.dates.map((date) => ({ value: String(date), label: `${formatDay(date)} +${((date - scenario.position.asOf) / 86_400_000).toFixed(1)}d` })),
             onChange: (value: string) => setControls({ ...scenario.controls, date: Number(value) }) },
           // No shift reads as the "0" placeholder, so the field offers its reset only once there is a shift.
           { id: "vol", kind: "text", label: "Vol shift (pts)", width: 12, placeholder: "0", debounceMs: 0,
@@ -487,7 +494,8 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
         selection={{ kind: "id", selectedId: chainSelection, getId: (row) => row.contractSymbol, onChange: (id) => setChainSelection(id) }}
         onActivate={(row) => edit({ id: crypto.randomUUID(), side: row.side, quantity: 1, strike: row.strike,
           expiration: row.expiration, price: optionMid(row) ?? (row.lastPrice > 0 ? row.lastPrice : 0),
-          volatility: Number.isFinite(row.impliedVolatility) && row.impliedVolatility >= 0 ? row.impliedVolatility : 0, multiplier: 100 })}
+          volatility: Number.isFinite(row.impliedVolatility) && row.impliedVolatility >= 0 ? row.impliedVolatility : 0, multiplier: 100 },
+          optionQuoteTime(market?.chain))}
         renderCell={(row, column) => ({ text: column.id === "side" ? row.side : column.id === "iv" ? (row.impliedVolatility > 0 ? (row.impliedVolatility * 100).toFixed(2) : MISSING_VALUE)
           : column.id === "oi" ? String(row.openInterest ?? MISSING_VALUE) : money(row[column.id as "strike" | "bid" | "ask"]) })} />
     </PaneStatusBody>
@@ -501,7 +509,9 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
           if (live && Math.abs(leg.volatility - editingLeg.volatility) > 1e-12) setFollow(false);
           const current = baseline();
           const legs = current.legs.some((entry) => entry.id === leg.id) ? current.legs.map((entry) => entry.id === leg.id ? leg : entry) : [...current.legs, leg];
-          setPosition({ ...current, legs }); setSelectedId(leg.id); setDetail(null); setEditingLeg(null); setLocalError(null);
+          // The position values at its own spot and time; the chain's quote time shows beside the underlying's, so a roll from an earlier session is said.
+          const quotesAt = current.optionQuotesAt === undefined && editingQuotesAt !== undefined ? { optionQuotesAt: editingQuotesAt } : {};
+          setPosition({ ...current, ...quotesAt, legs }); setSelectedId(leg.id); setDetail(null); setEditingLeg(null); setLocalError(null);
         }} /> : detail === "save" ? <ScenarioSaveForm focused={focused} onSave={save} onCancel={() => { setDetail(null); setEditingLeg(null); }} />
         : detail === "inputs" ? <ScenarioInputsForm position={baseline()} controls={controls} focused={focused} width={width}
           onCancel={() => { setDetail(null); setEditingLeg(null); }} onSave={(position, controls) => {

@@ -175,6 +175,15 @@ function aggregateQuarterlyStatements(
   onFile: { quarterly: readonly FinancialStatement[]; annual: readonly FinancialStatement[] } = { quarterly: [], annual: [] },
 ): FinancialTableStatement | null {
   if (statements.length !== 4) return null;
+  // A reported figure can be valid on its own even when the historical
+  // statements provider used a different definition for that line.
+  const mixed = statements.some(({ filledFrom }) =>
+    filledFrom?.source === "results"
+    && filledFrom.definitions?.some(({ field }) => filledFrom.fields.includes(field) && statements.some((statement) =>
+      statement.filledFrom?.source !== "results" || !statement.filledFrom.fields.includes(field),
+    )),
+  );
+  if (mixed) return null;
   // A provider may return semiannual reports or skip a quarter. Four rows do
   // not necessarily cover twelve months; never label those sums as TTM.
   for (let index = 1; index < statements.length; index += 1) {
@@ -313,9 +322,27 @@ export function servedTrailingStatement(
   };
 }
 
-export function computeTTM(quarterlyStatements: FinancialStatement[], annualStatements: readonly FinancialStatement[] = []) {
+/**
+ * The latest four quarters summed. With `complete`, the latest four that all
+ * pass it: a quarter whose statements are not in yet (only its EPS is on file,
+ * as a company's newest quarter is between its earnings release and its 10-Q)
+ * never joins the sum, which then runs to the quarter before it.
+ */
+export function computeTTM(
+  quarterlyStatements: FinancialStatement[],
+  annualStatements: readonly FinancialStatement[] = [],
+  complete?: (quarter: FinancialStatement) => boolean,
+) {
   const sorted = sortedQuarters(quarterlyStatements);
-  return aggregateQuarterlyStatements(sorted.slice(-4), "TTM", { quarterly: sorted, annual: annualStatements });
+  const onFile = { quarterly: sorted, annual: annualStatements };
+  if (!complete) return aggregateQuarterlyStatements(sorted.slice(-4), "TTM", onFile);
+  for (let end = sorted.length; end >= 4; end -= 1) {
+    const quarters = sorted.slice(end - 4, end);
+    if (!quarters.every(complete)) continue;
+    const ttm = aggregateQuarterlyStatements(quarters, "TTM", onFile);
+    if (ttm) return ttm;
+  }
+  return null;
 }
 
 /**
@@ -332,9 +359,12 @@ function previousTrailing(
 ): FinancialStatement | null {
   const sorted = sortedQuarters(quarterlyStatements);
   if (ttm.aggregation?.kind !== "annual-plus-interim") {
-    const previous = aggregateQuarterlyStatements(sorted.slice(-8, -4), "prevTTM", { quarterly: sorted, annual: annualStatements });
-    const latest = sorted.at(-1);
-    const prior = sorted.at(-5);
+    // The four quarters before the TTM's own, which need not be the latest on file (computeTTM).
+    const index = sorted.findIndex((row) => row.date === ttm.aggregation?.periodEnd);
+    const end = index >= 0 ? index + 1 : sorted.length;
+    const previous = aggregateQuarterlyStatements(sorted.slice(Math.max(0, end - 8), Math.max(0, end - 4)), "prevTTM", { quarterly: sorted, annual: annualStatements });
+    const latest = sorted[end - 1];
+    const prior = end >= 5 ? sorted[end - 5] : undefined;
     const days = latest && prior ? (Date.parse(latest.date) - Date.parse(prior.date)) / 86_400_000 : NaN;
     return previous && days >= 300 && days <= 430 ? previous : null;
   }

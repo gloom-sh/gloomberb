@@ -130,17 +130,19 @@ export interface SignInWallProps {
   action: string;
   /** The session exists but the address is unconfirmed, so signing in again solves nothing. */
   needsVerification?: boolean;
+  pro?: boolean;
   /** One line for anything the pane still has to explain; most panes need none. */
   hint?: string;
 }
 
 /** The account wall for a pane body that cannot render until the account is right. */
-export function SignInWall({ placement, action, needsVerification = false, hint, width = 0, height = 0, symbol, exchange }: SignInWallProps) {
+export function SignInWall({ placement, action, needsVerification = false, pro = false, hint, width = 0, height = 0, symbol, exchange }: SignInWallProps) {
   const { openCommandBar } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
   const title = needsVerification
     ? tf("Verify your email to {action}.", { action: t(action) })
-    : tf("Sign in to {action}.", { action: t(action) });
+    : pro ? tf("Gloom Cloud Pro: Sign in to {action}.", { action: t(action) })
+      : tf("Sign in to {action}.", { action: t(action) });
   const authenticate = (mode: AccountMode) => {
     recordWallCtaClicked(placement, mode);
     openAuth(openCommandBar, mode);
@@ -149,7 +151,8 @@ export function SignInWall({ placement, action, needsVerification = false, hint,
   return (
     <WallTeaser experiment="wall_teaser_signin" placement={placement} title={title} message={hint}
       width={width} height={height} symbol={symbol} exchange={exchange}>
-      <Box flexDirection="column" paddingX={1} paddingY={1} data-gloom-ui="sign-in-wall" style={nativePaneChrome ? NATIVE_STATE_INSET : undefined}>
+      <Box flexDirection="column" paddingX={1} paddingY={1} data-gloom-ui="sign-in-wall"
+        data-gloom-sign-in={needsVerification ? "verify-email" : pro ? "pro" : "free"} style={nativePaneChrome ? NATIVE_STATE_INSET : undefined}>
         <EmptyState
           title={title}
           hint={hint}

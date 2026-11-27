@@ -7,6 +7,7 @@ import { CME_CRYPTO_FUTURES, FUTURES_CONTRACTS, futuresBoardContractForTicker, f
 import { futuresContractCode } from "../../../market-data/futures-contract";
 import { contractMonthLabel } from "../../../utils/contract-month";
 import { MISSING_VALUE, formatPercentileRank } from "../../../utils/format";
+import { formatDay, formatDayTime } from "../../../components/ui/day-cell";
 import { formatThirtySeconds } from "../../../market-data/market/format";
 import { cryptoPairCoin, isFuturesSymbol } from "../shared/crypto-pair";
 import { formatUtcDayTime, newestReportTime, oldestReportTime, parseReportTime } from "../../../utils/utc-time";
@@ -200,16 +201,17 @@ export function curveSpreadLabel(slope: Pick<FuturesCurvePayload["slope"], "fron
 const THIN_SPREAD_LOTS = 20;
 
 /**
- * What the front spread subtracts, as its figure says it: "settle 10-22" for
+ * What the front spread subtracts, as its figure says it: "settle 22 Oct" for
  * two settlements of a session (the Settle column's date), "last 20:59" for
  * two last trades made together, dated when not the newest quote's day. Null
  * when the server does not say.
  */
 export function curveSpreadBasis(slope: Pick<FuturesCurvePayload["slope"], "basis" | "asOf">, newest: string | null): string | null {
   if (!slope.basis || !slope.asOf) return null;
-  if (slope.basis === "settle" || !slope.asOf.includes("T")) return `${slope.basis} ${slope.asOf.slice(5, 10)}`;
+  if (slope.basis === "settle" || !slope.asOf.includes("T")) return `${slope.basis} ${formatDay(slope.asOf.slice(0, 10), "no-year")}`;
   const stamp = curveTimestamp(slope.asOf);
-  return `last ${newest?.includes("T") && curveTimestamp(newest).slice(0, 10) === stamp.slice(0, 10) ? stamp.slice(11) : stamp.slice(5)}`;
+  const sameDay = newest?.includes("T") && curveTimestamp(newest).slice(0, 10) === stamp.slice(0, 10);
+  return `last ${sameDay ? stamp.slice(11) : `${formatDay(stamp.slice(0, 10), "no-year")} ${stamp.slice(11)}`}`;
 }
 
 /**
@@ -297,6 +299,12 @@ export function curveTimestamp(value: string | null): string {
   return value?.replace("T", " ").slice(0, 16) ?? MISSING_VALUE;
 }
 
+/** A stamp as the table writes it: `24 Nov 2026 21:00` for an instant, `24 Nov 2026` for a session. */
+export function curveStampText(value: string | null): string {
+  if (!value) return MISSING_VALUE;
+  return value.includes("T") ? formatDayTime(value) : formatDay(value);
+}
+
 /** The rank against the contract's own history; one observation ranks nothing. */
 export function curveRank(value: number | null, samples: number): string {
   if (value == null || samples < 2) return "pctl unavailable";
@@ -339,7 +347,7 @@ export function futuresCurveSeries(data: FuturesCurvePayload, palette?: CurvePal
   return [{
     id: "current", label: currentLabel, asOf: newestQuote(contracts), color: palette?.current,
     points: contracts.map(point),
-  }, ...settled.length ? [{ id: "settle", label: `Settle ${data.settlementDate!.slice(5)}, no trade since`, role: "marker" as const,
+  }, ...settled.length ? [{ id: "settle", label: `Settle ${formatDay(data.settlementDate!, "no-year")}, no trade since`, role: "marker" as const,
     color: palette?.settle, points: settled.map(point) }] : [],
   ...data.ghosts.map((ghost) => {
     // The payload dates a ghost by its oldest point, which can be a contract beyond the charted horizon.
@@ -375,14 +383,14 @@ export function curveContractChanges(data: FuturesCurvePayload): CurveContractCh
 
 const CHANGE_COLUMNS: Readonly<Record<string, CurveLookback>> = { change1w: "1W", change1m: "1M" };
 
-type CurveSortKey = "symbol" | "expiration" | "price" | "settlement" | "firstNotice" | "change" | "openInterest" | "volume" | "percentile" | "asOf";
+type CurveSortKey = "symbol" | "expiration" | "price" | "settlement" | "firstNotice" | "change" | "openInterest" | "openInterestAsOf" | "volume" | "percentile" | "asOf";
 
 const BASIS_COLUMNS: Readonly<Record<string, "vsSpotPct" | "annualisedBasisPct">> = { vsSpot: "vsSpotPct", annBasis: "annualisedBasisPct" };
 
 export function sortCurveContracts(rows: readonly FuturesContract[], id: string, direction: SortDirection,
   changes?: CurveContractChanges, basis?: CurveBasisRows): FuturesContract[] {
   const keys: Record<string, CurveSortKey> = { symbol: "symbol", expiry: "expiration", price: "price", settle: "settlement", notice: "firstNotice",
-    change: "change", oi: "openInterest", volume: "volume", percentile: "percentile", asOf: "asOf" };
+    change: "change", oi: "openInterest", oiDate: "openInterestAsOf", volume: "volume", percentile: "percentile", asOf: "asOf" };
   const key = keys[id] ?? "expiration";
   const lookback = CHANGE_COLUMNS[id];
   const basisKey = BASIS_COLUMNS[id];
@@ -919,6 +927,16 @@ export function curveSettleShown(row: Pick<FuturesContract, "price" | "settlemen
   return row.price == null ? data.settlementDate : curveNoTradeSince(row, data);
 }
 
+/**
+ * The session a contract's open interest counts, as its column dates it: `2026-11-20`, or `n/a` for a count the
+ * server cannot date (one carried forward from an earlier read); blank without open interest. Exchanges publish open
+ * interest once a session, so it is never dated by the last trade beside it.
+ */
+export function curveInterestDate(row: Pick<FuturesContract, "openInterest" | "openInterestAsOf">): string {
+  if (row.openInterest == null) return MISSING_VALUE;
+  return row.openInterestAsOf ?? "n/a";
+}
+
 /** The price a live contract is plotted and measured at: its settlement when it has not traded since (curveSettleShown), else its last trade. */
 function curveShownPrice(row: Pick<FuturesContract, "price" | "settlement" | "asOf">,
   data: Pick<FuturesCurvePayload, "source" | "settlementDate">): number | null {
@@ -983,8 +1001,10 @@ export function curveIncompleteDetail(data: Pick<FuturesCurvePayload, "catalogue
 
 /**
  * The archived curve on a past date in the live curve's shape, so the pane
- * draws it the same way. Its week- and month-back ghosts are the curves as
- * they stood then, contracts that have since expired included. A row is dated
+ * draws it the same way. Its week- and month-back ghosts are the archive's
+ * curves on those dates: contracts that have since expired are included from
+ * the day the archive holds them, and a curve before then lists only the
+ * months still listed on that day (a partial curve, as its gaps say). A row is dated
  * by its session, or by the earlier session its carried price comes from.
  * Percentiles and session changes are not archived, so they stay unavailable.
  */
@@ -999,7 +1019,9 @@ export function archivedFuturesCurve(root: string, curve: FuturesCurveAsOfPayloa
     return [{
       symbol: row.symbol, label: row.label, expiration: expiration(row)!, price: row.price, change: null, asOf: rowDate(row, stale),
       currency: curve.currency ?? "USD", quoteUnit: curve.quoteUnit ?? curve.currency ?? "USD", volume: row.volume,
-      openInterest: row.openInterest, delayMinutes: null, stale, percentile: null, samples: 0, historyStart: null, historyEnd: null,
+      // The archive keeps each session's own open interest, never a carried one.
+      openInterest: row.openInterest, openInterestAsOf: row.openInterest != null ? row.tradeDate : null,
+      delayMinutes: null, stale, percentile: null, samples: 0, historyStart: null, historyEnd: null,
       // Only a row the archive confirms is a settlement; an unconfirmed one is that session's last trade.
       settlement: !stale && row.settled === true ? row.price : null,
       lastTrade: row.lastTrade ?? row.expiration, firstNotice: row.firstNotice ?? null, inDelivery: row.inDelivery ?? false,

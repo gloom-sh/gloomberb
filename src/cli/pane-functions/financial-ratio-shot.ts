@@ -1,7 +1,8 @@
 import type { TickerFinancials } from "../../types/financials";
+import { apiClient } from "../../api-client";
 import type { DesktopPaneShotPayload, DesktopPaneShotRenderResult } from "../desktop-pane-shot";
 import type { ResolvedPaneFunction } from "./resolver";
-import { createValuationCurrencyContext } from "../../time-series/valuation-currency";
+import { createValuationCurrencyContext, loadValuationFx } from "../../time-series/valuation-currency";
 import {
   resolveFinancialPeriod,
   resolveFinancialPeriodOption,
@@ -12,7 +13,9 @@ import {
   findRatioTab,
   formatRatioInput,
   formatRatioValue,
+  oldestRatioPeriodEnd,
   ratioPeriodEnd,
+  ratioStatements,
   ratioTableForFinancials,
   resolveFinancialSectionKey,
   type RatioTabDef,
@@ -49,10 +52,22 @@ export function shotFinancialPeriod(resolved: ResolvedPaneFunction, financials: 
 
 interface RatioShot {
   symbol: string;
-  financials: TickerFinancials;
   tab: RatioTabDef;
   period: FinancialPeriod;
   model: RatioTableModel;
+  columnIds: string[];
+  currencies: ReturnType<typeof createValuationCurrencyContext>;
+}
+
+export async function loadShotValuationFx(resolved: ResolvedPaneFunction, financials?: TickerFinancials): Promise<DesktopPaneShotPayload["valuationFx"]> {
+  if (!financials || shotRatioTab(resolved)?.key !== "valuation") return;
+  const statements = ratioStatements(financials, shotFinancialPeriod(resolved, financials));
+  const since = oldestRatioPeriodEnd(statements);
+  if (!since) return;
+  const codes = createValuationCurrencyContext(financials).fxCurrencies(statements);
+  if (!codes.length) return;
+  const fx = await loadValuationFx(codes, since, apiClient);
+  return [...fx.values()].map((series) => ({ ...series, closes: [...series.closes] }));
 }
 
 /** The table the page computes from the captured data, with every ratio expanded. */
@@ -64,12 +79,23 @@ function ratioShot(resolved: ResolvedPaneFunction, payload: DesktopPaneShotPaylo
   // The page answers Valuation's daily request only from a daily capture.
   const history = tab.key === "valuation" && financials.priceHistoryResolution === PERIOD_END_HISTORY_RESOLUTION
     ? financials.priceHistory : null;
-  return { symbol, financials, tab, period, model: ratioTableForFinancials(financials, tab, period, history) };
+  const fx = new Map(payload.valuationFx?.map((series) => [series.currency, { ...series, closes: new Map(series.closes) }]));
+  const currencies = createValuationCurrencyContext(financials, fx);
+  const model = ratioTableForFinancials(financials, tab, period, history, undefined, currencies);
+  const columnIds = model.periods.map(({ statement }) => `statement:${statement.date}:${model.sourceStatements.indexOf(statement)}`);
+  return { symbol, tab, period, currencies, model, columnIds };
 }
 
 const hasRatio = ({ model }: RatioShot, index: number) => model.ratios.some((def) => (
   typeof model.cells.get(def.id)?.[index]?.value === "number"
 ));
+
+export function shotFirstRatioColumn(resolved: ResolvedPaneFunction, payload: DesktopPaneShotPayload) {
+  const shot = ratioShot(resolved, payload);
+  const period = shot?.model.periods[0];
+  if (!shot || !period) return undefined;
+  return { statement: period.statement, columnId: shot.columnIds[0]! };
+}
 
 /** Why the captured data cannot make a usable ratio shot, or null when it can. */
 export function financialRatioShotGap(resolved: ResolvedPaneFunction, payload: DesktopPaneShotPayload): string | null {
@@ -77,9 +103,8 @@ export function financialRatioShotGap(resolved: ResolvedPaneFunction, payload: D
   if (!shot) return null;
   if (shot.tab.key === "valuation") {
     const unpriced = shot.model.periods.flatMap(({ statement, price }) => typeof price === "number" ? [] : [statement]);
-    // A close in another currency than the statements prices nothing; the pane's footer says so.
     if (unpriced.length) {
-      return createValuationCurrencyContext(shot.financials).warning(unpriced)
+      return shot.currencies.warning(unpriced, ratioPeriodEnd)
         ?? `Valuation has no period-end close for ${unpriced.map(ratioPeriodEnd).join(", ")}, so those columns read "no price".`;
     }
   }
@@ -114,8 +139,6 @@ export function financialRatioShotEvidence(
   };
 }
 
-const STATEMENT_COLUMN = /^statement:(.+):(\d+)$/;
-
 /**
  * Rendered ratio cells that differ from the table the captured data computes.
  * A page that drew "no price" or "--" where the capture has a close, or drew
@@ -128,7 +151,7 @@ export function financialRatioRenderMismatches(
 ): string[] {
   const shot = ratioShot(resolved, payload);
   if (!shot) return [];
-  const { model, tab } = shot;
+  const { model, tab, columnIds } = shot;
   const rows = new Map(model.rows.map((row) => [row.id, row]));
   const mismatches: string[] = [];
   let compared = 0;
@@ -136,12 +159,10 @@ export function financialRatioRenderMismatches(
     const row = rendered.key ? rows.get(rendered.key) : undefined;
     if (!row) continue;
     for (const cell of rendered.cells) {
-      const column = STATEMENT_COLUMN.exec(cell.columnId ?? "");
-      if (!column) continue;
-      const index = Number(column[2]);
-      const period = model.periods[index];
+      if (!cell.columnId?.startsWith("statement:")) continue;
+      const index = columnIds.indexOf(cell.columnId);
       const header = cell.columnLabel.trim();
-      if (period?.statement.date !== column[1]) {
+      if (index < 0) {
         mismatches.push(`${tab.name} column ${header} is not a captured period`);
         continue;
       }

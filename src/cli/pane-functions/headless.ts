@@ -39,7 +39,7 @@ import {
 } from "../report-tables";
 import type { ExportIdentity } from "../export-source";
 import { observationDate } from "../../time-series/price-comparison";
-import { chartBarSizeParts } from "../../time-series/resolution";
+import { chartBarSizeName, chartBarSizeParts, type ChartBarSize } from "../../time-series/resolution";
 import type { ResolvedSeries } from "../../time-series/types";
 import { barLastSession } from "../../market-data/market/bar-period";
 import type { PaneFunctionReport } from "./report";
@@ -48,7 +48,8 @@ import { isRecord } from "../../utils/guards";
 import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
 import { formatUtcTime, localTimeSuffix } from "../../utils/utc-time";
-import { MISSING_VALUE, formatCompact } from "../../utils/format";
+import { formatDay } from "../../utils/day-format";
+import { MISSING_VALUE, formatCompact, formatSignificant } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../utils/network-failure";
 import { accessGateStatus, errorsAccessGate, isProLock, reportGateText } from "./access-gate";
@@ -427,9 +428,12 @@ function displayValue(value: unknown): string {
   if (typeof value === "number") return displayNumber(value);
   if (typeof value === "object") return JSON.stringify(value);
   if (typeof value === "string" && ISO_INSTANT.test(value)) return displayInstant(value);
+  // A calendar day reads as the pane writes it (docs/pane-conventions.md, "One date format").
+  if (typeof value === "string" && ISO_DAY_ONLY.test(value)) return formatDay(value);
   return String(value);
 }
 
+const ISO_DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/;
 
 /**
@@ -512,6 +516,18 @@ function seriesLatestDate(series: HeadlessSeries, date: SeriesPointDate): string
   return barLastSession(observationDate(time, calendar), period, venue, Date.now()) ?? series.latestDate ?? seriesPointDate(series, date);
 }
 
+function seriesLatestReading(series: HeadlessSeries, point: HeadlessSeriesPoint): string {
+  if (point.barStart != null && point.availableAt != null && chartBarSizeParts(series.interval)) {
+    const startTime = seriesPointTime(point.barStart), endTime = seriesPointTime(point.availableAt);
+    if (Number.isFinite(startTime) && Number.isFinite(endTime)) {
+      const start = new Date(startTime).toISOString().slice(0, 16), end = new Date(endTime).toISOString().slice(0, 16);
+      const endClock = start.slice(0, 10) === end.slice(0, 10) ? end.slice(11) : end.replace("T", " ");
+      return `${start.replace("T", " ")}–${endClock} UTC (${chartBarSizeName(series.interval as ChartBarSize)} bar close)`;
+    }
+  }
+  return seriesLatestDate(series, point.date);
+}
+
 /**
  * Each series' own last day, as its exported rows' `as_of`, when the series of
  * a report end on different days (a price through Fri 20 Nov beside a spread
@@ -540,10 +556,8 @@ function seriesPointExportDate(series: HeadlessSeries, date: SeriesPointDate, da
 
 /**
  * A latest value as the series report prints it: percentages and percentage
- * points, multiples and
- * ratios (P/E, EV/EBITDA, one series over another, VIX 3M / VIX) to two
- * decimals, which a ratio under 0.1 trades for three significant digits so it
- * is not flattened to 0.03, and a 0 to 100 score to a tenth of a point. A
+ * points and valuation multiples usually read to two decimals, series ratios
+ * to four significant digits, and a 0 to 100 score to a tenth of a point. A
  * company's reported total (`textCompact`) reads as the tables print one:
  * 63.33B. The exports keep every digit. Any other unit prints as loaded,
  * without float noise.
@@ -555,13 +569,31 @@ function seriesValue(series: HeadlessSeries, value: number | null): string {
   if (series.textCompact) return formatCompact(value);
   const unit = series.unit?.trim().toLowerCase();
   if (unit === "%" || unit === "pp") return value.toFixed(2);
-  if (unit === "x" || unit === "ratio") return value !== 0 && Math.abs(value) < 0.1 ? value.toPrecision(3) : value.toFixed(2);
+  if (series.unitGroup?.toLowerCase() === "ratio" || unit === "ratio") return formatSignificant(value);
+  if (unit === "x") return value !== 0 && Math.abs(value) < 0.1 ? value.toPrecision(3) : value.toFixed(2);
   if (unit === "score") return value.toFixed(1);
   // A count or amount of five digits or more groups its thousands as every other table does (27,256,037 shares).
   const plain = displayNumber(value);
   const [whole, fraction] = plain.split(".");
   return Math.abs(value) >= 10_000 && /^-?\d+(?:\.\d+)?$/.test(plain)
     ? `${whole!.replace(/\B(?=(\d{3})+$)/g, ",")}${fraction ? `.${fraction}` : ""}` : plain;
+}
+
+const blankText = (text: string) => text === "" || text === MISSING_VALUE;
+
+/** The columns the text prints: an `omitWhenEmpty` one blank in every row, or an `omitWhenSame` one every row prints alike, leaves. */
+function withoutFillerColumns(
+  rows: readonly HeadlessPaneRow[],
+  columns: HeadlessPaneColumn[],
+  cell: (row: HeadlessPaneRow, column: HeadlessPaneColumn) => string,
+): HeadlessPaneColumn[] {
+  if (!columns.some((column) => column.omitWhenEmpty || column.omitWhenSame)) return columns;
+  return columns.filter((column) => {
+    if (!column.omitWhenEmpty && !column.omitWhenSame) return true;
+    const texts = rows.map((row) => cell(row, column).trim());
+    if (column.omitWhenEmpty && texts.every(blankText)) return false;
+    return !(column.omitWhenSame && texts.length >= 2 && texts.every((text) => text === texts[0] || (blankText(text) && blankText(texts[0]!))));
+  });
 }
 
 function renderRows(
@@ -571,14 +603,14 @@ function renderRows(
   empty?: string,
 ): string {
   if (rows.length === 0) return empty ?? "No data.";
-  const all = columnsFor(rows, ownColumns, fallbackColumns);
-  const columns = all.filter((column) => !column.underRow);
-  const under = all.filter((column) => column.underRow);
   const cell = (row: HeadlessPaneRow, column: HeadlessPaneColumn) => {
     const value = row[column.key];
     const format = column.textFormat ?? column.format;
     return format ? format(value, row) : displayValue(value);
   };
+  const all = withoutFillerColumns(rows, columnsFor(rows, ownColumns, fallbackColumns), cell);
+  const columns = all.filter((column) => !column.underRow);
+  const under = all.filter((column) => column.underRow);
   return renderTable(
     columns.map((column) => ({
       header: column.textHeader ?? displayedHeader(column),
@@ -621,9 +653,9 @@ function renderBundle(
   return sections.filter((section) => !isLockedSection(section)).flatMap((section, index) => [
     ...(index > 0 ? [""] : []),
     // A section with no title is its rows, or its empty message, alone.
-    ...(section.title ? [renderSection(section.textTitle ?? section.title)] : []),
+    ...(section.title ? [renderSection(("textPreview" in section ? section.textPreview?.title : undefined) ?? section.textTitle ?? section.title)] : []),
     "rows" in section && section.rows
-      ? renderRows(section.textRows ?? section.rows, section.textColumns ?? section.columns, definition.columns, section.empty)
+      ? renderRows(section.textRows ?? section.rows.slice(0, section.textPreview?.limit), section.textColumns ?? section.columns, definition.columns, section.empty)
       : renderEntries(section.textEntries ?? section.entries),
   ]);
 }
@@ -633,9 +665,12 @@ function observationCount(series: HeadlessSeries): number {
   return series.points.filter((point) => point.value != null || point.close != null).length;
 }
 
+/** The averages, and the change with what it is against: the year-ago mean and the days it is of. */
 const TRAILING_COLUMNS: HeadlessPaneColumn[] = [
   { key: "avg7", header: "7D avg", literalHeader: true, align: "right" },
   { key: "avg28", header: "28D avg", literalHeader: true, align: "right" },
+  { key: "yearAgoAvg28", header: "Yr-ago 28D avg", literalHeader: true, align: "right" },
+  { key: "yearAgoWindow", header: "Yr-ago days", literalHeader: true, shrink: false },
   { key: "vsYearAgo", header: "28D vs yr ago", literalHeader: true, align: "right" },
 ];
 
@@ -643,9 +678,12 @@ function trailingCells(trailing: HeadlessSeries["trailing"]): Record<string, str
   if (!trailing) return {};
   const mean = (value: number | null) => (value == null ? MISSING_VALUE : value.toFixed(1));
   const change = trailing.changeVsYearAgoPct;
+  const days = trailing.yearAgoWindow;
   return {
     avg7: mean(trailing.avg7),
     avg28: mean(trailing.avg28),
+    yearAgoAvg28: mean(trailing.yearAgoAvg28),
+    yearAgoWindow: days ? `${days.start} to ${days.end}` : MISSING_VALUE,
     vsYearAgo: change == null || !Number.isFinite(change) ? MISSING_VALUE : `${change > 0 ? "+" : ""}${change.toFixed(1)}%`,
   };
 }
@@ -662,7 +700,7 @@ function renderSeries(result: HeadlessSeriesResult, showPoints: boolean): string
     return {
       series: series.label,
       name: series.name?.trim() || null,
-      latest: series.notMeaningful ? series.notMeaningful.asOf : latest ? seriesLatestDate(series, latest.date) : MISSING_VALUE,
+      latest: series.notMeaningful ? series.notMeaningful.asOf : latest ? seriesLatestReading(series, latest) : MISSING_VALUE,
       value: series.notMeaningful ? "N/M" : seriesValue(series, latest?.value ?? latest?.close ?? null),
       unit: series.unit?.trim() ? currencyRateUnitText(series.unit.trim()) : null,
       move: series.latestChangeBasisPoints === undefined ? null : formatBasisPoints(series.latestChangeBasisPoints / 100, 1),
@@ -768,8 +806,12 @@ function seriesContractColumns(series: HeadlessSeries): { columns: string[]; cel
   const formula = legNames.length > 0
     && series.points.some((point) => point.legs?.length === legNames.length && point.legs.some((leg) => leg.contract));
   const continuous = !formula && series.points.some((point) => point.contract);
-  if (!formula && !continuous) return { columns: [], cells: () => [] };
   const flag = (value: boolean | undefined) => value ? "true" : "false";
+  // A series of no contracts whose newest bar is still forming says which as JSON does (`partial`), as `history` does.
+  if (!formula && !continuous) {
+    return series.points.some((point) => point.partial)
+      ? { columns: ["Partial"], cells: (point) => [flag(point.partial)] } : { columns: [], cells: () => [] };
+  }
   return {
     columns: [...formula ? legNames.map((leg) => `${leg} Contract`) : ["Contract"], "Roll", "Partial"],
     cells: (point, index) => {
@@ -858,10 +900,16 @@ function emptyReportReason(
   return narrowed ? `No data for ${symbols.join(", ")} with these options.` : `No data for ${symbols.join(", ")}: not covered${token ? ` by ${token}` : ""}.`;
 }
 
-function textNotices(result: HeadlessPaneResult): string[] {
-  const notices = result.metadata?.notices;
+function textNotices(result: HeadlessPaneResult, text = false): string[] {
+  const notices = text && result.textNotices ? result.textNotices : result.metadata?.notices;
   if (!Array.isArray(notices)) return [];
   return [...new Set(notices.filter((notice): notice is string => typeof notice === "string" && notice.trim().length > 0))];
+}
+
+/** The notes the text report prints: `textNotes` for the load's own, then any added after it (a row window's). */
+function printedNotes(result: HeadlessPaneResult): string[] | undefined {
+  if (!result.textNotes) return result.notes;
+  return [...result.textNotes, ...(result.notes ?? []).slice(result.textNotes.length)];
 }
 
 /**
@@ -887,6 +935,27 @@ function rowIdentitiesOf(
   }));
 }
 
+function buildExportIdentity(fields: {
+  symbol?: string;
+  unit?: string;
+  interval?: string;
+  source?: string;
+  asOf?: string | null;
+  period?: string;
+  released?: string;
+}): ExportIdentity | undefined {
+  const identity: ExportIdentity = {
+    ...(fields.symbol?.trim() ? { symbolOrSeries: fields.symbol.trim() } : {}),
+    ...(fields.unit?.trim() ? { currencyOrUnit: fields.unit.trim() } : {}),
+    ...(fields.interval?.trim() ? { interval: fields.interval.trim() } : {}),
+    ...(fields.source?.trim() ? { source: fields.source.trim() } : {}),
+    ...(fields.asOf === null ? { asOf: null } : fields.asOf?.trim() ? { asOf: fields.asOf.trim() } : {}),
+    ...(fields.period?.trim() ? { period: fields.period.trim() } : {}),
+    ...(fields.released?.trim() ? { released: fields.released.trim() } : {}),
+  };
+  return Object.keys(identity).length > 0 ? identity : undefined;
+}
+
 /**
  * The tables of a headless report for `--csv` and `--ndjson`, with the text
  * view's columns: a rows or snapshot report is one table, a bundle one per
@@ -909,61 +978,54 @@ export function headlessReportTables(
       const rowsResult = result as HeadlessRowsResult;
       const columns = displayedColumns(columnsFor(rowsResult.rows, rowsResult.columns, definition.columns));
       const rowIdentities = rowIdentitiesOf(rowsResult.rows, rowsResult);
+      const rowNotes = rowsResult.rowNote && rowsResult.rows.map(rowsResult.rowNote);
       const own = exportRowsTable(title, columns, rowsResult.rows, { status: true, ...(rowsResult.rowUnitKey ? { rowUnitKey: rowsResult.rowUnitKey } : {}) });
-      const ownIdentity = {
-        ...(rowsResult.unit?.trim() ? { currencyOrUnit: rowsResult.unit.trim() } : {}),
-        ...(rowsResult.interval?.trim() ? { interval: rowsResult.interval.trim() } : {}),
-      };
-      tables = [{ ...own, ...(rowIdentities ? { rowIdentities } : {}), ...(Object.keys(ownIdentity).length > 0 ? { identity: ownIdentity } : {}) }, ...(rowsResult.exportTables ?? []).map((extra) => {
-        const identity = {
-          ...(extra.unit?.trim() ? { currencyOrUnit: extra.unit.trim() } : {}),
-          ...(extra.interval?.trim() ? { interval: extra.interval.trim() } : {}),
-        };
-        const table = exportRowsTable(extra.title, displayedColumns(extra.columns), extra.rows, { status: true });
-        return Object.keys(identity).length > 0 ? { ...table, identity } : table;
-      })];
+      const ownIdentity = buildExportIdentity(rowsResult);
+      tables = [
+        { ...own, ...(rowIdentities ? { rowIdentities } : {}), ...(rowNotes ? { rowNotes } : {}), ...(ownIdentity ? { identity: ownIdentity } : {}) },
+        ...(rowsResult.exportTables ?? []).map((extra) => {
+          const identity = buildExportIdentity(extra);
+          const table = exportRowsTable(extra.title, displayedColumns(extra.columns), extra.rows, { status: true });
+          return identity ? { ...table, identity } : table;
+        }),
+      ];
       break;
     }
     case "bundle":
       tables = (result as HeadlessBundleResult).sections.map((section) => {
         // A section of one name or one date says so for every line it exports.
-        const named = {
-          ...(section.symbol?.trim() ? { symbolOrSeries: section.symbol.trim() } : {}),
-          ...(section.unit?.trim() ? { currencyOrUnit: section.unit.trim() } : {}),
-          ...(section.interval?.trim() ? { interval: section.interval.trim() } : {}),
-          ...("source" in section && section.source?.trim() ? { source: section.source.trim() } : {}),
-          ...(section.asOf === null ? { asOf: null } : section.asOf?.trim() ? { asOf: section.asOf.trim() } : {}),
-          ...(section.period?.trim() ? { period: section.period.trim() } : {}),
-          ...(section.released?.trim() ? { released: section.released.trim() } : {}),
-        };
+        const identity = buildExportIdentity({
+          symbol: section.symbol,
+          unit: section.unit,
+          interval: section.interval,
+          source: "source" in section ? section.source : undefined,
+          asOf: section.asOf,
+          period: section.period,
+          released: section.released,
+        });
         if (!("rows" in section && section.rows)) {
           const entries = exportEntriesTable(section.title, section.entries);
           // A figure that declares its unit names it in the unit column of its own line too.
           // A line of its own period or release (a previous reading) names them rather than the section's.
           const own = (entry: HeadlessPaneEntry): ExportIdentity | undefined => {
-            const identity = {
-              // An export unit names a number's unit: a figure missing with its reason has none.
-              ...(entry.unit?.trim() ? { currencyOrUnit: entry.unit.trim() }
-                : entry.exportUnit?.trim() && typeof entry.value === "number" && Number.isFinite(entry.value) ? { currencyOrUnit: entry.exportUnit.trim() } : {}),
+            const unit = entry.unit?.trim()
+              || (entry.exportUnit?.trim() && typeof entry.value === "number" && Number.isFinite(entry.value) ? entry.exportUnit.trim() : undefined);
+            const entryIdentity = {
+              ...(unit ? { currencyOrUnit: unit } : {}),
               ...(entry.period !== undefined ? { period: entry.period } : {}),
               ...(entry.released !== undefined ? { released: entry.released } : {}),
               ...(entry.asOf !== undefined ? { asOf: entry.asOf } : {}),
             };
-            return Object.keys(identity).length > 0 ? identity : undefined;
+            return Object.keys(entryIdentity).length > 0 ? entryIdentity : undefined;
           };
           const rowIdentities = section.entries.some((entry) => own(entry)) ? section.entries.map(own) : undefined;
-          return { ...entries, ...(Object.keys(named).length > 0 ? { identity: named } : {}), ...(rowIdentities ? { rowIdentities } : {}) };
+          return { ...entries, ...(identity ? { identity } : {}), ...(rowIdentities ? { rowIdentities } : {}) };
         }
         const table = exportRowsTable(section.title, displayedColumns(columnsFor(section.rows, section.columns, definition.columns)), section.rows,
           { status: true, appendedColumns: section.appendedColumns });
-        const identity = {
-          ...named,
-          ...(section.unit?.trim() ? { currencyOrUnit: section.unit.trim() } : {}),
-          ...(section.interval?.trim() ? { interval: section.interval.trim() } : {}),
-        };
         const rowIdentities = rowIdentitiesOf(section.rows, section);
         return { ...table, ...(section.appendedColumns ? { appendedColumns: section.appendedColumns } : {}),
-          ...(Object.keys(identity).length > 0 ? { identity } : {}), ...(rowIdentities ? { rowIdentities } : {}) };
+          ...(identity ? { identity } : {}), ...(rowIdentities ? { rowIdentities } : {}) };
       });
       break;
     case "series": {
@@ -1009,7 +1071,8 @@ export function headlessReportTables(
  */
 function reportIdentity(definition: HeadlessPaneDefinition, result: HeadlessPaneResult, args: HeadlessPaneLoadArgs): ExportIdentity {
   const series = definition.shape === "series" ? (result as HeadlessSeriesResult).series : [];
-  const charted = [...new Set(series.flatMap((entry) => entry.symbol?.trim() ? [entry.symbol.trim()] : []))];
+  // Named by its venue's code (SIE:XETRA) as its series table names it, so a derived series' rows (Volume) say the same.
+  const charted = [...new Set(series.flatMap((entry) => entry.symbol?.trim() ? [displayTickerKey(entry.symbol.trim())] : []))];
   const symbols = charted.length > 0 ? charted : args.symbols.length > 0 ? args.symbols : result.symbols ?? [];
   return symbols.length === 1 ? { symbolOrSeries: symbols[0]! } : {};
 }
@@ -1049,7 +1112,7 @@ export function renderHeadlessPaneText(
   // A long title wraps to a narrow --width like the text under a table; each line stays bold.
   const lines = [...wrapToTerminal(reportTitle(definition, args, result, fallbackTitle)).split("\n").map(cliStyles.bold), ""];
   // A notice wraps to a narrow --width, as the notes and errors under the tables do.
-  const notices = textNotices(result).map((notice) => wrapToTerminal(notice));
+  const notices = textNotices(result, true).map((notice) => wrapToTerminal(notice));
   if (notices.length) lines.push(...notices, "");
   const gate = reportGate(definition, result);
   const reason = emptyReportReason(definition, result, args, token, gate);
@@ -1079,7 +1142,8 @@ export function renderHeadlessPaneText(
       return _exhaustive;
     }
   }
-  if (result.notes?.length) lines.push("", ...renderMessages("Notes", result.notes));
+  const notes = printedNotes(result);
+  if (notes?.length) lines.push("", ...renderMessages("Notes", notes));
   const { failed } = splitErrors(result);
   // One Pro line per report, whatever its tables lock; a report the free view left empty said it above.
   const pro = gate ? gateLine(gate) : null;
@@ -1158,27 +1222,35 @@ function withUnreached(
  * (`fn CTM CL --limit 3`): the first or last n of each table, of a series' points the oldest or newest n, as every
  * command that prints a list keeps them; the notes say what was cut.
  */
-function windowHeadlessResult(shape: HeadlessPaneDefinition["shape"], result: HeadlessPaneResult, window: RowWindowOptions): HeadlessPaneResult {
+function windowHeadlessResult(definition: HeadlessPaneDefinition, result: HeadlessPaneResult, window: RowWindowOptions): HeadlessPaneResult {
   const notes: string[] = [];
+  const rowDate = (columns: readonly HeadlessPaneColumn[] | undefined) => columns?.some(({ key, header }) => key === "date" && /^(?:date|session)$/i.test(header))
+    ? (row: HeadlessPaneRow) => row.date : undefined;
   const cut = <Row,>(rows: readonly Row[], table?: string, dateOf?: (row: Row) => unknown): Row[] => {
     const kept = windowRows(rows, window, dateOf);
     const note = rowWindowCutNote(window, { ...kept, shown: kept.rows.length }, { table });
     if (note) notes.push(note);
     return kept.rows;
   };
-  const quiet = <Row,>(rows: readonly Row[] | undefined) => rows ? windowRows(rows, window).rows : undefined;
+  const quiet = (rows: HeadlessPaneRow[], dateOf?: (row: HeadlessPaneRow) => unknown) => windowRows(rows, window, dateOf).rows;
   let windowed: HeadlessPaneResult;
-  switch (shape) {
+  switch (definition.shape) {
     case "rows": {
       const rows = result as HeadlessRowsResult;
-      windowed = { ...rows, rows: cut(rows.rows), ...(rows.textRows ? { textRows: quiet(rows.textRows)! } : {}) };
+      const dateOf = rowDate(rows.columns ?? definition.columns);
+      windowed = { ...rows, rows: cut(rows.rows, undefined, dateOf), ...(rows.textRowsUseRecordsWhenWindowed
+        ? { textColumns: undefined, textRows: undefined, textSections: undefined }
+        : rows.textRows ? { textRows: quiet(rows.textRows, dateOf) } : {}) };
       break;
     }
     case "bundle": {
       const bundle = result as HeadlessBundleResult;
       const several = bundle.sections.filter((section) => section.rows).length > 1;
-      windowed = { ...bundle, sections: bundle.sections.map((section) => !section.rows ? section : {
-        ...section, rows: cut(section.rows, several ? section.title : undefined), ...(section.textRows ? { textRows: quiet(section.textRows)! } : {}),
+      windowed = { ...bundle, sections: bundle.sections.map((section) => {
+        if (!section.rows) return section;
+        const dateOf = rowDate(section.columns ?? definition.columns);
+        return { ...section, textPreview: undefined, rows: cut(section.rows, several ? section.title : undefined, dateOf),
+          ...(section.textRows ? { textRows: quiet(section.textRows, dateOf) } : {}) };
       }) };
       break;
     }
@@ -1195,7 +1267,7 @@ function windowHeadlessResult(shape: HeadlessPaneDefinition["shape"], result: He
       break;
     }
     default: {
-      const _exhaustive: never = shape;
+      const _exhaustive: never = definition.shape;
       return _exhaustive;
     }
   }
@@ -1210,7 +1282,7 @@ export async function buildHeadlessFunctionReport(
   let loaded: LoadedHeadlessPaneModel;
   try {
     loaded = await loadResolvedHeadlessPaneModel(resolved, context, rawArgument);
-    if (resolved.rowWindow) loaded = { ...loaded, result: windowHeadlessResult(loaded.definition.shape, loaded.result, resolved.rowWindow) };
+    if (resolved.rowWindow) loaded = { ...loaded, result: windowHeadlessResult(loaded.definition, loaded.result, resolved.rowWindow) };
   } catch (error) {
     // A Pro pane the server refused reports what its wall covers, as its rendered view does.
     const locked = await lockedHeadlessReport(resolved, error, () => (

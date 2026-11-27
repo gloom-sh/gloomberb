@@ -6,6 +6,7 @@ import { createTestHeadlessContext } from "../../../test-support/headless";
 import { carBeneficialOwnersPayload } from "./test-fixture";
 import { exportRowsTable } from "../../../cli/report-tables";
 import type { IndexedHolder, IndexedHolderList } from "./index-holders";
+import { ApiRequestError } from "../../../api-client/errors";
 
 function args(overrides: Partial<HeadlessPaneLoadArgs["options"]> = {}): HeadlessPaneLoadArgs {
   return {
@@ -155,10 +156,11 @@ describe("holders headless with the service's units", () => {
 
   test("keeps the source's list and counts it against the service's total when the 13F index cannot be read", async () => {
     const asked: string[] = [];
+    let indexFailure: Error = new Error("13F holders unavailable");
     const headless = createHoldersHeadless({
       loadIndexedHolders: async (ticker) => {
         asked.push(ticker);
-        throw new Error("13F holders unavailable");
+        throw indexFailure;
       },
       loadSnapshot: async () => ({
         marketCap: 4.4e12,
@@ -180,6 +182,16 @@ describe("holders headless with the service's units", () => {
     // A higher limit shows no more: the source names only its largest holders.
     expect(result.metadata?.notices).toContain("The source lists its 2 largest holders; fn 13F AAPL lists all 6,137.");
     expect(result.columns?.map((column) => column.key)).not.toContain("shareBasis");
+    // The short list is not the index: the report says it could not be read.
+    expect(result.complete).toBe(false);
+    expect(result.warnings).toEqual(["The 13F holder index could not be read: this is the source's short list of the largest holders, not every filer."]);
+
+    // An index that does not list the ticker leaves the source's list as the whole answer.
+    indexFailure = new ApiRequestError("not found", 404);
+    const unlisted = await headless.load({ ...args(), rawArgument: "AAPL", argument: "AAPL", symbols: ["AAPL"] }, createTestHeadlessContext());
+    expect(unlisted.rows).toHaveLength(2);
+    expect(unlisted.complete).toBeUndefined();
+    expect(unlisted.warnings).toBeUndefined();
   });
 });
 
@@ -298,4 +310,57 @@ test("--form 13g lists the beneficial owners joined to the 13F holders, and --hi
   expect(history.rows.map((row) => [row.filingDate, row.percentOfClass])).toEqual([
     ["2026-05-11", 5.6], ["2026-05-07", 7.3], ["2026-04-07", 22.2],
   ]);
+});
+
+test("a partial home register retains its rows, as-filed values and missing source", async () => {
+  const ctx = createTestHeadlessContext();
+  const url = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261113001011";
+  ctx.apiClient.getOwnershipDisclosures = async (listing, limit) => {
+    expect([listing, limit]).toEqual(["035420:KRX", 1]);
+    return {
+      listing, name: "NAVER", publisher: "Korea FSS DART", total: 307,
+      registers: [
+        {kind: "major", status: "unavailable", total: 0, retrievedAt: null},
+        {kind: "insider", status: "read", total: 307, retrievedAt: "2026-11-24T00:00:00Z"},
+      ],
+      rows: [{owner: "김소연", role: "리더", date: "2026-11-13", dateBasis: "filing", kind: "Officer or principal holder report",
+        securities: 1884, percent: 0, change: 50, pledged: null, url}],
+    };
+  };
+  const result = await createHoldersHeadless().load({
+    ...args({view: "disclosures", limit: 1}), symbols: ["035420.KS"],
+  }, ctx);
+  expect(result).toMatchObject({
+    complete: false, metadata: {shown: 1, total: 307, truncated: true},
+    rows: [{url, percent: 0, change: 50, pledged: null}],
+    warnings: ["Major shareholder disclosures unavailable."],
+  });
+});
+
+test("an SGX MIC ticker shows filed interests and an unfinished notice archive", async () => {
+  const ctx = createTestHeadlessContext();
+  const url = "https://links.sgx.com/1.0.0/corporate-announcements/OWNSGX0001/page";
+  ctx.apiClient.getOwnershipDisclosures = async (listing) => {
+    expect(listing).toBe("D05:SGX");
+    return {
+      listing, name: "DBS", publisher: "SGXNet", total: 1,
+      registers: [{
+        kind: "insider", status: "read", total: 1, sourceCount: 4,
+        retrievedAt: "2026-11-27T00:00:00Z", pending: 2, unreadable: 1,
+      }],
+      rows: [{
+        owner: "Reporting Person", role: "Director or CEO", date: "2026-11-20", dateBasis: "event",
+        kind: "Ordinary shares / units", securities: 1250, direct: "250", deemed: "1,000",
+        change: 250, percent: 0.00004, pledged: null, url,
+      }],
+    };
+  };
+  const result = await createHoldersHeadless().load({
+    ...args({view: "disclosures"}), symbols: ["D05:XSES"],
+  }, ctx);
+  expect(result).toMatchObject({
+    complete: false,
+    warnings: ["2 SGX notices pending.", "1 SGX notice could not be fully read."],
+    rows: [{dateBasis: "event", direct: "250", deemed: "1,000", percent: 0.00004, url}],
+  });
 });

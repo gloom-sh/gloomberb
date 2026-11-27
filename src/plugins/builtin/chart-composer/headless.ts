@@ -34,6 +34,7 @@ import { uncoveredCapabilityMessage } from "../../../capabilities/chart-series";
 import { loadFuturesContractTerms, loadFuturesPriceUnit } from "../../../market-data/futures-contract";
 import { formulaContractNote, formulaRollNote } from "../../../time-series/studies/formula";
 import { loadDailyFxCloses } from "../../../time-series/currency-conversion";
+import { DAY_SO_FAR_TEXT } from "../../../time-series/session-bar";
 import { loadStatementCurrency } from "../shared/statement-currency";
 import { canonicalExchange, isKnownExchangeCode, isUsListingExchange, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 import { zonedDateKey, zonedDateTimeParts } from "../../../utils/zoned-date-time";
@@ -106,19 +107,22 @@ export async function loadChartPaneModel(
   const instruments = new Map<string, InstrumentRef>();
   const resolvedSeries = new Map<string, ChartSeriesSpec>();
   // The pane extends settled bars with streamed quotes. A report has no
-  // stream, so a current window takes the latest quote once instead.
+  // stream, so a current window takes the latest quote once instead, read
+  // beside the histories: a listing named with its venue does not wait for it.
   const quoteOverrides = new Map<string, Quote>();
   const getQuote = context.marketData.getQuote?.bind(context.marketData);
+  let quoteOverridesReady: Promise<unknown> | undefined;
   if (getQuote && !spec.viewport.dateWindow) {
-    await Promise.all(getLiveChartQuoteTargets(spec).map(async (target) => {
-      const quote = await getQuote(target.symbol, target.exchange ?? "",
-        context.refresh ? { ...target.context, cacheMode: "refresh" } : target.context).catch(logFailure("chart-composer.headless", "Load chart live quote failed", null));
+    quoteOverridesReady = Promise.all(getLiveChartQuoteTargets(spec).map(async (target) => {
+      const quote = await Promise.resolve().then(() => getQuote(target.symbol, target.exchange ?? "",
+        context.refresh ? { ...target.context, cacheMode: "refresh" } : target.context)).catch(logFailure("chart-composer.headless", "Load chart live quote failed", null));
       if (quote) quoteOverrides.set(chartQuoteOverrideKeyForTarget(target), quote);
     }));
   }
   const chart = await resolveChartSpecData(spec, {
     dataProvider: context.marketData,
     quoteOverrides,
+    quoteOverridesReady,
     onSecurityData(series, data, includesHistory) {
       const { source } = series;
       if (source.kind !== "security") return;
@@ -174,6 +178,8 @@ export async function loadChartPaneModel(
       source: "network",
     }),
   }, undefined, { awaitResolutionSupport: true });
+  // Settled whether or not a series waited for them, as the report was before.
+  await quoteOverridesReady;
   spec = { ...spec, series: spec.series.map((series) => resolvedSeries.get(series.id) ?? series) };
   const ids = new Set(spec.series.map((series) => series.id));
   const periodCoverage = financialPeriodCoverage(spec, chart.series);
@@ -349,17 +355,20 @@ function releaseDay(value: unknown): string | null {
  * Who a chart cites when each of its series names its own dataset (CBR's
  * policy rates: `FRED series ECBDFR`); nothing, so Gloom Cloud, otherwise.
  */
-function seriesAttribution(series: readonly HeadlessSeries[]): Pick<HeadlessPaneFreshness, "source" | "publisher" | "publishedAt"> {
+function seriesAttribution(series: readonly HeadlessSeries[]): Pick<HeadlessPaneFreshness, "source" | "publisher" | "publishedAt" | "fredUpdatedAt"> {
   const cited = series.map((entry) => (entry as HeadlessSeries & Pick<ResolvedSeries, "attribution">).attribution);
   if (!cited.length || cited.some((attribution) => !attribution)) return {};
   const publishers = [...new Set(cited.map((attribution) => attribution!.publisher))];
   // The chart was published with its last series: the newest publication, when every series says when.
   const published = cited.map((attribution) => attribution!.publishedAt);
   const publishedAt = published.every(Boolean) ? (published as string[]).sort().at(-1) : undefined;
+  const updates = cited.flatMap((attribution) => attribution?.fredUpdatedAt ? [attribution.fredUpdatedAt] : []);
+  const fredUpdatedAt = updates.length === cited.length ? updates.sort().at(-1) : undefined;
   return {
     source: [...new Set(cited.map((attribution) => attribution!.source))].join(", "),
     ...(publishers.every(Boolean) ? { publisher: publishers.join(", ") } : {}),
-    ...(publishedAt ? { publishedAt } : {}),
+    publishedAt: publishedAt ?? null,
+    ...(fredUpdatedAt ? { fredUpdatedAt } : {}),
   };
 }
 
@@ -431,7 +440,9 @@ function chartFreshness(
   // A history: its first bars are not stale data, so the line dates it by the bar still forming alone.
   if (forming) return { ...barHistoryFreshness(coarsest), periodToDate: forming, oldest: null };
   // A comparison whose newest point is a session still trading is not a day's closes.
-  const basis = coarsest === "1d" && priceComparisonEndsIntraday(comparison) ? { basis: LATEST_INTRADAY_TEXT } : {};
+  // Daily bars whose newest is a session still trading are not all closes: that bar is the day so far, as HP says.
+  const basis = coarsest === "1d" && priceComparisonEndsIntraday(comparison) ? { basis: LATEST_INTRADAY_TEXT }
+    : coarsest === "1d" && formingDailyBar(series) ? { basis: "daily bars", note: `the newest bar is ${DAY_SO_FAR_TEXT}` } : {};
   // Daily bars are dated by the time of the newest point: a closed session's day, or when a session still trading was last quoted.
   const asOf = coarsest === "1d" ? newestDailyPoint(series, closedDay, quoteTimes) : closedDay;
   return { ...barHistoryFreshness(coarsest), ...basis, ...(asOf ? { asOf } : {}) };
@@ -543,6 +554,15 @@ function closedPriceBarDay(series: readonly HeadlessSeries[]): string | null {
     return day ? [day] : [];
   });
   return days.length ? days.sort().at(-1)! : null;
+}
+
+/** Whether a series' newest daily bar is of a session still trading, by its venue's hours. */
+function formingDailyBar(series: readonly HeadlessSeries[]): boolean {
+  const now = Date.now();
+  return (series as ReadonlyArray<HeadlessSeries & Partial<Pick<ResolvedSeries, "historyResolution" | "timeBasis" | "listing">>>).some((entry) => {
+    const bar = entry.historyResolution === "1d" ? newestBar(entry) : null;
+    return !!bar && !closedHistoryBarDay("1d", bar.day, bar.venue, now);
+  });
 }
 
 /**

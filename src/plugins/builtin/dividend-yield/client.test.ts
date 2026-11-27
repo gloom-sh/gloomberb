@@ -8,6 +8,7 @@ import { setHttpFetchTransport } from "../../../utils/http-transport";
 import { createDividendYieldHeadless, projectDividendYieldHeadless } from "./headless";
 import { chartResponse, hsbcIssuerDividendRead, marketTransport, summaryFields } from "./test-fixture";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
+import { formatDay } from "../../../utils/day-format";
 import { renderHeadlessPaneText } from "../../../cli/pane-functions/headless";
 
 afterEach(() => { setHttpFetchTransport(null); setSystemTime(); });
@@ -49,7 +50,7 @@ describe("cash distribution calculations", () => {
     expect(line("Trailing rate")).toMatch(/ estimated \(converted from USD\)$/);
     expect(line("Forward rate")).toContain(" estimated (converted from USD) (trailing regular payments: uneven interims)");
     expect(line("Frequency")).not.toContain("estimated");
-    expect(line("Estimated")).toMatch(/^Estimated\s+\$0\.10 declared, FX fixing 2026-12-07$/);
+    expect(line("Estimated")).toMatch(/^Estimated\s+\$0\.10 declared, FX fixing 07 Dec 2026$/);
     expect(text.match(/FX fixing/g)).toHaveLength(1);
     expect(text).not.toContain("estimated from");
     // JSON keeps its numbers and its structured provenance, and none of the text's marks.
@@ -112,9 +113,9 @@ describe("cash distribution calculations", () => {
     expect(line("Forward yield")).toContain(" estimated");
     expect(line("Forward rate")).toContain(" estimated (converted from EUR)");
     expect(line("Trailing rate")).not.toContain("estimated");
-    expect(line("Estimated")).toMatch(/^Estimated\s+€0\.02306 declared, FX fixing 2027-01-27$/);
+    expect(line("Estimated")).toMatch(/^Estimated\s+€0\.02306 declared, FX fixing 27 Jan 2027$/);
     expect(text.match(/FX fixing/g)).toHaveLength(1);
-    expect(text).toContain("2027-02-03");
+    expect(text).toContain("03 Feb 2027");
     setHttpFetchTransport(async () => Response.json({ status: "success", data: { quote: null, summary: null, actions: {
       symbol: "VOD", currency: "GBP", coverage: { dividends: "available" }, splits: [], earnings: [], dividends: [],
       declaredCash: { currency: "EUR", rows: [], announced: { exDate: "2026-11-19", payDate: "2027-02-03", amount: 0.02306 } },
@@ -228,9 +229,14 @@ describe("cash distribution calculations", () => {
       lastExDividendDate: new Date("2026-09-01") });
     const entries = projectDividendYieldHeadless({ payments: history, metrics, price: 100, currency: "USD" },
       { rawArgument: "IEF", argument: "IEF", symbols: ["IEF"], options: {} }).sections[0]!.textEntries!;
-    expect(entries.find((entry) => entry.label === "Forward yield")?.formatted).toBe("distribution history ends 2026-09-01");
-    expect(entries.find((entry) => entry.label === "Trailing yield")?.formatted).toContain("distribution history ends 2026-09-01");
-    expect(entries.find((entry) => entry.label === "Last ex-dividend")?.formatted).toBe("2026-09-01");
+    expect(entries.find((entry) => entry.label === "Forward yield")?.formatted).toBe("distribution history ends 01 Sep 2026");
+    expect(entries.find((entry) => entry.label === "Trailing yield")?.formatted).toContain("distribution history ends 01 Sep 2026");
+    expect(entries.find((entry) => entry.label === "Last ex-dividend")?.formatted).toBe("01 Sep 2026");
+    // JSON and CSV keep the days in ISO, as they always wrote them.
+    const exported = projectDividendYieldHeadless({ payments: history, metrics, price: 100, currency: "USD" },
+      { rawArgument: "IEF", argument: "IEF", symbols: ["IEF"], options: {} }).sections[0]!.entries!;
+    expect(exported.find((entry) => entry.label === "Forward yield")?.formatted).toBe("distribution history ends 2026-09-01");
+    expect(exported.find((entry) => entry.label === "Last ex-dividend")?.formatted).toBe("2026-09-01");
     // Once the missing months are filled the fund is current, and its stated rate stands.
     const filled = buildDividendMetrics([...history, payment("2026-10-01", 0.3), payment("2026-11-02", 0.3)], summary, 100, { now: at });
     expect(filled).toMatchObject({ forwardRate: 3.6, forwardRateAsOf: "2026-11-02", lapse: null, lastExDividendDate: new Date("2026-11-02") });
@@ -389,6 +395,74 @@ describe("cash distribution calculations", () => {
     expect(metrics.forwardBasis).toBeUndefined();
   });
 
+  test("an extra that recurred in no slot of the payer's year never sets its frequency", () => {
+    const asOf = new Date("2026-11-23T20:00:00Z");
+    // WH Group (0288): finals in May or June, interims in August or September, and three payments in no slot of its
+    // year (February and March 2025, and a HK$0.30 special in October 2025). The source annualized the HK$0.20 interim
+    // four times; the year's final and interim differ widely, so their total is the forward rate.
+    const wh = [["2022-06-07", 0.14], ["2022-08-29", 0.05], ["2023-06-09", 0.25], ["2023-08-28", 0.05], ["2024-05-14", 0.25],
+      ["2024-08-26", 0.1], ["2025-02-18", 0.01673], ["2025-03-13", 0.18], ["2025-05-14", 0.4], ["2025-08-25", 0.2], ["2025-10-06", 0.3],
+      ["2026-05-13", 0.41], ["2026-09-11", 0.2]].map(([date, amount]) => payment(date as string, amount as number, "HKD"));
+    const stated: DividendSummary = { trailingAnnualDividendRate: null, trailingAnnualDividendYield: null, payoutRatio: null,
+      exDividendDate: null, dividendDate: null, currency: "HKD", forwardAnnualDividendRate: 0.8, forwardRateAsOf: "2026-09-11" };
+    const metrics = buildDividendMetrics(wh, stated, 6.815, { now: asOf });
+    expect(metrics).toMatchObject({ paymentFrequency: "semi-annual", forwardRate: 0.61, forwardBasis: "uneven", trailingRate: 0.61,
+      trailingPayments: null });
+    // Until a year and a slot after the October special have passed it cannot be told from a new period: it counts.
+    expect(buildDividendMetrics(wh, stated, 6.815, { now: new Date("2026-11-10T12:00:00Z") }).paymentFrequency).toBe("quarterly");
+    // A monthly payer missing three months still reads monthly; Ambev's December, June and September are no two a year.
+    const months = Array.from({ length: 25 }, (_, index) => new Date(Date.UTC(2024, 10 + index, 15)).toISOString().slice(0, 10))
+      .filter((date) => !["2026-07-15", "2026-08-15", "2026-09-15"].includes(date)).map((date) => payment(date, 0.1));
+    expect(buildDividendMetrics(months, null, 10, { now: new Date("2026-11-20T12:00:00Z") }).paymentFrequency).toBe("monthly");
+    const ambev = [["2023-12-20", 0.7302], ["2024-12-20", 0.6676], ["2025-03-17", 0.1276], ["2025-05-16", 0.128], ["2025-12-19", 0.7302],
+      ["2026-06-23", 0.0449], ["2026-09-22", 0.0713]].map(([date, amount]) => payment(date as string, amount as number, "BRL"));
+    expect(buildDividendMetrics(ambev, null, 15.86, { now: asOf })).toMatchObject({ paymentFrequency: "irregular", trailingRate: 0.8464 });
+  });
+
+  test("an interim and a final sized apart the same way each year forward the year; a run of raises does not", () => {
+    const asOf = new Date("2026-11-23T20:00:00Z");
+    // Far East Horizon (3360): HK$0.30 and HK$0.25 in 2025, HK$0.31 and HK$0.25 in 2026, 1.2 and 1.24 times apart.
+    const feh = [["2024-06-07", 0.5], ["2024-09-25", 0.25], ["2025-04-16", 0.3], ["2025-09-09", 0.25], ["2026-06-12", 0.31],
+      ["2026-09-14", 0.25]].map(([date, amount]) => payment(date as string, amount as number, "HKD"));
+    const stated: DividendSummary = { trailingAnnualDividendRate: null, trailingAnnualDividendYield: null, payoutRatio: null,
+      exDividendDate: null, dividendDate: null, currency: "HKD", forwardAnnualDividendRate: 0.5, forwardRateAsOf: "2026-09-14" };
+    expect(buildDividendMetrics(feh, stated, 4.995, { now: asOf })).toMatchObject({ forwardRate: 0.56, forwardBasis: "uneven" });
+    // Within 1.15 times each other, or the other one larger a year before, the latest annualized stands.
+    const near = [...feh.slice(0, 4), payment("2026-06-12", 0.28, "HKD"), payment("2026-09-14", 0.25, "HKD")];
+    expect(buildDividendMetrics(near, stated, 4.995, { now: asOf }).forwardBasis).toBeUndefined();
+    const flipped = [...feh.slice(0, 2), payment("2025-04-16", 0.25, "HKD"), payment("2025-09-09", 0.3, "HKD"), ...feh.slice(4)];
+    expect(buildDividendMetrics(flipped, stated, 4.995, { now: asOf }).forwardBasis).toBeUndefined();
+    // Ibiden's 5, 7.5, 7.5 and 10 yen only rise: raises, whose latest annualized stands.
+    const ibiden = [["2025-03-28", 5], ["2025-09-29", 7.5], ["2026-03-30", 7.5], ["2026-09-29", 10]]
+      .map(([date, amount]) => payment(date as string, amount as number, "JPY"));
+    const raised = buildDividendMetrics(ibiden, { ...stated, currency: "JPY", forwardAnnualDividendRate: 20, forwardRateAsOf: "2026-09-29" }, 4672, { now: asOf });
+    expect(raised).toMatchObject({ forwardRate: 20 });
+    expect(raised.forwardBasis).toBeUndefined();
+  });
+
+  test("a young history's two ex-dates take the cadence its stated rate reads, not their gap's", () => {
+    const asOf = new Date("2026-11-23T20:00:00Z");
+    // CNGR's H line (2579): its 2025 final and 2026 interim, 107 days apart, served at twice the interim.
+    const cngr = [payment("2026-06-09", 0.435138, "HKD"), payment("2026-09-24", 0.440008, "HKD")];
+    const stated: DividendSummary = { trailingAnnualDividendRate: null, trailingAnnualDividendYield: null, payoutRatio: null,
+      exDividendDate: null, dividendDate: null, currency: "HKD", forwardAnnualDividendRate: 0.880016, forwardRateAsOf: "2026-09-24" };
+    expect(buildDividendMetrics(cngr, stated, 15.42, { now: asOf })).toMatchObject({ paymentFrequency: "semi-annual",
+      forwardRate: 0.880016, trailingPayments: null });
+    // Montage's H line (6809): a final and an interim served as their sum, two a year.
+    const montage = [payment("2026-07-07", 0.441, "HKD"), payment("2026-09-25", 0.231, "HKD")];
+    expect(buildDividendMetrics(montage, { ...stated, forwardAnnualDividendRate: 0.672, forwardRateAsOf: "2026-09-25" }, 141.3,
+      { now: asOf }).paymentFrequency).toBe("semi-annual");
+    // A rate four times the interim reads four a year, as the gap does, two of four payments counted; one that reads no
+    // cadence leaves the gap's.
+    expect(buildDividendMetrics(cngr, { ...stated, forwardAnnualDividendRate: 1.760032 }, 15.42, { now: asOf }))
+      .toMatchObject({ paymentFrequency: "quarterly", trailingPayments: { counted: 2, expected: 4, cadence: "quarterly" } });
+    expect(buildDividendMetrics(cngr, { ...stated, forwardAnnualDividendRate: 1.3 }, 15.42, { now: asOf }).paymentFrequency).toBe("quarterly");
+    // An older payer's two ex-dates in two years keep their gap's cadence, whatever the rate reads.
+    const annual = [payment("2023-06-01", 1, "HKD"), payment("2025-06-02", 1, "HKD"), payment("2026-06-01", 1, "HKD")];
+    expect(buildDividendMetrics(annual, { ...stated, forwardAnnualDividendRate: 2, forwardRateAsOf: "2026-06-01" }, 20, { now: asOf })
+      .paymentFrequency).toBe("annual");
+  });
+
   test("a cut that held is the new rate, which the declared distribution annualizes, not the trailing year's total", () => {
     const late = new Date("2026-11-20T12:00:00Z");
     // ECC: $0.14 a month to March 2026, $0.06 from April; the next $0.06 is declared, ex 11 Dec.
@@ -451,6 +525,78 @@ describe("cash distribution calculations", () => {
     expect(typeColumn?.format?.("cash", { combined: true })).toBe("cash, combined: regular + extra");
   });
 
+  test("a final and a special the issuer's forms split from one row: the forward never counts the special, the trailing year does", async () => {
+    // Stella International (1836): HK$0.56 specials ex with its 2025 and 2026 finals, one row each in its history; its
+    // forms split them. The stated HK$0.84 is its interim twice. Read as one regular payment the row made the year uneven
+    // and the forward rate HK$1.35, 10.7% at HK$12.57.
+    const form = { url: "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0319/2026031900747.pdf", publishedOn: "2026-03-19" };
+    const part = (amount: number, special: boolean, type: string) => ({ amount, special, type, form });
+    const rows = [
+      { exDate: "2024-05-16", amount: 0.61 }, { exDate: "2024-09-04", amount: 0.65 },
+      { exDate: "2025-05-20", amount: 1.06, parts: [part(0.56, true, "Other Special Dividend"), part(0.5, false, "Final")] },
+      { exDate: "2025-09-03", amount: 0.52 },
+      { exDate: "2026-05-19", amount: 0.93, parts: [part(0.56, true, "Other Special Dividend"), part(0.37, false, "Final")] },
+      { exDate: "2026-09-02", amount: 0.42, parts: [part(0.42, false, "Interim (Semi-annual)")] },
+    ];
+    const read = (dividends: unknown[]) => async () => Response.json({ status: "success", data: { quote: null, summary: null, actions: {
+      symbol: "1836", currency: "HKD", coverage: { dividends: "available" }, splits: [], earnings: [], dividends } } });
+    setHttpFetchTransport(read(rows));
+    const data = await fetchDividendData("1836", null, "HKEX");
+    expect(data.historyError ?? null).toBeNull();
+    expect(data.payments.filter((row) => row.exDate.toISOString().startsWith("2026-05-19"))
+      .map((row) => [row.amount, row.type, row.special ?? false, row.formType])).toEqual([
+      [0.56, "special", true, "Other Special Dividend"],
+      [0.37, "cash", false, "Final"],
+    ]);
+    const asOf = new Date("2026-11-23T20:00:00Z");
+    const stated: DividendSummary = { trailingAnnualDividendRate: null, trailingAnnualDividendYield: null, payoutRatio: null,
+      exDividendDate: null, dividendDate: null, currency: "HKD", forwardAnnualDividendRate: 0.84, forwardRateAsOf: "2026-09-02" };
+    const metrics = buildDividendMetrics(data.payments, stated, 12.57, { now: asOf });
+    expect(metrics).toMatchObject({ paymentFrequency: "semi-annual", forwardRate: 0.84, trailingRate: 1.35, trailingSpecial: 0.56,
+      trailingPayments: null });
+    expect(metrics.forwardBasis).toBeUndefined();
+    // The history labels each special, and the trailing yield says it counts the year's.
+    const request = { rawArgument: "1836:HKEX", argument: "1836:HKEX", symbols: ["1836:HKEX"], options: {} };
+    const result = projectDividendYieldHeadless({ ...data, metrics, price: 12.57, currency: "HKD" }, request);
+    expect(result.sections.find((section) => section.title === "Dividend history")?.rows?.slice(0, 4)
+      .map((row) => [row.exDate, row.amount, row.type])).toEqual([
+      ["2026-09-02", 0.42, "cash"], ["2026-05-19", 0.56, "special"], ["2026-05-19", 0.37, "cash"], ["2025-09-03", 0.52, "cash"],
+    ]);
+    expect(result.sections.find((section) => section.title === "Dividend history")?.rows?.[1])
+      .toMatchObject({ special: true, formType: "Other Special Dividend" });
+    const text = renderHeadlessPaneText(createDividendYieldHeadless(), result, request, "DVD");
+    expect(text).toContain("incl. HK$0.56 special");
+    expect(text).not.toContain("combined");
+
+    // The same history with no parts, or parts that do not sum to the row or say nothing of its nature, is read as before.
+    for (const dividends of [rows.map(({ exDate, amount }) => ({ exDate, amount })),
+      rows.map((row) => row.parts ? { ...row, parts: [{ ...row.parts[0], amount: 0.5 }, row.parts[1]] } : row),
+      rows.map((row) => row.parts ? { ...row, parts: row.parts.map(({ special: _, ...rest }) => rest) } : row)]) {
+      setHttpFetchTransport(read(dividends));
+      const plain = await fetchDividendData("1836", null, "HKEX");
+      expect(plain.payments.map((row) => [row.amount, row.special ?? false])).toEqual(
+        [[0.42, false], [0.93, false], [0.52, false], [1.06, false], [0.65, false], [0.61, false]]);
+      const before = buildDividendMetrics(plain.payments, stated, 12.57, { now: asOf });
+      expect(before).toMatchObject({ forwardRate: 1.35, forwardBasis: "uneven", trailingRate: 1.35 });
+      expect(before.trailingSpecial).toBeUndefined();
+    }
+  });
+
+  test("a special the issuer's form types on its own ex-date is no period of the year and never forwarded", () => {
+    // China Feihe (6186): an "Other Special Dividend" of HK$0.2905 on 13 Oct 2026, five weeks after its interim. The source
+    // annualized it twice, 20.9% at HK$2.78; its regular year is the HK$0.129 final and the HK$0.0828 interim.
+    const asOf = new Date("2026-11-23T20:00:00Z");
+    const typed = (date: string, amount: number, special = false) => ({ ...payment(date, amount, "HKD"), formTyped: true as const,
+      ...(special ? { special: true as const, type: "special" as const } : {}) });
+    const feihe = [typed("2024-05-24", 0.1484), typed("2024-09-10", 0.1632), typed("2025-06-02", 0.1632), typed("2025-09-10", 0.1209),
+      typed("2026-06-09", 0.129), typed("2026-09-08", 0.0828), typed("2026-10-13", 0.2905, true)];
+    const stated: DividendSummary = { trailingAnnualDividendRate: null, trailingAnnualDividendYield: null, payoutRatio: null,
+      exDividendDate: null, dividendDate: null, currency: "HKD", forwardAnnualDividendRate: 0.581, forwardRateAsOf: "2026-10-13" };
+    const metrics = buildDividendMetrics(feihe, stated, 2.78, { now: asOf });
+    expect(metrics).toMatchObject({ paymentFrequency: "semi-annual", forwardRate: 0.2118, forwardBasis: "uneven", trailingRate: 0.5023,
+      trailingSpecial: 0.2905 });
+  });
+
   test("a London line of a dollar payer retains paid pence precision beside each declared amount, and a kept history is dated", async () => {
     setHttpFetchTransport(async () => Response.json({ status: "success", data: { quote: null, summary: null, actions: {
       symbol: "BP", currency: "GBp", stale: true, fetchedAt: "2026-10-27T03:00:00.000Z", dividendsAsOf: "2026-10-20T02:31:00.000Z",
@@ -473,7 +619,7 @@ describe("cash distribution calculations", () => {
     expect(history.rows?.[0]).toMatchObject({ amount: 0.064059, declared: 0.0867, declaredCurrency: "USD" });
     expect(result.metadata).toMatchObject({ convertedFrom: "USD" });
     const text = renderHeadlessPaneText(createDividendYieldHeadless(), result, { rawArgument: "BP:LSE", argument: "BP:LSE", symbols: ["BP:LSE"], options: {} }, "DVD");
-    expect(text).toMatch(/2026-08-13 +6\.4059p +\$0\.0867 +GBP/);
+    expect(text).toMatch(/13 Aug 2026 +6\.4059p +\$0\.0867\n/);
     expect(text).toMatch(/Trailing rate +12\.5903p \(converted from USD\)/);
     expect(text).not.toContain("£0.06");
   });
@@ -502,13 +648,15 @@ describe("cash distribution calculations", () => {
     const line = (label: string) => text.split("\n").find((entry) => entry.startsWith(`${label} `))!;
     // The pence it trades in, as quote prints the price.
     expect(line("Price")).toMatch(/£35\.745$/);
-    expect(text).toMatch(/2026-11-12 +estimated 29\.8582p +\$0\.3906 +GBP/);
-    expect(text).toMatch(/2026-05-21 +29\.18p +\$0\.3906/);
+    expect(text).toMatch(/12 Nov 2026 +estimated 29\.8582p +\$0\.3906\n/);
+    // The column shares the estimate's precision, as the declared column shares its finest.
+    expect(text).toMatch(/21 May 2026 +29\.1800p +\$0\.3906/);
+    expect(text).toMatch(/19 Feb 2026 +27\.8700p +\$0\.3720/);
     expect(line("Trailing rate")).toMatch(/115\.8282p estimated \(converted from USD\)$/);
     expect(line("Trailing yield")).toContain(" estimated ");
     expect(line("Estimated")).toMatch(/^Estimated\s+\$0\.3906 declared, FX fixing unavailable$/);
     expect(text.match(/^Estimated/gm)).toHaveLength(1);
-    expect(line("Next pay")).toMatch(/2026-12-21 \(from SHEL:NYSE\)$/);
+    expect(line("Next pay")).toMatch(/21 Dec 2026 \(from SHEL:NYSE\)$/);
     // Once the pay date has passed, the amount is what was paid.
     setSystemTime(new Date("2026-12-22T12:00:00Z"));
     const paid = await fetchDividendData("SHEL", 35.745, "LSE", "GBP");
@@ -537,7 +685,7 @@ describe("cash distribution calculations", () => {
     expect(history.rows?.[0]).toMatchObject({ exDate: "2026-11-02", source: "iShares", sourceUrl: iShares.url });
     expect(history.rows?.[2]).not.toHaveProperty("source");
     const text = renderHeadlessPaneText(createDividendYieldHeadless(), result, request, "DVD");
-    expect(text).toMatch(/2026-11-02 +\$0\.284092 +USD +cash +iShares/);
+    expect(text).toMatch(/02 Nov 2026 +\$0\.284092 +iShares/);
     // A history its sponsor gave nothing to keeps its columns.
     const own = projectDividendYieldHeadless({ ...data, payments: data.payments.map(({ source: _, ...row }) => row) }, request);
     expect(own.sections.find((section) => section.title === "Dividend history")?.columns?.map((column) => column.key))
@@ -557,7 +705,7 @@ describe("cash distribution calculations", () => {
     const text = renderHeadlessPaneText(createDividendYieldHeadless(), result, request, "DVD");
     expect(text).toMatch(/Trailing rate +148\.8201c \(converted from USD\)/);
     expect(text).toContain("Dividend history (amounts converted from USD)");
-    expect(text).toMatch(/2026-09-16 +86\.6087c +ZAR +cash/);
+    expect(text).toMatch(/16 Sep 2026 +86\.6087c\n/);
     expect(text).not.toContain("0.866087");
     // The exports keep the amount as read.
     expect(result.sections[1]!.rows![0]).toMatchObject({ amount: 0.866087, currency: "ZAR" });
@@ -587,7 +735,7 @@ describe("cash distribution calculations", () => {
     expect(data.summaryError).toBe("Dividend summary unavailable (last tried 2026-10-27 15:38 UTC); no payout ratio or pay date.");
     const request = { rawArgument: "DUK", argument: "DUK", symbols: ["DUK"], options: {} };
     expect(projectDividendYieldHeadless(data, request).sections[0]?.textEntries?.find((entry) => entry.label === "Forward yield")?.formatted)
-      .toBe(`3.50% (annualized from the declared distribution, ex ${day(16)})`);
+      .toBe(`3.50% (annualized from the declared distribution, ex ${formatDay(day(16))})`);
     // A rate stated in another currency than the cash is not taken.
     const pounds = await fetchDividendData("DUK", 124, "", "USD", { loadStatedForwardRate: async () => ({ ...stated, currency: "GBP" }) });
     expect(pounds.metrics.forwardRate).toBeNull();

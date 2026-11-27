@@ -61,9 +61,9 @@ const orderColumns: DataTableColumn[] = [
   { id: "symbol", label: "Symbol", width: 8, align: "left" }, { id: "side", label: "Side", width: 6, align: "left" },
   { id: "status", label: "Status", width: 16, align: "left" }, { id: "quantity", label: "Filled / Qty", width: 14, align: "right" },
   { id: "type", label: "Type", width: 4, align: "left" }, { id: "price", label: "Price", width: 8, align: "right" },
-  { id: "age", label: "Age", width: 4, align: "right" }, { id: "actions", label: "", width: 14, align: "right" },
+  { id: "age", label: "Age", width: 4, align: "right" }, { id: "actions", label: "", width: 14, align: "right", mayBeBlank: true },
 ];
-const activityColumns: DataTableColumn[] = [
+export const activityColumns: DataTableColumn[] = [
   { id: "symbol", label: "Symbol", width: 18, align: "left" }, { id: "side", label: "Side", width: 5, align: "left" },
   { id: "quantity", label: "Quantity", width: 12, align: "right" }, { id: "price", label: "Price", width: 12, align: "right" },
   { id: "fees", label: "Fees", width: 12, align: "right" }, { id: "age", label: "Age", width: 5, align: "right" },
@@ -152,7 +152,14 @@ function compactOrderState(order: BrokerOrder): string {
   return ({ Working: "", Submitted: "Sent", "Pending cancel": "Cancelling", UNKNOWN: "Unknown" } as Record<string, string>)[status] ?? status;
 }
 
-function renderExecutionCell(execution: BrokerExecution, column: DataTableColumn, now: number): DataTableCell {
+/**
+ * One cell of a fill. Fees is the commission the broker reports, and a
+ * commission of zero is a figure ("0.00 USD"). A fill owes one: a broker that
+ * reports none, or reports it after the fill, sends the same absent
+ * `commission` as one whose figure was lost, so the dash is never marked as
+ * one that may be blank and a capture whose every fill has none fails on Fees.
+ */
+export function renderExecutionCell(execution: BrokerExecution, column: DataTableColumn, now: number): DataTableCell {
   switch (column.id) {
     case "symbol": return { text: execution.contract.localSymbol || execution.contract.symbol };
     case "side": return { text: execution.side, content: <Badge label={execution.side} tone={isBuySide(execution.side) ? "positive" : "negative"} /> };
@@ -458,6 +465,8 @@ export function BrokerOrdersView({
         const disabled = !canRead || busy || !allowed?.enabled || !canChangeBrokerOrder(order);
         const state = brokerOrderStatus(order.status);
         const note = noteFor(order);
+        // Enter and c act on the chosen order only, so only its icons name them.
+        const keysHere = picked && focused && active && !dialogOpen;
         // One line: side and size, price, state, then edit and cancel as icons.
         return <Box key={key} position="relative" flexDirection="row" alignItems="center" gap={1} paddingLeft={1} height={native ? 1.6 : 1} backgroundColor={picked ? colors.panel : undefined}>
           {picked ? <Box position="absolute" left={0} top={0} width={1} height="100%" backgroundColor={focused ? colors.borderFocused : colors.border} style={native ? { width: 2 } : undefined} /> : null}
@@ -476,8 +485,8 @@ export function BrokerOrdersView({
             </Button>
           </Box>
           <Box flexDirection="row" flexShrink={0}>
-            <IconButton icon="edit" label="Modify order" shortcut="Enter" disabled={disabled || unsettled(order) || !broker.modifyOrder || !allowed?.modify || !changesAlone(order, allowed)} onPress={() => modifyOrder(order)} />
-            <IconButton icon="close" label="Cancel order" shortcut="c" color={colors.negative} disabled={disabled || !broker.cancelOrder || !allowed?.cancel} onPress={() => { void cancelOrder(order); }} />
+            <IconButton icon="edit" label="Modify order" shortcut={keysHere ? "Enter" : undefined} disabled={disabled || unsettled(order) || !broker.modifyOrder || !allowed?.modify || !changesAlone(order, allowed)} onPress={() => modifyOrder(order)} />
+            <IconButton icon="close" label="Cancel order" shortcut={keysHere ? "c" : undefined} color={colors.negative} disabled={disabled || !broker.cancelOrder || !allowed?.cancel} onPress={() => { void cancelOrder(order); }} />
           </Box>
         </Box>;
       }) : executions.map((execution) => <Box key={execution.execId} paddingX={1} height={native ? 1.6 : 1} flexDirection="row" alignItems="center">

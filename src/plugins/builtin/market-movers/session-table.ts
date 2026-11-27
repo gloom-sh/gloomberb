@@ -91,6 +91,7 @@ export function renderSessionMoverCell(row: SessionMoverRow, column: SessionMove
       };
     case "catalyst": {
       const lead = leadCatalyst(row);
+      // No catalyst is an empty cell, never a dash: a marker some rows leave out is no blank column to a capture.
       if (!lead) return { text: "", value: null };
       // A halt is the one marker that changes what can be traded right now.
       return { text: CATALYST_LABEL[lead], value: CATALYST_LABEL[lead], color: lead === "halt" ? colors.warning : colors.text };

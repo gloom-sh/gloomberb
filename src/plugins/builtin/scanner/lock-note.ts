@@ -1,5 +1,5 @@
 import type { PaneLock } from "../../../types/plugin";
-import { isOptionsUnavailableError } from "../../../market-data/options-alternatives";
+import { optionsUnavailableTitle, unservedOptionsVenue } from "../../../market-data/options-alternatives";
 import { resolveHeadlessInstrument } from "../shared/headless-market-data";
 import { proLockNote, type FreeRoute } from "../shared/pro-lock-note";
 
@@ -11,14 +11,10 @@ const OPTIONS_ROUTE: FreeRoute = {
   text: (ticker, company) => `gloom options ${ticker} lists ${company}'s option chain, each contract with its volume and open interest.`,
   answers: async (symbol, context) => {
     const { symbol: ticker, exchange } = await resolveHeadlessInstrument(context, symbol);
-    if (!context.marketData.getOptionsChain) return false;
-    try {
-      const chain = await context.marketData.getOptionsChain(ticker, exchange ?? "");
-      return chain.expirationDates.length + chain.calls.length + chain.puts.length > 0;
-    } catch (error) {
-      if (isOptionsUnavailableError(error)) return false;
-      throw error;
-    }
+    if (unservedOptionsVenue(ticker, exchange)) return false;
+    if (!context.marketData.getOptionsChain) return null;
+    const chain = await context.marketData.getOptionsChain(ticker, exchange ?? "");
+    return chain.expirationDates.length + chain.calls.length + chain.puts.length > 0 ? true : null;
   },
 };
 
@@ -37,6 +33,7 @@ export function flowLockNote(lock: PaneLock): Promise<string> {
     does: "it streams real-time sweeps, blocks and large premium prints across US options exchanges",
     shows: "it",
     free: [OPTIONS_ROUTE],
-    noneFor: (ticker) => `Options are not available for ${ticker}, so FLOW has no prints of it.`,
+    // "Options on HKEX listings (0700:HKEX) are not served": no plan serves them, FLOW's included.
+    noneFor: (ticker) => `${optionsUnavailableTitle(ticker).replace(/\.$/, "")}, so FLOW has no prints of it.`,
   });
 }

@@ -1,7 +1,9 @@
+import { formatDay, formatDayTime } from "../../../utils/day-format";
 import type { PerpBoardRow, PerpHistoryPayload, PerpLongShortRatio, PerpRankingsPayload } from "../../../api-client/perps";
 import type { DataTableCell, DataTableColumn } from "../../../components";
 import { scalarPoint, staticSeries } from "../../../components/chart/static/series";
 import { getTableWidth, markHiddenTableColumns } from "../../../components/ui/table-layout";
+import { openInterestSourceOf, rowReadAt, type PerpOpenInterest } from "../../../market-data/perpetual-open-interest";
 import { MISSING_VALUE, formatCompact } from "../../../utils/format";
 import { isUsListingExchange, publicTickerKey } from "../../../utils/exchanges";
 import { isRecord } from "../../../utils/guards";
@@ -34,9 +36,9 @@ export const label = (s: string) => s === "fx" ? "FX" : s.charAt(0).toUpperCase(
 export const percent = (n: number | null | undefined, digits = 3) => n == null ? MISSING_VALUE : `${n > 0 ? "+" : ""}${(n * 100).toFixed(digits)}%`;
 export const price = (n: number | null | undefined) => n == null ? MISSING_VALUE : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 6 : 2 });
 export const compact = (n: number | null | undefined) => n == null ? MISSING_VALUE : formatCompact(n, { fixedDecimals: true });
-export const time = (s: string | null | undefined) => s ? `${s.slice(0, 10)} ${s.slice(11, 16)} UTC` : MISSING_VALUE;
+export const time = (s: string | null | undefined) => s ? `${formatDay(s)} ${s.slice(11, 16)} UTC` : MISSING_VALUE;
 /** A list row's observation, month to minute: the header names UTC and the footer the full as-of. */
-export const observed = (s: string | null | undefined) => s ? `${s.slice(5, 10)} ${s.slice(11, 16)}` : MISSING_VALUE;
+export const observed = (s: string | null | undefined) => s ? `${formatDay(s, "no-year")} ${s.slice(11, 16)}` : MISSING_VALUE;
 /**
  * The listed security a market tracks, as DES, FA and G take it: a US listing by its symbol, the key a stock is
  * saved and opened under, and a listing abroad with its venue (`NET:XLON`), so they open the security the premium
@@ -206,8 +208,45 @@ export function positioningFields(row: Pick<PerpBoardRow, "longShortRatio" | "lo
   ];
 }
 
+const USD_BASES: Record<"mark" | "oracle" | "face-value", string> = { mark: "mark × contracts", oracle: "oracle × contracts", "face-value": "contracts × face value" };
+/**
+ * How a market's OI USD was made: `mark × contracts, USDT valued at 1 USD`, or the venue's own figure
+ * (`Bybit's own USDT value, USDT valued at 1 USD`). Null without a USD figure or when the server does not say.
+ */
+function openInterestUsdBasis(row: PerpOpenInterest & Pick<PerpBoardRow, "venue">): string | null {
+  const source = openInterestSourceOf(row);
+  if (row.openInterestUsd == null || !source?.usdBasis) return null;
+  const made = source.usdBasis === "venue" ? `${venueName(row.venue)}'s own ${source.usdParity ?? "USD"} value` : USD_BASES[source.usdBasis];
+  return made ? `${made}${source.usdParity ? `, ${source.usdParity} valued at 1 USD` : ""}` : null;
+}
+/**
+ * The open interest as Evidence lists it, shared by the pane and the text report: the figure with how its USD was
+ * made, then its own read, the venue's time for it and the endpoint, never the market's. A server that does not say
+ * where it read the open interest leaves its time "Not stated".
+ */
+export function openInterestFields(row: Pick<PerpBoardRow, "venue" | "baseAsset" | "openInterestBase" | "openInterestUsd" | "openInterestSource">): PositioningField[] {
+  const basis = openInterestUsdBasis(row);
+  const amount: PositioningField = { key: "openInterest", label: "Open interest", value: row.openInterestUsd,
+    text: `${compact(row.openInterestBase)} ${row.baseAsset} · ${compact(row.openInterestUsd)} USD`, ...(basis ? { detail: `USD = ${basis}` } : {}) };
+  if (row.openInterestBase == null && row.openInterestUsd == null) return [amount];
+  const source = openInterestSourceOf(row);
+  if (!source) return [amount, { key: "openInterestObservedAt", label: "OI observed", value: null, text: "Not stated" }];
+  return [amount,
+    { key: "openInterestObservedAt", label: "OI observed", value: source.observedAt, text: time(source.observedAt) },
+    { key: "openInterestAsOf", label: "OI source as of", value: source.asOf, text: time(source.asOf) },
+    { key: "openInterestSourceUrl", label: "OI source", value: source.url, text: source.url }];
+}
+
 // One text per figure, shared by the pane cells and the text report so the two always agree.
-const markText = (row: Pick<PerpBoardRow, "markPrice" | "quoteCurrency">) => row.markPrice == null ? MISSING_VALUE : `${price(row.markPrice)} ${row.quoteCurrency}`;
+export function perpMarkText(value: number | null, currency: string): string {
+  return value == null || !currency ? price(value) : `${price(value)} ${currency}`;
+}
+
+export function stockPerpPremiumText(row: Pick<PerpBoardRow, "underlying">, premium: number | null): string | null {
+  const reference = row.underlying;
+  return premium != null && reference?.symbol && reference.currency
+    ? `${percent(premium, 2)} vs ${reference.symbol} ${reference.currency}` : null;
+}
 const fundingPerInterval = (row: Pick<PerpBoardRow, "fundingRate" | "fundingIntervalHours" | "fundingKind">) => row.fundingRate == null ? MISSING_VALUE : `${percent(row.fundingRate, 5)} /${fundingInterval(row)}`;
 /**
  * The contract a bare name opens: the one with the largest open interest across venues, among the venues read
@@ -310,10 +349,11 @@ export function perpCellText(row: PerpBoardRow, id: PerpColumnId): string {
   if (id === "market") return marketLabel(row);
   if (id === "venue") return venueLabel(row);
   if (id === "symbol") return row.symbol;
-  if (id === "markPrice") return markText(row);
+  if (id === "markPrice") return perpMarkText(row.markPrice, row.quoteCurrency);
   if (id === "fundingRate") return fundingPerInterval(row);
   if (id === "openInterestUsd") return compact(row.openInterestUsd);
-  if (id === "observedAt") return observed(row.observedAt);
+  // A row is dated by its oldest figure: a streamed mark can sit beside the open interest the last poll read.
+  if (id === "observedAt") return observed(rowReadAt(row));
   if (id === "longShare") return share(row.longShortRatio?.longShare);
   const digits = SIGNED[id];
   return digits === undefined ? MISSING_VALUE : percent(row[id as keyof PerpBoardRow] as number | null, digits);
@@ -322,7 +362,7 @@ export function perpCell(row: PerpBoardRow, id: PerpColumnId, colors: Pick<Theme
   const text = perpCellText(row, id);
   if (id === "market") return { text, color: row.stale ? colors.textDim : colors.textBright };
   if (id === "venue" || id === "symbol") return { text, color: colors.textMuted };
-  if (id === "observedAt") return { text, value: row.observedAt, color: row.stale ? colors.textMuted : colors.textDim };
+  if (id === "observedAt") return { text, value: rowReadAt(row), color: row.stale ? colors.textMuted : colors.textDim };
   if (id === "markPrice") return { text, value: row.markPrice };
   if (id === "openInterestUsd") return { text, value: row.openInterestUsd };
   // A share, not a signed move: no tone, dimmed like a stale market when its bucket is old.
@@ -385,7 +425,7 @@ export function historyCaption(data: PerpHistoryPayload | null | undefined, metr
 
 export function historyCell(row: HistoryRow, column: string, metric: HistoryMetric, colors?: Pick<ThemeColors, "positive" | "negative" | "text" | "textMuted" | "textDim" | "textBright">): DataTableCell {
   // The header says UTC; each row only needs the day and the hour.
-  if (column === "time") return { text: row.time.slice(0, 16).replace("T", " "), value: row.time };
+  if (column === "time") return { text: formatDayTime(row.time), value: row.time };
   if (column === "basis") return { text: row.basis, color: colors?.textDim };
   if (column === "short") return { text: share(row.shortShare, 2), value: row.shortShare == null ? null : row.shortShare * 100, color: colors?.text };
   if (column === "ratio") return { text: ratioText(row.ratio), value: row.ratio ?? null, color: colors?.text };

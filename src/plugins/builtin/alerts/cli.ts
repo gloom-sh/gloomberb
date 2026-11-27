@@ -1,11 +1,14 @@
-import { closeBasis, isDailyMetric, isRelativeMetric, metricDescription, metricName, metricReadingText, validMetricRule } from "./metric-model";
+import { closeBasis, isDailyMetric, isRelativeMetric, metricDescription, metricName, validMetricRule } from "./metric-model";
 import { logFailure } from "../../../utils/log-failure";
 import { benchmarkKey, namesTwoListings, parseMetricAlert, type MetricAlertInput } from "./metric-command";
-import { firstDailyCheck, metricAvailabilityError, metricReadings } from "./metric-data";
+import { firstDailyCheck, metricAvailabilityError, metricReadingFields, metricReadings } from "./metric-data";
 import { ALERT_ADD_FORMS, ALERT_KINDS_TEXT, parseRuleAddArgs, RULE_US_DATA, ruleDelivery, type RuleAddRequest } from "./cli-forms";
 import { alertChangeEntry, appendAlertLog, type AlertLogAction } from "./fired-log";
 import { alertLogRule } from "./alert-log";
-import { alertListing, alertReadingAt, alertReadingText, isoUtc, listingWithCurrency, measureLabel, NOT_CHECKED_YET, readingSessionWords } from "./format";
+import {
+  alertBenchmarkListing, alertComparatorReadingText, alertListing, alertReadingAt, alertReadingCurrency, alertReadingFeed, alertReadingText, isoUtc, listingWithCurrency,
+  formatMetricReading, measureLabel, NOT_CHECKED_YET, readingSessionWords,
+} from "./format";
 import { isQuoteStaleForCurrentSession } from "../../../market-data/quotes/freshness";
 import { alertQuoteListingFields, quoteAlertFields } from "./quotes";
 import { createEventAlert } from "./events";
@@ -28,7 +31,7 @@ import { saveConfig } from "../../../data/config/store";
 import { resumeStateKey } from "../../registry/plugin-state";
 import type { CliCommandDef } from "../../../types/plugin";
 import type { Quote } from "../../../types/financials";
-import { extendedPrintSession, getActiveQuoteDisplay } from "../../../market-data/market/status";
+import { getActiveQuoteDisplay } from "../../../market-data/market/status";
 import { cliStyles } from "../../../utils/cli-output";
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../../../utils/exchanges";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
@@ -63,7 +66,7 @@ import { IV_LEVEL_CHECKS_KEY, ivLevelCheckText, readIvLevelChecks, rearmIvLevelA
 import { hasAlertCurrency, isDollarMark, isPenceLevel, parseAlertPrice, readAlertLevel } from "./price";
 import { alertCurrencyMismatch, assertAlertCurrency, commodityFutureNote, farTargetMessage, levelInQuoteUnit } from "./quotes";
 import { isPenceQuotedLine, isSharePriceQuote } from "../../../market-data/market/format";
-import { MACRO_EVENT_NAMES, createResearchAlert, formatPremium, ivLevelUnitError, parseAmount, parseIvLevel } from "./research-builder";
+import { FXY_IV_NOTE, IV_LEVEL_DELIVERY, MACRO_EVENT_NAMES, createResearchAlert, formatPremium, ivLevelUnavailable, ivLevelUnitError, parseAmount, parseIvLevel } from "./research-builder";
 import { IV_LEVEL_RANGES, MAX_LEAD_DAYS, type IvLevelMetric, type MacroAlertEvent } from "./research-rules";
 import {
   createScheduledAlert,
@@ -539,7 +542,7 @@ function metricReadingNote(alert: AlertRule): string {
   const metric = alert.metric!;
   // "Ratio to SPY was 0.2434 on the 2026-10-26 close", "RRG vs SPY was Leading (strength 110.06, momentum 108.88) on the 2026-10-23 weekly close".
   if (isRelativeMetric(metric)) {
-    const reading = metricReadingText(metric, { value: alert.lastCheckedPrice ?? Number.NaN, target: alert.lastCheckedTarget ?? Number.NaN });
+    const reading = formatMetricReading(metric, { value: alert.lastCheckedPrice ?? Number.NaN, target: alert.lastCheckedTarget ?? Number.NaN });
     return `${metricName(metric)} was ${reading} on the ${alert.lastDailyClose} ${closeBasis(metric) === "weekly close" ? "weekly close" : "close"}`;
   }
   const value = (alert.lastCheckedPrice ?? Number.NaN).toFixed(2);
@@ -564,17 +567,29 @@ type AlertListRow = Record<string, unknown> & {
   status: string;
 };
 
+const AUDIT_COLUMNS = ["lastReadingFeed", "numeratorValue", "numeratorAsOf", "denominatorValue", "denominatorAsOf"] as const;
+
 function priceRow(alert: AlertRule): AlertListRow {
+  const inputs = alert.metric?.kind === "rs_ratio" && !alert.lastCheckError ? alert.lastRatioInputs : undefined;
   return {
     ...alert, kind: alert.metric?.kind ?? (alert.move ? "move" : "price"), rule: alert.metric ? metricDescription(alert) : undefined,
-    ...!alert.metric ? { session: alertSessionLabel(alert) } : {},
+    session: alertSessionLabel(alert),
     // A move's rule in the words it was added with: `up 3.00%`, `moves 0.50%`.
     ...alert.move ? { rule: `${moveRuleWords(alert)} from the previous close`, appOnly: true } : {},
     // The listing as it was kept: 7203:JPX, never 7203:JPX:JPX.
     target: alertListing({ symbol: alert.symbol, exchange: alert.exchange }),
-    // The listing it is checked on, in its currency, and its last reading in words with when it is from.
-    listing: alertListing(alert), currency: alert.lastQuoteCurrency ?? null,
+    // The listing it is checked on, the currency its readings are in (none for a ratio, RSI or a multiple), and its
+    // last reading in words with when it is from.
+    listing: alertListing(alert), currency: alertReadingCurrency(alert),
     lastReading: alertReadingText(alert), lastReadingAt: isoUtc(alertReadingAt(alert)) || null,
+    // What the reading is measured against: the slow average of a crossover, or the listing a ratio divides by.
+    comparatorReading: alertComparatorReadingText(alert) || null,
+    benchmarkListing: alertBenchmarkListing(alert) || null,
+    lastReadingFeed: alertReadingFeed(alert),
+    numeratorValue: inputs?.numerator ?? null,
+    numeratorAsOf: isoUtc(inputs?.numeratorAt) || null,
+    denominatorValue: inputs?.denominator ?? null,
+    denominatorAsOf: isoUtc(inputs?.denominatorAt) || null,
   };
 }
 
@@ -593,11 +608,13 @@ function eventRow(
     // An IV level is read by this app, so its last reading is this device's; Gloom Cloud reads the rest.
     const state = cloud?.states.get(rule.id);
     const reading = rule.kind === "iv_level" ? {
-      lastReading: ivLevelCheckText(rule, check),
+      lastReading: ivLevelCheckText(rule, check), delivery: IV_LEVEL_DELIVERY,
       lastReadingAt: check?.value != null ? isoUtc(check.quoteAt ? Date.parse(check.quoteAt) : check.checkedAt) || null : null,
+      lastReadingFeed: check?.value != null ? check.source ?? "feed not recorded" : null,
     } : state ? {
       lastReading: ruleStateText(state),
       lastReadingAt: state.asOf ? isoUtc(Date.parse(state.asOf)) || null : null,
+      lastReadingFeed: state.value != null && state.asOf ? "feed not recorded" : null,
     } : cloud?.failed ? {} : { lastReading: NOT_CHECKED_YET };
     return { id: rule.id, kind: rule.kind, target: eventAlertTarget(rule), status, createdAt: rule.createdAt,
       listing: eventRuleListing(rule), ...reading,
@@ -669,8 +686,10 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 
 /**
  * One row as text and CSV give it. CSV keeps the columns it has always had in
- * their order, then Created (ISO UTC), the listing, its currency and the last
- * reading, in words and dated.
+ * their order, Triggered in ISO UTC, then Created (ISO UTC), the listing, its currency and the last
+ * reading, in words and dated, the session it is read in, and what that
+ * reading is measured against: the comparator's own reading and the
+ * benchmark listing of a ratio or RRG rule.
  */
 function textRow(row: AlertListRow): Record<string, unknown> {
   const price = row.kind === "price";
@@ -688,13 +707,17 @@ function textRow(row: AlertListRow): Record<string, unknown> {
     eventDate: typeof row.leadDays === "number" ? row.eventDate ?? (row.kind === "earnings_date" ? "waiting for next date" : "not known") : "",
     status: row.status,
     lastCheckedPrice: row.lastCheckedPrice,
-    triggeredAt: row.triggeredAt,
+    // ISO 8601 in UTC, as createdAt: a spreadsheet reads an epoch count as a number.
+    triggeredAt: isoUtc(typeof row.triggeredAt === "number" ? row.triggeredAt : null),
     createdAt: isoUtc(typeof row.createdAt === "number" ? row.createdAt : null),
     listing: row.listing ?? "",
     currency: row.currency ?? "",
-    lastReading: row.lastReading ?? "",
+    lastReading: row.delivery ? `${row.delivery} · ${row.lastReading}` : row.lastReading ?? "",
     lastReadingAt: row.lastReadingAt ?? "",
     session: row.session ?? "",
+    comparatorReading: row.comparatorReading ?? "",
+    benchmarkListing: row.benchmarkListing ?? "",
+    ...Object.fromEntries(AUDIT_COLUMNS.map((key) => [key, row[key] ?? ""])),
   };
 }
 
@@ -994,6 +1017,8 @@ export const alertsCliCommand: CliCommandDef = {
         const coinOptions = research?.kind === "iv_level" && listedCoinOptions(quoted.listing.key) != null;
         if (usOnly && !coinOptions) {
           const venue = quoted.listing.exchange || canonicalExchange(quoted.quote.listingExchangeName || quoted.quote.exchangeName);
+          const unavailable = research?.kind === "iv_level" ? ivLevelUnavailable(quoted.listing.key, venue, quoted.quote.instrumentType) : null;
+          if (unavailable) ctx.fail(unavailable.message, unavailable.details);
           if (!isUsListingExchange(venue)) {
             const { message, details } = await usListingsOnlyMessage(usOnly, quoted.listing, market,
               (key) => `gloom alerts add ${key} ${args.slice(2).join(" ")}`);
@@ -1039,8 +1064,7 @@ export const alertsCliCommand: CliCommandDef = {
       if (unavailable) ctx.fail(unavailable);
       try {
         const value = await withMarketData(ctx, market => metricReadings(market.dataProvider, now)(preview));
-        reading = { lastCheckedPrice: value.value, lastCheckedTarget: value.target, lastQuoteUpdatedAt: value.at, lastCheckedAt: now,
-          ...value.day ? { lastDailyClose: value.day } : {} };
+        reading = metricReadingFields(value, now);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         // A valuation the inputs cannot give is refused; a daily close not yet final, or history not there yet, is read once it is.
@@ -1080,8 +1104,8 @@ export const alertsCliCommand: CliCommandDef = {
     }
     if (request?.kind === "price" && priced) {
       // A target ten times away is a slip or another instrument's price, such as bitcoin's on the BTC fund.
-      // Against the price the alert is checked on, as Add Alert measures it.
-      const far = farTargetMessage(priced.listing.key, request.price, priced.quote.price, coinNote ?? futureNote, isPenceQuotedLine(priced.quote));
+      const referencePrice = sessionRule.regularHoursOnly ? priced.quote.price : lastPrice(priced.quote);
+      const far = farTargetMessage(priced.listing.key, request.price, referencePrice, coinNote ?? futureNote, isPenceQuotedLine(priced.quote));
       if (far) ctx.fail(far);
     }
     // What a typed listing was read as (7203:TSE as 7203:JPX, MXN as MXN:FWB2), said beside what was added.
@@ -1235,6 +1259,7 @@ export const alertsCliCommand: CliCommandDef = {
         ...proRules.length ? [needsProNote(proRules, rows.filter((row) => row.status === NEEDS_PRO).length)] : []];
       ctx.printResult({ data: rows, ...(allWarnings.length ? { warnings: allWarnings } : {}) }, {
         rows: (data) => data.map(textRow),
+        csvTrailingColumns: AUDIT_COLUMNS,
         textColumns: [
           { key: "id", header: "ID", shrink: false },
           { key: "kind", header: "Kind" },
@@ -1244,10 +1269,13 @@ export const alertsCliCommand: CliCommandDef = {
           { key: "eventDate", header: "Event Date" },
           { key: "status", header: "Status" },
           { key: "lastReading", header: "Last Reading" },
+          { key: "lastReadingFeed", header: "Feed", optional: true },
           // ISO 8601 in UTC, as CSV writes it.
           { key: "createdAt", header: "Created", format: (value) => String(value ?? "") },
-          { key: "triggeredAt", header: "Triggered", optional: true },
+          { key: "triggeredAt", header: "Triggered", optional: true, format: (value) => String(value ?? "") },
           { key: "session", header: "Session", optional: true },
+          { key: "comparatorReading", header: "Against", optional: true },
+          { key: "benchmarkListing", header: "Benchmark", optional: true },
         ],
         empty: "No alerts. Add one with gloom alerts add AAPL above 400, alerts add CRWV earnings --days 3, alerts add CPI --days 1, or alerts add CN PMI.",
       });
@@ -1373,8 +1401,7 @@ export const alertsCliCommand: CliCommandDef = {
         const weekly = alert.metric?.kind === "rrg";
         const daily = !!alert.metric && isDailyMetric(alert.metric);
         const firstCheck = daily ? firstDailyCheck(alert.exchange, now, weekly) : null;
-        // The price a price alert is checked on, as the far-target check measures against.
-        const checkedPrice = !alert.metric && priced && acceptsAlertSession(alert, priced.quote) && Number.isFinite(priced.quote.price) && priced.quote.price !== 0 ? priced.quote.price : null;
+        const checkedPrice = alert.lastCheckedPrice;
         // An above or below rule that already holds goes off at its first check, not on the next cross: said with the reading.
         const alreadyMet = alert.metric
           ? levelAlreadyMet(alert.condition, alert.lastCheckedPrice, alert.lastCheckedTarget)
@@ -1384,7 +1411,7 @@ export const alertsCliCommand: CliCommandDef = {
         const goesOffThen = daily && alreadyMet ? ` It goes off then if it is still ${alert.condition}.` : "";
         const notes = [
           alert.metric ? unread ? `Not read yet: ${unread.replace(/\.$/, "")}.` : `${metricReadingNote(alert)}${met}.`
-            : checkedPrice != null ? `Last price ${alertPriceWithCurrency(alert, checkedPrice)}${readingSessionWords({ lastQuoteSession: extendedPrintSession(priced?.quote, checkedPrice) ?? undefined })} · ${alertQuoteTime(alert.lastQuoteUpdatedAt)}${met}.` : alert.regularHoursOnly ? "Waiting for a regular-hours quote." : null,
+            : checkedPrice != null ? `Last price ${alertPriceWithCurrency(alert, checkedPrice)}${readingSessionWords(alert)} · ${alertQuoteTime(alert.lastQuoteUpdatedAt)}${met}.` : alert.regularHoursOnly ? "Waiting for a regular-hours quote." : null,
           firstCheck ? `First checked on the ${firstCheck.day} ${weekly ? "weekly close" : "close"}, from ${isoUtc(firstCheck.at).slice(11, 16)} UTC.${goesOffThen}`
             : goesOffThen ? `It goes off on the first close it is checked on if it is still ${alert.condition}.` : null,
         ].filter(Boolean).join(" ");
@@ -1419,7 +1446,8 @@ export const alertsCliCommand: CliCommandDef = {
         ctx.printResult({ data: { changed: !ctx.cliOptions.dryRun, dryRun: ctx.cliOptions.dryRun, alert: rule,
           ...needsPro ? { status: NEEDS_PRO } : needsSignIn ? { status: NEEDS_SIGN_IN } : {} },
           ...(read.length > 0 ? { warnings: read } : {}) }, {
-          text: (data) => `Added alert ${data.alert.id}: ${alertKindLabel(rule.kind)} ${eventAlertTarget(rule)} (${delivery}).${signIn}${dryRunNote(data.dryRun)}`,
+          text: (data) => `Added alert ${data.alert.id}: ${alertKindLabel(rule.kind)} ${eventAlertTarget(rule)} (${delivery}).${signIn}${dryRunNote(data.dryRun)}`
+            + (rule.kind === "iv_level" && priceListing?.symbol === "FXY" ? `\n${FXY_IV_NOTE}` : ""),
         });
         return;
       }

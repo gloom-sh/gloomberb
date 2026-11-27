@@ -9,10 +9,12 @@ import { capturePointerDrag } from "../../../ui/pointer-drag";
 import { Tabs } from "../../ui/tabs";
 import { Divider } from "../../ui/display";
 import { ICON_GLYPHS, Icon, IconButton } from "../../ui/icon";
+import { TerminalHoverLabel, terminalHoverLabelSide } from "../../ui/terminal-hover-label";
 import { Button } from "../../ui/button";
 import { t } from "../../../i18n";
 import type { PaneHeaderTabsRegistration } from "./header-tabs";
 import { nativePaneHeaderRows } from "./sizing";
+import { paneTitleWithoutLink } from "./link-note";
 
 const PANE_HEADER_HEIGHT = 1;
 const PANE_HEADER_GRIP = ":: ";
@@ -26,6 +28,13 @@ export const PANE_HEADER_CLOSE = " x ";
  * menu and the close button sit where they always do.
  */
 export const PANE_HEADER_ASK_MIN_WIDTH = 32;
+/**
+ * Desktop and web: the least a header is wide, in cells, to hold a stack's
+ * tabs and the shown pane's own strip side by side. Narrower (a phone, where
+ * a workspace comes as one stack), each strip showed one cut tab and hid the
+ * rest behind a chevron.
+ */
+export const PANE_HEADER_TWO_STRIPS_MIN_WIDTH = 56;
 /** Same width as the close mark, so the header hit areas stay put. */
 export const PANE_HEADER_RESTORE = " - ";
 const PANE_HEADER_LOCK = " 🔒 ";
@@ -205,6 +214,16 @@ function TerminalStackTabs({ stack, spans, width, activeFg, pad }: {
   );
 }
 
+/**
+ * Desktop and web: whether a header of `width` cells keeps one strip, its
+ * stack's. The pane then draws its own strip as the first row of its body,
+ * as the terminal does, at the pane's full width, and the stack's tabs go by
+ * each pane's name without the note of what it follows.
+ */
+export function paneHeaderHoldsOneStrip(stack: PaneHeaderStack | null | undefined, width: number): boolean {
+  return !!stack && stack.tabs.length > 1 && width > 0 && width < PANE_HEADER_TWO_STRIPS_MIN_WIDTH;
+}
+
 /** The place of the tab a stack shows among its tabs. */
 function stackActiveIndex(stack: PaneHeaderStack): number {
   return stack.tabs.findIndex((tab) => tab.id === stack.active);
@@ -216,35 +235,20 @@ function stackSpansWidth(spans: ReturnType<typeof terminalStackTabSpans>): numbe
   return last ? last.start + displayWidth(last.text) : 0;
 }
 
-interface PaneHeaderProps {
-  title: string;
+/** Header props forwarded unchanged by PaneWrapper and FloatingPaneWrapper. */
+export interface PaneHeaderChromeProps {
   /**
    * Desktop and web: the ticker of a single-ticker pane, drawn where its title names it as a
    * control that opens ticker search for the pane (`onTitleTickerPress`).
    */
   titleTicker?: string | null;
   onTitleTickerPress?: () => void;
-  width: number;
-  focused: boolean;
   windowModeSelected?: boolean;
-  floating?: boolean;
   locked?: boolean;
   showActions?: boolean;
   quickSettings?: PaneHeaderQuickSetting[];
-  /** Desktop only: the pane's primary tab strip, drawn as title-bar tabs. */
-  tabs?: PaneHeaderTabsRegistration | null;
   /** Panes stacked in this spot: their tabs replace the title. */
   stack?: PaneHeaderStack | null;
-  /** The body colour the active title-bar tab opens into. */
-  bodyBackground?: string;
-  /**
-   * Desktop: a 1px line is drawn over the header's first row (a dock divider
-   * above it, or a floating pane's border). The header mirrors it with padding
-   * so its contents centre between the visible lines.
-   */
-  topRule?: boolean;
-  /** Desktop only: the header is a popped-out window's title bar. */
-  titleBar?: PaneHeaderTitleBar | null;
   onHeaderMouseMove?: (event: any) => void;
   onHeaderMouseDown?: (event: any) => void;
   onHeaderMouseDrag?: (event: any) => void;
@@ -258,10 +262,29 @@ interface PaneHeaderProps {
    * The terminal reaches it from the pane menu and the key instead.
    */
   onAskMouseDown?: (event: any) => void;
-  onCloseMouseDown?: (event: any) => void;
   /** Pane fullscreen. The corner mark leaves fullscreen instead of closing. */
   fullscreen?: boolean;
   onRestoreMouseDown?: (event: any) => void;
+}
+
+interface PaneHeaderProps extends PaneHeaderChromeProps {
+  title: string;
+  width: number;
+  focused: boolean;
+  floating?: boolean;
+  /** Desktop only: the pane's primary tab strip, drawn as title-bar tabs. */
+  tabs?: PaneHeaderTabsRegistration | null;
+  /** The body colour the active title-bar tab opens into. */
+  bodyBackground?: string;
+  /**
+   * Desktop: a 1px line is drawn over the header's first row (a dock divider
+   * above it, or a floating pane's border). The header mirrors it with padding
+   * so its contents centre between the visible lines.
+   */
+  topRule?: boolean;
+  /** Desktop only: the header is a popped-out window's title bar. */
+  titleBar?: PaneHeaderTitleBar | null;
+  onCloseMouseDown?: (event: any) => void;
 }
 
 /**
@@ -302,16 +325,13 @@ function quickSettingTitle(setting: Pick<PaneHeaderQuickSetting, "label" | "acti
   return `${setting.label}: ${setting.active ? "on" : "off"}`;
 }
 
-/** Terminal: a hover label shorter than this (its padding and a letter with the ellipsis) is not drawn. */
-const QUICK_SETTING_LABEL_MIN_WIDTH = 4;
-
 /**
  * Terminal: where the label of the quick setting under the pointer goes in
  * its header's row, in cells from the header's left edge, and its text with
  * a space either side. It sits over the row beside the glyph, so nothing in
  * the header moves and the title keeps its width: after the glyph when it
  * fits before the frame's corner, else before it, else on the roomier side,
- * cut to fit. It never covers the glyph, which keeps the pointer.
+ * cut to fit (`terminalHoverLabelSide`).
  */
 export function terminalQuickSettingLabelPlacement(
   label: string,
@@ -325,18 +345,15 @@ export function terminalQuickSettingLabelPlacement(
   },
 ): { left: number; text: string } | null {
   const corner = framed ? 2 : 0;
-  const after = Math.max(0, width - corner - (buttonStart + buttonWidth));
-  const before = Math.max(0, buttonStart - corner);
-  const text = ` ${label} `;
-  const textWidth = displayWidth(text);
-  if (textWidth <= after) return { left: buttonStart + buttonWidth, text };
-  if (textWidth <= before) return { left: buttonStart - textWidth, text };
-  const room = Math.max(after, before);
-  if (room < QUICK_SETTING_LABEL_MIN_WIDTH) return null;
-  const cut = ` ${truncateToDisplayWidth(label, room - 2)} `;
-  return after >= before
-    ? { left: buttonStart + buttonWidth, text: cut }
-    : { left: buttonStart - displayWidth(cut), text: cut };
+  const placement = terminalHoverLabelSide(label, {
+    before: Math.max(0, buttonStart - corner),
+    after: Math.max(0, width - corner - (buttonStart + buttonWidth)),
+  });
+  if (!placement) return null;
+  return {
+    left: placement.side === "after" ? buttonStart + buttonWidth : buttonStart - displayWidth(placement.text),
+    text: placement.text,
+  };
 }
 
 /** Terminal: where each quick setting's button starts, in cells from the header's left edge, after `start`. */
@@ -366,20 +383,7 @@ function TerminalQuickSettingLabel({ setting, buttonStart, width, framed }: {
     framed,
   });
   if (!placement) return null;
-  return (
-    <Box
-      position="absolute"
-      top={0}
-      left={placement.left}
-      height={1}
-      width={displayWidth(placement.text)}
-      zIndex={1}
-      backgroundColor={colors.panel}
-      data-gloom-role="pane-quick-setting-label"
-    >
-      <Text fg={colors.textBright} selectable={false}>{placement.text}</Text>
-    </Box>
-  );
+  return <TerminalHoverLabel text={placement.text} left={placement.left} role="pane-quick-setting-label" />;
 }
 
 function TerminalPaneButton({
@@ -534,9 +538,10 @@ export function PaneHeader({
     }
     onHeaderMouseDown?.(event);
   };
+  const shortStackTabs = nativePaneChrome === true && paneHeaderHoldsOneStrip(stack, width);
   const stackTabItems = useMemo(
-    () => stack?.tabs.map((tab) => ({ label: tab.title, value: tab.id })) ?? null,
-    [stack?.tabs],
+    () => stack?.tabs.map((tab) => ({ label: shortStackTabs ? paneTitleWithoutLink(tab.title) : tab.title, value: tab.id })) ?? null,
+    [shortStackTabs, stack?.tabs],
   );
   const beginWindowDrag = (event?: { stopPropagation?: () => void; detail?: number }) => {
     event?.stopPropagation?.();
@@ -787,75 +792,18 @@ export function PaneHeader({
     };
   };
 
-  if (visuallyFocused || floating || fullscreen) {
-    // Build: ┌─:: Title ─────────── ... x─┐
-    // Fullscreen draws "-" in that corner. Reserve 2 for the frame.
-    const borderColor = visuallyFocused ? colors.borderFocused : colors.border;
-    const innerWidth = Math.max(0, width - 4);
-    const titleWidth = terminalHeaderTitleWidth(width, { framed: true, corner: closeText.length > 0, trailing: terminalQuickSettingsWidth });
-    const clippedTitle = truncateToDisplayWidth(title, titleWidth);
-    const spans = stack ? terminalStackTabSpans(stack.tabs.map((tab) => tab.title), stackActiveIndex(stack), titleWidth) : null;
-    const titleShown = spans ? Math.min(titleWidth, stackSpansWidth(spans)) : displayWidth(clippedTitle);
-    const fillLen = Math.max(0, innerWidth - PANE_HEADER_GRIP.length - titleShown - terminalQuickSettingsWidth - actionText.length - closeText.length);
-    const fill = "─".repeat(fillLen);
-    // After the frame's corner, the grip and the title.
-    const terminalSettings = terminalQuickSettings(2 + PANE_HEADER_GRIP.length + titleShown, true);
-
-    return (
-      <Box
-        ref={terminalHeaderRef}
-        height={PANE_HEADER_HEIGHT}
-        width={width}
-        backgroundColor={backgroundColor}
-        flexDirection="row"
-        onMouseDown={handleTerminalHeaderMouseDown}
-        onMouseMove={onHeaderMouseMove}
-        onMouseDrag={onHeaderMouseDrag}
-        onMouseDragEnd={onHeaderMouseDragEnd}
-      >
-        <Text fg={borderColor} selectable={false}>{"┌─"}</Text>
-        {stack && spans ? (
-          <>
-            <Text fg={textColor} selectable={false}>{PANE_HEADER_GRIP}</Text>
-            <TerminalStackTabs stack={stack} spans={spans} width={titleWidth} activeFg={textColor} pad={false} />
-          </>
-        ) : (
-          <Text fg={textColor} selectable={false}>{`${PANE_HEADER_GRIP}${clippedTitle}`}</Text>
-        )}
-        {terminalSettings.buttons}
-        {fill && <Text fg={borderColor} selectable={false}>{fill}</Text>}
-        {locked && (
-          <TerminalPaneButton text={lockText} fg={colors.textMuted} role="pane-lock" />
-        )}
-        {helpText && (
-          <TerminalPaneButton text={helpText} fg={textColor} role="pane-help" onMouseDown={showActions ? onHelpMouseDown : undefined} />
-        )}
-        <TerminalPaneButton
-          text={actionText}
-          fg={textColor}
-          role="pane-action"
-          onMouseDown={onActionMouseDown}
-        />
-        {(fullscreen || floating) && (
-          <TerminalPaneButton
-            text={closeText}
-            fg={textColor}
-            role={fullscreen ? "pane-restore" : "pane-close"}
-            onMouseDown={onCornerMouseDown}
-          />
-        )}
-        <Text fg={borderColor} selectable={false}>{"─┐"}</Text>
-        {terminalSettings.label}
-      </Box>
-    );
-  }
-
-  const titleWidth = terminalHeaderTitleWidth(width, { framed: false, corner: closeText.length > 0, trailing: terminalQuickSettingsWidth });
+  const framed = visuallyFocused || floating || fullscreen;
+  const borderColor = visuallyFocused ? colors.borderFocused : colors.border;
+  const titleWidth = terminalHeaderTitleWidth(width, { framed, corner: closeText.length > 0, trailing: terminalQuickSettingsWidth });
   const clippedTitle = truncateToDisplayWidth(title, titleWidth);
   const spans = stack ? terminalStackTabSpans(stack.tabs.map((tab) => tab.title), stackActiveIndex(stack), titleWidth) : null;
-  const padding = " ".repeat(Math.max(0, titleWidth - displayWidth(clippedTitle)));
-  // After the grip and the title padded to its width.
-  const terminalSettings = terminalQuickSettings(PANE_HEADER_GRIP.length + titleWidth, false);
+  const titleShown = spans ? Math.min(titleWidth, stackSpansWidth(spans)) : displayWidth(clippedTitle);
+  const fill = framed
+    ? "─".repeat(Math.max(0, Math.max(0, width - 4) - PANE_HEADER_GRIP.length - titleShown - terminalQuickSettingsWidth - actionText.length - closeText.length))
+    : "";
+  const padding = framed ? "" : " ".repeat(Math.max(0, titleWidth - displayWidth(clippedTitle)));
+  // After the frame's corner (when framed), the grip and the title (padded when unframed).
+  const terminalSettings = terminalQuickSettings((framed ? 2 + titleShown : titleWidth) + PANE_HEADER_GRIP.length, framed);
 
   return (
     <Box
@@ -869,29 +817,22 @@ export function PaneHeader({
       onMouseDrag={onHeaderMouseDrag}
       onMouseDragEnd={onHeaderMouseDragEnd}
     >
+      {framed && <Text fg={borderColor} selectable={false}>{"┌─"}</Text>}
       {stack && spans ? (
         <>
           <Text fg={textColor} selectable={false}>{PANE_HEADER_GRIP}</Text>
-          <TerminalStackTabs stack={stack} spans={spans} width={titleWidth} activeFg={textColor} pad />
+          <TerminalStackTabs stack={stack} spans={spans} width={titleWidth} activeFg={textColor} pad={!framed} />
         </>
       ) : (
-        <Text fg={textColor} selectable={false}>
-          {`${PANE_HEADER_GRIP}${clippedTitle}${padding}`}
-        </Text>
+        <Text fg={textColor} selectable={false}>{`${PANE_HEADER_GRIP}${clippedTitle}${padding}`}</Text>
       )}
       {terminalSettings.buttons}
-      {locked && (
-        <TerminalPaneButton text={lockText} fg={colors.textMuted} role="pane-lock" />
-      )}
+      {fill && <Text fg={borderColor} selectable={false}>{fill}</Text>}
+      {locked && <TerminalPaneButton text={lockText} fg={colors.textMuted} role="pane-lock" />}
       {helpText && (
         <TerminalPaneButton text={helpText} fg={textColor} role="pane-help" onMouseDown={showActions ? onHelpMouseDown : undefined} />
       )}
-      <TerminalPaneButton
-        text={actionText}
-        fg={textColor}
-        role="pane-action"
-        onMouseDown={onActionMouseDown}
-      />
+      <TerminalPaneButton text={actionText} fg={textColor} role="pane-action" onMouseDown={onActionMouseDown} />
       {(fullscreen || floating) && (
         <TerminalPaneButton
           text={closeText}
@@ -900,6 +841,7 @@ export function PaneHeader({
           onMouseDown={onCornerMouseDown}
         />
       )}
+      {framed && <Text fg={borderColor} selectable={false}>{"─┐"}</Text>}
       {terminalSettings.label}
     </Box>
   );

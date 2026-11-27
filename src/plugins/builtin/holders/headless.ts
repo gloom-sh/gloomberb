@@ -3,9 +3,12 @@ import type {
   HeadlessPaneDefinition,
   HeadlessPaneLoadArgs,
 } from "../../../types/plugin";
+import { disclosureListing } from "../../../api-client/ownership-disclosures";
+import { disclosureReport } from "./disclosures";
 import { loadHolderSnapshot } from "./client";
 import { holderValueCurrency } from "./format";
 import { logFailure } from "../../../utils/log-failure";
+import { isPermanentClientError } from "../../../api-client/errors";
 import type { HolderData } from "../../../types/financials";
 import { SEC_FILING_ROWS, SEC_FILINGS } from "../shared/report-freshness";
 import type { BeneficialOwnersPayload } from "../../../api-client/beneficial-owners";
@@ -32,7 +35,7 @@ import {
   holderReportRows,
   holderReportUnits,
 } from "./report-rows";
-import { REPORT_ROWS } from "../shared/headless-options";
+import { enumOption, limitOption } from "../shared/headless-options";
 import { noHoldersAnswer } from "./fund-holders";
 import { companyDataNotes } from "../../../types/company-from";
 import { quarterFallbackText } from "../thirteenf/signals";
@@ -86,6 +89,9 @@ export interface HoldersHeadlessDependencies {
   ): Promise<IndexedHolderList>;
 }
 
+/** Said when a US listing's 13F holder index could not be read, so the source's short list answers in its place. */
+const INDEX_UNREAD_NOTE = "The 13F holder index could not be read: this is the source's short list of the largest holders, not every filer.";
+
 const defaultDependencies: HoldersHeadlessDependencies = {
   loadSnapshot: (symbol, _args, ctx) => loadHolderSnapshot(ctx.marketData, symbol),
   // A listing abroad names its venue and company, so it never reads a US namesake's owners.
@@ -112,52 +118,25 @@ export function createHoldersHeadless(
       description: "Ticker whose institutional holders should be loaded.",
     },
     options: [
-      {
-        key: "sort",
-        description: "Column used to sort holder rows.",
-        type: "enum",
-        values: Object.keys(HOLDER_SORT_KEYS).map((value) => ({ value })),
-        defaultValue: "value",
-      },
-      {
-        key: "order",
-        description: "Sort direction.",
-        type: "enum",
-        values: [{ value: "desc" }, { value: "asc" }],
-        defaultValue: "desc",
-      },
-      {
-        key: "limit",
-        shot: REPORT_ROWS,
-        aliases: ["count", "rows"],
+      enumOption("sort", Object.keys(HOLDER_SORT_KEYS), { description: "Column used to sort holder rows.", defaultValue: "value" }),
+      enumOption("order", ["desc", "asc"], { description: "Sort direction.", defaultValue: "desc" }),
+      limitOption({
+        aliases: ["count", "rows"], defaultValue: 25, maximum: HOLDER_ROWS_MAX,
         description: "Maximum holder rows, largest first. A US listing's 13F holders are every filer fn 13F lists; a listing abroad has only the source's largest few.",
-        type: "integer",
-        defaultValue: 25,
-        minimum: 1,
-        maximum: HOLDER_ROWS_MAX,
-      },
-      {
-        key: "view",
-        description: "Rendered pane view: the holder table, the ownership treemap or the 13D/13G beneficial owners.",
-        type: "enum",
-        values: [{ value: "table" }, { value: "chart" }, { value: "13dg", aliases: ["beneficial"] }],
-        defaultValue: "table",
-        pluginState: { pluginId: "ticker-research", key: "viewMode" },
-      },
-      {
-        key: "form",
+      }),
+      enumOption("view", ["table", "chart", { value: "13dg", aliases: ["beneficial"] }, "disclosures"], {
+        description: "Rendered pane view: the holder table, the ownership treemap, 13D/13G beneficial owners, or ownership disclosures for Hong Kong, Korea, Singapore and Taiwan.",
+        defaultValue: "table", pluginState: { pluginId: "ticker-research", key: "viewMode" },
+      }),
+      enumOption("form", HOLDER_FORMS, {
         shot: { reportOnly: "picks the text report's rows; the pane shows 13D/13G owners with --view 13dg" },
         description: "Rows: 13f for institutional holders, 13d or 13g for beneficial owners over 5% of the class (activists, crowding into large stakes), all for both kinds.",
-        type: "enum",
-        values: HOLDER_FORMS.map((value) => ({ value })),
         defaultValue: "13f",
-      },
+      }),
       {
-        key: "history",
-        shot: { reportOnly: "lists every 13D/13G report in the text report" },
+        key: "history", shot: { reportOnly: "lists every 13D/13G report in the text report" },
         description: "With a 13d, 13g or all form, every report newest first instead of the latest per filer.",
-        type: "boolean",
-        defaultValue: false,
+        type: "boolean", defaultValue: false,
       },
     ],
     columns: HOLDER_REPORT_COLUMNS,
@@ -172,6 +151,11 @@ export function createHoldersHeadless(
     },
     async load(args, ctx) {
       const symbol = args.symbols[0]!;
+      if (args.options.view === "disclosures") {
+        const listing = disclosureListing(symbol) ?? disclosureListing(symbol, (await resolveHeadlessIssuerListing(ctx, symbol))?.exchange);
+        if (!listing) throw new Error("Ownership disclosures cover HKEX, SGX, TWSE, TPEx, KRX and KOSDAQ listings.");
+        return disclosureReport(await ctx.apiClient.getOwnershipDisclosures(listing, Number(args.options.limit ?? 25), ctx.signal));
+      }
       const requestedForm = parseHolderForm(args.options.form) ?? "13f";
       // The 13D/G view reports what it shows when no form is asked for.
       const form = requestedForm === "13f" && args.options.view === "13dg" ? "all" : requestedForm;
@@ -236,7 +220,11 @@ export function createHoldersHeadless(
           throw error;
         }),
         indexTicker
-          ? dependencies.loadIndexedHolders(indexTicker, limit, ctx).catch(logFailure("holders.headless", "Load 13F holder index failed", null))
+          ? dependencies.loadIndexedHolders(indexTicker, limit, ctx).catch((error: unknown) => {
+            logFailure("holders.headless", "Load 13F holder index failed")(error);
+            // An index that does not list the ticker leaves the source's list as the answer; one that could not be read is a gap.
+            return isPermanentClientError(error) ? null : "unread" as const;
+          })
           : null,
       ]);
       // A fund has no ownership breakdown, and a listing may have no holders on record: the report says so
@@ -251,11 +239,14 @@ export function createHoldersHeadless(
         };
       }
       const { marketCap } = snapshot;
-      const indexed = !!index?.rows.length && indexHolderTicker(symbol, exchange, snapshot.data) != null;
-      const partialNote = indexed ? indexedHoldersPartialNote(index, limit) : null;
+      const indexes = indexHolderTicker(symbol, exchange, snapshot.data) != null;
+      const list = index === "unread" ? null : index;
+      const indexed = !!list?.rows.length && indexes;
+      const partialNote = indexed ? indexedHoldersPartialNote(list, limit)
+        : index === "unread" && indexes ? INDEX_UNREAD_NOTE : null;
       // Pages hold 25; another order ranks the largest `limit`, not whatever the last page held past them.
       const data = indexed
-        ? withIndexedHolders(snapshot.data, indexTicker!, { ...index!, rows: index!.rows.slice(0, limit) }, indexedHolderUnits(snapshot.data, snapshot.price))
+        ? withIndexedHolders(snapshot.data, indexTicker!, { ...list!, rows: list!.rows.slice(0, limit) }, indexedHolderUnits(snapshot.data, snapshot.price))
         : snapshot.data;
       const currency = data.currency ?? "USD";
       // A London line's values can be dollars from the 13F filings; they are labelled and formatted as such.
@@ -270,7 +261,7 @@ export function createHoldersHeadless(
       const { notices, valueBasis, positionsBasis, changeReported } = holderReportNotices({
         data, requested: symbol, shown: rows, reported: sorted.length, total, sort, indexed,
       });
-      const fallback = quarterFallbackText(indexed ? index : null);
+      const fallback = quarterFallbackText(indexed ? list : null);
       return {
         // A change column that is empty on every row says nothing; the notices explain it once.
         columns: holderReportColumns(rows, valueCurrency),

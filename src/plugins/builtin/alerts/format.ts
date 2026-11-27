@@ -1,15 +1,15 @@
-import { MISSING_VALUE } from "../../../utils/format";
-import { closeBasis, metricName, metricReadingText, rotationQuadrant } from "./metric-model";
+import { MISSING_VALUE, formatSignificant } from "../../../utils/format";
+import { closeBasis, metricName, metricReadingText, rotationQuadrant, type AlertMetric, type MetricReading } from "./metric-model";
 import { moveBasisText, movePercentText, moveTargetText, moveTriggerLabel } from "./move";
 import { formatMarketPrice } from "../../../market-data/market/format";
 import { EXTENDED_PRINT_WORDS } from "../../../market-data/market/change-basis";
 import { EXTENDED_SESSION_MARKS } from "../../../market-data/market/status";
 import { formatShortDate } from "../../../utils/datetime-format";
-import { formatQuoteAgeWithSource } from "../../../market-data/quotes/time";
 import { alertListingKey, alertPriceText } from "./price-text";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
 import type { AlertCondition, AlertRule } from "./types";
+import { quoteSourceWords } from "./fired-log";
 
 /** What a list says of an alert no check has read yet. */
 export const NOT_CHECKED_YET = "not checked yet";
@@ -26,8 +26,15 @@ export function relativeTime(ts: number): string {
   return `${days}d ago`;
 }
 
-/** A price ratio to four decimals, as GR states the latest ratio. */
-const formatRatio = (value: number) => value.toFixed(Math.abs(value) >= 100 ? 2 : 4);
+export function formatMetricReading(metric: AlertMetric, reading: Pick<MetricReading, "value" | "target">): string {
+  return metric.kind === "rs_ratio" ? formatSignificant(reading.value) : metricReadingText(metric, reading);
+}
+
+export function formatAlertHistoryValue(value: number | null, kind: string, unit: string): string | null {
+  if (value == null || !Number.isFinite(value)) return null;
+  const figure = kind === "rs_ratio" ? formatSignificant(value) : String(Number(value.toFixed(4)));
+  return `${figure}${unit === "%" ? "%" : unit ? ` ${unit}` : ""}`;
+}
 
 /**
  * The current reading in a cell: an after-hours, pre-market or overnight
@@ -40,7 +47,7 @@ export function formatCurrentPrice(alert: AlertRule, maxWidth = 9, { words = fal
     : /missing|bars|history|weekly closes/i.test(alert.lastCheckError) ? "Bar gap" : "No data";
   // The quadrant the latest weekly strength and momentum place it in.
   if (alert.metric?.kind === "rrg") return rotationQuadrant(alert.lastCheckedPrice, alert.lastCheckedTarget) ?? MISSING_VALUE;
-  if (alert.metric?.kind === "rs_ratio" && alert.lastCheckedPrice != null) return formatRatio(alert.lastCheckedPrice);
+  if (alert.metric?.kind === "rs_ratio") return formatSignificant(alert.lastCheckedPrice);
   if (alert.lastCheckedPrice == null) return MISSING_VALUE;
   const session = alert.metric ? undefined : alert.lastQuoteSession;
   const mark = session && !words ? `${EXTENDED_SESSION_MARKS[session]} ` : "";
@@ -61,7 +68,7 @@ export function formatAlertTargetPrice(alert: AlertRule, maxWidth = 9): string {
   if (alert.metric?.kind === "ma_cross") return `${alert.metric.slowPeriod}-day MA`;
   if (alert.metric?.kind === "close_ma") return `${alert.metric.period}-day MA`;
   if (alert.metric?.kind === "rrg") return `${alert.metric.quadrant[0]!.toUpperCase()}${alert.metric.quadrant.slice(1)}`;
-  if (alert.metric?.kind === "rs_ratio") return formatRatio(alert.targetPrice);
+  if (alert.metric?.kind === "rs_ratio") return formatSignificant(alert.targetPrice);
   if (alert.move) return moveTargetText(alert);
   return alert.metric ? formatMarketPrice(alert.targetPrice, { maxWidth, minimumFractionDigits: 2 }) : alertPriceText(alert, alert.targetPrice, maxWidth);
 }
@@ -81,7 +88,21 @@ export function formatAlertDistance(alert: AlertRule): string {
   return `${/[1-9]/.test(fixed) ? (percent > 0 ? "+" : "-") : ""}${fixed}%`;
 }
 
-/** The Quote cell: the quote's age and feed, or, on the row of an alert that got none, why (a stale quote, or none). */
+/**
+ * An instant in a cell, to the minute in UTC as the History tab writes its
+ * times under a "(UTC)" heading: `2026-11-20 23:20`.
+ */
+export function alertMinuteUtc(time: number | null | undefined): string {
+  const iso = isoUtc(time);
+  return iso ? iso.slice(0, 16).replace("T", " ") : MISSING_VALUE;
+}
+
+/**
+ * The Quote cell: when the quote it was checked on is from, to the minute in
+ * UTC and marked ◷ when the feed was delayed (◷2026-11-20 23:20), a settled
+ * close by its session, or, on the row of an alert that got none, why (a
+ * stale quote, or none).
+ */
 export function formatQuoteChecked(alert: AlertRule): string {
   const basis = alert.metric ? closeBasis(alert.metric) : null;
   // A settled close reads as the session it is from: Oct 26 close, Oct 23 weekly.
@@ -90,14 +111,26 @@ export function formatQuoteChecked(alert: AlertRule): string {
   }
   if (basis) return `on ${basis}`;
   if (alert.lastCheckError) return /\bstale\b/i.test(alert.lastCheckError) ? "Stale" : "No quote";
-  if (alert.lastQuoteUpdatedAt) {
-    return formatQuoteAgeWithSource({
-      lastUpdated: alert.lastQuoteUpdatedAt,
-      dataSource: alert.lastQuoteSource,
-    });
-  }
+  // The quote's own time, never its age: a compliance record reads the instant the level was judged on.
+  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinuteUtc(alert.lastQuoteUpdatedAt)}`;
   if (alert.lastCheckedAt) return relativeTime(alert.lastCheckedAt);
   return NOT_CHECKED_YET;
+}
+
+/**
+ * The detail's Quote line: the quote's own instant to the second with its feed
+ * (2026-11-20T23:20:59Z · delayed), or the close a daily rule read
+ * (2026-11-20 close); the row's cell otherwise.
+ */
+export function quoteAsOfText(alert: AlertRule): string {
+  const basis = alert.metric ? closeBasis(alert.metric) : null;
+  if (alert.lastCheckError) return formatQuoteChecked(alert);
+  if (basis && alert.lastDailyClose) return `${alert.lastDailyClose} ${basis === "weekly close" ? "weekly close" : "close"}`;
+  if (!basis && alert.lastQuoteUpdatedAt) {
+    const feed = quoteSourceWords(alert.lastQuoteSource);
+    return `${isoUtc(alert.lastQuoteUpdatedAt)}${feed ? ` · ${feed}` : ""}`;
+  }
+  return formatQuoteChecked(alert);
 }
 
 /** A time as lists and exports give it: ISO 8601 in UTC, to the second (2026-10-27T06:35:12Z); empty for none. */
@@ -133,10 +166,48 @@ function readingUnit(alert: AlertRule): string {
   return alert.lastQuoteCurrency ?? "";
 }
 
+/**
+ * The currency an alert's readings are in: the listing's for a price, a move
+ * or a moving average; none for a multiple, RSI, a ratio of two listings or an
+ * RRG quadrant, which carry no currency.
+ */
+export function alertReadingCurrency(alert: AlertRule): string | null {
+  const unit = readingUnit(alert);
+  return unit && unit !== "x" ? unit : null;
+}
+
+/**
+ * The reading a daily rule is measured against, as the last reading is
+ * written: the slow average of an MA crossover or the average a close is held
+ * to (`59.73 USD on the 2026-11-20 close`). Empty for a rule judged against a
+ * fixed level, and before a check has read one.
+ */
+export function alertComparatorReadingText(alert: AlertRule): string {
+  const kind = alert.metric?.kind;
+  if (kind !== "ma_cross" && kind !== "close_ma") return "";
+  const value = alert.lastCheckedTarget;
+  if (alert.lastCheckError || value == null || !Number.isFinite(value)) return "";
+  const unit = readingUnit(alert);
+  const figure = `${value.toFixed(2)}${unit ? ` ${unit}` : ""}`;
+  return alert.lastDailyClose ? `${figure} on the ${alert.lastDailyClose} close` : figure;
+}
+
+/** The listing a ratio or RRG rule divides by, as it was confirmed (`ACWI:NASDAQ`); empty for any other rule. */
+export function alertBenchmarkListing(alert: Pick<AlertRule, "metric">): string {
+  const metric = alert.metric;
+  if (metric?.kind !== "rs_ratio" && metric?.kind !== "rrg") return "";
+  return metric.benchmarkExchange ? `${metric.benchmark}:${metric.benchmarkExchange}` : metric.benchmark;
+}
+
 /** When the last reading is from: the quote's own time, or the daily close's; null with none. */
 export function alertReadingAt(alert: AlertRule): number | null {
   if (alert.lastCheckError || alert.lastCheckedPrice == null) return null;
   return alert.lastQuoteUpdatedAt ?? alert.lastCheckedAt ?? null;
+}
+
+export function alertReadingFeed(alert: AlertRule): string | null {
+  if (alert.lastCheckError || !Number.isFinite(alert.lastCheckedPrice)) return null;
+  return (alert.metric && closeBasis(alert.metric)) || quoteSourceWords(alert.lastQuoteSource) || "feed not recorded";
 }
 
 /**
@@ -158,8 +229,8 @@ export function alertReadingText(alert: AlertRule): string {
   // A price at its instrument's precision and with thousands separators, as the Trigger beside it (74,481.45 USD);
   // a London line's in pence, which says its unit itself.
   const price = !alert.metric ? alertPriceText(alert, value) : null;
-  const figure = alert.metric?.kind === "rrg" ? metricReadingText(alert.metric, { value, target: alert.lastCheckedTarget ?? Number.NaN })
-    : alert.metric?.kind === "rs_ratio" ? formatRatio(value)
+  const figure = alert.metric?.kind === "rrg" || alert.metric?.kind === "rs_ratio"
+    ? formatMetricReading(alert.metric, { value, target: alert.lastCheckedTarget ?? Number.NaN })
     : price?.endsWith("p") ? `${price}${readingSessionWords(alert)}`
     : `${price ?? value.toFixed(2)}${unit === "x" ? "x" : unit ? ` ${unit}` : ""}${readingSessionWords(alert)}`;
   const basis = alert.metric ? closeBasis(alert.metric) : null;

@@ -1,4 +1,5 @@
 import { futuresListingPriceBasis } from "../../utils/futures-generic";
+import { captureScopedEarnings } from "../../utils/statement-scope";
 import type { TimeRange } from "../../time-series/range";
 import { RANGE_HISTORY_RESOLUTION } from "../../time-series/resolution";
 import type {
@@ -153,9 +154,13 @@ export function mapQuote(
     dailyClose: readDailyClose(quote.dailyClose),
     bid: normalizePriceValueByDivisor(quote.bid, divisor),
     ask: normalizePriceValueByDivisor(quote.ask, divisor),
+    // The book's own stamp, only beside a book: never borrowed from the trade.
+    bidAskTime: (quote.bid != null || quote.ask != null) && typeof quote.bidAskTime === "number"
+      && Number.isFinite(quote.bidAskTime) && quote.bidAskTime > 0 ? quote.bidAskTime : undefined,
     open: sessionPrice(quote.open),
     high: sessionPrice(quote.high),
     low: sessionPrice(quote.low),
+    dayRangeBasis: quote.dayRangeBasis === "daily-bar" ? "daily-bar" : undefined,
     mark: normalizePriceValueByDivisor(quote.mark, divisor),
     lastTradePrice: normalizePriceValueByDivisor(quote.lastTradePrice, divisor),
     preMarketPrice: normalizePriceValueByDivisor(quote.preMarketPrice, divisor),
@@ -380,7 +385,7 @@ export function mapCloudFinancials(
   const exchange = rawQuote?.listingExchangeName ?? rawQuote?.exchangeName ?? "";
   const coin = isRoundTheClockCoin(rawQuote?.symbol, exchange);
   const derive = !isBankOrInsurerIndustry(financials.profile?.industry);
-  return {
+  return captureScopedEarnings({
     quote,
     quoteMetadata: financials.quoteMetadata,
     quoteContributions: financials.quoteContributions,
@@ -389,8 +394,12 @@ export function mapCloudFinancials(
     fundamentals: mapCloudFundamentals(financials.fundamentals),
     financialCurrency: financials.financialCurrency,
     statementHistory: financials.statementHistory,
+    ...(financials.statementScope ? { statementScope: financials.statementScope } : {}),
+    ...(financials.statementReview ? { statementReview: financials.statementReview } : {}),
     annualStatements: (financials.annualStatements ?? []).map((row) => mapCloudStatement(row, derive)),
     quarterlyStatements: (financials.quarterlyStatements ?? []).map((row) => mapCloudStatement(row, derive)),
+    ...(financials.statementFilings !== undefined ? { periodFilings: financials.statementFilings } : {}),
+    ...(financials.taiwanExchangeStatements?.length ? { taiwanExchangeStatements: financials.taiwanExchangeStatements } : {}),
     ...(financials.trailingStatement
       ? { trailingStatement: { ...mapCloudStatement(financials.trailingStatement, derive), trailing: financials.trailingStatement.trailing } }
       : {}),
@@ -400,7 +409,7 @@ export function mapCloudFinancials(
         : mapPricePoint(point as unknown as CloudPricePointPayload, divisor, exchange, coin),
     ),
     ...(financials.epsEstimates ? { epsEstimates: financials.epsEstimates } : {}),
-  };
+  });
 }
 
 /**

@@ -56,9 +56,22 @@ test("ERN rows carry each quarter's basis, the estimate's analysts and whether t
   const result = await definition.load(args, context);
   expect(result.rows.map((row) => [row.dateStatus, row.epsEstimate, row.epsAnalysts, row.epsActual, row.epsBasis])).toEqual([
     ["projected", -1.52697, 18, null, null],
-    ["reported", -1.52, 5, -1.32, "adjusted"],
+    ["reported", -1.52, 5, -1.32, "unknown"],
     ["reported", -1.17, 4, -1.38, "unknown"],
   ]);
+  expect(result.rows[1]).toMatchObject({ epsSurprise: null });
+});
+
+test("ERN history and the reported board do not pair company-adjusted diluted EPS with a street consensus", async () => {
+  const streetEps = { actual: 9.16, actualBasis: "including-stock-compensation" as const, estimate: 6.55, analysts: 8 };
+  const filed = report({ symbol: "DELL", date: today, epsActual: 9.45, epsBasis: "company-adjusted", epsActualSource: "filing", dateStatus: "reported", gaapEps: 8.82, streetEps });
+  const sources = {
+    calendar: async () => ({ asOf: history.asOf, from: today, to: today, reports: [{ ...filed, averageReports: 0, averageMove: null }] }),
+    history: async () => ({ ...history, symbol: "DELL", reports: [filed] }), upcoming: async () => [],
+  };
+  const single = await createEarningsHeadless(sources).load({ ...args, argument: "DELL", symbols: ["DELL"], rawArgument: "DELL" }, context);
+  const board = await createEarningsBoardHeadless(sources).load({ ...args, argument: null, symbols: [], rawArgument: "" }, context);
+  for (const result of [single, board]) expect(result.rows[0]).toMatchObject({ epsActual: 9.45, epsBasis: "company-adjusted", epsEstimate: null, epsSurprise: null, epsActualProvisional: false, gaapEps: 8.82, streetEps });
 });
 
 test("a REIT's next report shows the calendar's FFO consensus labelled adjusted, on ERN <ticker> and the board", async () => {
@@ -75,7 +88,7 @@ test("a REIT's next report shows the calendar's FFO consensus labelled adjusted,
   const ern = await definition.load({ ...args, rawArgument: "PLD", argument: "PLD", symbols: ["PLD"] }, context);
   expect(ern.rows.map((row) => [row.dateStatus, row.epsEstimate, row.epsAnalysts, row.epsActual, row.epsBasis])).toEqual([
     ["confirmed", 1.58, 2, null, "adjusted"],
-    ["reported", 1.53, 4, 1.63, "adjusted"],
+    ["reported", 1.53, 4, 1.63, "unknown"],
   ]);
   const board = await definition.load({ rawArgument: "PLD GOOGL", argument: ["PLD", "GOOGL"], symbols: ["PLD", "GOOGL"], options: {} }, context);
   expect(board.rows.map((row) => [row.symbol, row.epsEstimate, row.epsAnalysts, row.epsBasis])).toEqual([["PLD", 1.58, 2, "adjusted"]]);
@@ -176,11 +189,47 @@ test("ERN board rows carry the status, analysts and basis ERN <ticker> shows, ra
   });
   const result = await definition.load({ rawArgument: "PEP GOOGL KO SAP", argument: ["PEP", "GOOGL", "KO", "SAP"], symbols: ["PEP", "GOOGL", "KO", "SAP"], options: {} }, context);
   expect(result.rows.map((row) => [row.symbol, row.dateStatus, row.epsEstimate, row.epsAnalysts, row.epsActual, row.epsBasis, row.marketCap])).toEqual([
-    ["PEP", "reported", 2.26, 15, 2.29, "adjusted", 210e9],
+    ["PEP", "reported", 2.26, 15, 2.29, "unknown", 210e9],
     ["GOOGL", "confirmed", 3.02071, 43, null, null, 4.31e12],
     ["KO", "confirmed", 0.88024, 18, null, null, 386.37e9],
     ["SAP", "projected", null, null, null, null, null],
   ]);
+  // The text report draws the pane's two views: reports to come, then those out, each with its own columns.
+  const text = renderHeadlessPaneText(definition, result, { ...args, rawArgument: "PEP GOOGL KO SAP" }, "ERN").split("\n");
+  const upcoming = text.find((line) => line.includes("Status"))!;
+  expect(upcoming).toMatch(/Date\s+Status\s+When\s+Ticker/);
+  expect(upcoming).not.toMatch(/EPS act|EPS surp|Basis|Ccy/);
+  const reported = text.findIndex((line) => line.includes("Reported"));
+  expect(reported).toBeGreaterThan(text.findIndex((line) => line.includes("KO")));
+  expect(text[reported + 1]).toMatch(/EPS act\s+Basis\s+EPS surp/);
+  expect(text[reported + 1]).not.toMatch(/Status|Ests|Ccy/);
+  expect(text.slice(reported + 1).join("\n")).toContain("PEP");
+  expect(text.slice(0, reported).join("\n")).not.toContain("PEP");
+});
+
+test("--kind lists one view of the board, as shot opens on it, and ERN <ticker> refuses it", async () => {
+  const day = addDays(today, 1);
+  const calendarReport = (fields: Partial<HistoryReport> & Pick<HistoryReport, "symbol" | "date">) =>
+    ({ ...report(fields), averageMove: null, averageReports: 0 });
+  const definition = createEarningsHeadless({
+    calendar: async () => ({ asOf: `${today}T12:00:00.000Z`, from: today, to: addDays(today, 6), reports: [
+      calendarReport({ symbol: "PEP", date: today, marketCap: 210e9, epsEstimate: 2.26, epsActual: 2.29, epsBasis: "adjusted", dateStatus: "reported" }),
+      calendarReport({ symbol: "KO", date: day, marketCap: 386e9, epsEstimate: 0.88, epsAnalysts: 18, dateStatus: "confirmed" }),
+    ] }),
+    history: async () => history,
+    upcoming: async () => [],
+  });
+  const board = (options: Record<string, string>) => ({ rawArgument: "", argument: null, symbols: [], options });
+  const reported = await definition.load(board({ kind: "reported" }), context);
+  expect(reported.rows.map((row) => row.symbol)).toEqual(["PEP"]);
+  expect(reported.metadata).toMatchObject({ kind: "reported", total: 1 });
+  const text = renderHeadlessPaneText(definition, reported, board({ kind: "reported" }), "ERN");
+  expect(text).toMatch(/EPS act\s+Basis\s+EPS surp/);
+  expect(text).not.toMatch(/Status|KO/);
+  const upcoming = await definition.load(board({ kind: "upcoming" }), context);
+  expect(upcoming.rows.map((row) => row.symbol)).toEqual(["KO"]);
+  expect(renderHeadlessPaneText(definition, upcoming, board({ kind: "upcoming" }), "ERN")).not.toMatch(/EPS act|Reported/);
+  await expect(definition.load({ ...args, options: { kind: "reported" } }, context)).rejects.toThrow("gloom fn EVTS CRWV --kind reported");
 });
 
 test("EVTS with a ticker stays the market board and says whether that ticker is on it", async () => {
@@ -194,6 +243,10 @@ test("EVTS with a ticker stays the market board and says whether that ticker is 
   });
   const highlight = async (symbol: string) => (await board.load({ ...args, rawArgument: symbol, argument: symbol, symbols: [symbol] }, context)).metadata?.highlight;
   expect(await highlight("SAN")).toEqual({ symbol: "SAN", onBoard: true, date: day, row: "SAN" });
+  // With --kind, of that view's reports alone: SAN's is still to come, so it is not among those out.
+  const reported = await board.load({ ...args, rawArgument: "SAN", argument: "SAN", symbols: ["SAN"], options: { kind: "reported" } }, context);
+  expect(reported.metadata?.highlight).toEqual({ symbol: "SAN", onBoard: false, date: null, row: null });
+  expect(reported.metadata?.notices).toEqual([expect.stringContaining("(Reported), not one company's: SAN is not on it")]);
   // Sanofi in Paris is not the US board's SAN.
   expect(await highlight("SAN:EPA")).toEqual({ symbol: "SAN:EPA", onBoard: false, date: null, row: null });
 });
@@ -310,7 +363,7 @@ test("ERN for a Hong Kong listing reads its own reports: each in its period and 
     reports: [
       tencent({ date: next, fiscalPeriod: "2026-09", fiscalYear: 2026, fiscalQuarter: 3, epsEstimate: 7.22, dateStatus: "confirmed" }),
       tencent({ date: addDays(today, -86), timing: "amc", timingSource: "filing", fiscalPeriod: "2026-06", fiscalYear: 2026, fiscalQuarter: 2,
-        epsEstimate: 7.23544, epsActual: 7.433, epsBasis: "adjusted", revenueActual: 204.8e9, revenueActualSource: "filing",
+        epsEstimate: 7.23544, epsActual: 7.433, epsBasis: "adjusted", epsActualSource: "filing", revenueActual: 204.8e9, revenueActualSource: "filing",
         filing: { url: "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0812/2026081200296.pdf", title: "Results", publishedAt: "2026-08-12T08:31:00.000Z" } }),
       // A half the street has no quarter for: its own row, with no estimate.
       tencent({ date: addDays(today, -88), fiscalPeriod: "2026-06", periodKind: "half", periodMonths: 6, fiscalYear: 2026, fiscalHalf: 1,
@@ -380,13 +433,13 @@ test("a press release's figures are flagged provisional on the board and in the 
   });
   const board = await definition.load({ rawArgument: "TFC PEP", argument: ["TFC", "PEP"], symbols: ["TFC", "PEP"], options: {} }, context);
   expect(board.rows.map((row) => [row.symbol, row.epsActual, row.epsActualProvisional, row.epsBasis])).toEqual([
-    ["PEP", 2.29, false, "adjusted"],
+    ["PEP", 2.29, false, "unknown"],
     ["TFC", 1.16, true, "adjusted"],
   ]);
   expect(board.rows.find((row) => row.symbol === "TFC")?.epsSurprise).toBeCloseTo(-0.0085, 4);
   expect(board.metadata?.provisional).toContain("press release");
   const basis = board.columns!.find((column) => column.key === "epsBasis")!;
-  expect(board.rows.map((row) => basis.textFormat!(row.epsBasis, row))).toEqual(["adjusted", "adjusted, provisional"]);
+  expect(board.rows.map((row) => basis.textFormat!(row.epsBasis, row))).toEqual(["unknown", "adjusted, provisional"]);
   // Exports keep the basis alone; the flag is its own field.
   expect(basis.format).toBeUndefined();
 
@@ -542,20 +595,19 @@ test("ERN reads a half-yearly reporter's own reports and its projected next date
 });
 
 test("a surprise against a loss estimate exports null with its NotMeaningful flag, never text; the text report draws N/M", async () => {
-  // CoreWeave's quarters: estimates of -1.52 and -1.17 a share. A beat of a loss is no percentage of it.
   const definition = createEarningsHeadless({
     calendar: async () => { throw new Error("unused"); },
-    history: async () => history,
+    history: async () => ({ ...history, reports: history.reports.map((row) => row.epsBasis === null ? { ...row, epsBasis: "gaap", epsActualSource: "press-release" } : row) }),
     upcoming: async () => [],
   });
   const result = await definition.load(args, context);
   const reported = result.rows.filter((row) => row.dateStatus === "reported");
-  expect(reported.map((row) => [row.epsSurprise, row.epsSurpriseNotMeaningful])).toEqual([[null, true], [null, true]]);
+  expect(reported.map((row) => [row.epsSurprise, row.epsSurpriseNotMeaningful])).toEqual([[null, undefined], [null, true]]);
   expect(result.rows[0]).not.toHaveProperty("epsSurpriseNotMeaningful");
   const json = serializeHeadlessPaneResult(definition, result) as { rows: Array<Record<string, unknown>> };
   expect(json.rows.filter((row) => row.dateStatus === "reported").map((row) => row.epsSurprise)).toEqual([null, null]);
   const text = renderHeadlessPaneText(definition, result, args, "ERN");
-  expect(text.match(/N\/M/g)).toHaveLength(2);
+  expect(text.match(/N\/M/g)).toHaveLength(1);
   // CSV's EPS surprise column holds only numbers: the row's status column says why it is empty.
   const csv = renderReportCsv(headlessReportTables(definition, result, args, "ERN", deriveHeadlessFreshness(definition, result), { complete: true, unavailableSymbols: [] }));
   const lines = csv.split("\n");
@@ -564,10 +616,8 @@ test("a surprise against a loss estimate exports null with its NotMeaningful fla
   expect(surprise).toBeGreaterThan(-1);
   const rows = lines.slice(1).filter((line) => line.includes(",reported,")).map((line) => line.split(","));
   expect(rows).toHaveLength(2);
-  for (const row of rows) {
-    expect(row[surprise]).toBe("");
-    expect(row.at(-1)).toContain("EPS surp: n/m");
-  }
+  expect(rows.map((row) => row[surprise])).toEqual(["", ""]);
+  expect(rows.map((row) => row.at(-1)?.includes("EPS surp: n/m"))).toEqual([false, true]);
 });
 
 test("a reported quarter with no consensus on record says so in the text, the CSV status and the pane, never a bare blank", async () => {

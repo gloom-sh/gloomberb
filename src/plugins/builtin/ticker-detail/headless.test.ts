@@ -7,15 +7,90 @@ import { HistoryRetentionError } from "../../../sources/history-retention";
 import { createTestHeadlessContext } from "../../../test-support/headless";
 import type { ManualChartResolution } from "../../../time-series/resolution";
 import type { Quote, QuoteContribution } from "../../../types/financials";
-import { headlessReportTables, renderHeadlessPaneText } from "../../../cli/pane-functions/headless";
+import { headlessReportTables, renderHeadlessPaneText, serializeHeadlessPaneResult } from "../../../cli/pane-functions/headless";
 import { deriveHeadlessFreshness } from "../../../cli/pane-functions/freshness";
 import { renderReportCsv } from "../../../cli/report-tables";
+import { printCliResult } from "../../../cli/result";
+import { DEFAULT_CLI_OPTIONS } from "../../../cli/options";
+import { captureConsole } from "../../../test-support/console";
 import { setCliColorEnabledOverride, setCliWidthOverride } from "../../../utils/cli-output";
 import { financialStatementsHeadless, historicalPricesHeadless, quoteComparisonHeadless, returnsHeadless } from "./headless";
 
 function args(symbols: string[], options: HeadlessPaneLoadArgs["options"] = {}): HeadlessPaneLoadArgs {
   return { symbols, options, argument: symbols, rawArgument: symbols.join(",") };
 }
+
+test.each(["income", "valuation"])("FA %s keeps statement basis and pending review on the records that use them", async (statement) => {
+  const scope = { registrant: "0002128626", basis: "predecessor" as const, label: "Corteva consolidated (accounting predecessor)" };
+  const review = { status: "pending" as const, reviewedThrough: "2026-11-12" };
+  const dates = ["2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"];
+  const scoped = "VYLR:NYSE";
+  const ordinary = "MSFT:NASDAQ";
+  const pending = "AAPL:NASDAQ";
+  const ctx = createTestHeadlessContext({ marketData: createTestDataProvider({
+    getTickerFinancials: async (symbol) => {
+      const basis = symbol === "VYLR" ? { statementScope: scope } : {};
+      return createTestFinancials({
+        ...basis, ...(symbol === "VYLR" || symbol === "AAPL" ? { statementReview: review } : {}),
+        quote: createTestQuote({ symbol, currency: "USD" }),
+        quarterlyStatements: dates.map((date) => ({ date, currency: "USD", totalRevenue: 2_458_000_000,
+          netIncome: 500_000_000, eps: 2, ...basis })),
+      });
+    },
+    getPriceHistoryForResolution: async () => ["2026-09-29", "2026-09-30"].map((date) => ({ date: new Date(date), open: 80, high: 80, low: 80, close: 80, volume: 100 })),
+  }) });
+  const basis = `Statement basis: ${scope.label}. New filing under review.`;
+  const exportReport = async (symbols: string[], layout?: string) => {
+    const input = args(symbols, { statement, period: "quarterly", ...(layout ? { layout } : {}) });
+    const result = await financialStatementsHeadless.load(input, ctx);
+    const freshness = deriveHeadlessFreshness(financialStatementsHeadless, result);
+    const tables = headlessReportTables(financialStatementsHeadless, result, input, "FA", freshness, { complete: true, unavailableSymbols: [] });
+    const csv = await captureConsole(() => printCliResult({ data: result.rows, freshness },
+      { ...DEFAULT_CLI_OPTIONS, format: "csv", quiet: true }, { tables }));
+    return { json: serializeHeadlessPaneResult(financialStatementsHeadless, result), result, csv: csv.stdout.trimEnd().split("\n") };
+  };
+  const wide = await exportReport([scoped]);
+  const standard = await exportReport([ordinary]);
+  const singleLong = await exportReport([scoped], "long");
+  const pendingWide = await exportReport([pending]);
+  const pendingLong = await exportReport([pending], "long");
+  const mixed = await exportReport([ordinary, scoped, pending]);
+  const expected = { statementScope: scope, statementReview: review, statementBasis: expect.stringContaining(basis) };
+  expect(wide.json.metadata).toMatchObject(expected);
+  expect(standard.json.metadata).not.toHaveProperty("statementBasis");
+  expect(standard.json.metadata).not.toHaveProperty("statementReview");
+  expect(singleLong.json.metadata).toMatchObject({ statementBasisByTicker: { [scoped]: expected } });
+  expect((mixed.json.metadata as { statementBasisByTicker: unknown }).statementBasisByTicker).toEqual({ [scoped]: expected });
+  expect(wide.csv[0]).toBe(standard.csv[0]);
+  expect(standard.csv.every((line) => !line.includes("Statement basis:"))).toBe(true);
+  expect(singleLong.csv.some((line) => line.includes(basis))).toBe(true);
+  expect(mixed.csv.slice(1).every((line) => line.includes(basis) === (line.startsWith(`${scoped},`) && !line.includes(",Price,")))).toBe(true);
+  const pendingNote = "New filing under review.";
+  expect(pendingWide.json.metadata).toMatchObject({ statementReview: review });
+  expect(pendingWide.json.metadata).not.toHaveProperty("statementBasis");
+  expect(pendingWide.json.metadata).not.toHaveProperty("statementScope");
+  expect(pendingLong.json.metadata).toMatchObject({ statementReviewByTicker: { [pending]: review } });
+  expect(pendingLong.json.metadata).not.toHaveProperty("statementBasisByTicker");
+  expect(mixed.json.metadata).toHaveProperty("statementReviewByTicker", { [pending]: review });
+  expect(pendingWide.result.rows).toEqual(standard.result.rows);
+  expect(pendingWide.csv[0]).toBe(standard.csv[0]);
+  expect(pendingWide.csv.slice(1).every((line) => line.includes(pendingNote) === !line.startsWith("Price,"))).toBe(true);
+  expect(pendingLong.csv.slice(1).every((line) => line.includes(pendingNote) === !line.includes(",Price,"))).toBe(true);
+  expect(mixed.csv.slice(1).every((line) => line.includes(pendingNote) === (!line.startsWith(`${ordinary},`) && !line.includes(",Price,")))).toBe(true);
+  expect(mixed.result.textNotices?.filter((note) => note.includes(pendingNote))).toEqual([
+    expect.stringContaining(`${scoped}: ${basis}`), `${pending}: ${pendingNote}`,
+  ]);
+  if (statement === "valuation") {
+    const pe = wide.csv.find((line) => line.startsWith("P/E (x),"));
+    expect(pe?.split(",").slice(1, dates.length + 1)).toEqual(dates.map(() => ""));
+    expect(pe).toContain("including denominators");
+    expect(wide.csv.find((line) => line.startsWith("Price,"))).not.toContain("Statement basis:");
+    expect(standard.result.rows.find(({ id }) => id === "pe")?.["2026-09-30"]).toBe(10);
+  } else {
+    expect(wide.csv.find((line) => line.startsWith("Revenue,"))).toContain(basis);
+    expect(wide.result.rows).toEqual(standard.result.rows);
+  }
+});
 
 test("FA points to newer earnings releases without putting preliminary figures in the filed table", async () => {
   let filedDate = "2026-07-26";
@@ -42,6 +117,47 @@ test("FA points to newer earnings releases without putting preliminary figures i
     expect(JSON.stringify(report.rows)).not.toContain("115844000000");
     filedDate = "2026-10-25";
     expect((await financialStatementsHeadless.load(input, ctx)).notes?.join(" ")).not.toContain("Newer results");
+  } finally {
+    setSystemTime();
+  }
+});
+
+// NVIDIA on 2026-11-24: Q3 FY27 in its earnings release, not yet in a 10-Q, its row EPS alone under 2026-10-31.
+test("FA leaves out a quarter with only its EPS, names it, and sums its TTM to the quarter before", async () => {
+  const release = {
+    symbol: "NVDA", name: "NVIDIA", date: "2026-11-19", timing: "amc", timingSource: "company", reportedAt: "2026-11-19T21:00:00Z",
+    dateStatus: "reported", fiscalPeriod: "2026-10", fiscalYear: 2027, fiscalQuarter: 3, marketCap: null,
+    epsEstimate: null, epsActual: null, epsAnalysts: null, revenueEstimate: null, revenueAnalysts: null,
+    revenueActual: 115_844_000_000, revenueActualSource: "press-release", implied: null, realized: null,
+  } as const;
+  const quarter = (date: string, revenue: number) => ({ date, currency: "USD", totalRevenue: revenue, netIncome: revenue / 2, eps: revenue / 2 / 24.3e9 });
+  const ctx = createTestHeadlessContext({
+    marketData: createTestDataProvider({ getTickerFinancials: async () => createTestFinancials({
+      financialCurrency: "USD",
+      annualStatements: [{ date: "2026-01-25", currency: "USD", totalRevenue: 215.9e9, netIncome: 120.1e9, eps: 4.9 }],
+      quarterlyStatements: [
+        quarter("2025-10-26", 57e9), quarter("2026-01-25", 68e9), quarter("2026-04-26", 82e9), quarter("2026-07-26", 96e9),
+        { date: "2026-10-31", currency: "USD", basicShares: 24.106e9, dilutedShares: 24.186e9, basicEps: 2.71, eps: 2.7 },
+      ],
+    }) }),
+    apiClient: { getCloudEarningsHistory: async (symbol) => ({ asOf: "2026-11-24", symbol, name: release.name, reports: [release] }) } as HeadlessPaneContext["apiClient"],
+  });
+  setSystemTime(new Date("2026-11-24T15:00:00Z"));
+  try {
+    const quarterly = await financialStatementsHeadless.load(args(["NVDA:NASDAQ"], { period: "quarterly", statement: "income" }), ctx);
+    expect((quarterly.metadata?.columns as Array<{ date: string }>).map(({ date }) => date))
+      .toEqual(["2026-07-26", "2026-04-26", "2026-01-25", "2025-10-26"]);
+    expect(quarterly.notes?.slice(0, 2)).toEqual([
+      "Q3 FY27 is not in yet: only its EPS is on file (2.70 diluted), not its revenue.",
+      "Newer results for Q3 FY2027 were reported on 2026-11-19 in the company's earnings release. See ERN NVDA:NASDAQ for the release figures until FA reflects the filing.",
+    ]);
+    const annual = await financialStatementsHeadless.load(args(["NVDA:NASDAQ"], { period: "annual", statement: "income" }), ctx);
+    expect(annual.metadata?.columns).toMatchObject([
+      { date: "TTM", period: "TTM Q2 FY27", aggregation: { periodEnd: "2026-07-26" } },
+      { date: "2026-01-25" },
+    ]);
+    expect(annual.rows.find((row) => row.id === "income:revenue")?.TTM).toBe(303e9);
+    expect(annual.notes?.[0]).toBe("Q3 FY27 is not in yet: only its EPS is on file (2.70 diluted), not its revenue, so the TTM runs to Q2 FY27.");
   } finally {
     setSystemTime();
   }
@@ -101,7 +217,13 @@ test("financial statements say how old a latest period over 15 months old is, pa
       }),
     } as HeadlessPaneContext;
     const load = (statement: string) => financialStatementsHeadless.load(args(["EVN:ASX"], { period: "annual", statement }), ctx);
-    expect((await load("income")).notes?.[0]).toBe("Latest period 2024-06-30 is 27 months old; 2025-06-30 has only some figures.");
+    // FY2025 is left out, as in the pane, and named with its EPS.
+    const income = await load("income");
+    expect(income.columns?.map(({ key }) => key)).toEqual(["metric", "2024-06-30", "2023-06-30"]);
+    expect(income.notes?.slice(0, 2)).toEqual([
+      "FY2025 is not in yet: only its EPS is on file (0.46 diluted), not its revenue.",
+      "Latest period 2024-06-30 is 27 months old.",
+    ]);
     expect((await load("balance")).notes?.[0]).toBe("Latest period 2024-06-30 is 27 months old.");
   } finally {
     setSystemTime();
@@ -208,7 +330,7 @@ test("FA: a filled half is headed as one with its growth on the half before; a f
       "H1 FY25 2025-06-30 CNY bn (comparative in the 2026-08-20 announcement)",
     ]);
     expect(growth(quarterly, "income:revenue")["2026-06-30"]).toBeCloseTo(17.17 / 13.88 - 1, 6);
-    expect(quarterly.metadata?.notices).toContain("Growth is vs prior quarter; a half's is vs the same half a year earlier.");
+    expect(quarterly.metadata?.notices).toContain("Growth: QoQ; half-year growth is YoY.");
     expect((quarterly.metadata?.columns as Array<{ date: string; announced?: string; comparativeIn?: string }>)
       .map(({ date, announced, comparativeIn }) => [date, announced ?? null, comparativeIn ?? null]))
       .toEqual([["2026-06-30", "2026-08-20", null], ["2025-06-30", null, "2026-08-20"]]);
@@ -503,7 +625,7 @@ test("historical prices mark a monthly bar whose month runs on and date it by th
     // A month's bar reads as the month, and the one still running says so; the export keeps the day and adds a Partial column.
     expect(text).toContain("2026-10 MTD");
     expect(text).toMatch(/Month\s+Open/);
-    expect(text).not.toContain("2026-10-01");
+    expect(text).not.toContain("01 Oct 2026");
     expect(result.metadata).toMatchObject({ interval: "1mo" });
     expect(result.columns!.map((column) => column.key)).toContain("partial");
     expect(result.columns![0]!.format!(result.rows[2]!.date, result.rows[2]!)).toBe("2026-10-01");
@@ -572,7 +694,7 @@ test("historical prices take today's bar from the quote while the session trades
     // Dated by the quote it was read from, and the line says the newest bar is not a close.
     expect(result.freshness).toMatchObject({ basis: "daily bars", asOf: "2026-10-16T18:59:30.000Z", note: "the newest bar is today so far" });
     const text = renderHeadlessPaneText(historicalPricesHeadless, result, args(["AAPL"]), "HP AAPL");
-    expect(text).toContain("2026-10-16 DTD");
+    expect(text).toContain("16 Oct 2026 DTD");
     expect(text).toContain("today so far");
     expect(text).not.toContain("341.995");
 
@@ -656,7 +778,7 @@ test("returns mark a monthly bar whose month runs on, as historical prices do", 
     const text = renderHeadlessPaneText(returnsHeadless, result, input, "RETURN CSCO");
     expect(text).toContain("2026-10 MTD");
     expect(text).toContain("2026-09");
-    expect(text).not.toContain("2026-10-01");
+    expect(text).not.toContain("01 Oct 2026");
     // Without October's bar, September's is complete and dated by its last session.
     const september = createTestHeadlessContext({
       resolveInstrument: async () => ({ symbol: "CSCO", exchange: "NASDAQ" }),
@@ -688,7 +810,7 @@ test("a coin's weekly returns are dated on its own calendar: Sunday closes, and 
     });
     const input = args(["BTC-USD"], { from: "2026-09-28", to: "2026-11-09", interval: "1wk" });
     const text = renderHeadlessPaneText(returnsHeadless, await returnsHeadless.load(input, ctx), input, "RETURN BTC-USD");
-    expect(text).toMatch(/peak [\d,.]+ on 2026-10-04, trough [\d,.]+ on 2026-11-08, not back to the peak by 2026-11-09/);
+    expect(text).toMatch(/peak [\d,.]+ on 04 Oct 2026, trough [\d,.]+ on 08 Nov 2026, not back to the peak by 09 Nov 2026/);
     expect(text).toContain("Sun 27 Sep");
     expect(text).not.toMatch(/Fri \d+ (Sep|Oct|Nov)/);
   } finally {
@@ -722,6 +844,9 @@ test("RETURN without --interval grows its bars with the range, and dates a month
     const monthly = await returnsHeadless.load(args(["VXX"], { range: "ALL", interval: "1mo" }), ctx);
     expect(monthly.metadata!.notices).toContain(
       "Max drawdown -21.6% (monthly closes): peak 35.70 on 2026-03-31, trough 28.00 on 2026-04-30, not back to the peak by 2026-05-29");
+    // The text writes the days first; JSON keeps the notice's days in ISO.
+    expect(monthly.textNotices).toContain(
+      "Max drawdown -21.6% (monthly closes): peak 35.70 on 31 Mar 2026, trough 28.00 on 30 Apr 2026, not back to the peak by 29 May 2026");
   } finally {
     setSystemTime();
   }
@@ -955,9 +1080,9 @@ test("a quarter-only runway flags an offering since its balance sheet even with 
     apiClient: apiClient as HeadlessPaneContext["apiClient"],
   });
   const report = await financialStatementsHeadless.load(args([`${symbol}:NASDAQ`], { statement: "liquidity", period: "quarterly" }), ctx);
-  expect(report.rows.find((row) => row.id === "runway-quarter")?.cells).toEqual([
-    expect.objectContaining({ gap: "not reported" }), expect.objectContaining({ value: 12 }),
-  ]);
+  // The newer quarter has nothing Liquidity reads: it is no column, and a line says so.
+  expect(report.rows.find((row) => row.id === "runway-quarter")?.cells).toEqual([expect.objectContaining({ value: 12 })]);
+  expect(report.notes?.[0]).toBe("2026-09-30 is not in Liquidity yet: none of the lines these ratios read are on file for it.");
   expect(report.notes).toContain("424B4 offering filed 2026-08-01, after the 2026-06-30 balance sheet; cash and runway predate it.");
 });
 

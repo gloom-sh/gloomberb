@@ -1,4 +1,5 @@
 import type { AppConfig } from "../../../types/config";
+import { includedBrokerAccounts } from "../../../brokers/account-choice";
 import { updateKeybindingsConfig } from "../../../app/keybindings/config";
 import { recordCommandBarOpen } from "../../../app/command-bar-intro";
 import { resolveTickerFinancialsQuoteState } from "../../../market-data/quotes/resolution";
@@ -40,6 +41,8 @@ export {
   syncConfigActiveLayoutState,
 };
 export type { AppAction, AppState, CollectionSortPreference, PaneRuntimeState };
+
+const defaultInputCaptureOwner = {};
 
 /** One more open of the empty command bar; past the introduction the count stays put. */
 function countEmptyCommandBarOpen(state: AppState): AppState {
@@ -197,14 +200,17 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, refreshing };
     }
 
-    case "SET_BROKER_ACCOUNTS":
+    case "SET_BROKER_ACCOUNTS": {
+      // An account the user left out of the profile is shown nowhere, whoever read it.
+      const instance = state.config.brokerInstances.find((entry) => entry.id === action.instanceId);
       return {
         ...state,
         brokerAccounts: {
           ...state.brokerAccounts,
-          [action.instanceId]: action.accounts,
+          [action.instanceId]: instance ? includedBrokerAccounts(instance, action.accounts) : action.accounts,
         },
       };
+    }
 
     case "SET_BROKER_SYNC_ERROR": {
       if (!state.config.brokerInstances.some((instance) => instance.id === action.instanceId)) return state;
@@ -247,8 +253,15 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         : { ...state, config };
     }
 
-    case "SET_INPUT_CAPTURED":
-      return { ...state, inputCaptured: action.captured };
+    case "SET_INPUT_CAPTURED": {
+      const owner = action.owner ?? defaultInputCaptureOwner;
+      const owners = state.inputCaptureOwners ?? (state.inputCaptured ? [defaultInputCaptureOwner] : []);
+      const inputCaptureOwners = new Set(owners);
+      if (inputCaptureOwners.has(owner) === action.captured) return state;
+      if (action.captured) inputCaptureOwners.add(owner);
+      else inputCaptureOwners.delete(owner);
+      return { ...state, inputCaptureOwners, inputCaptured: inputCaptureOwners.size > 0 };
+    }
 
     case "SET_EXCHANGE_RATE": {
       const exchangeRates = new Map(state.exchangeRates);

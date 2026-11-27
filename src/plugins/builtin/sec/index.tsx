@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PluginModule } from "../plugin-module";
 import type { SecFilingDocument, SecFilingItem } from "../../../types/data-provider";
+import { apiClient } from "../../../api-client";
+import { useAsyncResource } from "../../../public/react";
+import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT } from "./exchange-filings";
 import { useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { useShortcut } from "../../../react/input";
@@ -9,19 +12,20 @@ import { logFailure } from "../../../utils/log-failure";
 import { instrumentFromTicker } from "../../../market-data/request-types";
 import { useDebouncedPluginPaneState, usePluginAppActions, usePluginPaneState } from "../../runtime";
 import { usePaneSettingValue } from "../../../state/app/context";
-import { Box, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
+import { Box, Text, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { FILL_REST } from "../../../components/ui/fill";
 import { t, tf } from "../../../i18n";
 import { EmptyState, ExternalLinkText, FeedDataTableStackView, PaneLinkMenu, QueryBar, Spinner, TickerBadgeList, usePaneNoticeFooter, useTableLoadMore, type FeedDataTableItem, type FeedDataTableTimeColumn, type PaneHint, type QueryBarFilter } from "../../../components";
 import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
 import { displayWidth } from "../../../utils/format";
 import { formatFilingDate } from "../../../utils/datetime-format";
+import { formatDaysInText, isoDaysInText } from "../../../utils/day-format";
 import type { DetailFact } from "../../../components/reader/detail-reader";
 import type { ThemeColors } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import { useOpenDescription } from "../shared/open-description";
 import { toneColor } from "../shared/research-cells";
-import { parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
+import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 import { fundFactsAbroadKey, hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
 import { fundAbroadProfile, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
 import { listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
@@ -43,6 +47,7 @@ import {
   filingPreviewTruncated,
 } from "./filing-documents";
 import {
+  buildFilingContentPreviews,
   buildInlineFilingContentTargets,
   useSecFilingContentCache,
 } from "./filing-content";
@@ -103,7 +108,7 @@ function buildDetailBodyWithDocuments({
   documents,
   documentsLoading,
   documentsError,
-  contentCache,
+  previews,
   contentErrors,
   primaryContent,
 }: {
@@ -112,7 +117,7 @@ function buildDetailBodyWithDocuments({
   documentsLoading: boolean;
   documentsError: string | null;
   contentErrors: Map<string, string>;
-  contentCache: Map<string, string | null>;
+  previews: Map<string, string | null>;
   primaryContent: string;
 }): string {
   const lines: string[] = [];
@@ -135,8 +140,8 @@ function buildDetailBodyWithDocuments({
     lines.push("", "Inline Exhibits");
     for (const document of exhibits) {
       const key = documentContentKey(filing, document);
-      const hasContent = contentCache.has(key);
-      const content = contentCache.get(key);
+      const hasContent = previews.has(key);
+      const content = previews.get(key);
       lines.push("", documentHeading(document));
       lines.push(contentErrors.has(key) && !content
         ? `Exhibit content unavailable: ${contentErrors.get(key)}`
@@ -177,11 +182,15 @@ function toFeedItems(
   loadingDocuments: boolean,
   documentsError: string | null,
   contentErrors: Map<string, string>,
+  previews: Map<string, string | null>,
   /** The stories that report the open filing, a Form 4, each a fact that opens it. */
   openStories: { accession: string; stories: readonly FilingStory[]; open: (story: FilingStory) => void } | null = null,
 ): FeedDataTableItem[] {
   // A Form 144 names its seller freely; the insider forms read beside it say which way round.
-  const knownOwners = filings.flatMap((filing) => ownerNames(filing.form, contentCache.get(filing.accessionNumber)));
+  const knownOwners = filings.flatMap((filing) => [
+    ...ownerNames(filing.form, contentCache.get(filing.accessionNumber)),
+    ...(filing.form4?.ownerName ? [filing.form4.ownerName] : []),
+  ]);
   return filings.map((filing) => {
     const displayTitle = getFilingDisplayTitle(filing);
     const acceptedAt = secReportedAcceptance(filing);
@@ -189,7 +198,8 @@ function toFeedItems(
     const hasFetchedContent = contentCache.has(filing.accessionNumber);
     const fetchedContent = contentCache.get(filing.accessionNumber);
     const isOwnership = OWNERSHIP_FORMS.has(filing.form.trim());
-    const fallbackBody = hasFetchedContent && !loadingContent && !fetchedContent
+    const preview = previews.get(filing.accessionNumber);
+    const fallbackBody = hasFetchedContent && !loadingContent && !preview
       ? `${buildDetailBody(filing)}\n\nReadable filing content was not available for this document.`
       : buildDetailBody(filing);
 
@@ -205,14 +215,14 @@ function toFeedItems(
       ? "Loading filing content..."
       : contentErrors.has(filing.accessionNumber) && !fetchedContent
         ? `Filing content unavailable: ${contentErrors.get(filing.accessionNumber)}`
-        : form4Detail ?? fetchedContent ?? fallbackBody;
+        : form4Detail ?? preview ?? fallbackBody;
     const detailBody = selected
       ? buildDetailBodyWithDocuments({
           filing,
           documents: selectedDocuments,
           documentsLoading: loadingDocuments,
           documentsError,
-          contentCache,
+          previews,
           contentErrors,
           primaryContent: primaryDetailBody,
         })
@@ -243,12 +253,16 @@ function toFeedItems(
         : []),
     ];
 
+    // A ticker shared by several filers names the filer on each row. A period end or fund year reads day first
+    // and exports as its ISO day.
+    const title = formatDaysInText(showIssuer && filing.companyName ? `${filing.companyName}: ${summary}` : summary);
+    const titleValue = isoDaysInText(title);
     return {
       id: filing.accessionNumber,
       eyebrow: filing.form,
       eyebrowColor: toneColor(filingTone(filing, direction), colors),
-      // A ticker shared by several filers names the filer on each row.
-      title: showIssuer && filing.companyName ? `${filing.companyName}: ${summary}` : summary,
+      title,
+      ...(titleValue !== title ? { titleValue } : {}),
       timestamp: filing.filingDate,
       detailTitle: enrichedTitle,
       detailFacts: facts,
@@ -258,7 +272,7 @@ function toFeedItems(
         ...(acceptedAt ? [`SEC-reported acceptance ${acceptedAt}`] : []),
         `Accession ${filing.accessionNumber}`,
         ...(secFilingItemCodes(filing.items) ? [`Items ${secFilingItemCodes(filing.items)}`] : []),
-        ...(filingPreviewTruncated(filing, selected ? selectedDocuments : [], contentCache)
+        ...(selected && filingPreviewTruncated(filing, selectedDocuments, previews)
           ? ["Preview truncated. Open the SEC filing for the complete documents and terms."] : []),
       ],
       detailBody,
@@ -336,16 +350,25 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   );
   // The fund view (ETF) has its own groups; each view keeps its own choice.
   const groups = forms ? FUND_FORM_GROUPS : COMPANY_FORM_GROUPS;
+  const local = ticker && !forms && eligibleTicker ? localFilingListing(ticker.metadata.ticker, ticker.metadata.exchange) : null;
+  const localSymbol = local?.symbol;
+  const localVenue = local?.exchange;
+  const localForms = exchangeFilingForms(localVenue);
+  const hasLocalForms = localForms.length > 0;
   const [storedGroup, setFormGroup] = usePluginPaneState<string>(forms ? "fundFormGroup" : "formGroup", ALL_FORMS);
-  const formGroup = groups.some((group) => group.value === storedGroup) ? storedGroup : ALL_FORMS;
+  const localForm = localForms.find(form => form.value === storedGroup);
+  const localKind = localForm?.kind;
+  const presentations = localKind === PRESENTATIONS_FORM;
+  const formGroup = localKind || groups.some((group) => group.value === storedGroup) ? storedGroup : ALL_FORMS;
   // A ticker can map to more than one filer (CIK); each can be listed alone.
   const issuers = useMemo(() => secFilingIssuers(formFilings), [formFilings]);
   const [storedIssuer, setIssuer] = usePluginPaneState<string>("issuerCik", ALL_FORMS);
   const issuerCik = issuers.some((issuer) => issuer.cik === storedIssuer) ? storedIssuer : ALL_FORMS;
   const scopedFilings = useMemo(() => {
+    if (localKind) return NO_FILINGS;
     const grouped = filterFilingsByGroup(formFilings, groups, formGroup);
     return issuerCik === ALL_FORMS ? grouped : grouped.filter((filing) => filing.cik === issuerCik);
-  }, [formFilings, formGroup, groups, issuerCik]);
+  }, [formFilings, formGroup, groups, issuerCik, localKind]);
   // A bank files a pricing supplement for each note it sells, hundreds a week, which bury its
   // reports; they stay out until asked for, counted among the filings the other filters keep.
   const [showSupplements, setShowSupplements] = usePluginPaneState<boolean>("pricingSupplements", false);
@@ -356,39 +379,93 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     () => (showSupplements || supplementCount === 0 ? scopedFilings : scopedFilings.filter((filing) => !isSupplement(filing))),
     [isSupplement, scopedFilings, showSupplements, supplementCount],
   );
+  const host = useRendererHost();
+  const readLocal = useCallback(() => apiClient.getCloudExchangeAnnouncements({
+    symbol: localSymbol!,
+    exchange: localVenue!,
+    limit: localVenue === "HOSE" && !localKind
+      ? RECENT_EXCHANGE_FILING_LIMIT : exchangeFilingHistoryLimit(localVenue, localKind),
+    ...(localKind ? { kind: localKind } : {}),
+  }), [localSymbol, localVenue, localKind]);
+  const localFeed = useAsyncResource(localSymbol && localVenue ? readLocal : null);
+  const [archiveSymbol, setArchiveSymbol] = useState<string | undefined>();
+  const showLocalFilings = !!localKind || (formGroup === ALL_FORMS && issuerCik === ALL_FORMS);
+  const hasOlderLocalFilings = showLocalFilings && localVenue === "HOSE" && localFeed.data !== null
+    && (localFeed.data.total ?? 0) > localFeed.data.announcements.length;
+  // HOSE's longer read can be slow. Keep the recent notices while it loads,
+  // including when opening a saved link to an older filing.
+  const openOlderFiling = openItemId?.startsWith("exchange:") &&
+    !localFeed.data?.announcements.some(item => `exchange:${item.url}` === openItemId);
+  const readOlderFilings = hasOlderLocalFilings && (archiveSymbol === localSymbol || openOlderFiling);
+  useEffect(() => {
+    if (hasOlderLocalFilings && openOlderFiling) setArchiveSymbol(localSymbol);
+  }, [hasOlderLocalFilings, openOlderFiling, localSymbol]);
+  const readArchive = useCallback(() => apiClient.getCloudExchangeAnnouncements({
+    symbol: localSymbol!,
+    exchange: localVenue!,
+    limit: exchangeFilingHistoryLimit(localVenue),
+  }), [localSymbol, localVenue]);
+  const archiveFeed = useAsyncResource(readOlderFilings ? readArchive : null);
+  const localData = archiveFeed.data ?? localFeed.data;
+  const localLoading = localFeed.loading || archiveFeed.loading;
+  const localError = archiveFeed.error ?? localFeed.error;
+  const localRows = useMemo(() => {
+    if (!localData || !showLocalFilings) return [];
+    const rows = localFilingRows(localData, showSupplements);
+    if (!archiveFeed.data?.stale || !localFeed.data) return rows;
+    const recent = localFilingRows(localFeed.data, showSupplements);
+    const known = new Set(recent.map(row => row.documentKey));
+    return [...recent, ...rows.filter(row => !known.has(row.documentKey))];
+  }, [localData, localFeed.data, archiveFeed.data, showLocalFilings, showSupplements]);
+
+  const openLocal = localRows.find(row => `exchange:${row.url}` === openItemId);
+  const timeline = useMemo(() => {
+    const sec = filings.map(filing => ({ id: filing.accessionNumber, date: +new Date(filing.filingDate), filing }));
+    if (!localRows.length) return sec;
+    return [...sec, ...localRows.map(row => ({ id: `exchange:${row.url}`, date: Date.parse(row.filedAt), filing: null }))]
+      .sort((a, b) => b.date - a.date);
+  }, [filings, localRows]);
   const filterHistoryCapped = !!forms && issuerFilings.length >= SEC_FILING_FETCH_LIMIT;
   const [visibleCount, setVisibleCount] = useState(SEC_FILING_PAGE_SIZE);
-  const visibleFilings = useMemo(() => filings.slice(0, visibleCount), [filings, visibleCount]);
+  const visible = useMemo(() => timeline.slice(0, visibleCount), [timeline, visibleCount]);
+  const visibleFilings = useMemo(() => visible.flatMap(item => item.filing ? [item.filing] : []), [visible]);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
   const loadMore = useTableLoadMore(
     scrollRef,
-    visibleCount < filings.length,
-    () => setVisibleCount((current) => Math.min(filings.length, current + SEC_FILING_PAGE_SIZE)),
+    visibleCount < timeline.length || (hasOlderLocalFilings && !readOlderFilings),
+    () => {
+      if (visibleCount < timeline.length) {
+        setVisibleCount((current) => Math.min(timeline.length, current + SEC_FILING_PAGE_SIZE));
+      } else {
+        setArchiveSymbol(localSymbol);
+        setVisibleCount((current) => current + SEC_FILING_PAGE_SIZE);
+      }
+    },
   );
   useEffect(() => {
     setVisibleCount(SEC_FILING_PAGE_SIZE);
   }, [ticker?.metadata.ticker, ticker?.metadata.exchange, formsSetting, formGroup, issuerCik, showSupplements]);
-  const loading = filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing";
+  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing");
   // A restored or shared open filing can sit past the first page, or be gone
   // from the feed entirely.
   useEffect(() => {
-    if (!openItemId || filings.length === 0) return;
-    const index = filings.findIndex((filing) => filing.accessionNumber === openItemId);
+    if (!openItemId || !timeline.length) return;
+    const index = timeline.findIndex(item => item.id === openItemId);
     if (index < 0) {
       // A pricing supplement opened from the command bar shows the supplements rather than closing.
       const supplement = !showSupplements && scopedFilings.some((filing) => filing.accessionNumber === openItemId && isSupplement(filing));
       if (supplement) setShowSupplements(true);
-      else if (!loading) setOpenItemId(null);
+      else if (!loading && !localLoading && !archiveFeed.error) setOpenItemId(null);
       return;
     }
     if (index >= visibleCount) {
       setVisibleCount(Math.ceil((index + 1) / SEC_FILING_PAGE_SIZE) * SEC_FILING_PAGE_SIZE);
     }
-  }, [filings, isSupplement, loading, openItemId, scopedFilings, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
-  const error = filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
+  }, [timeline, isSupplement, loading, localLoading, archiveFeed.error, openItemId, scopedFilings, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
+  const error = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
   // Hosted, the only filings source is Gloom Cloud, which needs an account.
   const cloudSession = useResearchCloudSession();
-  const authWall = formFilings.length === 0 && isCloudSessionRequired(error);
+  const authWall = !localLoading && !localRows.length && (!!localKind || formFilings.length === 0) && (isCloudSessionRequired(error) || isCloudSessionRequired(localError));
 
   const openFiling = openItemId
     ? filings.find((filing) => filing.accessionNumber === openItemId) ?? null
@@ -415,21 +492,21 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   // in their text, so the ones around the cursor are read after it, one at a
   // time, for their rows; the rest of the list is never queued, which would
   // fire dozens of requests for rows nobody looks at. Read text is cached.
-  const selectedFiling = visibleFilings[selectedIdx];
+  const selectedFiling = visible[selectedIdx]?.filing;
   // The rows on screen, as a share of the list so it holds for terminal rows and desktop pixels alike.
   const [onScreen, setOnScreen] = useState({ first: 0, count: height });
   const trackScroll = useCallback(() => {
     loadMore();
     const box = scrollRef.current;
-    if (!box?.viewport || !(box.scrollHeight > 0) || visibleFilings.length === 0) return;
-    const first = Math.floor((box.scrollTop / box.scrollHeight) * visibleFilings.length);
-    const count = Math.ceil((box.viewport.height / box.scrollHeight) * visibleFilings.length) + 1;
+    if (!box?.viewport || !(box.scrollHeight > 0) || visible.length === 0) return;
+    const first = Math.floor((box.scrollTop / box.scrollHeight) * visible.length);
+    const count = Math.ceil((box.viewport.height / box.scrollHeight) * visible.length) + 1;
     setOnScreen((current) => (current.first === first && current.count === count ? current : { first, count }));
-  }, [loadMore, visibleFilings.length]);
+  }, [loadMore, visible.length]);
   const nearbyOwnership = useMemo(() => [
     ...(selectedFiling ? [selectedFiling] : []),
-    ...visibleFilings.slice(onScreen.first, onScreen.first + Math.min(OWNERSHIP_ROWS_READ, onScreen.count)),
-  ].map(rowSummaryTarget).filter((target): target is SecFilingItem => !!target), [onScreen, selectedFiling, visibleFilings]);
+    ...visible.slice(onScreen.first, onScreen.first + Math.min(OWNERSHIP_ROWS_READ, onScreen.count)).flatMap(item => item.filing ? [item.filing] : []),
+  ].map(rowSummaryTarget).filter((target): target is SecFilingItem => !!target), [onScreen, selectedFiling, visible]);
   const viewedTargets = useMemo(() => [
     ...(openFiling ? [openFiling] : []),
     ...buildInlineFilingContentTargets(openFiling, openDocuments),
@@ -439,6 +516,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     scopeKey: `${ticker?.metadata.ticker ?? "none"}:${ticker?.metadata.exchange ?? ""}:${eligibleTicker}`,
     targets: contentTargets,
   });
+  const previews = useMemo(() => buildFilingContentPreviews(viewedTargets, contentCache), [viewedTargets, contentCache]);
   const loadingContent = !!openFiling && (!contentCache.has(openFiling.accessionNumber) || loadingKey === openFiling.accessionNumber);
   const activeContentError = [openFiling, ...buildInlineFilingContentTargets(openFiling, openDocuments)]
     .filter((target): target is SecFilingItem => !!target)
@@ -473,6 +551,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   useShortcut((event) => {
     if (!isPlainKey(event, "r")) return;
     refresh();
+    if (localVenue) (readOlderFilings ? archiveFeed : localFeed).reload();
     if (forms && eligibleTicker) reloadFacts();
   }, { enabled: focused, scope: "sec" });
   // Signing in must retry the request the wall was shown for.
@@ -483,11 +562,12 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     refresh();
   }, [cloudSession.requestKey, refresh]);
 
+  const itemCount = visible.length;
   useEffect(() => {
-    if (visibleFilings.length > 0 && selectedIdx >= visibleFilings.length) {
-      setSelectedIdx(Math.max(0, visibleFilings.length - 1));
+    if (itemCount > 0 && selectedIdx >= itemCount) {
+      setSelectedIdx(Math.max(0, itemCount - 1));
     }
-  }, [selectedIdx, setSelectedIdx, visibleFilings.length]);
+  }, [selectedIdx, setSelectedIdx, itemCount]);
 
   // The pane's own ticker opens its description; a fund or equity both have one.
   const issuerTicker = useMemo(() => (ticker && paneType ? {
@@ -502,27 +582,29 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     registrationId: "sec",
     focused,
     // A current report links its press release, where its figures are, when its index names one.
-    url: openFiling ? openFiling.pressReleaseUrl ?? openFiling.filingUrl : factsUrl ?? abroadPage ?? announcements?.url,
-    source: openFiling ? openFiling.form : facts?.covered ? listNames(fundFactPublishers(facts)) : facts?.note ? facts.note.filing.form : announcements?.name ?? null,
-    label: openFiling ? openFiling.pressReleaseUrl ? "press release" : "filing"
+    url: openLocal ? openLocal.url : openFiling ? openFiling.pressReleaseUrl ?? openFiling.filingUrl
+      : factsUrl ?? abroadPage ?? (localKind ? localData?.page : null) ?? announcements?.url,
+    source: openLocal ? openLocal.source : openFiling ? openFiling.form : facts?.covered ? listNames(fundFactPublishers(facts)) : facts?.note ? facts.note.filing.form : announcements?.name ?? null,
+    label: openLocal ? "filing" : openFiling ? openFiling.pressReleaseUrl ? "press release" : "filing"
       : factsUrl ? "source" : abroadPage ? "issuer page" : announcements ? "announcements" : "filing",
     // Rows read in the background for their insiders do not hold up the pane.
-    loading: loading || loadingDocuments || (!!loadingKey && viewedTargets.some((target) => target.accessionNumber === loadingKey)),
-    error: authWall ? null : error ?? detailError,
+    loading: loading || localLoading || loadingDocuments || (!!loadingKey && viewedTargets.some((target) => target.accessionNumber === loadingKey)),
+    error: authWall ? null : error ?? detailError ?? localError,
+    stale: (!!localKind || !!archiveFeed.data) && localData?.stale === true,
     hints,
-    showOpenHint: !!(openFiling ? openFiling.filingUrl : factsUrl ?? abroadPage ?? announcements),
+    showOpenHint: !!openLocal || !!(openFiling ? openFiling.filingUrl : factsUrl ?? abroadPage ?? announcements),
   });
 
   // A foreign line's filings are its company's, read from the home line.
   useCompanyDataFooter(issuerFilings[0]?.companyFrom, !openFiling);
   usePaneNoticeFooter({
     registrationId: "sec:form-filter",
-    notices: filterHistoryCapped
+    notices: (localRows.length || localKind) && localData?.coverage ? [localData.coverage] : filterHistoryCapped
       ? [`Only the ${SEC_FILING_FETCH_LIMIT.toLocaleString("en-US")} most recent filings of this issuer were searched; older fund filings are not listed.`]
       : [],
     focused,
     enabled: !openFiling,
-    title: "Fund filings",
+    title: localKind ? localForm?.label : "Fund filings",
   });
 
   const queryFilters = useMemo<QueryBarFilter[]>(() => [
@@ -531,10 +613,14 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       label: "Form",
       value: formGroup,
       defaultValue: ALL_FORMS,
-      options: [{ value: ALL_FORMS, label: forms ? "All fund forms" : "All forms" }, ...groups.map((group) => ({ value: group.value, label: group.label }))],
+      options: [
+        { value: ALL_FORMS, label: forms ? "All fund forms" : "All forms" },
+        ...localForms.map(({ value, label }) => ({ value, label })),
+        ...groups.map((group) => ({ value: group.value, label: group.label })),
+      ],
       onChange: (value: string) => { setFormGroup(value); setSelectedIdx(0, { immediate: true }); setOpenItemId(null); },
     },
-    ...(issuers.length > 1 ? [{
+    ...(!localKind && issuers.length > 1 ? [{
       id: "issuer",
       label: "Filer",
       value: issuerCik,
@@ -551,9 +637,9 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       defaultValue: false,
       onChange: (value: boolean) => { setShowSupplements(value); setSelectedIdx(0, { immediate: true }); setOpenItemId(null); },
     }] : []),
-  ], [formGroup, forms, groups, issuerCik, issuers, setFormGroup, setIssuer, setOpenItemId, setSelectedIdx, setShowSupplements, showSupplements, supplementCount]);
+  ], [formGroup, forms, groups, issuerCik, issuers, localForms, localKind, setFormGroup, setIssuer, setOpenItemId, setSelectedIdx, setShowSupplements, showSupplements, supplementCount]);
   // The ticker and the filer once, beside the filters: every row is their filing.
-  const issuerMeta = issuers.length === 1 ? secIssuerLabel(issuers[0]!).replace(/CIK 0+/, "CIK ") : undefined;
+  const issuerMeta = !localKind && issuers.length === 1 ? secIssuerLabel(issuers[0]!).replace(/CIK 0+/, "CIK ") : undefined;
   const queryBar = (
     <QueryBar
       width={width}
@@ -601,19 +687,20 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     )
     : body;
   if (authWall) return withFacts(<SignInWall placement="sec-signin" action="view SEC filings" needsVerification={cloudSession.needsVerification} />);
-  if (loading && filings.length === 0) return withFacts(<Spinner label="Loading SEC filings..." />);
+  if (!hasLocalForms && (loading || localLoading) && filings.length === 0 && !localRows.length) return withFacts(<Spinner label="Loading SEC filings..." />);
   // The fund view keeps its facts and query bar over an empty or failed filings list, which says why in the table.
-  if (!forms && error && formFilings.length === 0) return <EmptyState title="SEC filings unavailable." message={error} />;
-  if (!forms && formFilings.length === 0) {
+  const feedError = localError ?? error;
+  if (!forms && !hasLocalForms && feedError && formFilings.length === 0 && !localRows.length) return <EmptyState title="Filings unavailable." message={feedError} />;
+  if (!forms && !hasLocalForms && formFilings.length === 0 && !localRows.length) {
     // A company from abroad that files nothing with the SEC says so and links its exchange's announcements, as `filings` does.
     if (equityAbroad) {
       const listing = { symbol: parsePublicTickerKey(ticker.metadata.ticker).symbol, exchange: equityAbroad, name: ticker.metadata.name ?? null };
       return <NoSecReportsNotice notice={noSecReportsNotice(listing)} announcements={announcements} />;
     }
-    return renderFilingNotice(`No recent SEC filings for ${ticker.metadata.ticker}.`);
+    return renderFilingNotice(`No recent SEC filings for ${displayTickerKey(ticker.metadata.ticker)}.`);
   }
   const symbol = ticker.metadata.ticker;
-  const fundEmptyTitle = error ? t("SEC filings unavailable.") : tf("No fund filings for {symbol}.", { symbol });
+  const fundEmptyTitle = error ? t("SEC filings unavailable.") : tf("No fund filings for {symbol}.", { symbol: displayTickerKey(symbol) });
   // A trust (IBIT, GLD) files 10-Ks and 10-Qs, not fund forms.
   const fundEmptyHint = error ?? (issuerFilings.length > 0 ? tf("Its other filings: SEC {symbol}.", { symbol }) : undefined);
   if (forms && (facts?.covered || facts?.note) && formFilings.length === 0 && !error) {
@@ -628,38 +715,64 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     );
   }
 
+  const secItems = toFeedItems(
+    colors,
+    issuerTicker,
+    issuers.length > 1 && issuerCik === ALL_FORMS,
+    visibleFilings,
+    openFiling?.accessionNumber,
+    contentCache,
+    loadingContent,
+    openDocuments,
+    loadingDocuments,
+    documentsError,
+    contentErrors,
+    previews,
+    storyLinks,
+  );
+  let items = secItems;
+  if (localRows.length) {
+    const byId = new Map(secItems.map(item => [item.id, item]));
+    for (const row of localRows) {
+      const id = `exchange:${row.url}`;
+      byId.set(id, { id, title: row.filing, timestamp: row.filedAt, eyebrow: row.source,
+        detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Filed", value: formatFilingDate(row.filedAt) },
+          { label: "Document", value: row.source, link: { label: "Open filing", onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
+        detailMeta: [row.form, formatFilingDate(row.filedAt)],
+      });
+    }
+    items = visible.map(item => byId.get(item.id)!);
+  }
   return (
     <FeedDataTableStackView
       width={width}
       height={height}
       focused={focused}
-      items={toFeedItems(
-        colors,
-        issuerTicker,
-        issuers.length > 1 && issuerCik === ALL_FORMS,
-        visibleFilings,
-        openFiling?.accessionNumber,
-        contentCache,
-        loadingContent,
-        openDocuments,
-        loadingDocuments,
-        documentsError,
-        contentErrors,
-        storyLinks,
-      )}
+      items={items}
       selectedIdx={selectedIdx}
       onSelect={setSelectedIdx}
       openItemId={openItemId}
       onOpenItemIdChange={setOpenItemId}
       prefetchDetail={prefetchDocuments}
       rootBefore={factsSummary ? <Box flexDirection="column" flexShrink={0}>{queryBar}{factsSummary}</Box> : queryBar}
-      sourceLabel="Form"
+      sourceLabel={localRows.length ? "Source / form" : "Form"}
       titleLabel="Filing"
-      timeColumn={FILED_COLUMN}
-      emptyStateTitle={forms && formFilings.length === 0 ? fundEmptyTitle
+      timeColumn={localRows.some(row => row.dateBasis === "catalogue") ? { ...FILED_COLUMN, label: "Date" } : FILED_COLUMN}
+      emptyStateTitle={presentations
+        ? localLoading ? "Loading presentations..."
+          : localError || localData?.stale ? "Presentation archive unavailable or incomplete."
+            : "No investor conference presentations in the past year."
+        : hasLocalForms && (loading || localLoading) ? "Loading filings..."
+        : hasLocalForms && feedError ? "Filings unavailable."
+        : localKind === "ownership" ? emptyOwnershipArchive(localData?.stale)
+        : localKind === "results" ? localFeed.data?.stale
+          ? "Results archive unavailable or incomplete."
+          : "No results or presentations in the exchange archive."
+        : forms && formFilings.length === 0 ? fundEmptyTitle
         : supplementCount > 0 && !showSupplements ? "Only pricing supplements."
         : formGroup === ALL_FORMS ? "No SEC filings." : "No filings of these forms."}
-      emptyStateHint={forms && formFilings.length === 0 ? fundEmptyHint
+      emptyStateHint={hasLocalForms && feedError ? feedError
+        : forms && formFilings.length === 0 ? fundEmptyHint
         : supplementCount > 0 && !showSupplements ? "Turn on Pricing supplements to list them." : undefined}
       scrollRef={scrollRef}
       onBodyScrollActivity={trackScroll}
@@ -689,7 +802,7 @@ export const secModule: PluginModule = {
         id: "sec-pane",
         paneId: "sec",
         label: "SEC",
-        description: "Recent SEC filings for the selected ticker.",
+        description: "SEC filings and covered exchange disclosures for the selected ticker.",
         keywords: ["sec", "filings", "10-k", "10-q", "8-k"],
         shortcut: "SEC",
         shortcutAliases: ["CF"],
@@ -714,8 +827,8 @@ export const secModule: PluginModule = {
     },
   ],
 
+  caches: [fundFactsCache],
   setup(ctx) {
-    fundFactsCache.attach(ctx.persistence);
     ctx.registerCommandBarSearchProvider(createSecFilingSearchProvider(ctx));
     ctx.registerTickerResearchTab({
       id: "sec",
@@ -728,7 +841,6 @@ export const secModule: PluginModule = {
     });
   },
   dispose() {
-    fundFactsCache.reset();
     resetSecFilingFocusRequests();
   },
 };

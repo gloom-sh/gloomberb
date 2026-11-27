@@ -40,6 +40,7 @@ function companyBundle(symbol: string, state: Exclude<JobsCompanyState, { kind: 
         title: "Summary",
         entries: [
           { label: "Open roles", value: summary.openCount, formatted: formatNumber(summary.openCount, 0) },
+          ...(summary.coverage.boardScope ? [{ label: "Board coverage", value: summary.coverage.boardScope }] : []),
           ...(summary.openPerThousandEmployees != null
             ? [{ label: "Per 1,000 employees", value: summary.openPerThousandEmployees, formatted: formatNumber(summary.openPerThousandEmployees, 1) }]
             : []),
@@ -80,7 +81,7 @@ function companyBundle(symbol: string, state: Exclude<JobsCompanyState, { kind: 
           { key: "function", header: "Function" },
           { key: "count", header: "Open", align: "right", format: (value) => formatNumber(Number(value), 0) },
           { key: "share", header: "Share", align: "right", format: (value) => formatShare(Number(value)) },
-          { key: "previous", header: "30d ago", align: "right", format: (value) => (value == null ? MISSING_VALUE : formatNumber(Number(value), 0)) },
+          { key: "previous", header: "30d ago", align: "right", omitWhenEmpty: true, format: (value) => (value == null ? MISSING_VALUE : formatNumber(Number(value), 0)) },
         ],
         rows: summary.functions.map((bucket) => ({ function: bucket.label, count: bucket.count, share: bucket.share, previous: bucket.previous })),
       },
@@ -90,7 +91,7 @@ function companyBundle(symbol: string, state: Exclude<JobsCompanyState, { kind: 
           { key: "country", header: "Country" },
           { key: "count", header: "Open", align: "right", format: (value) => formatNumber(Number(value), 0) },
           { key: "share", header: "Share", align: "right", format: (value) => formatShare(Number(value)) },
-          { key: "previous", header: "30d ago", align: "right", format: (value) => (value == null ? MISSING_VALUE : formatNumber(Number(value), 0)) },
+          { key: "previous", header: "30d ago", align: "right", omitWhenEmpty: true, format: (value) => (value == null ? MISSING_VALUE : formatNumber(Number(value), 0)) },
         ],
         rows: summary.countries.slice(0, 12).map((bucket) => ({ country: bucket.label, count: bucket.count, share: bucket.share, previous: bucket.previous })),
       },
@@ -127,7 +128,7 @@ function companyBundle(symbol: string, state: Exclude<JobsCompanyState, { kind: 
           { key: "function", header: "Function" },
           { key: "location", header: "Location" },
           { key: "postedAt", header: "Posted" },
-          { key: "pay", header: "Pay", align: "right" },
+          { key: "pay", header: "Pay", align: "right", omitWhenEmpty: true },
         ],
         rows: roles.map((row) => ({
           title: row.title,

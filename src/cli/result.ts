@@ -44,6 +44,8 @@ import {
   exportRetrievalCell,
   exportSource,
   exportSourceLines,
+  rowsDatedApart,
+  withRowsDatedApart,
   type ExportIdentity,
   type ExportSource,
 } from "./export-source";
@@ -141,8 +143,15 @@ export interface CliResultRenderOptions<T = unknown, Row = Record<string, unknow
    * `symbol` and `currency` fields say it, as far as they go.
    */
   exportIdentity?: ExportIdentity | ((row: Row) => ExportIdentity);
+  /**
+   * What a row's own `as_of` is the as-of of when the rows are dated apart and
+   * it is not the row itself: `history` of several symbols dates each bar by
+   * its symbol's bars (`"symbol"`), so no bar reads as dated by its own day.
+   */
+  exportAsOfOf?: string;
   /** What CSV says after the source lines as `# note:` lines: what the rows do not show, such as where a series begins. */
   exportNotes?: readonly string[];
+  csvTrailingColumns?: readonly string[];
   /**
    * The rows are statistics dated by a period and a release (`econ`, `fred`):
    * CSV and NDJSON rows also end with `period`, `released` and `retrieved`
@@ -625,7 +634,10 @@ function serializeCliRows<T, Row extends Record<string, unknown>>(
       exportRetrievalCell(cited),
       appended,
     );
-    return withCsvFooter(csv, [...exportSourceLines(cited), ...cutNote, ...(renderOptions.exportNotes ?? []).map((note) => `note: ${note}`)]);
+    // Rows dated apart: the observation date is the newest row's, not each row's.
+    const datedApart = rowsDatedApart(rows.map((row) => exportIdentityCells(cited, rowIdentity(row as Row, renderOptions.exportIdentity))[4]));
+    const sourceLines = datedApart ? withRowsDatedApart(exportSourceLines(cited), cited, renderOptions.exportAsOfOf) : exportSourceLines(cited);
+    return withCsvFooter(csv, [...sourceLines, ...cutNote, ...(renderOptions.exportNotes ?? []).map((note) => `note: ${note}`)]);
   }
   if (renderOptions.text) {
     return cliText(renderOptions.text(result.data));
@@ -756,8 +768,11 @@ export function printCliResult<T, Row extends Record<string, unknown> = Record<s
     ? renderForFile(() => serializeCliResult(cells, options, renderOptions))
     : serializeCliResult(cells, options, renderOptions));
   const { csv, footer } = options.format === "csv" ? splitCsvFooter(serialized) : { csv: serialized, footer: [] };
+  const tables = renderOptions.tables?.tables;
+  const rowNotes = options.format === "csv" && tables?.some((table) => table.rowNotes)
+    ? tables.flatMap((table) => table.columns.length > 0 ? table.rows.map((_, index) => table.rowNotes?.[index]) : []) : undefined;
   const output = options.format === "csv" ? portableCsv(serialized, result.warnings,
-    [...renderOptions.exportNotes ?? [], ...renderOptions.footnote ? [renderOptions.footnote] : []]) : csv;
+    [...renderOptions.exportNotes ?? [], ...renderOptions.footnote ? [renderOptions.footnote] : []], renderOptions.csvTrailingColumns, rowNotes) : csv;
   if (toFile) fileExport.push(output);
   // Bun's console writer can truncate a large pipe write after stdout has been
   // initialized. The stream queues the remaining bytes until the reader drains.

@@ -8,7 +8,7 @@ import { createDefaultConfig } from "../../../types/config";
 import type { HeadlessPaneContext, HeadlessPaneLoadArgs, HeadlessRowsResult } from "../../../types/headless";
 import { membersHeadless } from "./headless";
 import { membersPlugin } from "./index";
-import { canonicalFund } from "./model";
+import { canonicalFund, coveredFund, stockListingInput } from "./model";
 import { board } from "./test-fixture";
 
 afterEach(() => setSystemTime());
@@ -28,6 +28,15 @@ test("MEMB index arguments reach the fund service without requiring a stock quot
   }
   // Bare listings must not be redirected to an unrelated tracking fund.
   for (const ticker of ["MID", "SML"]) expect(canonicalFund(ticker)).toBe(ticker);
+});
+
+test("SPY opens its own holdings where the server lists SPY, and IVV's where an older server still names SPY as IVV's alias", () => {
+  expect(canonicalFund("SPY")).toBe("SPY");
+  const ivv = { ticker: "IVV", name: "S&P 500", aliases: ["SPX"], changes: "sp500" as const, asOf: "2026-11-20" };
+  const spy = { ticker: "SPY", name: "S&P 500", aliases: [] as string[], changes: "none" as const, asOf: "2026-11-20" };
+  expect(coveredFund([ivv, spy], "SPY")?.ticker).toBe("SPY");
+  expect(coveredFund([ivv, spy], "SPX")?.ticker).toBe("IVV");
+  expect(coveredFund([{ ...ivv, aliases: ["SPY", "SPX"] }], "SPY")?.ticker).toBe("IVV");
 });
 
 test("a Pro account's report is live only while a session trades, and as of the close otherwise", async () => {
@@ -70,9 +79,9 @@ test("a stock lists the ETFs holding it; an N-PORT fund's holdings say their rep
   expect(stock.rows.map((row) => [row.ticker, Number((row.weight as number).toFixed(2)), row.asOf, row.holdings])).toEqual([
     ["IVV", 7.12, "2026-11-05", "as of 5 Nov 2026 (daily file)"], ["ARKK", 3.7, "2026-07-31", "as of 31 Jul 2026 (N-PORT, filed 22 Sep)"]]);
   expect((stock.metadata as { notices: string[] }).notices[0]).toBe("2 of 2 ETFs looked through hold NVDA: 1 covered fund from daily holdings files, 1 from their latest SEC N-PORT reports.")
-  // A listing abroad is not looked up by its local code.
-  expect((await load("INFY:NSE")).empty).toContain("US ticker");
-  expect(asked).toEqual(["NVDA"]);
+  expect((await load("NVDA:NASDAQ")).rows).toEqual(stock.rows);
+  await expect(load("AIR:EPA")).rejects.toThrow("Funds holding this listing are not available on this server yet.");
+  expect(asked).toEqual(["NVDA", "NVDA", "AIR:EPA"]);
   // An exported row read alone still says what the holdings are as of: the fund's report date, filing day and link.
   expect(stock.rows[1]).toMatchObject({ filedOn: "2026-09-22", sourceUrl: report });
   expect(stock.columns!.map((column) => column.key)).toEqual(expect.arrayContaining(["asOf", "filedOn", "sourceUrl"]));
@@ -87,4 +96,57 @@ test("a stock lists the ETFs holding it; an N-PORT fund's holdings say their rep
   // The list names the fund as it is, its basis in its own column.
   const list = await load("");
   expect(list.rows.find((row) => row.ticker === "ARKK")).toMatchObject({ name: "Disruptive innovation", source: "N-PORT, filed 22 Sep 2026" });
+});
+
+test("an exchange-qualified lookup keeps ordinary and ADR weights and notices separate", async () => {
+  const input = "0700:HKEX";
+  const fund = { ticker: "ETF", name: "Example ETF", basis: "nport", shares: 1, marketValue: 1,
+    holdingName: "Tencent", asOf: "2026-06-30", filedOn: "2026-08-26" };
+  const context = { apiClient: { getStockFunds: async (symbol: string) => {
+    expect(symbol).toBe(input);
+    return { symbol, coverage: { daily: 0, nport: 2 }, funds: [
+      { ...fund, weight: 0.05, holdingType: "ordinary" }, { ...fund, weight: 0.01, holdingType: "adr", receiptTicker: "TCEHY" },
+    ] };
+  } } } as unknown as HeadlessPaneContext;
+  const args = { symbols: [input], rawArgument: input, options: {} } as unknown as HeadlessPaneLoadArgs;
+  const result = await membersHeadless.load(args, context) as HeadlessRowsResult;
+  expect(result.rows.map((row) => [row.ticker, row.shareClass, row.weight, row.filedOn])).toEqual([
+    ["ETF", "Ordinary shares", 5, "2026-08-26"], ["ETF", "ADR (TCEHY)", 1, "2026-08-26"],
+  ]);
+  expect((result.metadata as { notices: string[] }).notices[0]).toContain("1 of 2 ETFs looked through hold shares or ADRs for 0700:HKEX");
+});
+
+// `fn MEMB ^GDAXI` and `fn MEMB "HANG SENG"` answered "Name a stock, such as NVDA or 0700:HKEX."
+test("an index no covered fund stands for says its members are not covered and where the covered list is, never asking for a stock", async () => {
+  const ivv = { ticker: "IVV", name: "S&P 500", aliases: ["SPX", "^SPX", "^GSPC"], changes: "sp500", basis: "daily", asOf: "2026-11-20", filedOn: null };
+  const asked: string[] = [];
+  const load = async (input: string, funds: unknown[] | null = [ivv]) => await membersHeadless.load({ symbols: [], rawArgument: input, options: {} } as unknown as HeadlessPaneLoadArgs,
+    { signal: new AbortController().signal, refresh: false, apiClient: {
+      getMemberFunds: async () => { if (!funds) throw new Error("offline"); return { funds }; },
+      getStockFunds: async (symbol: string) => { asked.push(symbol); return { symbol, coverage: { daily: 1, nport: 0 }, funds: [] }; },
+      getFundMembers: async (fund: string) => { asked.push(`members:${fund}`); return { ...board, fund: { ...ivv, ticker: fund } }; },
+    } } as unknown as HeadlessPaneContext) as HeadlessRowsResult;
+  await expect(load("^GDAXI")).rejects.toThrow("DAX (^GDAXI) members are not covered. The covered funds and indexes: gloom fn MEMB.");
+  await expect(load("HANG SENG")).rejects.toThrow("Hang Seng Index (^HSI) members are not covered.");
+  await expect(load("nikkei 225 index")).rejects.toThrow("Nikkei 225 (^N225) members are not covered.");
+  await expect(load("^MDAXI")).rejects.toThrow("^MDAXI members are not covered.");
+  expect(asked).toEqual([]);
+  // A covered fund that stands for the index answers for it, the server's alias as much as the app's.
+  const dax = { ticker: "DAX", name: "DAX (N-PORT)", plainName: "DAX", aliases: ["^GDAXI"], changes: "none", basis: "nport", asOf: "2026-09-30", filedOn: "2026-11-25" };
+  await load("^GDAXI", [ivv, dax]);
+  await load("^GSPC");
+  expect(asked).toEqual(["members:^GDAXI", "members:IVV"]);
+  // A name a ticker could be is still a stock to look the funds through for.
+  asked.length = 0;
+  await load("KOSPI");
+  expect(asked).toEqual(["KOSPI"]);
+});
+
+test("a pane's listing venue disambiguates a bare ticker and suffixes do not change US share classes", () => {
+  expect(stockListingInput("AIR", "EPA")).toBe("AIR:EPA");
+  expect(stockListingInput("AIR:EPA", "NYSE")).toBe("AIR:EPA");
+  expect(stockListingInput("7203.T", "JPX")).toBe("7203:JPX");
+  expect(stockListingInput("BRK.B")).toBe("BRK.B");
+  expect(stockListingInput("NVDA:NASDAQ")).toBe("NVDA");
+  expect(stockListingInput("^SPX", "INDEX")).toBe("^SPX");
 });

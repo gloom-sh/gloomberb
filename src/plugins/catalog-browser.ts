@@ -17,8 +17,6 @@ import { revenueBreakdownModule } from "./builtin/revenue-breakdown";
 import { mnaModule } from "./builtin/mna";
 import { cryptoBoardModule } from "./builtin/crypto-board";
 import { cryptoEtfFlowsModule } from "./builtin/crypto-etf-flows";
-import { shortInterestModule } from "./builtin/short-interest";
-import { shortVolumeModule } from "./builtin/short-volume";
 import { socialMentionsModule } from "./builtin/social-mentions";
 import { timeSalesModule } from "./builtin/time-sales";
 import { estimateRevisionsModule } from "./builtin/estimate-revisions";
@@ -27,8 +25,6 @@ import type { LoadedExternalPlugin } from "./loader";
 import { portfolioAnalyticsModule } from "./builtin/analytics";
 import { earningsCallsModule } from "./builtin/earnings-calls";
 import { earningsModule } from "./builtin/earnings";
-import { holdersModule } from "./builtin/holders";
-import { thirteenFModule } from "./builtin/thirteenf";
 import { browserDividendYieldModule } from "./builtin/dividend-yield/browser";
 import { executivesModule } from "./builtin/executives";
 import { filingEventsModule } from "./builtin/filing-events";
@@ -50,7 +46,8 @@ import { roadmapModule } from "./builtin/roadmap";
 import { chartComposerModule } from "./builtin/chart-composer";
 import { connectionsModule } from "./builtin/connections";
 import { relativeRotationModule } from "./builtin/relative-rotation";
-import { equityScreenerModule } from "./builtin/equity-screener";
+import { screenersPlugin } from "./builtin/composite/screeners";
+import { browserOwnershipPlugin } from "./builtin/composite/ownership-browser";
 import { correlationModule } from "./builtin/correlation";
 import { cdsModule } from "./builtin/cds";
 import { creditBoardsModule } from "./builtin/credit-boards";
@@ -73,10 +70,11 @@ import { docsModule } from "./builtin/docs";
 import { helpModule } from "./builtin/help";
 import { positionSizerModule } from "./builtin/kelly-sizer";
 import { layoutManagerModule } from "./builtin/layout-manager";
+import { pluginMarketplaceModule } from "./builtin/plugin-marketplace";
+import { customViewPlugin } from "./builtin/custom-view";
 import { tickerNewsModule } from "./builtin/news";
 import { browserNewsWireModule } from "./builtin/news/wire";
 import { secModule } from "./builtin/sec";
-import { insiderModule } from "./builtin/insider";
 import { jobsModule } from "./builtin/jobs";
 import { optionsModule } from "./builtin/options";
 import { optionsPositioningModule } from "./builtin/options-positioning";
@@ -94,7 +92,6 @@ import { backtestModule } from "./builtin/backtest";
 import { composeBuiltinPlugin, type PluginModule } from "./builtin/plugin-module";
 import { portfolioListModule } from "./builtin/portfolio-list";
 import { researchModule } from "./builtin/research";
-import { scannerModule } from "./builtin/scanner";
 import { sectorsModule } from "./builtin/sectors";
 import { tickerDetailModule } from "./builtin/ticker-detail";
 import { treasuryAuctionsModule } from "./builtin/treasury-auctions";
@@ -112,7 +109,6 @@ import {
   earningsPluginMeta,
   filingsPluginMeta,
   optionsVolatilityPluginMeta,
-  ownershipPluginMeta,
   ratesMacroPluginMeta,
   tickerCorePluginMeta,
   altDataPluginMeta,
@@ -120,7 +116,6 @@ import {
   futuresCommoditiesPluginMeta,
   globalMarketsPluginMeta,
   quantPluginMeta,
-  screenersPluginMeta,
   newsPluginMeta,
   portfolioPluginMeta,
 } from "./builtin/builtin-plugin-meta";
@@ -128,7 +123,7 @@ import { FIXED_INCOME_HOSTS } from "./builtin/fixed-income/model";
 
 const browserApplicationPlugin = composeBuiltinPlugin({
   ...applicationPluginMeta,
-  modules: [layoutManagerModule, helpModule, changelogModule, connectionsModule, docsModule, roadmapModule],
+  modules: [layoutManagerModule, pluginMarketplaceModule, helpModule, changelogModule, connectionsModule, docsModule, roadmapModule],
 });
 
 const runtimeOnly = (module: PluginModule): PluginModule => {
@@ -172,22 +167,6 @@ const browserOptionsVolatilityPlugin = composeBuiltinPlugin({
   ],
 });
 
-const browserOwnershipPlugin = composeBuiltinPlugin({
-  ...ownershipPluginMeta,
-  description: "Holders, 13F funds, insider trades, and short interest and volume.",
-  // The public 13F fallback goes through the same host proxy as other plugins.
-  hosts: ["forms13f.com"],
-  modules: [
-    holdersModule,
-    thirteenFModule,
-    // Form 4s come through Gloom Cloud, behind a sign-in wall.
-    insiderModule,
-    // Daily volume shares open this pane.
-    shortInterestModule,
-    shortVolumeModule,
-  ],
-});
-
 const browserFilingsPlugin = composeBuiltinPlugin({
   ...filingsPluginMeta,
   // Filings come through Gloom Cloud, behind a sign-in wall.
@@ -199,17 +178,9 @@ const browserNewsPlugin = composeBuiltinPlugin({
   modules: [tickerNewsModule, browserNewsWireModule],
 });
 
-// Market Overview's successors with the modules it had on the web: all of
-// them but top movers.
 const browserGlobalMarketsPlugin = composeBuiltinPlugin({
   ...globalMarketsPluginMeta,
   modules: [worldIndicesModule, worldVenueMapModule, sectorsModule, fxMatrixModule, relativeRotationModule],
-});
-
-const browserScreenersPlugin = composeBuiltinPlugin({
-  ...screenersPluginMeta,
-  description: "Equity screener, session highs and lows, and unusual options flow.",
-  modules: [equityScreenerModule, scannerModule],
 });
 
 const browserFuturesCommoditiesPlugin = composeBuiltinPlugin({
@@ -316,7 +287,7 @@ export const browserBuiltinPlugins: readonly GloomPlugin[] = [
   browserApplicationPlugin,
   browserNewsPlugin,
   browserGlobalMarketsPlugin,
-  browserScreenersPlugin,
+  screenersPlugin,
   browserFuturesCommoditiesPlugin,
   browserCryptoPlugin,
   browserAltDataPlugin,
@@ -334,6 +305,7 @@ export const browserBuiltinPlugins: readonly GloomPlugin[] = [
   browserEarningsPlugin,
   alertsPlugin,
   researchSearchPlugin,
+  customViewPlugin,
 ];
 
 /**

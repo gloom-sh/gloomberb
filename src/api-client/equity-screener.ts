@@ -3,6 +3,12 @@ export const KPI_FIELDS = ["kpiArr", "kpiNrrPercent", "kpiRpo", "kpiCrpo", "kpiS
 /** Payout ratio and dividend growth; listed only when asked (`include=dividends`), and omitted by a server from before them. */
 export const DIVIDEND_FIELDS = ["payoutRatioPercent", "dividendGrowth1YPercent", "dividendGrowth3YPercent"] as const;
 /**
+ * The trailing dividend yield beside the forward one (`dividendYieldPercent`): DVD's Trailing yield, the last 12 months
+ * of distributions, specials included, on the paid history. Listed only when asked (`include=trailing-yield`), and
+ * omitted by a server from before it.
+ */
+export const TRAILING_YIELD_FIELDS = ["trailingDividendYieldPercent"] as const;
+/**
  * Technical readings of the stored daily bars at the last completed session; listed only when asked
  * (`include=technical`), and omitted by a server from before them.
  */
@@ -23,6 +29,12 @@ export const OPTION_VOLATILITY_FIELDS = ["iv30Percent", "ivPercentile", "iv30Cha
  * listed only when asked (`include=ownership`), and omitted by a server from before them.
  */
 export const OWNERSHIP_FIELDS = ["sharesOutstanding", "floatShares", "shortPercentOfFloat", "institutionalOwnershipPercent"] as const;
+/**
+ * A Hong Kong listing's buyback: shares it bought on the Exchange over the last five sessions as a % of their volume,
+ * the share of its repurchase mandate left, and the days until its next results blackout starts (0 inside one); Pro,
+ * listed only when asked (`include=buybacks`), and omitted by a server from before them.
+ */
+export const BUYBACK_FIELDS = ["buybackVolume5dPercent", "buybackMandateLeftPercent", "buybackBlackoutDays"] as const;
 /**
  * ROIC, FCF yield, leverage, revenue and EPS CAGRs and consensus growth, on the bases `FA` and `EE` use; listed only
  * when asked (`include=quality`), and omitted by a server from before them.
@@ -65,6 +77,7 @@ export const NUMERIC_FIELDS = [
   "forwardPE",
   "enterpriseToRevenue",
   "dividendYieldPercent",
+  ...TRAILING_YIELD_FIELDS,
   ...DIVIDEND_FIELDS,
   "revenueGrowthPercent",
   "earningsGrowthPercent",
@@ -103,6 +116,7 @@ export const NUMERIC_FIELDS = [
   "ivToHv",
   ...OPTION_VOLATILITY_FIELDS,
   ...OWNERSHIP_FIELDS,
+  ...BUYBACK_FIELDS,
   ...QUALITY_FIELDS,
   ...SCORE_FIELDS,
   ...GRADE_FIELDS,
@@ -159,6 +173,16 @@ export interface ScreenMetric {
   unit: string;
   /** Source observation date or timestamp. Never filled from collection time. */
   asOf: string | null;
+  /**
+   * When the price was printed, on a price that is the last on record rather
+   * than its venue's latest session's (state `stale`, with its reason).
+   */
+  printedAt?: string;
+  /**
+   * The end of the period a forecast is for (a guide for the fiscal year in
+   * progress): a forward date, never the as-of, which is when it was given.
+   */
+  periodEnd?: string;
   /** Latest known public filing date where supplied by the source. */
   availableAt: string | null;
   observedAt: string | null;

@@ -4,13 +4,14 @@ import type { EconEvent } from "./types";
 import {
   attachEconCalendarPersistence,
   calendarDisplayRows,
-  hasPendingHighImpactPrint,
   landedHighImpactPrints,
   loadCalendar,
   lowerImpactHidden,
   countriesWithoutEvents,
   econEventName,
   eventCountry,
+  listedEventName,
+  longestEventName,
   matchesCountry,
   matchesImpact,
   noScheduledReleasesMessage,
@@ -120,11 +121,11 @@ describe("high-impact prints", () => {
 
   test("a blank high-impact row is pending only after it is due", () => {
     const cpi = { ...makeEvent("cpi"), date: new Date(release) };
-    expect(hasPendingHighImpactPrint([cpi], release - 1)).toBe(false);
-    expect(hasPendingHighImpactPrint([cpi], release + 60_000)).toBe(true);
-    expect(hasPendingHighImpactPrint([cpi], release + 21 * 60_000)).toBe(false);
-    expect(hasPendingHighImpactPrint([{ ...cpi, impact: "low" }], release + 60_000)).toBe(false);
-    expect(hasPendingHighImpactPrint([{ ...cpi, actual: "0.3%" }], release + 60_000)).toBe(false);
+    expect(pendingHighImpactPrints([cpi], release - 1)).toHaveLength(0);
+    expect(pendingHighImpactPrints([cpi], release + 60_000)).toHaveLength(1);
+    expect(pendingHighImpactPrints([cpi], release + 21 * 60_000)).toHaveLength(0);
+    expect(pendingHighImpactPrints([{ ...cpi, impact: "low" }], release + 60_000)).toHaveLength(0);
+    expect(pendingHighImpactPrints([{ ...cpi, actual: "0.3%" }], release + 60_000)).toHaveLength(0);
   });
 
   // They never get an actual: waiting on one would poll every client for 20 minutes after each,
@@ -276,6 +277,20 @@ describe("country filters", () => {
     expect(matchesCountry(ifo, "FR")).toBe(false);
     expect(matchesCountry(eu("ECB Interest Rate Decision"), "DE")).toBe(false);
     expect(countriesWithoutEvents("DE,FR,EU", [ifo])).toEqual(["FR"]);
+  });
+
+  // "French Inflation Rate Yo…" beside a CTY of FR said the country twice and cut the name for it.
+  test("beside its country a listed name leaves out that country's adjective, and only that one", () => {
+    const row = (country: string, event: string) => ({ country, event, actual: null, forecast: null, prior: null });
+    expect(listedEventName(row("FR", "French Inflation Rate YoY Prel"), true)).toBe("Inflation Rate YoY Prel");
+    // A national release listed under EU is its member's, and the column says that member.
+    expect(listedEventName(row("EU", "German Unemployed Persons NSA"), true)).toBe("Unemployed Persons NSA");
+    expect(listedEventName(row("JP", "Japanese Household Spending YoY"), true)).toBe("Household Spending YoY");
+    // Without the column (a filter on one country) the name is whole; another country's adjective stays.
+    expect(listedEventName(row("FR", "French Inflation Rate YoY Prel"), false)).toBe("French Inflation Rate YoY Prel");
+    expect(listedEventName(row("US", "German Ifo Business Climate"), true)).toBe("German Ifo Business Climate");
+    expect(listedEventName(row("EU", "European Commission Forecasts"), true)).toBe("European Commission Forecasts");
+    expect(longestEventName([row("FR", "French Inflation Rate YoY Prel")], true)).toBe("Inflation Rate YoY Prel".length);
   });
 });
 

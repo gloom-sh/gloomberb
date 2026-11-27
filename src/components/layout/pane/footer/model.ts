@@ -134,18 +134,25 @@ export function delayedFooterSegment({
 }
 
 /**
+ * When a copy the footer speaks of was read or saved: `14:37` today, with its
+ * day (`Nov 20 14:37`) when on another, and its year when in another.
+ */
+export function footerTimeText(at: number, now = Date.now()): string {
+  const saved = new Date(at);
+  const time = saved.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const today = new Date(now);
+  const year = saved.getFullYear() !== today.getFullYear() ? "numeric" : false;
+  return saved.toDateString() === today.toDateString() ? time : `${formatShortDate(saved, { year })} ${time}`;
+}
+
+/**
  * The footer's one form for data shown from a copy saved earlier because
  * refreshing it failed (offline, a hung or refused proxy): `saved copy from
  * 14:37`, or with its day when saved on another. It says how current the
  * pane's quotes are, so it is a quote status.
  */
 export function savedCopyFooterSegment(id: string, savedAt: number, now = Date.now(), refreshing = false): PaneFooterSegment {
-  const saved = new Date(savedAt);
-  const time = saved.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const today = new Date(now);
-  const year = saved.getFullYear() !== today.getFullYear() ? "numeric" : false;
-  const when = saved.toDateString() === today.toDateString() ? time : `${formatShortDate(saved, { year })} ${time}`;
-  const text = `${t("saved copy from")} ${when}`;
+  const text = `${t("saved copy from")} ${footerTimeText(savedAt, now)}`;
   return {
     id,
     quoteStatus: true,
@@ -527,6 +534,12 @@ export function fitPaneFooterInfo(
     return fitNoteLines(fitPaneFooterInfo(held, width, { besideHints, terminal })
       .map((segment) => notesOf.has(segment.id) ? { ...segment, notes: notesOf.get(segment.id) } : segment), width);
   }
+  const [first, ...rest] = info;
+  if (first?.savedCopyAt != null && rest.length && infoTextWidth(info) > width && infoTextWidth([first]) <= width) {
+    const room = width - infoTextWidth([first]) - PANE_FOOTER_SEPARATOR.length;
+    const remainder = room > 0 ? fitPaneFooterInfo(rest, room, { besideHints, terminal }) : [];
+    return infoTextWidth(remainder) <= room ? [first, ...remainder] : [first];
+  }
   if (!besideHints && !terminal) return stepDownTogether(info, width);
   const lastWithVariants = info.findLastIndex((segment) => (segment.variants?.length ?? 0) > 0);
   if (lastWithVariants >= 0 && lastWithVariants < info.length - 1 && infoTextWidth(info) > width) {
@@ -728,7 +741,7 @@ function savedCopyFirst(info: PaneFooterSegment[]): PaneFooterSegment[] {
   for (const segment of info) {
     if (segment.savedCopyAt != null && (oldest?.savedCopyAt == null || segment.savedCopyAt < oldest.savedCopyAt)) oldest = segment;
   }
-  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null)] : info;
+  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null && !segment.age)] : info;
 }
 
 function sameFooterParts(left: PaneFooterPart[], right: PaneFooterPart[]): boolean {

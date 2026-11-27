@@ -1,10 +1,10 @@
 import { logFailure } from "../../utils/log-failure";
 import { isNoSourceAnswer } from "../../sources/provider-errors";
 import { fetchTape } from "../../plugins/builtin/time-sales/client";
-import { captureScannerEvent, SCANNER_PANE_KINDS, type ScannerCapture } from "../../plugins/builtin/shared/scanner-capture";
+import { captureScannerEvent, SCANNER_PANE_KINDS, usScannerSessionClosed, type ScannerCapture } from "../../plugins/builtin/shared/scanner-capture";
 import { isOptionsUnavailableError } from "../../market-data/options-alternatives";
 import type { TapeCapture } from "../../plugins/builtin/time-sales/snapshot-client";
-import { apiClient } from "../../api-client";
+import { apiClient, type ScannerFeedEvent } from "../../api-client";
 import { snapshotInstrumentKey, type SnapshotMarketData } from "../../market-data/snapshot-provider";
 import { resumeStateKey } from "../../plugins/registry/plugin-state";
 import { toMarketDataContext } from "../../market-data/selectors";
@@ -58,7 +58,7 @@ import {
   withShotReturnHistory,
   withShotSeasonalityHistory,
 } from "./data";
-import { shotRatioTab } from "./financial-ratio-shot";
+import { loadShotValuationFx, shotRatioTab } from "./financial-ratio-shot";
 import { stripDesktopShotCredentials } from "./screenshot-bridge";
 
 const DEFAULT_SHOT_DEVICE_SCALE_FACTOR = 2;
@@ -73,41 +73,18 @@ const MARKET_VALUATION_PANE_ID = "market-valuation";
 
 const ECON_STATISTICS_PANE_ID = "econ-statistics";
 
-/** Same reason as the valuation legs: the renderer cannot fill its own cache. */
-async function collectShotStatSeries(
-  resolved: ResolvedPaneFunction,
-): Promise<Array<[string, DatedObservation[]]>> {
-  if (resolved.pane.id !== ECON_STATISTICS_PANE_ID) return [];
-  const loaded = await Promise.all(STATS.map(async (def) => {
-    try {
-      const result = await defaultStatLoader(def);
-      const observations = Array.isArray(result) ? result : result.observations;
-      return [def.seriesId, observations] as [string, DatedObservation[]];
-    } catch (error) {
-      logFailure("cli.screenshot", "Read screenshot statistics series failed")(error);
-      return null;
-    }
-  }));
-  return loaded.filter((entry): entry is [string, DatedObservation[]] => !!entry);
-}
-
 /**
  * The pane reads its legs from a client cache the shot renderer cannot fill itself,
  * so fetch them here on the Bun side and hand them over with the payload.
  */
-async function collectShotValuationSeries(
-  resolved: ResolvedPaneFunction,
+async function collectShotSeries<T>(
+  enabled: boolean,
+  defs: readonly T[],
+  load: (def: T) => Promise<[string, DatedObservation[]]>,
+  logMessage: string,
 ): Promise<Array<[string, DatedObservation[]]>> {
-  if (resolved.pane.id !== MARKET_VALUATION_PANE_ID) return [];
-  const loaded = await Promise.all(valuationRequiredSeries().map(async (def) => {
-    try {
-      const series = await defaultValuationSeriesLoader(def);
-      return [def.key, series.observations] as [string, DatedObservation[]];
-    } catch (error) {
-      logFailure("cli.screenshot", "Read screenshot valuation series failed")(error);
-      return null;
-    }
-  }));
+  if (!enabled) return [];
+  const loaded = await Promise.all(defs.map((def) => load(def).catch(logFailure("cli.screenshot", logMessage, null))));
   return loaded.filter((entry): entry is [string, DatedObservation[]] => !!entry);
 }
 
@@ -195,6 +172,18 @@ async function shotDailyHistory(
     : provider.getPriceHistoryForResolution?.(target.symbol, exchange, "5Y", "1d", toMarketDataContext(target));
   const daily = await (read ?? Promise.resolve([])).catch(logFailure("cli.pane-functions.screenshot-payload", "Read daily closes for a capture failed", []));
   return { target, daily };
+}
+
+/**
+ * The scanner answer the page replays, taken while the US market is shut. A cold scanner answers `starting` while it
+ * seeds (a few seconds for FLOW, over twenty for HILO), and a pane's feed drops a starting payload to wait for the next,
+ * which the page never gets: FLOW stayed on "Waiting for the scanner..." until the capture timed out. While shut, that
+ * answer is the closed session, as `fn FLOW` reports it.
+ */
+function closedSessionAnswer(event: ScannerFeedEvent, closed: boolean): ScannerFeedEvent {
+  return closed && event.type === "data" && event.payload.status === "starting"
+    ? { ...event, payload: { ...event.payload, status: "closed" } }
+    : event;
 }
 
 export async function buildDesktopShotPayload(
@@ -292,15 +281,30 @@ export async function buildDesktopShotPayload(
   const optionsChains: Array<[string, OptionsChain]> = [];
   const tapeSnapshots: TapeCapture[] = [];
   const [valuationSeries, statSeries] = await Promise.all([
-    collectShotValuationSeries(resolved),
-    collectShotStatSeries(resolved),
+    collectShotSeries(
+      resolved.pane.id === MARKET_VALUATION_PANE_ID,
+      valuationRequiredSeries(),
+      async (def) => [def.key, (await defaultValuationSeriesLoader(def)).observations],
+      "Read screenshot valuation series failed",
+    ),
+    collectShotSeries(
+      resolved.pane.id === ECON_STATISTICS_PANE_ID,
+      STATS,
+      async (def) => {
+        const result = await defaultStatLoader(def);
+        return [def.seriesId, Array.isArray(result) ? result : result.observations];
+      },
+      "Read screenshot statistics series failed",
+    ),
   ]);
   const includeOptionsChains = resolved.pane.id === OPTIONS_PANE_ID || resolved.template?.paneId === OPTIONS_PANE_ID;
+  const datesChangeBasis = resolved.pane.id === TICKER_RESEARCH_PANE_ID
+    && (!resolved.options.tab || resolved.options.tab === "overview");
   /** One row's data, or null for an argument the report reads as words rather than a ticker. */
   const captureShotSymbol = async (symbol: string): Promise<ShotSymbolCapture | null> => {
     let entry: Awaited<ReturnType<typeof fetchTickerFinancials>>;
     try {
-      entry = await fetchTickerFinancials(context, symbol);
+      entry = await fetchTickerFinancials(context, symbol, datesChangeBasis);
     } catch (error) {
       // A report that reads its own argument (CDS's issuer name) renders it with no ticker data, as `fn` does.
       if (resolved.headless?.argument.kind === "free-text" && isNotATickerMessage(error instanceof Error ? error.message : null)) return null;
@@ -322,6 +326,8 @@ export async function buildDesktopShotPayload(
     }
     const requestedRange = shotPriceHistoryRange(resolved);
     let data = entry.financials;
+    /** SEAS's daily closes beside its monthly ones, which name the close the running month runs to. */
+    let seasonalityDaily: PricePoint[] = [];
     const exchange = entry.instrument.exchange
       ?? entry.tickerFile?.metadata.exchange
       ?? data.quote?.listingExchangeName
@@ -357,7 +363,7 @@ export async function buildDesktopShotPayload(
     } else if (shotRatioTab(resolved)?.key === "valuation") {
       data = await withShotPeriodEndHistory(context, entry.instrument, exchange, resolved, data);
     } else if (resolved.pane.id === "seasonality") {
-      data = await withShotSeasonalityHistory(context, entry.instrument, resolved, data);
+      ({ financials: data, daily: seasonalityDaily } = await withShotSeasonalityHistory(context, entry.instrument, resolved, data));
     } else if (resolved.pane.id === "returns") {
       data = await withShotReturnHistory(context, entry.instrument, exchange, resolved, data);
     } else if (requestedRange && readsDailyReturns(resolved)) {
@@ -382,6 +388,12 @@ export async function buildDesktopShotPayload(
     };
     if (resolved.pane.id === "time-sales") {
       capture.tape = [entry.instrument.symbol, exchange, await fetchTape(entry.instrument.symbol, exchange)];
+    }
+    // Each of SEAS's two requests is answered by its own bars: the monthly closes, and the daily ones that date the running month.
+    if (seasonalityDaily.length && data.priceHistoryResolution) {
+      const target = { symbol: capture.ticker.metadata.ticker, exchange: capture.ticker.metadata.exchange ?? "" };
+      capture.historyVariants = [{ target, resolution: data.priceHistoryResolution, points: data.priceHistory ?? [] },
+        { target, resolution: "1d", points: seasonalityDaily }];
     }
     // DES (the research pane's overview, not its financials or the ADR pair) measures returns on daily closes.
     if (resolved.pane.id === "pe-band" || overview) {
@@ -484,9 +496,14 @@ export async function buildDesktopShotPayload(
     shotInstance = { ...shotInstance, settings: { ...shotInstance.settings, periodPnlSnapshot: loaded.result.metadata?.periodPnl ?? null } };
   }
   // A scanner pane reads one answer from the capture's own session: the page's socket is refused (see createSnapshotScannerClient).
+  // While the US market is shut the pane says so from the calendar, so the scanner's first answer is taken, not waited on.
   const scannerKind = SCANNER_PANE_KINDS[resolved.pane.id];
+  const scannerClosed = scannerKind ? usScannerSessionClosed(Date.now()) : false;
   const scannerSnapshots: ScannerCapture[] = scannerKind
-    ? [[scannerKind, await captureScannerEvent(scannerFeed, scannerKind, new AbortController().signal)]]
+    ? [[scannerKind, closedSessionAnswer(
+      await captureScannerEvent(scannerFeed, scannerKind, new AbortController().signal, undefined, { closed: scannerClosed }),
+      scannerClosed,
+    )]]
     : [];
   layout.instances[0] = shotInstance;
   config.layout.instances[0] = shotInstance;
@@ -500,6 +517,7 @@ export async function buildDesktopShotPayload(
       return logFailure("headless.shot-device-state", `Read ${pluginId}'s device state failed`, [])(error);
     }
   });
+  const valuationFx = await loadShotValuationFx(resolved, financials[0]?.[1]);
   const payload: DesktopPaneShotPayload = {
     config,
     ...(deviceState.length ? { deviceState } : {}),
@@ -516,6 +534,7 @@ export async function buildDesktopShotPayload(
       ? { brokerAccounts: peekCachedBrokerAccounts(context.config, context.persistence?.resources) }
       : {}),
     financials,
+    ...(valuationFx?.length ? { valuationFx } : {}),
     ...(instrumentFinancials?.length ? { instrumentFinancials } : {}),
     ...(historyVariants?.length ? { historyVariants } : {}),
     intradayHistories,

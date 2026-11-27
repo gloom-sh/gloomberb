@@ -1,3 +1,4 @@
+import { formatDay } from "../../../utils/day-format";
 import { MISSING_VALUE } from "../../../utils/format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { splitDelayedStatus, DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter, usePaneMenuItems,
@@ -29,7 +30,8 @@ import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope } from "../../../api-client/plan-access";
 import { writeSavedCopy } from "../../../data/pane-saved-copies";
 import { useAssetData } from "../../runtime";
-import { optionsClosedNotice, useLiveSessionRefresh, useOptionsSessionOpen, usOptionsReopen } from "../shared/volatility/live-session";
+import { optionsClosedText, useLiveSessionRefresh, useOptionsSessionOpen, usOptionsReopen } from "../shared/volatility/live-session";
+import { surfaceQuoteCoverage, uncleanSurfaceDetail, uncleanSurfaceTitle } from "./quote-coverage";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { hasFreshReadyEntry } from "../../../market-data/coordinator/entries";
 import { createSurfaceDependencies, loadVolatilitySurface, withReusedYieldCurve, type SurfaceLoadRequest } from "./client";
@@ -40,7 +42,7 @@ import { formatCaptureTime, storedSurfaceFreshness, storedSurfaceSnapshot, type 
 import { useShownObservationFooter } from "../shared/source-footer";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { useVolSurfaceEvidence } from "./evidence";
-import { buildSurfaceGrid, DEFAULT_SURFACE_SETTINGS, SURFACE_3D_DELTAS, surfaceFilterSummary, totalSurfaceFilterCounts, windowSurfaceGrid,
+import { buildSurfaceGrid, DEFAULT_SURFACE_SETTINGS, SURFACE_3D_DELTAS, surfaceRowValuationTime, windowSurfaceGrid,
   type SurfaceExpiry, type SurfaceGridRow, type SurfaceSettings, type SurfaceSnapshot } from "./model";
 import {
   DEFAULT_SURFACE3D_CAMERA, rotateSurface3DCamera, zoomSurface3DCamera, type Surface3DCamera,
@@ -49,11 +51,12 @@ import { VolatilitySurface } from "./surface";
 import { SmileChart, TermChart } from "./charts";
 import { loadSurfaceEvents, releaseSearchDay, surfaceEventReadings } from "./events";
 import { surfaceCoordinateLabel } from "./headless";
-import { expiryLabel, formatIv, formatPrice, formatVolPoints, HIDDEN_SLOPE_TEXT, HIDDEN_YIELD_TEXT, selectSurfaceExpiry, surfaceForwardRow,
-  surfaceSkewRow, surfaceSpotBasisLabel } from "./tables";
+import { expiryLabel, expiryStamp, formatIv, formatPrice, selectSurfaceExpiry, surfaceExpiryTable, surfaceSpotBasisLabel, surfaceTenorCell } from "./tables";
 import { findListedExpiry, unlistedExpiryText } from "../../../utils/option-expiry";
 import { dvolCurrency, dvolGap, loadDvol, type DvolPayload } from "../volatility/dvol";
-import { COIN_OPTIONS_HINT, fxVolatilityNote, isCoinWithoutOptions, optionsUnavailableTitle } from "../../../market-data/options-alternatives";
+import {
+  COIN_OPTIONS_HINT, fxVolatilityNote, isCoinWithoutOptions, optionsUnavailableHint, optionsUnavailableTitle, unservedOptionsVenue,
+} from "../../../market-data/options-alternatives";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { surfaceThirtyDayAtm } from "./tables";
 
@@ -229,10 +232,13 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   const fateExchange = target?.effectiveExchange ?? "";
   const fateLoader = useCallback(async () => (await getSharedMarketDataCoordinator()
     ?.loadListingFate({ symbol: underlying, exchange: fateExchange }))?.note ?? null, [underlying, fateExchange]);
-  // A coin nothing lists options on (SOL-USD) says which coins have them, and an FX pair which funds stand in.
+  // A coin nothing lists options on (SOL-USD) says which coins have them, an FX pair which funds stand in, and a
+  // listing whose venue lists options Gloom does not serve (0700 on HKEX) what Gloom does serve.
   const coinNote = underlying && isCoinWithoutOptions(underlying)
     ? `${optionsUnavailableTitle(parsePublicTickerKey(underlying).symbol)} ${COIN_OPTIONS_HINT}`
-    : underlying ? fxVolatilityNote(underlying, target?.effectiveExchange) : null;
+    : underlying && unservedOptionsVenue(underlying, target?.effectiveExchange)
+      ? `${optionsUnavailableTitle(underlying, target?.effectiveExchange)} ${optionsUnavailableHint(underlying, target?.effectiveExchange)}`
+      : underlying ? fxVolatilityNote(underlying, target?.effectiveExchange) : null;
   const fateNote = useAsyncResource(underlying && noChain && !coinNote ? fateLoader : null).data ?? coinNote;
   const ivRank = useIvRank(underlying || null);
   // A coin's options (BTC-USD, ETH-USD) come with Deribit's volatility index.
@@ -247,10 +253,11 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   const liveSnapshot = liveReload ?? (incremental && (!resource.data || (!resource.refreshing && incremental.loaded > 0)) ? incremental : resource.data);
   // Outside regular hours the delayed chain publishes zero bids, so nothing is two-sided.
   // Judged on the last complete load, so a refresh in progress does not flip the view.
-  const liveQuotes = liveQuoteCoverage(settledSnapshot);
-  const liveEmpty = liveQuotes.empty && liveQuoteCoverage(liveSnapshot).points === 0;
-  // Outside the US options session a chain with no expiry fitted is the hour, not the symbol (FXE before the open):
-  // it waits for the open, beside IV30 at the last close. A coin's options trade around the clock.
+  const liveQuotes = surfaceQuoteCoverage(settledSnapshot);
+  const liveEmpty = liveQuotes.empty && surfaceQuoteCoverage(liveSnapshot).points === 0;
+  // Outside the US options session a chain with no expiry fitted says what its quotes did (VNDA's, FXE's before
+  // the open, did not pass cleaning) and when options reopen, beside IV30 at the last close. A coin's options
+  // trade around the clock.
   const optionsOpen = useOptionsSessionOpen(!!symbol && !historyDate && !coin);
   const closedUnfitted = !coin && !optionsOpen && liveQuotes.settled && liveQuotes.expiries > 0 && !liveQuotes.fitted;
   const noLiveSurface = liveEmpty || closedUnfitted;
@@ -284,7 +291,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   const snapshot: DatedSurfaceSnapshot | null | undefined = shownDate ? stored.data : liveSnapshot;
   // IV30 and its rank rate the latest stored close, so they sit beside the live surface only.
   const ivStats: StatItem[] = ivRank && snapshot && !snapshot.stored ? [
-    { id: "iv30", label: "IV30", value: `${(ivRank.value * 100).toFixed(1)}%`, detail: `${ivRank.date.slice(5)} close` },
+    { id: "iv30", label: "IV30", value: `${(ivRank.value * 100).toFixed(1)}%`, detail: `${formatDay(ivRank.date, "no-year")} close` },
     { id: "ivr", label: "IV rank", value: wholeNumber(ivRank.rank) },
     { id: "ivp", label: "IV pctl", value: wholeNumber(ivRank.percentile) },
   ] : coin && snapshot && !snapshot.stored ? dvolStats(dvol.data?.payload, surfaceThirtyDayAtm(snapshot)) : [];
@@ -366,10 +373,13 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   };
   const openPricer = () => {
     if (!snapshot || !selectedCell?.volatility || !selectedCell.strike || !selectedRow) return;
+    // A listed expiry's row counts its years from the quotes' time; the calculator says so, with the spot's stamp.
+    const valuedAt = surfaceRowValuationTime(selectedRow);
     const params = buildOptionCalcParams({ symbol: snapshot.symbol, spot: snapshot.spot,
       strike: selectedCell.strike, volatility: selectedCell.volatility, side: selectedCell.point?.side ?? "call",
       expiration: selectedRow.expiration, dividendYield: selectedRow.dividendYield,
-      marketPrice: selectedCell.point?.strike === selectedCell.strike ? selectedCell.point.price : undefined });
+      marketPrice: selectedCell.point?.strike === selectedCell.strike ? selectedCell.point.price : undefined,
+      ...(valuedAt != null ? { valuation: { at: valuedAt, spot: snapshot.spot, spotLabel: surfaceSpotBasisLabel(snapshot) } } : {}) });
     params.days = String(selectedRow.years * 365);
     if (selectedRow.rate != null) params.rate = String(selectedRow.rate);
     if (selectedRow.dividendYield != null) params.dividendYield = String(selectedRow.dividendYield);
@@ -445,11 +455,10 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     ...[...expiryWarnings].map(([warning, expirations]) => `${expirations.length > 1 && expirations.length === snapshot?.expiries.length
       ? "All expiries" : expirations.map(expiryLabel).join(", ")}: ${warning}`),
     ...(!spotAvailable && symbol && !historyDate ? ["Underlying price unavailable or stale"] : []),
-    ...(historyDate && !stored.loading && !stored.data && !stored.error ? [`No stored ${underlying} surface for ${historyDate}`] : []),
-    // Outside the session the stored close stands in for the hour, and the live surface fills at the open.
-    ...(fallbackDate ? [closedUnfitted
-      ? `${optionsClosedNotice(usOptionsReopen(Date.now()) ?? { at: null }).title} Showing the ${fallbackDate} close; the live surface fills at the open.`
-      : `Live chain has no two-sided quotes; showing the ${fallbackDate} close`] : []),
+    ...(historyDate && !stored.loading && !stored.data && !stored.error ? [`No stored ${underlying} surface for ${formatDay(historyDate)}`] : []),
+    // The stored close stands in for quotes that did not pass cleaning; outside the session, so does when options reopen.
+    ...(fallbackDate ? [`${uncleanSurfaceTitle(liveQuotes)}; showing the ${formatDay(fallbackDate)} close.${closedUnfitted
+      ? ` ${optionsClosedText(usOptionsReopen(Date.now()) ?? { at: null })}` : ""}`] : []),
     ...(pinned != null && snapshot && !resource.loading && !snapshot.catalogue.includes(pinned)
       && !snapshot.failures.some((failure) => failure.expiration === pinned)
       ? [`${expiryLabel(pinned)}: ${unlistedExpiryText(pinned, snapshot.catalogue)}`] : []),
@@ -470,7 +479,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     : selectedCell?.point
       ? `nearest ${selectedCell.point.contract.contractSymbol} · mid ${formatPrice(selectedCell.point.mid)} · spread ${formatPrice(selectedCell.point.spread)} · OI ${selectedCell.point.openInterest ?? MISSING_VALUE} · residual ${formatIv(selectedCell.fitResidual)}`
       : selectedCell?.volatility != null
-        ? `${selectedRow?.label} · K ${selectedCell.strike == null ? MISSING_VALUE : formatStrikeLabel(selectedCell.strike)} · fitted IV ${formatIv(selectedCell.volatility)}`
+        ? `${formatDay(selectedRow?.label)} · K ${selectedCell.strike == null ? MISSING_VALUE : formatStrikeLabel(selectedCell.strike)} · fitted IV ${formatIv(selectedCell.volatility)}`
         : "no clean quote at this cell";
   usePaneNoticeFooter({ registrationId: "ovdv-notices", notices: [...new Set(notices)], focused });
   const savedAts = [snapshot && !snapshot.stored ? snapshot.savedAt : undefined, ivStats.length && coin ? dvol.data?.savedAt : undefined]
@@ -521,13 +530,12 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   ], [expiryCount, surface3d, !!denseGrid?.moneyness.length]);
   const exportMetadata = () => [["method", ...(snapshot?.stored ? ["recomputed", "mid", `stored close ${snapshot.stored.sessionDate}`, snapshot.stored.capturedAt] : [ivSource, priceSide])], ["filters", JSON.stringify(snapshot?.settings)],
     ["underlying", snapshot?.symbol, snapshot?.spot], ["rate source", "Treasury", snapshot?.rateAsOf],
-    ["warnings", ...notices], ...(snapshot?.expiries.map((expiry) => ["expiry", expiryLabel(expiry.expiration), expiry.asOf,
+    ["warnings", ...notices], ...(snapshot?.expiries.map((expiry) => ["expiry", expiryStamp(expiry.expiration), expiry.asOf,
       expiry.fit?.method, expiry.fit?.residual, expiry.rateMethod, JSON.stringify(expiry.filterCounts)]) ?? [])];
   // Sized to the labels and IVs they hold (the table keeps each header whole), so a narrow pane shows more of the smile.
-  const tenorLabel = (row: SurfaceGridRow) => `${row.label}${row.extrapolated ? " E" : row.interpolated ? " I" : ""}`;
   const cellWidth = Math.max(1, ...(grid?.rows ?? []).flatMap((row) => row.cells.map((cell) => formatIv(cell.volatility).length)));
   const columns: DataTableColumn[] = [{ id: "tenor", label: "Expiry / tenor", align: "left",
-    width: Math.max(1, ...(grid?.rows ?? []).map((row) => tenorLabel(row).length)) },
+    width: Math.max(1, ...(grid?.rows ?? []).map((row) => surfaceTenorCell(row).text.length)) },
     ...(grid?.rows[0]?.cells.map((cell, index) => ({ id: String(index), width: cellWidth, align: "right" as const,
       label: surfaceCoordinateLabel(axis, cell.coordinate, index) })) ?? [])];
   const sortedRows = [...(grid?.rows ?? [])].sort((a, b) => {
@@ -543,20 +551,20 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     // The selected strike's column (ATM until one is picked) sits mid-table, where a narrow pane would otherwise show 80% to 95%.
     revealColumnId={String(tableCellIndex)}
     renderCell={(row, column) => {
-      if (column.id === "tenor") return { text: tenorLabel(row), color: colors.textDim };
+      if (column.id === "tenor") return { ...surfaceTenorCell(row), color: colors.textDim };
       const index = Number(column.id), cell = row.cells[index]!;
       const chosen = row.label === tableSelectedRow?.label && index === tableCellIndex;
       return { text: formatIv(cell.volatility), color: chosen ? (selectionFill.lit ? colors.selectedText : selectionFill.ink(colors.textBright)) : colors.textBright,
         backgroundColor: chosen ? selectionFill.bg : cell.volatility == null ? colors.bg : blendHex(colors.bg, cell.volatility > 0.5 ? colors.warning : colors.positive, Math.min(0.48, 0.08 + cell.volatility * 0.5)),
         onMouseDown: () => { onSelectRow(row); setCoordinate(cell.coordinate); } };
     }} emptyStateTitle="No volatility observations." />;
+  // With no clean quote and no stored close to stand in, the pane leads with the quotes: what failed the cleaning,
+  // that this name has no stored close, then when options reopen. It promises no surface at the open.
   const reopen = !shownDate && closedUnfitted ? usOptionsReopen(Date.now()) : null;
-  const content = reopen ? <EmptyState {...optionsClosedNotice(reopen)} />
-    : !shownDate && liveEmpty ? <EmptyState title="No two-sided option quotes"
-    message={liveQuotes.zeroBid === liveQuotes.contracts
-      ? `All ${liveQuotes.contracts.toLocaleString()} contracts across ${liveQuotes.expiries} expiries have a zero bid. ${ZERO_BID_HOURS}`
-      : `None of the ${liveQuotes.contracts.toLocaleString()} contracts across ${liveQuotes.expiries} expiries passes the quote filters${
-        liveQuotes.removed ? `: ${liveQuotes.removed}` : ""}.${liveQuotes.zeroBidMost && liveQuotes.zeroBid ? ` ${ZERO_BID_HOURS}` : ""}`} />
+  const noStoredClose = !dates.loading && !dates.error && dates.data?.length === 0;
+  const content = !shownDate && noLiveSurface ? <EmptyState title={`${uncleanSurfaceTitle(liveQuotes)}.`}
+    message={[uncleanSurfaceDetail(liveQuotes), noStoredClose ? `No stored close for ${underlying}.` : null,
+      reopen ? optionsClosedText(reopen) : null].filter(Boolean).join(" ")} />
     : activeTab === "surface" && denseGrid ? <VolatilitySurface width={width} height={tableHeight}
     grid={denseGrid} camera={camera} onCameraChange={setCamera} selected={{
       tenorIndex: nearestRow(selectedExpiry?.years),
@@ -570,7 +578,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
       setSurfaceCoordinate(denseGrid.moneyness[selection.moneynessIndex] ?? (deltaSurface ? 0 : 1));
     }} fallback={table} loading={active.loading} meshAvailable={bitmapAvailable} /> : activeTab === "smile" && snapshot ? <SmileChart snapshot={snapshot} expiry={selectedExpiry}
       overlay={overlaySmiles} axis={axis} width={width} height={tableHeight} focused={focused} />
-      : activeTab === "term" && snapshot ? <TermChart snapshot={snapshot} width={width} height={tableHeight} focused={focused} events={eventReadings}
+      : activeTab === "term" && snapshot ? <TermChart snapshot={snapshot} axis={axis} width={width} height={tableHeight} focused={focused} events={eventReadings}
         historyFailed={!!surfaceEvents.data?.historyError} />
       : ["skew", "forwards"].includes(activeTab) && snapshot ? <ExpiryTable snapshot={snapshot} selected={selectedExpiry}
         onSelect={(entry) => setExpiration(entry.expiration)} forwards={activeTab === "forwards"} width={width} height={tableHeight}
@@ -586,18 +594,18 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
             options: barSnapshot.catalogue.map((value) => ({ value: String(value), label: expiryLabel(value) })),
             onChange: (value: string) => setExpiration(Number(value)) },
           ...(storedDates.length ? [{ id: "date", label: "Date", value: shownDate ?? "", defaultValue: "",
-            options: [{ value: "", label: "Live" }, ...storedDates.map((date) => ({ value: date, label: date }))],
+            options: [{ value: "", label: "Live" }, ...storedDates.map((date) => ({ value: date, label: formatDay(date) }))],
             onChange: (value: string) => setHistoryDate(value || null) }] : []),
         ]}
         meta={!snapshot ? undefined : snapshot.stored
           ? `Stored close · spot ${formatModelSpotPrice(snapshot.spot)} · captured ${formatCaptureTime(snapshot.stored.capturedAt)} New York`
           : fitMetaParts([`Spot ${formatModelSpotPrice(snapshot.spot)}${quote?.currency ? ` ${quote.currency}` : ""}`,
             // The close a closed session's chain is priced at dates the chain too.
-            spotBasis, snapshot.spotBasis?.basis === "close" ? null : selectedExpiry?.asOf?.slice(0, 10)],
+            spotBasis, snapshot.spotBasis?.basis === "close" || !selectedExpiry?.asOf ? null : formatDay(selectedExpiry.asOf)],
           // A narrow terminal row keeps the spot whole and leaves out what follows it; the desktop clips in CSS.
           nativePaneChrome ? null : width - 2 - QUERY_BAR_GAP
             - ("Expiry ".length + expiryLabel(pinned ?? barExpiry?.expiration ?? 0).length + QUERY_BAR_GAP)
-            - (storedDates.length ? "Date ".length + (shownDate ?? "Live").length + QUERY_BAR_GAP : 0))} /> : null}
+            - (storedDates.length ? "Date ".length + (shownDate ? formatDay(shownDate) : "Live").length + QUERY_BAR_GAP : 0))} /> : null}
       <PaneStatusBody loading={active.loading && !snapshot && !fateNote}
       error={!snapshot && !fateNote ? active.error : null} empty={!!fateNote || !snapshot && !active.loading}
       emptyTitle={fateNote ?? undefined} subject="volatility surface">
@@ -628,64 +636,29 @@ function fitMetaParts(parts: ReadonlyArray<string | null | undefined>, room: num
 }
 
 const wholeNumber = (value: number | null) => value == null ? MISSING_VALUE : String(Math.round(value));
-/** Whether a settled live chain produced any clean quote, with the filter counts that explain why not. */
-function liveQuoteCoverage(snapshot: SurfaceSnapshot | null | undefined) {
-  const expiries = snapshot?.expiries.filter((entry) => entry.state !== "loading") ?? [];
-  const points = expiries.reduce((sum, entry) => sum + entry.points.length, 0);
-  const contracts = expiries.reduce((sum, entry) => sum + Object.values(entry.filterCounts).reduce((a, b) => a + b, 0) + entry.points.length, 0);
-  const counts = totalSurfaceFilterCounts(expiries);
-  const zeroBid = counts["zero-bid"];
-  const settled = !!snapshot && snapshot.loaded >= snapshot.requested;
-  return { empty: settled && expiries.length > 0 && points === 0 && contracts > 0, points, expiries: expiries.length, contracts, zeroBid,
-    removed: surfaceFilterSummary(counts), zeroBidMost: Object.values(counts).every((count) => count <= zeroBid),
-    settled, fitted: expiries.some((entry) => entry.fit) };
-}
-const ZERO_BID_HOURS = "The delayed feed publishes zero bids outside regular hours (09:30 to 16:00 New York); the surface fills in when quotes return.";
 
 function ExpiryTable({ snapshot, selected, onSelect, forwards, width, height, focused, onKey, metadata }: {
   snapshot: DatedSurfaceSnapshot; selected: SurfaceExpiry | null; onSelect: (expiry: SurfaceExpiry) => void;
   forwards: boolean; width: number; height: number; focused: boolean;
   onKey: (event: DataTableKeyEvent) => boolean; metadata: () => unknown[][];
 }) {
-  // IVs in percent, IV differences in vol points; a missing 25-delta figure says why.
-  const fields = forwards ? ["Forward", "Basis", "Div %", "Rate %", "Pairs", "As of"] : ["25d put %", "25d call %", "RR pts", "BF pts", "90/110 pts", "Slope pts/yr"];
-  const integerColumn = forwards ? "4" : null;
   const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "expiry", direction: "asc" });
-  const rowsByExpiry = useMemo(() => new Map(snapshot.expiries.map((entry) => [entry.expiration,
-    { skew: surfaceSkewRow(entry), forward: surfaceForwardRow(entry, snapshot) }])), [snapshot]);
-  const value = (entry: SurfaceExpiry, id: string): number | string | null => {
-    if (id === "expiry") return entry.expiration;
-    const { skew, forward } = rowsByExpiry.get(entry.expiration)!;
-    return (forwards ? [forward.forward, forward.basis, forward.dividendYield == null ? null : forward.dividendYield * 100,
-      forward.rate == null ? null : forward.rate * 100, forward.pairs, entry.asOf?.slice(0, 10) ?? null]
-      : [skew.put25, skew.call25, skew.riskReversal, skew.butterfly, skew.moneynessSkew, skew.termSlope])[Number(id)] ?? null;
-  };
-  const missing = (entry: SurfaceExpiry, id: string) => {
-    const { skew, forward } = rowsByExpiry.get(entry.expiration)!;
-    if (forwards) return id === "2" && forward.dividendYieldHidden ? HIDDEN_YIELD_TEXT : MISSING_VALUE;
-    return (id === "2" || id === "3" ? skew.gap : id === "4" ? skew.moneynessGap : id === "5" && skew.termSlopeHidden ? HIDDEN_SLOPE_TEXT : null) ?? MISSING_VALUE;
-  };
+  const { fields, value, cell } = useMemo(() => surfaceExpiryTable(snapshot, forwards), [snapshot, forwards]);
   const rows = [...snapshot.expiries].sort((a, b) => {
     const x = value(a, sort.columnId), y = value(b, sort.columnId);
     const difference = typeof x === "number" && typeof y === "number" ? x - y : String(x ?? "").localeCompare(String(y ?? ""));
     return sort.direction === "asc" ? difference : -difference;
   });
-  const cellText = (entry: SurfaceExpiry, id: string) => {
-    const raw = value(entry, id);
-    return id === "expiry" ? expiryLabel(entry.expiration)
-      : raw == null ? missing(entry, id) : typeof raw === "string" ? raw : id === integerColumn ? String(raw)
-        : forwards ? (id === "0" ? formatModelSpotPrice(raw) : id === "1" && raw > 0 ? `+${formatPrice(raw)}` : formatPrice(raw)) : formatVolPoints(raw);
-  };
   // Each column as wide as its widest cell (the table keeps its header and sort arrow whole), so a narrow pane
   // shows the 25D put and call IVs and the risk reversal beside them before it scrolls.
   const columns = [{ id: "expiry", label: "Expiry" }, ...fields.map((label, i) => ({ id: String(i), label }))].map((column): DataTableColumn => ({
     ...column, align: column.id === "expiry" ? "left" : "right",
-    width: Math.max(1, ...rows.map((entry) => cellText(entry, column.id).length)),
+    width: Math.max(1, ...rows.map((entry) => cell(entry, column.id).text.length)),
   }));
   return <DataTableView<SurfaceExpiry> focused={focused} rootWidth={width} rootHeight={height} items={rows}
     columns={columns}
     getItemKey={(entry) => String(entry.expiration)} selection={{ kind: "id", selectedId: String(selected?.expiration), getId: (entry) => String(entry.expiration), onChange: (_id, entry) => onSelect(entry) }}
     onActivate={onSelect} onRootKeyDown={onKey} getExportMetadata={metadata} freezeFirstColumn
     sortColumnId={sort.columnId} sortDirection={sort.direction} onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id))}
-    renderCell={(entry, column) => ({ text: cellText(entry, column.id) })} emptyStateTitle="No expiry observations." />;
+    renderCell={(entry, column) => cell(entry, column.id)} emptyStateTitle="No expiry observations." />;
 }

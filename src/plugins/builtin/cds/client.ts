@@ -6,6 +6,7 @@ import {
   type CloudCdsResponse,
 } from "../../../api-client";
 import type { CloudCdsHistoryParams } from "../../../api-client/paths";
+import { createTtlCache } from "../../../data/ttl-cache";
 import type { InstrumentSearchResult } from "../../../types/instrument";
 import {
   cdsReferenceEntity,
@@ -87,12 +88,18 @@ function carriesTyped(result: InstrumentSearchResult, typed: string): boolean {
     .some((name) => !!name && coveredIssuerMatch(typed, [name]) != null);
 }
 
+const cdsLevelsCache = createTtlCache<CloudCdsLevelsResponse>({ ttlMs: 5 * 60_000 });
+
+function fetchCachedCloudCdsLevels(): Promise<CloudCdsLevelsResponse> {
+  return cdsLevelsCache.load("levels", () => apiClient.getCloudCdsLevels());
+}
+
 /** The covered issuers' names, from the same request as their levels. */
 export function coveredIssuersFrom(fetchLevels: CdsLevelsFetch): CoveredIssuers {
   return async () => ((await fetchLevels()).levels ?? []).flatMap((level) => (typeof level.issuer === "string" ? [level.issuer] : []));
 }
 
-const defaultCoveredIssuers = coveredIssuersFrom(() => apiClient.getCloudCdsLevels());
+const defaultCoveredIssuers = coveredIssuersFrom(fetchCachedCloudCdsLevels);
 
 async function searchOrNone(searchInstruments: InstrumentSearch, query: string): Promise<InstrumentSearchResult[]> {
   try {
@@ -274,7 +281,7 @@ export type CdsSpreadLevelsLoader = () => Promise<CdsSpreadLevels>;
  * not in the response.
  */
 export async function loadCdsSpreadLevels(
-  fetchLevels: CdsLevelsFetch = () => apiClient.getCloudCdsLevels(),
+  fetchLevels: CdsLevelsFetch = fetchCachedCloudCdsLevels,
 ): Promise<CdsSpreadLevels> {
   const response = await fetchLevels();
   return spreadLevelsOf(response.levels ?? []);

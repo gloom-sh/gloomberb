@@ -108,8 +108,8 @@ test("quote marks each stale row in its Feed cell, as many as the closing line c
   expect((result.data as Array<{ quote: Quote }>)[0]!.quote.dataSource).toBe("delayed");
 });
 
-test("ticker names the book out of regular hours: the extended session's, or a closed market's last quote; an open book stays bare", async () => {
-  // ITA's book around its $206.65 close.
+test("ticker names whose book it is out of regular hours and dates it by its own quote time, or says it is not dated, never by the trade", async () => {
+  // ITA's book around its $206.65 close, its last trade at 23:59 UTC on Friday.
   const book = { ...afterHours, price: 206.65, bid: 202, ask: 208.74, bidSize: 100, askSize: 1400 };
   const report = (quote: Quote) => buildTickerReport({
     symbol: quote.symbol,
@@ -118,15 +118,23 @@ test("ticker names the book out of regular hours: the extended session's, or a c
     config,
     toBase: async (value) => value,
   });
-  expect(await report(book)).toContain("Bid / Ask  $202.00 x 100 / $208.74 x 1,400  (last quote, Fri 9 Oct)");
-  // ITA at 17:45 ET: the book beside Last and the After Hours print is the after-hours one.
-  expect(await report({ ...book, marketState: "POST" })).toContain("Bid / Ask  $202.00 x 100 / $208.74 x 1,400  (after-hours book)");
-  expect(await report({ ...book, marketState: "PRE" })).toContain("(pre-market book)");
-  expect(await report({ ...book, marketState: "REGULAR" })).toMatch(/Bid \/ Ask +\$202\.00 x 100 \/ \$208\.74 x 1,400\n/);
-  // Without a quoted book there is nothing to date.
-  expect(await report({ ...book, bid: undefined, ask: undefined })).not.toContain("last quote");
-  // FMX's $118.00 / $135.00 around a $129.85 close is more than 5% off: no market for it.
-  expect(await report({ ...book, price: 129.85, bid: 118, ask: 135 })).toContain("(last quote, Fri 9 Oct, off-market)");
+  setSystemTime(new Date("2026-10-10T12:00:00Z"));
+  try {
+    expect(await report(book)).toContain("Bid / Ask  $202.00 x 100 / $208.74 x 1,400  (not dated · last quote)");
+    expect(await report({ ...book, bidAskTime: Date.parse("2026-10-10T00:55:00Z") })).toContain("(Sat 10 Oct 00:55 UTC · last quote)");
+    expect(await report({ ...book, bidAskTime: Date.parse("2026-10-09T23:55:00Z") })).toContain("(Fri 9 Oct 23:55 UTC · after-hours)");
+    // ITA at 17:45 ET: the book beside Last and the After Hours print is the after-hours one.
+    expect(await report({ ...book, marketState: "POST" })).toContain("Bid / Ask  $202.00 x 100 / $208.74 x 1,400  (not dated · after-hours book)");
+    expect(await report({ ...book, marketState: "CLOSED", bidAskTime: Date.parse("2026-10-09T12:00:00Z") })).toContain("(Fri 9 Oct 12:00 UTC · pre-market)");
+    expect(await report({ ...book, marketState: "CLOSED", bidAskTime: Date.parse("2026-10-09T18:00:00Z") })).toContain("(Fri 9 Oct 18:00 UTC · regular session)");
+    expect(await report({ ...book, marketState: "REGULAR" })).toContain("1,400  (not dated)");
+    // Without a quoted book there is nothing to date.
+    expect(await report({ ...book, bid: undefined, ask: undefined })).not.toMatch(/last quote|not dated/);
+    // FMX's $118.00 / $135.00 around a $129.85 close is more than 5% off: no market for it.
+    expect(await report({ ...book, price: 129.85, bid: 118, ask: 135 })).toContain("(not dated · last quote, off-market)");
+  } finally {
+    setSystemTime();
+  }
 });
 
 // NEM after Friday's close, as Gloom Cloud sends it: the price is the after-hours
@@ -203,8 +211,9 @@ test("quote, RV and valuation read the same close after hours, with the extended
     expect(valuation.metric("Dividend Yield (forward) (%)")).toBeCloseTo(104 / close, 6);
     expect(valuation.metric("Enterprise Value (USD)")).toBeCloseTo(Number(row.marketCap) + 5e9, 0);
     expect(Number(row.evSales) * 50e9).toBeCloseTo(Number(row.marketCap) + 5e9, -1);
-    // Dated by its quote as `quote` dates it, by that quote's trading day close, never by when the fundamentals were fetched.
-    expect(valuation.freshness?.asOf).toBe(new Date(quote!.lastUpdated).toISOString());
+    // Dated by its quote as `quote` dates it, at that quote's trading day close (16:00 New York), never at the print after
+    // it nor by when the fundamentals were fetched.
+    expect(valuation.freshness?.asOf).toBe("2026-10-09T20:00:00.000Z");
     expect(valuationFreshness(financials.get(symbol)!, saturday)).toMatchObject({ asOfClose: "2026-10-09", tradingDayMarket: "US" });
     expect(quotesFreshness([quote], undefined, saturday)).toMatchObject({ asOfClose: "2026-10-09" });
   });
@@ -256,7 +265,9 @@ test("QQ sets Chg Basis beside the move it dates, before the extended print, whi
       const ctx = { signal: new AbortController().signal, marketData: createTestDataProvider({ getQuote: async () => quote }) } as HeadlessPaneContext;
       const input = { symbols: ["INTU"], argument: ["INTU"], rawArgument: "INTU", options: {} };
       const board = await quoteComparisonHeadless.load(input, ctx);
-      expect(board.columns?.map((column) => column.header)).toEqual(["Ticker", "Name", "Last", "Change", "Change %", "Chg Basis", header, "Session", "Feed"]);
+      // The print's own time is exported last, after the columns a script reads by position.
+      expect(board.columns?.map((column) => column.header))
+        .toEqual(["Ticker", "Name", "Last", "Change", "Change %", "Chg Basis", header, "Session", "Feed", `${header} Updated`]);
       // Thursday's move is from Wednesday's close; the extended print is measured from Thursday's, the close Last shows.
       expect(board.rows[0]).toMatchObject({ price: 310.02, change: -3.22, changeBasis: "vs Wed 18 Nov close" });
       expect(board.rows[0]!.extendedChangePercent).toBeCloseTo(((quote.overnightPrice ?? 279.74) / 310.02 - 1) * 100, 6);
@@ -354,8 +365,8 @@ test("a pre-market nothing has traded in reads as the close it stands at in quot
     const board = await quoteComparisonHeadless.load({ symbols: ["PLTR"], argument: ["PLTR"], rawArgument: "PLTR", options: {} }, ctx);
     expect(board.rows[0]).toMatchObject({ price: 200.5, extendedSession: null, updatedAt: Date.parse(thursdayClose) });
     expect(boardHeadlineQuote(waiting)).toMatchObject({ price: 200.5, change: -0.47, lastUpdated: Date.parse(thursdayClose) });
-    // A quote with a pre-market trade keeps its time.
-    expect(boardHeadlineQuote(printed).lastUpdated).toBe(printed.lastUpdated);
+    // A board has no column for a pre-market trade: its row holds the close, dated at the close.
+    expect(boardHeadlineQuote(printed)).toMatchObject({ price: 200.5, lastUpdated: Date.parse(thursdayClose) });
   } finally {
     setSystemTime();
   }

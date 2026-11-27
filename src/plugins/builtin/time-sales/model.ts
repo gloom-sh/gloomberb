@@ -1,5 +1,5 @@
 import { dayFirstParts } from "../../../utils/datetime-format";
-import { MISSING_VALUE } from "../../../utils/format";
+import { MISSING_VALUE, formatTradeSize } from "../../../utils/format";
 import { sampleStatistics } from "../../../components/chart/curve/model";
 import type { TapeQuote, TapeSnapshot, TapeTrade } from "../../../api-client/tape";
 
@@ -31,24 +31,31 @@ export function stickyTapePriceDigits(previous: TapeDigits | null, symbol: strin
   if (previous?.symbol !== symbol) return prices.some((price) => price != null) ? { symbol, digits: tapePriceDigits(prices) } : null;
   return previous.digits < 4 && prices.some(subPenny) ? { symbol, digits: 4 } : previous;
 }
-export const tapeQuantity = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 6 });
+export const tapeQuantity = (value: number) => formatTradeSize(value);
 const tradeDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
 export const tradeKey = (row: TapeTrade) => `${tradeDate.format(new Date(row.timestamp))}:${row.exchange}:${row.id}`;
 export const quoteKey = (row: TapeQuote) => JSON.stringify([tapeTimeKey(row.timestamp), row.bidExchange, row.askExchange, row.bid, row.ask, row.bidSize, row.askSize, row.conditions, row.tape]);
 export function newestFirst<T extends { timestamp: string }>(rows: readonly T[]): T[] {
   return [...rows].sort((a, b) => tapeTimeKey(b.timestamp).localeCompare(tapeTimeKey(a.timestamp)));
 }
+/** Two SIP stamps in time order, nanoseconds kept: negative when `a` is earlier. */
+export function tapeTimeOrder(a: string, b: string): number {
+  const left = tapeTimeKey(a);
+  const right = tapeTimeKey(b);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+/** A SIP stamp to the millisecond, the clock a pinned moment is on; `tapeAfterMoment` and `tapeTimeOrder` keep the nanoseconds. */
+export const tapeMoment = (timestamp: string) => Date.parse(`${tapeTimeKey(timestamp).slice(0, 23)}Z`);
+let momentKey: { at: number; key: string } | null = null;
 /**
- * A moment in milliseconds as a tape key, the one comparison both picking the
- * row at a pinned moment and muting the rows after it use, so a print at
- * 14:30:00.000000002 is after a moment of 14:30:00.000 for both.
+ * Whether a SIP stamp is after a moment in milliseconds, nanoseconds kept: the
+ * one comparison both picking the row at a pinned moment and muting the rows
+ * after it use, so a print at 14:30:00.000000002 is after a moment of
+ * 14:30:00.000 for both.
  */
-export const tapeMomentKey = (at: number) => tapeTimeKey(new Date(at).toISOString());
-/** Whether a SIP stamp is after a moment's key (`tapeMomentKey`). */
-export const tapeAfter = (timestamp: string, momentKey: string) => tapeTimeKey(timestamp) > momentKey;
-/** Of rows newest first, the first printed at or before a moment's key: null when every row is later. */
-export function tapeRowAtOrBefore<T>(rows: readonly T[], timestamp: (row: T) => string, momentKey: string): T | null {
-  return rows.find((row) => !tapeAfter(timestamp(row), momentKey)) ?? null;
+export function tapeAfterMoment(timestamp: string, at: number): boolean {
+  if (momentKey?.at !== at) momentKey = { at, key: tapeTimeKey(new Date(at).toISOString()) };
+  return tapeTimeKey(timestamp) > momentKey.key;
 }
 export function tapeStatistics(data: Pick<TapeSnapshot, "trades">) {
   const trades = newestFirst(data.trades);

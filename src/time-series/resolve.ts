@@ -1,5 +1,5 @@
 import { logFailure } from "../utils/log-failure";
-import { servedFromSavedCopy } from "../data/saved-copies";
+import { savedCopyAt, servedFromSavedCopy } from "../data/saved-copies";
 import { hasValidQuoteObservationTime } from "../market-data/quotes/freshness";
 import { rollAdjustedHistory } from "../market-data/futures-roll-returns";
 import { delistingLabel } from "../market-data/quotes/delisting";
@@ -46,7 +46,7 @@ import {
 } from "./fundamentals";
 import { FORWARD_PE_BASIS_NOTICE, REALIZED_NTM_PE_BASIS_NOTICE } from "./forward-valuation";
 import { valuationPriceWarning } from "./valuation-price";
-import { VALUATION_CURRENCY_WARNING_PREFIX } from "./valuation-currency";
+import { createValuationCurrencyContext, valuationFxHistories, VALUATION_CURRENCY_WARNING_PREFIX } from "./valuation-currency";
 import { chartPriceHistoryIntegrityNotices } from "./market";
 import { maxStudyWarmupPoints, resolveStudies } from "./studies/resolve";
 import { isFormulaNextMonth, withFormulaNextMonths, withoutFormulaNextMonths } from "./formula-months";
@@ -57,7 +57,7 @@ import { currencySeries } from "./currency-conversion";
 import {
   bufferPriceComparison,
   clipPriceComparison,
-  comparisonSplitNotice,
+  comparisonSplitAssessment,
   observationDate,
   priceComparisonBoundsForSeries,
   priceComparisonSeriesIds,
@@ -301,17 +301,16 @@ async function resolveChartSpecWindow(
 /**
  * The splits a comparison's listings took inside their windows, read from
  * each listing's corporate actions (once per chart, as total returns read
- * them), and any jump of a leg's closes no split-adjusted series makes
- * (comparisonSplitNotice). A listing whose actions cannot be read names no
- * split; its jumps are still named.
+ * them), and any price basis breaks in the listing's native bars. Unavailable
+ * split history cannot clear a suspicious high/low range.
  */
-async function comparedSplitNotice(
+async function assessComparedSplits(
   spec: ChartSpec,
   comparison: PriceComparison,
-  series: readonly ResolvedSeries[],
+  nativeSeries: ReadonlyMap<string, ResolvedSeries>,
   loadActions: (source: Extract<ChartSeriesSpec["source"], { kind: "security" }>) => Promise<CorporateActionsData | null>,
   now: number,
-): Promise<string | null> {
+) {
   const legs = await Promise.all(Object.keys(comparison.legs ?? {}).map(async (id) => {
     const source = spec.series.find((entry) => entry.id === id)?.source;
     if (source?.kind !== "security") return null;
@@ -319,9 +318,10 @@ async function comparedSplitNotice(
       logFailure("time-series-resolve", "Loading splits for a comparison failed")(error);
       return null;
     });
-    return { id, label: source.instrument.symbol, splits: actions?.splits ?? [], points: series.find((entry) => entry.id === id)?.points };
+    const splits = actions?.coverage?.splits === "unavailable" ? null : actions?.splits ?? null;
+    return { id, label: source.instrument.symbol, splits, series: nativeSeries.get(id) };
   }));
-  return comparisonSplitNotice(comparison, legs.filter((leg) => leg !== null), now);
+  return comparisonSplitAssessment(comparison, legs.filter((leg) => leg !== null), now);
 }
 
 /** The price fields whose returns a distribution adds to. */
@@ -550,10 +550,12 @@ async function resolveChartSpecPass(
     }
     return Promise.resolve(DEFAULT_CHART_RESOLUTION_SUPPORT);
   };
-  const sourceWithResolvedExchange = (
+  const sourceWithResolvedExchange = async (
     source: Extract<ChartSeriesSpec["source"], { kind: "security" }>,
     financials: TickerFinancials | null,
   ) => {
+    // A report's quotes arrive beside the histories: the venue one names waits for them.
+    await sources.quoteOverridesReady;
     const quoteOverride = sources.quoteOverrides?.get(chartQuoteOverrideKeyForSource(source));
     return withQuoteExchange(
       source,
@@ -660,6 +662,7 @@ async function resolveChartSpecPass(
       allowProviderDefaultFallback: !dailyValuation && spec.viewport.resolution === "auto",
       support,
       requiredWarmupPoints: maxStudyWarmupPoints(spec.studies),
+      refresh: options.refreshHistory,
       ...(extendedHoursFor(source, initialResolution) ? { historySession: "extended" as const } : {}),
     };
     const key = [
@@ -875,6 +878,7 @@ async function resolveChartSpecPass(
   const realizedVolInputs = new Set(spec.studies.filter((study) => study.kind === "realized-vol" && study.visible !== false)
     .flatMap((study) => study.inputSeriesIds));
   const historicalPriceSeries = new Map<string, ResolvedSeries>();
+  const nativeComparisonSeries = new Map<string, ResolvedSeries>();
   const loaded = await Promise.all(spec.series.map(async (seriesSpec, index) => {
     if (!calculationSeriesIds.has(seriesSpec.id)) return null;
     const { warnings, errors, priorityWarnings, coverageNotices } = quietSeriesIds.has(seriesSpec.id)
@@ -954,14 +958,14 @@ async function resolveChartSpecPass(
       let history: LoadedPriceHistory | null;
       if (needsHistory && !source.instrument.exchange?.trim()) {
         financials = await financialsPromise;
-        resolvedSource = sourceWithResolvedExchange(source, financials);
+        resolvedSource = await sourceWithResolvedExchange(source, financials);
         history = await loadHistory(resolvedSource, historyPricedValuation);
       } else {
         [financials, history] = await Promise.all([
           financialsPromise,
           needsHistory ? loadHistory(source, historyPricedValuation) : Promise.resolve(null),
         ]);
-        resolvedSource = sourceWithResolvedExchange(source, financials);
+        resolvedSource = await sourceWithResolvedExchange(source, financials);
       }
       if (history?.extendedHours) extendedHistories.add(seriesSpec.id);
       else if (history && marketField && seriesSpec.visible !== false && extendedHoursFor(resolvedSource, initialResolution)) {
@@ -977,6 +981,7 @@ async function resolveChartSpecPass(
       // that prices today's consensus itself follows the live quote.
       const followsLiveQuote = marketField
         || (quoteDerivedValuation && (!forwardPE || !!financials?.epsEstimates));
+      if (followsLiveQuote) await sources.quoteOverridesReady;
       const quoteOverride = followsLiveQuote
         ? sources.quoteOverrides?.get(chartQuoteOverrideKeyForSource(source))
         : undefined;
@@ -1044,6 +1049,22 @@ async function resolveChartSpecPass(
       // mark is not a daily closing observation, including on snapshot replay.
       const historical = history ? { ...merged, priceHistory: history.points } : merged;
       sources.onSecurityData?.(resolvedSpec, dailyValuation || history?.session || realizedVolInputs.has(seriesSpec.id) ? historical : sourceBars, history !== null);
+      const forwardEps = (forwardPE || source.fieldId === "valuation.realizedNtmPE") ? merged.epsEstimates : undefined;
+      const estimateCurrency = forwardEps?.currency ?? merged.financialCurrency;
+      const valuationDates = !historyPricedValuation || !sources.loadFxCloses ? [] : forwardEps ? [
+        ...forwardEps.reported.map((row) => ({ date: row.date, currency: estimateCurrency })),
+        ...forwardEps.snapshots.map((row) => ({ date: row.observedOn, currency: estimateCurrency })),
+        { date: dateOnly(referenceNow), currency: estimateCurrency },
+      ] : [...merged.annualStatements, ...merged.quarterlyStatements];
+      const valuationBasis = valuationDates.filter((row) => /^\d{4}-\d{2}-\d{2}/.test(row.date));
+      const fxCodes = valuationBasis.length ? createValuationCurrencyContext(merged).fxCurrencies(valuationBasis) : [];
+      const currencies = sources.loadFxCloses && fxCodes.length ? createValuationCurrencyContext(merged, await valuationFxHistories(
+        fxCodes, valuationBasis.map((row) => row.date.slice(0, 10)).sort()[0]!, sources.loadFxCloses,
+      )) : undefined;
+      if (currencies) {
+        const note = currencies.conversionNote(valuationBasis, (row) => row.date.slice(0, 10));
+        if (note) warnings.push(`${instrumentLabel(resolvedSource)}: ${forwardEps ? note.replace("Period-end FX", "Dated FX") : note}`);
+      }
       const returnHistory = comparedSeriesIds.has(seriesSpec.id) && history?.resolution === "1d"
         ? rollAdjustedHistory(merged.priceHistory, resolvedSource.instrument.symbol) : null;
       const base = baseSecuritySeries(
@@ -1053,11 +1074,12 @@ async function resolveChartSpecPass(
         history?.resolution,
         quoteMetadata,
         contractUnit,
-        { extendedHours: history?.extendedHours === true },
+        { extendedHours: history?.extendedHours === true, currencies, barSize: builtBars ?? undefined },
       );
       if (!base) throw new Error(`Unknown field ${source.fieldId}.`);
       if (returnHistory?.note) base.returnRollNote = returnHistory.note;
       let result = builtBars ? withBuiltBarSize(base, builtBars) : base;
+      if (comparedSeriesIds.has(seriesSpec.id)) nativeComparisonSeries.set(seriesSpec.id, result);
       if (spec.viewport.totalReturn === true && totalReturnFieldId(source.fieldId)) {
         const outcome = await totalReturnSeries(result, () => loadDistributions(resolvedSource),
           merged.quote?.currency || quoteMetadata?.currency, referenceNow);
@@ -1101,7 +1123,8 @@ async function resolveChartSpecPass(
       if (!dailyValuation && isFundamentalFieldId(source.fieldId) && fundamentalSeriesUsesAvailabilityFallback(merged, source)) {
         result.warning = [result.warning, "Publication dates are unavailable for some observations; period-end dates are used as a fallback."].filter(Boolean).join(" ");
       }
-      return result;
+      const savedAt = savedCopyAt(history);
+      return savedAt == null ? result : asSavedCopy({ ...result, savedAt });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       errors.push(`${seriesMessageName(seriesSpec)}: ${message}`);
@@ -1214,7 +1237,12 @@ async function resolveChartSpecPass(
     priceComparison = resolvePriceComparison(spec, rawSeries, bounds, comparisonResolution, requestBounds ? null : spec.viewport.dateWindow,
       { ...comparisonOptions, atSessionClose: timed.timing.atSessionClose, closedEnds: timed.timing.closedEnds });
   }
-  const splitNotice = priceComparison?.legs ? await comparedSplitNotice(spec, priceComparison, rawSeries, loadDistributions, comparisonOptions.now) : null;
+  const splitAssessment = priceComparison?.legs
+    ? await assessComparedSplits(spec, priceComparison, nativeComparisonSeries, loadDistributions, comparisonOptions.now) : null;
+  const splitNotice = splitAssessment?.notice;
+  if (priceComparison && splitAssessment?.dropped.length) {
+    priceComparison = { ...priceComparison, dropped: [...priceComparison.dropped ?? [], ...splitAssessment.dropped] };
+  }
   const comparedBounds = comparisonDisplayBounds(bounds, priceComparison);
   const displayBounds = spec.viewport.dateWindow?.endAtLatestObservation && !requestBounds
     ? endAtNewestObservation(comparedBounds, rawSeries) : comparedBounds;

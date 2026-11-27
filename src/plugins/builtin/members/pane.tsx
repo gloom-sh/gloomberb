@@ -1,3 +1,4 @@
+import { dayCell, formatDay } from "../../../components/ui/day-cell";
 import { MISSING_VALUE } from "../../../utils/format";
 import { Breadth } from "./breadth-pane";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -16,8 +17,8 @@ import { stopSearchFocusNavigation } from "../../../utils/search-focus-navigatio
 import { useSearchFocusUp } from "../../../components/input-search-bar";
 import { useMembersMenu, type MemberList } from "../shared/members-menu";
 import { cachedChanges, cachedFunds, cachedMembers, cachedStockFunds, loadChanges, loadFunds, loadMembers, loadStockFunds } from "./client";
-import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, isTab, memberColumns, memberRows,
-  membersFeed, membersTitle, noStockFundsMessage, percent, stockFundAsOf, stockFundAsOfFits, stockFundColumns, stockFundRows, TABS, usListingInput,
+import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, indexNotCoveredMessage, isTab,
+  type MemberIndex, memberColumns, memberIndex, memberRows, membersFeed, membersTitle, noStockFundsMessage, percent, stockFundAsOf, stockFundAsOfFits, stockFundColumns, stockFundRows, stockListingInput, TABS,
   type MembersTab } from "./model";
 
 type ViewProps = Pick<PaneProps, "width" | "height" | "focused"> & { fund: string; active: boolean };
@@ -155,7 +156,7 @@ function Changes({ fund, width, height, focused, active }: ViewProps) {
         {detail.headline && <Prose text={detail.headline} width={Math.max(8, width - 4)} />}
         {detail.reason !== detail.headline && <Prose text={detail.reason} width={Math.max(8, width - 4)} />}
         {detail.estimates.map((estimate) => <KeyValueRow key={estimate.symbol} label={`${estimate.symbol} est. ADV days`} labelWidth={24} value={percent(estimate.days, "")} />)}
-        {!!detail.estimates.length && <KeyValueRow label="Holdings as of" labelWidth={24} value={detail.estimates[0]!.asOf} />}
+        {!!detail.estimates.length && <KeyValueRow label="Holdings as of" labelWidth={24} value={formatDay(detail.estimates[0]!.asOf)} />}
         {!!detail.estimates.length && <Prose text={data.estimateLabel} width={Math.max(8, width - 4)} />}
         {detail.kind === "history" && data.attribution && <Prose text={data.attribution.text} width={Math.max(8, width - 4)} />}
       </DetailScrollBody>} emptyStateTitle="No stored index changes." />}
@@ -194,7 +195,7 @@ function FundPicker({ width, height, focused, choose }: Pick<PaneProps, "width" 
     {resource.data && <DataTableView items={resource.data.payload.funds} emptyStateTitle="No covered funds." rootWidth={width} rootHeight={height} focused={focused}
       columns={[{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16 }]}
       getItemKey={(row) => row.ticker} selection={{ kind: "id", selectedId: selected, getId: (row) => row.ticker, onChange: (id) => setSelected(String(id)) }}
-      onActivate={(row) => choose(row.ticker)} sortColumnId={null} sortDirection="asc" renderCell={(row, col) => ({ text: String(row[col.id as "ticker"] ?? MISSING_VALUE) })} />}
+      onActivate={(row) => choose(row.ticker)} sortColumnId={null} sortDirection="asc" renderCell={(row, col) => col.id === "asOf" ? dayCell(row.asOf) : ({ text: String(row[col.id as "ticker"] ?? MISSING_VALUE) })} />}
   </PaneStatusBody>;
 }
 type ListProps = Pick<PaneProps, "width" | "height" | "focused">;
@@ -222,7 +223,7 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
     if (column.id === "weight") return { text: row.weight == null ? MISSING_VALUE : decimal(row.weight * 100), value: row.weight == null ? null : row.weight * 100 };
     return { text: stockFundAsOf(row, !stockFundAsOfFits(width)), color: colors.textMuted };
   }, [colors, width]);
-  const none = noStockFundsMessage(symbol, "pane");
+  const none = noStockFundsMessage(data?.symbol ?? symbol, "pane");
   return <PaneStatusBody subject="funds holding the stock" loading={!data && resource.loading} error={!data ? resource.error : null}
     empty={!!data && !data.funds.length} emptyTitle={none.title} emptyMessage={none.message}>
     {data && !!data.funds.length && <DataTableView<SectionedRow<StockFund>> items={rows} columns={stockFundColumns(width)} rootWidth={width} rootHeight={height} focused={focused}
@@ -232,29 +233,34 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
       renderCell={renderCell} selectedTextOverridesCellColor emptyStateTitle={none.title} />}
   </PaneStatusBody>;
 }
-type FundPaneProps = ListProps & { fund: string; requested: string; funds: MemberFundsPayload["funds"] | undefined };
+type FundPaneProps = ListProps & { fund: string; listing: string; funds: MemberFundsPayload["funds"] | undefined; index: MemberIndex | null };
 /**
  * The covered list is the server's, so a fund it adds opens without an app update. A symbol it does not hold is a
  * stock, and the pane lists the covered funds holding it. A list that cannot be read leaves the fund's own load to
  * report the failure.
  */
-function CoveredFund({ fund, requested, funds, ...props }: FundPaneProps) {
-  if (funds?.length && !coveredFund(funds, fund)) {
-    const symbol = usListingInput(requested);
-    if (!symbol) return <PaneStatusBody empty emptyTitle={`${requested.toUpperCase()} is not a US listing.`}
-      emptyMessage="Funds are looked through by US ticker: name the US listing, such as an ADR (INFY, TSM)." />;
-    return <StockFunds key={symbol} symbol={symbol} {...props} />;
+function CoveredFund({ fund, listing, funds, index, ...props }: FundPaneProps) {
+  // An index no covered fund stands for (^GDAXI) says its members are not covered, before any listing is read.
+  if (index && funds?.length && !coveredFund(funds, fund)) {
+    const text = indexNotCoveredMessage(index, "pane");
+    return <PaneStatusBody subject="index members" empty emptyTitle={text.title} emptyMessage={text.message} />;
+  }
+  if (listing.includes(":") || funds?.length && !coveredFund(funds, fund)) {
+    return <StockFunds key={listing} symbol={listing} {...props} />;
   }
   return <FundView key={fund} fund={fund} {...props} />;
 }
 export function MembersPane(props: PaneProps) {
-  const { symbol } = usePaneTickerIdentity();
+  const { symbol, ticker } = usePaneTickerIdentity();
   const [chosen, choose] = usePluginPaneState("fund", "");
   const requested = symbol ?? chosen;
+  const listing = stockListingInput(requested, ticker?.metadata.exchange);
   const fund = canonicalFund(requested);
   const resource = useAsyncResource(loadFunds, { initialData: cachedFunds });
   const funds = resource.data?.payload.funds;
-  usePaneTitle(membersTitle(requested, !!fund && !!funds?.length && !coveredFund(funds, fund)));
+  const index = memberIndex(requested);
+  const uncovered = !!fund && !!funds?.length && !coveredFund(funds, fund);
+  usePaneTitle(index && uncovered ? `${index.name} members` : listing.includes(":") ? membersTitle(listing, true) : membersTitle(requested, uncovered));
   if (!fund) return <FundPicker {...props} choose={choose} />;
-  return <CoveredFund fund={fund} requested={requested} funds={funds} {...props} />;
+  return <CoveredFund fund={fund} listing={listing} funds={funds} index={index} {...props} />;
 }

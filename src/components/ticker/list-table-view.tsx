@@ -140,6 +140,12 @@ export interface TickerListVisibleRange {
 export interface TickerListTableViewProps {
   /** What the list is (a watchlist's name), which names its exported file. */
   exportName?: string;
+  /**
+   * When a row's LAST is from, as its exported `as_of` dates it (an ISO time
+   * or date; null for none), where the list knows better than the quote's
+   * headline: a book valued at an after-hours print.
+   */
+  exportAsOf?: (ticker: TickerRecord) => string | null;
   columns: ColumnConfig[];
   tickers: TickerRecord[];
   cursorSymbol: string | null;
@@ -178,6 +184,8 @@ export interface TickerListTableViewProps {
   rowMenuAccelerators?: Readonly<Record<string, string>>;
   emptyTitle?: string;
   emptyHint?: string;
+  /** Buttons under the empty table's title and hint, for what the reader can do about it (Import CSV). */
+  emptyActions?: ReactNode;
   /** Rows after the tickers that add them up; shown only beside at least one ticker. */
   summaryRows?: readonly TickerTableSummaryRow[];
   /**
@@ -199,6 +207,8 @@ export interface TickerListTableViewProps {
   overscan?: number;
   /** How the header drags reorder the columns (`DataTableProps.columnReorder`). */
   columnReorder?: false | DataTableColumnReorder;
+  /** What the list gives up first where it is too narrow for its columns (`DataTableProps.columnDropOrder`). */
+  columnDropOrder?: readonly (string | readonly string[])[];
 }
 
 const FLASHABLE_QUOTE_COLUMN_IDS = new Set([
@@ -340,6 +350,7 @@ export function TickerListTableView({
   rowMenuAccelerators,
   emptyTitle = t("No tickers."),
   emptyHint,
+  emptyActions,
   addTickerShortcut,
   summaryRows,
   groups,
@@ -348,7 +359,9 @@ export function TickerListTableView({
   virtualize = true,
   overscan = 4,
   exportName,
+  exportAsOf,
   columnReorder,
+  columnDropOrder,
 }: TickerListTableViewProps) {
   const commandBarShortcut = useCommandBarShortcut();
   const resolvedEmptyHint = emptyHint ?? tf("Press {shortcut} to add one.", { shortcut: addTickerShortcut ?? commandBarShortcut });
@@ -367,6 +380,8 @@ export function TickerListTableView({
   // one row. A new `resolveCell` (another column context: FX, weights, the
   // AGE clock) still redraws every visible row through its epoch.
   const financialsRef = useRef(financialsMap);
+  const exportAsOfRef = useRef(exportAsOf);
+  exportAsOfRef.current = exportAsOf;
   financialsRef.current = financialsMap;
   const flashSymbolsRef = useRef(safeFlashSymbols);
   flashSymbolsRef.current = safeFlashSymbols;
@@ -440,7 +455,9 @@ export function TickerListTableView({
     const identity = (ticker: TickerRecord) => quoteExportIdentityCells(exportedListingKey(ticker), financialsRef.current.get(ticker.metadata.ticker)?.quote,
       Date.now(),
       // A broker's quote names the broker as its source.
-      (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name);
+      (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name,
+      // Dated as the row's LAST is, where the list says (a book valued at the latest print).
+      exportAsOfRef.current?.(ticker));
     return groupLabels
       ? {
         headers: ["Group", ...QUOTE_EXPORT_IDENTITY_HEADERS],
@@ -550,6 +567,7 @@ export function TickerListTableView({
       focused={focused}
       columns={columns}
       columnReorder={columnReorder}
+      columnDropOrder={columnDropOrder}
       items={items}
       isNavigable={summaries.length ? isNavigableRow : undefined}
       sortColumnId={sortColumnId ?? null}
@@ -570,6 +588,7 @@ export function TickerListTableView({
       getRowVersion={getRowVersion}
       emptyStateTitle={emptyTitle}
       emptyStateHint={resolvedEmptyHint}
+      emptyStateActions={emptyActions}
       virtualize={virtualize}
       overscan={overscan}
       rootBefore={rootBefore}

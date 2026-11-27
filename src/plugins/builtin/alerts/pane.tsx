@@ -43,9 +43,11 @@ import {
   conditionLabel,
   formatAlertDistance,
   formatAlertTargetPrice,
+  alertMinuteUtc,
   formatCurrentPrice,
   formatQuoteChecked,
   isoUtc,
+  quoteAsOfText,
   listingWithCurrency,
   measureLabel,
   relativeTime,
@@ -92,13 +94,20 @@ const ALERT_COLUMNS: AlertColumn[] = [
   { id: "away", label: "Away", width: 8, align: "right" },
   { id: "condition", label: "Trigger", width: 12, align: "left" },
   { id: "session", label: "Session", width: 12, align: "left" },
-  // Wide enough to say "not checked yet" for an alert no check has read.
-  { id: "quote", label: "Quote", width: 15, align: "left" },
+  // The quote's own time to the minute, as History writes its times (◷2026-11-20 23:20 for a delayed feed), or a
+  // settled close by its session; wide enough to say "not checked yet" for an alert no check has read.
+  { id: "quote", label: "Quote (UTC)", width: 17, align: "left" },
   { id: "triggered", label: "Alerted", width: 8, align: "left" },
-  // The day the alert was made (UTC), as Events lists its rules; the detail gives the instant.
-  { id: "created", label: "Since", width: 10, align: "left" },
+  // When the alert was made, to the minute; the detail gives the second.
+  { id: "created", label: "Since (UTC)", width: 16, align: "left" },
 ];
 
+/**
+ * What a narrow desktop pane gives up first: when the rule was made and
+ * whether it has alerted, then the sessions it watches, all in its detail. The
+ * measure, its level and the time of the quote it was read from stay.
+ */
+const ALERT_COLUMN_DROP_ORDER = ["created", "triggered", "session", "away"] as const;
 const DETAIL_ROW = { labelWidth: 10, emphasis: false } as const;
 
 /** "AAPL above 400.00", "GBPUSD=X moves 0.50% from the previous close": the rule, which titles its detail. */
@@ -122,7 +131,7 @@ function AlertDetail({ alert, scrollRef }: { alert: AlertRule; scrollRef: RefObj
         {reason ? <Box paddingBottom={1}><Notice tone="warning">{reason}</Notice></Box> : null}
         <KeyValueRow {...DETAIL_ROW} label="State" value={alert.status === "triggered" ? "Triggered" : "Active"} tone={alert.status === "triggered" ? "positive" : "muted"} />
         <KeyValueRow {...DETAIL_ROW} label="Listing" value={listingWithCurrency(alertListing(alert), alert.lastQuoteCurrency)} />
-        {!alert.metric ? <KeyValueRow {...DETAIL_ROW} label="Session" value={alertSessionLabel(alert)} /> : null}
+        <KeyValueRow {...DETAIL_ROW} label="Session" value={alertSessionLabel(alert)} />
         {/* With no quote the reason above says why; the price and its distance wait for one. */}
         {basis ? <KeyValueRow {...DETAIL_ROW} label="Close date" value={alert.lastDailyClose ?? `Awaiting ${basis}`} /> : null}
         {reason ? null : <KeyValueRow {...DETAIL_ROW} label={alert.move ? "Move" : "Current"} value={formatCurrentPrice(alert, 24, { words: true })} />}
@@ -136,7 +145,7 @@ function AlertDetail({ alert, scrollRef }: { alert: AlertRule; scrollRef: RefObj
         {reason || alert.move ? null : <KeyValueRow {...DETAIL_ROW} label="Away" value={formatAlertDistance(alert)} />}
         {reason
           ? alert.lastCheckedAt ? <KeyValueRow {...DETAIL_ROW} label="Checked" value={relativeTime(alert.lastCheckedAt)} tone="muted" /> : null
-          : <KeyValueRow {...DETAIL_ROW} label="Quote" value={formatQuoteChecked(alert)} tone="muted" />}
+          : <KeyValueRow {...DETAIL_ROW} label="Quote" value={quoteAsOfText(alert)} tone="muted" />}
         {alert.triggeredAt ? <KeyValueRow {...DETAIL_ROW} label="Alerted" value={relativeTime(alert.triggeredAt)} /> : null}
         <KeyValueRow {...DETAIL_ROW} label="Armed" value={relativeTime(alert.armedAt ?? alert.createdAt)} tone="muted" />
         <KeyValueRow {...DETAIL_ROW} label="Created" value={isoUtc(alert.createdAt)} tone="muted" />
@@ -486,12 +495,13 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       case "away":
         return {
           text: formatAlertDistance(alert),
+          ...(alert.move || alert.metric?.kind === "rrg" ? { mayBeBlank: true } : {}),
           color: colors.textDim,
         };
       case "condition":
         return { text: triggerLabel(alert) };
       case "session":
-        return { text: alert.metric ? MISSING_VALUE : alertSessionLabel(alert, true) };
+        return { text: alertSessionLabel(alert, true) };
       case "quote":
         return {
           text: formatQuoteChecked(alert),
@@ -502,10 +512,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       case "triggered":
         return {
           text: alert.triggeredAt ? relativeTime(alert.triggeredAt) : MISSING_VALUE,
+          ...(!alert.triggeredAt && alert.status !== "triggered" ? { mayBeBlank: true } : {}),
           color: colors.textDim,
         };
       case "created":
-        return { text: isoUtc(alert.createdAt).slice(0, 10), color: colors.textDim };
+        return { text: alertMinuteUtc(alert.createdAt), value: isoUtc(alert.createdAt), color: colors.textDim };
     }
   }, []);
 
@@ -529,6 +540,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       // Where the rules run, said once while only this app checks them; nothing while Cloud sync carries them.
       rootBefore={onDevice ? <QueryBar width={width} meta={RULES_ON_DEVICE} /> : undefined}
       columns={columns}
+      columnDropOrder={ALERT_COLUMN_DROP_ORDER}
       items={displayRows}
       sortColumnId={null}
       sortDirection="asc"

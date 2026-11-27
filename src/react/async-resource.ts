@@ -3,7 +3,7 @@ import { connectionHealth, recoversDataRequests } from "../core/connection-healt
 import { useSavedCopyFooter } from "../components/layout/pane/footer/registration";
 import { isPermanentClientError, isTransientFailure } from "../api-client/errors";
 import { afterSavedCopyFrame, deleteSavedCopy, readSavedCopy, savedCopyId, writeSavedCopy, type SavedCopyKey } from "../data/pane-saved-copies";
-import { savedCopyAt } from "../data/saved-copies";
+import { retrievedAtOf, savedCopyAt } from "../data/saved-copies";
 import { reuseSavedData } from "../data/reuse-saved-data";
 import { logFailure } from "../utils/log-failure";
 
@@ -48,6 +48,8 @@ export function useAsyncResource<T>(
      * depends on, so a copy is only ever shown for the same question.
      */
     savedCopy?: SavedCopyKey | null;
+    /** A pane with multiple resources can label its own section-specific saved data. */
+    showSavedCopyFooter?: boolean;
     shouldSave?: (data: T) => boolean;
     /** The request is identified, but its live inputs are not ready yet. */
     deferLoad?: boolean;
@@ -65,7 +67,7 @@ export function useAsyncResource<T>(
     const saved = savedKey ? readSavedCopy<T>(savedKey) : null;
     const data = loader ? saved?.value ?? options.initialData?.() ?? null : null;
     const savedAt = saved?.fetchedAt ?? savedCopyAt(data);
-    return { owner: loader, ownerKey: savedId, retainWithin, data, savedAt, updatedAt: savedAt, loading: !!loader && !manual, error: null };
+    return { owner: loader, ownerKey: savedId, retainWithin, data, savedAt, updatedAt: savedAt ?? retrievedAtOf(data), loading: !!loader && !manual, error: null };
   };
   // `ownerKey`: the saved-copy key of the question the data answers. A new
   // loader for the same key (a session restored, a callback remade) asks the
@@ -106,7 +108,8 @@ export function useAsyncResource<T>(
       const data = await loader(force);
       if (isCurrent()) {
         const savedAt = savedCopyAt(data);
-        const updatedAt = savedAt ?? Date.now();
+        // A copy read earlier and served again is as old as that read, not this load.
+        const updatedAt = savedAt ?? retrievedAtOf(data) ?? Date.now();
         const current = currentView.current;
         setState({
           owner: loader, ownerKey: keyId, retainWithin, loading: false, error: null, updatedAt, savedAt,
@@ -129,7 +132,7 @@ export function useAsyncResource<T>(
             ...current,
             data: discard ? null : current.data,
             updatedAt: discard ? null : current.updatedAt,
-            savedAt: discard ? null : current.savedAt,
+            savedAt: discard ? null : current.savedAt ?? (!discardSaved && !current.placeholder && current.data !== null ? current.updatedAt : null),
             loading: false,
             error: message.trim() ? message : "Request failed",
           };
@@ -147,7 +150,7 @@ export function useAsyncResource<T>(
   const reloadAndWait = useCallback(() => settle(true), [settle]);
   const { data, error, updatedAt, savedAt } = view;
   const loading = view.loading && !deferLoad;
-  useSavedCopyFooter(savedAt, loading || deferLoad);
+  useSavedCopyFooter(options.showSavedCopyFooter === false ? null : savedAt, loading || deferLoad);
   useEffect(() => {
     if (deferLoad || !loader) return;
     const invalidate = () => { generation.current += 1; };
@@ -166,12 +169,12 @@ export function useAsyncResource<T>(
   // A load that failed is asked again once the data service (or the desktop
   // bridge) answers after an outage, so a pane recovers by itself instead of
   // keeping the failure.
-  const failedRef = useRef(false);
-  failedRef.current = !!loader && error !== null && !loading;
+  const recoveryRef = useRef<{ refresh: boolean } | null>(null);
+  recoveryRef.current = loader && !loading && (error !== null || savedCopyAt(data) !== null) ? { refresh: savedAt !== null } : null;
   useEffect(() => {
     if (manual || !loader) return;
     return connectionHealth.subscribeRecovery((sourceId) => {
-      if (recoversDataRequests(sourceId) && failedRef.current) load();
+      if (recoversDataRequests(sourceId) && recoveryRef.current) load(recoveryRef.current.refresh);
     });
   }, [load, loader, manual]);
   const status: "error" | "loaded" | "loading" | "idle" = error !== null ? "error" : data !== null ? "loaded" : loading ? "loading" : "idle";

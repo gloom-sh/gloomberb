@@ -720,12 +720,15 @@ describe("watchlist and portfolio LAST, CHG and CHG% around the close", () => {
 
   test("valued at the regular close, MKT VAL, P&L, DAY and the totals follow LAST, and AS OF UTC dates each row by the price it uses", () => {
     const posted = createFinancials({ quote: afterHours });
-    const latest: ColumnContext = { ...defaultColumnContext, now: Date.parse("2026-10-09T01:00:00Z") };
+    const latest: ColumnContext = { ...defaultColumnContext, now: Date.parse("2026-10-09T01:00:00Z"), valuationBasis: "latest-print" };
     const atClose: ColumnContext = { ...latest, valuationBasis: "regular-close" };
     const value = (context: ColumnContext, id: string) => getSortValue(column(id), ticker, posted, context);
     const text = (context: ColumnContext, id: string) => getColumnValue(column(id), ticker, posted, context).text;
     expect(value(latest, "mkt_value")).toBeCloseTo(1653.9, 8);
     expect(text(latest, "as_of")).toBe("Thu 22:22");
+    // A watchlist values nothing: its LAST is the close, so AS OF is the close's, never the after-hours print's.
+    const watchlist: ColumnContext = { ...latest, valuationBasis: undefined };
+    expect([text(watchlist, "price"), text(watchlist, "as_of")]).toEqual(["160.57", "Thu 20:00"]);
     // At the close: LAST times the shares, the session's move, and the venue's close (16:00 New York).
     expect(value(atClose, "mkt_value")).toBe(10 * 160.57);
     expect(value(atClose, "pnl")).toBeCloseTo(605.7, 8);
@@ -737,6 +740,18 @@ describe("watchlist and portfolio LAST, CHG and CHG% around the close", () => {
     const totals = calculatePortfolioSummaryTotals([ticker], new Map([["AAPL", posted]]), "USD", new Map([["USD", 1]]), true, "main", "regular-close");
     expect(totals.totalMktValue).toBe(10 * 160.57);
     expect(totals.dailyPnl).toBeCloseTo(-70.3, 8);
+  });
+
+  test("BOOK UTC shortens the book's time and keeps the instant whole for an export and the sort, and an undated book has neither", () => {
+    const context: ColumnContext = { ...defaultColumnContext, now: Date.parse("2026-10-09T01:00:00Z") };
+    const bookAt = Date.parse("2026-10-08T23:40:10.250Z");
+    const dated = createFinancials({ quote: { ...afterHours, bid: 165.3, ask: 165.5, bidAskTime: bookAt, dataSource: "delayed" } });
+    expect(getColumnValue(column("book_time"), ticker, dated, context)).toEqual({ text: "◷AH 08 Oct 23:40", value: "2026-10-08T23:40:10.250Z" });
+    expect(getSortValue(column("book_time"), ticker, dated, context)).toBe(bookAt);
+    const undated = createFinancials({ quote: { ...afterHours, bid: 165.3, ask: 165.5, dataSource: "delayed" } });
+    expect(getColumnValue(column("book_time"), ticker, undated, context)).toEqual({ text: "◷AH not dated", color: colors.textDim });
+    expect(getSortValue(column("book_time"), ticker, undated, context)).toBeNull();
+    expect(getColumnValue(column("book_time"), ticker, createFinancials({ quote: afterHours }), context).text).toBe("—");
   });
 
   test("valued at the latest print, LAST is that print marked by its session, so LAST, CHG, MKT VAL and DAY agree and the header names the print", () => {

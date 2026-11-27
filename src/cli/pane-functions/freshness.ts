@@ -8,6 +8,7 @@ import type {
   HeadlessSeriesResult,
   HeadlessSnapshotResult,
 } from "../../types/plugin";
+import { joinEnglishList as listText } from "../../utils/format";
 import { formatUtcTime, localTimeSuffix, parseReportTime, type ReportTime } from "../../utils/utc-time";
 import { timeZoneLabel, zonedDateKey, zonedDateTimeParts } from "../../utils/zoned-date-time";
 import { isRecord } from "../../utils/guards";
@@ -22,7 +23,7 @@ import {
   type VenueMarket,
   type VenueSessionDate,
 } from "./market-session";
-import { savedCopyShownAt } from "../../data/saved-copies";
+import { savedCopyShownAt, servedCopiesAt } from "../../data/saved-copies";
 import { releasedText } from "../../utils/release-date";
 
 /**
@@ -89,6 +90,7 @@ export interface ReportFreshness {
   periodToDate?: { period: "week" | "month"; through?: string };
   /** The local date of the session close `asOf` is, when the newest observation is its venue's latest close. */
   asOfClose?: string;
+  asOfTradeDate?: string;
   /** A session list of a part of `asOfClose`'s session (declared `sessionList.part`), named in its place: `pre-market`. */
   asOfSessionPart?: "pre-market" | "after-hours";
   /**
@@ -160,7 +162,8 @@ export interface ReportFreshness {
   /** Who published the figures, when the data names them. */
   publisher?: string;
   /** When the publisher released the data, an ISO instant in UTC or an ISO date, when the data states it. */
-  publishedAt?: string;
+  publishedAt?: string | null;
+  fredUpdatedAt?: string;
   /** When this report was built. */
   retrievedAt: string;
   /**
@@ -183,9 +186,28 @@ export interface ReportFreshness {
  * reads `couldn't refresh; saved copy from 21:49 UTC` instead of live or delayed.
  */
 export function withSavedCopy<F extends ReportFreshness | undefined>(freshness: F, shown: unknown): F {
-  if (!freshness || freshness.savedAt) return freshness;
+  if (!freshness || freshness.savedAt) return withServedCopies(freshness);
   const savedAt = savedCopyShownAt(shown);
-  return savedAt == null ? freshness : { ...freshness, savedAt: new Date(savedAt).toISOString() };
+  return withServedCopies(savedAt == null ? freshness : { ...freshness, savedAt: new Date(savedAt).toISOString() });
+}
+
+/**
+ * The freshness of a report built while the command was served copies of
+ * datasets read earlier (`servedCopiesAt`): retrieved when the oldest of them
+ * was read, not when the report was built, and a saved copy when a failed
+ * refresh fell back to one. A report whose rows were rebuilt from such a read
+ * (INS's trades from a filing list) carries no mark of it, so it is dated so.
+ */
+function withServedCopies<F extends ReportFreshness | undefined>(freshness: F): F {
+  if (!freshness || freshness.unreached) return freshness;
+  const { retrievedAt, savedAt } = servedCopiesAt();
+  if (retrievedAt == null) return freshness;
+  const built = Date.parse(freshness.retrievedAt);
+  return {
+    ...freshness,
+    ...(Number.isFinite(built) && retrievedAt < built ? { retrievedAt: new Date(retrievedAt).toISOString() } : {}),
+    ...(savedAt != null && !freshness.savedAt ? { savedAt: new Date(savedAt).toISOString() } : {}),
+  };
 }
 
 /** One source's newest observation: an ISO instant in UTC. */
@@ -294,6 +316,7 @@ function readSession(record: Record<string, unknown>, time: ReportTime | null, s
     ...(calendar ? { calendar } : {}),
     // A row at its venue's nominal price is that session's price, however old its last trade.
     ...(record.nominal === true ? { nominal: true as const } : {}),
+    ...(record.futuresPriceKind === "settlement" ? { settlement: true as const } : {}),
   });
 }
 
@@ -516,7 +539,12 @@ function readPeriodToDate(declared: HeadlessPaneFreshness["periodToDate"], now: 
   return { period: declared.period, through: through?.dateOnly && through.time <= now + FUTURE_TOLERANCE_MS ? through : null };
 }
 
-function resolveFreshness({ declared, signals, observations, now }: FreshnessInputs): ReportFreshness {
+/** A report's freshness, dated by the dataset copies the command was served where it read them (`withServedCopies`). */
+function resolveFreshness(inputs: FreshnessInputs): ReportFreshness {
+  return withServedCopies(resolveReadFreshness(inputs));
+}
+
+function resolveReadFreshness({ declared, signals, observations, now }: FreshnessInputs): ReportFreshness {
   const sources = declaredSources(declared, now);
   // Sources date the data by their own observations, as a declared as-of does.
   const declaredAsOf = observedTime({ asOf: declared.asOf }, now, ["asOf"]) ?? newest(sources.map(({ time }) => time));
@@ -541,50 +569,35 @@ function resolveFreshness({ declared, signals, observations, now }: FreshnessInp
   let minDelayMinutes: number | undefined;
   let staleAt: ReportTime | null = null;
   let partial: { staleCount: number; observationCount: number; feed?: "live" | "delayed" } | null = null;
-  if (declared.status === "not-a-feed") {
-    // Age alone does not make filed or published data stale. Honor explicit flags,
-    // with row-level flags outranking the metadata summary, or a missed schedule.
-    const staleRows = signals.staleTimes.length;
-    if (late || (signals.flagged > 0 ? staleRows === signals.flagged : signals.stale)) {
-      status = "stale";
-      staleAt = asOf;
-    } else if (staleRows > 0) {
-      status = "stale";
-      partial = { staleCount: staleRows, observationCount: signals.flagged };
-      staleAt = oldest(signals.staleTimes.filter((time): time is ReportTime => time != null));
-    } else {
-      status = "not-a-feed";
-    }
+  const notAFeed = declared.status === "not-a-feed";
+  const feed = declared.status === "not-a-feed" || declared.status === "unreported" ? null : worstFeedStatus([
+    ...(declared.status ? [declared.status] : []),
+    ...(signals.live ? ["live" as const] : []),
+    ...(signals.delayed ? ["delayed" as const] : []),
+  ]);
+  const staleRows = signals.staleTimes.length;
+  // Rows that say whether they are stale outrank a summary flag beside them.
+  const allStale = feed === "stale" || late
+    || (signals.flagged > 0 ? staleRows === signals.flagged : signals.stale);
+  if (allStale) {
+    status = "stale";
+    staleAt = asOf;
+  } else if (staleRows > 0) {
+    status = "stale";
+    partial = {
+      staleCount: staleRows,
+      observationCount: signals.flagged,
+      ...(!notAFeed && (feed === "live" || feed === "delayed") ? { feed } : {}),
+    };
+    staleAt = oldest(signals.staleTimes.filter((time): time is ReportTime => time != null));
   } else {
-    const feed = declared.status === "unreported" ? null : worstFeedStatus([
-      ...(declared.status ? [declared.status] : []),
-      ...(signals.live ? ["live" as const] : []),
-      ...(signals.delayed ? ["delayed" as const] : []),
-    ]);
-    const staleRows = signals.staleTimes.length;
-    // Rows that say whether they are stale outrank a summary flag beside them.
-    const allStale = feed === "stale" || late
-      || (signals.flagged > 0 ? staleRows === signals.flagged : signals.stale);
-    if (allStale) {
-      status = "stale";
-      staleAt = asOf;
-    } else if (staleRows > 0) {
-      status = "stale";
-      partial = {
-        staleCount: staleRows,
-        observationCount: signals.flagged,
-        ...(feed === "live" || feed === "delayed" ? { feed } : {}),
-      };
-      staleAt = oldest(signals.staleTimes.filter((time): time is ReportTime => time != null));
-    } else {
-      status = feed ?? "unreported";
-    }
-    // A partly stale board still says how far its fresh rows are held back.
-    if (status === "delayed" || partial?.feed === "delayed") {
-      delayMinutes = declared.delayMinutes ?? signals.delayMinutes;
-      if (declared.delayMinutes == null && signals.minDelayMinutes != null && delayMinutes != null && signals.minDelayMinutes < delayMinutes) {
-        minDelayMinutes = signals.minDelayMinutes;
-      }
+    status = notAFeed ? "not-a-feed" : feed ?? "unreported";
+  }
+  // A partly stale board still says how far its fresh rows are held back.
+  if (!notAFeed && (status === "delayed" || partial?.feed === "delayed")) {
+    delayMinutes = declared.delayMinutes ?? signals.delayMinutes;
+    if (declared.delayMinutes == null && signals.minDelayMinutes != null && delayMinutes != null && signals.minDelayMinutes < delayMinutes) {
+      minDelayMinutes = signals.minDelayMinutes;
     }
   }
   const rowsSession = reportMarketSession(signals.sessions, now);
@@ -624,6 +637,7 @@ function resolveFreshness({ declared, signals, observations, now }: FreshnessInp
   const scheduleVariants = schedule ? (declared.scheduleVariants ?? []).map((variant) => variant.trim()).filter((variant) => variant && variant !== schedule) : [];
   const publisher = declared.publisher?.trim();
   const publishedAt = parseReportTime(declared.publishedAt);
+  const fredUpdatedAt = parseReportTime(declared.fredUpdatedAt);
   // A figure dated by the period it covers is as of its release: September's permits
   // are dated 1 Sep and were released 20 Oct. Age, staleness and the oldest stay the observation's.
   const released = asOf?.dateOnly && !declared.dataset && !periodToDate
@@ -657,6 +671,8 @@ function resolveFreshness({ declared, signals, observations, now }: FreshnessInp
     ...(periodicity ? { periodicity } : {}),
     ...(periodToDate && !declaredAsOf ? { periodToDate: { period: periodToDate.period, ...(periodToDate.through ? { through: isoTime(periodToDate.through) } : {}) } } : {}),
     ...(asOfClose ? { asOfClose } : {}),
+    ...(!declaredAsOf && !listed && rowsSession.tradeDate && asOf?.time === rowsSession.tradeDate.time
+      ? { asOfTradeDate: rowsSession.tradeDate.date } : {}),
     ...(asOfClose && listed?.part ? { asOfSessionPart: listed.part } : {}),
     ...(asOfLastPrint ? { asOfLastPrint: true as const } : {}),
     ...(tradingDayMarket ? { tradingDayMarket } : {}),
@@ -678,7 +694,8 @@ function resolveFreshness({ declared, signals, observations, now }: FreshnessInp
     ...(schedule ? { schedule } : {}),
     ...(scheduleVariants.length > 0 ? { scheduleVariants } : {}),
     ...(publisher ? { publisher } : {}),
-    ...(publishedAt ? { publishedAt: isoTime(publishedAt) } : {}),
+    ...(publishedAt ? { publishedAt: isoTime(publishedAt) } : declared.publishedAt === null ? { publishedAt: null } : {}),
+    ...(fredUpdatedAt ? { fredUpdatedAt: isoTime(fredUpdatedAt) } : {}),
     retrievedAt: declaredRetrieval(declared.retrievedAt, now) ?? new Date(now).toISOString(),
   };
 }
@@ -944,9 +961,6 @@ function savedCopyText(savedAt: string, retrievedAt: string, local: boolean): st
 }
 
 /** `US and XETRA`, `US, XETRA and EPA`. */
-function listText(items: readonly string[]): string {
-  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-}
 
 /**
  * Each market's session date, markets on the same day and state said once:
@@ -1009,7 +1023,8 @@ function asOfText(freshness: ReportFreshness, short: boolean, local: boolean, un
   const oldestPeriod = freshness.oldestPeriodicity !== undefined ? freshness.oldestPeriodicity : period;
   const oldest = freshness.oldest && (oldestPeriod ? periodText(freshness.oldest, oldestPeriod) : dayText(freshness.oldest));
   // A list dated by its newest entry names it, so the time is not read as when the list was read.
-  const dated = freshness.asOfLabel ? `${freshness.asOfLabel} ${asOf}` : asOf;
+  const observed = freshness.asOfLabel ? `${freshness.asOfLabel} ${asOf}` : asOf;
+  const dated = freshness.asOfTradeDate ? `${observed} · ${dayText(freshness.asOfTradeDate)} trade date` : observed;
   return oldest && !short && freshness.oldestAgeMinutes == null ? `${dated} (oldest ${oldest})` : dated;
 }
 
@@ -1457,6 +1472,8 @@ export interface CaptureStatusLine {
    * `as of` dates; null when it dates nothing it can name.
    */
   dates: "data" | "quotes" | null;
+  /** The view dates its data in its own footer (`rendersOwnStatus`), which the capture keeps beside the line. */
+  ownStatus?: true;
 }
 
 /**

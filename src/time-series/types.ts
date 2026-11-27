@@ -105,7 +105,7 @@ export interface ChartPanelSpec {
 export interface ChartViewportSpec {
   range: TimeRange;
   resolution: ChartResolution;
-  dateWindow?: { start: string; end: string; endAtLatestObservation?: boolean };
+  dateWindow?: { start: string; end: string; endAtLatestObservation?: boolean; returnPeriod?: "YTD" };
   /** Optional latest-observation cap, useful for period-based financial views. */
   maxPoints?: number;
   /** Intraday market history includes pre-market and after-hours bars where the venue has them. */
@@ -137,6 +137,7 @@ export interface TimeSeriesPoint {
   date: Date;
   observedAt: Date;
   availableAt?: Date;
+  barStart?: Date;
   /**
    * The day the figure was released (`2026-10-20`), when its source says so for
    * this point alone: FRED's newest observation from Gloom Cloud. The report

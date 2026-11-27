@@ -6,22 +6,12 @@ import { quoteTradingDay } from "../quotes/day-range";
 import { awaitingFirstDelayedPrint, isQuoteBeforeLatestSession } from "../quotes/freshness";
 import { delistingLabel, delistingStateLabel } from "../quotes/delisting";
 import { preMarketOpenOn, regularSessionCloseOn, venueSessionOnOrBefore } from "./freshness";
+import { isOutsideFuturesProductHours } from "./futures-product-hours";
 import { futuresWeekendClosure } from "./futures-week";
 import { indexLevelMarketState } from "./index-level";
 import { indexSessionVenue } from "./index-session-venues";
 
 const CLOSED_CHANGE_MUTING_RATIO = 0.55;
-const US_SESSION_TIME = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/New_York",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-const REGULAR_OPEN_SECONDS = (9 * 60 + 30) * 60;
-// Standard SPY close. Use provider session bounds if early-close countdowns matter.
-const REGULAR_CLOSE_SECONDS = 16 * 60 * 60;
-const CLOSING_COUNTDOWN_WINDOW_SECONDS = 60 * 60;
 
 export interface ActiveQuoteDisplay {
   price: number;
@@ -78,30 +68,23 @@ const NO_TRADES_SESSION_LABEL = "NO TRADES";
 const DAILY_CLOSE_SESSION_LABEL = "DAILY CLOSE";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 /** The books an extended session's bid and ask belong to, as `ticker` names them. */
 const EXTENDED_BOOK_LABELS: Partial<Record<MarketState, string>> = { PRE: "pre-market book", POST: "after-hours book" };
 
 /**
  * What a quote's bid and ask are when the regular session is not on: the
- * pre-market or after-hours book, or a closed market's last quote with the
- * day it is from (ITA's $202.00 against $208.74 around a $206.65 close is no
- * open book). Null in the regular session or without a known state, when the
- * book is the live one. `ticker` prints it after Bid / Ask; the overview's
- * header already names the session, so its quote book does not repeat it.
+ * pre-market or after-hours book, or a closed market's last quote (ITA's
+ * $202.00 against $208.74 around a $206.65 close is no open book). Null in the
+ * regular session or without a known state, when the book is the live one.
+ * A fallback for the book time formatter when the book is undated or the
+ * listing has no known session calendar.
  */
 export function quoteBookSessionLabel(quote: Quote): string | null {
   const state = quote.marketState;
   if (!state || state === "REGULAR") return null;
-  const extended = EXTENDED_BOOK_LABELS[state];
-  if (extended) return extended;
-  const day = quoteTradingDay(quote);
-  const date = day ? new Date(`${day}T00:00:00Z`) : null;
-  const label = date && Number.isFinite(date.getTime())
-    ? `last quote, ${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`
-    : "last quote";
-  return offMarketBook(quote) ? `${label}, off-market` : label;
+  const label = EXTENDED_BOOK_LABELS[state] ?? "last quote";
+  return label === "last quote" && offMarketBook(quote) ? `${label}, off-market` : label;
 }
 
 /** Past this share of the last price, a closed market's bid or ask is no market for it. */
@@ -127,12 +110,15 @@ function closeLabel(date: string): string {
 /**
  * The market state a quote's venue is in now. A futures venue's weekend gap
  * closes every contract, so it outranks the state a quote stamped before the
- * Friday close (a stale print reading REGULAR on a Sunday); every other quote
- * keeps the state its source reported.
+ * Friday close (a stale print reading REGULAR on a Sunday), and so do a
+ * grain's, soft's, livestock's or lumber's own shorter hours (a corn quote
+ * reading REGULAR from CME Globex's reopen, two hours before corn's); every
+ * other quote keeps the state its source reported.
  */
 function quoteMarketState(quote: Quote | null | undefined, now = Date.now()): MarketState | undefined {
   if (!quote?.marketState) return undefined;
   if (futuresWeekendClosure(quote.listingExchangeName || quote.exchangeName, now)) return "CLOSED";
+  if (isOutsideFuturesProductHours(quote, now)) return "CLOSED";
   // The session follows the venue's calendar: LSE is open at 08:09, though its delayed feed has not printed in it yet.
   if (quote.marketState !== "REGULAR" && awaitingFirstDelayedPrint(quote, now)) return "REGULAR";
   // An index's final close is a close, not an after-hours session.
@@ -159,28 +145,6 @@ export function quoteMarketStateLabel(quote: Quote | null | undefined, now = Dat
 /** An extended session's column, named as marketStateLabel names its state. */
 export function extendedSessionStateLabel(session: ExtendedSession): string {
   return session === "OVERNIGHT" ? "OVERNIGHT" : marketStateLabel(session);
-}
-
-export function marketStateCountdown(state: MarketState, now = Date.now()): string | null {
-  if (state !== "PRE" && state !== "REGULAR") return null;
-
-  const parts = US_SESSION_TIME.formatToParts(new Date(now));
-  const value = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value ?? 0);
-  const currentSeconds = (value("hour") * 60 + value("minute")) * 60 + value("second");
-  const remainingSeconds = (state === "PRE" ? REGULAR_OPEN_SECONDS : REGULAR_CLOSE_SECONDS) - currentSeconds;
-  if (remainingSeconds <= 0 || (state === "REGULAR" && remainingSeconds > CLOSING_COUNTDOWN_WINDOW_SECONDS)) return null;
-
-  if (remainingSeconds >= 60 * 60) {
-    const roundedMinutes = Math.ceil(remainingSeconds / 60);
-    const hours = Math.floor(roundedMinutes / 60);
-    const minutes = roundedMinutes % 60;
-    return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
-  }
-  if (remainingSeconds >= 10 * 60) return `${Math.ceil(remainingSeconds / 60)}m`;
-
-  const minutes = Math.floor(remainingSeconds / 60);
-  const seconds = remainingSeconds % 60;
-  return minutes ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
 export function marketStateColor(state: MarketState, palette: ThemeColors = colors): string {
@@ -509,19 +473,27 @@ function preMarketCloseAwaitingPrint(quote: Quote | null | undefined): { date: s
 /**
  * When the price a quote's headline shows was observed: the regular close a
  * pre-market with no trade yet still stands at (preMarketCloseAwaitingPrint);
- * a completed session's close stamped after the venue closed, with no
- * extended print beside it, at that close (regularSessionCloseOn), as `fn
- * ADR` and `fx` date it (GGAL.BA's 4,857.50 read 20:59 UTC in `quote` and
- * 20:10 in `fn ADR`, its close on BYMA's calendar); otherwise the quote's last
- * update. What an Updated cell and a report's as-of date the quote by.
+ * once the regular session is over, its close, which the headline holds while
+ * an after-hours, overnight or pre-market print moves beside it, so XYZ's
+ * Friday close reads 21:00 UTC, not the 00:34 UTC after-hours print
+ * (extendedPrintTime dates that print); a closed market's close stamped after
+ * the venue closed at that close (regularSessionCloseOn), as `fn ADR` and `fx`
+ * date it (GGAL.BA's 4,857.50 read 20:59 UTC in `quote` and 20:10 in `fn
+ * ADR`, its close on BYMA's calendar); otherwise the quote's last update.
+ * What an Updated cell and a report's as-of date the quote by.
  */
 export function quoteHeadlineTime(quote: Quote): number {
   const awaiting = preMarketCloseAwaitingPrint(quote);
   if (awaiting) return awaiting.closedAt;
-  // A closed market's quote only: in a pre-market or after-hours session the last update can be a print.
-  const date = quote.marketState === "CLOSED" && !quote.delisting ? regularSessionDisplayDate(quote) : null;
-  if (date && Number.isFinite(quote.lastUpdated) && !getExtendedSessionDisplay(quote)) {
-    const closedAt = regularSessionCloseOn(quote.listingExchangeName || quote.exchangeName, date);
+  if (quote.delisting || !Number.isFinite(quote.lastUpdated)) return quote.lastUpdated;
+  const exchange = quote.listingExchangeName || quote.exchangeName;
+  // The headline is a completed session's close (getRegularSessionDisplay): dated at that close, never at a print after it.
+  const session = completedRegularSession(quote);
+  const closeDay = session ? session.date ?? quoteSessionDay(quote) : null;
+  // A closed market's quote with no close reported beside it: in a pre-market or after-hours session the last update can be a print.
+  const date = closeDay ?? (quote.marketState === "CLOSED" && !getExtendedSessionDisplay(quote) ? regularSessionDisplayDate(quote) : null);
+  if (date) {
+    const closedAt = regularSessionCloseOn(exchange, date);
     if (closedAt != null && quote.lastUpdated > closedAt) return closedAt;
   }
   return quote.lastUpdated;

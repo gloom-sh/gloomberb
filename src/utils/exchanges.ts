@@ -47,6 +47,9 @@ export const EXCHANGE_TIME_ZONES: Record<string, string> = {
   LSE: "Europe/London",
   ASX: "Australia/Sydney",
   SGX: "Asia/Singapore",
+  XPHS: "Asia/Manila",
+  HOSE: "Asia/Ho_Chi_Minh",
+  HNX: "Asia/Ho_Chi_Minh",
   KRX: "Asia/Seoul",
   KOSDAQ: "Asia/Seoul",
   NZX: "Pacific/Auckland",
@@ -92,6 +95,19 @@ const KNOWN_EXCHANGE_CODES: ReadonlySet<string> = new Set([
 export function isKnownExchangeCode(value?: string): boolean {
   const normalized = normalizeExchange(value);
   return !!normalized && KNOWN_EXCHANGE_CODES.has(normalized);
+}
+
+/**
+ * The venue a code the app does not know names where a listing is typed with it: IDX and XIDX are the Indonesia
+ * Stock Exchange (JAKARTA), KLSE Bursa Malaysia, BKK the Stock Exchange of Thailand (the notation table's
+ * `typedAliases`, Gloom Cloud's own reading). Never read from a saved ticker or as a listing suffix, so a key is
+ * built from the venue's code and none already saved moves. Undefined for a code the app knows, or one no venue
+ * is written as.
+ */
+export function typedExchangeVenue(value?: string): string | undefined {
+  const normalized = normalizeExchange(value);
+  if (!normalized || KNOWN_EXCHANGE_CODES.has(normalized)) return undefined;
+  return EXCHANGE_NOTATION.typedAliases[normalized];
 }
 
 /** "Warsaw Stock Exchange" for a venue with a name, the canonical code otherwise (NASDAQ, whose name is its code). */
@@ -140,11 +156,15 @@ export function isSharedExchangeCode(value?: string): boolean {
 
 /**
  * Every venue a typed exchange code can name, as canonical codes: TSE is
- * TSX or JPX, PAR is EPA. Empty for no code.
+ * TSX or JPX, PAR is EPA, IDX is JAKARTA (or IDX, where a row is saved on
+ * it). Empty for no code.
  */
 export function exchangeCodeVenues(value?: string): string[] {
   const normalized = normalizeExchange(value);
   if (!normalized) return [];
+  // A typed spelling of a venue (IDX) is that venue, or the spelling a row was saved under before it was read.
+  const typed = typedExchangeVenue(normalized);
+  if (typed) return [typed, normalized];
   return [...(SHARED_EXCHANGE_CODES[normalized] ?? [canonicalExchange(normalized)])];
 }
 
@@ -194,7 +214,7 @@ const US_EQUITY_EXCHANGES: ReadonlySet<string> = new Set([
  */
 export function isUsOtcVenue(value?: string): boolean {
   const venue = canonicalExchange(value);
-  return US_OTC_EXCHANGES.has(venue) || /^(?:OTC MARKETS\b|OTCPK$|OTCQX$|OTCQB$|PINX$|OTHER OTC$)/.test(venue);
+  return US_OTC_EXCHANGES.has(venue) || /^(?:OTC MARKETS\b|OTC(?:PK|QX|QB|ID|BB|B|M|Q)$|OID$|PINX$|EXPM$|NASDAQ OTCBB$|PINK SHEETS$|OTHER OTC$)/.test(venue);
 }
 
 /** A US venue a stock or fund trades on, listed or over the counter. */
@@ -269,6 +289,29 @@ export function canonicalTickerKey(symbol: string, exchange?: string): string {
  */
 export function displayTickerKey(key: string): string {
   return isKnownExchangeCode(parsePublicTickerKey(key).exchange) ? canonicalTickerKey(key) : key;
+}
+
+/** A venue by the MIC a stored key writes for it (`XHKG` is HKEX), for the venues whose key code is not their own. */
+const VENUE_BY_KEY_CODE: ReadonlyMap<string, string> = new Map(
+  Object.entries(EXCHANGE_NOTATION.keyCodes).filter(([venue, code]) => venue !== code).map(([venue, code]) => [code, venue]),
+);
+
+/** A stored listing key in running text: a symbol, a colon and a key code (`0700:XHKG`, `XYZ:XNYS`). */
+const STORED_LISTING_KEY = new RegExp(
+  `(?<![\\w:.^=-])([A-Z0-9^][A-Z0-9.^=-]*):(${[...VENUE_BY_KEY_CODE.keys()].join("|")})(?![\\w:])`,
+  "g",
+);
+
+/**
+ * Text with every stored listing key in it written as a person types it, by
+ * its venue's own code (displayTickerKey): "No data for 0700:XHKG" reads "No
+ * data for 0700:HKEX", as titles, cards and the command bar name it. Anything
+ * else stays as written. For text a pane or the CLI shows that may carry a key
+ * as it was stored: an error, a state's title, a window's saved title.
+ */
+export function displayListingKeys(text: string): string {
+  if (!text.includes(":")) return text;
+  return text.replace(STORED_LISTING_KEY, (_match, symbol: string, code: string) => `${symbol}:${VENUE_BY_KEY_CODE.get(code)!}`);
 }
 
 /**

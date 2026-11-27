@@ -15,10 +15,15 @@ import {
 } from "../../../components";
 import { ClippedText } from "../../../components/ui/display";
 import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
+import { footerTimeText, type PaneFooterSegment } from "../../../components/layout/pane/footer";
+import { usePaneCapture } from "../../../components/layout/pane/capture-status";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../react/async-resource";
 import { cachedValueForDisplay } from "../../../data/cached-query";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
+import { isPermanentClientError } from "../../../api-client/errors";
+import { isNetworkFailure } from "../../../utils/network-failure";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { useShortcut } from "../../../react/input";
 import { colors, priceColor } from "../../../theme/colors";
 import type { HolderData } from "../../../types/financials";
@@ -46,13 +51,18 @@ import {
   hasHolderChanges,
   buildRows,
   DEFAULT_SORT,
+  holderTabs,
   nextViewMode,
   sortRows,
-  VIEW_TABS,
 } from "./table-model";
 import { classSharesAsOf, classSharesToday, loadHolderData } from "./client";
 import { HoldersTreemap } from "./treemap";
+import { disclosureListing } from "../../../api-client/ownership-disclosures";
+import { hkCcassCode } from "../../../api-client/hk-ccass";
+import { OwnershipDisclosureView } from "./disclosures-view";
+import { CcassStockView } from "./ccass-view";
 import { BeneficialOwnersView } from "./beneficial-view";
+import { useCommandTab } from "../shared/command-tab";
 import { useIssuerListing } from "../shared/ticker-request";
 import type { HolderColumn, HolderColumnId, HolderRow, SortPreference, ViewMode } from "./types";
 import { loadHolder13FMatches, type Holder13FMatch } from "./thirteenf-match";
@@ -97,13 +107,40 @@ export function holderNameCell(
   };
 }
 
+/** What the footer and a report say of the source's short list standing in for a 13F holder index that could not be read. */
+const INDEX_UNREAD = "holder index could not be read; short list";
+
+/**
+ * The footer's segment for the source's short list standing in for a 13F
+ * holder index that could not be read: what the rows are, and when the list
+ * was read (`readAt`). When the list is itself a saved copy, the saved copy's
+ * own segment says when, and a capture's status line says it in UTC.
+ */
+function indexUnreadFooter(readAt: number | null, savedCopy: boolean, now = Date.now()): PaneFooterSegment {
+  const when = !savedCopy && readAt !== null ? ` from ${footerTimeText(readAt, now)}` : "";
+  return {
+    id: "index-unread",
+    // A picture of the rows cannot say they are not every filer.
+    capture: true,
+    title: "The 13F holder index could not be read: this is the short list of the largest holders, not every filer.",
+    parts: [{ text: `${INDEX_UNREAD}${when}`, tone: "warning" }],
+    variants: [[{ text: `short list${when}`, tone: "warning" }]],
+  };
+}
+
 export function HoldersView({ focused, width, height }: { focused: boolean; width: number; height: number }) {
   const { nativePaneChrome } = useUiCapabilities();
+  const capture = usePaneCapture();
   const { symbol, ticker, financials } = usePaneTicker();
   const dataProvider = useAssetData();
   const scope = useCloudDisplayScope();
   const { createPaneFromTemplate } = usePluginAppActions();
-  const [viewMode, setViewMode] = usePluginPaneState<ViewMode>("viewMode", "table");
+  const [preferredView, setViewMode] = useCommandTab<ViewMode>(
+    "holders",
+    "viewMode",
+    ["table", "chart", "13dg", "disclosures", "ccass"],
+    "table",
+  );
   const [sortPreference, setSortPreference] = usePluginPaneState<SortPreference>("sortPreference", DEFAULT_SORT);
   const [fundMatches, setFundMatches] = useState<Map<string, Holder13FMatch>>(() => new Map());
   const [fundMatching, setFundMatching] = useState(false);
@@ -112,6 +149,17 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const tableScrollRef = useRef<ScrollBoxRenderable | null>(null);
 
   const exchange = ticker?.metadata.exchange ?? "";
+  const localListing = disclosureListing(symbol, exchange);
+  const ccassTarget = hkCcassCode(symbol, exchange);
+  const tabs = useMemo(
+    () => holderTabs({ hasDisclosures: !!localListing, hasCcass: !!ccassTarget }),
+    [ccassTarget, localListing],
+  );
+  const viewMode =
+    (!localListing && preferredView === "disclosures") ||
+    (!ccassTarget && preferredView === "ccass")
+      ? "table"
+      : preferredView;
   const savedCurrency = ticker?.metadata.currency ?? "";
   const issuerListing = useIssuerListing(ticker);
   const loadHolders = useMemo(() => symbol ? async (forceRefresh: boolean) => {
@@ -121,7 +169,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
       throw isNoHoldersAnswer(error) ? new Error(noHoldersText(symbol, exchange, savedCurrency)) : error;
     });
   } : null, [dataProvider, exchange, savedCurrency, symbol]);
-  const { data, loading, error, reload } = useAsyncResource<HolderData>(loadHolders, {
+  const { data, loading, error, reload, updatedAt, savedAt } = useAsyncResource<HolderData>(loadHolders, {
     keepPreviousData: scope,
     initialData: () => scope && symbol && dataProvider?.getCachedQuery
       ? cachedValueForDisplay(dataProvider.getCachedQuery("getHolders", [symbol, exchange]).getSnapshot().result)
@@ -143,6 +191,10 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const base = data && indexHolderTicker(data.symbol) === indexTicker ? data : null;
   const indexed = index.rows.length > 0 && (!!base || !loading) && indexHolderTicker(symbol, exchange, base) != null;
   const indexPending = !!indexTicker && index.loading && index.rows.length === 0;
+  // The index could not be read, as opposed to not listing the ticker: the source's short list stands in.
+  const indexUnread = !!indexTicker && !indexed && index.error !== null && !isPermanentClientError(index.error);
+  // Nor could the data service be reached, which every 13F name lookup would ask in turn.
+  const serviceUnreached = indexUnread && isNetworkFailure(index.error);
   // Index rows take the source's price; the quote's only when the source gave none, sampled so ticks do not re-sort.
   // The rows follow the units in use, so a quote that is not the price used leaves them as they are.
   const quotePrice = useSampledValue(financials?.quote?.price, HOLDER_MARKET_CAP_SAMPLE_MS, symbol ?? "");
@@ -172,7 +224,15 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const sharesOutstanding = classSharesToday(financials);
   const sharesOutstandingAsOf = classSharesAsOf(financials);
   const rows = useMemo(() => buildRows(listData), [listData]);
+  const shortListShown = indexUnread && rows.length > 0;
+  // A report of the view says so after its date, which is the short list's.
+  useRemoteUiNode(shortListShown && viewMode !== "13dg" && viewMode !== "disclosures" ? {
+    role: "report-freshness", label: "Holder list",
+    getMetadata: () => ({ note: INDEX_UNREAD, noteVariants: ["short list"] }),
+  } : null);
   const periodsDiffer = useMemo(() => holderPeriodsDiffer(rows), [rows]);
+  // The SEC index lists 13F filers only: a 13F mark on every row tells none apart, and Enter still opens each.
+  const everyFund = rows.length > 1 && rows.every((row) => fundMatches.has(row.id));
   const sortedRows = useMemo(() => sortRows(rows, sortPreference, marketCap), [marketCap, rows, sortPreference]);
   // Change columns only when the source reports a change; otherwise every row would read as missing.
   const showChange = useMemo(() => hasHolderChanges(rows), [rows]);
@@ -200,8 +260,8 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
       return;
     }
     setFundMatches(new Map());
-    // The source's rows are not matched while the index's may replace them.
-    if (rows.length === 0 || indexPending) {
+    // The source's rows are not matched while the index's may replace them, nor by a service that does not answer.
+    if (rows.length === 0 || indexPending || serviceUnreached) {
       setFundMatching(false);
       return;
     }
@@ -226,7 +286,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         fundMatchAbortRef.current = null;
       }
     };
-  }, [indexPending, rows]);
+  }, [indexPending, rows, serviceUnreached]);
 
   const selectedRow = activeIdx >= 0 ? sortedRows[activeIdx] ?? null : null;
   const selectedFundMatch = selectedRow ? fundMatches.get(selectedRow.id) ?? null : null;
@@ -252,8 +312,8 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   }, [setSortPreference]);
 
   const toggleView = useCallback(() => {
-    setViewMode(nextViewMode);
-  }, [setViewMode]);
+    setViewMode(nextViewMode(viewMode, tabs));
+  }, [setViewMode, viewMode, tabs]);
 
   const reloadIndex = index.reload;
   const refresh = useCallback(() => {
@@ -321,7 +381,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
     switch (column.id) {
       case "holder": {
         const color = rowState.selected ? colors.selectedText : colors.textBright;
-        return holderNameCell(row.name, { receipts: holderShareBasisMarker(row), fund: fundMatches.has(row.id) }, color, column.width);
+        return holderNameCell(row.name, { receipts: holderShareBasisMarker(row), fund: !everyFund && fundMatches.has(row.id) }, color, column.width);
       }
       case "value":
         return { text: formatMoneyCompact(row.value, currency, { code: currencyCode }), color: colors.text };
@@ -345,13 +405,13 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
       case "reportDate":
         return { text: displayDate(row.reportDate), color: colors.textDim };
     }
-  }, [currency, currencyCode, fundMatches, marketCap]);
+  }, [currency, currencyCode, everyFund, fundMatches, marketCap]);
 
   // Holders read from the company's home line say whose; the SEC index's rows are the listing's own.
-  useCompanyDataFooter(indexed ? null : listData?.companyFrom, viewMode !== "13dg");
+  useCompanyDataFooter(indexed ? null : listData?.companyFrom, viewMode !== "13dg" && viewMode !== "disclosures");
   // The 13D/G tab registers its own footer.
   usePaneFooter("holders", () => {
-    if (viewMode === "13dg") return null;
+    if (viewMode === "13dg" || viewMode === "disclosures") return null;
     return {
       info: [
         ...quarterFallbackFooter(indexed ? index.pages[0] : null),
@@ -367,6 +427,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           ? [{ id: "more-error", parts: [{ text: "more holders could not be read", tone: "warning" as const }] }]
           : []),
         ...(fundMatching ? [{ id: "fund-matching", parts: [{ text: "13F matching", tone: "muted" as const }] }] : []),
+        ...(shortListShown ? [indexUnreadFooter(capture ? null : updatedAt, savedAt !== null)] : []),
       ],
       // The title-bar tabs (or the query bar inside Ticker Research) switch
       // views, so the footer only carries the fund action.
@@ -375,13 +436,13 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         ...(selectedFundMatch ? [{ id: "fund", key: "o", label: "pen 13F", onPress: () => openFundDetail(selectedRow) }] : []),
       ],
     };
-  }, [data, error, fundMatching, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, selectedFundMatch, selectedRow, viewMode]);
+  }, [capture, data, error, fundMatching, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
 
   const selectView = useCallback((value: string) => setViewMode(value as ViewMode), [setViewMode]);
   // As a research tab, h/l move between research tabs; `s` switches the view.
   const inResearchTab = useInResearchTab();
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
-    tabs: VIEW_TABS,
+    tabs,
     activeValue: viewMode,
     onSelect: selectView,
     focused,
@@ -440,6 +501,10 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           emptyStateTitle={statusTitle ?? "No holders available"}
           rootBefore={registerCaveat ? <Box paddingX={1}><Notice tone="muted">{registerCaveat}</Notice></Box> : undefined}
         />
+      ) : viewMode === "disclosures" && localListing ? (
+        <OwnershipDisclosureView listing={localListing} focused={focused} width={width} onCycle={toggleView} />
+      ) : viewMode === "ccass" && ccassTarget ? (
+        <CcassStockView code={ccassTarget.code} viaAdr={ccassTarget.viaAdr} focused={focused} width={width} onCycle={toggleView} />
       ) : viewMode === "13dg" ? (
         <BeneficialOwnersView
           focused={focused}

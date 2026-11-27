@@ -145,6 +145,38 @@ test("an unavailable currency spread reaches headless errors even with normalize
   }
 });
 
+test("an intraday ratio keeps the visible last bar, but is only available at its close", async () => {
+  setSystemTime(new Date("2026-11-24T06:00:00Z"));
+  try {
+    const prices = (symbol: string) => ["20:30", "20:45"].map((time, index) => {
+      const close = symbol === "EWJ" ? [86.8, 86.9][index]! : 148.94;
+      return { date: new Date(`2026-11-23T${time}:00Z`), open: close, high: close, low: close, close, volume: 100 };
+    });
+    const marketData = createTestDataProvider({
+      getQuote: async (symbol) => ({ symbol, price: prices(symbol).at(-1)!.close, change: 0, changePercent: 0,
+        currency: "USD", instrumentType: "ETF", marketState: "CLOSED", lastUpdated: Date.parse("2026-11-23T20:45:00Z") }),
+      getPriceHistoryForResolution: async (symbol) => prices(symbol),
+      getDetailedPriceHistory: async (symbol) => prices(symbol),
+    });
+    const argument = "EWJ:ARCA/ACWI:NASDAQ";
+    const options = { rangePreset: "1D", chartResolution: "15m" };
+    const spec = applyChartComposerCapabilityOptions(buildCustomChartPreset(argument), "chart-composer", options);
+    const args = { argument, rawArgument: argument, symbols: ["EWJ:ARCA", "ACWI:NASDAQ"], options };
+    const definition = chartHeadless("chart-composer-pane");
+    const result = await definition.load(args, createTestHeadlessContext({ marketData, settings: { chartSpec: spec } })) as ChartPaneModel;
+    const ratio = result.series.find((series) => series.id === "pair:ratio")!;
+    expect(ratio.points.map((point) => point.availableAt)).toEqual([
+      new Date("2026-11-23T20:45:00Z"), new Date("2026-11-23T21:00:00Z"),
+    ]);
+    expect(ratio.points.at(-1)).toMatchObject({ date: new Date("2026-11-23T20:45:00Z"), value: 86.9 / 148.94 });
+    const serialized = JSON.parse(JSON.stringify(serializeHeadlessPaneResult(definition, result)));
+    expect(serialized.series.find((series: { id: string }) => series.id === ratio.id).points.at(-1).availableAt).toBe("2026-11-23T21:00:00.000Z");
+    expect(renderHeadlessPaneText(definition, result, args, "Custom Chart")).toMatch(/EWJ.* \/ ACWI.*20:45–21:00 UTC \(15-minute bar close\)\s+0\.5835\s+x/);
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("fn G 42*HO=F - CL=F charts the heating-oil crack per barrel, in the units the contracts trade in", async () => {
   resetFuturesPriceUnits();
   const closes: Record<string, number[]> = { "HO=F": [2.5, 2.6, 2.4], "CL=F": [70, 71, 72] };
@@ -197,7 +229,8 @@ test("fn G exports a pair's rate and a currency future as quote per base, at the
   // series would write its 0.00421875 as 0.
   const weeks = ["2026-10-05", "2026-10-12", "2026-10-19"];
   const closes: Record<string, number[]> = {
-    "USDJPY=X": [113.044998, 154.054002, 154.19901], "6S=F": [1.0869, 1.077500033, 1.0841], PNNY: [50_000.5, 12_340.25, 0.00421875],
+    "USDJPY=X": [113.044998, 154.054002, 154.19901], "6S=F": [1.0869, 1.077500033, 1.0841],
+    "6J=F": [0.00628, 0.0062795, 0.0062805], PNNY: [50_000.5, 12_340.25, 0.00421875],
   };
   const bars = (symbol: string) => weeks.map((day, index) => {
     const close = closes[symbol]![index]!;
@@ -205,7 +238,7 @@ test("fn G exports a pair's rate and a currency future as quote per base, at the
   });
   const quote = (symbol: string) => ({ symbol, price: closes[symbol]!.at(-1)!, change: 0, changePercent: 0,
     currency: symbol === "USDJPY=X" ? "JPY" : "USD",
-    instrumentType: symbol === "6S=F" ? "FUTURE" as const : symbol === "PNNY" ? "EQUITY" as const : "CURRENCY" as const,
+    instrumentType: symbol.endsWith("=F") ? "FUTURE" as const : symbol === "PNNY" ? "EQUITY" as const : "CURRENCY" as const,
     lastUpdated: Date.parse("2026-10-23T20:00:00Z") });
   const marketData = createTestDataProvider({
     getTickerFinancials: async (symbol) => ({ quote: quote(symbol), annualStatements: [], quarterlyStatements: [], priceHistory: [] }),
@@ -238,6 +271,8 @@ test("fn G exports a pair's rate and a currency future as quote per base, at the
     const franc = await csv("6S=F");
     expect(franc[1]).toContain(",1.0869,6S=F,USD per CHF,");
     expect(franc[2]).toContain(",1.0775,6S=F,USD per CHF,");
+    const yen = await csv("6J=F");
+    expect(yen[2]).toContain(",0.0062795,6J=F,USD per JPY,");
     const penny = await csv("PNNY");
     expect(penny.slice(1, 4).map((line) => line.split(",")[4])).toEqual(["50000.5", "12340.25", "0.004219"]);
   } finally {
@@ -313,7 +348,7 @@ test("a chart of weekly bars dates its latest close and the report by the week's
     const result = await definition.load(args, { ...fixture().context, marketData: provider, settings: { chartSpec: spec } });
     expect(result.freshness).toMatchObject({ basis: "weekly bars", asOf: "2026-10-16" });
     const text = renderHeadlessPaneText(definition, result, args, "Custom Chart");
-    expect(text).toMatch(/SPY:NYSE Price\s+2026-10-16\s+763/);
+    expect(text).toMatch(/SPY:NYSE Price\s+16 Oct 2026\s+763/);
     expect(text).toContain("Fri 16 Oct 2026 · not a live feed (weekly bars)");
   } finally {
     setSystemTime();
@@ -340,7 +375,7 @@ test("a month still forming is dated by its value's own day, the quote it ends o
     // Tue 10 Nov 2026 02:10 UTC: `fn G BTC-USD ^NDX GC=F` listed ^NDX "Latest 2026-11-01" beside BTC's 2026-11-10.
     setSystemTime(new Date("2026-11-10T02:10:00Z"));
     const result = await definition.load(args, { ...fixture().context, marketData: provider, settings: { chartSpec: spec } });
-    expect(renderHeadlessPaneText(definition, result, args, "Custom Chart")).toMatch(/\^NDX\S* Price\s+(\S.*\s+)?2026-11-09\s/);
+    expect(renderHeadlessPaneText(definition, result, args, "Custom Chart")).toMatch(/\^NDX\S* Price\s+(\S.*\s+)?09 Nov 2026\s/);
   } finally {
     setSystemTime();
   }
@@ -365,8 +400,12 @@ test("a chart of daily bars is as of its newest point: the closed session's day,
     // Fri 23 Oct 2026, 15:45 UTC: the session is trading, last quoted at 15:42.
     setSystemTime(new Date("2026-10-23T15:45:00Z"));
     const trading = await load();
-    expect(trading.freshness).toMatchObject({ basis: "daily closes", asOf: "2026-10-23T15:42:00.000Z" });
-    expect(renderHeadlessPaneText(definition, trading, args, "Custom Chart")).toContain("Fri 23 Oct 2026 15:42 UTC");
+    // Its newest bar is the day so far, not a close: GP's export said "daily closes" of a session still trading.
+    expect(trading.freshness).toMatchObject({ basis: "daily bars", note: "the newest bar is today so far", asOf: "2026-10-23T15:42:00.000Z" });
+    const tradingText = renderHeadlessPaneText(definition, trading, args, "Custom Chart");
+    expect(tradingText).toContain("Fri 23 Oct 2026 15:42 UTC");
+    expect(tradingText).toContain("the newest bar is today so far");
+    expect(tradingText).not.toContain("daily closes");
     // Once it has closed, the day the close is from, as `history` dates it; never 00:00 UTC.
     setSystemTime(new Date("2026-10-23T22:50:00Z"));
     const closed = await load();
@@ -374,6 +413,44 @@ test("a chart of daily bars is as of its newest point: the closed session's day,
     const text = renderHeadlessPaneText(definition, closed, args, "Custom Chart");
     expect(text).toContain("Fri 23 Oct 2026 · not a live feed (daily closes)");
     expect(text).not.toContain("00:00 UTC");
+  } finally {
+    setSystemTime();
+  }
+});
+
+// `fn G AAPL:NASDAQ` asked for its history only once the quote had answered.
+test("a listing named with its venue reads its history beside its quote, one without waits for the venue the quote names", async () => {
+  const { applyChartComposerCapabilityOptions } = await import("./cli-options");
+  const daily = ["2026-10-21", "2026-10-22", "2026-10-23"].map((date, index) => ({ date: new Date(`${date}T00:00:00Z`), open: 150, high: 152, low: 149, close: 150 + index }));
+  const quotedAt = Date.parse("2026-10-23T15:42:00Z");
+  const load = async (ticker: string) => {
+    const events: string[] = [];
+    const provider = createTestDataProvider({
+      getTickerFinancials: async () => ({ annualStatements: [], quarterlyStatements: [], priceHistory: [] }),
+      getQuote: async () => {
+        events.push("quote asked");
+        await Bun.sleep(5);
+        events.push("quote answered");
+        return { symbol: "DHI", price: 152, change: 1, changePercent: 0.66, currency: "USD", listingExchangeName: "NYSE", lastUpdated: quotedAt };
+      },
+      getChartResolutionSupport: () => [{ resolution: "1d", maxRange: "5Y" }],
+      getPriceHistoryForResolution: async (_symbol, exchange) => {
+        events.push(`history asked on ${exchange || "no venue"}`);
+        return daily;
+      },
+    });
+    const spec = applyChartComposerCapabilityOptions(buildCustomChartPreset(ticker), "chart-composer", { rangePreset: "1M", chartResolution: "1d" });
+    const result = await chartHeadless("chart-composer-pane").load({ argument: ticker, rawArgument: ticker, symbols: [], options: {} },
+      { ...fixture().context, marketData: provider, settings: { chartSpec: spec } });
+    return { events, result };
+  };
+  setSystemTime(new Date("2026-10-23T15:45:00Z"));
+  try {
+    const pinned = await load("DHI:NYSE");
+    expect(pinned.events.slice(0, 3)).toEqual(["quote asked", "history asked on NYSE", "quote answered"]);
+    // The quote still dates the session it trades in.
+    expect(pinned.result.freshness).toMatchObject({ asOf: "2026-10-23T15:42:00.000Z" });
+    expect((await load("DHI")).events.slice(0, 3)).toEqual(["quote asked", "quote answered", "history asked on NYSE"]);
   } finally {
     setSystemTime();
   }
@@ -664,7 +741,7 @@ test("a company's reported total asks the text report for its compact form, a pr
   const definition = chartHeadless("fundamental-graph-pane");
   const revenue = await definition.load(args, { ...fixture().context, marketData: provider, settings: { chartSpec: spec } }) as ChartPaneModel;
   expect(revenue.series[0]).toMatchObject({ textCompact: true, points: [{ value: 56_998_000_000 }, { value: 63_325_000_000 }] });
-  expect(renderHeadlessPaneText(definition, revenue, args, "Fundamental Graph")).toMatch(/2026-07-25 +63\.33B +\w+ +2/);
+  expect(renderHeadlessPaneText(definition, revenue, args, "Fundamental Graph")).toMatch(/25 Jul 2026 +63\.33B +\w+ +2/);
   // The price chart's latest close is a price, printed as it is.
   expect((await fixture().load()).series.some((series) => series.textCompact)).toBe(false);
 });

@@ -6,6 +6,7 @@ import type { AppConfig } from "../../../types/config";
 import type { PluginRuntimeAccess } from "../../runtime";
 import { createConfigBackedTestPluginRuntime } from "../../../test-support/plugin-runtime";
 import { deserializeAlerts, serializeAlerts } from "./alert-engine";
+import { parseAlertShortcutValues } from "./command";
 import { EVENT_ALERTS_KEY, type EventAlertRule } from "./events";
 import { FIRED_LOG_KEY, readFiredAlerts } from "./fired-log";
 import { createResearchAlert } from "./research-builder";
@@ -19,6 +20,9 @@ import { createTestDataProvider } from "../../../test-support/data-provider";
 import type { QuoteSubscriptionTarget } from "../../../types/data-provider";
 import type { Quote } from "../../../types/financials";
 import { apiClient } from "../../../api-client";
+import { useAlertTestClock } from "./test-fixture";
+
+useAlertTestClock();
 
 const TEST_PANE_ID = "alerts:test";
 
@@ -159,6 +163,16 @@ describe("AlertsPane", () => {
     expect(row).toContain("104,250.50");
     expect(row).toContain("105,000.00");
     expect(row).not.toContain("BTC-USD:");
+  });
+
+  test("shows distinct session labels for saved FX rules with and without a sessionless reading", async () => {
+    const regular = { ...makeAlert("fx-regular", "USDJPY=X", "above", 161), regularHoursOnly: true as const };
+    const unrestricted = { ...makeAlert("fx-week", "USDJPY=X", "above", 162), lastCheckedPrice: 159.2, lastCheckedAt: Date.now() };
+    await tui.render(<AlertsHarness width={165} height={12} alerts={[regular, unrestricted]} />, { width: 165, height: 12 });
+    await renderSettled();
+    const frame = tui.frame();
+    expect(frame).toMatch(/161(?:\.0+)?\s+[^\n]*FX regular/);
+    expect(frame).toMatch(/162(?:\.0+)?\s+[^\n]*FX week/);
   });
 
   test("a quote one alert could not get is said on its row and in full in its detail, never in the footer", async () => {
@@ -517,14 +531,24 @@ describe("alertsPlugin command", () => {
       await expect(command.execute({ shortcut: "QQQ moves 5%" })).rejects.toThrow(`QQQ:NASDAQ moves 5.00% from the previous close already exists (alert ${move!.id}). Nothing was added.`);
     } finally {
       alertsPlugin.dispose?.();
-      setSystemTime();
     }
   });
 
-  test("reads an unquoted pair as a ratio only when the service says it is no ticker, and never a listing written with a slash", async () => {
+  // `SA EWJ/ACWI above 0.60` opened a Price alert saying "Not a ticker: EWJ/ACWI" while `alerts add` saved the ratio.
+  test("SA reads two listings with a slash as their ratio, and asks the service first only for a slash a listing is written with", async () => {
+    expect(parseAlertShortcutValues("EWJ/ACWI above 0.60")).toEqual({
+      symbol: "EWJ", kind: "rs_ratio", "rs_ratio:benchmark": "ACWI", "rs_ratio:condition": "above", "rs_ratio:target": "0.6",
+    });
+    // The pair alone opens the ratio form on both listings.
+    expect(parseAlertShortcutValues("EWJ/ACWI")).toEqual({ symbol: "EWJ", kind: "rs_ratio", "rs_ratio:benchmark": "ACWI" });
+    // A share class or series, a currency, coin or spot commodity pair is one listing's price.
+    for (const listing of ["BRK/B", "BF/B", "BAC/PL", "EUR/USD", "BTC/USD", "XAU/USD"]) {
+      expect(parseAlertShortcutValues(`${listing} above 500`)).toEqual({ symbol: listing, condition: "above", price: "500" });
+    }
+
     const commands: any[] = [];
     const quoted: string[] = [];
-    let pairError = "Not a ticker: XLK/SPY.";
+    let pairError = "Not a ticker: BAC/PL.";
     const ctx = {
       registerCommand(command: any) { commands.push(command); },
       registerPane() {},
@@ -533,7 +557,7 @@ describe("alertsPlugin command", () => {
       marketData: {
         getQuote: async (symbol: string) => {
           quoted.push(symbol);
-          if (symbol === "XLK/SPY") throw new Error(pairError);
+          if (symbol === "BAC/PL") throw new Error(pairError);
           if (symbol.includes("/")) throw new Error(`Not a ticker: ${symbol}.`);
           // The ratio's first listing is as far as this needs to go.
           throw new Error(`Quoted ${symbol} for a ratio.`);
@@ -547,8 +571,9 @@ describe("alertsPlugin command", () => {
     try {
       await alertsPlugin.setup?.(ctx as any);
       const command = commands.find((entry) => entry.id === "set-alert");
+      // Two listings: the ratio, with no quote asked of the pair.
       await expect(command.execute({ shortcut: "XLK/SPY above 0.25" })).rejects.toThrow("Quoted XLK for a ratio.");
-      expect([quoted[0], quoted.at(-1)]).toEqual(["XLK/SPY", "XLK"]);
+      expect(new Set(quoted)).toEqual(new Set(["XLK"]));
       // A venue before the slash is no listing's: each side is read on its own, as `alerts add` reads it.
       quoted.length = 0;
       await expect(command.execute({ shortcut: "XLK:ARCA/SPY above 0.25" })).rejects.toThrow("Quoted XLK:ARCA for a ratio.");
@@ -559,11 +584,15 @@ describe("alertsPlugin command", () => {
         await expect(command.execute({ shortcut: `${symbol} above 500` })).rejects.toThrow(`Quoted ${listing} for a ratio.`);
         expect(new Set(quoted)).toEqual(new Set([listing]));
       }
+      // A series written with a slash is a listing first: only once the service says it is no ticker is it a ratio.
+      quoted.length = 0;
+      await expect(command.execute({ shortcut: "BAC/PL above 25" })).rejects.toThrow("Quoted BAC for a ratio.");
+      expect([quoted[0], quoted.at(-1)]).toEqual(["BAC/PL", "BAC"]);
       // A pair the service could not answer for is not known to be no ticker.
       pairError = "The data service timed out.";
       quoted.length = 0;
-      await expect(command.execute({ shortcut: "XLK/SPY above 0.25" })).rejects.toThrow("The data service timed out.");
-      expect(quoted).toEqual(["XLK/SPY"]);
+      await expect(command.execute({ shortcut: "BAC/PL above 25" })).rejects.toThrow("The data service timed out.");
+      expect(quoted).toEqual(["BAC/PL"]);
     } finally {
       alertsPlugin.dispose?.();
     }
@@ -627,7 +656,7 @@ test("a CLI command's plugins check no alert, so a run like `gloom doctor` canno
 });
 
 test("a completed daily close persists one technical trigger and in-app history, leaving price rules intact", async () => {
-  const now = spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-23T20:30Z"));
+  setSystemTime(new Date("2026-10-23T20:30Z"));
   const price = serializeAlerts([makeAlert("price", "AAPL", "above", 250, "triggered")]);
   const store = new Map<string, unknown>([
     ["alerts", price],
@@ -671,7 +700,7 @@ test("a completed daily close persists one technical trigger and in-app history,
     await Bun.sleep(0);
     expect(notifications).toHaveLength(1);
     expect(notifications[0]).toContain("on daily close");
-  } finally { alertsPlugin.dispose?.(); now.mockRestore(); }
+  } finally { alertsPlugin.dispose?.(); }
 });
 
 test("a streamed tick triggers a price alert once, and the poll leaves streaming symbols alone", async () => {

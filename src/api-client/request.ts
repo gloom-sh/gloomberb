@@ -88,6 +88,22 @@ const DROPPED_RETRY_MIN_MS = 100;
 const DROPPED_RETRY_SPREAD_MS = 400;
 
 /**
+ * The text of one SEC filing. The service answers it 503 with a Retry-After
+ * of 2 to 600 seconds when the SEC turns it away or the service's own line
+ * to the SEC stays busy for five seconds (`filingTextWaitMs`).
+ */
+const FILING_TEXT_PATH = "/cloud/sec/filing/content";
+/**
+ * The longest Retry-After a filing text read waits out before it is asked
+ * once more. Four seconds lets a short SEC burst end as slower reads instead
+ * of rows that say they were not read, while a report of 100 filings, read
+ * four at a time, waits at most this long more for each round of reads the
+ * burst holds up. A longer Retry-After is never cut short: the read is not
+ * asked again, and fails as it did before.
+ */
+const FILING_TEXT_RETRY_MAX_MS = 4_000;
+
+/**
  * Whether asking twice is harmless: a GET or HEAD, or a POST under the market
  * paths, which are batch reads. Writes are never sent twice: the first may
  * have reached the server before its connection dropped.
@@ -453,14 +469,36 @@ function isRestartAnswer(response: CloudApiResponse): boolean {
 }
 
 /**
- * Sends a read, and once more after a short pause when its connection
- * dropped before the answer began (`isDroppedConnection`), or the answer
- * says its server is going away (`isRestartAnswer`). Only once: a second
- * failure is the service's state, and is reported as before.
+ * How long a filing text read waits before it is asked once more: the
+ * Retry-After of its 503, in whole seconds, when that is over a second (a
+ * second or less is a server going away, `isRestartAnswer`) and at most
+ * FILING_TEXT_RETRY_MAX_MS. Null for any other answer, a longer wait, or a
+ * Retry-After that is no number of seconds (a date reads against this
+ * machine's clock, which may be off).
+ */
+function filingTextWaitMs(path: string, response: CloudApiResponse): number | null {
+  if (response.status !== 503 || path.split("?")[0] !== FILING_TEXT_PATH) return null;
+  const retryAfter = response.headers.get("Retry-After")?.trim() ?? "";
+  if (!/^\d+$/.test(retryAfter)) return null;
+  const waitMs = Number(retryAfter) * 1000;
+  return waitMs > 1000 && waitMs <= FILING_TEXT_RETRY_MAX_MS ? waitMs : null;
+}
+
+/**
+ * Sends a read, and once more when its connection dropped before the answer
+ * began (`isDroppedConnection`) or the answer says its server is going away
+ * (`isRestartAnswer`), after a short pause; or when a filing text read is
+ * told to come back shortly, after the wait it was told
+ * (`filingTextWaitMs`). Only once in all: a second failure is the service's
+ * state, and is reported as before. `answered` hears that the first answer
+ * came, so a request waiting out its Retry-After is not taken for one that
+ * hung.
  */
 async function sendAgainIfCutOff(
   sendOnce: () => Promise<CloudApiResponse>,
   signal: AbortSignal | null | undefined,
+  path: string,
+  answered: () => void,
 ): Promise<CloudApiResponse> {
   let first: CloudApiResponse;
   try {
@@ -470,10 +508,17 @@ async function sendAgainIfCutOff(
     await pause(DROPPED_RETRY_MIN_MS + Math.random() * DROPPED_RETRY_SPREAD_MS, signal);
     return sendOnce();
   }
-  if (!isRestartAnswer(first)) return first;
+  let waitMs: number | null;
+  if (isRestartAnswer(first)) {
+    waitMs = DROPPED_RETRY_MIN_MS + Math.random() * DROPPED_RETRY_SPREAD_MS;
+  } else {
+    waitMs = filingTextWaitMs(path, first);
+    if (waitMs == null) return first;
+    answered();
+  }
   // Read and drop the replaced answer's body, so its connection is released.
   first.text().catch(() => { /* Intentional ignore: this answer is replaced by the next. */ });
-  await pause(DROPPED_RETRY_MIN_MS + Math.random() * DROPPED_RETRY_SPREAD_MS, signal);
+  await pause(waitMs, signal);
   return sendOnce();
 }
 
@@ -508,6 +553,9 @@ export class CloudApiRequestTransport {
   private lastRecoveryProbeAt = Number.NEGATIVE_INFINITY;
   /** GETs still out, by URL and headers, that an identical GET joins instead of sending its own (`readShared`). */
   private readonly sharedReads = new Map<string, SharedRead>();
+  /** How many times the session credential was replaced (`getCredentialGeneration`): a count, never the credential. */
+  private credentialGeneration = 0;
+  private readonly onCredentialChange: (() => void) | null;
 
   readonly baseUrl = getCloudApiBaseUrl();
 
@@ -518,6 +566,8 @@ export class CloudApiRequestTransport {
       connectionHealth?: ConnectionHealthRegistry;
       /** The variables the proxy is read from (isProxyRefusal); the process's by default. */
       proxyEnvironment?: ProxyEnvironment;
+      /** Told each time the session credential is replaced (`replaceSessionToken`), whichever way it was. */
+      onCredentialChange?: () => void;
     } = {},
   ) {
     this.fetchTransport = options.fetchTransport ?? null;
@@ -525,6 +575,7 @@ export class CloudApiRequestTransport {
     this.marketRequestTimeoutMs = options.marketRequestTimeoutMs ?? MARKET_REQUEST_TIMEOUT_MS;
     this.marketReadLimitOverride = options.marketRequestTimeoutMs;
     this.connectionHealth = options.connectionHealth ?? connectionHealth;
+    this.onCredentialChange = options.onCredentialChange ?? null;
   }
 
   getSessionToken(): string | null {
@@ -543,20 +594,43 @@ export class CloudApiRequestTransport {
     return this.cookieSessionMode;
   }
 
+  /**
+   * Moves on each time the session credential is replaced: a token installed, changed or cleared, a new one taken
+   * from a response's headers before its body is in, or the cookie mode switched. A non-secret count, for answers
+   * that must not outlive the credential they were sent with; the same credential again does not move it.
+   */
+  getCredentialGeneration(): number {
+    return this.credentialGeneration;
+  }
+
   setCookieSessionMode(enabled: boolean): void {
-    if (this.cookieSessionMode !== enabled) this.forgetSharedReads();
+    if (this.cookieSessionMode === enabled) return;
     this.cookieSessionMode = enabled;
+    this.credentialReplaced();
   }
 
   setSessionToken(token: string | null): void {
-    if (this.sessionToken !== token) {
-      this.sessionCookieName = null;
-      this.forgetSharedReads();
-    }
+    this.replaceSessionToken(token, this.sessionToken === token ? this.sessionCookieName : null);
+  }
+
+  /**
+   * The one place the session token changes: installed (`setSessionToken`) or taken from a response's headers
+   * (`extractSessionCookie`), so the two cannot disagree on what a new credential is. A new value is a new
+   * credential (`credentialReplaced`); the same value again only records the cookie name it came under.
+   */
+  private replaceSessionToken(token: string | null, cookieName: SessionCookieName | null): void {
+    const changed = this.sessionToken !== token;
     this.sessionToken = token;
-    if (!token) {
-      this.websocketToken = null;
-    }
+    this.sessionCookieName = cookieName;
+    if (!token) this.websocketToken = null;
+    if (changed) this.credentialReplaced();
+  }
+
+  /** No later read joins one sent with the credential before, its generation moves on, and the client is told, once. */
+  private credentialReplaced(): void {
+    this.forgetSharedReads();
+    this.credentialGeneration += 1;
+    this.onCredentialChange?.();
   }
 
   setWebSocketToken(token: string | null): void {
@@ -995,10 +1069,11 @@ export class CloudApiRequestTransport {
         credentials: "include",
         signal,
       });
+      const epoch = reachEpoch;
       // Inside the reach check: a read that gets through on its second try was answered, not an outage.
       const response = await this.reachService(
         url,
-        () => (repeatable ? sendAgainIfCutOff(sendOnce, signal) : sendOnce()),
+        () => (repeatable ? sendAgainIfCutOff(sendOnce, signal, path, () => this.recordAnswer(epoch)) : sendOnce()),
         signal,
         isBackgroundRequest(path),
       );
@@ -1132,8 +1207,8 @@ export class CloudApiRequestTransport {
         );
         const match = cookie.match(new RegExp(`${escapedCookieName}=([^;]+)`));
         if (!match) continue;
-        this.sessionToken = match[1] ?? null;
-        this.sessionCookieName = cookieName;
+        // Here, at the headers, not once the body or the account it belongs to is read.
+        this.replaceSessionToken(match[1] ?? null, cookieName);
         return;
       }
     }

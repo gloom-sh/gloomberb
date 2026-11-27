@@ -253,6 +253,13 @@ export interface HeadlessPaneColumn {
    * the width, never wrapped (a story's summary under its headline).
    */
   underRow?: boolean | "line";
+  /** The text report leaves the column out while every row prints it blank or as MISSING_VALUE (DataTableColumn.omitWhenEmpty); exports keep it. */
+  omitWhenEmpty?: boolean;
+  /**
+   * The text report leaves the column out while every row, two or more, prints the same text in it
+   * (DataTableColumn.omitWhenSame): set it only where the rows are all the report holds. Exports keep it.
+   */
+  omitWhenSame?: boolean;
 }
 
 export interface HeadlessPaneEntry {
@@ -320,6 +327,7 @@ export interface HeadlessPaneFreshness {
   publisher?: string;
   /** When the publisher released the data, as the data states it. Exports cite it; left out, they say it was not published. */
   publishedAt?: string | number | Date | null;
+  fredUpdatedAt?: string;
   /** Newest observation in the data. A `YYYY-MM-DD` string reads as a date without a time. */
   asOf?: string | number | Date | null;
   /** Oldest observation, mentioned when it is far older than `asOf`; `null` when the rows are a history. */
@@ -542,12 +550,24 @@ interface HeadlessPaneResultBase {
    */
   notes?: string[];
   /**
+   * The notes as the text report prints them, one for each of `notes` in
+   * order, where it writes their days first as the pane does. JSON, CSV and
+   * NDJSON keep `notes`.
+   */
+  textNotes?: string[];
+  /**
    * What the report could not do as it was asked and did instead, such as a
    * bar size the source does not serve for the range: `fn` prints each on
    * stderr and lists them under `warnings` in JSON. One sentence each.
    */
   warnings?: string[];
   metadata?: Record<string, unknown>;
+  /**
+   * The notices (`metadata.notices`) as the text report prints them, one for
+   * each in order, days first as the pane writes them. JSON and the exports
+   * keep `metadata.notices`.
+   */
+  textNotices?: string[];
   /**
    * Options the load settled from what it was given rather than from a flag
    * (AUCT's market, from a search naming Hong Kong's paper): the report's
@@ -580,6 +600,8 @@ export interface HeadlessRowsResult extends HeadlessPaneResultBase {
   rows: HeadlessPaneRow[];
   /** The rows `textColumns` read, when the text report adds lines that are no record (the position under its lots); `rows` when absent. CSV, NDJSON and JSON keep `rows`. */
   textRows?: HeadlessPaneRow[];
+  /** Replace full-report text rows and sections with the selected records when a row window is requested. */
+  textRowsUseRecordsWhenWindowed?: boolean;
   /** What the report says when `rows` is empty, in place of "No data.": why there are none. */
   empty?: string;
   /**
@@ -599,6 +621,8 @@ export interface HeadlessRowsResult extends HeadlessPaneResultBase {
   rowUnitKey?: string;
   rowSymbolKey?: string;
   rowAsOfKey?: string;
+  /** A caveat for one record, appended to that record's CSV export_notes only. */
+  rowNote?: (row: HeadlessPaneRow) => string | undefined;
   /** The interval every row is at (`daily`), which each exported row names in `interval`. */
   interval?: string;
   /** The currency or unit every row's figures are in (`GBP`, `index points`), which each exported row names in `currency_or_unit`. */
@@ -634,6 +658,8 @@ export type HeadlessBundleSection =
     textColumns?: HeadlessPaneColumn[];
     /** The rows `textColumns` read, when the pane's rows are not the records (one per holding and scenario shock); `rows` when absent. */
     textRows?: HeadlessPaneRow[];
+    /** Default text-only preview. An explicit row window replaces it. */
+    textPreview?: { title: string; limit: number };
     /**
      * The currency or unit the rows' figures are in (`USD per 1% move`),
      * which every exported row names in `currency_or_unit`.
@@ -728,6 +754,8 @@ export interface HeadlessBundleResult extends HeadlessPaneResultBase {
 
 export interface HeadlessSeriesPoint extends HeadlessPaneRow {
   date: string | number | Date;
+  availableAt?: string | number | Date;
+  barStart?: string | number | Date;
   nativeAmount?: { value: number; currency: string };
   value?: number | null;
   open?: number | null;
@@ -752,6 +780,7 @@ export interface HeadlessSeries {
   name?: string;
   /** Explicit unit of the point values; report formatting does not rescale them. */
   unit?: string;
+  unitGroup?: string;
   /** The symbol or series ID the series was asked for as (`USDZAR=X`, `DEXSFUS`), which exports name each row by. */
   symbol?: string;
   /** The bar interval or observation frequency the points are at (`1d`, `1mo`, `daily`), as served, not as asked. */
@@ -788,6 +817,8 @@ export interface HeadlessSeriesTrailing {
   avg28: number | null;
   /** The mean over the 28 days that ended one year before the latest day. */
   yearAgoAvg28: number | null;
+  /** The days `yearAgoAvg28` is the mean of, YYYY-MM-DD; null when there is no such mean. */
+  yearAgoWindow: { start: string; end: string } | null;
   /** `avg28` against `yearAgoAvg28`, in percent. */
   changeVsYearAgoPct: number | null;
 }
@@ -813,6 +844,8 @@ export interface HeadlessPaneResultByShape {
 
 export interface HeadlessPaneDefinition<Shape extends HeadlessPaneShape = HeadlessPaneShape> {
   shape: Shape;
+  /** New portable CSV columns that follow even the existing export_notes column. */
+  csvTrailingColumns?: readonly string[];
   /** Optional discovery information; executors derive the rest from the definition. */
   discovery?: {
     id?: string;
@@ -859,6 +892,8 @@ export interface HeadlessPaneDefinition<Shape extends HeadlessPaneShape = Headle
    * in the US never shows that company's numbers.
    */
   usListingsOnly?: string;
+  /** Home venues where the function has its own local source. */
+  additionalListingVenues?: readonly string[];
   /**
    * The data covers US over-the-counter lines too (FINRA's short interest
    * and weekly off-exchange volume, the SEC's fails to deliver, daily

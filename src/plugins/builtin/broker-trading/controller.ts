@@ -1,3 +1,5 @@
+import { errorMessage } from "../../../utils/errors";
+import { isPositiveNumber as positive } from "../../../utils/guards";
 import { logFailure } from "../../../utils/log-failure";
 import { matchesNumberStep } from "../../../components/ui/number-step";
 import type { BrokerAdapter, BrokerConnectionStatus } from "../../../types/broker";
@@ -119,8 +121,6 @@ function sameOrder(order: BrokerOrder, result: BrokerOrder): boolean {
   if (result.orderId !== 0 && order.orderId === result.orderId) return true;
   return !!result.linkGroup && order.linkGroup === result.linkGroup && order.linkRole === result.linkRole;
 }
-function positive(value: number | undefined): value is number { return value !== undefined && Number.isFinite(value) && value > 0; }
-function errorMessage(error: unknown, fallback: string): string { return error instanceof Error && error.message ? error.message : fallback; }
 
 /** What the broker takes for this order, with the brackets and OCO pairs the selected account's brokerage runs. */
 function tradingCapabilities(context: BrokerTradingContext, request?: BrokerOrderRequest): BrokerTradingCapabilities {

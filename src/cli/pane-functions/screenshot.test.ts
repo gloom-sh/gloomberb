@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { formatDay } from "../../utils/day-format";
 import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import {
   assessPaneScreenshot, filledKeyValueCount, isPaneScreenshotUsable, liveDomRowCount, missingActiveTabSelections, shotCutColumnsWarning, shotLoadedNothing,
@@ -19,7 +20,7 @@ import { collectShotSymbols } from "./data";
 import { paneStateMarkers, shotStatusDateClipped, type DesktopPaneShotPayload, type DesktopPaneShotRenderResult } from "../desktop-pane-shot";
 import type { ResolvedPaneFunction } from "./resolver";
 import { buildCustomChartPreset } from "../../plugins/builtin/chart-composer/presets";
-import { CHART_COMPOSER_PANE_ID, createDefaultConfig } from "../../types/config";
+import { CHART_COMPOSER_PANE_ID, TICKER_RESEARCH_PANE_ID, createDefaultConfig } from "../../types/config";
 import { JsonPersistence } from "../../data/json-persistence";
 import { alertsHeadless } from "../../plugins/builtin/alerts/headless";
 import { ALERTS_PLUGIN_ID } from "../../plugins/builtin/alerts/constants";
@@ -64,6 +65,8 @@ import { valueOption, solveImpliedVolatility } from "../../plugins/builtin/share
 import { loadSeasonalityHistory } from "../../plugins/builtin/seasonality/client";
 import { estimateKellyHistoryInputs, kellyHistoryRequest } from "../../plugins/builtin/kelly-sizer/history";
 import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../test-support/data-provider";
+import { AssetDataRouter } from "../../sources/provider-router";
+import { changeBasisLabel, quoteChangeBasis } from "../../market-data/market/change-basis";
 import { accountManagementModule } from "../../plugins/builtin/account-management";
 import { brokerManagerModule } from "../../plugins/builtin/broker-manager";
 import { changelogModule } from "../../plugins/builtin/changelog";
@@ -257,6 +260,40 @@ test("volatility history screenshot readiness requires dated plotted values and 
   expect(paneEvidenceMismatches(request, source, { semanticUi: [] })).toHaveLength(1);
 });
 
+test("Ticker Research captures only a verified comparison close, with the listing's own session as the control", async () => {
+  const now = Date.parse("2026-11-27T00:21:00Z");
+  setSystemTime(new Date(now));
+  try {
+    const capture = async (symbol: string, exchange: string, previousClose: number, dailyClose: number) => {
+      const quote = createTestQuote({ symbol: exchange === "LSE" ? `${symbol}.L` : symbol, listingExchangeName: exchange,
+        exchangeName: exchange, currency: exchange === "LSE" ? "GBP" : "ZAR", instrumentType: "EQUITY", price: 12.585,
+        previousClose, change: 12.585 - previousClose, changePercent: (12.585 / previousClose - 1) * 100,
+        changeSessionDate: "2026-11-26", marketState: "CLOSED", providerId: "gloomberb-cloud",
+        lastUpdated: Date.parse("2026-11-26T16:40:00Z") });
+      const router = new AssetDataRouter(createTestDataProvider({
+        id: "gloomberb-cloud",
+        getTickerFinancials: async () => createTestFinancials({ quote }),
+        getPriceHistory: async () => [{ date: new Date("2026-11-24"), close: dailyClose - 0.03 },
+          { date: new Date("2026-11-25"), close: dailyClose }, { date: new Date("2026-11-26"), close: 12.585 }],
+      }), []);
+      router.setBackgroundRevalidation(false);
+      const listing = `${symbol}:${exchange}`;
+      const request = { pane: { id: TICKER_RESEARCH_PANE_ID }, capability: { options: [] }, options: {},
+        instance: { instanceId: "des:test", paneId: TICKER_RESEARCH_PANE_ID, binding: { kind: "fixed", symbol: listing } },
+      } as unknown as ResolvedPaneFunction;
+      const shot = await buildDesktopShotPayload(request, {
+        config: createDefaultConfig("/tmp/comparison-close-test"), store: { loadTicker: async () => null }, dataProvider: router,
+      } as unknown as MarketContext, listing, {}, 800, 600, null, 1, null);
+      return changeBasisLabel(quoteChangeBasis(shot.financials[0]?.[1].quote)!, now);
+    };
+    expect(await capture("NG", "LSE", 12.52, 12.52)).toBe("vs Wed 25 Nov close");
+    expect(await capture("NG", "LSE", 12.52, 11.50)).toBe("vs prev close");
+    expect(await capture("HCI", "JSE", 12.52, 11.50)).toBe("vs Wed 25 Nov close");
+  } finally {
+    setSystemTime();
+  }
+});
+
 describe("realized volatility screenshot history", () => {
   const request = {
     pane: { id: "realized-vol" }, capability: { id: "realized-vol-graph-pane", options: [] },
@@ -396,15 +433,20 @@ describe("seasonality screenshot history", () => {
       getPriceHistoryForResolution: async (_symbol, _exchange, _range, resolution) => history(resolution) }),
   } as unknown as MarketContext, "SPY", {}, 800, 600, null, 1, null);
 
-  test("captures the pane's monthly closes, tagged 1mo, instead of the weekly seed", async () => {
+  test("captures the pane's monthly closes, tagged 1mo, instead of the weekly seed, and the daily closes that date the last month", async () => {
     const requested: string[] = [];
-    const shot = await capture((resolution) => { requested.push(resolution); return resolution === "1mo" ? monthly : weekly; });
-    expect(requested).toEqual(["1mo"]);
+    const daily = [{ date: new Date("2026-10-22"), close: 771 }, { date: new Date("2026-10-23"), close: 773 }];
+    const shot = await capture((resolution) => {
+      requested.push(resolution);
+      return resolution === "1mo" ? monthly : resolution === "1d" ? daily : weekly;
+    });
+    expect(requested.toSorted()).toEqual(["1d", "1mo"]);
     expect(shot.financials[0]![1]).toMatchObject({ priceHistory: monthly, priceHistoryResolution: "1mo" });
-    // The page answers the pane's own request from the capture, never from live data.
+    // The page answers each of the pane's own requests from the capture, never from live data.
     const page = createSnapshotDataProvider(JSON.parse(JSON.stringify(shot)), createTestDataProvider());
-    const replayed = await loadSeasonalityHistory({ instrument: { symbol: "SPY" } }, page);
+    const replayed = await loadSeasonalityHistory({ instrument: { symbol: "SPY", exchange: shot.tickers[0]?.metadata.exchange } }, page);
     expect(replayed.history.map((point) => point.close)).toEqual([760, 765, 772]);
+    expect(replayed.lastClose).toMatchObject({ day: "2026-10-23", close: 773 });
   });
 
   test("fails instead of drawing another cadence when monthly history is missing", async () => {
@@ -501,18 +543,24 @@ describe("financial analysis ratio screenshots", () => {
   });
 
   /** The pane's collapsed table drawn from `history`, as the page renders it. */
-  const assess = (statement: string, financials: TickerFinancials, drawnHistory: PricePoint[] | null) => {
+  const assess = (statement: string, financials: TickerFinancials, drawnHistory: PricePoint[] | null, empty = false) => {
     const tab = RATIO_TABS.find(({ key }) => key === statement)!;
     const table = ratioTableForFinancials(financials, tab, "annual", drawnHistory);
     const columns = table.periods.map(({ statement: { date } }, index) => ({ id: `statement:${date}:${index}`, label: date.slice(0, 4) }));
-    const rows = table.rows.flatMap((row, rowIndex) => row.kind === "ratio" ? [{
+    const periodRow = {
+      tableIndex: 0, rowIndex: 0, key: "period-end", selected: false,
+      cells: [{ columnId: "metric", columnLabel: "Ratio", text: "Period end" }, ...columns.map((column, index) => ({
+        columnId: column.id, columnLabel: column.label, text: formatDay(table.periods[index]!.statement.date),
+      }))],
+    };
+    const rows = empty ? [periodRow] : [periodRow, ...table.rows.flatMap((row, rowIndex) => row.kind === "ratio" ? [{
       tableIndex: 0, rowIndex, key: row.id, selected: rowIndex === 0,
       cells: [{ columnId: "metric", columnLabel: "Ratio", text: row.label }, ...columns.map((column, index) => ({
         columnId: column.id, columnLabel: column.label, text: formatRatioValue(row.def.format, table.cells.get(row.id)![index]!.value),
       }))],
-    }] : []);
+    }] : [])];
     const render: DesktopPaneShotRenderResult = {
-      visibleText: ["FA MSFT Statement Income Cash Flow Balance Sheet Ratios Ratio", tab.name, "USD Annual Quarterly RATIO FY2026 2026-06-30",
+      visibleText: ["FA MSFT Statement Income Cash Flow Balance Sheet Ratios Ratio", tab.name, "USD Annual Quarterly RATIO FY2026",
         ...rows.flatMap(({ cells }) => cells.map(({ text }) => text))].join(" "),
       rows, truncated: false, truncationReasons: [], loadingStateDetected: false, errorStateDetected: false, errorStateMarkers: [],
       emptyStateDetected: false, emptyStateMarkers: [], visibleKeyValues: [],
@@ -552,6 +600,55 @@ describe("financial analysis ratio screenshots", () => {
     const undrawn = assess("valuation", captured, null);
     expect(undrawn.usable).toBe(false);
     expect(undrawn.render.chartEvidenceMismatches[0]).toMatch(/^Valuation P\/E 2026 reads "no price"/);
+  });
+
+  test("a valuation shot that rendered only its period row still fails", () => {
+    const shot = assess("valuation", captured, daily, true);
+    expect(shot.render.missingExpectedText).toContain("P/E");
+    expect(shot.render.chartEvidenceMismatches).toContain("Valuation ratio cells are missing");
+    expect(shot.usable).toBe(false);
+  });
+
+  test("Liquidity checks the dates and values of columns that keep their IDs after a newer quarter is omitted", () => {
+    const financials = payload([["MSFT", {
+      annualStatements: [{ date: "2025-12-31", totalRevenue: 700 }],
+      quarterlyStatements: [
+        { date: "2026-03-31", totalRevenue: 100, currentAssets: 150, currentLiabilities: 100 },
+        { date: "2026-06-30", totalRevenue: 200, currentAssets: 200, currentLiabilities: 100 },
+        { date: "2026-09-30", totalRevenue: 300 },
+      ],
+    }]]);
+    const assess = (columnId: string, date: string, ratio: number, olderDate = "31 Mar 2026") => assessPaneScreenshot(request("liquidity", "quarterly"), financials, {
+      visibleText: "FA MSFT Ratios Liquidity Quarterly Q2 FY26 Q1 FY26 Period end 30 Jun 2026 Source: 30 Jun 2026 Current Ratio",
+      rows: [
+        { tableIndex: 0, rowIndex: 0, key: "period-end", selected: false, cells: [
+          { columnId, columnLabel: "Q2 FY26", text: date },
+          { columnId: "statement:2026-03-31:2", columnLabel: "Q1 FY26", text: olderDate },
+        ] },
+        { tableIndex: 0, rowIndex: 1, key: "current-ratio", selected: false, cells: [
+          { columnId, columnLabel: "Q2 FY26", text: formatRatioValue("multiple", ratio) },
+          { columnId: "statement:2026-03-31:2", columnLabel: "Q1 FY26", text: formatRatioValue("multiple", 1.5) },
+        ] },
+      ],
+      truncated: false, truncationReasons: [], loadingStateDetected: false, errorStateDetected: false, errorStateMarkers: [],
+      emptyStateDetected: false, emptyStateMarkers: [], visibleKeyValues: [], semanticUi: [
+        { id: "query", role: "query-bar", actions: [], metadata: { selections: [
+          { id: "statement", value: "ratios", label: "Ratios" }, { id: "ratio", value: "liquidity", label: "Liquidity" },
+          { id: "view", value: "quarterly", label: "Quarterly" },
+        ] } },
+      ],
+    }, "MSFT", "/tmp/fa-shot-test.png");
+    const columnId = "statement:2026-06-30:1";
+    expect(assess(columnId, "30 Jun 2026", 2).usable).toBe(true);
+    const wrongDate = assess(columnId, "31 Mar 2026", 2, "30 Jun 2026");
+    expect(wrongDate.usable).toBe(false);
+    expect(wrongDate.render.missingExpectedText).toContain("30 Jun 2026");
+    const wrongColumn = assess("statement:2026-06-30:0", "30 Jun 2026", 2);
+    expect(wrongColumn.usable).toBe(false);
+    expect(wrongColumn.render.chartEvidenceMismatches).toContain("Liquidity column Q2 FY26 is not a captured period");
+    const wrongRatio = assess(columnId, "30 Jun 2026", 1.5);
+    expect(wrongRatio.usable).toBe(false);
+    expect(wrongRatio.render.chartEvidenceMismatches[0]).toStartWith("Liquidity Current Ratio Q2 FY26 reads");
   });
 });
 
@@ -817,6 +914,13 @@ describe("a capture of a pane that marks no rows", () => {
     expect(filled).not.toHaveProperty("blankColumns");
     // Two rows are a short list's gaps, not a lost column.
     expect(assess(diag, { rows: [row(1, "—", "—"), row(2, "—", "—")] })).toMatchObject({ usable: true });
+    // A statement's period-end row dates a period that has no figure: the column is still blank.
+    const periodEnd = { tableIndex: 0, rowIndex: 0, key: "period-end", selected: false, cells: [
+      { columnId: "rank", columnLabel: "#", text: "Period end" }, { columnId: "symbol", columnLabel: "TICKER", text: "2026-10-31" },
+      { columnId: "volume", columnLabel: "VOL", text: "2026-10-31" }, { columnId: "volumeRatio", columnLabel: "V/AVG", text: "2026-10-31" },
+    ] };
+    expect(assess(diag, { rows: [periodEnd, row(1, "—", "—"), row(2, "—", "—"), row(3, "—", "—")] }))
+      .toMatchObject({ usable: false, blankColumns: ["VOL", "V/AVG"] });
   });
 
   // ECO at 00:07Z on 17 Nov 2026 failed "ACTUAL blank in every row" with every listed release still to come.
@@ -837,6 +941,20 @@ describe("a capture of a pane that marks no rows", () => {
     expect(assess(diag, { rows: [release(0, "0.3%", false), release(1, "—", false), release(2, "—", false), ...upcoming] })).toMatchObject({ usable: true });
     // As few released rows as a short list has are its gaps, as without waiting rows.
     expect(assess(diag, { rows: [release(0, "—", false), release(1, "—", false), ...upcoming] })).toMatchObject({ usable: true });
+  });
+
+  test("unfired alert rows can omit Alerted without masking a missing Current column", () => {
+    const rows = (price: string, waiting: boolean) => Array.from({ length: 4 }, (_, rowIndex) => ({
+      tableIndex: 0, rowIndex, selected: false,
+      cells: [
+        { columnId: "symbol", columnLabel: "Symbol", text: `T${rowIndex}` },
+        { columnId: "current", columnLabel: "Current", text: price },
+        { columnId: "triggered", columnLabel: "Alerted", text: "—", ...(waiting ? { mayBeBlank: true as const } : {}) },
+      ],
+    }));
+    expect(assess(diag, { rows: rows("86.90", true) })).toMatchObject({ usable: true });
+    expect(assess(diag, { rows: rows("—", true) })).toMatchObject({ usable: false, blankColumns: ["Current"] });
+    expect(assess(diag, { rows: rows("86.90", false) })).toMatchObject({ usable: false, blankColumns: ["Alerted"] });
   });
 
   // APPS read "Grossing and genre ranks are unavailable." in its footer as an error over its empty state, and INS's
@@ -1342,8 +1460,11 @@ describe("pane screenshot structured data evidence", () => {
       resolved("financial-statements", { statement: "cashflow", period: "annual" }),
       payload([["NVDA", financials]]),
     );
-    expect(shotExpectedText(resolved("financial-statements", { statement: "cashflow", period: "annual" }),
-      ["NVDA"], payload([["NVDA", financials]]))).toContain("FY2026 2026-01-31");
+    // The column's header and, in the table's first row, the day it ends.
+    const expectedText = shotExpectedText(resolved("financial-statements", { statement: "cashflow", period: "annual" }),
+      ["NVDA"], payload([["NVDA", financials]]));
+    expect(expectedText).toContain("FY2026");
+    expect(expectedText).toContain("31 Jan 2026");
     expect(statementEvidence).toMatchObject({
       kind: "financial-statement",
       symbol: "NVDA",
@@ -1359,6 +1480,31 @@ describe("pane screenshot structured data evidence", () => {
       },
     });
   });
+});
+
+test("FA checks the rendered day in the intended period column, not the footer or another column", () => {
+  const request = { ...resolved("financial-statements", { statement: "income", period: "quarterly" }),
+    pane: { id: "financial-analysis" }, instance: { settings: {} }, token: "FA" } as unknown as ResolvedPaneFunction;
+  const financials = payload([["MSFT", { annualStatements: [{ date: "2025-12-31", totalRevenue: 700 }], quarterlyStatements: [{ date: "2026-06-30", totalRevenue: 200 },
+    { date: "2026-09-30", totalRevenue: 300 }] }]]);
+  const assess = (text: string) => assessPaneScreenshot(request, financials, {
+    visibleText: `FA MSFT Income Quarterly Revenue Q3 FY26 Period end ${text} 30 Sep 2026 Source: 30 Sep 2026`,
+    rows: [{ tableIndex: 0, rowIndex: 0, key: "period-end", selected: false, cells: [
+      { columnId: "statement:2026-09-30:0", columnLabel: "Q3 FY26", text },
+      { columnId: "statement:2026-06-30:1", columnLabel: "Q2 FY26", text: "30 Sep 2026" },
+    ] }],
+    truncated: false, truncationReasons: [], loadingStateDetected: false, errorStateDetected: false, errorStateMarkers: [],
+    emptyStateDetected: false, emptyStateMarkers: [], visibleKeyValues: [], semanticUi: [
+      { id: "query", role: "query-bar", actions: [], metadata: { selections: [{ id: "statement", value: "income", label: "Income" },
+        { id: "view", value: "quarterly", label: "Quarterly" }] } },
+    ],
+  }, "MSFT", "/tmp/fa-shot-test.png");
+  const correct = assess("30 Sep 2026");
+  expect(correct.render.missingExpectedText).toEqual([]);
+  expect(correct.usable).toBe(true);
+  const wrong = assess("30 Jun 2026");
+  expect(wrong.render.missingExpectedText).toEqual(["30 Sep 2026"]);
+  expect(wrong.usable).toBe(false);
 });
 
 function resolved(
@@ -1690,6 +1836,28 @@ test("a pane with no market data is not dated by the quotes the page loaded for 
     expect(lines, resolved.pane.id).toContain("not a live feed");
     expect(lines, resolved.pane.id).not.toMatch(/delayed|markets? closed/);
   }
+});
+
+test("a DES research tab is dated by what its own footer says, never by the listing's quote (DES --tab Ownership)", () => {
+  const NOW = Date.parse("2026-11-23T11:30:00Z");
+  const quote = createTestQuote({ symbol: "FUN", dataSource: "delayed", delayMinutes: 15, lastUpdated: NOW - 60_000, sessionExchange: "NYSE", marketState: "PRE" } as never);
+  const payload = { financials: [["FUN", { quote }]], instrumentFinancials: [] } as unknown as Pick<DesktopPaneShotPayload, "financials" | "instrumentFinancials">;
+  const pane = { reportFreshness: undefined } as ResolvedPaneFunction["pane"];
+  const tab = [{ role: "own-status", label: "Tab status" } as unknown as RemoteUiNodeSnapshot];
+  const own = shotFreshness({ pane }, payload, { semanticUi: tab, footerText: "2026-06-30", rows: [] }, [], undefined, NOW);
+  expect(own.ownStatus).toBe(true);
+  expect(own.dates).toBeNull();
+  expect(own.variants.join("\n")).not.toMatch(/delayed|pre-market|session opens/);
+  // What the tab notes is in the footer the capture keeps, so the line does not say it again.
+  const noted = [...tab, { role: "report-freshness", metadata: { note: "holder index could not be read; short list" } } as unknown as RemoteUiNodeSnapshot];
+  const offline = shotFreshness({ pane }, payload, { semanticUi: noted, footerText: "", rows: [] }, [], undefined, NOW);
+  expect(offline.ownStatus).toBe(true);
+  expect(offline.variants.join("\n")).not.toContain("short list");
+  // The overview, which publishes no such node, is the quote's.
+  const overview = shotFreshness({ pane }, payload, { semanticUi: [], footerText: "", rows: [] }, [], undefined, NOW);
+  expect(overview.ownStatus).toBeUndefined();
+  expect(overview.dates).toBe("quotes");
+  expect(overview.variants[0]).toContain("delayed");
 });
 
 describe("a capture's footer with nothing to date", () => {

@@ -1,4 +1,3 @@
-import { logFailure } from "../../../utils/log-failure";
 import { matchOptionChoice, optionChoiceNames } from "../../../utils/option-choice";
 import { Box } from "../../../ui";
 import { getCurrentPluginTarget } from "../../current-target";
@@ -21,9 +20,10 @@ import {
 } from "../../../state/app/context";
 import { useQuoteUpdates } from "../../../state/hooks/quote-streaming";
 import { getSharedRegistry } from "../../registry";
-import { ChoiceDialog, EmptyState, NestedPaneTabs, PaneFooterScope, PaneStatusBody, usePaneFooter, usePaneMenuItems, usePaneTabs } from "../../../components";
+import { EmptyState, NestedPaneTabs, PaneFooterScope, PaneStatusBody, usePaneFooter, usePaneMenuItems, usePaneTabs } from "../../../components";
+import { choiceDialog } from "../../../components/ui";
 import { useTickerPaneOpening } from "../../../state/opening-ticker-panes";
-import { useOptionalDialog, type PromptContext } from "../../../ui/dialog";
+import { useOptionalDialog } from "../../../ui/dialog";
 import { useThrottledCommitValue } from "../../../react/use-throttled-commit-value";
 import { resolveOptionsTarget } from "../../../utils/options";
 import {
@@ -32,13 +32,13 @@ import {
   resolveLockedTabId,
 } from "./settings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
-import { findTickerResearchGroup, groupTickerResearchTabs, tickerResearchGroupView } from "./research-groups";
+import { findTickerResearchGroup, FORMER_VIEW_NAMES, groupTickerResearchTabs, tickerResearchGroupView } from "./research-groups";
 import { isRecord } from "../../../utils/guards";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { useCloudAccessFooter } from "../shared/cloud-upgrade";
 import { CLOUD_QUOTE_DELAY_MINUTES, freeQuoteDelayMinutes, usePlanAccess } from "../../../api-client/plan-access";
 import { shownPaneChoice } from "../../../core/state/app/pane-choices";
-import { parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
+import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 import { captureAttentionAction } from "../../../telemetry/attention-counts";
 import { tickerHasListingSuffix } from "../../../sources/listing-symbols";
 import { tickerQuoteFooterInfo } from "./quote-footer";
@@ -232,9 +232,11 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const tabItemsKey = allTabs.map((tab) => `${tab.id}:${tab.name}:${tab.order}`).join("\0");
   const groups = useMemo(() => groupTickerResearchTabs(allTabs), [tabItemsKey]);
   const tabChoices = useMemo(() => [
-    ...allTabs.map((tab) => ({ value: tab.id, label: t(tab.name), viewId: tab.id })),
+    ...allTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: FORMER_VIEW_NAMES[tab.id], viewId: tab.id })),
     ...groups.filter((group) => !group.id.startsWith("tab:") && !allTabs.some((tab) => tab.id === group.id))
       .map((group) => ({ value: group.id, label: t(group.name), viewId: tickerResearchGroupView(group, undefined) })),
+    ...(!allTabs.some((tab) => tab.id === "event-dividends") && allTabs.some((tab) => tab.id === "dividend-yield")
+      ? [{ value: "Dividends", label: t("Dividends"), viewId: "dividend-yield" }] : []),
   ], [groups]);
   const savedTabId = matchOptionChoice(tabChoices, activeTabId)?.viewId ?? allTabs[0]?.id ?? "overview";
   const proOnlyTabIds = useMemo(
@@ -254,12 +256,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // `gloom fn DES ARCC --tab x` opens on a tab the ticker has, or fails naming the ones it has: an id no tab has at
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
   const missingTab = !paneSettings.hideTabs && !!ticker && !matchOptionChoice(tabChoices, committedActiveTabId)
-    && (financials != null || !matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name) })), committedActiveTabId));
+    && (financials != null || !matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: FORMER_VIEW_NAMES[tab.id] })), committedActiveTabId));
   useRemoteUiNode(missingTab ? {
     role: "report-failure",
     label: "No such tab",
     getMetadata: () => ({
-      message: `${ticker!.metadata.ticker} has no ${committedActiveTabId} tab.`,
+      message: `${displayTickerKey(ticker!.metadata.ticker)} has no ${committedActiveTabId} tab.`,
       details: `Tabs: ${optionChoiceNames(tabChoices)}.`,
     }),
   } : null);
@@ -286,6 +288,8 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // Only quote/chart views use the parent quote status. Other research tabs
   // own their data status (the options chain may have a different delay/feed).
   const quoteFooterActive = resolvedTabId === "overview" || resolvedTabId === "chart";
+  // A capture of another tab keeps that tab's footer, and is not dated by the quote.
+  useRemoteUiNode(quoteFooterActive ? null : { role: "own-status", label: "Tab status" });
   // The quote's own delay (SGX's 20m), as the delayed mark on its price and the quote's status say it.
   const quoteDelay = freeQuoteDelayMinutes(access, financials?.quote) ?? CLOUD_QUOTE_DELAY_MINUTES;
   const cloudAccess = useCloudAccessFooter({
@@ -392,14 +396,14 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     ));
     if (!choices.length) return null;
     return [{ id: "company-research", label: t("Company Research…"), onSelect: () => {
-      void dialog.prompt<string>({
-        closeOnClickOutside: true,
-        content: (context: PromptContext<string>) => <ChoiceDialog {...context}
-          title={tf("Research {symbol}", { symbol: companySymbol })}
-          choices={choices.map((item) => ({ ...item, label: t(item.label) }))} />,
+      void choiceDialog(dialog, {
+        title: tf("Research {symbol}", { symbol: companySymbol }),
+        choices: choices.map((item) => ({ ...item, label: t(item.label) })),
+        logSource: "ticker-detail.pane",
+        logMessage: "Open company research choices failed",
       }).then((templateId) => {
         if (templateId && choices.some((item) => item.id === templateId)) createPaneFromTemplate(templateId, { symbol: companySymbol });
-      }).catch(logFailure("ticker-detail.pane", "Open company research choices failed"));
+      });
     } }];
   }, [companySymbol, createPaneFromTemplate, dialog, disabledPlugins, registry, tickerResearchTabsSnapshot]);
   usePaneMenuItems("ticker-research:go-to-tab", () => {
@@ -408,19 +412,15 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
       id: "go-to-tab",
       label: t("Go to Tab…"),
       onSelect: () => {
-        void dialog.prompt<string>({
-          closeOnClickOutside: true,
-          content: (context: PromptContext<string>) => (
-            <ChoiceDialog
-              {...context}
-              title={t("Go to Tab")}
-              selectedChoiceId={resolvedTabId}
-              choices={groups.flatMap((group) => group.views.map((view) => ({ id: view.id, label: t(view.name), group: t(group.name) })))}
-            />
-          ),
+        void choiceDialog(dialog, {
+          title: t("Go to Tab"),
+          selectedChoiceId: resolvedTabId,
+          choices: groups.flatMap((group) => group.views.map((view) => ({ id: view.id, label: t(view.name), group: t(group.name) }))),
+          logSource: "ticker-detail.pane",
+          logMessage: "Open research tab choices failed",
         }).then((tabId) => {
           if (tabId) selectResearchTab(tabId);
-        }).catch(logFailure("ticker-detail.pane", "Open research tab choices failed"));
+        });
       },
     }];
   }, [allTabs.length, dialog, groups, resolvedTabId, selectResearchTab, showTabs]);

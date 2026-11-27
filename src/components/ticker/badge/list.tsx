@@ -5,6 +5,7 @@ import { useInlineTickers, type InlineTickerCatalogEntry } from "../../../state/
 import { displayWidth } from "../../../utils/format";
 import { TickerBadge } from "./index";
 import { getTickerBadgeText, type TickerBadgeStatus } from "./format";
+import { useDataTableRowMuted } from "../../ui/data-table/muted-row";
 
 /**
  * Rows scroll under the cursor, so a badge only starts resolving once its row
@@ -24,8 +25,9 @@ export interface TickerBadgeListProps {
   /**
    * The source names these as listed tickers (an SEC filer's ticker, the
    * pane's own symbol): each is drawn as a badge as it is, with no lookup
-   * and no quote. A lookup that fails prints a symbol as plain text, so a
-   * column of looked-up symbols can mix chips and bare words.
+   * and no quote, so a column of them is one look. Without it, a lookup that
+   * fails prints a symbol as plain text, and a column of looked-up symbols
+   * can mix chips and bare words.
    */
   listed?: boolean;
   /**
@@ -58,6 +60,7 @@ export function TickerBadgeList({
   onOpen,
 }: TickerBadgeListProps) {
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
+  const muted = useDataTableRowMuted();
   /**
    * A blank symbol names nothing, and a badge is a filled chip: drawing one for
    * it puts an empty block where a reader expects a ticker, which looks like a
@@ -130,10 +133,10 @@ export function TickerBadgeList({
       {named.map((symbol, index) => {
         const key = keyOf(symbol);
         const entry = catalog[key];
-        if (entry?.status === "missing" || (!listed && listings?.[symbol] === null)) {
+        if (entry?.status === "missing" || listings?.[symbol] === null) {
           return (
             <Box key={symbol} paddingRight={1} flexShrink={0}>
-              <Text fg={fallbackColor} attributes={TextAttributes.BOLD}>{symbol}</Text>
+              <Text fg={muted ? colors.textMuted : fallbackColor} attributes={muted ? TextAttributes.NONE : TextAttributes.BOLD}>{symbol}</Text>
             </Box>
           );
         }

@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { act, useReducer, type Dispatch } from "react";
 import { apiClient } from "../../../api-client";
 import type { MarketHeatmapAsset, MarketHeatmapResult } from "../../../api-client/market-discovery";
@@ -458,4 +458,58 @@ test("a tile sized by the day's move is sized by the move its colour shows, afte
   // After hours AAAA moved +0.29%, less than BBBB's regular +0.4%; the regular session's -0.52% outweighs it.
   expect(await biggestTile({ liveStreaming: true }, board)).toBe("BBBB");
   expect(await biggestTile({ liveStreaming: true, sessionBasis: "regular-session" }, board)).toBe("AAAA");
+});
+
+/** A real-time tile the server's live read did not price, as the server sends it: the tile older apps draw blank, and its delayed figures. */
+const unpricedTile = (asset: MarketHeatmapAsset, delayedQuote: NonNullable<MarketHeatmapAsset["delayedQuote"]>): MarketHeatmapAsset => ({
+  ...asset, price: 0, change: 0, changePercent: 0, hasChange: false, volume: null, regularChangePercent: null, delayedQuote,
+});
+
+// The footer dates a print from another New York day: at 00:11 ET a print twenty minutes back was "24 Nov 23:51 ET".
+for (const [label, now, printedAt, mark] of [
+  ["the same day", "2026-11-24T16:46:00Z", "2026-11-24T16:26:00Z", "◷ delayed 11:26 ET"],
+  ["the day before", "2026-11-25T05:11:00Z", "2026-11-25T04:51:00Z", "◷ delayed 24 Nov 23:51 ET"],
+] as const) {
+  test(`a Pro board's tile the server could not price live is grey with its delayed move marked, printed ${label}`, async () => {
+    setSystemTime(new Date(now));
+    const at = Date.parse(now);
+    const delayed = unpricedTile(stock("AAAA", 400, 0), { price: 98.5, changePercent: -1.5, volume: 900, printedAt: Date.parse(printedAt) });
+    const board: MarketHeatmapResult = { universe: "us-equity", source: "gloom", fetchedAt: at - 2_000, pricesAsOf: at - 2_000, session: "REGULAR",
+      regularSessionDate: null, access: "realtime", assets: [delayed, { ...stock("BBBB", 200, 1.1), regularChangePercent: null }] };
+    const api = spyOn(apiClient, "getMarketHeatmap").mockResolvedValue({ status: "success", data: board });
+    const user = spyOn(apiClient, "getCurrentUser").mockReturnValue({ id: "pro", emailVerified: true, plan: "pro" } as never);
+    restore = () => { api.mockRestore(); user.mockRestore(); setSystemTime(); };
+
+    // Sized by market cap, so AAAA is the first tile, and selected.
+    const pane = await mountHeatmap({ liveStreaming: false, sizeBy: "market-cap" });
+    expect(tui.frame()).toContain("-1.5%");
+    expect(tui.frame()).toContain("◷");
+    expect(pane.footer()).toContain(`{"text":"AAAA","tone":"label"},{"text":"-1.50%","tone":"muted","bold":true},{"text":"${mark}","tone":"warning"},{"text":"$98.50","tone":"muted"}`);
+    // Only BBBB is coloured by a move.
+    expect(await publishedEvidence("us-equity")).toMatchObject({ tiles: 2, moved: 1 });
+  });
+}
+
+test("a streamed live quote replaces a tile's delayed figures", async () => {
+  const now = Date.now();
+  const live: Quote = { symbol: "AAAA", currency: "USD", listingExchangeName: "NASDAQ", marketState: "REGULAR", price: 99, change: -1,
+    changePercent: -1, previousClose: 100, lastUpdated: now - 1_000 };
+  const entry = { phase: "ready" as const, data: live, lastGoodData: live, source: "test", fetchedAt: 1, staleAt: null, error: null, attempts: [] };
+  setSharedMarketDataCoordinator({
+    ...IDLE_COORDINATOR_QUOTES, subscribe: () => () => {}, getVersion: () => 1,
+    getQuoteEntry: (instrument: Parameters<typeof buildQuoteKey>[0]) => (buildQuoteKey(instrument) === buildQuoteKey({ symbol: "AAAA", exchange: "NASDAQ" })
+      ? entry
+      : IDLE_COORDINATOR_QUOTES.getQuoteEntry()),
+  } as never);
+  const delayed = unpricedTile(stock("AAAA", 400, 0), { price: 98.5, changePercent: -1.5, volume: 900, printedAt: now - 20 * 60_000 });
+  const api = spyOn(apiClient, "getMarketHeatmap").mockResolvedValue({ status: "success", data: {
+    universe: "us-equity", source: "gloom", fetchedAt: now - 2_000, pricesAsOf: now - 2_000, session: "REGULAR", regularSessionDate: null,
+    access: "realtime", assets: [delayed, { ...stock("BBBB", 200, 1.1), regularChangePercent: null }] } });
+  restore = () => api.mockRestore();
+
+  const pane = await mountHeatmap({ sizeBy: "market-cap" });
+  expect(pane.footer()).toMatch(/"text":"AAAA","tone":"label"\},\{"text":"-1\.00%"/);
+  expect(pane.footer()).not.toContain("◷ delayed");
+  expect(tui.frame()).toContain("-1.0%");
+  expect(tui.frame()).not.toContain("-1.5%");
 });

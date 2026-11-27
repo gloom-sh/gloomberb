@@ -40,17 +40,28 @@ test("options reports when a failed refresh falls back to a stored chain", async
   expect(chainLoads).toEqual([{ force: true }]);
 });
 
-test("options flags a chain last observed before today's US open", async () => {
-  // 09:45 New York: the delayed chain may still be yesterday's closing snapshot.
-  setSystemTime(new Date("2026-09-23T13:45:00Z"));
+test("options separates the snapshot clock from calendar DTE and honours the delayed open", async () => {
   try {
-    const warnings = [];
-    for (const asOf of ["2026-09-22T19:59:59Z", "2026-09-23T13:31:00Z"]) {
-      const chain = { underlyingSymbol: "AAPL", expirationDates: [1], calls: [], puts: [], asOf };
-      warnings.push(await warningsFor(chain, Date.now(), undefined));
+    const expiration = Date.parse("2026-12-18") / 1000;
+    for (const [now, asOf, status] of [
+      ["2026-11-25T14:40:00Z", "2026-11-24T21:00:00Z", "delayed"],
+      ["2026-11-25T17:44:00Z", "2026-11-25T17:29:00Z", "delayed"],
+      ["2026-11-25T17:44:00Z", "2026-11-18T17:29:00Z", "stale"],
+      ["2026-11-25T17:44:00Z", undefined, "unreported"],
+    ] as const) {
+      setSystemTime(new Date(now));
+      const chain = { underlyingSymbol: "AFK", expirationDates: [expiration], calls: [{ expiration, contractSymbol: "AFK261218C00025000",
+        strike: 25, bid: 1, ask: 2, lastPrice: 1.5, currency: "USD" }], puts: [], asOf, dataSource: "delayed", delayMinutes: 15 };
+      const cli = createTestCliContext({ dataProvider: { getOptionsChain: async () => chain } });
+      await options.execute(["AFK", "--expiration", "2026-12-18"], cli.context);
+      expect(cli.printed[0]!.result.metadata).toMatchObject({
+        expiry: { date: "2026-12-18", daysToExpiry: 23, expired: false }, snapshot: { asOf: asOf ?? null, status },
+      });
+      expect((cli.printed[0]!.result.metadata?.snapshot as { delayMinutes?: number }).delayMinutes).toBe(status === "delayed" ? 15 : undefined);
     }
-    expect(warnings[0]).toEqual(["No option trades this session yet (last trade 2026-09-22T19:59:59Z)"]);
-    expect(warnings[1]).toBeUndefined();
+    setSystemTime(new Date("2026-12-18T21:01:00Z"));
+    const expired = createTestCliContext({ dataProvider: { getOptionsChain: async () => ({ expirationDates: [], calls: [], puts: [] }) } });
+    await expect(options.execute(["AFK", "--expiration", "2026-12-18"], expired.context)).rejects.toThrow(/expired/);
   } finally {
     setSystemTime();
   }
@@ -140,7 +151,7 @@ test("after Friday's close options shows the nearest live expiry, not the one th
   }
 });
 
-test("an options export says on every row what it is, the spot and time behind IV and delta, and the open interest's date", async () => {
+test("an options export says on every row what it is, the spot and time behind IV and delta, and the sessions its volume and open interest count", async () => {
   const expiration = EXPIRIES[1]!;
   const closeAt = Date.parse("2026-10-12T19:59:59Z");
   const contract = (side: "C" | "P", strike: number, bid: number, openInterest: number) => ({
@@ -164,18 +175,21 @@ test("an options export says on every row what it is, the spot and time behind I
     const csv = serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "csv" }, render).split("\n");
     const [header, ...rows] = csv.filter((line) => line && !line.startsWith("#"));
     expect(header).toBe(["Side,Contract,Expiry,Strike,Last,Bid,Ask,IV (annualized decimal),IV source,Delta (decimal),Vol,OI,Quote stale",
-      "Spot,Spot basis,Spot as of,OI as of", ...EXPORT_IDENTITY_COLUMNS, "retrieved_at"].join(","));
+      "Spot,Spot basis,Spot as of,Vol session,OI as of,Chain as of", ...EXPORT_IDENTITY_COLUMNS, "retrieved_at"].join(","));
     expect(rows).toHaveLength(4);
     for (const row of rows) {
-      expect(row.split(",").slice(-10)).toEqual(["352.72", "close", "2026-10-12T20:00:00.000Z", "2026-10-09",
+      // Read Tuesday premarket, the chain's volume is Monday's session and its open interest Friday's.
+      expect(row.split(",").slice(-12)).toEqual(["352.72", "close", "2026-10-12T20:00:00.000Z", "2026-10-12", "2026-10-09", "2026-10-12T19:59:59.000Z",
         "GOOGL", "USD", "snapshot", "Gloom Cloud", "2026-10-12T19:59:59.000Z", "2026-10-13T12:41:00.000Z"]);
     }
     // JSON carries the same.
     const json = JSON.parse(serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format: "json" }, render));
     expect(json.metadata).toMatchObject({ symbol: "GOOGL", currency: "USD", interval: "snapshot",
-      model: { spot: 352.72, spotBasis: "close", spotAsOf: "2026-10-12T20:00:00.000Z" }, openInterest: { asOf: "2026-10-09" } });
+      model: { spot: 352.72, spotBasis: "close", spotAsOf: "2026-10-12T20:00:00.000Z" }, volume: { session: "2026-10-12" }, openInterest: { asOf: "2026-10-09" } });
     expect(json.source).toMatchObject({ name: "Gloom Cloud", observationDate: "2026-10-12T19:59:59.000Z" });
-    expect(render!.footnote).toBe("Greeks at spot 352.72 (close Mon 12 Oct), dividend yield 0%, rate 4% · IV solved from quote mids · OI as of Fri 9 Oct");
+    expect(json.metadata.units.iv).toBe("annualized decimal");
+    expect(json.data.calls[0]).toMatchObject({ iv: Number(rows[0]!.split(",")[7]), ivSource: "solved", expiry: "2028-03-17", asOf: chain.asOf });
+    expect(render!.footnote).toBe("Greeks at spot 352.72 (close Mon 12 Oct), dividend yield 0%, rate 4% · IV solved from quote mids · Volume for Mon 12 Oct · OI as of Fri 9 Oct");
   } finally {
     setSystemTime();
   }

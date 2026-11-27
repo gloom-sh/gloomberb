@@ -28,6 +28,7 @@ export interface ExportSource {
   oldestObservationDate?: string;
   /** When the publisher released the data, when the data states it. */
   publicationTime: string | null;
+  fredUpdatedAt?: string;
   /** When the data was retrieved for this export: an ISO instant in UTC. */
   retrievalTime: string;
   /** Refreshing the data failed and a copy saved earlier answered: when it was saved, an ISO instant in UTC. */
@@ -41,7 +42,8 @@ export function exportSource(freshness: ReportFreshness): ExportSource {
     // A figure as of its release is still dated by the period it covers; the release is its publication time.
     observationDate: freshness.referencePeriod ?? freshness.asOf,
     ...(freshness.oldestObservation ? { oldestObservationDate: freshness.oldestObservation } : {}),
-    publicationTime: freshness.publishedAt ?? (freshness.referencePeriod ? freshness.asOf : null),
+    publicationTime: freshness.publishedAt === undefined ? (freshness.referencePeriod ? freshness.asOf : null) : freshness.publishedAt,
+    ...(freshness.fredUpdatedAt ? { fredUpdatedAt: freshness.fredUpdatedAt } : {}),
     retrievalTime: freshness.retrievedAt,
     ...(freshness.savedAt ? { savedTime: freshness.savedAt } : {}),
   };
@@ -149,6 +151,41 @@ export function exportIdentityFields(freshness: ReportFreshness, identity: Expor
   return Object.fromEntries(EXPORT_IDENTITY_COLUMNS.map((column, index) => [column, cells[index] || null]));
 }
 
+function observationLine(source: ExportSource): string {
+  return `Observation date: ${source.observationDate ?? NOT_PUBLISHED}`;
+}
+
+/**
+ * What the observation date says of itself when the rows are dated apart: each
+ * row's own, or, when a row's as_of is not its own (`history`'s bars are dated
+ * by their symbol's), what it is of.
+ */
+const datedApartText = (of?: string) => of ? ` (the newest ${of}'s; each row's as_of is its ${of}'s, not the row's own date)`
+  : " (the newest row's; each row's as_of is its own)";
+
+/**
+ * Whether an export's rows are dated apart: their `as_of` cells hold more
+ * than one time (Hong Kong's close beside New York's).
+ */
+export function rowsDatedApart(asOf: Iterable<string | null | undefined>): boolean {
+  return new Set([...asOf].filter((value): value is string => !!value)).size > 1;
+}
+
+/**
+ * The closing lines of an export whose rows are dated apart: the observation
+ * date says it is the newest row's, so where it is repeated beside every row
+ * (CSV's `export_notes`) it never reads as that row's own. Tencent's row of
+ * `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read
+ * `Observation date: 2026-11-21T00:34:00.055Z`. Its date stays first, so a
+ * reader of the line still finds it there.
+ */
+export function withRowsDatedApart(lines: readonly string[], freshness: ReportFreshness, of?: string): string[] {
+  const source = exportSource(freshness);
+  if (!source.observationDate) return [...lines];
+  const line = observationLine(source);
+  return lines.map((each) => each === line ? `${line}${datedApartText(of)}` : each);
+}
+
 /**
  * The lines an export ends with: the source line the text report ends with,
  * then the publisher, observation date (the newest; the oldest follows when
@@ -164,9 +201,10 @@ export function exportSourceLines(freshness: ReportFreshness): string[] {
   return [
     formatFreshnessLine(freshness),
     `Publisher: ${stated(source.publisher)}`,
-    `Observation date: ${stated(source.observationDate)}`,
+    observationLine(source),
     ...(source.oldestObservationDate ? [`Oldest observation: ${source.oldestObservationDate}`] : []),
     `Publication time: ${stated(source.publicationTime)}`,
+    ...(source.fredUpdatedAt ? [`FRED updated: ${source.fredUpdatedAt}`] : []),
     `Retrieval time: ${source.retrievalTime}`,
     ...(source.savedTime ? [`Saved time: ${source.savedTime}`] : []),
   ];

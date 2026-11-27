@@ -102,7 +102,7 @@ test("valuation --csv is one clean table; financials --csv writes raw amounts un
     "# Publication time: not published",
     // The years served are the ones it says it has: this report holds two, from 2024, and the line takes the year from them.
     // GF's extended history holds the same two years, so the report points nowhere further.
-    "# note: annual history from 2024; older years not available for this listing",
+    "# note: annual history from 2024; no earlier revenue in GF's latest 40 periods",
   ]);
   expect(statements.at(-2)).toStartWith("# Retrieval time: ");
   // NDJSON writes the statement rows flat, each ending with the same five fields.
@@ -111,6 +111,18 @@ test("valuation --csv is one clean table; financials --csv writes raw amounts un
       + "\"symbol_or_series\":\"SBK.JO\",\"currency_or_unit\":\"ZAR\",\"interval\":\"annual\",\"source\":\"Gloom Cloud\",\"as_of\":\"2025-12-31\","
       + "\"retrieved_at\":\"RETRIEVED\"}",
   );
+});
+
+test("financials labels its scoped annual rows without labeling the current valuation", async () => {
+  const statementScope = { registrant: "0002128626", basis: "predecessor" as const, label: "Consolidated accounting predecessor" };
+  const financials = { ...FINANCIALS, statementScope, statementReview: { status: "pending" as const, reviewedThrough: "2026-11-12" },
+    annualStatements: FINANCIALS.annualStatements.map((row) => ({ ...row, statementScope })) };
+  const note = "Statement basis: Consolidated accounting predecessor. New filing under review.";
+  expect(await run("financials", [], "csv", financials)).toContain(`# note: ${note}`);
+  const exported = JSON.parse((await run("financials", [], "json", financials)).join("\n"));
+  expect(exported.metadata.notes).toContain(note);
+  expect(exported.data.annualStatements).toEqual(financials.annualStatements);
+  expect((await run("valuation", [], "csv", financials)).join("\n")).not.toContain("Statement basis:");
 });
 
 test("financials with no fiscal year to list says why and where the quarters are, never a bare \"No results.\"", async () => {

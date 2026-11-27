@@ -8,11 +8,12 @@ import type { AnalystResearchData, CorporateActionsData, MarketState, Quote, Tic
 import type { EarningsEvent } from "../types/data-provider";
 import type { TickerRecord } from "../types/ticker";
 import type { PeriodPnlRow } from "./period-pnl";
+import type { ReportTime } from "../utils/utc-time";
 import { colors, priceColor, shownPriceColor } from "../theme/colors";
-import { formatQuoteAgeWithSource, resolveQuoteAgeTimestamp } from "../market-data/quotes/time";
+import { formatQuoteAgeWithSource, formatQuoteBookCell, resolveQuoteAgeTimestamp } from "../market-data/quotes/time";
 import { delistingStateLabel } from "../market-data/quotes/delisting";
 import { formatFeedTime, formatShortDate, parseDisplayDate, type ShortDateOptions } from "../utils/datetime-format";
-import { MISSING_VALUE, convertCurrency, formatCompact, formatCompactAmount, formatNumber, formatPercentRaw } from "../utils/format";
+import { MISSING_VALUE, convertCurrency, formatCompact, formatCompactAmount, formatNumber, formatPercentRaw, formatTradeSize } from "../utils/format";
 import {
   formatMarketCost,
   quoteFormatOptions,
@@ -34,6 +35,7 @@ import {
   marketPriceColor,
   marketStateDot,
   quoteDotMarketState,
+  quoteHeadlineTime,
   type ActiveQuoteDisplay,
   type SessionPriceDisplay,
 } from "../market-data/market/status";
@@ -71,6 +73,7 @@ import {
 import {
   getPortfolioValuationDisplay,
   getPortfolioValuationTime,
+  valuationTimeIso,
   valuesAtNominalPrice,
   valuesAtSettlement,
   type PortfolioValuationBasis,
@@ -405,6 +408,38 @@ function rowHeadlineDisplay(
   return session ? { ...traded, session } : traded;
 }
 
+/**
+ * When a row's LAST was observed, its AS OF: in a book, the price its value
+ * uses (getPortfolioValuationTime); in a list that values nothing (no
+ * `valuationBasis`, a watchlist), the regular session `quote` heads it with
+ * (rowHeadlineDisplay), dated as `quote` dates it: once the session is over at
+ * its close, never at the after-hours print EXT% shows beside it.
+ */
+function rowAsOfTime(
+  quote: Quote | undefined,
+  ctx: Pick<ColumnContext, "valuationBasis">,
+  metrics: PortfolioPositionMetrics,
+  settlement: Parameters<typeof getPortfolioValuationTime>[3],
+): ReportTime | null {
+  if (ctx.valuationBasis == null && quote && !quote.nominalPrice) {
+    const time = quoteHeadlineTime(quote);
+    return Number.isFinite(time) && time > 0 ? { time, dateOnly: false } : null;
+  }
+  return getPortfolioValuationTime(quote, ctx.valuationBasis, metrics, settlement);
+}
+
+/**
+ * A row's AS OF as an export writes it (an ISO instant in UTC, or the day of
+ * a close or settlement the venue gives no hour for): what a list's Export
+ * CSV dates each row by, so its as_of is its LAST's.
+ */
+export function getRowAsOfIso(ticker: TickerRecord, financials: TickerFinancials | undefined, ctx: ColumnContext): string | null {
+  const sent = financials?.quote;
+  const { position: positionMetrics } = rowPositionMetrics(ticker, ctx, sent?.currency || ticker.metadata.currency || "USD", sent);
+  const futures = positionMetrics.isFuture ? ctx.futuresTerms?.get(ticker.metadata.ticker) : undefined;
+  return valuationTimeIso(rowAsOfTime(futuresQuoteFromSettle(sent, futures), ctx, positionMetrics, futures?.settlement));
+}
+
 /** CHG% as shown: the headline's, else the quote's own when no position price is usable. */
 function headlineChangePercent(
   headline: ActiveQuoteDisplay | null,
@@ -678,7 +713,16 @@ export function getColumnValue(
     }
     case "bid_ask_size": {
       if (!isFiniteNumber(quote?.bidSize) && !isFiniteNumber(quote?.askSize)) return { text: MISSING_VALUE };
-      return { text: `${formatCompact(quote?.bidSize)}/${formatCompact(quote?.askSize)}` };
+      return { text: `${formatTradeSize(quote?.bidSize, { compact: true })}/${formatTradeSize(quote?.askSize, { compact: true })}` };
+    }
+    case "book_time": {
+      // In UTC, as the header says, behind its session and feed marks (◷AH 24 Nov 23:40); the words are the ticket's and DES's.
+      const book = formatQuoteBookCell(quote, ctx.now);
+      if (!book) return { text: MISSING_VALUE };
+      // A book the source sent without its time says so, never borrows the trade's, and exports no time.
+      if (!book.dated) return { text: book.text, color: colors.textDim };
+      // An export writes the instant whole, as ISO: the cell leaves out the year and the seconds.
+      return { text: book.text, value: new Date(quote!.bidAskTime!).toISOString() };
     }
     case "change_pct": {
       if (quote?.delisting) return { text: delistingStateLabel(quote.delisting), color: colors.warning };
@@ -848,7 +892,7 @@ export function getColumnValue(
     case "latency":
       return { text: formatQuoteAgeWithSource(quote, ctx.now, { seconds: true }) };
     case "as_of": {
-      const time = getPortfolioValuationTime(quote, ctx.valuationBasis, positionMetrics, futures?.settlement);
+      const time = rowAsOfTime(quote, ctx, positionMetrics, futures?.settlement);
       if (!time) return { text: MISSING_VALUE };
       // In UTC, as the header says; a close the venue's calendar gives no hour for is dated by its day.
       // An export writes the date with it, as ISO: 16:49 alone says nothing of which day.
@@ -950,6 +994,8 @@ export function getSortValue(
       return isFiniteNumber(quote?.bidSize) || isFiniteNumber(quote?.askSize)
         ? (quote?.bidSize ?? 0) + (quote?.askSize ?? 0)
         : null;
+    case "book_time":
+      return quote?.bid != null || quote?.ask != null ? quote.bidAskTime ?? null : null;
     case "change":
       return quote?.delisting ? null : headlineQuote?.change ?? null;
     case "change_pct":
@@ -1042,7 +1088,7 @@ export function getSortValue(
     case "latency":
       return quote ? ctx.now - (resolveQuoteAgeTimestamp(quote, ctx.now) ?? ctx.now) : null;
     case "as_of":
-      return getPortfolioValuationTime(quote, ctx.valuationBasis, positionMetrics, futures?.settlement)?.time ?? null;
+      return rowAsOfTime(quote, ctx, positionMetrics, futures?.settlement)?.time ?? null;
     case PRICE_SPARKLINE_COLUMN_ID: {
       // The trend the sparkline draws: its window, closed by the live price.
       const history = followLiveSparklinePrice(financials?.priceHistory ?? [], quote, {

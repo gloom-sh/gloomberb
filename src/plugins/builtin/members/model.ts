@@ -4,16 +4,19 @@ import type { DataTableColumn } from "../../../components";
 import { buildSectionedRows, type SectionedRow } from "../../../components/data-table/sections";
 import { getTableWidth } from "../../../components/ui/table-layout";
 import { isRegularSessionTime, latestRegularSessionClose } from "../../../market-data/market/freshness";
-import { isUsListingExchange } from "../../../utils/exchanges";
+import { listingSuffixExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
+import { isUsOtcVenue, parsePublicTickerKey } from "../../../utils/exchanges";
+import { listingAbroadVenue, nonUsSecListingVenue } from "../../../utils/sec";
 import { compareSortValues, type SortPreference } from "../../../utils/sort-values";
 import { rankTickerMatches } from "../../../utils/ticker-match-order";
 import { closeLabel } from "../themes/model";
+import { WORLD_INDICES } from "../world-indices/indices";
 export type MembersTab = "members" | "movers" | "changes" | "breadth";
 export const TABS = [{ value: "members", label: "Members" }, { value: "movers", label: "Movers" }, { value: "changes", label: "Changes" }, { value: "breadth", label: "Breadth" }];
 export const isTab = (value: unknown): value is MembersTab => TABS.some((tab) => tab.value === value);
 const COVERED = [{ ticker: "IVV", name: "S&P 500" }, { ticker: "IJH", name: "S&P 400" }, { ticker: "IJR", name: "S&P 600" }, { ticker: "IWM", name: "Russell 2000" }, { ticker: "IWB", name: "Russell 1000" }];
-/** Symbols the app reads as a covered fund before asking the server, which knows its own aliases too. */
-const LOCAL_ALIASES: Record<string, string> = { SPX: "IVV", "^SPX": "IVV", SPY: "IVV", "^GSPC": "IVV", "^MID": "IJH", SP400: "IJH", "^SP400": "IJH", "^SML": "IJR", SP600: "IJR", "^SP600": "IJR", RUT: "IWM", "^RUT": "IWM", RUI: "IWB", "^RUI": "IWB" };
+/** Symbols the app reads as a covered fund before asking the server, which knows its own aliases too. SPY is a fund of its own, with its own holdings. */
+const LOCAL_ALIASES: Record<string, string> = { SPX: "IVV", "^SPX": "IVV", "^GSPC": "IVV", "^MID": "IJH", SP400: "IJH", "^SP400": "IJH", "^SML": "IJR", SP600: "IJR", "^SP600": "IJR", RUT: "IWM", "^RUT": "IWM", RUI: "IWB", "^RUI": "IWB" };
 const requestedSymbol = (input: string) => input.split(":")[0]!.trim().toUpperCase();
 export function canonicalFund(input: string) { const symbol = requestedSymbol(input); return LOCAL_ALIASES[symbol] ?? symbol; }
 /** The covered fund the user asked for, by ticker or by an alias such as SPX, or undefined when it is not covered. */
@@ -31,6 +34,35 @@ export function notCoveredMessage(input: string, surface: "report" | "pane" = "r
   const message = surface === "pane" ? `Its fund facts are in ETF ${symbol}. MEMB with no fund lists the funds it covers.`
     : `Its fund facts: gloom fn ETF ${symbol}. The covered funds: gloom fn MEMB.`;
   return { title, message };
+}
+/** An index MEMB was asked for: its symbol where known (^GDAXI) and its name (DAX). */
+export interface MemberIndex { symbol: string | null; name: string }
+/** How an index's name compares: capitals, single spaces, no closing "Index" (Hang Seng Index is HANG SENG). */
+const indexNameKey = (text: string) => text.trim().toUpperCase().replace(/\s+/g, " ").replace(/ INDEX$/, "");
+/**
+ * The index an input names, read once no covered fund answers to it: a caret symbol (^GDAXI, ^N225), named as
+ * the world indices name it, or an index's name (HANG SENG, Nikkei 225 Index). A name a ticker could be (DAX,
+ * KOSPI) stays a ticker, so the funds holding that listing are still looked for. Null for anything else.
+ */
+export function memberIndex(input: string): MemberIndex | null {
+  const typed = input.trim();
+  if (!typed || typed.includes(":")) return null;
+  if (typed.startsWith("^")) {
+    const symbol = typed.toUpperCase();
+    return { symbol, name: WORLD_INDICES.find((entry) => entry.symbol.toUpperCase() === symbol)?.name ?? symbol };
+  }
+  if (/^[A-Z][A-Z0-9.-]{0,9}$/i.test(typed)) return null;
+  const entry = WORLD_INDICES.find((item) => item.symbol.startsWith("^") && indexNameKey(item.name) === indexNameKey(typed));
+  return entry ? { symbol: entry.symbol, name: entry.name } : null;
+}
+/**
+ * What MEMB of an index no covered fund stands for reads: that its members are not covered, and where the
+ * covered funds and indexes are listed, as a command for the report and as the function for the pane.
+ */
+export function indexNotCoveredMessage(index: MemberIndex, surface: "report" | "pane" = "report") {
+  const named = index.symbol && index.symbol !== index.name ? `${index.name} (${index.symbol})` : index.name;
+  return { title: `${named} members are not covered.`,
+    message: surface === "pane" ? "MEMB with no fund lists the funds and indexes it covers." : "The covered funds and indexes: gloom fn MEMB." };
 }
 /** "Partial 1D 334/504 · 91.5% wt": how many holdings have a fresh 1D return, and their share of the fund. */
 export function coverageText(aggregate: FundMembersPayload["aggregate"], short = false) {
@@ -65,7 +97,7 @@ export function holdingsBasisText(data: { asOf: string; basis?: "daily" | "nport
   // A narrow footer: "N-PORT 31 Jul 2026, filed 22 Sep".
   return short ? `N-PORT ${dayMonth(data.asOf, true)}${filed}` : `holdings as of ${dayMonth(data.asOf, true)} (N-PORT${filed})`;
 }
-/** "S&P 500, IVV holdings as of 2026-10-08 (for SPY)": the holdings file the members come from. */
+/** "S&P 500, IVV holdings as of 2026-10-08 (for SPX)": the holdings file the members come from. */
 export function holdingsSourceText(input: string, data: Pick<FundMembersPayload, "fund" | "asOf" | "basis" | "filedOn">) {
   const requested = requestedSymbol(input);
   const forRequested = requested && requested !== data.fund.ticker ? ` (for ${requested})` : "";
@@ -91,8 +123,10 @@ const count = (value: number, noun = "") => `${value.toLocaleString("en-US")}${n
  */
 export function stockFundsNotices(data: StockFundsPayload) {
   const total = data.coverage.daily + data.coverage.nport;
+  const holders = new Set(data.funds.map((row) => row.ticker)).size;
+  const position = data.funds.some((row) => row.holdingType === "adr") ? `shares or ADRs for ${data.symbol}` : data.symbol;
   return [
-    `${count(data.funds.length)} of ${count(total)} ETFs looked through hold ${data.symbol}: ${count(data.coverage.daily, "covered fund")} from daily holdings files, ${count(data.coverage.nport)} from their latest SEC N-PORT reports.`,
+    `${count(holders)} of ${count(total)} ETFs looked through hold ${position}: ${count(data.coverage.daily, "covered fund")} from daily holdings files, ${count(data.coverage.nport)} from their latest SEC N-PORT reports.`,
     ...(data.funds.some((row) => row.basis === "nport") ? ["N-PORT holdings are a quarter's report, filed up to 60 days after the date they are as of."] : []),
   ];
 }
@@ -101,16 +135,17 @@ export function fundSource(fund: { basis?: "daily" | "nport"; filedOn?: string |
   if (fund.basis !== "nport") return "Daily file";
   return fund.filedOn ? `N-PORT, filed ${dayMonth(fund.filedOn, true)}` : "N-PORT";
 }
-/**
- * The US ticker a look-through asks for (NVDA, BRK.B), from a bare symbol or a US listing; null for a listing abroad
- * (INFY:NSE), whose code is not the ticker the funds' holdings carry.
- */
-export function usListingInput(input: string): string | null {
-  const [symbol, exchange] = input.trim().toUpperCase().split(":");
-  return symbol && (!exchange || isUsListingExchange(exchange)) ? symbol : null;
+export function stockListingInput(input: string, venue?: string): string {
+  const { symbol, exchange } = parsePublicTickerKey(input);
+  const abroad = exchange ? nonUsSecListingVenue(input) : venue ? listingAbroadVenue(`${symbol}:${venue}`) : null;
+  if (abroad && !isUsOtcVenue(abroad)) return `${listingSuffixVenue(symbol, abroad)?.symbol ?? symbol}:${abroad}`;
+  const suffixed = exchange || venue ? null : listingSuffixVenue(symbol, /^\d/.test(symbol) ? listingSuffixExchange(symbol) : undefined);
+  return suffixed ? `${suffixed.symbol}:${suffixed.exchange}` : symbol;
 }
 /** No ETF looked through holds the symbol: it may be a fund MEMB does not cover, so the fund facts are named too. */
 export function noStockFundsMessage(input: string, surface: "report" | "pane" = "report") {
+  const listing = stockListingInput(input);
+  if (listing.includes(":")) return { title: `No ETF looked through holds ${listing}.`, message: "" };
   const symbol = requestedSymbol(input);
   return { title: `No ETF looked through holds ${symbol}.`,
     message: surface === "pane" ? `If ${symbol} is a fund, MEMB does not cover it: its fund facts are in ETF ${symbol}. MEMB with no fund lists the funds it covers.`
@@ -124,6 +159,8 @@ export function holdingsCaveats(data: FundMembersPayload, movers: boolean) {
     ...(movers && data.aggregate.withinTolerance === false ? [`The covered contribution sum differs from the fund by ${percent(data.aggregate.residual, " pp")}.`] : []),
     ...(data.excludedDerivatives ? [`${data.excludedDerivatives} derivative positions are excluded from these share holdings.`] : []),
     ...(data.excludedShorts ? [`${data.excludedShorts} short positions are excluded from these share holdings.`] : []),
+    ...(data.positions && data.positions > data.members.length ? [`The largest ${count(data.members.length)} of ${count(data.positions)} positions are listed${
+      data.omittedWeight != null && Number.isFinite(data.omittedWeight) ? `; the rest are ${decimal(data.omittedWeight * 100, 1)}% of the fund` : ""}.`] : []),
   ];
 }
 /** A fund's own name: an N-PORT fund's served `name` says "(N-PORT)" for apps that cannot show its basis. */
@@ -131,6 +168,8 @@ export function fundName(fund: { name: string; plainName?: string }) {
   return fund.plainName ?? fund.name;
 }
 export function membersTitle(input: string, stock = false) {
+  const listing = stockListingInput(input);
+  if (stock && listing.includes(":")) return `Funds holding ${listing}`;
   const requested = input.split(":")[0]!.trim().toUpperCase();
   const fund = canonicalFund(requested);
   const definition = COVERED.find((item) => item.ticker === fund);
@@ -174,15 +213,22 @@ export function memberColumns(width: number, movers = false): DataTableColumn[] 
   return fit([column("symbol", "Ticker", 8, "left"), column("name", "Name", 22, "left"),
     column("weight", compact ? "Wt. %" : "Weight %", compact ? 7 : 10), ...(movers ? [column("contribution", compact ? "pp" : "Contrib. pp", compact ? 7 : 13)] : []),
     ...(!movers ? [column("shares", "Shares", 14), column("price", "Price $", 11)] : []),
-    column("changePercent", "1D", compact ? 8 : 9), ...(!movers ? [column("return1WPercent", "1W", 9), column("return1MPercent", "1M", 9), column("returnYtdPercent", "YTD", 9), column("sector", "Sector", 22, "left")] : [])], width,
+    column("changePercent", "1D", compact ? 8 : 9), ...(!movers ? [column("return1WPercent", "1W", 9), column("return1MPercent", "1M", 9), column("returnYtdPercent", "YTD", 9),
+      // Most sponsors' holdings files give no sector (SPDR's, Invesco's, Vanguard's); iShares' do.
+      { ...column("sector", "Sector", 22, "left"), omitWhenEmpty: true }] : [])], width,
     ["sector", "shares", "returnYtdPercent", "return1MPercent", "return1WPercent", "price", "name"]);
 }
-/** The ETFs holding a stock, in two sections: the covered funds on daily holdings files, then those read from N-PORT reports, each by weight as the server orders them. */
+export function stockHoldingLabel(row: StockFund): string | undefined {
+  if (row.holdingType === "ordinary") return "Ordinary shares";
+  if (row.holdingType === "adr") return row.receiptTicker ? `ADR (${row.receiptTicker})` : "ADR";
+}
 export function stockFundRows(rows: readonly StockFund[]): SectionedRow<StockFund>[] {
-  return buildSectionedRows([
-    { label: "Daily holdings files", items: rows.filter((row) => row.basis === "daily") },
-    { label: "SEC N-PORT reports", items: rows.filter((row) => row.basis === "nport") },
-  ], (row) => row.ticker);
+  const groups = [...new Set(rows.map(stockHoldingLabel))].sort((left, right) =>
+    Number(left !== "Ordinary shares") - Number(right !== "Ordinary shares") || (left ?? "").localeCompare(right ?? ""));
+  return buildSectionedRows(groups.flatMap((group) => [
+    { label: group ? `${group} · Daily holdings files` : "Daily holdings files", items: rows.filter((row) => stockHoldingLabel(row) === group && row.basis === "daily") },
+    { label: group ? `${group} · SEC N-PORT reports` : "SEC N-PORT reports", items: rows.filter((row) => stockHoldingLabel(row) === group && row.basis === "nport") },
+  ]), (row) => row.holdingType ? `${row.ticker}:${row.holdingType}:${row.receiptTicker ?? ""}` : row.ticker);
 }
 /** Whether a stock's fund table has room for each row's whole "as of 30 Jun 2026 (N-PORT, filed 26 Aug)". */
 export const stockFundAsOfFits = (width: number) => width >= 96;

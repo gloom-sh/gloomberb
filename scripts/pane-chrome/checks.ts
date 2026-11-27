@@ -11,6 +11,7 @@ import { headerSteps } from "./header-checks";
 import { queryBarSteps } from "./query-bar-checks";
 import { layoutSteps } from "./layout-checks";
 import { selectionSteps } from "./selection-checks";
+import { spillSteps } from "./spill-checks";
 import { tabSweepSteps } from "./tab-sweep-checks";
 import { titleTabSteps } from "./title-tab-checks";
 import { readerSteps } from "./reader-checks";
@@ -24,7 +25,7 @@ import { checkFirstPaint, checkThemePreview } from "./paint";
  * from the grip and the title (#1478). Held keys are real too: the key goes
  * down and then repeats with `autoRepeat`, as a keyboard sends it.
  *
- *   bun run check:pane-chrome [--only <text>] [--repeat <n>] [--root <checkout>]
+ *   bun run check:pane-chrome [--only <text>] [--repeat <n>] [--concurrency <n>] [--root <checkout>]
  *
  * `--root` builds the fixture from another checkout's sources, to show a check
  * fails on a known-broken commit. A failure saves a screenshot under the cache
@@ -1296,34 +1297,44 @@ const steps: Step[] = [
     },
   })),
   {
-    // A chart over a data table stays on its cells and the prediction during a
-    // resize: following the frame would lay the table's rows out on every
-    // frame. The table keeps the size the pane last rendered it at.
-    name: "floating board: the table under the chart band keeps its size between catch-ups",
+    // A data table follows the frame by CSS during a resize: its columns move
+    // with the pointer on every frame, not in whole cells at each catch-up.
+    // The board sizes its first column from the pane's width, and the
+    // catch-up moves no column while the pointer stays still.
+    name: "floating board: the table under the chart band follows the frame between catch-ups",
     scenario: "resize&float=board",
     isolatedClock: true,
     async run(cdp) {
-      const width = `__check.rect(__check.pane("board:float")?.querySelector("[data-gloom-role=data-table]"))?.width ?? null`;
-      const before = await evaluate<number | null>(cdp, width) ?? fail("board:float has no table");
+      // The table's width, and where each of its columns ends short of its right edge.
+      const measure = `(() => {
+        const table = __check.pane("board:float")?.querySelector("[data-gloom-role=data-table]");
+        const box = __check.rect(table);
+        const ends = [...(table?.querySelectorAll("[data-gloom-role=data-table-header-cell]") ?? [])].map((cell) => __check.rect(cell));
+        return box && ends.length ? { width: box.width, gaps: ends.map((cell) => box.x + box.width - cell.x - cell.width) } : null;
+      })()`;
+      type Table = { width: number; gaps: number[] };
+      const before = await evaluate<Table | null>(cdp, measure) ?? fail("board:float has no table");
+      const follows = (table: Table | null) => table !== null && Math.abs(table.width - before.width - 140) <= 0.5
+        && Math.abs(table.gaps.at(-1)! - before.gaps.at(-1)!) <= 0.5;
       const from = await pointOf(cdp, "board:float", "resize");
       await mouse(cdp, "mouseMoved", from.x, from.y, false);
       await mouse(cdp, "mousePressed", from.x, from.y, true);
       await frames(cdp);
       await cdp.send("Emulation.setVirtualTimePolicy", { policy: "pause" });
-      let during: number | null = null;
       try {
         await mouse(cdp, "mouseMoved", from.x + 6, from.y + 6, true);
         await mouse(cdp, "mouseMoved", from.x + 140, from.y + 54, true);
         const painted = cdp.once("Emulation.virtualTimeBudgetExpired");
         await cdp.send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: 2 * 1000 / 60 });
         await painted;
-        during = await evaluate<number | null>(cdp, width);
-        if (during === null || Math.abs(during - before) > 0.5) fail("mid-drag, the table under the chart band was laid out at the frame's size", { before, during });
+        const during = await evaluate<Table | null>(cdp, measure);
+        if (!follows(during)) fail("mid-drag, the table under the chart band and its columns did not follow the frame", { before, during });
         const expired = cdp.once("Emulation.virtualTimeBudgetExpired");
         await cdp.send("Emulation.setVirtualTimePolicy", { policy: "advance", budget: 1000 });
         await expired;
-        const caughtUp = await evaluate<number | null>(cdp, width);
-        if (caughtUp === null || Math.abs(caughtUp - before - 140) > 0.5) fail("the table did not catch up while the pointer stayed down", { before, caughtUp });
+        const caughtUp = await evaluate<Table | null>(cdp, measure);
+        const moved = caughtUp && during && (caughtUp.gaps.length !== during.gaps.length || caughtUp.gaps.some((gap, i) => Math.abs(gap - during.gaps[i]!) > 0.5));
+        if (!follows(caughtUp) || moved) fail("the catch-up moved the table or its columns while the pointer stayed still", { during, caughtUp });
       } finally {
         await mouse(cdp, "mouseReleased", from.x + 140, from.y + 54, false);
       }
@@ -1858,6 +1869,7 @@ const steps: Step[] = [
   ...queryBarSteps,
   ...layoutSteps,
   ...selectionSteps,
+  ...spillSteps,
   ...axisSteps,
   ...tabSweepSteps,
   ...titleTabSteps,
@@ -1877,46 +1889,66 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const only = takeOption(args, "--only");
   const repeat = positiveInteger(takeOption(args, "--repeat"), 1, "--repeat");
+  const concurrency = Math.min(
+    4,
+    positiveInteger(takeOption(args, "--concurrency") ?? process.env.PANE_CHROME_CONCURRENCY, 1, "--concurrency"),
+  );
   const root = resolve(takeOption(args, "--root") ?? join(import.meta.dir, "../.."));
   const includeShare = !only || "global Share".includes(only);
   const selected = steps.filter((step) => !only || step.name.includes(only));
   if (selected.length === 0 && !includeShare) throw new Error(`No step matches "${only}"`);
 
   const page = await serveFixturePage(root, cacheDir("build", `checks-${process.pid}`));
-  const browser = await launchBrowser("checks", VIEWPORT.width, VIEWPORT.height);
-  const { cdp } = browser;
   const failures: Array<{ name: string; message: string }> = [];
   const passes = new Map<string, number>();
+  const workerCount = Math.min(concurrency, selected.length);
+  const initScript = PAGE_HELPERS + pageClock(process.env.PANE_CHROME_NOW);
+  const browsers = await Promise.all(
+    Array.from({ length: workerCount }, (_, index) => launchBrowser(`checks-${index + 1}`, VIEWPORT.width, VIEWPORT.height)),
+  );
   try {
-    await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_HELPERS + pageClock(process.env.PANE_CHROME_NOW) });
+    await Promise.all(
+      browsers.map((browser) => browser.cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: initScript })),
+    );
+    if (workerCount > 1) {
+      console.log(`Running ${selected.length} pane-chrome steps across ${workerCount} Chrome workers.`);
+    }
     for (let round = 1; round <= repeat; round += 1) {
-      for (const step of selected) {
-        const started = performance.now();
-        const isolated = step.isolatedClock ? await launchBrowser("checks-clock", VIEWPORT.width, VIEWPORT.height) : null;
-        const stepCdp = isolated?.cdp ?? cdp;
-        try {
-          if (isolated) await stepCdp.send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_HELPERS + pageClock(process.env.PANE_CHROME_NOW) });
-          await openScenario(stepCdp, page, step.scenario);
-          await step.run(stepCdp);
-          passes.set(step.name, (passes.get(step.name) ?? 0) + 1);
-          console.log(`ok   ${step.name} (${Math.round(performance.now() - started)} ms)`);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          failures.push({ name: step.name, message });
-          console.log(`FAIL ${step.name}\n     ${message}`);
-          if (process.env.GITHUB_ACTIONS) console.log(`::error title=Pane chrome: ${step.name}::${message.replaceAll("\n", " ")}`);
-          await saveScreenshot(stepCdp, step.name).catch(() => {});
-        } finally {
-          await isolated?.close();
+      let cursor = 0;
+      const runWorker = async (workerCdp: Cdp): Promise<void> => {
+        while (true) {
+          const index = cursor;
+          cursor += 1;
+          if (index >= selected.length) return;
+          const step = selected[index]!;
+          const started = performance.now();
+          const isolated = step.isolatedClock ? await launchBrowser("checks-clock", VIEWPORT.width, VIEWPORT.height) : null;
+          const stepCdp = isolated?.cdp ?? workerCdp;
+          try {
+            if (isolated) await stepCdp.send("Page.addScriptToEvaluateOnNewDocument", { source: initScript });
+            await openScenario(stepCdp, page, step.scenario);
+            await step.run(stepCdp);
+            passes.set(step.name, (passes.get(step.name) ?? 0) + 1);
+            console.log(`ok   ${step.name} (${Math.round(performance.now() - started)} ms)`);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            failures.push({ name: step.name, message });
+            console.log(`FAIL ${step.name}\n     ${message}`);
+            if (process.env.GITHUB_ACTIONS) console.log(`::error title=Pane chrome: ${step.name}::${message.replaceAll("\n", " ")}`);
+            await saveScreenshot(stepCdp, step.name).catch(() => {});
+          } finally {
+            await isolated?.close();
+          }
         }
-      }
+      };
+      await Promise.all(browsers.map((browser) => runWorker(browser.cdp)));
       if (repeat > 1) console.log(`round ${round}/${repeat}: ${failures.length} failures so far`);
     }
     if (page.strayRequests.length > 0) {
       failures.push({ name: "fixture page", message: `requested files it does not have: ${page.strayRequests.join(", ")}` });
     }
   } finally {
-    await browser.close();
+    await Promise.all(browsers.map((browser) => browser.close()));
     await page.close();
   }
 

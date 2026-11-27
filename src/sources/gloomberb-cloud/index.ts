@@ -19,6 +19,8 @@ import type {
   EarningsEvent,
   SecFilingDocument,
   SecFilingItem,
+  SecFilingsPage,
+  SecFilingsPageQuery,
   SecForm4Trade,
   BatchedReadMethod,
   MarketDataRequestContext,
@@ -28,10 +30,11 @@ import type {
   SearchRequestContext,
   TickerFinancialsBatchResult,
 } from "../../types/data-provider";
-import type { AnalystResearchData, CorporateActionsData, HolderData, OptionsChain, PricePoint, Quote, QuoteMetadata, TickerFinancials } from "../../types/financials";
+import type { AnalystResearchData, CorporateActionsData, HolderData, OptionsChain, PricePoint, Quote, QuoteMetadata, SplitHistory, TickerFinancials } from "../../types/financials";
+import { fundCorporateActions, isIndianEtfListing } from "../../market-data/fund-actions";
 import type { PriceHistoryResult } from "../../types/price-history";
 import { parseHistorySession } from "../../market-data/history-session";
-import { quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../../market-data/quotes/metadata";
+import { isOtcQuoteVenue, quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../../market-data/quotes/metadata";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import type { TickerChanges } from "../../types/ticker-changes";
 import type { IssuerListings } from "../../types/issuer-listings";
@@ -42,7 +45,9 @@ import {
   type CloudHoldersPayload,
   type CloudMarketResponse,
   type CloudPricePointPayload,
+  type CloudSecFilingsResponse,
 } from "../../api-client";
+import type { CloudSecFilingsParams } from "../../api-client/paths";
 import type { NewsArticle, NewsQuery } from "../../types/news-source";
 import { normalizeNewsFeed } from "../../news/news-model";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
@@ -93,7 +98,7 @@ import {
 import { predictionMarketListing } from "../../tickers/prediction-listing";
 import { cleanListingName } from "../../tickers/company-name";
 import { settleWithin } from "../../utils/async-deadline";
-import { cloudSearchBatch, cloudTickerChangesBatch } from "./batched-lookups";
+import { cloudSearchBatch, cloudSplitHistoryBatch, cloudTickerChangesBatch } from "./batched-lookups";
 import { cappedAnswerStart, firstBarDate, reachesWindowStart, withOlderBars } from "./dated-chunks";
 import { chunked, mapWithConcurrency } from "../../utils/concurrency";
 
@@ -168,6 +173,13 @@ function mapCloudSecFiling(item: {
       ? { pressReleaseUrl: item.pressReleaseUrl } : {}),
     ...(form4 ? { form4 } : {}),
   };
+}
+
+/** Each form's newest filing day as the service sent it, or null when it sent none (an older server). */
+function readNewestByForm(value: unknown): Record<string, string> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter((entry): entry is [string, string] => !!entry[0].trim() && typeof entry[1] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(entry[1])));
 }
 
 /** A Form 4's trade as the service summarized it, or null when it sent none or an unreadable one. */
@@ -409,13 +421,11 @@ function cloudInstrumentTarget(symbol: string, exchange?: string) {
 /**
  * Whether a quote names a listing other than the one asked for: asked for BHP
  * on Cboe Australia, Gloom Cloud has answered with BHP on NYSE, in dollars. A
- * price for another instrument is worse than none. A quote that names no
- * listing is judged by its symbol alone, as the router judges it.
+ * price for another instrument is worse than none. An unnamed listing is
+ * judged by its symbol alone unless the request specifies an OTC tier.
  */
 function pricesOtherListing(quote: Quote, target: ReturnType<typeof cloudInstrumentTarget>): boolean {
-  const metadata = quoteMetadataFromQuote(quote);
-  const named = !!(metadata.listingExchangeName || parsePublicTickerKey(quote.symbol).exchange);
-  return !quoteMetadataMatchesTarget(metadata, named ? target.symbol : parsePublicTickerKey(target.symbol).symbol, named ? target.exchange : undefined);
+  return !quoteMetadataMatchesTarget(quoteMetadataFromQuote(quote), target.symbol, target.exchange, { allowUnnamedListing: true });
 }
 
 function otherListingMiss(ticker: string, quote: Quote) {
@@ -482,7 +492,10 @@ function matchCloudBatchItems<T extends { symbol: string; exchange?: string }, I
 }
 
 function retainRequestedQuoteSymbol(quote: Quote, ticker: string): Quote {
-  return parsePublicTickerKey(ticker).exchange || tickerHasListingSuffix(ticker) ? { ...quote, symbol: ticker } : quote;
+  const requestedExchange = parsePublicTickerKey(ticker).exchange;
+  if (typeof quote.symbol !== "string" || isOtcQuoteVenue(requestedExchange)
+    || isOtcQuoteVenue(parsePublicTickerKey(quote.symbol).exchange)) return quote;
+  return requestedExchange || tickerHasListingSuffix(ticker) ? { ...quote, symbol: ticker } : quote;
 }
 
 function retainRequestedFinancialsSymbol(financials: TickerFinancials, ticker: string): TickerFinancials {
@@ -763,23 +776,49 @@ export class GloomberbCloudProvider implements AssetDataProvider {
   }
 
   async getSecFilings(ticker: string, count = 15, exchange?: string, context?: MarketDataRequestContext): Promise<SecFilingItem[]> {
+    return (await this.readSecFilings(ticker, exchange, context, { limit: count, offset: 0 })).filings;
+  }
+
+  async getSecFilingsPage(ticker: string, query: SecFilingsPageQuery, exchange?: string, context?: MarketDataRequestContext): Promise<SecFilingsPage> {
+    const { filings, response } = await this.readSecFilings(ticker, exchange, context, {
+      forms: query.forms, limit: query.limit, offset: query.offset ?? 0, newestByForm: true,
+    });
+    const newestByForm = readNewestByForm(response.newestByForm);
+    return {
+      filings,
+      hasMore: response.hasMore === true,
+      nextOffset: typeof response.nextOffset === "number" ? response.nextOffset : (query.offset ?? 0) + response.filings.length,
+      ...(newestByForm ? { newestByForm } : {}),
+    };
+  }
+
+  /** A listing's filings as the service lists them, checked to be its company's when it trades abroad. */
+  private async readSecFilings(
+    ticker: string,
+    exchange: string | undefined,
+    context: MarketDataRequestContext | undefined,
+    page: Pick<CloudSecFilingsParams, "forms" | "limit" | "offset" | "newestByForm">,
+  ): Promise<{ filings: SecFilingItem[]; response: CloudSecFilingsResponse }> {
     rejectPerpetual(ticker, exchange, "SEC filings");
     rejectPredictionMarket(ticker, exchange);
     const venue = nonUsSecListingVenue(ticker, exchange);
     const name = venue ? context?.listingName?.trim() || await this.listingName(ticker, venue) || undefined : undefined;
-    const filings = await withCloudFallback(async () => {
-      const response = await apiClient.getCloudSecFilings({ ticker, exchange, name, limit: count, offset: 0 });
+    const { filings, response } = await withCloudFallback(async () => {
+      const response = await apiClient.getCloudSecFilings({ ticker, exchange, name, ...page });
       // A foreign line's filings read from its company's home line say whose, each of them.
       const companyFrom = readCompanyFrom(response.companyFrom);
-      return response.filings.map((filing) => companyFrom ? { ...mapCloudSecFiling(filing), companyFrom } : mapCloudSecFiling(filing));
+      return {
+        response,
+        filings: response.filings.map((filing) => companyFrom ? { ...mapCloudSecFiling(filing), companyFrom } : mapCloudSecFiling(filing)),
+      };
     }, `Cloud SEC filings are unavailable for ${ticker}`);
     // The service matched a line read from its company's home line to the company itself.
-    if (!venue || filings.length === 0 || filings[0]!.companyFrom) return filings;
+    if (!venue || filings.length === 0 || filings[0]!.companyFrom) return { filings, response };
     const symbol = parsePublicTickerKey(ticker).symbol;
     // Without the listing's company the filings cannot be told apart from another company's.
     if (!name) throw createProviderMiss(`SEC filings for ${symbol} could not be matched to its ${venue} listing`);
     assertSecRegistrantMatches(filings, { symbol, exchange: venue, name });
-    return filings;
+    return { filings, response };
   }
 
   /** The company a listing belongs to, from its own quote; null when the quote prices another venue. */
@@ -844,8 +883,40 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     const target = cloudInstrumentTarget(ticker, exchange);
     return withCloudFallback(async () => {
       const response = await apiClient.getCloudCorporateActions(target.symbol, target.exchange);
-      return unwrapRequiredCloudResponse(response, `Cloud corporate actions are unavailable for ${ticker}`) as CloudCorporateActionsPayload;
+      const actions = unwrapRequiredCloudResponse(response, `Cloud corporate actions are unavailable for ${ticker}`) as CloudCorporateActionsPayload;
+      return isIndianEtfListing(actions.exchange || target.exchange, actions.name)
+        ? fundCorporateActions(actions, { uncertainEmptyPayouts: true }) : actions;
     }, `Cloud corporate actions are unavailable for ${ticker}`);
+  }
+
+  /**
+   * The share splits of several bare symbols, read without buying anything; a
+   * symbol that names a venue (SHOP.TO) or is not a listing is left out, for
+   * its corporate actions to be read on their own.
+   */
+  async getSplitHistoryBatch(symbols: string[], options: { signal?: AbortSignal } = {}): Promise<Map<string, SplitHistory | null> | null> {
+    const asked = new Map<string, string[]>();
+    for (const symbol of symbols) {
+      let target: ReturnType<typeof cloudInstrumentTarget>;
+      try {
+        rejectPerpetual(symbol, "", "corporate actions");
+        target = cloudInstrumentTarget(symbol, "");
+      } catch {
+        // Intentional ignore: not a listing the batch reads, left for the caller to read on its own.
+        continue;
+      }
+      if (target.exchange) continue;
+      const key = target.symbol.trim().toUpperCase();
+      asked.set(key, [...asked.get(key) ?? [], symbol]);
+    }
+    if (!asked.size) return new Map();
+    const answers = await cloudSplitHistoryBatch([...asked.keys()], options);
+    if (!answers) return null;
+    const bySymbol = new Map<string, SplitHistory | null>();
+    for (const [key, history] of answers) {
+      for (const symbol of asked.get(key.trim().toUpperCase()) ?? []) bySymbol.set(symbol, history);
+    }
+    return bySymbol;
   }
 
   async getTickerChanges(symbol: string, options: { signal?: AbortSignal } = {}): Promise<TickerChanges | null> {

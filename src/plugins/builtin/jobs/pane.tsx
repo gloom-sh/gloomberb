@@ -385,9 +385,10 @@ function CompanyView({
   // behind the footer notice rather than a standing line under the chart.
   usePaneNoticeFooter({
     registrationId: `${registrationId}:notices`,
-    notices: summary.datesReliable === false
-      ? ["Posting dates on this careers system change on every read, so posting ages are not shown."]
-      : [],
+    notices: [
+      ...(summary.coverage.boardScope ? [summary.coverage.boardScope] : []),
+      ...(summary.datesReliable === false ? ["Posting dates on this careers system change on every read, so posting ages are not shown."] : []),
+    ],
     focused,
   });
 
@@ -553,7 +554,7 @@ function CompanyPanel({
 
   if (data?.kind === "denied") {
     if (data.status === 402) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
-    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification={data.status === 403} />;
+    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification={data.status === 403} pro />;
   }
   if ((status === "idle" || status === "loading") && !data) {
     return <PaneStatusBody loading align="center" loadingLabel={`Loading ${symbol} hiring...`} />;
@@ -757,7 +758,7 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   const access = usePlanAccess();
   const registrationId = JOBS_PANE_ID;
 
-  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" />;
+  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" pro />;
   if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification />;
   if (!access.hasProAccess) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
 

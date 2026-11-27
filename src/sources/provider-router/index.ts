@@ -1,6 +1,6 @@
 import { logFailure } from "../../utils/log-failure";
 import type { PriceHistoryResult } from "../../types/price-history";
-import type { ResourceStore } from "../../data/resource-store";
+import type { AppResourceStorePort } from "../../core/app-service-ports";
 import type { ConnectionHealthRegistry } from "../../core/connection-health";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { BrokerAdapter } from "../../types/broker";
@@ -18,11 +18,13 @@ import type {
   QuoteSubscriptionTarget,
   SearchRequestContext,
   SecFilingItem,
+  SecFilingsPage,
+  SecFilingsPageQuery,
   TickerFinancialsBatchResult,
 } from "../../types/data-provider";
 import type { CapabilityRouteSource } from "../../types/capability-route-source";
 import { routeSourcePriority } from "../../types/capability-route-source";
-import type { AnalystResearchData, CorporateActionsData, HolderData, OptionsChain, PricePoint, Quote, QuoteContributionMap, QuoteMetadata, TickerFinancials } from "../../types/financials";
+import type { AnalystResearchData, CorporateActionsData, HolderData, OptionsChain, PricePoint, Quote, QuoteContributionMap, QuoteMetadata, SplitHistory, TickerFinancials } from "../../types/financials";
 import { datedCloseListingKey, PreviousCloseDates, type DatedCloseListing } from "../../market-data/market/dated-previous-close";
 import { mergeQuoteMetadata, quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../../market-data/quotes/metadata";
 import type { NewsArticle, NewsQuery } from "../../news/types";
@@ -57,6 +59,7 @@ import { ProviderRouterSearchRoutes } from "./search";
 import { collectCapabilityRouteSources, mergeRouteSourcesById, normalizeRouteSource } from "./sources";
 import type { ProviderRouterCoreDeps } from "./route-types";
 import { withProviderConnectionHealth } from "./connection-health";
+import { secFilingsPageFromList } from "./sec-filings-page";
 import { withFiledTrailingEps } from "../../time-series/filed-trailing-eps";
 import { withShareMultiples } from "../../utils/share-multiples";
 import {
@@ -68,6 +71,9 @@ import {
   withBrokerTimeout,
   type BrokerCandidate,
 } from "./brokers";
+
+/** The whole list a source without pages is read to, as INS read it before pages: SEC lists cap at this many. */
+const SEC_FILINGS_LIST_LIMIT = 20_000;
 
 /**
  * One trailing EPS and P/E for every view of a listing: the filed quarters', as PEB and GE read them
@@ -124,7 +130,7 @@ export class AssetDataRouter implements DataProvider {
   constructor(
     fallbackSource: CapabilityRouteSource | DataProvider | null = null,
     extraSources: Array<CapabilityRouteSource | DataProvider> = [],
-    private readonly resources?: ResourceStore,
+    private readonly resources?: AppResourceStorePort,
     private readonly connectionHealth?: ConnectionHealthRegistry,
   ) {
     this.fallbackSource = fallbackSource ? normalizeRouteSource(fallbackSource) : null;
@@ -413,6 +419,14 @@ export class AssetDataRouter implements DataProvider {
     return this.providersInPriorityOrder().some((provider) => provider.knownUsStock?.(symbol) === true);
   }
 
+  /** The first source that answers a batch of split histories; null when none can or it fails. */
+  async getSplitHistoryBatch(symbols: string[], options?: { signal?: AbortSignal }): Promise<Map<string, SplitHistory | null> | null> {
+    const provider = this.providersInPriorityOrder().find((candidate) => candidate.getSplitHistoryBatch);
+    if (!provider) return null;
+    return await provider.getSplitHistoryBatch!(symbols, options)
+      .catch(logFailure("sources.provider-router.index", "Batched split histories failed", null));
+  }
+
   /** The first source that answers a batch of symbol changes; null when none can or it fails. */
   async getTickerChangesBatch(symbols: string[], options?: { signal?: AbortSignal }): Promise<Map<string, TickerChanges | null> | null> {
     const provider = this.providersInPriorityOrder().find((candidate) => candidate.getTickerChangesBatch);
@@ -455,6 +469,14 @@ export class AssetDataRouter implements DataProvider {
 
   async getSecFilings(ticker: string, count = 15, exchange?: string, context?: MarketDataRequestContext): Promise<SecFilingItem[]> {
     return (await this.getCachedQuery("getSecFilings", [ticker, count, exchange, context]).load({ force: context?.cacheMode === "refresh", background: this.revalidateInBackground })).value;
+  }
+
+  async getSecFilingsPage(ticker: string, query: SecFilingsPageQuery, exchange?: string, context?: MarketDataRequestContext): Promise<SecFilingsPage> {
+    // A source that lists filings but no page of some forms (a plugin's) answers from its whole list, cut here.
+    if (!this.providersInPriorityOrder().some((provider) => provider.getSecFilingsPage)) {
+      return secFilingsPageFromList(await this.getSecFilings(ticker, SEC_FILINGS_LIST_LIMIT, exchange, context), query);
+    }
+    return (await this.getCachedQuery("getSecFilingsPage", [ticker, query, exchange, context]).load({ force: context?.cacheMode === "refresh", background: this.revalidateInBackground })).value;
   }
 
   async getSecFilingDocuments(filing: SecFilingItem) {

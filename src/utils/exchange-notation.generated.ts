@@ -5,6 +5,12 @@
 export interface ExchangeNotation {
   /** Every spelling read as a venue, by the venue's code. */
   aliases: Readonly<Record<string, string>>
+  /**
+   * Other spellings of venues `aliases` does not name, by the venue's code,
+   * read only where a listing is typed (INTP:IDX is INTP:JAKARTA): never in a
+   * saved ticker or as a listing suffix.
+   */
+  typedAliases: Readonly<Record<string, string>>
   /** What a listing key writes for a venue when it is not the code (its MIC). */
   keyCodes: Readonly<Record<string, string>>
   /** Venue names, for output that says where a listing trades. */
@@ -133,6 +139,7 @@ export const EXCHANGE_NOTATION: ExchangeNotation = {
     XWAR: "WSE",
     PRA: "PSE",
     XPRA: "PSE",
+    XPHS: "XPHS",
     VIE: "VIE",
     VIENNA: "VIE",
     XWBO: "VIE",
@@ -213,6 +220,11 @@ export const EXCHANGE_NOTATION: ExchangeNotation = {
     XCAI: "EGX",
     EGYPT: "EGX",
     CAIRO: "EGX",
+    HOSE: "HOSE",
+    HSX: "HOSE",
+    XSTC: "HOSE",
+    HNX: "HNX",
+    XHNX: "HNX",
     CME: "CME",
     CBT: "CBT",
     CBOT: "CBT",
@@ -238,6 +250,50 @@ export const EXCHANGE_NOTATION: ExchangeNotation = {
     TSE: "TSX",
     KRX: "KRX",
     EURONEXT: "AMS",
+  },
+  typedAliases: {
+    "TEXAS STOCK EXCHANGE": "TXSE",
+    BCXE: "CBOE",
+    XDUB: "ISE",
+    XMSM: "ISE",
+    IRISH: "ISE",
+    KLSE: "BURSAMY",
+    XKLS: "BURSAMY",
+    IDX: "JAKARTA",
+    XIDX: "JAKARTA",
+    BKK: "SET",
+    XBKK: "SET",
+    THAILAND: "SET",
+    BCS: "BVS",
+    SGO: "BVS",
+    XSGO: "BVS",
+    SANTIAGO: "BVS",
+    BUX: "BUD",
+    XBUD: "BUD",
+    BUDAPEST: "BUD",
+    ATHEX: "ATH",
+    ASEX: "ATH",
+    ATHENS: "ATH",
+    XBSE: "BVB",
+    IST: "BIST",
+    XIST: "BIST",
+    ISTANBUL: "BIST",
+    XADS: "ADX",
+    ADSM: "ADX",
+    "ABU DHABI": "ADX",
+    XKAR: "PSX",
+    KAR: "PSX",
+    KARACHI: "PSX",
+    MUN: "MUNICH",
+    XMUN: "MUNICH",
+    SWB: "XSTU",
+    STU: "XSTU",
+    STUTTGART: "XSTU",
+    DUS: "XDUS",
+    BER: "XBER",
+    HAM: "XHAM",
+    HAN: "HANOVER",
+    XHAN: "HANOVER",
   },
   keyCodes: {
     NASDAQ: "XNAS",
@@ -308,6 +364,7 @@ export const EXCHANGE_NOTATION: ExchangeNotation = {
     ICEX: "Nasdaq Iceland",
     WSE: "Warsaw Stock Exchange",
     PSE: "Prague Stock Exchange",
+    XPHS: "Philippine Stock Exchange",
     VIE: "Vienna Stock Exchange",
     WBDM: "Vienna MTF",
     TWSE: "Taiwan Stock Exchange",
@@ -329,6 +386,8 @@ export const EXCHANGE_NOTATION: ExchangeNotation = {
     MSX: "Muscat Stock Exchange",
     KUWAIT: "Boursa Kuwait",
     EGX: "Egyptian Exchange",
+    HOSE: "Ho Chi Minh Stock Exchange",
+    HNX: "Hanoi Stock Exchange",
     CBT: "CBOT",
     NYM: "NYMEX",
     CMX: "COMEX",
@@ -356,4 +415,4 @@ export const EXCHANGE_NOTATION: ExchangeNotation = {
   },
 }
 
-export const EXCHANGE_NOTATION_VERSION = "936f2769090c78dd"
+export const EXCHANGE_NOTATION_VERSION = "c496447bd0bb1aa4"

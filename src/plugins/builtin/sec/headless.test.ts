@@ -37,6 +37,158 @@ function args(limit: number): HeadlessPaneLoadArgs {
 }
 
 describe("SEC headless model", () => {
+  test("orders home-market and SEC filings by date, preserves document links and keeps SEC form filters scoped", async () => {
+    let exchangeReads = 0;
+    const localUrl = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261113001140";
+    const headless = createSecHeadless({
+      loadFilings: async () => filings,
+      loadExchange: async () => {
+        exchangeReads++;
+        return { exchange: "KRX", symbol: "035420", name: "NAVER", page: "https://dart.fss.or.kr/", total: null,
+          retrievedAt: "2026-11-13T05:00:00Z", announcements: [{ date: "2026-11-13T00:00:00Z", headline: "Quarterly report",
+            types: ["Quarterly report"], priceSensitive: null, fileSize: null, documentKey: "20261113001140", url: localUrl }] };
+      },
+    });
+    const input = { ...args(2), symbols: ["035420:KRX"] };
+    const result = await headless.load(input, createTestHeadlessContext());
+    expect(result.rows.map(row => row.source)).toEqual(["DART", "SEC EDGAR"]);
+    expect(result.rows[0]?.url).toBe(localUrl);
+    await headless.load({ ...input, options: { limit: 2, form: "8-K" } }, createTestHeadlessContext());
+    expect(exchangeReads).toBe(1);
+  });
+
+  test("Korean IR materials retain the exchange publisher and the catalogue date", async () => {
+    const url = "https://kind.krx.co.kr/external/dst/irReference/19612/KRAFTON-3Q26%20Earnings_Release_KOR.pdf";
+    const headless = createSecHeadless({
+      loadFilings: async () => [],
+      loadExchange: async () => ({
+        exchange: "KRX", symbol: "259960", name: "Krafton", page: "https://dart.fss.or.kr/",
+        total: null, retrievedAt: "2026-11-25T12:00:00Z", announcements: [{
+          date: "2026-11-16", dateBasis: "catalogue", headline: "KRAFTON-3Q26 Earnings Release",
+          types: ["Investor relations material"], publisher: "KRX KIND", priceSensitive: null,
+          fileSize: null, documentKey: url, url,
+        }],
+      }),
+    });
+    const result = await headless.load({ ...args(15), symbols: ["259960:KRX"] }, createTestHeadlessContext());
+    expect(result.columns?.[0]).toMatchObject({ header: "Date" });
+    expect(result.rows[0]).toMatchObject({ filedAt: "2026-11-16", dateBasis: "catalogue", url, source: "KRX KIND" });
+  });
+
+  test.each(["ICT:XPHS", "ICT.PS"])("%s opens the Philippine issuer's original dated filing", async (symbol) => {
+    const url = "https://cdnweb.ictsi.com/s3fs-public/2026-11/SEC%20Form%2017-Q%20%28Quarterly%20Report%29%20Q3%202026.pdf";
+    const headless = createSecHeadless({
+      loadFilings: async () => [],
+      loadExchange: async (listing) => {
+        expect(listing).toMatchObject({ symbol, exchange: "XPHS" });
+        return { exchange: "XPHS", symbol: "ICT", name: "ICTSI", page: "https://investors.ictsi.com/company-disclosures/sec-filings",
+          total: 1, retrievedAt: "2026-11-26T12:00:00Z", announcements: [{
+            date: "2026-11-11T00:00:00.000Z", dateBasis: "catalogue", headline: "SEC Form 17-Q (Quarterly Report) Q3 2026",
+            types: ["SEC Form 17-Q"], publisher: "Issuer IR", priceSensitive: null, fileSize: null, documentKey: url, url,
+          }] };
+      },
+    });
+    const result = await headless.load({ ...args(15), symbols: [symbol] }, createTestHeadlessContext());
+    expect(result.rows[0]).toMatchObject({ url, source: "Issuer IR", filedAt: "2026-11-11T00:00:00.000Z" });
+  });
+
+  test.each(["1023:XKLS", "1023.KL"])("%s reads the same issuer filing catalogue", async (symbol) => {
+    const url = "https://www.cimb.com/content/3q26-cimb-group-financial-statement.pdf";
+    const dateSource = "https://www.cimb.com/en/investor-relations/announcements-events/investor-engagements.html";
+    const headless = createSecHeadless({
+      loadFilings: async () => [],
+      loadExchange: async (request) => {
+        expect(request).toMatchObject({ symbol, exchange: "BURSAMY" });
+        return { exchange: "BURSAMY", symbol: "1023", name: "CIMB Group Holdings", page: "https://www.cimb.com/", dateSource,
+          total: 1, retrievedAt: "2026-11-25T12:00:00Z", announcements: [{
+            date: "2026-11-25", dateBasis: "catalogue", headline: "Third-quarter results",
+            types: ["Financial Results"], publisher: "Issuer IR", priceSensitive: null, fileSize: null, documentKey: url, url,
+          }],
+        };
+      },
+    });
+    const result = await headless.load({ ...args(15), argument: symbol, symbols: [symbol] }, createTestHeadlessContext());
+    expect(result.rows[0]).toMatchObject({ filedAt: "2026-11-25", dateBasis: "catalogue", url, source: "Issuer IR" });
+    expect(result.metadata?.exchangeDateSource).toBe(dateSource);
+  });
+
+  test.each([
+    { exchange: "JPX", symbol: "7203:JPX", url: "https://www2.jpx.co.jp/disc/72030/140120260804507923.pdf" },
+    { exchange: "BURSAMY", symbol: "5200:XKLS", url: "https://www.insage.com.my/ir/cmn/Announcement.aspx?NewsID=202610215100007&Symbol=5200" },
+    { exchange: "HOSE", symbol: "FPT.VN:HOSE", url: "https://www.hsx.vn/vi/tin-tuc/fpt-ket-qua-kinh-doanh-nam-2025/2433776" },
+    { exchange: "HNX", symbol: "PVS:HNX", url: "https://api.gloom.sh/cloud/announcements/hnx/642808" },
+  ])("an extended $exchange filing read retains disclosures beyond the first 50 rows", async ({ exchange, symbol, url }) => {
+    const announcement = {
+      date: "2026-08-04", headline: "Q&A summary of the earnings briefing",
+      types: ["Financial information"], priceSensitive: null, fileSize: null,
+      documentKey: "140120260804507923", url,
+    };
+    const recent = Array.from({ length: 50 }, (_, i) => ({
+      ...announcement, date: "2026-11-05", headline: "More recent disclosure", documentKey: String(i),
+    }));
+    const headless = createSecHeadless({
+      loadFilings: async () => [],
+      loadExchange: async ({ limit }) => ({
+        exchange, symbol, name: null, page: url, total: null,
+        retrievedAt: "2026-11-25T12:00:00Z", announcements: [...recent, announcement].slice(0, limit),
+      }),
+    });
+    const result = await headless.load({ ...args(200), symbols: [symbol] }, createTestHeadlessContext());
+    expect(result.rows[50]).toMatchObject({ filedAt: announcement.date, filing: announcement.headline, url });
+  });
+
+  test("Taiwan presentations are read directly without competing with SEC filings", async () => {
+    const url = "https://doc.twse.com.tw/nas/STR/622320260601E001.pdf";
+    const headless = createSecHeadless({
+      loadFilings: async () => { throw new Error("Unexpected SEC read"); },
+      loadExchange: async ({ kind, limit }) => {
+        expect(kind).toBe("presentations");
+        expect(limit).toBe(200);
+        return {
+          exchange: "TPEX", symbol: "6223", name: "MPI",
+          page: "https://mopsov.twse.com.tw/mops/web/t100sb02_1", total: 1,
+          retrievedAt: "2026-11-26T12:00:00Z", announcements: [{
+            date: "2026-06-01", dateBasis: "catalogue", headline: "Conference (English)",
+            types: ["Investor conference presentation"], publisher: "MOPS", priceSensitive: null,
+            fileSize: null, documentKey: url, url,
+          }],
+        };
+      },
+    });
+    const input = { ...args(200), symbols: ["6223:TPEX"], options: { limit: 200, form: "presentations" } };
+    const result = await headless.load(input, createTestHeadlessContext());
+    expect(result.rows).toEqual([expect.objectContaining({ filedAt: "2026-06-01", dateBasis: "catalogue", url, source: "MOPS" })]);
+    expect(result.metadata).toMatchObject({ form: "presentations", total: 1 });
+  });
+
+  test.each([
+    { exchange: "SGX", symbol: "O39", name: "OCBC", publisher: "SGX", maximum: 200,
+      url: "https://links.sgx.com/1.0.0/corporate-announcements/A9CW58STOPTDX0HG/50dad2d3f2e1374d94921a9cad3497846885577d0c43cf2e1fe14c8c7f4764a6" },
+    { exchange: "HKEX", symbol: "0700", name: "Tencent", publisher: "HKEXnews", maximum: 100,
+      url: "https://www1.hkexnews.hk/listedco/listconews/sehk/2026/1118/2026111800448.pdf" },
+    { exchange: "HOSE", symbol: "FPT.VN", name: "FPT", publisher: "HOSE", maximum: 200,
+      url: "https://www.hsx.vn/vi/tin-tuc/fpt-ket-qua-kinh-doanh-nam-2025/2433776" },
+  ])("$exchange results preserve original filing links and the source limit", async ({ exchange, symbol, name, publisher, maximum, url }) => {
+    const headless = createSecHeadless({
+      loadFilings: async () => { throw new Error("Unexpected SEC read"); },
+      loadExchange: async ({ kind, limit }) => {
+        expect(kind).toBe("results");
+        expect(limit).toBe(maximum);
+        return {
+          exchange, symbol, name, total: 1, stale: true,
+          page: "https://www.sgx.com/securities/company-announcements",
+          retrievedAt: "2026-11-26T12:00:00Z", announcements: [{
+            date: "2026-11-05T22:59:27.000Z", headline: "Third Quarter Results",
+            types: ["Results"], priceSensitive: null, fileSize: null, documentKey: url, url,
+          }],
+        };
+      },
+    });
+    const result = await headless.load({ ...args(200), symbols: [`${symbol}:${exchange}`], options: { limit: 200, form: "results" } }, createTestHeadlessContext());
+    expect(result.rows).toEqual([expect.objectContaining({ filedAt: "2026-11-05T22:59:27.000Z", url, source: publisher })]);
+    expect(result.metadata).toMatchObject({ form: "results", total: 1, stale: true });
+  });
+
   test("projects filing rows and honors the page limit", async () => {
     const requestedLimits: number[] = [];
     const headless = createSecHeadless({
@@ -237,6 +389,8 @@ test("ETF leads with the fund's facts, each figure dated and credited, then its 
   });
   // JSON keeps each raw number.
   expect(facts!.entries!.find((entry) => entry.key === "netAssets")!.value).toBe(712_340_000_000);
+  // Only the text reads the days first, as the pane does.
+  expect(facts!.textEntries!.find((entry) => entry.key === "nav")!.formatted).toBe("$702.31 · 15 Oct 2026 · State Street");
   expect(filed!.rows!.map((row) => row.form)).toEqual(["485BPOS"]);
   // The report's source is the facts' publisher, named the same way for every fund.
   expect(result.freshness).toMatchObject({ source: "State Street", publisher: "State Street", asOf: "2026-10-15" });

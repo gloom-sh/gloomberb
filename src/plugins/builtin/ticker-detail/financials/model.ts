@@ -1,5 +1,6 @@
-import type { FinancialStatement, TickerFinancials } from "../../../../types/financials";
+import type { FinancialStatement, StatementPeriodFiling, TickerFinancials } from "../../../../types/financials";
 import { ebitdaLacksDepreciation } from "../../../../utils/ebitda";
+import { safeExternalUrl } from "../../../../utils/external-url";
 import { longerPeriodLabel, statementPeriodLabel, ttmPeriodLabel } from "../../../../utils/fiscal-period";
 import { areNearbyFinancialPeriodEnds, fillDate, fillDateText, statementPeriodMonths } from "../../../../utils/financial-statements";
 import { formatPerShareNumber } from "../../../../utils/reported-money";
@@ -123,32 +124,69 @@ function statementMetricNotMeaningful(
 export const FINANCIAL_COL_W = 18;
 export const FINANCIAL_LABEL_W = 28;
 const FINANCIAL_LABEL_MIN_W = 12;
+/** The narrowest metric column that shows a statement's line names whole in the terminal, indent and all (`    Other Income/Exp`). */
+const FINANCIAL_LABEL_WHOLE_W = 20;
+/** The same on the desktop and the web, which draw a name against the column's edge. */
+const FINANCIAL_LABEL_WHOLE_FLUSH_W = 18;
+/** The narrowest metric column a second period is worth on a phone: the longest names lose a letter or two to an ellipsis. */
+const FINANCIAL_LABEL_PAIR_W = 14;
 
 /**
- * The metric column's width in a table `width` cells wide: 28 where a period
- * fits beside it, narrower (down to 12, labels cut with an ellipsis) where it
- * would otherwise take every value off screen, as a 36-column Financials pane
- * once showed nothing but metric names and "more →". The other 6 cells are the
- * pane's padding, the table's, the column gap and the scrollbar.
+ * The metric column's width in a table `width` cells wide with `periods`
+ * period columns `periodWidth` wide. It gives the room to whole periods, not
+ * to part of one: as many as fit beside names still read in full, then the
+ * names take what is left, up to 28. `flush` is the desktop and the web,
+ * where a name starts at the column's edge and so needs fewer cells; there a
+ * phone, which would show one period that way, lets its longest names lose a
+ * letter for a second, since a figure says little without the one it grew
+ * from. Narrower still, the column shrinks to 12 before it takes every value
+ * off screen, as a 36-column Financials pane once showed nothing but metric
+ * names and "more →". The other 5 cells are the pane's padding, the table's
+ * and the scrollbar; each period takes one more, the gap before it.
  */
-export function financialLabelWidth(width: number, periodWidth = FINANCIAL_COL_W): number {
-  return Math.max(FINANCIAL_LABEL_MIN_W, Math.min(FINANCIAL_LABEL_W, width - periodWidth - 6));
+export function financialLabelWidth(width: number, periodWidth = FINANCIAL_COL_W, periods = 1, flush = false): number {
+  const room = width - 5;
+  const pitch = periodWidth + 1;
+  const fit = (labelWidth: number) => Math.min(Math.max(1, periods), Math.floor((room - labelWidth) / pitch));
+  const whole = Math.max(
+    fit(flush ? FINANCIAL_LABEL_WHOLE_FLUSH_W : FINANCIAL_LABEL_WHOLE_W),
+    flush ? Math.min(2, fit(FINANCIAL_LABEL_PAIR_W)) : 0,
+  );
+  if (whole >= 1) return Math.min(FINANCIAL_LABEL_W, room - whole * pitch);
+  return Math.max(FINANCIAL_LABEL_MIN_W, Math.min(FINANCIAL_LABEL_W, room - pitch));
 }
 /** The growth after a period's value: a blank and up to six characters (`+466%`, `<-99T%`). */
 const FINANCIAL_GROWTH_W = 7;
 
+/** The cells a table keeps after a header's label for its sort mark (`tableColumnWidth`). */
+const FINANCIAL_HEADER_RESERVE_W = 2;
+
 /**
- * A terminal period column as wide as the widest value it shows and the growth
- * after it, or its header where that is wider. A fixed 18 left a short value
- * further from its own column's edge than from its growth, so each pair read
- * tight and the next period far off, and fewer periods fit.
+ * A period column as wide as the widest value it shows and the growth after
+ * it, or its header with the cells the table keeps after one, or the day it
+ * ends (`ends`, the table's first row), whichever is widest. A fixed 18 left a
+ * short value further from its own column's edge than from its growth, so
+ * each pair read tight and the next period far off, and fewer periods fit.
  */
-export function financialPeriodWidth(values: Iterable<string>, headers: Iterable<string>): number {
+export function financialPeriodWidth(values: Iterable<string>, headers: Iterable<string>, ends: Iterable<string> = []): number {
   let value = 0;
   for (const text of values) value = Math.max(value, displayWidth(text));
   let header = 0;
-  for (const text of headers) header = Math.max(header, displayWidth(text));
-  return Math.max(value + FINANCIAL_GROWTH_W, header);
+  for (const text of headers) header = Math.max(header, displayWidth(text) + FINANCIAL_HEADER_RESERVE_W);
+  let end = 0;
+  // The day is drawn in the cells the header has.
+  for (const text of ends) end = Math.max(end, text ? displayWidth(text) + FINANCIAL_HEADER_RESERVE_W : 0);
+  return Math.max(value + FINANCIAL_GROWTH_W, header, end);
+}
+
+/**
+ * A period's header, or the day it ends, centred in the cells a column
+ * `periodWidth` wide has for its header: the column less the two the table
+ * keeps after a label. The header and the day under it share those cells, so
+ * one sits centred over the other.
+ */
+export function financialPeriodHeaderLabel(text: string, periodWidth: number): string {
+  return padTo(text, Math.max(displayWidth(text), periodWidth - FINANCIAL_HEADER_RESERVE_W), "center");
 }
 
 /**
@@ -228,6 +266,7 @@ function filledLine(statement: FinancialStatement, key: keyof FinancialStatement
 function comparableLine(current: FinancialStatement, previous: FinancialStatement, key: keyof FinancialStatement): boolean {
   const fill = current.filledFrom;
   if (fill?.source !== "results" || filledLine(previous, key)) return false;
+  if (fill.definitions?.some(({ field }) => field === key)) return false;
   if (fill.comparable) return fill.comparable.some((field) => field === key);
   const days = (Date.parse(current.date) - Date.parse(previous.date)) / 86_400_000;
   return !fill.periodMonths && days >= 300 && days <= 430;
@@ -338,11 +377,34 @@ export function financialColumnLabel(
   return ttmPeriodLabel(periodEnd, yearEndMonth, interimMonths);
 }
 
-export function financialFiscalHeader(statement: FinancialTableStatement, kind: FinancialPeriod, yearEndMonth: number | null): string {
-  const end = statement.date === "TTM" ? statement.aggregation?.periodEnd : statement.date.slice(0, 10);
+/** The day a column's period ends: a statement's own date, a TTM's last quarter or half. */
+export function financialPeriodEnd(statement: FinancialTableStatement): string | undefined {
+  return statement.date === "TTM" ? statement.aggregation?.periodEnd : statement.date.slice(0, 10);
+}
+
+/** A column's fiscal period as its own header names it, the day it ends aside: a half in the quarterly list as `H1 FY26`, or `6M` off the fiscal calendar. */
+function financialPeriodName(statement: FinancialTableStatement, kind: FinancialPeriod, yearEndMonth: number | null): string {
+  const end = financialPeriodEnd(statement);
   const months = kind === "quarterly" && statement.date !== "TTM" ? statementPeriodMonths(statement) : undefined;
   const longer = end && months && months > 3 ? longerPeriodLabel(end, months, yearEndMonth) : null;
-  const name = longer ?? financialColumnLabel(statement, kind, yearEndMonth);
+  return longer ?? financialColumnLabel(statement, kind, yearEndMonth);
+}
+
+/**
+ * The pane's column header: the fiscal period alone (`TTM Q2 FY27`, `FY2026`,
+ * `H1 FY26`, `6M`). The day it ends is the table's first row (`Period end`),
+ * so a column is as wide as its figures, not as its date, and more periods
+ * show side by side.
+ */
+export function financialColumnName(statement: FinancialTableStatement, kind: FinancialPeriod, yearEndMonth: number | null): string {
+  const name = financialPeriodName(statement, kind, yearEndMonth);
+  const end = financialPeriodEnd(statement);
+  return end && name.endsWith(` ${end}`) ? name.slice(0, -end.length - 1) : name;
+}
+
+function financialFiscalHeader(statement: FinancialTableStatement, kind: FinancialPeriod, yearEndMonth: number | null): string {
+  const end = financialPeriodEnd(statement);
+  const name = financialPeriodName(statement, kind, yearEndMonth);
   return end && !name.endsWith(end) ? `${name} ${end}` : name;
 }
 
@@ -351,10 +413,29 @@ export function financialColumnPeriod(statement: FinancialTableStatement, period
   return period === "annual" && (statement.date === "TTM" || annualDates.has(statement.date)) ? "annual" : "quarterly";
 }
 
+/** An issuer's report for the displayed period, even when the figures come from a provider. */
+export function financialPeriodFiling(
+  filings: readonly StatementPeriodFiling[] | undefined,
+  statement: FinancialTableStatement,
+  period: FinancialPeriod,
+): StatementPeriodFiling | undefined {
+  if (statement.date === "TTM") return undefined;
+  const end = financialPeriodEnd(statement);
+  return filings?.find((filing) => filing.periodEnd === end
+    && (filing.periodMonths === 12) === (period === "annual") && typeof filing.url === "string" && !!safeExternalUrl(filing.url));
+}
+
 export function latestFinancialPeriodEnd(statements: readonly FinancialTableStatement[]): string | undefined {
   return statements
-    .map((statement) => statement.date === "TTM" ? statement.aggregation?.periodEnd : statement.date.slice(0, 10))
+    .map(financialPeriodEnd)
     .reduce<string | undefined>((max, end) => (end && (!max || end > max) ? end : max), undefined);
+}
+
+export function financialGrowthNotice(period: FinancialPeriod, statements: readonly FinancialStatement[]): string {
+  if (period === "annual") return "Growth: YoY.";
+  return statements.some((statement) => statement.date !== "TTM" && (statementPeriodMonths(statement) ?? 3) > 3)
+    ? "Growth: QoQ; half-year growth is YoY."
+    : "Growth: QoQ.";
 }
 
 export function financialStatementDateNotice(statements: readonly FinancialStatement[]): string {
@@ -652,13 +733,10 @@ export interface FinancialTableModel {
   rows: FinancialTableModelRow[];
   /** Money unit word the rows share (`bn`), stated once beside the currency. */
   unit: string | undefined;
-}
-
-function coversLatestYear(ttm: FinancialTableStatement, latestYear: FinancialStatement | undefined): boolean {
-  const periodEnd = ttm.aggregation?.periodEnd;
-  if (!periodEnd || !latestYear) return false;
-  const days = Math.abs(Date.parse(periodEnd) - Date.parse(latestYear.date)) / 86_400_000;
-  return days <= 7;
+  /** The newest periods left out because they are not in yet (selectFinancialStatements), for notInYetNote. */
+  notInYet: FinancialTableStatement[];
+  /** The newer quarters the TTM column passed over, not in yet, for trailingNotInYetNote. */
+  trailingNotInYet: FinancialStatement[];
 }
 
 /** Counts of the shares a company has issued or has outstanding, which are never zero; treasury shares can be. */
@@ -693,6 +771,39 @@ function withoutImpossibleShareCounts(
   return { annualStatements: clean(annualStatements), quarterlyStatements: clean(quarterlyStatements) };
 }
 
+/**
+ * The lines a quarter needs before a trailing-twelve-month column sums it, per statement: one of them at least. A
+ * quarter with none (only its EPS on file, between the earnings release and the 10-Q) is not in yet. The ratio tabs
+ * read Income's periods.
+ */
+const TTM_HEADLINES: Record<string, ReadonlyArray<keyof FinancialStatement>> = {
+  income: ["totalRevenue", "operatingIncome", "netIncome"],
+  cashflow: ["operatingCashFlow", "freeCashFlow"],
+};
+
+function finiteLine(statement: FinancialStatement, key: keyof FinancialStatement): boolean {
+  const value = statement[key];
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+/** Whether a trailing column ends more than a few days after the first year shown, so it is no repeat of that year. */
+function endsAfterLatestYear(ttm: FinancialTableStatement, latestYear: FinancialStatement | undefined): boolean {
+  const periodEnd = ttm.aggregation?.periodEnd;
+  if (!periodEnd) return false;
+  if (!latestYear) return true;
+  return Date.parse(periodEnd) - Date.parse(latestYear.date) > 7 * 86_400_000;
+}
+
+/**
+ * A statement table's columns, newest first: a trailing-twelve-month column
+ * (annual Income and Cash Flow) and the periods with a figure on the
+ * statement. No column is a header over nothing: a period or a TTM with no
+ * figure on this statement is left out, and so are the newest periods that
+ * are not in yet (`notInYet`, splitPeriodsNotInYet: NVDA's Q3 FY27 with only
+ * its EPS on file between its earnings release and its 10-Q). A TTM never sums
+ * such a quarter: it runs to the latest four quarters that carry the
+ * statement's lines (TTM_HEADLINES), or is Gloom Cloud's served one.
+ */
 export function selectFinancialStatements(
   period: FinancialPeriod,
   statement: string,
@@ -705,13 +816,20 @@ export function selectFinancialStatements(
   const { annualStatements, quarterlyStatements } = withoutImpossibleShareCounts(servedAnnual, servedQuarterly);
   // A period with nothing on this statement (a fiscal year-end balance point on
   // the income statement) would render as an all-dash column.
-  const tabRows = FINANCIAL_SUB_TABS.find((tab) => tab.key === statement)?.rows;
-  const rawStatements = (period === "annual" ? annualStatements : quarterlyStatements)
-    .filter((candidate) => !tabRows || tabRows.some((row) => hasFinancialRowValue(row, [candidate])))
-    .slice(-limit)
-    .reverse();
-  const fromQuarters = period === "annual" && statement !== "balance" ? computeTTM(quarterlyStatements, annualStatements) : null;
-  const served = period === "annual" && statement !== "balance" ? servedTrailingStatement(servedTrailing, annualStatements) : null;
+  const tab = FINANCIAL_SUB_TABS.find((candidate) => candidate.key === statement);
+  const hasFigures = (candidate: FinancialStatement) => !tab || tab.rows.some((row) => hasFinancialRowValue(row, [candidate]));
+  const { shown, notInYet } = splitPeriodsNotInYet(
+    (period === "annual" ? annualStatements : quarterlyStatements).filter(hasFigures).reverse(),
+    tab ?? { rows: [] },
+  );
+  const rawStatements = shown.slice(0, limit);
+  const trailingStatement = period === "annual" && statement !== "balance";
+  const headlines = TTM_HEADLINES[statement] ?? TTM_HEADLINES.income!;
+  const carriesHeadline = (quarter: FinancialStatement) => headlines.some((key) => finiteLine(quarter, key));
+  // A company whose quarters carry none of these lines keeps the four latest, as before.
+  const complete = quarterlyStatements.some(carriesHeadline) ? carriesHeadline : undefined;
+  const fromQuarters = trailingStatement ? computeTTM(quarterlyStatements, annualStatements, complete) : null;
+  const served = trailingStatement ? servedTrailingStatement(servedTrailing, annualStatements) : null;
   // The newer of the two: four quarters, or the year plus the half since it. To the same day, the served
   // one where a quarter lacks a headline line the four would need (Meituan's Q3 2025 revenue).
   const quartersEnd = (fromQuarters?.aggregation?.periodEnd ?? "").slice(0, 10);
@@ -725,8 +843,14 @@ export function selectFinancialStatements(
     ? served
     : fromQuarters;
   // Right after a fiscal year closes, the last four quarters are that year:
-  // the reported year is shown, not a second column of the same period.
-  const ttm = trailing && !coversLatestYear(trailing, rawStatements[0]) ? trailing : null;
+  // the reported year is shown, not a second column of the same period. Nor is
+  // one that ends before it, or one with nothing on this statement.
+  const ttm = trailing && endsAfterLatestYear(trailing, rawStatements[0]) && hasFigures(trailing) ? trailing : null;
+  // The newer quarters a TTM summed from quarters passed over for want of the statement's lines
+  // (trailingNotInYetNote); none where it stops for another reason, as a quarter missing from the list.
+  const periodEnd = ttm?.aggregation?.periodEnd;
+  const newer = ttm && ttm === fromQuarters && complete && periodEnd ? quarterlyStatements.filter((quarter) => quarter.date > periodEnd) : [];
+  const passedOver = newer.every((quarter) => !complete?.(quarter)) ? newer.reverse() : [];
   const previousStatementMap = buildPreviousStatementMap(period, annualStatements, quarterlyStatements, ttm);
   const statements: FinancialTableStatement[] = ttm ? [ttm, ...rawStatements] : rawStatements;
 
@@ -747,7 +871,7 @@ export function selectFinancialStatements(
       if (previous) previousStatementMap.set(latest.date, previous);
     }
   }
-  return { statements, previousStatementMap };
+  return { statements, previousStatementMap, notInYet, trailingNotInYet: passedOver };
 }
 
 /** Whether four quarters summed lack a headline line the served TTM has. */
@@ -777,7 +901,7 @@ export function buildFinancialTableModel(
   const requestedPeriod = options.period ?? (hasAnnualStatements ? "annual" : "quarterly");
   const period = resolveFinancialPeriod(requestedPeriod, hasAnnualStatements, hasQuarterlyStatements);
   const subTabKey = resolveFinancialSubTabKey(options.statement);
-  const { statements, previousStatementMap } = selectFinancialStatements(
+  const { statements, previousStatementMap, notInYet, trailingNotInYet } = selectFinancialStatements(
     period, subTabKey, annualStatements, quarterlyStatements,
     period === "annual" ? options.annualLimit : options.quarterlyLimit,
     financials?.trailingStatement,
@@ -814,7 +938,7 @@ export function buildFinancialTableModel(
     };
   });
 
-  return { period, subTab, statements, rows, unit };
+  return { period, subTab, statements, rows, unit, notInYet, trailingNotInYet };
 }
 
 /**
@@ -832,14 +956,20 @@ export function financialStatementPeriods(
 }
 
 /**
- * Whether a column has its lead line, or Gloom Cloud left it blank on purpose: the company's announcements
- * count it otherwise than the statements source (HSBC's revenue, `filledFrom.omitted`), so the period is in.
+ * A period is ready when its lead line is present, intentionally omitted, or accompanied by a filed
+ * income or cash flow figure. Banks' filings can report net income under a separate revenue convention.
  */
 function hasLeadLine(lead: FinancialRowDef, statement: FinancialStatement): boolean {
   if (hasFinancialRowValue(lead, [statement])) return true;
   const key = isFinancialGroup(lead) ? lead.summaryKey : lead.key;
   const fill = statement.filledFrom;
-  return !!key && fill?.source === "results" && (fill.omitted ?? []).some((field) => field === key);
+  if (!key || fill?.source !== "results") return false;
+  if (fill.omitted?.some((field) => field === key)) return true;
+  const filedLine = key === "totalRevenue" ? "netIncome" : key === "freeCashFlow" ? "operatingCashFlow" : undefined;
+  if (!filedLine || !fill.fields.includes(filedLine) || !Number.isFinite(statement[filedLine])) return false;
+  const document = fill.lines[filedLine]?.document;
+  const url = document === undefined ? undefined : fill.documents[document]?.url;
+  return typeof url === "string" && !!safeExternalUrl(url);
 }
 
 /**
@@ -867,7 +997,11 @@ export function splitPeriodsNotInYet<T extends FinancialTableStatement>(
   return { shown: statements.filter((statement) => !notInYet.includes(statement)), notInYet };
 }
 
-/** "FY2025 is not in yet: only some of its figures are on file, not its revenue." Null when every period is shown. */
+/**
+ * "FY2025 is not in yet: only some of its figures are on file, not its revenue." A quarter with only its
+ * earnings per share, as one is between the earnings release and the 10-Q, keeps its EPS in the line: "Q3 FY27
+ * is not in yet: only its EPS is on file (2.70 diluted), not its revenue." Null when every period is shown.
+ */
 export function notInYetNote(
   notInYet: readonly FinancialTableStatement[],
   subTab: Pick<FinancialSubTab, "rows">,
@@ -878,7 +1012,33 @@ export function notInYetNote(
   const periods = notInYet.map((statement) => financialColumnLabel(statement, kind, yearEndMonth)).reverse();
   const names = periods.length === 1 ? periods[0]! : `${periods.slice(0, -1).join(", ")} and ${periods.at(-1)}`;
   const lead = subTab.rows[0]?.label.toLowerCase();
-  return `${names} ${periods.length === 1 ? "is" : "are"} not in yet: only some of ${periods.length === 1 ? "its" : "their"} figures are on file${lead ? `, not ${periods.length === 1 ? "its" : "their"} ${lead}` : ""}.`;
+  const leadText = lead ? `, not ${periods.length === 1 ? "its" : "their"} ${lead}` : "";
+  const only = notInYet.length === 1 ? earningsOnly(notInYet[0]!, subTab) : null;
+  if (only) return `${names} is not in yet: only its EPS is on file (${only}), not its ${lead ?? "statements"}.`;
+  return `${names} ${periods.length === 1 ? "is" : "are"} not in yet: only some of ${periods.length === 1 ? "its" : "their"} figures are on file${leadText}.`;
+}
+
+/**
+ * Why an annual table's TTM stops short of the latest quarter: "Q3 FY27 is not in yet: only its EPS is on file
+ * (2.70 diluted), not its revenue, so the TTM runs to Q2 FY27." Null when it passed over none.
+ */
+export function trailingNotInYetNote(
+  statements: readonly FinancialTableStatement[],
+  passedOver: readonly FinancialStatement[],
+  subTab: Pick<FinancialSubTab, "rows">,
+  yearEndMonth: number | null,
+): string | null {
+  const ttm = statements.find((statement) => statement.date === "TTM");
+  const note = ttm ? notInYetNote(passedOver, subTab, "quarterly", yearEndMonth) : null;
+  return note && ttm ? `${note.slice(0, -1)}, so the TTM runs to ${financialColumnLabel(ttm, "annual", yearEndMonth).replace(/^TTM /, "")}.` : null;
+}
+
+/** A period's EPS as notInYetNote names it ("2.70 diluted"), when it has nothing on the table but EPS and share counts. */
+function earningsOnly(statement: FinancialStatement, subTab: Pick<FinancialSubTab, "rows">): string | null {
+  const shown = [...financialSubTabFields(subTab)].filter((field) => finiteLine(statement, field as keyof FinancialStatement));
+  if (!shown.length || shown.some((field) => !SHARE_COUNT_FIELDS.has(field as keyof FinancialStatement) && !PER_SHARE_EARNINGS_FIELDS.has(field as keyof FinancialStatement))) return null;
+  if (finiteLine(statement, "eps")) return `${formatPerShareNumber(statement.eps)} diluted`;
+  return finiteLine(statement, "basicEps") ? `${formatPerShareNumber(statement.basicEps)} basic` : null;
 }
 
 /** The statement lines a table has a row for (filledPeriodsNote), group totals included. */

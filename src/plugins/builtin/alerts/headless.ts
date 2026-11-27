@@ -1,5 +1,5 @@
 import { MISSING_VALUE } from "../../../utils/format";
-import { closeBasis, metricReadingText } from "./metric-model";
+import { closeBasis } from "./metric-model";
 import { moveBasisText, movePercentText } from "./move";
 /**
  * `gloom fn ALRT`: the Alerts pane's three tabs as reports. Prices lists
@@ -17,13 +17,19 @@ import { checkedOnlyWithPro, checksProRules, needsProNote } from "./pro-rules";
 import { readerTimeZone } from "../../../utils/utc-time";
 import { eventAlertTarget, type EventAlertRule } from "./events";
 import {
+  alertBenchmarkListing,
+  alertComparatorReadingText,
   alertListing,
+  alertMinuteUtc,
+  alertReadingCurrency,
   isoUtc,
   measureLabel,
   triggerLabel,
   formatAlertDistance,
+  formatAlertHistoryValue,
   formatAlertTargetPrice,
   formatCurrentPrice,
+  formatMetricReading,
   formatQuoteChecked,
   readingSessionWords,
   relativeTime,
@@ -65,6 +71,7 @@ const PRICE_COLUMNS: HeadlessPaneColumn[] = [
   { key: "targetPrice", header: "Target", align: "right", textFormat: (_value, row) => formatAlertTargetPrice(asAlert(row), 14) },
   { key: "awayPercent", header: "Away", align: "right", format: percent, textFormat: (_value, row) => formatAlertDistance(asAlert(row)) },
   { key: "condition", header: "Trigger", format: (value, row) => triggerLabel({ ...asAlert(row), condition: value as AlertRule["condition"] }) },
+  // The quote's own time to the minute (◷ when delayed), or the close a daily rule read, as the pane's cell says it.
   { key: "quoteAt", header: "Quote", textFormat: (_value, row) => formatQuoteChecked(asAlert(row)) },
   { key: "quoteSource", header: "Quote source" },
   { key: "lastCheckedAt", header: "Checked", format: instant },
@@ -78,12 +85,16 @@ const PRICE_COLUMNS: HeadlessPaneColumn[] = [
   // a move with its close, and a price or move read off a pre-market, after-hours or overnight print with that session, as `alerts list` says it.
   { key: "reading", header: "Reading" },
   { key: "session", header: "Session" },
+  // What the reading is measured against, as `alerts list --csv` gives it: a crossover's slow average, a ratio's benchmark listing.
+  { key: "comparatorReading", header: "Against" },
+  { key: "benchmarkListing", header: "Benchmark" },
 ];
 /** The terminal table keeps the pane's columns: the Quote cell already says the quote's age and feed. */
 const PRICE_TEXT_COLUMNS: HeadlessPaneColumn[] = [
-  ...PRICE_COLUMNS.filter((column) => !["quoteSource", "lastCheckedAt", "created", "listing", "currency", "reading"].includes(column.key)),
-  // The day it was made, as the Events table lists its rules.
-  { key: "createdAt", header: "Since", textFormat: (value) => (typeof value === "number" ? isoUtc(value).slice(0, 10) : "") },
+  ...PRICE_COLUMNS.filter((column) => !["quoteSource", "lastCheckedAt", "created", "listing", "currency", "reading", "comparatorReading", "benchmarkListing"]
+    .includes(column.key)).map((column) => column.key === "quoteAt" ? { ...column, header: "Quote (UTC)" } : column),
+  // When it was made, to the minute, as the pane's Since says it.
+  { key: "createdAt", header: "Since (UTC)", textFormat: (value) => (typeof value === "number" ? alertMinuteUtc(value) : "") },
 ];
 
 const EVENT_COLUMNS: HeadlessPaneColumn[] = [
@@ -97,8 +108,9 @@ const EVENT_COLUMNS: HeadlessPaneColumn[] = [
 ];
 
 const minute = (value: unknown) => text(value).slice(0, 16).replace("T", " ");
-const valueText = (value: unknown, row: HeadlessPaneRow) => (typeof value === "number" && Number.isFinite(value)
-  ? `${Number(value.toFixed(4))}${row.unit === "%" ? "%" : row.unit ? ` ${text(row.unit)}` : ""}` : "");
+const valueText = (value: unknown, row: HeadlessPaneRow) => formatAlertHistoryValue(
+  typeof value === "number" ? value : null, text(row.kind), text(row.unit),
+) ?? "";
 
 /**
  * One line per alert, the app's and Gloom Cloud's together, newest first: when it went off, what
@@ -126,18 +138,21 @@ function priceRow(alert: AlertRule): HeadlessPaneRow {
   const session = readingSessionWords(alert);
   return {
     ...stored,
-    session: alert.metric ? null : alertSessionLabel(alert),
+    session: alertSessionLabel(alert),
     awayPercent: away != null && Number.isFinite(away) ? Number(away.toFixed(2)) : null,
     quoteAt: quoted ? firedAlertTime(alert.lastQuoteUpdatedAt) : null,
     quoteSource: quoted ? alert.metric && closeBasis(alert.metric) || quoteSourceWords(alert.lastQuoteSource) : null,
     created: isoUtc(alert.createdAt) || null,
     listing: alertListing(alert),
-    currency: alert.lastQuoteCurrency ?? null,
-    reading: alert.metric && price != null && Number.isFinite(price) && Number.isFinite(target) ? metricReadingText(alert.metric, { value: price, target })
+    // The currency its readings are in: none for a ratio, RSI or a multiple.
+    currency: alertReadingCurrency(alert),
+    reading: alert.metric && price != null && Number.isFinite(price) && Number.isFinite(target) ? formatMetricReading(alert.metric, { value: price, target })
       // A move, with the session of the print it was read off and the close it is measured from, as `alerts list` words it.
       : alert.move && price != null && Number.isFinite(price) ? `${movePercentText(price)}${session} ${moveBasisText(alert.lastMoveBasis)}`
       // A price read off a pre-market, after-hours or overnight print says so, as `alerts list` does: 508.17 after hours.
       : session && price != null && Number.isFinite(price) ? `${alertPriceText(alert, price)}${session}` : null,
+    comparatorReading: alertComparatorReadingText(alert) || null,
+    benchmarkListing: alertBenchmarkListing(alert) || null,
   };
 }
 

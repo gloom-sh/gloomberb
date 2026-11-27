@@ -6,6 +6,10 @@
 
 Each ratio opens (Enter, a click, or `e` for all) onto the inputs behind it. The second input starts with the operator that joins it, so the rows read as the formula: `Net Income`, then `÷ Avg Equity`. Inputs show the values as reported for the period, or the trailing year where marked `TTM`; the ratio applies any annualization.
 
+When a statement series has a verified reporting basis, such as consolidated accounts of an accounting predecessor, `gloom fn FA` names it for the figures that use it. It flags a newer filing still under review even if no basis is verified. In CSV these caveats appear in `export_notes` on the affected rows only. In JSON, look in `data.metadata` for `statementBasis` and `statementReview`, or `statementBasisByTicker` and `statementReviewByTicker` (review without basis) in long reports. Historical valuation denominators may be reported even when the listing's price cannot be paired with them to calculate a multiple.
+
+In `gloom ticker` CSV and JSON, `statementContext.appliesTo` identifies which filed statement fields use the stated basis. It does not label the current quote or served fundamentals.
+
 ## Periods
 
 The ratio tabs use the Income statement's columns: the latest fiscal years, with a TTM column when the last four quarters run past the latest year, or the latest quarters. Headers are the same fiscal labels (`FY2026`, `Q4 FY26`, `TTM Q3 FY26`).
@@ -125,7 +129,7 @@ The Valuation tab prices each period at its own period end, not today:
 - **Market cap** is that close × period-end shares outstanding from the balance sheet, never weighted-average shares.
 - **EPS.** A quarterly column's P/E divides by the trailing year's diluted EPS, the same figure the annual view's TTM column shows for that quarter end. It reads `not reported` when any of the four quarters has no EPS or an unresolved share basis.
 - **Splits.** Closes are split-adjusted and statement EPS and share counts are on the current share basis, so a split since the period does not distort the multiple (NVIDIA's FY2023 reads 20.37 ÷ 0.174 = 117.0x).
-- **Currency.** The close must be in the reporting currency; GBp converts to GBP without an FX rate. A foreign listing of a company reporting in another currency reads `no price`.
+- **Currency.** The close is converted to the reporting currency at the daily FX close on or before the period end. GBp converts to GBP without an FX rate. A period without a comparable close or a nearby FX rate reads `no price`.
 
 Current multiples at today's price are in `DES` and `RV`; once the regular session is over they are measured at its close, never at an after-hours print.
 

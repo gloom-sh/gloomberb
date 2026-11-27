@@ -46,7 +46,11 @@ import { isPlainKey } from "../../../utils/keyboard";
 import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
 import { useCloudAccessFooter } from "../shared/cloud-upgrade";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
-import { COIN_OPTIONS_HINT, isCoinWithoutOptions, optionsUnavailableTitle } from "../../../market-data/options-alternatives";
+import {
+  COIN_OPTIONS_HINT, isCoinWithoutOptions, optionsUnavailableHint, optionsUnavailableTitle, unservedOptionsVenue,
+} from "../../../market-data/options-alternatives";
+import { hkCbbcUnderlying } from "../../../api-client/hk-cbbc";
+import { CbbcPositioningView } from "./cbbc-view";
 import {
   loadGamma,
   loadOpenInterest,
@@ -196,9 +200,24 @@ function PositioningChart(props: PositioningChartProps) {
 const UNDERLYING_STATE_KEY = /^opx:(expiry|gammaExpiry|strike|expiryRow|gammaStrike)(:|$)/;
 
 export function OptionsPositioningPane(props: PaneProps) {
-  const { symbol } = usePaneTickerIdentity();
+  const { symbol, ticker } = usePaneTickerIdentity();
+  const [openingMode] = usePaneSettingValue("tab", "strikes");
+  const cbbcCode = hkCbbcUnderlying(symbol, ticker?.metadata.exchange);
+  if (cbbcCode || openingMode === "cbbc") {
+    return (
+      <CbbcPositioningView
+        key={cbbcCode ?? "HSI"}
+        initialUnderlying={cbbcCode ?? "HSI"}
+        width={props.width}
+        height={props.height}
+        focused={props.focused}
+      />
+    );
+  }
   // A coin nothing lists options on (SOL-USD) says which coins have them, before any request.
   if (symbol && isCoinWithoutOptions(symbol)) return <EmptyState title={optionsUnavailableTitle(parsePublicTickerKey(symbol).symbol)} hint={COIN_OPTIONS_HINT} />;
+  // So does a listing whose venue lists options Gloom does not serve (0700 on HKEX), never "no listed options".
+  if (symbol && unservedOptionsVenue(symbol)) return <EmptyState title={optionsUnavailableTitle(symbol)} hint={optionsUnavailableHint(symbol)} />;
   // A new underlying starts over rather than relabelling the last one's data.
   return symbol ? <OptionsPositioningView key={symbol} {...props} symbol={symbol} />
     : <EmptyState title="Choose an option underlying." />;
@@ -326,8 +345,8 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
     ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : []),
     ...(accessSegment ? [accessSegment] : []),
     ...(venue ? [{ id: "venue", parts: [{ text: venue, tone: "muted" as const }] }] : []),
-    // A venue that publishes open interest live (Deribit) says when it was read.
-    ...(venue && data?.oiAsOf ? [{ id: "oi-date", parts: [{ text: `OI live ${data.oiAsOf.slice(11, 16)} UTC`, tone: "muted" as const }] }]
+    // A venue that publishes open interest by the minute (Deribit) says when it was read.
+    ...(venue && data?.oiAsOf ? [{ id: "oi-date", parts: [{ text: `OI as of ${data.oiAsOf.slice(11, 16)} UTC`, tone: "muted" as const }] }]
       : data?.oiDate ? [{ id: "oi-date", parts: [{ text: `OI as of ${shortDate(data.oiDate)}`, tone: "muted" as const }] }] : []),
     ...(changes && tab !== "gex" ? [{ id: "oi-change", parts: [{ text: `chg since ${shortDate(data!.previousOiDate!)}`, tone: "muted" as const }] }] : []),
   ], [accessSegment, changes, data?.oiAsOf, data?.oiDate, data?.previousOiDate, savedAt, tab, venue]);

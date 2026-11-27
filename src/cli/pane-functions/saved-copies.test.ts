@@ -1,10 +1,12 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
-import { apiClient } from "../../api-client";
+import { apiClient, setCloudApiFetchTransport } from "../../api-client";
 import type { DoeBoardPayload } from "../../api-client/doe";
 import { ApiRequestError } from "../../api-client/errors";
 import type { MoneyMarketRow, MoneyMarketsPayload } from "../../api-client/money-markets";
+import { getCloudApiBaseUrl } from "../../api-client/request";
 import { AppPersistence } from "../../data/app-persistence";
-import { collectSavedCopies } from "../../data/saved-copies";
+import { CachedQuery, type CachedValue } from "../../data/cached-query";
+import { collectSavedCopies, retrievedAtOf } from "../../data/saved-copies";
 import { TickerRepository } from "../../data/ticker-repository";
 import { getLoadablePlugins } from "../../plugins/catalog";
 import { standaloneSeriesCatalog, standaloneSeriesInvoker } from "../../series/standalone";
@@ -19,6 +21,7 @@ import { createCommandPluginPersistence } from "../saved-copy-persistence";
 import { DEFAULT_CLI_OPTIONS } from "../options";
 import { serializeCliResult } from "../result";
 import { runPaneFunction } from ".";
+import { deriveRenderedFreshness } from "./freshness";
 
 /**
  * Offline, `fn DOE` and `fn ECST` failed with the bare unreachable error
@@ -32,11 +35,14 @@ const config = createDefaultConfig("/tmp/gloom-fn-saved-copies");
 const unreachable = () => new DataServiceUnreachableError(Object.assign(new Error("Unable to connect. Is the computer able to access the url?"), { code: "ConnectionRefused" }));
 const spies: Array<{ mockRestore(): void }> = [];
 const profiles: AppPersistence[] = [];
+const unexpectedRequests: string[] = [];
 afterEach(() => {
+  setCloudApiFetchTransport(null);
   setHttpFetchTransport(null);
   for (const spy of spies.splice(0)) spy.mockRestore();
   for (const profile of profiles.splice(0)) profile.close();
   process.exitCode = 0;
+  expect(unexpectedRequests.splice(0)).toEqual([]);
 });
 
 /** One profile's database across runs: each run closes what it opened, so it stays open until the test ends. */
@@ -222,6 +228,21 @@ test("fn AUCT answers a failed refresh from the board an earlier run read, sayin
 // Both said "saved copy from" over a refusal: VIX over a FRED series Gloom Cloud no longer serves or a
 // refused session, G over a board route the server stopped serving ("not available yet" before).
 test("fn VIX and fn G end with the saved-copy line after an outage, and say a refusal instead of covering it", async () => {
+  const rejectRequest = (request: string): never => {
+    unexpectedRequests.push(request);
+    throw new Error(`Unexpected network request: ${request}`);
+  };
+  const correlationUrl = `${getCloudApiBaseUrl()}/cloud/iv/implied-correlation`;
+  setCloudApiFetchTransport(async (url, init) => {
+    const method = init?.method ?? "GET";
+    if (method === "GET" && url === correlationUrl) return Response.json({ series: [] });
+    return rejectRequest(`${method} ${url}`);
+  });
+  spies.push(spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const request = input instanceof Request ? input : null;
+    return rejectRequest(`${init?.method ?? request?.method ?? "GET"} ${request?.url ?? input}`);
+  }));
+
   let failure: unknown = null;
   const history = (id: string) => [17, 18, 19].map((value, day) => ({ date: `2026-09-${16 + day}`, value: id === "VIXCLS" ? value : value + 3 }));
   const fred = spyOn(apiClient, "getCloudFredSeries").mockImplementation(async (id: string) => {
@@ -274,4 +295,34 @@ test("a plugin that keeps a command's persistence past the command never reaches
   const unreleased = createCommandPluginPersistence(store.resources, "plugin:test");
   expect(() => unreleased.setResource("board", "gas", { value: 3 }, policy)).not.toThrow();
   expect(unreleased.getResource("board", "coal", { allowExpired: true })).toBeNull();
+});
+
+test("a report built from a dataset copy read earlier is dated by that read, and as a saved copy once a refresh failed", async () => {
+  // INS rebuilds its rows field by field from a filing list the cache served: no mark survives, so the command keeps a ledger.
+  const at = (minutesAgo: number) => Date.now() - minutesAgo * 60_000;
+  const copy = (fetchedAt: number, staleAt: number): CachedValue<{ filings: number }> => ({
+    value: { filings: 3 }, fetchedAt, staleAt, expiresAt: fetchedAt + 86_400_000, source: "test",
+  });
+  const kept = copy(at(20), Date.now() + 60_000);
+  const filings = new CachedQuery({ read: () => kept, datedByRetrieval: true });
+  const stale = copy(at(90), at(30));
+  const holders = new CachedQuery({ read: () => stale, fetch: async () => { throw unreachable(); }, datedByRetrieval: true });
+  const quotes = new CachedQuery({ read: () => copy(at(120), Date.now() + 60_000) });
+  const line = () => deriveRenderedFreshness({}, { footerText: "", cellTimes: [] });
+
+  await collectSavedCopies(async () => {
+    const served = await filings.load();
+    expect(served.value).toEqual({ filings: 3 });
+    expect(retrievedAtOf(served.value)).toBe(kept.fetchedAt);
+    // A quote carries its own time; its cached copy dates nothing.
+    expect(retrievedAtOf((await quotes.load()).value)).toBeNull();
+    expect(line()).toMatchObject({ retrievedAt: new Date(kept.fetchedAt).toISOString() });
+    expect(line().savedAt).toBeUndefined();
+    await holders.load();
+    expect(line()).toMatchObject({ retrievedAt: new Date(stale.fetchedAt).toISOString(), savedAt: new Date(stale.fetchedAt).toISOString() });
+  });
+  // The next command starts with none.
+  await collectSavedCopies(async () => {
+    expect(Date.parse(line().retrievedAt)).toBeGreaterThan(kept.fetchedAt);
+  });
 });

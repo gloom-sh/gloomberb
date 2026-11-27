@@ -1,6 +1,7 @@
 import type { HeadlessBundleResult, HeadlessPaneColumn } from "../../../types/headless";
 import { MISSING_VALUE, formatPercent } from "../../../utils/format";
 import { NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
+import { formatDay, formatDaysInText } from "../../../utils/day-format";
 import { TOKEN_YIELD_NOTE, type DividendData } from "./client";
 import { carriedDateText, formatDividendYield, growthPaymentsDetail, PAYOUT_BASIS, PAYOUT_NOT_MEANINGFUL, trailingPaymentsText } from "./view";
 import type { FundBondFacts } from "../../../api-client/fund-facts";
@@ -215,7 +216,8 @@ const ratio = (value: unknown) => formatDividendYield(typeof value === "number" 
 const growth = (key: "growth1Y" | "growth3Y", notMeaningful = NOT_MEANINGFUL_TEXT.toLowerCase()) => (value: unknown, row: Record<string, unknown>) =>
   typeof value !== "number" && row[`${key}NotMeaningful`] === true ? notMeaningful
     : typeof value !== "number" && typeof row[`${key}Payments`] === "string" ? "n/a" : formatPercent(typeof value === "number" ? value : undefined);
-const day = (value: unknown) => typeof value === "string" && value ? value : MISSING_VALUE;
+// A day reads day first, as tables write it; the export keeps the ISO day. Other words (a tenor) stay as they are.
+const day = (value: unknown) => typeof value === "string" && value ? formatDay(value) : MISSING_VALUE;
 
 const RANKING_COLUMNS: HeadlessPaneColumn[] = [
   { key: "symbol", header: "Ticker", shrink: false },
@@ -227,7 +229,7 @@ const RANKING_COLUMNS: HeadlessPaneColumn[] = [
     // CSV and NDJSON say `n/m` where JSON has null; the text report draws `N/M` as P/E does.
     format: (value, row) => row.payoutNotMeaningful === true ? PAYOUT_NOT_MEANINGFUL.toLowerCase() : ratio(value),
     textFormat: (value, row) => row.payoutNotMeaningful === true ? PAYOUT_NOT_MEANINGFUL : ratio(value),
-    description: "Trailing twelve-month dividends over trailing twelve-month diluted EPS, as the source states it. N/M when known trailing EPS is non-positive." },
+    description: "Trailing twelve-month dividends over trailing twelve-month diluted EPS: the distributions paid in the last 12 months over the EPS the P/E is on, in the quote's currency. N/M when known trailing EPS is non-positive." },
   { key: "growth1Y", header: "1Y growth", align: "right", format: growth("growth1Y"), textFormat: growth("growth1Y", NOT_MEANINGFUL_TEXT),
     description: "Trailing twelve-month cash per share against a year earlier; N/M when the year earlier paid nothing; n/a when either year holds fewer payments than the cadence pays." },
   { key: "growth3Y", header: "3Y CAGR", align: "right", format: growth("growth3Y"), textFormat: growth("growth3Y", NOT_MEANINGFUL_TEXT),
@@ -277,11 +279,13 @@ function rankingColumns(bonds: boolean, tax = false): HeadlessPaneColumn[] {
 }
 
 /** Shown once a row is incomplete, so a missing figure never reads as a non-payer's. */
-const NOTE_COLUMN: HeadlessPaneColumn = { key: "note", header: "Note", format: (value) => typeof value === "string" ? value : "",
+// Their days read first in the text; JSON and CSV keep them in ISO.
+const noteText = (value: unknown) => typeof value === "string" ? formatDaysInText(value) : "";
+const NOTE_COLUMN: HeadlessPaneColumn = { key: "note", header: "Note", format: (value) => typeof value === "string" ? value : "", textFormat: noteText,
   description: "What the read of this ticker is missing: not read, no cash history (yields and growth), or no summary (forward yield, payout, pay date); a forward yield read from fundamentals instead is dated by its ex-date." };
 
 /** Shown once a regular payer's trailing year holds fewer payments than its cadence pays, which says nothing is missing from the read itself. */
-const YIELD_BASIS_COLUMN: HeadlessPaneColumn = { key: "yieldBasis", header: "Yield basis", format: (value) => typeof value === "string" ? value : "",
+const YIELD_BASIS_COLUMN: HeadlessPaneColumn = { key: "yieldBasis", header: "Yield basis", format: (value) => typeof value === "string" ? value : "", textFormat: noteText,
   description: "How many payments the trailing yield counts when a regular payer's year holds fewer than its cadence pays (a gap in its ex-dates), and a forward yield that is the trailing year's regular payments when they differ too widely for one to be annualized." };
 
 /** `fn DVD A B C`: one table of every symbol, ranked by trailing yield; with `--tax-rate`, each fund's bond and tax columns. */
@@ -313,7 +317,7 @@ export function projectDividendRanking(entries: readonly DividendRankingEntry[],
       rankedBy: "trailingYield",
       symbols: entries.map((entry) => entry.symbol),
       yieldMethod: "Cash distributions with ex-dates in the preceding 12 months, one payment per period for a regular cadence, divided by the reference share price, in the listing's own currency.",
-      payoutMethod: "Trailing twelve-month dividends over trailing twelve-month diluted EPS, as the source states it; N/M (not meaningful) when that EPS is zero or negative.",
+      payoutMethod: "Trailing twelve-month dividends over trailing twelve-month diluted EPS: the distributions paid in the last 12 months over the EPS the P/E is on, both in the quote's currency (the source's stated ratio where either cannot be read in it); N/M (not meaningful) when that EPS is zero or negative.",
       growthMethod: "Trailing twelve-month cash per share now against one and three years before; 3Y is a compound annual rate.",
       payDateMethod: "Pay date of the next declared distribution; past distributions carry ex-dates only.",
       ...bonds ? { secYieldMethod: `A bond fund's 30-day SEC yield as its sponsor publishes it, dated by secYieldAsOf, as a ratio like the other yields; its trailingYield and forwardYield are distribution yields, ${NOT_SEC_YIELD}.` } : {},

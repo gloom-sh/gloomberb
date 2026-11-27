@@ -1,11 +1,14 @@
+import { jpxReport, jpxSymbol } from "./jpx";
+import { balanceListing, balanceReport, readExchangeBalances } from "./exchange-balances";
+import { sfcSymbol, sfcReport } from "./sfc";
 import type {
   HeadlessPaneColumn,
   HeadlessPaneContext,
   HeadlessPaneDefinition,
   HeadlessPaneLoadArgs,
 } from "../../../types/plugin";
-import { DATE_OPTION_EXAMPLES, isoDateOption } from "../../../utils/calendar-date";
-import { MISSING_VALUE, formatCompact, formatNumber } from "../../../utils/format";
+import { DATE_OPTION_EXAMPLES } from "../../../utils/calendar-date";
+import { MISSING_VALUE, formatCompact } from "../../../utils/format";
 import type { ShortInterestResult } from "./client";
 import {
   buildRows,
@@ -15,38 +18,19 @@ import {
 import { shortInterestFreshness, shortInterestPublished } from "./schedule";
 import type { ShortInterestRecord } from "./types";
 import { loadShortInterestWithFloat } from "./watch-client";
-import { REPORT_ROWS, REPORT_SORT } from "../shared/headless-options";
+import { dateOption, enumOption, limitOption, REPORT_SORT } from "../shared/headless-options";
+import { compactCell, numberCell, numCol } from "../shared/headless-columns";
 
 const SHORT_INTEREST_COLUMNS: HeadlessPaneColumn[] = [
   { key: "settlementDate", header: "Date" },
   // When FINRA published the settlement: what a trader could see that day.
   { key: "publishedDate", header: "Published" },
-  {
-    key: "sharesShort",
-    header: "Shares Short",
-    align: "right",
-    format: (value) => formatCompact(Number(value)),
-  },
-  {
-    key: "daysToCover",
-    header: "Days to cover",
-    align: "right",
-    format: (value) => value == null ? MISSING_VALUE : formatNumber(Number(value), 2),
-  },
-  {
-    key: "averageDailyVolume",
-    header: "Avg Daily Vol",
-    align: "right",
-    format: (value) => value == null ? MISSING_VALUE : formatCompact(Number(value)),
-  },
-  {
-    key: "shortPercentFloat",
-    header: "% Float",
-    align: "right",
-    format: (value) => value == null ? MISSING_VALUE : `${formatNumber(Number(value), 2)}%`,
-  },
+  numCol("sharesShort", "Shares Short", (value) => formatCompact(Number(value))),
+  numCol("daysToCover", "Days to cover", numberCell(2)),
+  numCol("averageDailyVolume", "Avg Daily Vol", compactCell()),
+  numCol("shortPercentFloat", "% Float", numberCell(2, { suffix: "%" })),
   // The day of the share count the float is held within.
-  { key: "floatAsOf", header: "Float As Of", align: "right" },
+  numCol("floatAsOf", "Float As Of"),
 ];
 
 export interface ShortInterestHeadlessDependencies {
@@ -75,7 +59,7 @@ export function createShortInterestHeadless(
     argument: {
       kind: "ticker",
       placeholder: "ticker",
-      description: "US equity ticker.",
+      description: "Equity ticker for the US, mainland China, Hong Kong, Japan, Korea or Taiwan.",
     },
     discovery: {
       limitations: [
@@ -83,40 +67,28 @@ export function createShortInterestHeadless(
         "Percent of float is each settlement's shares short over the float of its day: the 10-K or 10-Q share count known when FINRA published it, at the part of today's count that floats; the latest is over the current float. A settlement no count was known for stays blank.",
       ],
     },
+    additionalListingVenues: ["HKEX", "JPX", "TWSE", "TPEX", "SSE", "SZSE", "KRX", "KOSDAQ"],
     usListingsOnly: "FINRA short interest",
     // FINRA's settlements count OTC securities' shares short too: 0700.HK is offered TCEHY.
     usListingsOtc: true,
     options: [
-      {
-        key: "order",
-        shot: REPORT_SORT,
-        description: "Settlement date order.",
-        type: "enum",
-        values: [{ value: "newest" }, { value: "oldest" }],
-        defaultValue: "newest",
-      },
-      {
-        key: "asOf",
-        type: "string",
-        placeholder: "date",
-        description: `Only the settlements FINRA had published by this date, as ${DATE_OPTION_EXAMPLES}, each on the share count known then.`,
-        normalize: (value) => isoDateOption(value, "as-of"),
-      },
-      {
-        key: "limit",
-        shot: REPORT_ROWS,
-        aliases: ["count", "rows"],
-        description: "Maximum settlement rows.",
-        type: "integer",
-        defaultValue: 24,
-        minimum: 1,
-        maximum: 100,
-      },
+      enumOption("order", ["newest", "oldest"], { shot: REPORT_SORT, description: "Settlement date order.", defaultValue: "newest" }),
+      dateOption("asOf", { flagName: "as-of", description: `Only FINRA settlements published or exchange reports observed by this date, as ${DATE_OPTION_EXAMPLES}.` }),
+      limitOption({ aliases: ["count", "rows"], description: "Maximum settlement rows.", defaultValue: 24, maximum: 100 }),
     ],
     columns: SHORT_INTEREST_COLUMNS,
     describe: (args) => `Short Interest | ${args.symbols[0]}`,
     async load(args, ctx) {
       const symbol = args.symbols[0]!;
+      const balances = balanceListing(symbol);
+      const cutoff = typeof args.options.asOf === "string" ? args.options.asOf : undefined;
+      const jp = jpxSymbol(symbol);
+      if (jp) return jpxReport(await ctx.apiClient.getJpxShortPositions(jp, cutoff), args, cutoff);
+      if (balances) return balanceReport(await readExchangeBalances(ctx.apiClient, balances.symbol, balances.exchange, cutoff), args, cutoff);
+      const hk = sfcSymbol(symbol);
+      if (hk) {
+        return sfcReport(await ctx.apiClient.getSfcShortPositions(hk, cutoff), args, cutoff);
+      }
       const loaded = await dependencies.loadRecords(symbol, args, ctx);
       const { records, source, cloudSessionRequired } = Array.isArray(loaded)
         ? { records: loaded, source: undefined, cloudSessionRequired: false }

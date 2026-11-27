@@ -4,11 +4,11 @@ import type { ConnectionHealthRegistry } from "../../../core/connection-health";
 import type { DividendMetrics, DividendPayment, GrowthPayments } from "./types";
 import { resolveCurrencyUnit } from "../../../utils/currency-units";
 import { calendarMonthsBefore } from "../../../utils/calendar-date";
-import { cashDistribution, combinedPaymentTimes, dividendReferencePrice, dividendYieldAt, inferCadence, trailingCashAt, trailingDividendRate, trailingPayments as countedTrailingPayments, trailingPaymentShortfall, unevenRegularPayments } from "../../../utils/trailing-dividend";
+import { cashDistribution, combinedPaymentTimes, dividendReferencePrice, dividendYieldAt, inferCadence, statedCadence, trailingCashAt, trailingDividendRate, trailingPayments as countedTrailingPayments, trailingPaymentShortfall, trailingSpecialCash, unevenRegularPayments, type DistributionCadence } from "../../../utils/trailing-dividend";
 import { dividendQuotePriceMetadata } from "./reference-price";
 import { mapQuote } from "../../../sources/gloomberb-cloud/normalizers";
 import { regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
-import { declaredDividends } from "../../../utils/declared-dividends";
+import { declaredDividends, dividendNoticeSource } from "../../../utils/declared-dividends";
 import { atSourcePrecision, cashInMajorUnits } from "../../../utils/dividend-cash";
 import { lapsedDividend, monthlyHistoryEnd } from "../../../utils/forward-dividend";
 import type { DeclaredCash, DeclaredDividendAction, TickerFinancials } from "../../../types/financials";
@@ -128,11 +128,21 @@ export function toDividendPayment(
   };
 }
 
-/** A row's publisher when the server names one (a fund's sponsor), else null. */
-function distributionSource(value: unknown): { publisher: string; url: string } | null {
-  const source = value as { publisher?: unknown; url?: unknown } | null | undefined;
-  return typeof source?.publisher === "string" && source.publisher.trim() && typeof source.url === "string"
-    ? { publisher: source.publisher.trim(), url: source.url } : null;
+/**
+ * The dividends a history row holds by its issuer's own announcement forms
+ * (Gloom Cloud's `parts` of an HKEX row): each with its amount, whether it is
+ * a special and the form's type, summing to the row. Null for a row without
+ * them, or with parts that are no cash or do not sum to it.
+ */
+function formParts(value: unknown, amount: number): { amount: number; special: boolean; type: string }[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const parts = value.flatMap((part) => {
+    const { amount: cash, special, type } = (part ?? {}) as { amount?: unknown; special?: unknown; type?: unknown };
+    return typeof cash === "number" && Number.isFinite(cash) && cash > 0 && typeof special === "boolean"
+      ? [{ amount: cash, special, type: typeof type === "string" ? type : "" }] : [];
+  });
+  const sum = parts.reduce((total, part) => total + part.amount, 0);
+  return parts.length === value.length && Math.abs(sum - amount) <= 1e-6 * Math.max(1, amount) ? parts : null;
 }
 
 /**
@@ -222,10 +232,6 @@ export async function fetchDividendData(
     : null;
   const statedFields = !summary && stated && (!cashCurrency || stated.currency === cashCurrency) ? statedRateSummary(stated) : null;
   const quoteFields = summary ?? statedFields;
-  let summaryError = !summary ? unavailableDividendSummary(triedAt, { forward: quoteFields != null, payDate: !!actions?.declaredCash?.announced?.payDate })
-    : response.data.summaryError ?? ([summary.exDividendDate, summary.dividendDate]
-      .some((timestamp) => timestamp != null && reportedDividendDate(timestamp) === null)
-      ? INVALID_DIVIDEND_SUMMARY_DATE : undefined);
   const summaryUnit = resolveCurrencyUnit(quoteFields?.currency);
   const currency = cashCurrency || summaryUnit.currency;
   let historyError = !actions && response.data.historyError ? unavailableDividendHistory(triedAt) : response.data.historyError;
@@ -239,21 +245,29 @@ export async function fetchDividendData(
   const convertedSubUnit = convertedFrom && sourceUnit && resolveCurrencyUnit(sourceUnit).divisor !== 1 ? sourceUnit : undefined;
   const declared = actions && cashCurrency ? declaredDividends(actions) : [];
   const distributions = actions ? [...actions.dividends, ...declared.filter((row) => declaredCash.has(row.exDate) && Date.parse(row.exDate) <= Date.now())] : [];
+  // A row its issuer's forms split is one payment per dividend they state, a special typed as one.
+  const partsOf = (action: (typeof distributions)[number]) => "parts" in action ? formParts(action.parts, action.amount) : null;
   const listed = cashCurrency ? distributions.flatMap(action => {
     const payment = toDividendPayment(action.exDate, action.amount, cashCurrency);
     const declared = declaredCash.get(action.exDate);
-    const source = distributionSource("source" in action ? action.source : undefined);
-    return payment ? [{ ...payment, paymentDate: action.payDate ? reportedDividendDate(Date.parse(action.payDate) / 1000) : null,
+    const source = dividendNoticeSource(action.source);
+    const row = payment ? { ...payment, paymentDate: action.payDate ? reportedDividendDate(Date.parse(action.payDate) / 1000) : null,
       recordDate: action.recordDate ? reportedDividendDate(Date.parse(action.recordDate) / 1000) : null,
       ...(declared ? { declared } : {}), ...("cashEstimate" in action && action.cashEstimate ? { cashEstimate: action.cashEstimate } : {}),
-      ...(source ? { source } : {}) }] : [];
+      ...(source ? { source } : {}) } : null;
+    const parts = row && partsOf(action);
+    if (row && parts) return parts.map((part) => ({ ...row, amount: part.amount, type: part.special ? "special" as const : "cash" as const,
+      ...(part.special ? { special: true as const } : {}), formTyped: true as const, ...(part.type ? { formType: part.type } : {}),
+      ...(declared && row.amount > 0 ? { declared: { ...declared, amount: declared.amount * part.amount / row.amount } } : {}) }));
+    return row ? [row] : [];
   }).sort((a, b) => b.exDate.getTime() - a.exDate.getTime()) : [];
   // A regular payment and an extra one on one ex-date are one row of the history: the row says it is both.
   const combined = combinedPaymentTimes(listed);
   const merged = combined.size ? listed.map((payment) => combined.has(payment.exDate.getTime()) ? { ...payment, combined: true as const } : payment) : listed;
   // A declared row is the issuer's (or the server's) own: it says itself whether its conversion is fixed.
   const payments = convertedFrom ? withUnfixedConversions(merged, quoteFields, cashCurrency, new Set(declared.map((row) => row.exDate))) : merged;
-  if (!historyError && actions && (actions.coverage?.dividends === "unavailable" || payments.length !== distributions.length)) {
+  const rows = distributions.reduce((count, action) => count + (partsOf(action)?.length ?? 1), 0);
+  if (!historyError && actions && (actions.coverage?.dividends === "unavailable" || payments.length !== rows)) {
     // A read with no rows is not an incomplete one.
     historyError = actions.dividends.length === 0 ? unavailableDividendHistory(triedAt) : incompleteDividendHistory(triedAt);
   }
@@ -296,9 +310,11 @@ export async function fetchDividendData(
       metrics = repriceDividendMetrics({ ...metrics, forwardRate: atSourcePrecision(row.amount * annualCount) }, price);
     }
   }
-  if (!summary && metrics.forwardRate != null) {
-    summaryError = unavailableDividendSummary(triedAt, { forward: true, payDate: !!announced?.payDate });
-  }
+  const summaryError = !summary
+    ? unavailableDividendSummary(triedAt, { forward: quoteFields != null || metrics.forwardRate != null, payDate: metrics.nextPayDate != null })
+    : response.data.summaryError ?? ([summary.exDividendDate, summary.dividendDate]
+      .some((timestamp) => timestamp != null && reportedDividendDate(timestamp) === null)
+      ? INVALID_DIVIDEND_SUMMARY_DATE : undefined);
   if (metrics.forwardRate != null && metrics.forwardBasis === "uneven" && metrics.trailingEstimates?.length) {
     metrics.forwardEstimate = metrics.trailingEstimates.at(-1);
   } else if (metrics.forwardRate != null && metrics.forwardBasis !== "uneven" && convertedFrom && (!announced || announced.paidAmount == null || !annualCount)) {
@@ -373,6 +389,7 @@ export function buildDividendMetrics(
     declared?: readonly DeclaredDividendAction[] } = {},
 ): DividendMetrics {
   const now = options.now ?? new Date();
+  const declared = options.declared ?? [];
   const eligible = payments.filter((payment) => payment.exDate <= now && Number.isFinite(payment.amount) && payment.amount > 0);
   // The trailing rate every trailing yield reads (trailingDividendRate), fundamentals' for a fund included.
   const trailingRate = options.historyAvailable !== false
@@ -380,6 +397,8 @@ export function buildDividendMetrics(
     : options.summaryRatesComparable !== false ? quoteFields?.trailingAnnualDividendRate ?? null : null;
   const trailingEstimates = options.historyAvailable !== false
     ? countedTrailingPayments(payments, now).counted.flatMap((payment) => payment.cashEstimate ? [payment.cashEstimate] : []) : [];
+  // The specials the issuer's forms type in the year, which the trailing rate counts and the forward one never does.
+  const trailingSpecial = options.historyAvailable !== false ? atSourcePrecision(trailingSpecialCash(payments, now)) : 0;
   const statedRate = options.summaryRatesComparable !== false ? quoteFields?.forwardAnnualDividendRate ?? null : null;
   const statedAsOf = statedRate != null && /^\d{4}-\d{2}-\d{2}$/.test(quoteFields?.forwardRateAsOf ?? "")
     ? quoteFields!.forwardRateAsOf! : null;
@@ -389,12 +408,18 @@ export function buildDividendMetrics(
   if (reportedExDate && reportedExDate <= now) pastExDates.push(reportedExDate.getTime());
   const latestExDate = pastExDates.length > 0 ? new Date(Math.max(...pastExDates)) : null;
   const upcomingExDates = payments.filter((payment) => payment.exDate > now).map((payment) => payment.exDate.getTime());
+  const declaredExDates = declared.map((row) => Date.parse(row.exDate)).filter((time) => time > now.getTime());
+  upcomingExDates.push(...declaredExDates);
   if (reportedExDate && reportedExDate > now) upcomingExDates.push(reportedExDate.getTime());
   const nextExDividendDate = upcomingExDates.length > 0 ? new Date(Math.min(...upcomingExDates)) : null;
 
   const reportedPayDate = reportedDividendDate(quoteFields?.dividendDate ?? null);
   const today = new Date(now.toISOString().slice(0, 10));
   const paymentDates = payments.flatMap((payment) => payment.paymentDate && payment.paymentDate >= today ? [payment.paymentDate] : []);
+  for (const row of declared) {
+    const date = new Date(row.payDate ?? "");
+    if (date >= today) paymentDates.push(date);
+  }
   if (reportedPayDate && reportedPayDate >= today) paymentDates.push(reportedPayDate);
   const nextPayDate = paymentDates.length ? new Date(Math.min(...paymentDates.map((date) => date.getTime()))) : null;
   // A date the summary carries from the company's other listing names it, where it is the one shown.
@@ -405,7 +430,6 @@ export function buildDividendMetrics(
 
   // A dividend that has stopped has no forward rate, whatever is still stated for it.
   // Without a usable history only the latest date known says it, on the annual window.
-  const declared = options.declared ?? [];
   // A monthly payer's history that stops short says so, and its forward rate, trailing yield and last ex-date stop with it:
   // a rate stated for a distribution the history does not hold (IEF's as of 2026-11-02 beside its 2026-09-01) is not shown.
   const historyEnd = options.historyAvailable !== false
@@ -430,14 +454,18 @@ export function buildDividendMetrics(
 
   // A payout over zero or negative earnings (ECC's 2000% beside an EPS of -1.30) is not a payout, whatever the source states.
   const payoutNotMeaningful = typeof quoteFields?.trailingEps === "number" && Number.isFinite(quoteFields.trailingEps) && quoteFields.trailingEps <= 0;
+  // A young history's two ex-dates show one gap: the stated rate says its cadence where it reads one (statedCadence).
+  const stated = options.historyAvailable !== false && statedRate != null
+    ? statedCadence(eligible, now, { annualRate: statedRate, exDate: statedAsOf ? new Date(`${statedAsOf}T00:00:00Z`) : null }) : null;
   // A trailing yield over a hole in a regular payer's history says how many payments it counts; a stopped dividend has said so.
-  const trailingPayments = options.historyAvailable !== false && !lapse ? trailingPaymentShortfall(eligible, now) : null;
+  const trailingPayments = options.historyAvailable !== false && !lapse ? trailingPaymentShortfall(eligible, now, stated) : null;
 
   return repriceDividendMetrics({
     trailingYield: null,
     forwardYield: null,
     trailingRate,
     ...(trailingEstimates.length ? { trailingEstimates } : {}),
+    ...(trailingSpecial > 0 ? { trailingSpecial } : {}),
     forwardRate,
     forwardRateAsOf,
     ...(uneven ? { forwardBasis: "uneven" as const } : {}),
@@ -451,7 +479,7 @@ export function buildDividendMetrics(
     ...(growth3Y?.shortfall ? { growth3YPayments: growth3Y.shortfall } : {}),
     ...(growth1Y?.notMeaningful ? { growth1YNotMeaningful: true } : {}),
     ...(growth3Y?.notMeaningful ? { growth3YNotMeaningful: true } : {}),
-    paymentFrequency: options.historyAvailable !== false ? inferFrequency(eligible, now) : null,
+    paymentFrequency: options.historyAvailable !== false ? inferFrequency(eligible, now, stated) : null,
     lastExDividendDate,
     nextExDividendDate,
     nextPayDate,
@@ -493,7 +521,7 @@ function computeGrowth(payments: DividendPayment[], years: number, now: Date): {
   return { growth: Math.pow(recent / prior, 1 / years) - 1 };
 }
 
-function inferFrequency(payments: DividendPayment[], now: Date): DividendMetrics["paymentFrequency"] {
+function inferFrequency(payments: DividendPayment[], now: Date, stated: DistributionCadence | null = null): DividendMetrics["paymentFrequency"] {
   if (!payments.some((payment) => payment.exDate > calendarMonthsBefore(now, 12))) return null;
-  return inferCadence(payments, now);
+  return stated ?? inferCadence(payments, now);
 }
