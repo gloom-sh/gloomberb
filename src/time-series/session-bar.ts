@@ -186,19 +186,26 @@ export function withSessionBar(
   return points;
 }
 
+export function verifiedUsDailyClose(last: PricePoint | undefined, quote: Quote | null | undefined, options: SessionBarOptions): { close: number; time: number } | null {
+  const venue = options.venue || quote?.listingExchangeName || quote?.exchangeName;
+  if (!last || !quote || !isUsCashListing(venue, quote.instrumentType || options.assetCategory) || quote.symbol.startsWith("^")) return null;
+  const time = barTime(last);
+  if (!Number.isFinite(time) || !Number.isFinite(quote.lastUpdated) || quote.lastUpdated > options.now) return null;
+  const day = calendarBarStart(time, "1d", venue);
+  const bell = regularSessionCloseOn(venue, day);
+  if (bell === null || quote.lastUpdated < bell) return null;
+  const close = quote.regularCloseSessionDate === day && positive(quote.regularClose) ? quote.regularClose
+    : quote.lastUpdated === bell && intradayQuoteMembership(quote, venue, false)?.time === bell - 1 ? quote.price : undefined;
+  return positive(close) && !hasLikelyQuoteUnitMismatch({ currency: quote.currency, price: last.close }, { currency: quote.currency, price: close })
+    ? { close, time: bell } : null;
+}
+
 /** Verify only a daily cash row's close: today's history has no regular-session provenance for its other fields. */
 export function reconcileUsDailyClose(points: PricePoint[], quote: Quote | null | undefined, options: SessionBarOptions): PricePoint[] {
   const last = points.at(-1);
-  const venue = options.venue || quote?.listingExchangeName || quote?.exchangeName;
-  if (!last || !quote || !isUsCashListing(venue, quote.instrumentType || options.assetCategory) || quote.symbol.startsWith("^")) return points;
-  const time = barTime(last);
-  if (!Number.isFinite(time) || !Number.isFinite(quote.lastUpdated) || quote.lastUpdated > options.now) return points;
-  const day = calendarBarStart(time, "1d", venue);
-  const bell = regularSessionCloseOn(venue, day);
-  if (bell === null || quote.lastUpdated < bell) return points;
-  const close = quote.regularCloseSessionDate === day && positive(quote.regularClose) ? quote.regularClose
-    : quote.lastUpdated === bell && intradayQuoteMembership(quote, venue, false)?.time === bell - 1 ? quote.price : undefined;
-  if (!positive(close) || hasLikelyQuoteUnitMismatch({ currency: quote.currency, price: last.close }, { currency: quote.currency, price: close })) return points;
+  const observation = verifiedUsDailyClose(last, quote, options);
+  if (!last || !observation) return points;
+  const { close } = observation;
   if (!last.partial && last.close === close && last.open == null && last.high == null && last.low == null
     && last.volume == null && last.venueVolume == null && last.volumeBasis == null) return points;
   return [...points.slice(0, -1), { date: last.date, close }];

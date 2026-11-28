@@ -8,39 +8,34 @@ import { buildCorrelationMatrix, buildCorrelationSeries, buildGeoCorrelationSeri
 import { geoSeriesToken, loadGeoCorrelationHistory } from "./geo";
 import { buildRelationshipAnalysis, DEFAULT_RELATIONSHIP_SECOND_SYMBOL } from "./relationship/model";
 import { paneSchemas } from "./headless-schema";
-import { CORRELATION_PRICE_RETURN_NOTE, CORRELATION_RETURN_BASIS, GEO_CORRELATION_CHANGE_BASIS, loadCorrelationHistory, thinCorrelationNote, unfinishedBarFreshness } from "./history";
+import { CORRELATION_PRICE_RETURN_NOTE, CORRELATION_RETURN_BASIS, GEO_CORRELATION_CHANGE_BASIS, correlationBarFreshness, loadCorrelationHistory, thinCorrelationNote } from "./history";
 import type { HeadlessPaneContext } from "../../../types/headless";
-import type { PricePoint } from "../../../types/financials";
 import { newestReportTime } from "../../../utils/utc-time";
 import { DAILY_CLOSES } from "../shared/report-freshness";
-
-async function loadHistory(ctx: HeadlessPaneContext, key: string, range: TimeRange) {
-  const { symbol, exchange } = await resolveHeadlessInstrument(ctx, key);
-  return loadCorrelationHistory(ctx.marketData, symbol, exchange ?? "", range,
-    ctx.refresh ? { cacheMode: "refresh" } : undefined);
-}
 
 /**
  * Daily closes with the exchange the symbol trades on, which the session note
  * needs. A symbol that is not in the local data names no exchange, so its
  * quote says where it lists; a missing quote only leaves the note out.
  */
-async function loadListedHistory(ctx: HeadlessPaneContext, key: string, range: TimeRange) {
+async function loadListedHistory(ctx: HeadlessPaneContext, key: string, range: TimeRange, alwaysQuote = false) {
   const { symbol, exchange } = await resolveHeadlessInstrument(ctx, key);
-  const [points, quote] = await Promise.all([
-    loadHistory(ctx, key, range),
-    (async () => ctx.marketData.getQuote(symbol, exchange ?? "", ctx.refresh ? { cacheMode: "refresh" } : undefined))().catch(logFailure("correlation", "Listing quote failed", null)),
-  ]);
-  return { exchange: exchange || quote?.listingExchangeName || quote?.exchangeName || "", points, quotedAt: quote?.lastUpdated ?? null };
+  const context = ctx.refresh ? { cacheMode: "refresh" as const } : undefined;
+  const readQuote = async () => ctx.marketData.getQuote(symbol, exchange ?? "", context);
+  const quoteOnFailure = logFailure("correlation", "Listing quote failed", null);
+  const pendingQuote = alwaysQuote ? readQuote().catch(quoteOnFailure) : null;
+  const points = await loadCorrelationHistory(ctx.marketData, symbol, exchange ?? "", range, context);
+  const quote = await (pendingQuote ?? (points.at(-1)?.partial ? readQuote().catch(quoteOnFailure) : null));
+  return { exchange: exchange || quote?.listingExchangeName || quote?.exchangeName || "", points, quote };
 }
 
 /** A ticker's daily closes, or a map series' daily values read straight from the Cloud client. */
-async function loadCorrelationInput(ctx: HeadlessPaneContext, key: string, range: TimeRange, onBars?: (bars: PricePoint[]) => void): Promise<CorrelationSeries> {
+async function loadCorrelationInput(ctx: HeadlessPaneContext, key: string, range: TimeRange, onHistory: (history: Awaited<ReturnType<typeof loadListedHistory>>) => void): Promise<CorrelationSeries> {
   const geo = geoSeriesToken(key);
   if (!geo) {
-    const bars = await loadHistory(ctx, key, range);
-    onBars?.(bars);
-    return buildCorrelationSeries(key, bars);
+    const history = await loadListedHistory(ctx, key, range);
+    onHistory(history);
+    return buildCorrelationSeries(key, history.points);
   }
   const request = <T,>(path: string, init?: RequestInit) => ctx.apiClient.geo<T>(path, { ...init, signal: init?.signal ?? ctx.signal });
   return buildGeoCorrelationSeries(key, await loadGeoCorrelationHistory(request, geo, range, ctx.signal));
@@ -58,8 +53,8 @@ export const correlationHeadless: HeadlessPaneDefinition<"rows"> = {
   ],
   async load({ symbols, options }, ctx) {
     const range = (options.rangePreset ?? "1Y") as TimeRange;
-    const bars = new Map<string, PricePoint[]>();
-    const loaded = await loadHeadlessSymbols(symbols, ctx, (symbol) => loadCorrelationInput(ctx, symbol, range, (points) => bars.set(symbol, points)));
+    const histories = new Map<string, Awaited<ReturnType<typeof loadListedHistory>>>();
+    const loaded = await loadHeadlessSymbols(symbols, ctx, (symbol) => loadCorrelationInput(ctx, symbol, range, (history) => histories.set(symbol, history)));
     const bySymbol = new Map(loaded.entries.map(({ symbol, data }) => [symbol, data]));
     const matrix = buildCorrelationMatrix(symbols, bySymbol);
     const rows = symbols.flatMap((left, index) => symbols.slice(index + 1).map((right) => {
@@ -75,7 +70,7 @@ export const correlationHeadless: HeadlessPaneDefinition<"rows"> = {
     const asOf = newestReportTime(symbols.map((symbol) => bySymbol.get(symbol)?.prices.at(-1)?.dateKey));
     const rollNotes = correlationRollNotes(symbols, bySymbol);
     return {
-      freshness: { asOf, ...unfinishedBarFreshness([...bars.values()], asOf?.slice(0, 10)) },
+      freshness: { asOf, ...correlationBarFreshness([...histories.values()], asOf?.slice(0, 10)) },
       rows, unavailableSymbols,
       notes: [CORRELATION_PRICE_RETURN_NOTE, ...rollNotes],
       errors: [
@@ -113,7 +108,7 @@ export const relationshipHeadless: HeadlessPaneDefinition<"series"> = {
     const symbols = [args.symbols[0]!, args.symbols[1] ?? DEFAULT_RELATIONSHIP_SECOND_SYMBOL];
     const range = (args.options.range ?? "1Y") as TimeRange;
     const correlationWindow = Number(args.options.correlationWindow ?? 120);
-    const loaded = await loadHeadlessSymbols(symbols, ctx, (symbol) => loadListedHistory(ctx, symbol, range));
+    const loaded = await loadHeadlessSymbols(symbols, ctx, (symbol) => loadListedHistory(ctx, symbol, range, true));
     const listings = new Map(loaded.entries.map(({ symbol, data }) => [symbol, data]));
     const histories = new Map(loaded.entries.map(({ symbol, data }) => [symbol, data.points]));
     const analysis = buildRelationshipAnalysis(histories.get(symbols[0]!) ?? [], histories.get(symbols[1]!) ?? [], correlationWindow,
@@ -147,7 +142,7 @@ export const relationshipHeadless: HeadlessPaneDefinition<"series"> = {
         })),
         { key: "returnCount", label: "Shared returns", value: analysis.stats?.sampleSize ?? analysis.returns.length },
       ],
-      freshness: unfinishedBarFreshness([...histories.values()], analysis.aligned.at(-1)?.dateKey, [...listings.values()].map(({ quotedAt }) => quotedAt)) ?? {},
+      freshness: correlationBarFreshness([...listings.values()], analysis.aligned.at(-1)?.dateKey) ?? {},
       unavailableSymbols: [...new Set(unavailableSymbols)],
       errors: [...loaded.errors, ...(analysis.correlationUnavailableReason ? [analysis.correlationUnavailableReason] : [])],
       ...(analysis.rollNotes.length ? { notes: analysis.rollNotes } : {}),

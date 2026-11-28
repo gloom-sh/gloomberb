@@ -34,13 +34,17 @@ export type ChangeBasis = "return" | "difference";
  * source copied from the open, which nothing rebuilt (flag close copied).
  */
 export function dailyCloses(points: readonly PricePoint[]): DailyClose[] {
-  const byDate = new Map<string, number>();
+  return [...dailyCloseObservations(points)].map(([dateKey, point]) => ({ dateKey, close: point.close }));
+}
+
+export function dailyCloseObservations(points: readonly PricePoint[]): Map<string, PricePoint> {
+  const byDate = new Map<string, PricePoint>();
   for (const point of [...points].sort(comparePricePointsByDate)) {
     const dateKey = toDateKey(point);
     if (!dateKey || !Number.isFinite(point.close) || point.close <= 0 || pricePointIntegrity(point) || pricePointCloseCopied(point)) continue;
-    byDate.set(dateKey, point.close);
+    byDate.set(dateKey, point);
   }
-  return [...byDate].map(([dateKey, close]) => ({ dateKey, close }));
+  return byDate;
 }
 
 export interface AlignedDailyClose {

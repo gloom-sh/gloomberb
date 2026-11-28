@@ -2,9 +2,12 @@ import type { AssetDataProvider, MarketDataRequestContext } from "../../../types
 import type { TimeRange } from "../../../time-series/range";
 import type { ManualChartResolution } from "../../../time-series/resolution";
 import { clipPriceHistoryToRange } from "../../../time-series/history-window";
-import { DAY_SO_FAR_TEXT } from "../../../time-series/session-bar";
-import type { PricePoint } from "../../../types/financials";
+import { DAY_SO_FAR_TEXT, verifiedUsDailyClose } from "../../../time-series/session-bar";
+import { intradayQuoteMembership, isUsCashListing } from "../../../time-series/chart-data";
+import { isRegularSessionTime } from "../../../market-data/market/freshness";
+import type { PricePoint, Quote } from "../../../types/financials";
 import type { HeadlessPaneFreshness } from "../../../types/headless";
+import { dailyCloseObservations } from "./compute";
 
 /** Risk views need daily closes even when a chart preset defaults to intraday or weekly bars. */
 export const CORRELATION_HISTORY_RESOLUTION: ManualChartResolution = "1d";
@@ -19,35 +22,54 @@ export async function loadCorrelationHistory(
   return clipPriceHistoryToRange(points, range);
 }
 
-/**
- * What an analysis of daily closes says when its newest day is a bar the source
- * has not finished: a coin's UTC day or a future's session under way
- * (`partial`), or a future's last trade before its settlement (`unsettled`).
- * That day is no close, so the line calls the bars daily bars and says so, as
- * `history` does, instead of dating a close by it, and dates it by the newest
- * of `quotedAt` (its listings' quote times) on that day. Nothing when `day`
- * (the newest date the analysis uses) is a finished bar in every history.
- */
-export function unfinishedBarFreshness(
-  histories: ReadonlyArray<ReadonlyArray<Pick<PricePoint, "date" | "partial" | "unsettled">> | undefined>,
+interface CorrelationHistoryLeg {
+  exchange: string;
+  points: PricePoint[];
+  quote?: Quote | null;
+}
+
+export function correlationBarFreshness(
+  legs: readonly CorrelationHistoryLeg[],
   day: string | null | undefined,
-  quotedAt: ReadonlyArray<number | null | undefined> = [],
   now = Date.now(),
 ): Pick<HeadlessPaneFreshness, "basis" | "note" | "asOf"> | null {
   if (!day) return null;
-  const bars = histories.flatMap((history) => history?.filter((point) => new Date(point.date).toISOString().slice(0, 10) === day) ?? []);
-  const note = bars.some((bar) => bar.partial) ? `the newest bar is ${DAY_SO_FAR_TEXT}`
-    : bars.some((bar) => bar.unsettled) ? "the newest bar is not yet settled" : null;
-  if (!note) return null;
-  // The bar is as of its last update, the newest quote of its day, as G dates one (not its midnight).
   const dayStart = Date.parse(`${day}T00:00:00Z`);
-  const updates = quotedAt.filter((time): time is number => typeof time === "number" && Number.isFinite(time)
-    && time >= dayStart && time <= now + QUOTE_CLOCK_SKEW_MS);
-  return { basis: "daily bars", note, ...(updates.length ? { asOf: new Date(Math.max(...updates)).toISOString() } : {}) };
+  const today = new Date(now).toISOString().slice(0, 10);
+  const cashTime: number[] = [];
+  const formingTime: number[] = [];
+  let observations = 0, cashPriceOnly = false, forming = false, unconfirmed = false, unsettled = false;
+  for (const { exchange, points, quote } of legs) {
+    const bar = dailyCloseObservations(points).get(day);
+    if (!bar) continue;
+    observations++;
+    const cash = isUsCashListing(exchange, quote?.instrumentType) && !quote?.symbol.startsWith("^");
+    const verified = verifiedUsDailyClose(bar, quote, { now, venue: exchange });
+    if (!bar.unsettled && verified?.close === bar.close) {
+      cashTime.push(verified.time);
+      cashPriceOnly ||= !!bar.partial || (bar.open == null && bar.high == null && bar.low == null && bar.volume == null);
+      continue;
+    }
+    unsettled ||= !!bar.unsettled;
+    if (!bar.partial) continue;
+    if (cash && (day !== today || isRegularSessionTime(exchange, now) !== true)) {
+      unconfirmed = true;
+    } else {
+      forming = true;
+      const time = quote && quote.price === bar.close ? intradayQuoteMembership(quote, exchange, false)?.time : undefined;
+      if (time != null && time >= dayStart && time < dayStart + 86_400_000 && time <= now) formingTime.push(time);
+    }
+  }
+  const notes = [
+    ...(forming ? [`the newest bar is ${DAY_SO_FAR_TEXT}`] : []),
+    ...(unsettled ? ["the newest bar is not yet settled"] : []),
+    ...(unconfirmed ? ["cash close unconfirmed"] : []),
+    ...(cashPriceOnly ? ["regular-session close price verified (not full daily bars)"] : []),
+  ];
+  if (!notes.length) return null;
+  const times = forming ? formingTime : observations === cashTime.length ? cashTime : [];
+  return { basis: "daily bars", note: notes.join("; "), ...(times.length ? { asOf: new Date(Math.max(...times)).toISOString() } : {}) };
 }
-
-/** How far ahead of this clock a quote's time may read and still be taken as now. */
-const QUOTE_CLOCK_SKEW_MS = 10 * 60_000;
 
 /** Below this many shared daily returns a correlation says why it has so few. */
 const CORRELATION_EXPLAINED_RETURNS = 20;
