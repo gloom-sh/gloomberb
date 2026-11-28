@@ -3,6 +3,7 @@ import type { BalanceVenue, KoreanShortPositions, MainlandLendingBalances, Taiwa
 import type { HeadlessPaneLoadArgs, HeadlessRowsResult } from "../../../types/headless";
 import { canonicalExchange, parsePublicTickerKey } from "../../../utils/exchanges";
 import { sfcValue } from "./sfc";
+import { shortInterestReportWindow } from "./report-window";
 
 const suffixes: Record<string, BalanceVenue> = { TWO: "TPEX", TW: "TWSE", SS: "SSE", SZ: "SZSE", KS: "KRX", KQ: "KOSDAQ" };
 
@@ -60,17 +61,17 @@ export function balanceEmpty(data: Report, asOf?: string) {
 }
 
 export function balanceReport(data: Report, args: HeadlessPaneLoadArgs, asOf?: string): HeadlessRowsResult {
-  const points = args.options.order === "oldest" ? [...data.points].reverse() : data.points;
+  const selected = shortInterestReportWindow<(typeof data.points)[number]>(data.points, args.options, (row) => row.day);
   const korean = data.exchange === "KRX" || data.exchange === "KOSDAQ";
   const source = korean ? "Korea Exchange" : data.exchange;
   return {
-    rows: points.slice(0, Number(args.options.limit)).map(row => ({ ...row })),
+    ...selected,
     columns: balanceColumns(data.exchange).map(column => ({ ...column, format: sfcValue })),
     empty: balanceEmpty(data, asOf), ...(!korean ? {unit: "shares"} : {}), interval: "daily",
     metadata: { symbol: args.symbols[0], source, reportsReviewed: data.reportsReviewed, newestReport: data.newestReport, ...(asOf ? { asOf } : {}) },
-    notes: korean ? ["KRX aggregates disclosed net short positions by security. The percentage uses listed shares. Reports become available after the position date."] : data.exchange === "SSE" || data.exchange === "SZSE"
+    notes: [...(selected.notes ?? []), ...(korean ? ["KRX aggregates disclosed net short positions by security. The percentage uses listed shares. Reports become available after the position date."] : data.exchange === "SSE" || data.exchange === "SZSE"
       ? ["Outstanding on loan is the closing securities lending balance. Sold short is the trading day’s volume in shares or fund units."]
-      : ["SBL counts short sales of borrowed securities. Balances are outstanding shares at the close. Sold is the trading day's volume."],
+      : ["SBL counts short sales of borrowed securities. Balances are outstanding shares at the close. Sold is the trading day's volume."])],
     freshness: { source, status: "not-a-feed", basis: "daily exchange short-sale balances", observedKey: "day", oldest: null },
   };
 }

@@ -2,6 +2,7 @@ import type { JpxShortPositions } from "../../../api-client/jpx-short-positions"
 import type { HeadlessPaneLoadArgs, HeadlessRowsResult } from "../../../types/headless";
 import { canonicalExchange, parsePublicTickerKey } from "../../../utils/exchanges";
 import { sfcValue } from "./sfc";
+import { shortInterestReportWindow } from "./report-window";
 
 export function jpxSymbol(input: string, exchange?: string) {
   const parsed = parsePublicTickerKey(input);
@@ -26,13 +27,13 @@ export function jpxEmpty(data: JpxShortPositions, asOf?: string) {
 }
 
 export function jpxReport(data: JpxShortPositions, args: HeadlessPaneLoadArgs, asOf?: string): HeadlessRowsResult {
-  const rows = args.options.order === "oldest" ? [...data.points].sort((a,b) => a.day.localeCompare(b.day) || a.line - b.line) : data.points;
+  const selected = shortInterestReportWindow(data.points, args.options, (row) => row.day);
   return {
-    rows: rows.slice(0, Number(args.options.limit)).map(row => ({ ...row })),
+    ...selected,
     columns: jpxColumns.map(column => ({ ...column, format: sfcValue })),
     empty: jpxEmpty(data, asOf), interval: "daily",
     metadata: { symbol: args.symbols[0], source: data.source, page: data.page, reportsReviewed: data.reportsReviewed, newestReport: data.newestReport, ...(asOf ? { asOf } : {}) },
-    notes: ["Each row is a seller disclosure. JPX publishes positions reaching 0.5% of shares outstanding and subsequent reports falling below the threshold."],
+    notes: [...(selected.notes ?? []), "Each row is a seller disclosure. JPX publishes positions reaching 0.5% of shares outstanding and subsequent reports falling below the threshold."],
     freshness: { source: data.source, status: "not-a-feed", basis: "dated short seller disclosures", observedKey: "day", oldest: null },
   };
 }
