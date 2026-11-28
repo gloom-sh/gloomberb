@@ -575,6 +575,13 @@ export interface Fundamentals extends DepositaryReceiptFacts {
 
 type HolderOwnerType = "institution" | "fund" | "direct" | "insider";
 
+export interface HolderPercentBasis {
+  asOf: string;
+  sharesOutstanding: number;
+  shareBasis: ShareBasis;
+  filingUrl: string;
+}
+
 export interface HolderRecord {
   providerId?: string;
   ownerType: HolderOwnerType;
@@ -586,6 +593,8 @@ export interface HolderRecord {
   value?: number;
   /** The stake as a fraction of the shares outstanding: 0.0519 is 5.19%. */
   percentHeld?: number;
+  /** Filed share count for the position's date and security. */
+  percentHeldBasis?: HolderPercentBasis;
   changeShares?: number;
   /** The quarter's change as a fraction of the prior position: 1.086 is +108.6%, -0.6 is -60%. */
   changePercent?: number;

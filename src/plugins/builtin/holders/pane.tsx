@@ -41,7 +41,6 @@ import {
   formatHolderOwnershipPercent,
   formatMoneyCompact,
   formatSignedCompact,
-  holderStakeMarketCap,
   holderValueCurrency,
   resolveHolderOwnershipPercent,
 } from "./format";
@@ -198,28 +197,21 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   // Index rows take the source's price; the quote's only when the source gave none, sampled so ticks do not re-sort.
   // The rows follow the units in use, so a quote that is not the price used leaves them as they are.
   const quotePrice = useSampledValue(financials?.quote?.price, HOLDER_MARKET_CAP_SAMPLE_MS, symbol ?? "");
-  const { price: unitPrice, classShares: unitClassShares } = indexedHolderUnits(base, quotePrice);
+  const { price: unitPrice } = indexedHolderUnits(base, quotePrice);
   const listData = useMemo(() => {
     const first = index.pages[0];
     if (!indexed || !first || !indexTicker) return data;
     return withIndexedHolders(base, indexTicker, { ...first, rows: index.rows }, {
       ...(unitPrice != null ? { price: unitPrice } : {}),
-      ...(unitClassShares != null ? { classShares: unitClassShares } : {}),
     });
-  }, [base, data, index.pages, index.rows, indexTicker, indexed, unitClassShares, unitPrice]);
+  }, [base, data, index.pages, index.rows, indexTicker, indexed, unitPrice]);
 
   // The values' own currency: dollars from the 13F filings on a London line, not its pence.
   const currency = holderValueCurrency(listData, ticker?.metadata.currency || "USD")!;
   // Dollars on a line priced in another currency (Alibaba's 9988) say USD, never a "$" read as Hong Kong dollars.
   const listingCurrency = listData?.currency?.trim() || ticker?.metadata.currency || currency;
   const currencyCode = currency !== listingCurrency;
-  // A stake without a reported percentage is the holding's value over the
-  // market cap, when both are in one currency. The stream keeps the cap
-  // current, about once a second; the stakes follow it at most every few
-  // seconds so ticks do not re-sort them.
   useTickerQuoteStream(ticker ? symbol : null, ticker, { surface: "detail", visible: false, weight: 30 });
-  const liveMarketCap = holderStakeMarketCap(financials?.quote?.marketCap, financials?.quote?.currency, currency);
-  const marketCap = useSampledValue(liveMarketCap, HOLDER_MARKET_CAP_SAMPLE_MS, `${symbol ?? ""}:${currency}`);
   // Today's share count, which a 13D/13G report's own base is checked against.
   const sharesOutstanding = classSharesToday(financials);
   const sharesOutstandingAsOf = classSharesAsOf(financials);
@@ -233,7 +225,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const periodsDiffer = useMemo(() => holderPeriodsDiffer(rows), [rows]);
   // The SEC index lists 13F filers only: a 13F mark on every row tells none apart, and Enter still opens each.
   const everyFund = rows.length > 1 && rows.every((row) => fundMatches.has(row.id));
-  const sortedRows = useMemo(() => sortRows(rows, sortPreference, marketCap), [marketCap, rows, sortPreference]);
+  const sortedRows = useMemo(() => sortRows(rows, sortPreference), [rows, sortPreference]);
   // Change columns only when the source reports a change; otherwise every row would read as missing.
   const showChange = useMemo(() => hasHolderChanges(rows), [rows]);
   const columns = useMemo(() => buildColumns(width, showChange), [showChange, width]);
@@ -399,13 +391,13 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         };
       case "percentHeld":
         return {
-          text: formatHolderOwnershipPercent(resolveHolderOwnershipPercent(row, marketCap)),
+          text: formatHolderOwnershipPercent(resolveHolderOwnershipPercent(row)),
           color: colors.textDim,
         };
       case "reportDate":
         return { text: displayDate(row.reportDate), color: colors.textDim };
     }
-  }, [currency, currencyCode, everyFund, fundMatches, marketCap]);
+  }, [currency, currencyCode, everyFund, fundMatches]);
 
   // Holders read from the company's home line say whose; the SEC index's rows are the listing's own.
   useCompanyDataFooter(indexed ? null : listData?.companyFrom, viewMode !== "13dg" && viewMode !== "disclosures");
@@ -529,7 +521,6 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           onActivate={openFundDetail}
           currency={currency}
           currencyCode={currencyCode}
-          marketCap={marketCap}
         />
       )}
     </Box>

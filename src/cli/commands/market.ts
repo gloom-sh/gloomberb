@@ -390,11 +390,12 @@ import {
   nonUsHolderCaveat,
   sharedReportDate,
 } from "../../plugins/builtin/holders/report-header";
-import { formatPercentHeld, holderStakeMarketCap, holderValueCurrency } from "../../plugins/builtin/holders/format";
+import { formatPercentHeld, holderValueCurrency } from "../../plugins/builtin/holders/format";
 import {
   holderReportColumns,
   holderReportDates,
   holderReportNotices,
+  holderPercentBasisNotes,
   holderReportRows,
   holderReportUnits,
   unvaluedHoldersNote,
@@ -4116,10 +4117,7 @@ async function runHolders(
     // A London line's values can be dollars from the 13F filings; the listing's currency is not their unit.
     const valueCurrency = holderValueCurrency(data, "USD")!;
     // The rows, their units and their order are HDS's, so `holders --csv` and `fn HDS --csv` agree.
-    const rows = holderReportRows(data, {
-      marketCap: holderStakeMarketCap(quote?.marketCap, quote?.currency, valueCurrency),
-      ownerTypes,
-    });
+    const rows = holderReportRows(data, { ownerTypes });
     const shownRows = windowRows(rows, ctx.cliOptions).rows;
     const shown = shownRows.length;
     const total = institutional ? data.summary?.institutionsCount ?? null : null;
@@ -4212,6 +4210,7 @@ async function runHolders(
       exportIdentity: { symbolOrSeries: listing.key },
       summary: () => [
         [valueBasis ? `Value = ${valueBasis}.` : "", positionsBasis ?? "", shareBasisNote ?? "", unvaluedNote ?? ""].filter(Boolean).join(" "),
+        ...holderPercentBasisNotes(shownRows),
         insiderCommand ? insiderSummary(data, listing, identity, form4) : "",
       ].filter(Boolean).join("\n"),
       empty: `No holders reported for ${listingTitle(identity)}.`,

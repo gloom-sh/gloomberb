@@ -8,8 +8,7 @@ import { nonUsHolderCaveat } from "./report-header";
  * A US listing's 13F holders from the SEC 13F holder index, the list `fn 13F`
  * pages through: every filer that reported the security for the latest
  * quarter, largest first. HDS shows them in the units of the
- * source's own short list (each position at the latest price, the stake as a
- * share of the class that list divides by), and keeps that short list for a
+ * source's own short list (each position at the latest price), and keeps that short list for a
  * listing abroad and whenever the index cannot be read.
  */
 
@@ -177,16 +176,9 @@ export function indexedHoldersPartialNote(list: IndexedHolderList | null | undef
   return `13F holders past the largest ${list.rows.length} could not be read this time.`;
 }
 
-/** How the source's own rows value and divide a position, which the index's rows take on. */
 export interface IndexedHolderUnits {
   /** The price a position's shares are valued at. */
   price?: number;
-  /**
-   * The share count a stake is a share of. The source divides by the class
-   * the line trades (PBR's receipts stand for the common shares alone), not
-   * by every share the company has.
-   */
-  classShares?: number;
 }
 
 function median(values: number[]): number | undefined {
@@ -198,21 +190,13 @@ function median(values: number[]): number | undefined {
 
 /**
  * The units of the source's list: its rows' price (shares times the latest
- * price), else the quote's, and the count its stakes divide by. The stakes
- * are rounded to four places, so the count is taken over all of them, where
- * the largest weigh most.
+ * price), else the quote's.
  */
 export function indexedHolderUnits(data: HolderData | null | undefined, quotePrice?: number | null): IndexedHolderUnits {
   const rows = (data?.holders ?? []).filter((row) => row.ownerType === "institution" && row.shares != null && row.shares > 0);
   const price = median(rows.flatMap((row) => (row.value != null && row.value > 0 ? [row.value / row.shares!] : [])))
     ?? (quotePrice != null && Number.isFinite(quotePrice) && quotePrice > 0 ? quotePrice : undefined);
-  const staked = rows.filter((row) => row.percentHeld != null && row.percentHeld > 0);
-  const held = staked.reduce((sum, row) => sum + row.percentHeld!, 0);
-  const classShares = held > 0 ? staked.reduce((sum, row) => sum + row.shares!, 0) / held : undefined;
-  return {
-    ...(price != null ? { price } : {}),
-    ...(classShares != null && Number.isFinite(classShares) ? { classShares } : {}),
-  };
+  return { ...(price != null ? { price } : {}) };
 }
 
 /** The source's rows of the period by their shares, where only one row has that many. */
@@ -225,7 +209,7 @@ function sourceRowsByShares(source: readonly HolderRecord[], period: string): Ma
 /**
  * The index's filers as holder rows. A filer whose position is exactly one of
  * the source's rows keeps that row's value and stake, so the largest holders
- * read as they did; the others are valued and divided in the same units.
+ * read as they did; the others are valued at the same price.
  */
 function indexedHolderRecords(
   rows: readonly IndexedHolder[],
@@ -238,7 +222,6 @@ function indexedHolderRecords(
     const change = row.previousShares == null ? undefined : row.shares - row.previousShares;
     const same = known.get(row.shares);
     const value = same?.value ?? (units.price != null ? Math.round(row.shares * units.price) : undefined);
-    const percentHeld = same?.percentHeld ?? (units.classShares != null ? row.shares / units.classShares : undefined);
     return {
       ownerType: "institution",
       // The source's spelling of the same holder, not the filer's capitals.
@@ -247,7 +230,8 @@ function indexedHolderRecords(
       reportDate: period,
       shares: row.shares,
       ...(value != null ? { value } : {}),
-      ...(percentHeld != null ? { percentHeld } : {}),
+      ...(same?.shareBasis ? { shareBasis: same.shareBasis } : {}),
+      ...(same?.percentHeldBasis ? { percentHeldBasis: same.percentHeldBasis } : {}),
       ...(change != null ? { changeShares: change } : {}),
       // A fraction of the prior position, as every holder record carries it; a new one has none.
       ...(change != null && row.previousShares! > 0
