@@ -126,5 +126,6 @@ test("GR on Saturday dates SPY's cash close with a pair's Friday bar as not fina
   setSystemTime(new Date(saturdayRead));
   const report = await relationshipHeadless.load(args(["SPY", "USDJPY=X"], { range: "1Y" }), context());
   expect(report.freshness).toEqual({ basis: "daily bars", note: "the newest bar is not final; regular-session close price verified (not full daily bars)" });
-  expect(report.stats?.find(({ key }) => key === "latestRatio")?.value).toBeCloseTo(spyBars.at(-1)!.close / fxBars.at(-1)!.close, 10);
+  const stats = report.stats as Array<{ key: string; value: number }>;
+  expect(stats.find(({ key }) => key === "latestRatio")?.value).toBeCloseTo(spyBars.at(-1)!.close / fxBars.at(-1)!.close, 10);
 });
