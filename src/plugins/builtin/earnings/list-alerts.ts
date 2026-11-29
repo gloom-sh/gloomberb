@@ -1,6 +1,6 @@
 import type { TickerRecord } from "../../../types/ticker";
 import { canonicalTickerKey, displayTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../utils/exchanges";
-import type { EventAlertAddResult } from "../alerts/event-alert-writer";
+import type { EventAlertAddResult, EventAlertWriter } from "../alerts/event-alert-writer";
 import { MAX_EVENT_ALERTS, type EventAlertRule } from "../alerts/events";
 import { earningsResultsAlertValues } from "../alerts/research-builder";
 import { readResearchRule } from "../alerts/research-rules";
@@ -112,7 +112,7 @@ export function planListAlerts(names: readonly ListAlertName[], rules: readonly 
 }
 
 /** Add Event Alert's values for each alert the plan adds, as its form would send them. */
-export function listAlertValues(plan: ListAlertPlan): Array<Record<string, string>> {
+function listAlertValues(plan: ListAlertPlan): Array<Record<string, string>> {
   return plan.add.map(({ symbol, exchange }) => earningsResultsAlertValues(symbol, exchange));
 }
 
@@ -154,7 +154,7 @@ export function nothingToAddText(plan: ListAlertPlan, limit = MAX_EVENT_ALERTS):
  * refused with what it said of them. Throws when none was saved, so the
  * confirm says why and stays open.
  */
-export function listAlertsResult(plan: ListAlertPlan, results: readonly EventAlertAddResult[]): { body: string; type: "success" | "info" } {
+function listAlertsResult(plan: ListAlertPlan, results: readonly EventAlertAddResult[]): { body: string; type: "success" | "info" } {
   const saved = results.filter((result) => "rule" in result).length;
   const refused = new Map<string, string[]>();
   results.forEach((result, index) => {
@@ -167,4 +167,20 @@ export function listAlertsResult(plan: ListAlertPlan, results: readonly EventAle
   return reasons
     ? { body: `${plural(saved, "earnings alert")} saved. Not saved: ${reasons}`, type: "info" }
     : { body: `${plural(saved, "earnings alert")} saved.`, type: "success" };
+}
+
+/**
+ * Saves a confirmed list's alerts through `writer` (Add Event Alert's checks
+ * and save), planned again from the alerts as they are now: one added or
+ * synced while the confirm was open is left out and counts toward the limit.
+ * Throws, so the confirm says why and stays open, when the alerts are off or
+ * nothing is left to save or saved.
+ */
+export async function saveListAlerts(names: readonly ListAlertName[], writer: EventAlertWriter | null): Promise<{ body: string; type: "success" | "info" }> {
+  const current = writer?.read();
+  if (!writer || !current) throw new Error("Alerts are off.");
+  if (current.error) throw new Error(current.error);
+  const plan = planListAlerts(names, current.rules);
+  if (plan.add.length === 0) throw new Error(nothingToAddText(plan));
+  return listAlertsResult(plan, await writer.add(listAlertValues(plan)));
 }

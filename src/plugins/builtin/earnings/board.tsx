@@ -72,7 +72,7 @@ import {
 import { cachedEarningsCalendar, earningsCalendarKey, loadEarningsBoard } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
 import { EarningsHistoryView } from "./history";
-import { listAlertNames, listAlertsConfirm, listAlertsResult, listAlertValues, nothingToAddText, planListAlerts } from "./list-alerts";
+import { listAlertNames, listAlertsConfirm, nothingToAddText, planListAlerts, saveListAlerts } from "./list-alerts";
 import {
   ALL_SCOPE,
   COLLECTION_SETTING,
@@ -426,16 +426,7 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
       confirmId: "earnings-list-alerts",
       ...confirm,
       tone: "default",
-      onConfirm: async () => {
-        // Read when confirmed: an alert added or synced meanwhile is left out, and counts toward the limit.
-        const writer = eventAlertWriter();
-        const current = writer?.read();
-        if (!writer || !current) throw new Error("Alerts are off.");
-        if (current.error) throw new Error(current.error);
-        const next = planListAlerts(listNames, current.rules);
-        if (next.add.length === 0) throw new Error(nothingToAddText(next));
-        notify(listAlertsResult(next, await writer.add(listAlertValues(next))));
-      },
+      onConfirm: async () => { notify(await saveListAlerts(listNames, eventAlertWriter())); },
     });
     if (!opened) notify({ body: "Open this from the main window.", type: "info" });
   }, [listNames, notify]);

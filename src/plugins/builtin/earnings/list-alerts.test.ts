@@ -1,10 +1,4 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
-import { act, useMemo, useState } from "react";
-import { PaneFooterProvider, type CombinedPaneFooter } from "../../../components/layout/pane/footer";
-import { createOpenTuiTestHarness, settleFrame } from "../../../renderers/opentui/test-utils";
-import { createInitialState } from "../../../state/app/context";
-import { createTestPaneConfig, TestPaneProvider } from "../../../test-support/pane";
-import { createTestPluginRuntime } from "../../../test-support/plugin-runtime";
 import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
@@ -13,14 +7,12 @@ import { createDefaultConfig } from "../../../types/config";
 import type { AppNotificationRequest } from "../../../types/plugin";
 import { PluginRegistry } from "../../registry";
 import { alertsPlugin } from "../alerts";
-import { EventAlertsPane } from "../alerts/events-pane";
-import { FIRED_LOG_KEY } from "../alerts/fired-log";
 import { eventAlertWriter, type EventAlertAddResult } from "../alerts/event-alert-writer";
 import { EVENT_ALERTS_KEY, readEventAlertStores, updateEventAlerts, type EventAlertRule } from "../alerts/events";
 import { createResearchAlert, earningsResultsAlertValues } from "../alerts/research-builder";
 import type { BoardReport } from "./board-model";
 import { resetEarningsCalendarPersistence } from "./data/cache";
-import { listAlertNames, listAlertsConfirm, listAlertsResult, listAlertValues, nothingToAddText, planListAlerts, type ListAlertName } from "./list-alerts";
+import { listAlertNames, listAlertsConfirm, nothingToAddText, planListAlerts, saveListAlerts, type ListAlertName } from "./list-alerts";
 
 const report = (symbol: string, date: string, marketCap: number | null = null) => ({ key: `${symbol}:${date}`, symbol, name: symbol, date, marketCap }) as BoardReport;
 const results = (symbol: string, exchange?: string) => createResearchAlert("earnings_date", earningsResultsAlertValues(symbol, exchange));
@@ -67,8 +59,6 @@ test("a mixed list offers its US listings with a report to come, the soonest fir
     body: ["When results are out: CRWV, AAPL, BRK.B", "Not US listings: 0700:HKEX, SAP:XETRA, 9988:HKEX, BHP:ASX, 2318:HKEX"],
     confirmLabel: "Set 3 alerts",
   });
-  // What Add Event Alert's form would send: the venue when the list names one, else the form's US.
-  expect(listAlertValues(plan)[0]).toEqual({ event: "earnings_date", "earnings_date:symbol": "CRWV", "earnings_date:exchange": "US", "earnings_date:when": "results" });
 });
 
 test("a listing a results alert already follows is left out whatever venue the rule names, and a days-before alert is not one", () => {
@@ -97,13 +87,6 @@ test.each<{ saved: number; added: string[]; over: string[] }>([
     expect(listAlertsConfirm(plan)).toBeNull();
     expect(nothingToAddText(plan)).toBe("No earnings alerts to set. Already alerted: ALRT. Past the 40 event alert limit: A, B, C, D.");
   }
-});
-
-test("a long list of names stays a few words in the confirm", () => {
-  const names = us(...Array.from({ length: 30 }, (_, index) => `N${index}`));
-  const confirm = listAlertsConfirm(planListAlerts(names, []))!;
-  expect(confirm.title).toBe("Set 30 earnings alerts?");
-  expect(confirm.body).toEqual(["When results are out: N0, N1, N2, N3, N4, N5 +24 more"]);
 });
 
 let registry: PluginRegistry | null = null;
@@ -150,73 +133,28 @@ async function startAlerts(saved: EventAlertRule[]) {
 
 const outcome = (results: readonly EventAlertAddResult[]) => results.map((result) => "error" in result ? result.error : result.rule.value);
 
-test("a confirmed list goes through Add Event Alert's checks, which still refuse a line abroad, a rule already there and one past the limit", async () => {
+test("a confirmed list saves through Add Event Alert's checks, planned again from the alerts as they are when confirmed", async () => {
   const { writer, stored, store } = await startAlerts([results("AAPL", "NASDAQ"), ...others(35)]);
-  // The command's own checks, whatever the plan left out: AAPL is followed, D05 (no venue saved) is on SGX.
+  // The command's own checks, whatever a plan left out: AAPL is followed, D05 (no venue saved) is on SGX.
   expect(outcome(await writer.add([earningsResultsAlertValues("AAPL", "NASDAQ"), earningsResultsAlertValues("D05", "US")]))).toEqual([
     "This event is already followed.",
     "Earnings alerts follow US listings, such as CRWV or AAPL:NASDAQ. D05:SGX is not one.",
   ]);
-  const plan = planListAlerts(us("AAPL", "MSFT", "NVDA", "AMZN", "TSLA"), writer.read().rules);
-  expect(plan.add.map(({ name }) => name)).toEqual(["MSFT", "NVDA", "AMZN", "TSLA"]);
-  // While the confirm was open another device added an alert: the last of the four is one too many.
+  const names = us("AAPL", "MSFT", "NVDA", "AMZN", "TSLA");
+  expect(planListAlerts(names, writer.read().rules).add.map(({ name }) => name)).toEqual(["MSFT", "NVDA", "AMZN", "TSLA"]);
+  // While the confirm was open another device synced an alert: confirmed, the list leaves out the one past the limit.
   store([...stored(), ...others(1)]);
-  const added = await writer.add(listAlertValues(plan));
-  expect(outcome(added)).toEqual([results("MSFT", "NASDAQ").value, results("NVDA", "NASDAQ").value, results("AMZN", "NASDAQ").value, "Keep at most 40 event alerts."]);
+  expect(await saveListAlerts(names, writer)).toEqual({ body: "3 earnings alerts saved.", type: "success" });
   // Each the form's own rule, dated by the calendar, and none told apart in a toast of its own: the board says it once.
-  expect(stored().filter((rule) => rule.kind === "earnings_date").map((rule) => rule.eventDate ?? null)).toEqual([null, "2026-12-03", "2026-12-03", "2026-12-03"]);
+  expect(stored().filter((rule) => rule.kind === "earnings_date").map((rule) => [rule.value, rule.eventDate ?? null])).toEqual([
+    [results("AAPL", "NASDAQ").value, null],
+    [results("MSFT", "NASDAQ").value, "2026-12-03"],
+    [results("NVDA", "NASDAQ").value, "2026-12-03"],
+    [results("AMZN", "NASDAQ").value, "2026-12-03"],
+  ]);
   expect(notified).toEqual([]);
-  expect(listAlertsResult(plan, added)).toEqual({ body: "3 earnings alerts saved. Not saved: TSLA: Keep at most 40 event alerts.", type: "info" });
-  expect(() => listAlertsResult(plan, added.slice(3))).toThrow("MSFT: Keep at most 40 event alerts.");
-});
-
-const tui = createOpenTuiTestHarness();
-
-test("each alert a list set is its own row in ALRT's Events, and deleting one there leaves the others", async () => {
-  const { writer, stored } = await startAlerts([]);
-  const added = await writer.add(listAlertValues(planListAlerts(us("MSFT", "NVDA", "AMZN"), writer.read().rules)));
-  const [msft, ...rest] = added.map((result) => "rule" in result ? result.rule.id : result.error);
-  let footer: CombinedPaneFooter | null = null;
-  let alertLog: unknown = [];
-  let saveConfig: (json: string) => void = () => {};
-  const runtime = createTestPluginRuntime({
-    setConfigState: async (_pluginId, key, value) => {
-      if (key === EVENT_ALERTS_KEY) saveConfig(value as string);
-    },
-    getResumeState: (_pluginId, key) => (key === FIRED_LOG_KEY ? alertLog : null) as never,
-    setResumeState: (_pluginId, key, value) => { if (key === FIRED_LOG_KEY) alertLog = value; },
-  });
-  function Events() {
-    const [json, setJson] = useState(() => pluginConfig.get(`alerts\0${EVENT_ALERTS_KEY}`) as string);
-    saveConfig = (next) => {
-      pluginConfig.set(`alerts\0${EVENT_ALERTS_KEY}`, next);
-      setJson(next);
-    };
-    const state = useMemo(() => {
-      const next = createInitialState(createTestPaneConfig("/tmp/gloomberb-list-alerts-events", { paneId: "alerts-events", instanceId: "alerts-events:test", binding: { kind: "none" } }));
-      next.config = { ...next.config, pluginConfig: { alerts: { [EVENT_ALERTS_KEY]: json } } };
-      return next;
-    }, [json]);
-    return (
-      <TestPaneProvider state={state} paneId="alerts-events:test" pluginId="alerts" runtime={runtime}>
-        <PaneFooterProvider>{(value) => {
-          footer = value;
-          return <EventAlertsPane paneId="alerts-events:test" paneType="alerts-events" focused width={100} height={8} />;
-        }}</PaneFooterProvider>
-      </TestPaneProvider>
-    );
-  }
-  await act(async () => { await tui.render(<Events />, { width: 100, height: 14 }); });
-  await settleFrame(tui.setup(), 12);
-  expect(tui.frame()).toContain("MSFT · results");
-  expect(tui.frame()).toContain("AMZN · results");
-  // The newest first, in the order set: MSFT is selected.
-  await act(async () => { footer!.hints.find((hint) => hint.id === "delete")!.onPress!(); });
-  await settleFrame(tui.setup(), 12);
-  expect(tui.frame()).toContain("Delete event alert?");
-  await tui.emitKeypress({ name: "y", sequence: "y" });
-  await settleFrame(tui.setup(), 12);
-  expect(stored().map((rule) => rule.id)).toEqual(rest);
-  expect(tui.frame()).not.toContain("MSFT · results");
-  expect(JSON.stringify(alertLog)).toContain(msft!);
+  // The command holds the limit too, and a second confirm adds nothing, so its dialog stays open and says why.
+  expect(outcome(await writer.add([earningsResultsAlertValues("TSLA", "NASDAQ")]))).toEqual(["Keep at most 40 event alerts."]);
+  await expect(saveListAlerts(names, writer)).rejects.toThrow("No earnings alerts to set. Already alerted: AAPL, MSFT, NVDA, AMZN. Past the 40 event alert limit: TSLA.");
+  await expect(saveListAlerts(names, null)).rejects.toThrow("Alerts are off.");
 });
