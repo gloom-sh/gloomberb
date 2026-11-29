@@ -13,7 +13,7 @@ import {
 } from "../../../components";
 import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { handleRefreshKey, usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { openFormModal } from "../../../components/form-modal";
+import { openConfirmModal, openFormModal } from "../../../components/form-modal";
 import { FILL_REST } from "../../../components/ui/fill";
 import type { EarningsCalendarQuery } from "../../../api-client/earnings";
 import { useAppSelector, usePaneAppConfig, usePaneSettingValue } from "../../../state/app/context";
@@ -26,8 +26,10 @@ import { earningsBoardHeadless } from "./headless";
 import type { EarningsEvent } from "../../../types/data-provider";
 import { getSharedRegistry } from "../../registry/shared";
 import { Box, useUiCapabilities } from "../../../ui";
+import { pluginCommandAvailable } from "../../../ui/context-menu";
 import { useAssetData, usePluginAppActions, usePluginTickerActions } from "../../runtime";
 import { earningsResultsAlertValues } from "../alerts/research-builder";
+import { eventAlertWriter } from "../alerts/event-alert-writer";
 import { cachedMembers, loadMembers } from "../members/client";
 import { isBoardRowLoading, useQuoteBoard } from "../shared/use-quote-board";
 import { usePlanAccess } from "../../../api-client/plan-access";
@@ -70,6 +72,7 @@ import {
 import { cachedEarningsCalendar, earningsCalendarKey, loadEarningsBoard } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
 import { EarningsHistoryView } from "./history";
+import { listAlertNames, listAlertsConfirm, listAlertsResult, listAlertValues, nothingToAddText, planListAlerts } from "./list-alerts";
 import {
   ALL_SCOPE,
   COLLECTION_SETTING,
@@ -81,6 +84,8 @@ import {
 } from "./scope";
 
 const NO_SYMBOLS: string[] = [];
+/** ALRT's Add Event Alert, whose form and checks every earnings alert set here goes through. */
+const ADD_EVENT_ALERT = "set-event-alert";
 const NONE_EXPANDED: ReadonlySet<string> = new Set();
 
 /** The stored calendar reaches about three months ahead. */
@@ -394,25 +399,69 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
   });
   const symbol = open?.symbol ?? selectedReport?.symbol ?? null;
   // The desktop and the web only: the terminal's footer stays as it was.
-  const alerts = desktop && getSharedRegistry()?.commands.has("set-event-alert") === true;
+  const alerts = desktop && getSharedRegistry()?.commands.has(ADD_EVENT_ALERT) === true;
+  // On one of the person's lists, its names with a report to come each get a results-out earnings alert in one go,
+  // through Add Event Alert's checks, while ALRT is on. Never on the market, a fund or a list deleted or empty.
+  const list = !scoped && (scope.kind === "portfolio" || scope.kind === "watchlist") && !scope.deleted && named.length > 0 ? scope : null;
+  const registry = getSharedRegistry();
+  const listAlerts = !!list && !!registry && !!eventAlertWriter() && pluginCommandAvailable(registry, ADD_EVENT_ALERT, config.disabledPlugins);
+  const listNames = useMemo(() => !listAlerts || !list ? [] : listAlertNames(
+    [...tickers.values()].filter(({ metadata }) => (list.kind === "portfolio" ? metadata.portfolios : metadata.watchlists).includes(list.id)),
+    kinds.upcoming,
+  ), [kinds.upcoming, list, listAlerts, tickers]);
+  const setListAlerts = useCallback(() => {
+    const saved = eventAlertWriter()?.read();
+    if (!saved) return;
+    if (saved.error) {
+      notify({ body: saved.error, type: "error" });
+      return;
+    }
+    const plan = planListAlerts(listNames, saved.rules);
+    const confirm = listAlertsConfirm(plan);
+    if (!confirm) {
+      notify({ body: nothingToAddText(plan), type: "info" });
+      return;
+    }
+    const opened = openConfirmModal({
+      confirmId: "earnings-list-alerts",
+      ...confirm,
+      tone: "default",
+      onConfirm: async () => {
+        // Read when confirmed: an alert added or synced meanwhile is left out, and counts toward the limit.
+        const writer = eventAlertWriter();
+        const current = writer?.read();
+        if (!writer || !current) throw new Error("Alerts are off.");
+        if (current.error) throw new Error(current.error);
+        const next = planListAlerts(listNames, current.rules);
+        if (next.add.length === 0) throw new Error(nothingToAddText(next));
+        notify(listAlertsResult(next, await writer.add(listAlertValues(next))));
+      },
+    });
+    if (!opened) notify({ body: "Open this from the main window.", type: "info" });
+  }, [listNames, notify]);
   usePaneFooter("earnings-actions", () => ({
     order: 10,
-    hints: symbol
-      ? [
-          { id: "catalysts", key: "v", label: "iew catalysts", onPress: () => createPaneFromTemplate("catalysts-pane", { symbol }) },
-          { id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker(symbol) },
-          { id: "estimates", key: "e", label: "stimates", onPress: () => createPaneFromTemplate("earnings-estimates-pane", { symbol }) },
-          { id: "calls", key: "c", label: "alls", onPress: () => createPaneFromTemplate("earnings-calls-pane", { symbol }) },
-          { id: "analysts", key: "a", label: "nalysts", onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
-          // ALRT's earnings alert, set to go off when the results are out.
-          ...(alerts ? [{ id: "alert", key: "n", label: "otify", title: "Earnings alert", onPress: () => {
-            if (!openEarningsAlert(symbol)) notify({ body: "Open this from the main window.", type: "info" });
-          } }] : []),
-        ]
-      : [],
-  }), [alerts, createPaneFromTemplate, navigateTicker, notify, symbol]);
+    hints: [
+      ...symbol
+        ? [
+            { id: "catalysts", key: "v", label: "iew catalysts", onPress: () => createPaneFromTemplate("catalysts-pane", { symbol }) },
+            { id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker(symbol) },
+            { id: "estimates", key: "e", label: "stimates", onPress: () => createPaneFromTemplate("earnings-estimates-pane", { symbol }) },
+            { id: "calls", key: "c", label: "alls", onPress: () => createPaneFromTemplate("earnings-calls-pane", { symbol }) },
+            { id: "analysts", key: "a", label: "nalysts", onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
+            // ALRT's earnings alert, set to go off when the results are out.
+            ...(alerts ? [{ id: "alert", key: "n", label: "otify", title: "Earnings alert", onPress: () => {
+              if (!openEarningsAlert(symbol)) notify({ body: "Open this from the main window.", type: "info" });
+            } }] : []),
+          ]
+        : [],
+      // The list's, on the board rather than in a company's history.
+      ...(listAlerts && !open ? [{ id: "list-alerts", key: "s", label: "et alerts", title: "Earnings alerts for the list",
+        disabled: listNames.length === 0, onPress: setListAlerts }] : []),
+    ],
+  }), [alerts, createPaneFromTemplate, listAlerts, listNames.length, navigateTicker, notify, open, setListAlerts, symbol]);
 
-  // t, e, c, a and n are footer hints, which bind their own keys.
+  // t, e, c, a, n and s are footer hints, which bind their own keys.
   const refresh = useCallback(() => { highlightedReport.reload(); resource.reload(); }, [highlightedReport.reload, resource.reload]);
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
   usePaneRefreshKey(refresh, { focused, enabled: calendar && !open });
@@ -567,5 +616,5 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
 
 /** ALRT's form for an earnings alert on `symbol`, set to go off when the results are out. */
 function openEarningsAlert(symbol: string): boolean {
-  return openFormModal({ kind: "plugin-command", commandId: "set-event-alert", values: earningsResultsAlertValues(symbol) });
+  return openFormModal({ kind: "plugin-command", commandId: ADD_EVENT_ALERT, values: earningsResultsAlertValues(symbol) });
 }
