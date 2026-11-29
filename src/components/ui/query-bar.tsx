@@ -474,6 +474,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
         options: filter.options.map((option) => ({
           value: option.value,
           label: option.label,
+          group: option.group,
           description: option.description,
           disabled: option.disabled,
           selected: filter.values.includes(option.value),
