@@ -17,7 +17,7 @@ import {
   type ConnectionHealthRegistry,
 } from "../core/connection-health";
 import { SESSION_COOKIE_NAMES } from "./session-cookie";
-import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection } from "../utils/network-failure";
+import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection, isNetworkFailure } from "../utils/network-failure";
 
 /** Request failures with the endpoint they were for, which their messages leave out. */
 const requestLog = debugLog.createLogger("cloud-api");
@@ -44,9 +44,28 @@ const SEARCH_ANSWER_TIMEOUT_MS = 4_000;
  */
 export const UNREACHABLE_REQUEST_TIMEOUT_MS = 3_000;
 /**
- * Right after a request hung with nothing back, the requests that follow it
- * (a fallback, the next step of a command) fail at once rather than each
- * waiting out a connection that just proved dead. Past this they try again.
+ * A read with nothing back from its own request this long is sent a second
+ * time, on a fresh connection, beside the first (`sendRead`); at most half its
+ * answer deadline, so the second has as long. Over a long network route a
+ * request is now and then lost on the way: nothing ever comes back on it,
+ * while the same read sent again is answered in well under a second. Reads
+ * answer in a fraction of this, so only a lost one, or one the server is
+ * still working on, is sent twice.
+ */
+const READ_RESEND_AFTER_MS = 3_000;
+/**
+ * A batched search runs a hundred searches and takes many seconds by design:
+ * a second copy would only double the work. What it leaves unanswered is
+ * looked up one symbol at a time.
+ */
+const UNRESENT_READ_PATHS = new Set(["/market/search/batch"]);
+/**
+ * Right after a read hung with nothing back (neither its second try, nor the
+ * checks that the service answers, nor any other request), the reads that
+ * follow it (a fallback, the next step of a command) fail at once rather than
+ * each waiting out a connection that just proved dead. Past this they try
+ * again. Writes are always sent: what a read went through says nothing of
+ * whether a save gets through.
  */
 const HUNG_FAIL_FAST_MS = 5_000;
 const DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS = 45_000;
@@ -241,6 +260,14 @@ function pause(ms: number, signal: AbortSignal | null | undefined): Promise<void
 interface RequestDeadline {
   answerMs: number;
   limitMs: number;
+  /** Whether asking twice is harmless (`isRepeatableRead`). */
+  read: boolean;
+  /**
+   * When a read with nothing back is sent once more beside the first
+   * (`sendRead`): null for a write, a batched search, or while the service is
+   * known to be unreachable, when a request fails as fast as before.
+   */
+  resendAfterMs: number | null;
 }
 /** Local status for "this runtime cannot stream", never returned by the server. */
 export const STREAMING_UNSUPPORTED_STATUS = 0;
@@ -486,41 +513,132 @@ function filingTextWaitMs(path: string, response: CloudApiResponse): number | nu
 }
 
 /**
- * Sends a read, and once more when its connection dropped before the answer
- * began (`isDroppedConnection`) or the answer says its server is going away
- * (`isRestartAnswer`), after a short pause; or when a filing text read is
- * told to come back shortly, after the wait it was told
- * (`filingTextWaitMs`). Only once in all: a second failure is the service's
- * state, and is reported as before. `answered` hears that the first answer
- * came, so a request waiting out its Retry-After is not taken for one that
- * hung.
+ * Sends one try of a request. `fresh` asks for a connection of its own: Bun
+ * then opens a new one rather than take one kept open from an earlier
+ * request, which may be the one that went quiet. A browser picks its
+ * connections itself, and `keepalive: false` is its default.
  */
-async function sendAgainIfCutOff(
-  sendOnce: () => Promise<CloudApiResponse>,
+type SendTry = (signal: AbortSignal | null | undefined, fresh: boolean) => Promise<CloudApiResponse>;
+/** What one try of a read came to: never a rejection, so two can be raced. */
+type ReadTry = { response: CloudApiResponse } | { error: unknown };
+interface ReadTryInFlight {
+  result: Promise<ReadTry>;
+  controller: AbortController;
+}
+
+/** How a read is sent again (`sendRead`). */
+interface ReadResend {
+  /** How long the first try waits for its own answer before the second goes out beside it; null never. */
+  afterMs: number | null;
+  /** Whether a try that could not connect at all is sent again: not while the service is known to be unreachable. */
+  unconnected: () => boolean;
+  /** Hears that an answer came which the read then waits out (a filing text's Retry-After). */
+  answered: () => void;
+}
+
+/** What `work` came to if it settles within `ms`, or null; the timer is cleared either way. */
+function settledWithin<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const elapsed = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([work, elapsed]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * The first of two tries that is answered, with any status; the other is
+ * aborted. While one has failed the other is waited for; when both fail, the
+ * second's failure stands.
+ */
+async function firstAnswered(tries: ReadTryInFlight[]): Promise<CloudApiResponse> {
+  try {
+    const { attempt, response } = await Promise.any(tries.map((attempt) => attempt.result.then((result) => {
+      if ("error" in result) throw result.error;
+      return { attempt, response: result.response };
+    })));
+    for (const other of tries) {
+      if (other !== attempt) other.controller.abort(new DOMException("Another try of this read was answered first.", "AbortError"));
+    }
+    return response;
+  } catch (error) {
+    throw error instanceof AggregateError ? error.errors.at(-1) : error;
+  }
+}
+
+/**
+ * Sends a read, and a second time, on a fresh connection, when the first:
+ *
+ * - has nothing back after `resend.afterMs`. The second goes out beside the
+ *   first, which keeps running, and whichever is answered first is the
+ *   answer: a request lost on the way is answered by the second, and a read
+ *   the server is still working on is not given up.
+ * - could not connect at all (`isNetworkFailure`), at once, unless the service
+ *   is already known to be unreachable: then the read fails as fast as before.
+ * - lost its connection before the answer began (`isDroppedConnection`), or
+ *   was answered by a server going away (`isRestartAnswer`), after a short
+ *   pause; or, for a filing text read told to come back shortly, after the
+ *   wait it was told (`filingTextWaitMs`).
+ *
+ * Only once in all: a second failure is the service's state, and is reported
+ * as before. `resend.answered` hears that the first answer came, so a request
+ * waiting out its Retry-After is not taken for one that hung.
+ */
+async function sendRead(
+  sendTry: SendTry,
   signal: AbortSignal | null | undefined,
   path: string,
-  answered: () => void,
+  resend: ReadResend,
 ): Promise<CloudApiResponse> {
-  let first: CloudApiResponse;
-  try {
-    first = await sendOnce();
-  } catch (error) {
-    if (signal?.aborted || !isDroppedConnection(error)) throw error;
-    await pause(DROPPED_RETRY_MIN_MS + Math.random() * DROPPED_RETRY_SPREAD_MS, signal);
-    return sendOnce();
+  throwIfRequestAborted(signal);
+  const tries: ReadTryInFlight[] = [];
+  // Kept for as long as the request's signal lives: aborting it also stops a body still arriving after the headers.
+  signal?.addEventListener("abort", () => {
+    for (const { controller } of tries) controller.abort(signal.reason);
+  }, { once: true });
+  const send = (fresh: boolean): ReadTryInFlight => {
+    const controller = new AbortController();
+    if (signal?.aborted) controller.abort(signal.reason);
+    let sent: Promise<CloudApiResponse>;
+    try {
+      // A transport that hands back its answer as is, not in a promise, is answered all the same.
+      sent = Promise.resolve(sendTry(controller.signal, fresh));
+    } catch (error) {
+      sent = Promise.reject(error);
+    }
+    const attempt = { controller, result: sent.then((response): ReadTry => ({ response }), (error: unknown): ReadTry => ({ error })) };
+    tries.push(attempt);
+    return attempt;
+  };
+  const answerOf = (result: ReadTry): CloudApiResponse => {
+    if ("error" in result) throw result.error;
+    return result.response;
+  };
+  const first = send(false);
+  const settled = resend.afterMs == null ? await first.result : await settledWithin(first.result, resend.afterMs);
+  if (!settled) return firstAnswered([first, send(true)]);
+  if ("error" in settled) {
+    const { error } = settled;
+    if (signal?.aborted) throw error;
+    if (isDroppedConnection(error)) {
+      await pause(DROPPED_RETRY_MIN_MS + Math.random() * DROPPED_RETRY_SPREAD_MS, signal);
+    } else if (!isNetworkFailure(error) || !resend.unconnected()) {
+      throw error;
+    }
+    return answerOf(await send(true).result);
   }
+  const answer = settled.response;
   let waitMs: number | null;
-  if (isRestartAnswer(first)) {
+  if (isRestartAnswer(answer)) {
     waitMs = DROPPED_RETRY_MIN_MS + Math.random() * DROPPED_RETRY_SPREAD_MS;
   } else {
-    waitMs = filingTextWaitMs(path, first);
-    if (waitMs == null) return first;
-    answered();
+    waitMs = filingTextWaitMs(path, answer);
+    if (waitMs == null) return answer;
+    resend.answered();
   }
   // Read and drop the replaced answer's body, so its connection is released.
-  first.text().catch(() => { /* Intentional ignore: this answer is replaced by the next. */ });
+  answer.text().catch(() => { /* Intentional ignore: this answer is replaced by the next. */ });
   await pause(waitMs, signal);
-  return sendOnce();
+  return answerOf(await send(true).result);
 }
 
 export class CloudApiRequestTransport {
@@ -715,20 +833,23 @@ export class CloudApiRequestTransport {
   }
 
   async request<T>(path: string, options?: RequestInit, canApplySession?: () => boolean): Promise<T> {
-    return this.withDeadline(path, this.deadlineFor(path), options?.signal, (signal) => this.performRequest<T>(path, {
+    const deadline = this.deadlineFor(path, (options?.method ?? "GET").toUpperCase());
+    return this.withDeadline(path, deadline, options?.signal, (signal) => this.performRequest<T>(path, {
       ...options,
       signal,
-    }, canApplySession ?? (() => true), undefined, !canApplySession && isSharedRead(path, options)));
+    }, canApplySession ?? (() => true), undefined, !canApplySession && isSharedRead(path, options), deadline.resendAfterMs));
   }
 
   /**
    * With nothing back from the service, a request gives up at ten seconds, a
    * search at four, and any request at three once the service is unreachable.
-   * An unanswered request checks the service, twice if there's time. With an
-   * answer, a market read may take up to 25 seconds in all; research and
-   * requests outside market data get longer.
+   * A read with nothing back from its own request by three seconds (a search
+   * by two) is sent once more beside it, on a fresh connection, unless the
+   * service is unreachable. An unanswered request checks the service, twice if
+   * there's time. With an answer, a market read may take up to 25 seconds in
+   * all; research and requests outside market data get longer.
    */
-  private deadlineFor(path: string, limitMs?: number): RequestDeadline {
+  private deadlineFor(path: string, method: string, limitMs?: number): RequestDeadline {
     this.forgetOtherTransport();
     const pathname = path.split("?")[0]!;
     const market = pathname.startsWith("/market/");
@@ -738,19 +859,25 @@ export class CloudApiRequestTransport {
       ? Math.min(this.marketRequestTimeoutMs, SEARCH_ANSWER_TIMEOUT_MS)
       : this.marketRequestTimeoutMs;
     if (this.unreachable) answerMs = Math.min(answerMs, UNREACHABLE_REQUEST_TIMEOUT_MS);
+    const read = isRepeatableRead(method, path);
     return {
       answerMs,
       limitMs: Math.max(limit, answerMs),
+      read,
+      resendAfterMs: read && !this.unreachable && !UNRESENT_READ_PATHS.has(pathname)
+        ? Math.min(READ_RESEND_AFTER_MS, Math.floor(answerMs / 2))
+        : null,
     };
   }
 
   /**
    * Runs one request under its deadline. Without an answer from the service by
-   * `answerMs` (from this request, any other, or the check that the service
-   * answers at all), the connection is taken as hung: the request is aborted
-   * and fails as the data service being unreachable, as a refused connection
-   * does. A service that answers but is slow gets until `limitMs`, then the
-   * request times out. A caller's abort stays an abort.
+   * `answerMs` (from this request or its second try, any other request, or the
+   * check that the service answers at all), the connection is taken as hung:
+   * the request is aborted and fails as the data service being unreachable,
+   * as a refused connection does. A service that answers but is slow gets
+   * until `limitMs`, then the request times out. A caller's abort stays an
+   * abort.
    */
   private async withDeadline<T>(
     path: string,
@@ -778,7 +905,7 @@ export class CloudApiRequestTransport {
     };
     const timedOut = (ms: number) => failed(`${what} timed out after ${ms}ms`);
     const timers: Array<ReturnType<typeof setTimeout>> = [];
-    if (this.hungAt != null && Date.now() - this.hungAt < HUNG_FAIL_FAST_MS && !controller.signal.aborted) {
+    if (deadline.read && this.hungAt != null && Date.now() - this.hungAt < HUNG_FAIL_FAST_MS && !controller.signal.aborted) {
       callerSignal?.removeEventListener("abort", abortFromCaller);
       throw new DataServiceUnreachableError(failed(`${what} not sent: the last one got no answer`));
     }
@@ -943,7 +1070,8 @@ export class CloudApiRequestTransport {
     const giveUp = setTimeout(() => controller.abort(), SERVICE_PROBE_TIMEOUT_MS);
     (giveUp as { unref?: () => void }).unref?.();
     const url = `${this.baseUrl}${SERVICE_PROBE_PATH}`;
-    (this.fetchTransport ?? cloudApiFetchTransport)(url, { signal: controller.signal })
+    // On a fresh connection (`SendTry`): one kept open that went quiet says nothing of the service.
+    (this.fetchTransport ?? cloudApiFetchTransport)(url, { signal: controller.signal, keepalive: false })
       // A proxy that refuses to reach the service answers for it: still unreachable.
       .then((response) => { if (!isProxyRefusal(url, response, this.proxyEnvironment ?? processEnvironment())) this.recordAnswer(); }, () => {
         // Intentional ignore: still unreachable; the next check is scheduled below.
@@ -987,7 +1115,8 @@ export class CloudApiRequestTransport {
     controller.signal.addEventListener("abort", done, { once: true });
     this.probe = { controller, expiresAt: Date.now() + SERVICE_PROBE_TIMEOUT_MS };
     const url = `${this.baseUrl}${SERVICE_PROBE_PATH}`;
-    (this.fetchTransport ?? cloudApiFetchTransport)(url, { signal: controller.signal })
+    // On a fresh connection (`SendTry`): one kept open that went quiet says nothing of the service.
+    (this.fetchTransport ?? cloudApiFetchTransport)(url, { signal: controller.signal, keepalive: false })
       .then((response) => { if (!isProxyRefusal(url, response, this.proxyEnvironment ?? processEnvironment())) this.recordAnswer(); }, () => {
         // Intentional ignore: an unanswered check only leaves the request it guards to its own deadline.
       })
@@ -1021,7 +1150,7 @@ export class CloudApiRequestTransport {
         onProgress: options.onProgress,
       })
       : undefined;
-    return this.withDeadline(path, this.deadlineFor(path, UPLOAD_REQUEST_LIMIT_MS), options.signal, (signal) => this.performRequest<T>(path, {
+    return this.withDeadline(path, this.deadlineFor(path, "POST", UPLOAD_REQUEST_LIMIT_MS), options.signal, (signal) => this.performRequest<T>(path, {
       method: "POST",
       headers,
       // Typed arrays are valid fetch bodies; RequestInit's DOM typing lags behind.
@@ -1042,6 +1171,8 @@ export class CloudApiRequestTransport {
      * credential.
      */
     shareable = false,
+    /** When a read with nothing back is sent once more beside the first (`RequestDeadline.resendAfterMs`). */
+    resendAfterMs: number | null = null,
   ): Promise<T> {
     throwIfRequestAborted(options?.signal);
     const method = (options?.method ?? "GET").toUpperCase();
@@ -1064,17 +1195,24 @@ export class CloudApiRequestTransport {
     const url = `${this.baseUrl}${path}`;
     const repeatable = !send && isRepeatableRead(method, path);
     const read = async (signal: AbortSignal | null | undefined): Promise<CloudApiAnswer> => {
-      const sendOnce = () => (send ?? this.fetchTransport ?? cloudApiFetchTransport)(url, {
+      const sendTry: SendTry = (trySignal, fresh) => (send ?? this.fetchTransport ?? cloudApiFetchTransport)(url, {
         ...options,
         headers,
         credentials: "include",
-        signal,
+        signal: trySignal,
+        ...(fresh ? { keepalive: false } : {}),
       });
       const epoch = reachEpoch;
       // Inside the reach check: a read that gets through on its second try was answered, not an outage.
       const response = await this.reachService(
         url,
-        () => (repeatable ? sendAgainIfCutOff(sendOnce, signal, path, () => this.recordAnswer(epoch)) : sendOnce()),
+        () => (repeatable
+          ? sendRead(sendTry, signal, path, {
+            afterMs: resendAfterMs,
+            unconnected: () => !this.unreachable,
+            answered: () => this.recordAnswer(epoch),
+          })
+          : sendTry(signal, false)),
         signal,
         isBackgroundRequest(path),
       );
