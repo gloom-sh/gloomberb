@@ -33,9 +33,11 @@ test("a mixed list offers its US listings with a report to come, the soonest fir
     createTestTicker("AAPL", "Apple", { exchange: "NASDAQ" }),
     createTestTicker("AAPL:NASDAQ", "Apple"),
     createTestTicker("0700.HK", "Tencent", { exchange: "HKEX" }),
+    // Kept as PF adds it; the board shows its report as SAP.
     createTestTicker("SAP", "SAP", { exchange: "XETRA" }),
+    createTestTicker("9988", "Alibaba", { exchange: "HKEX" }),
     createTestTicker("BHP:ASX", "BHP", { exchange: "" }),
-    createTestTicker("9988.HK", "Alibaba", { exchange: "" }),
+    createTestTicker("2318.HK", "Ping An", { exchange: "" }),
     createTestTicker("BRK.B", "Berkshire", { exchange: "NYSE" }),
     createTestTicker("CRWV", "CoreWeave", { exchange: "" }),
     // A fund reports nothing: it is never offered, nor named as left out.
@@ -43,25 +45,26 @@ test("a mixed list offers its US listings with a report to come, the soonest fir
   ];
   const reports = [
     report("AAPL", "2026-12-03", 3e12), report("0700:HKEX", "2026-12-01"), report("SAP", "2026-12-03", 2e11),
-    report("BHP:ASX", "2026-12-08"), report("9988:HKEX", "2026-12-08"), report("BRK.B", "2026-12-03", 1e12), report("CRWV", "2026-12-02"),
+    report("BHP:ASX", "2026-12-08"), report("9988:HKEX", "2026-12-08"), report("2318:HKEX", "2026-12-09"), report("BRK.B", "2026-12-03", 1e12), report("CRWV", "2026-12-02"),
   ];
   const names = listAlertNames(records, reports);
   expect(names).toEqual([
-    { name: "0700.HK", listing: null },
+    { name: "0700:HKEX", listing: null },
     { name: "CRWV", listing: { symbol: "CRWV", exchange: "US" } },
     { name: "AAPL", listing: { symbol: "AAPL", exchange: "NASDAQ" } },
     { name: "AAPL:NASDAQ", listing: { symbol: "AAPL", exchange: "NASDAQ" } },
     { name: "BRK.B", listing: { symbol: "BRK.B", exchange: "NYSE" } },
-    { name: "SAP", listing: null },
-    { name: "9988.HK", listing: null },
+    { name: "SAP:XETRA", listing: null },
+    { name: "9988:HKEX", listing: null },
     { name: "BHP:ASX", listing: null },
+    { name: "2318:HKEX", listing: null },
   ]);
   const plan = planListAlerts(names, []);
   // AAPL's two rows are one listing, so one alert.
   expect(plan.add.map(({ name, symbol, exchange }) => `${name}=${symbol}:${exchange}`)).toEqual(["CRWV=CRWV:US", "AAPL=AAPL:NASDAQ", "BRK.B=BRK.B:NYSE"]);
   expect(listAlertsConfirm(plan)).toEqual({
     title: "Set 3 earnings alerts?",
-    body: ["When results are out: CRWV, AAPL, BRK.B", "Not US listings: 0700.HK, SAP, 9988.HK, BHP:ASX"],
+    body: ["When results are out: CRWV, AAPL, BRK.B", "Not US listings: 0700:HKEX, SAP:XETRA, 9988:HKEX, BHP:ASX, 2318:HKEX"],
     confirmLabel: "Set 3 alerts",
   });
   // What Add Event Alert's form would send: the venue when the list names one, else the form's US.

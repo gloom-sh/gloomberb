@@ -1,5 +1,5 @@
 import type { TickerRecord } from "../../../types/ticker";
-import { canonicalTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../utils/exchanges";
+import { canonicalTickerKey, displayTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../utils/exchanges";
 import type { EventAlertAddResult } from "../alerts/event-alert-writer";
 import { MAX_EVENT_ALERTS, type EventAlertRule } from "../alerts/events";
 import { earningsResultsAlertValues } from "../alerts/research-builder";
@@ -47,18 +47,29 @@ function earningsAlertListing(ticker: string, exchange: string | undefined): Lis
   return boardKey(key).includes(":") ? null : { symbol: parsed.symbol, exchange: "US" };
 }
 
+/** A line abroad as the board names it (0700.HK is 0700:HKEX), or by its saved venue (SAP on XETRA is SAP:XETRA). */
+function abroadName(ticker: string, key: string): string {
+  const typed = boardKey(ticker);
+  return typed.includes(":") ? typed : displayTickerKey(key);
+}
+
 /**
  * The list's names with one of `reports` (the board's reports to come), once
  * each, the soonest report first and the largest company first on a day: the
- * order alerts are set in while the limit leaves room.
+ * order alerts are set in while the limit leaves room. A line abroad is named
+ * with its venue, also when the board shows its report under the bare symbol.
  */
 export function listAlertNames(records: Iterable<TickerRecord>, reports: readonly BoardReport[]): ListAlertName[] {
   const found = new Map<string, { entry: ListAlertName; report: BoardReport }>();
+  const bare = (key: string) => parsePublicTickerKey(key).symbol.toUpperCase();
   for (const { metadata } of records) {
-    const name = metadata.ticker.trim().toUpperCase();
-    if (!name || found.has(name)) continue;
-    const report = reports.find((candidate) => candidate.symbol.toUpperCase() === name || boardRowOf(candidate, name));
-    if (report) found.set(name, { entry: { name, listing: earningsAlertListing(name, metadata.exchange) }, report });
+    const ticker = metadata.ticker.trim().toUpperCase();
+    if (!ticker || found.has(ticker)) continue;
+    const key = canonicalTickerKey(ticker, metadata.exchange);
+    const listing = earningsAlertListing(ticker, metadata.exchange);
+    const report = reports.find((candidate) => candidate.symbol.toUpperCase() === ticker || boardRowOf(candidate, ticker) || boardRowOf(candidate, key))
+      ?? (listing ? undefined : reports.find((candidate) => bare(candidate.symbol) === bare(boardKey(key))));
+    if (report) found.set(ticker, { entry: { name: listing ? ticker : abroadName(ticker, key), listing }, report });
   }
   return [...found.values()]
     .sort((left, right) => left.report.date.localeCompare(right.report.date)

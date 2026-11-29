@@ -142,7 +142,7 @@ test("in a narrow pane the list's alerts are a key away, and the confirm names t
   await tui.emitKeypress({ name: "s", sequence: "s" });
   expect(confirms.map(({ title, body, confirmLabel }) => ({ title, body, confirmLabel }))).toEqual([{
     title: "Set 2 earnings alerts?",
-    body: ["When results are out: NVDA, AAPL", "Already alerted: MSFT", "Not a US listing: 0700.HK"],
+    body: ["When results are out: NVDA, AAPL", "Already alerted: MSFT", "Not a US listing: 0700:HKEX"],
     confirmLabel: "Set 2 alerts",
   }]);
   expect(batches).toEqual([]);
