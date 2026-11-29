@@ -571,7 +571,7 @@ Quarters are the company's fiscal quarters. Fiscal Q4 is the 10-K year less the 
 
 Trend scales each row's bars to its own range, so shape is comparable across rows; Actual draws every row on one scale, so size is; Text shows each reported value. Free and signed-out accounts see the two largest rows; Pro shows every row. US quarterly values are in USD as filed. The quarterly breakdown is unavailable for companies that tag revenue only with custom axes or concepts, and for foreign filers on 20-F.
 
-For Hong Kong listings with a reported breakdown, SEG shows annual and interim periods in the filing's currency. The interim label uses the fiscal year determined by the annual period's end month. For a March year-end, the interim ending in September 2025 is `H1 2026`, beside `FY 2026`. If no annual period is available, `H1` uses the interim end year.
+For Hong Kong listings with a reported breakdown, SEG shows annual and interim periods in the filing's currency. The interim label uses the fiscal year determined by the annual period's end month. For a March year-end, the interim ending in September 2025 is `H1 2026`, beside `FY 2026`. If no annual period is available, `H1` uses the interim end year. Two or three periods are too few to draw as a run of quarters, so where the pane has room after the names a `Mix` column draws each row's share of the latest period as a bar, measured against the largest row; its header sorts by share. A pane too narrow for the whole names and a bar keeps the names and the figures, as does a company with a single line.
 
 ## Portfolio analytics
 
