@@ -16,6 +16,7 @@ import { useCloudSyncStatus } from "../../../sync/react";
 import { usePluginAppActions, usePluginConfigState, usePluginState } from "../../runtime";
 import {
   CALENDAR_ALERTS_KEY,
+  DISCLOSURE_ALERTS_KEY,
   EVENT_ALERTS_KEY,
   IPO_ALERTS_KEY,
   IV_LEVEL_ALERTS_KEY,
@@ -61,13 +62,25 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   const readerZone = readerTimeZone(useAppConfig().timezone);
   const [catalystStatus] = usePluginConfigState<string>(CATALYST_POLL_STATUS, "Catalyst alerts check every five minutes while the app is open");
   const [json, setJson] = usePluginConfigState<string>(EVENT_ALERTS_KEY, "[]");
-  // IV levels, calendar events and IPOs are kept in their own lists, which released versions never read.
+  // IV levels, calendar events, IPOs and disclosures are kept in their own lists, which released versions never read.
   const [ivJson, setIvJson] = usePluginConfigState<string>(IV_LEVEL_ALERTS_KEY, "[]");
   const [calendarJson, setCalendarJson] = usePluginConfigState<string>(CALENDAR_ALERTS_KEY, "[]");
   const [ipoJson, setIpoJson] = usePluginConfigState<string>(IPO_ALERTS_KEY, "[]");
+  const [disclosureJson, setDisclosureJson] = usePluginConfigState<string>(DISCLOSURE_ALERTS_KEY, "[]");
   const { rules, error } = useMemo(
-    () => readEventAlertStores((key) => key === IV_LEVEL_ALERTS_KEY ? ivJson : key === CALENDAR_ALERTS_KEY ? calendarJson : key === IPO_ALERTS_KEY ? ipoJson : json),
-    [json, ivJson, calendarJson, ipoJson],
+    () =>
+      readEventAlertStores((key) =>
+        key === IV_LEVEL_ALERTS_KEY
+          ? ivJson
+          : key === CALENDAR_ALERTS_KEY
+            ? calendarJson
+            : key === IPO_ALERTS_KEY
+              ? ipoJson
+              : key === DISCLOSURE_ALERTS_KEY
+                ? disclosureJson
+                : json,
+      ),
+    [json, ivJson, calendarJson, ipoJson, disclosureJson],
   );
   // Their readings stay on this device.
   const [savedChecks] = usePluginState<unknown>(IV_LEVEL_CHECKS_KEY, {});
@@ -78,9 +91,17 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   const updateRules = useCallback(
     (rule: EventAlertRule, update: (rules: EventAlertRule[]) => EventAlertRule[]) => {
       const key = eventAlertStoreKey(rule);
-      (key === IV_LEVEL_ALERTS_KEY ? setIvJson : key === CALENDAR_ALERTS_KEY ? setCalendarJson : key === IPO_ALERTS_KEY ? setIpoJson : setJson)((current) => updateEventAlerts(current, update));
+      (key === IV_LEVEL_ALERTS_KEY
+        ? setIvJson
+        : key === CALENDAR_ALERTS_KEY
+          ? setCalendarJson
+          : key === IPO_ALERTS_KEY
+            ? setIpoJson
+            : key === DISCLOSURE_ALERTS_KEY
+              ? setDisclosureJson
+              : setJson)((current) => updateEventAlerts(current, update));
     },
-    [setJson, setIvJson, setCalendarJson, setIpoJson],
+    [setJson, setIvJson, setCalendarJson, setIpoJson, setDisclosureJson],
   );
   const [selected, setSelected] = useState(0);
   const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "created", direction: "desc" });

@@ -147,7 +147,7 @@ function createSecHeadless(dependencies: SecHeadlessDependencies = defaultDepend
       limitOption({ aliases: ["count", "rows"], description: "Maximum recent filings.", defaultValue: 50, maximum: 200 }),
       {
         key: "form", shot: { reportOnly: "picks the report's rows by form; the pane's Form filter picks a group of forms" },
-        description: "Only this SEC form and its amendments, such as 8-K, 10-K or 13D. Use presentations for Taiwan investor conference decks, results for Hong Kong, Japan, Singapore and Vietnam earnings materials, or ownership for Singapore ownership disclosures.",
+        description: "Only this SEC form and its amendments, such as 8-K, 10-K or 13D. Use presentations for Taiwan investor conference decks, results for Hong Kong, Japan, Singapore and Vietnam earnings materials, ownership for Singapore ownership disclosures, or qa for China institutional investor survey Q&A transcripts.",
         type: "string", placeholder: "form", example: "--form 8-K",
       },
       {
@@ -204,6 +204,7 @@ function createSecHeadless(dependencies: SecHeadlessDependencies = defaultDepend
           ...(localKind && !combined.length ? { empty: presentations
             ? exchange.stale ? "MOPS presentation archive incomplete." : "No investor conference presentations in the past year."
             : localKind === "ownership" ? emptyOwnershipArchive(exchange.stale)
+            : localKind === "qa" ? "No institutional investor survey Q&A transcripts in the past year."
             : exchange.stale ? "Exchange results archive incomplete." : "No results or presentations in the exchange archive." } : {}),
           metadata: { symbol, returned: combined.length, exchangePage: exchange.page,
             ...(exchange.dateSource ? { exchangeDateSource: exchange.dateSource } : {}),

@@ -38,6 +38,7 @@ const PAGES: Readonly<Record<string, (code: string) => ExchangeAnnouncementsPage
   FWB2: () => PAGES.XETRA!(""),
   HNX: (code) => ({ name: "Hanoi Stock Exchange issuer disclosures", url: `https://www.hnx.vn/cophieu-etfs/chi-tiet-chung-khoan-ny-${encodeURIComponent(code.toLowerCase())}.html?_des_tab=3` }),
   HOSE: () => ({ name: "Ho Chi Minh Stock Exchange issuer disclosures", url: "https://www.hsx.vn/vi/tin-tuc/tin-to-chuc-niem-yet" }),
+  UPCOM: (code) => ({ name: "HNX UPCoM disclosures", url: `https://www.hnx.vn/cophieu-etfs/chi-tiet-chung-khoan-uc-${encodeURIComponent(code.toLowerCase())}.html?_des_tab=3` }),
   JAKARTA: () => ({ name: "Indonesia Stock Exchange disclosures", url: "https://www.idx.id/en/listed-companies/disclosure" }),
   XPHS: () => ({ name: "Philippine Stock Exchange company announcements", url: "https://edge.pse.com.ph/announcements/form.do" }),
   JPX: () => ({ name: "TDnet timely disclosures", url: "https://www.release.tdnet.info/inbs/I_main_00.html" }),
@@ -52,8 +53,15 @@ const PAGES: Readonly<Record<string, (code: string) => ExchangeAnnouncementsPage
   BURSAMY: () => ({ name: "Bursa Malaysia company announcements", url: "https://www.bursamalaysia.com/market_information/announcements/company_announcement" }),
   SSE: () => ({ name: "CNINFO filings", url: "https://www.cninfo.com.cn/new/index" }),
   SZSE: () => PAGES.SSE!(""),
+  BJSE: () => PAGES.SSE!(""),
   SGX: () => ({ name: "SGX company announcements", url: "https://www.sgx.com/securities/company-announcements" }),
   SET: () => ({ name: "SET company news", url: "https://www.set.or.th/en/market/news-and-alert/news" }),
+  MSE: () => ({ name: "Mongolian Stock Exchange announcements", url: "https://mse.mn/mn/news" }),
+  UZSE: () => ({ name: "Uzbekistan OpenInfo material facts", url: "https://openinfo.uz/en/facts/" }),
+  COLOMBO: (code) => ({ name: "Colombo Stock Exchange announcements", url: `https://www.cse.lk/pages/company-profile/company-profile.component.html?symbol=${encodeURIComponent(code)}` }),
+  KASE: (code) => ({ name: "KASE issuer disclosures", url: `https://kase.kz/en/shares/show/${encodeURIComponent(code)}/` }),
+  BVL: () => ({ name: "Bolsa de Valores de Lima hechos de importancia", url: "https://www.bvl.com.pe/mercado/movimientos-diarios" }),
+  NGX: () => ({ name: "Nigerian Exchange corporate disclosures", url: "https://ngxgroup.com/exchange/data/corporate-disclosures/" }),
   // The Public Disclosure Platform, where every Borsa Istanbul company files its disclosures.
   BIST: () => ({ name: "KAP disclosures", url: "https://www.kap.org.tr/en/bildirim-sorgu" }),
 };
@@ -62,7 +70,9 @@ export function issuerFilingSuffixVenue(symbol: string): string | undefined {
   if (/^\d{4}\.KL$/i.test(symbol)) return "BURSAMY";
   if (/^[A-Z]{4}\.JK$/i.test(symbol)) return "JAKARTA";
   if (/^[A-Z0-9][A-Z0-9&-]*\.BK$/i.test(symbol)) return "SET";
-  return nonUsSecListingVenue(symbol) ?? undefined;
+  if (/^[A-Z0-9][A-Z0-9-]{0,11}\.PS$/i.test(symbol)) return "XPHS";
+  if (/^\d{6}\.BJ$/i.test(symbol)) return "BJSE";
+  return listingSuffixExchange(symbol) ?? nonUsSecListingVenue(symbol) ?? undefined;
 }
 
 /** The overseas venue's disclosure page, when the listing has one. */
@@ -78,7 +88,8 @@ const PUBLISHERS: Readonly<Record<string, string>> = {
   JAKARTA: "Indonesia Stock Exchange",
   XPHS: "Philippine Stock Exchange",
   ASX: "ASX", CXA: "ASX", HKEX: "HKEXnews", SWX: "SIX Swiss Exchange", NSE: "NSE", SET: "SET",
-  JPX: "TDnet", HNX: "HNX", HOSE: "HOSE", KRX: "DART", KOSDAQ: "DART", SGX: "SGX", SSE: "CNINFO", SZSE: "CNINFO",
+  JPX: "TDnet", HNX: "HNX", HOSE: "HOSE", KRX: "DART", KOSDAQ: "DART", SGX: "SGX", SSE: "CNINFO", SZSE: "CNINFO", BJSE: "CNINFO",
+  MSE: "Mongolian Stock Exchange", UZSE: "OpenInfo Uzbekistan", COLOMBO: "Colombo Stock Exchange", KASE: "KASE",
 };
 
 /**

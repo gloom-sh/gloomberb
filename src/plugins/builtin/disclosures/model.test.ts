@@ -1,0 +1,138 @@
+import { describe, expect, test } from "bun:test";
+import type { CloudDisclosureItem } from "../../../api-client/disclosures";
+import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
+import {
+  ALL_VALUE,
+  ALL_WATCHED_SCOPE,
+  disclosureDetailBody,
+  formatDisclosureLocalTime,
+  PAN_ASIA_VALUE,
+  parseDisclosuresArg,
+  symbolsForScope,
+} from "./model";
+
+const sampleItem = (overrides: Partial<CloudDisclosureItem> = {}): CloudDisclosureItem => ({
+  id: 42,
+  source: "tdnet",
+  exchange: "JPX",
+  country: "JP",
+  marketTimezone: "Asia/Tokyo",
+  publisher: "JPX TDnet",
+  symbol: "7203",
+  listingKey: "7203:JPX",
+  issuerKey: null,
+  companyName: "Toyota Motor",
+  companyNameNative: "トヨタ自動車",
+  externalId: "140120261127000001",
+  publishedAt: "2026-11-27T06:30:00.000Z", // 15:30 JST
+  detectedAt: "2026-11-27T06:31:00.000Z",
+  datePrecision: "minute",
+  title: "業績予想の修正に関するお知らせ",
+  titleEn: "Notice of Revision to Full-Year Earnings Guidance",
+  language: "ja",
+  category: "guidance",
+  rawCategory: "TDnet",
+  routine: false,
+  material: true,
+  priceSensitive: null,
+  url: "https://www.release.tdnet.info/inbs/140120261127000001.pdf",
+  documentType: "pdf",
+  fileSize: "210KB",
+  summaryStatus: "ready",
+  summaryEn: "Toyota raised FY26 operating profit guidance by 12%.",
+  summaryPoints: ["Operating profit guidance lifted 12%", "FX tailwinds and hybrid mix"],
+  summaryModel: "codex:gpt-6-luna",
+  summarizedAt: "2026-11-27T06:31:05.000Z",
+  translationModel: "codex:gpt-6-luna",
+  translatedAt: "2026-11-27T06:31:05.000Z",
+  ...overrides,
+});
+
+describe("disclosures pane model", () => {
+  test("formats local intraday, prior-day, and day-only exchange timestamps accurately", () => {
+    const item = sampleItem();
+    // Same Tokyo calendar day -> HH:mm JST
+    expect(
+      formatDisclosureLocalTime(item, new Date("2026-11-27T08:00:00.000Z")),
+    ).toBe("15:30 JST");
+    // Next Tokyo day (16:00Z = 01:00 JST Nov 28) -> dd Mon HH:mm
+    expect(
+      formatDisclosureLocalTime(item, new Date("2026-11-27T16:00:00.000Z")),
+    ).toBe("27 Nov 15:30");
+    // Day-only feed (Bursa Malaysia) -> dd Mon YYYY without fake intraday time
+    expect(
+      formatDisclosureLocalTime(
+        sampleItem({
+          country: "MY",
+          marketTimezone: "Asia/Kuala_Lumpur",
+          datePrecision: "day",
+          publishedAt: "2026-11-27T09:00:00.000Z",
+        }),
+        new Date("2026-11-27T10:00:00.000Z"),
+      ),
+    ).toBe("27 Nov 2026");
+  });
+
+  test("parses DISC command-bar arguments for markets, watchlists, portfolios, and explicit tickers", () => {
+    const watchlists: Watchlist[] = [{ id: "wl-asia", name: "Asia Compounders" }];
+    const portfolios: Portfolio[] = [{ id: "pf-core", name: "Parkway Core", currency: "USD" }];
+
+    expect(parseDisclosuresArg("HK", watchlists, portfolios)).toEqual({ market: "HK" });
+    expect(parseDisclosuresArg("TDNET", watchlists, portfolios)).toEqual({ market: "JP" });
+    expect(parseDisclosuresArg("MN", watchlists, portfolios)).toEqual({ market: "MN" });
+    expect(parseDisclosuresArg("MSE", watchlists, portfolios)).toEqual({ market: "MN" });
+    expect(parseDisclosuresArg("UZ", watchlists, portfolios)).toEqual({ market: "UZ" });
+    expect(parseDisclosuresArg("OPENINFO", watchlists, portfolios)).toEqual({ market: "UZ" });
+    expect(parseDisclosuresArg("COLOMBO", watchlists, portfolios)).toEqual({ market: "LK" });
+    expect(parseDisclosuresArg("KASE", watchlists, portfolios)).toEqual({ market: "KZ" });
+    expect(parseDisclosuresArg("asia", watchlists, portfolios)).toEqual({ market: PAN_ASIA_VALUE });
+    expect(parseDisclosuresArg("watched", watchlists, portfolios)).toEqual({ scope: ALL_WATCHED_SCOPE });
+    expect(parseDisclosuresArg("@asia", watchlists, portfolios)).toEqual({ scope: "watch:wl-asia" });
+    expect(parseDisclosuresArg("Parkway", watchlists, portfolios)).toEqual({ scope: "port:pf-core" });
+    expect(parseDisclosuresArg("7203:JPX,0700:HKEX", watchlists, portfolios)).toEqual({
+      scope: "tickers:7203:JPX,0700:HKEX",
+      customSymbols: "7203:JPX,0700:HKEX",
+      market: ALL_VALUE,
+    });
+  });
+
+  test("extracts qualified listing keys for watchlists, portfolios, and custom ticker scopes", () => {
+    const tickers = [
+      {
+        metadata: {
+          ticker: "7203",
+          exchange: "JPX",
+          watchlists: ["wl-asia"],
+          positions: [],
+        },
+      },
+      {
+        metadata: {
+          ticker: "0700",
+          exchange: "HKEX",
+          watchlists: [],
+          positions: [{ portfolio: "pf-core", shares: 100 }],
+        },
+      },
+    ] as unknown as TickerRecord[];
+
+    expect(symbolsForScope(ALL_VALUE, tickers)).toBeNull();
+    expect(symbolsForScope(ALL_WATCHED_SCOPE, tickers)).toEqual(["7203:JPX", "0700:HKEX"]);
+    expect(symbolsForScope("watch:wl-asia", tickers)).toEqual(["7203:JPX"]);
+    expect(symbolsForScope("port:pf-core", tickers)).toEqual(["0700:HKEX"]);
+    expect(symbolsForScope("tickers:FPT:HOSE, ICT:XPHS", tickers)).toEqual(["FPT:HOSE", "ICT:XPHS"]);
+  });
+
+  test("renders summary bullets and original non-English title in detail body", () => {
+    const body = disclosureDetailBody(sampleItem(), {
+      loading: false,
+      error: null,
+      summaryEn: "Toyota raised FY26 operating profit guidance by 12%.",
+      summaryPoints: ["Operating profit guidance lifted 12%"],
+      model: "codex:gpt-6-luna",
+    });
+    expect(body).toContain("Toyota raised FY26 operating profit guidance by 12%.");
+    expect(body).toContain("• Operating profit guidance lifted 12%");
+    expect(body).toContain("Original Title (JA)\n業績予想の修正に関するお知らせ");
+  });
+});

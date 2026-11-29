@@ -44,7 +44,7 @@ export interface ExchangeAnnouncementsRequest {
   symbol: string;
   exchange: string;
   limit?: number;
-  kind?: "results" | "presentations" | "ownership";
+  kind?: "results" | "presentations" | "ownership" | "qa";
 }
 
 /** A listing's announcements or an exchange-specific filing archive. */

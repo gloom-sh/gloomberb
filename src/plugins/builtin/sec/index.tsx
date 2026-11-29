@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PluginModule } from "../plugin-module";
 import type { SecFilingDocument, SecFilingItem } from "../../../types/data-provider";
 import { apiClient } from "../../../api-client";
+import type { CloudDisclosureSummaryPayload } from "../../../api-client/disclosures";
 import { useAsyncResource } from "../../../public/react";
 import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT } from "./exchange-filings";
 import { useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
@@ -418,6 +419,61 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   }, [localData, localFeed.data, archiveFeed.data, showLocalFilings, showSupplements]);
 
   const openLocal = localRows.find(row => `exchange:${row.url}` === openItemId);
+  const [localSummaries, setLocalSummaries] = useState<
+    Record<string, { loading: boolean; error: string | null; data: CloudDisclosureSummaryPayload | null }>
+  >({});
+  const requestedLocalSummariesRef = useRef<Set<string>>(new Set());
+  const openLocalUrl = openLocal?.url ?? null;
+  const openLocalTitle = openLocal?.filing ?? null;
+  const openLocalCompany = localData?.name ?? ticker?.metadata.name ?? null;
+
+  useEffect(() => {
+    if (!openLocalUrl || !openLocalTitle || !localVenue || !localSymbol) return;
+    if (requestedLocalSummariesRef.current.has(openLocalUrl)) return;
+    requestedLocalSummariesRef.current.add(openLocalUrl);
+
+    const controller = new AbortController();
+    setLocalSummaries((prev) => ({
+      ...prev,
+      [openLocalUrl]: { loading: true, error: null, data: null },
+    }));
+    apiClient
+      .summarizeExternalCloudDisclosure(
+        {
+          exchange: localVenue,
+          symbol: localSymbol,
+          companyName: openLocalCompany,
+          title: openLocalTitle,
+          url: openLocalUrl,
+        },
+        { signal: controller.signal },
+      )
+      .then((data) => {
+        setLocalSummaries((prev) => ({
+          ...prev,
+          [openLocalUrl]: {
+            loading: false,
+            error: data.summaryStatus === "ready" ? null : "Summary unavailable for this filing.",
+            data,
+          },
+        }));
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          requestedLocalSummariesRef.current.delete(openLocalUrl);
+          return;
+        }
+        setLocalSummaries((prev) => ({
+          ...prev,
+          [openLocalUrl]: {
+            loading: false,
+            error: err instanceof Error ? err.message : "Failed to summarize filing.",
+            data: null,
+          },
+        }));
+      });
+    return () => controller.abort();
+  }, [openLocalUrl, openLocalTitle, openLocalCompany, localVenue, localSymbol]);
   const timeline = useMemo(() => {
     const sec = filings.map(filing => ({ id: filing.accessionNumber, date: +new Date(filing.filingDate), filing }));
     if (!localRows.length) return sec;
@@ -606,6 +662,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     title: localKind ? localForm?.label : "Fund filings",
   });
 
+  const showSecFormGroups = forms || issuerFilings.length > 0 || !localVenue;
   const queryFilters = useMemo<QueryBarFilter[]>(() => [
     {
       id: "form",
@@ -613,9 +670,9 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       value: formGroup,
       defaultValue: ALL_FORMS,
       options: [
-        { value: ALL_FORMS, label: forms ? "All fund forms" : "All forms" },
+        { value: ALL_FORMS, label: forms ? "All fund forms" : localVenue && !showSecFormGroups ? "All filings" : "All forms" },
         ...localForms.map(({ value, label }) => ({ value, label })),
-        ...groups.map((group) => ({ value: group.value, label: group.label })),
+        ...(showSecFormGroups ? groups.map((group) => ({ value: group.value, label: group.label })) : []),
       ],
       onChange: (value: string) => { setFormGroup(value); setSelectedIdx(0, { immediate: true }); setOpenItemId(null); },
     },
@@ -734,10 +791,29 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     const byId = new Map(secItems.map(item => [item.id, item]));
     for (const row of localRows) {
       const id = `exchange:${row.url}`;
-      byId.set(id, { id, title: row.filing, timestamp: row.filedAt, eyebrow: row.source,
+      const summaryEntry = localSummaries[row.url];
+      const summaryData = summaryEntry?.data;
+      const displayTitle = summaryData?.titleEn?.trim() || row.filing;
+      const bodyParts: string[] = [];
+      if (summaryEntry?.loading) {
+        bodyParts.push("Summary\nTranslating and summarizing filing...");
+      } else if (summaryData?.summaryEn) {
+        const bullets = summaryData.summaryPoints.length
+          ? "\n\nKey Takeaways\n" + summaryData.summaryPoints.map((p) => `• ${p}`).join("\n")
+          : "";
+        bodyParts.push(`Summary\n${summaryData.summaryEn}${bullets}`);
+      } else if (summaryEntry?.error) {
+        bodyParts.push(`Summary\nUnavailable: ${summaryEntry.error}`);
+      }
+      if (summaryData?.titleEn && summaryData.titleEn.trim() !== row.filing.trim()) {
+        bodyParts.push(`Original Title\n${row.filing}`);
+      }
+      byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, eyebrow: row.source,
+        detailTitle: displayTitle,
         detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Filed", value: formatFilingDate(row.filedAt) },
           { label: "Document", value: row.source, link: { label: "Open filing", onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
         detailMeta: [row.form, formatFilingDate(row.filedAt)],
+        ...(bodyParts.length ? { detailBody: bodyParts.join("\n\n") } : {}),
       });
     }
     items = visible.map(item => byId.get(item.id)!);
@@ -764,6 +840,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
         : hasLocalForms && (loading || localLoading) ? "Loading filings..."
         : hasLocalForms && feedError ? "Filings unavailable."
         : localKind === "ownership" ? emptyOwnershipArchive(localData?.stale)
+        : localKind === "qa" ? "No institutional investor survey Q&A transcripts in the past year."
         : localKind === "results" ? localFeed.data?.stale
           ? "Results archive unavailable or incomplete."
           : "No results or presentations in the exchange archive."
@@ -831,12 +908,15 @@ export const secModule: PluginModule = {
     ctx.registerCommandBarSearchProvider(createSecFilingSearchProvider(ctx));
     ctx.registerTickerResearchTab({
       id: "sec",
-      name: "SEC",
+      // Not "Filings": the group it opens is named that (FORMER_VIEW_NAMES keeps "SEC").
+      name: "All Filings",
       order: 45,
       component: SecView,
       instruments: ["equity"],
-      // The research tab stays the US listings'; SEC on a listing abroad opens the pane (canCreate).
-      isVisible: ({ ticker }) => mayBeUsEquityTicker(ticker),
+      // Visible for US equities and every non-US listing whose exchange filings Gloom covers.
+      isVisible: ({ ticker }) =>
+        mayBeUsEquityTicker(ticker) ||
+        Boolean(ticker && localFilingListing(ticker.metadata.ticker, ticker.metadata.exchange)),
     });
   },
   dispose() {
