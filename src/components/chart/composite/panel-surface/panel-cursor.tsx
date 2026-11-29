@@ -136,24 +136,24 @@ export function PanelValueAxis({
   side: CompositeAxisSide;
 }) {
   const { panel } = view;
-  const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const { cellHeightPx = 18 } = useUiCapabilities();
-  const { scene, activeCursorYRatio, pointerCursorYRatio } = usePanelCursor(view);
-  // The pointer's value on the axes follows the level line it belongs to.
-  const axisCursorYRatio = isDesktopWeb ? pointerCursorYRatio : activeCursorYRatio;
+  const { scene, pointerCursorYRatio } = usePanelCursor(view);
   const seriesTags = useMemo(
     () => resolveSeriesAxisTags(panel, scene, formatAxisValue).filter((tag) => tag.side === side),
     [formatAxisValue, panel, scene, side],
   );
-  const cursorLabel = cursorAxisLabel(panel, side, axisCursorYRatio, formatAxisValue);
+  // The pointer's value on the axes follows the level line it belongs to. A
+  // keyboard or shared cursor draws no level line, so it has no level to
+  // read: each series' tag gives its value, and one series' height read on
+  // the other axis of a two-axis chart is a figure nothing reported.
+  const cursorLabel = cursorAxisLabel(panel, side, pointerCursorYRatio, formatAxisValue);
   return (
     <PriceAxisLabels
       {...axis}
       side={side}
-      cursorRow={activeCursorYRatio === null ? null : Math.round(activeCursorYRatio * Math.max(panel.height - 1, 0))}
-      cursorPixelY={activeCursorYRatio === null ? null : activeCursorYRatio * Math.max(panel.height * cellHeightPx - 1, 0)}
-      // A keyboard cursor sits on a series' value, which that series' tag already gives in its colour:
-      // the terminal rounds the two to rows of their own, and would print the value twice.
+      cursorRow={pointerCursorYRatio === null ? null : Math.round(pointerCursorYRatio * Math.max(panel.height - 1, 0))}
+      cursorPixelY={pointerCursorYRatio === null ? null : pointerCursorYRatio * Math.max(panel.height * cellHeightPx - 1, 0)}
+      // A pointer resting on a series' value reads what that series' tag already gives in its colour.
       cursorLabel={cursorLabel !== null && seriesTags.some((tag) => tag.label === cursorLabel) ? null : cursorLabel}
       seriesTags={seriesTags}
     />
