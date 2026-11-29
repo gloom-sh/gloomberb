@@ -92,9 +92,12 @@ export const researchWizardFields: Field[] = RESEARCH_FORM_KINDS.flatMap(kind =>
     ? [{key:"event",value:kind}, {key:"earnings_date:when",value:"before"}]
     : {key:"event",value:kind}}));
 });
-/** The Add Event Alert form filled in for an earnings alert on `symbol` that goes off once its results are out, as ERN opens it. */
-export function earningsResultsAlertValues(symbol: string): Record<string, string> {
-  return { event: "earnings_date", "earnings_date:symbol": symbol, "earnings_date:when": "results" };
+/**
+ * The Add Event Alert form filled in for an earnings alert on `symbol` that goes off once its results are out, as ERN
+ * opens it; on `exchange` when the listing's US venue is known (BHP on NYSE), in the form's US exchange field.
+ */
+export function earningsResultsAlertValues(symbol: string, exchange?: string): Record<string, string> {
+  return { event: "earnings_date", "earnings_date:symbol": symbol, ...exchange ? { "earnings_date:exchange": exchange } : {}, "earnings_date:when": "results" };
 }
 /** A US company rule an app pane offers on the listing it shows: before earnings, or on an SEC filing. */
 export type ListingResearchAlertKind = Extract<ResearchAlertKind, "earnings_date" | "filing_type">;

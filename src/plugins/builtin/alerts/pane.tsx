@@ -8,6 +8,7 @@ import { Button, DetailScrollBody, KeyValueRow, Notice, PaneStatusBody, PaneFoot
 import { alertSessionLabel } from "./session";
 import { usePluginPaneState, usePluginState } from "../../runtime";
 import { EventAlertsPane } from "./events-pane";
+import { AlertStarterButtons } from "./starter-buttons";
 import { AlertHistoryPane } from "./history-pane";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import {
@@ -555,7 +556,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       status={displayRows.length === 0 && storeError ? { error: storeError, subject: "price alerts" } : undefined}
       emptyStateTitle="No alerts"
       emptyContent={
-        <PaneStatusBody empty emptyTitle="No alerts" actions={<Button label="Add alert" compact onPress={startAddAlert} />} />
+        <PaneStatusBody empty emptyTitle="No alerts" actions={<>
+          <Button label="Add alert" compact onPress={startAddAlert} />
+          {/* A few names the user holds or watches, each opening Add alert's form on that listing. */}
+          <AlertStarterButtons kind="price" />
+        </>} />
       }
       showHorizontalScrollbar={showHorizontalScrollbar}
     />

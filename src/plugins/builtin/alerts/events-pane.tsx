@@ -43,6 +43,7 @@ import { alertTarget, alertViewHints, eventRuleSubject, useOpenAlertTarget } fro
 import { FIRED_LOG_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
 import { IV_LEVEL_DELIVERY } from "./research-builder";
+import { AlertStarterButtons } from "./starter-buttons";
 
 const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null): DataTableColumn[] => [
   { id: "kind", label: "Event", width: 15, align: "left" },
@@ -273,7 +274,11 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
           empty
           emptyTitle="No event alerts"
           emptyMessage="Follow earnings and CPI or FOMC dates, filings, news, IV levels, members, funds or market moves."
-          actions={<Button label="Add event alert" compact onPress={add} />}
+          actions={<>
+            <Button label="Add event alert" compact onPress={add} />
+            {/* A few US companies the user holds or watches, each opening the form on its earnings results. */}
+            <AlertStarterButtons kind="earnings" />
+          </>}
         />
       )}
     />
