@@ -94,7 +94,8 @@ export const researchWizardFields: Field[] = RESEARCH_FORM_KINDS.flatMap(kind =>
 });
 /**
  * The Add Event Alert form filled in for an earnings alert on `symbol` that goes off once its results are out, as ERN
- * opens it; with `exchange`, its US venue, else the form's own (US, which reads a bare symbol as every alert does).
+ * opens it; on `exchange` when the listing's US venue is known (BHP on NYSE), in the form's US exchange field, else
+ * the form's own US, which reads a bare symbol as every alert does.
  */
 export function earningsResultsAlertValues(symbol: string, exchange?: string): Record<string, string> {
   return { event: "earnings_date", "earnings_date:symbol": symbol, ...exchange ? { "earnings_date:exchange": exchange } : {}, "earnings_date:when": "results" };
