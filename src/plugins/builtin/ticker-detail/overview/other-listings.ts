@@ -97,7 +97,7 @@ const VENUE_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** Whether a ticker is an equity-like listing worth querying related company listings for. */
-export function shouldReadOtherListings(
+function shouldReadOtherListings(
   ticker: Pick<TickerRecord, "metadata"> | null | undefined,
   financials: Pick<TickerFinancials, "quote" | "profile"> | null | undefined,
   onContract: boolean,
@@ -108,7 +108,7 @@ export function shouldReadOtherListings(
 }
 
 /** Normalized key used to match and deduplicate a listing across spellings (`0005.HK`, `5:HKEX`, `00005:HKEX`, `HSBC:NYSE`). */
-export function normalizedListingId(symbol: string, exchange?: string | null): string {
+function normalizedListingId(symbol: string, exchange?: string | null): string {
   const parsed = parsePublicTickerKey(symbol);
   const suffixed = parsed.exchange ? null : listingSuffixCandidate(parsed.symbol);
   const rawCode = suffixed?.symbol ?? parsed.symbol;
@@ -153,7 +153,7 @@ function receiptKindLabel(exchange: string): string {
 }
 
 /** Factual, non-guessed role text for an alternate listing beside its ticker. */
-export function otherListingDetail(
+function otherListingDetail(
   line: IssuerListing,
   own: IssuerListing | null,
   hasAhStructure: boolean,
