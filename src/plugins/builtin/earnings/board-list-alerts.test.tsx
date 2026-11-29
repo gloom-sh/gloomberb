@@ -95,7 +95,7 @@ let footer: CombinedPaneFooter;
 
 function Board({ collection, scope, width, prepare }: { collection?: string; scope?: string; width: number; prepare?: (state: AppState) => void }) {
   // The board keeps its choices in pane state, as the app does: a Names choice made in the pane is `scope`.
-  const [paneState, setPaneState] = useState<AppState["paneState"]>(() => scope ? { [PANE]: { pluginState: { earnings: { scope } } } } : {});
+  const [paneState, setPaneState] = useState<AppState["paneState"]>(() => (scope ? { [PANE]: { pluginState: { earnings: { scope } } } } : {}) as AppState["paneState"]);
   const base = useMemo(() => {
     const next = createInitialState(createTestPaneConfig("/tmp/gloomberb-ern-list-alerts", {
       paneId: "earnings-calendar", instanceId: PANE, settings: collection ? { collection } : {},

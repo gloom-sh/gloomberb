@@ -1158,7 +1158,7 @@ Both follow the daily technical rules above: US listings on the published calend
 
 To watch a position through a scheduled event, alert a number of days before it. In `ALRT`, open **Events**, click **add event** (or run **Add Event Alert**) and pick **Earnings date** with a US-listed symbol, or **Macro event** with the CPI release or the FOMC decision, then the days before (1 to 14, 1 by default). Any other release in the economic calendar is added from the shell, by name.
 
-An earnings alert can instead wait for the report: pick **When results are out** under **Alert**, which is what `n` in `ERN` sets. From the shell:
+An earnings alert can instead wait for the report: pick **When results are out** under **Alert**, which is what `n` in `ERN` sets. With `ERN` on one of your portfolios or watchlists (its Names filter, or **Earnings Calendar** in `PF`), `s` sets one for each of the list's names with a report on the board, after a confirm that gives the count and names the ones left out: already alerted, listed outside the US, or past the limit of 40 event alerts. Each is saved as Add Event Alert saves it, as its own rule in **Events**, where you pause or delete it like any other. From the shell:
 
 ```bash
 gloom alerts add CRWV earnings --days 3

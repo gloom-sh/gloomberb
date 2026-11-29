@@ -40,7 +40,7 @@ const NAMES_SHOWN = 6;
  * for a bare symbol, which Add Event Alert then reads as any alert does, or
  * null for a line abroad (BHP on ASX, SAP on XETRA, a vendor's 9988.HK).
  */
-export function earningsAlertListing(ticker: string, exchange: string | undefined): ListAlertName["listing"] {
+function earningsAlertListing(ticker: string, exchange: string | undefined): ListAlertName["listing"] {
   const key = canonicalTickerKey(ticker, exchange);
   const parsed = parsePublicTickerKey(key);
   if (parsed.exchange) return isUsListingExchange(parsed.exchange) ? { symbol: parsed.symbol, exchange: parsed.exchange } : null;
@@ -108,7 +108,7 @@ export function listAlertValues(plan: ListAlertPlan): Array<Record<string, strin
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 /** AAPL, MSFT, NVDA, and past six names, how many more. */
-export function listAlertNamesText(names: readonly string[], shown = NAMES_SHOWN): string {
+function listAlertNamesText(names: readonly string[], shown = NAMES_SHOWN): string {
   return names.length <= shown ? names.join(", ") : `${names.slice(0, shown).join(", ")} +${names.length - shown} more`;
 }
 

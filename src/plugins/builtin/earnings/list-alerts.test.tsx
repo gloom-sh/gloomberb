@@ -78,7 +78,7 @@ test("a listing a results alert already follows is left out whatever venue the r
   expect(listAlertsConfirm(plan)?.body).toEqual(["When results are out: NVDA", "Already alerted: AAPL, META, MSFT"]);
 });
 
-test.each([
+test.each<{ saved: number; added: string[]; over: string[] }>([
   { saved: 36, added: ["A", "B", "C", "D"], over: [] },
   { saved: 37, added: ["A", "B", "C"], over: ["D"] },
   { saved: 39, added: ["A"], over: ["B", "C", "D"] },
@@ -125,6 +125,7 @@ async function startAlerts(saved: EventAlertRule[]) {
   const provider = createTestDataProvider({
     getEarningsCalendar: async (symbols) => symbols.map((symbol) => ({
       symbol, name: symbol, earningsDate: new Date("2026-12-03T21:00:00Z"), epsEstimate: 1, epsActual: null,
+      revenueEstimate: null, revenueActual: null, surprise: null, timing: "AMC" as const,
     })),
     // D05, saved with no venue, is DBS on SGX.
     getQuote: async (symbol) => createTestQuote({ symbol, exchangeName: symbol === "D05" ? "SGX" : "NASDAQ", currency: symbol === "D05" ? "SGD" : "USD" }),
