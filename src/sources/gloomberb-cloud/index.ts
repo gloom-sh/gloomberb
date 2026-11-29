@@ -56,6 +56,7 @@ import { canonicalExchange, canonicalTickerKey, parsePublicTickerKey } from "../
 import { normalizePriceHistory, priceHistoryIntervalMs, reachesLatestSettledSession } from "../../utils/price-history";
 import { createProviderMiss, isRateLimited, ProviderBusyError, providerMissReason, StaleHistoryError } from "../provider-errors";
 import { parseListingDelisting } from "../../market-data/quotes/delisting";
+import { withVerifiedIndexClose } from "../../market-data/quotes/freshness";
 import { isRetryableApiError, markAskedTwice, sourceDidNotAnswer, wasAskedTwice } from "../../api-client/errors";
 import { assertSecRegistrantMatches } from "../sec-registrant";
 import { nonUsSecListingVenue } from "../../utils/sec";
@@ -648,7 +649,8 @@ export class GloomberbCloudProvider implements AssetDataProvider {
         // A stale answer is the last price the service has. It stays flagged, so
         // no freshness check passes it and only a request with no current quote
         // from any source falls back to it.
-        return isStaleCloudResponse(response) ? { ...quote, stale: true } : quote;
+        // An index's close the service could not place, though it is verified, is not stale (withVerifiedIndexClose).
+        return isStaleCloudResponse(response) ? withVerifiedIndexClose({ ...quote, stale: true }) : quote;
       },
       `Cloud quotes are unavailable for ${ticker}`,
     );
@@ -728,7 +730,7 @@ export class GloomberbCloudProvider implements AssetDataProvider {
             return { target, quote: null, error: otherListingMiss(target.symbol, answered) };
           }
           const quote = retainRequestedQuoteSymbol(answered, target.symbol);
-          return { target, quote: item.stale === true ? { ...quote, stale: true } : quote };
+          return { target, quote: item.stale === true ? withVerifiedIndexClose({ ...quote, stale: true }) : quote };
         }
         return {
           target,
