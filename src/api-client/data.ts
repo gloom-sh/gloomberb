@@ -39,10 +39,12 @@ import { companyDisclosurePath } from "./company-kpis";
 import { cloudExchangeAnnouncementsPath } from "./exchange-announcements";
 import {
   cloudDisclosuresPath,
+  type CloudDisclosureDocumentPayload,
   type CloudDisclosureMarketHealth,
   type CloudDisclosuresPayload,
   type CloudDisclosuresRequest,
   type CloudDisclosureSummaryPayload,
+  type CloudExternalDisclosureDocumentRequest,
   type CloudExternalDisclosureSummaryRequest,
 } from "./disclosures";
 import type { PowerBoard, PowerDetail, PowerFilter, PowerHistory } from "./power";
@@ -652,6 +654,28 @@ export class CloudDataApi {
     return this.request<{ markets: CloudDisclosureMarketHealth[]; retrievedAt: string }>(
       "/cloud/disclosures/markets",
       signalInit(options.signal),
+    );
+  }
+
+  getCloudDisclosureDocument(id: number, options: { signal?: AbortSignal } = {}) {
+    return this.request<CloudDisclosureDocumentPayload>(
+      `/cloud/disclosures/${encodeURIComponent(String(id))}/document`,
+      signalInit(options.signal),
+    );
+  }
+
+  getExternalCloudDisclosureDocument(
+    body: CloudExternalDisclosureDocumentRequest,
+    options: { signal?: AbortSignal } = {},
+  ) {
+    return this.request<CloudDisclosureDocumentPayload>(
+      "/cloud/disclosures/document",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        ...signalInit(options.signal),
+      },
     );
   }
 

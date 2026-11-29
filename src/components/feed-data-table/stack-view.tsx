@@ -38,6 +38,7 @@ export interface FeedDataTableItem {
   /** Label and value pairs the desktop and the web show as a block over the text. */
   detailFacts?: DetailFact[];
   detailBody?: string | null;
+  detailBodyFormat?: "text" | "markdown";
   detailNote?: string | null;
 }
 
@@ -353,6 +354,7 @@ export function FeedDataTableStackView({
       meta={openItem.detailMeta}
       facts={openItem.detailFacts}
       body={openItem.detailBody}
+      bodyFormat={openItem.detailBodyFormat ?? "text"}
       note={openItem.detailNote}
     />
   ) : (

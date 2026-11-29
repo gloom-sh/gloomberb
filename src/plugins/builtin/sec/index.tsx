@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PluginModule } from "../plugin-module";
 import type { SecFilingDocument, SecFilingItem } from "../../../types/data-provider";
 import { apiClient } from "../../../api-client";
-import type { CloudDisclosureSummaryPayload } from "../../../api-client/disclosures";
+import type {
+  CloudDisclosureDocumentPayload,
+  CloudDisclosureSummaryPayload,
+} from "../../../api-client/disclosures";
 import { useAsyncResource } from "../../../public/react";
 import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT } from "./exchange-filings";
 import { useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
@@ -24,6 +27,11 @@ import { formatDaysInText, isoDaysInText } from "../../../utils/day-format";
 import type { DetailFact } from "../../../components/reader/detail-reader";
 import type { ThemeColors } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
+import {
+  formatDisclosureReaderMarkdown,
+  type DisclosureReaderDocumentState,
+  type DisclosureReaderSummaryState,
+} from "../shared/disclosure-reader";
 import { useOpenDescription } from "../shared/open-description";
 import { toneColor } from "../shared/research-cells";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
@@ -53,7 +61,7 @@ import {
   useSecFilingContentCache,
 } from "./filing-content";
 import { usePaneStatusLinkFooter } from "../../../components/layout/pane/status-footer";
-import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
+import { CLOUD_SESSION_REQUIRED, isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { SignInWall } from "../cloud/auth-actions";
 import { ETF_FORMS_SETTING, filterFilingsByForms, fundSeriesFilings, parseFormsSetting, SEC_FILING_FETCH_LIMIT } from "./forms";
 import { fundHeadless, secHeadless } from "./headless";
@@ -423,19 +431,119 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     Record<string, { loading: boolean; error: string | null; data: CloudDisclosureSummaryPayload | null }>
   >({});
   const requestedLocalSummariesRef = useRef<Set<string>>(new Set());
+  const [localDocuments, setLocalDocuments] = useState<
+    Record<string, DisclosureReaderDocumentState>
+  >({});
+  const requestedLocalDocumentsRef = useRef<Set<string>>(new Set());
   const openLocalUrl = openLocal?.url ?? null;
   const openLocalTitle = openLocal?.filing ?? null;
   const openLocalCompany = localData?.name ?? ticker?.metadata.name ?? null;
 
+  // Load clean formatted full document text immediately on open so every
+  // non-US exchange filing is readable right inside the app.
+  useEffect(() => {
+    if (!openLocalUrl || !localVenue || !localSymbol) return;
+    if (requestedLocalDocumentsRef.current.has(openLocalUrl)) return;
+    requestedLocalDocumentsRef.current.add(openLocalUrl);
+
+    const controller = new AbortController();
+    setLocalDocuments((prev) => ({
+      ...prev,
+      [openLocalUrl]: { loading: true, error: null, text: null, truncated: false },
+    }));
+    apiClient
+      .getExternalCloudDisclosureDocument(
+        {
+          url: openLocalUrl,
+          exchange: localVenue,
+          symbol: localSymbol,
+          title: openLocalTitle,
+        },
+        { signal: controller.signal },
+      )
+      .then((res: CloudDisclosureDocumentPayload) => {
+        setLocalDocuments((prev) => ({
+          ...prev,
+          [openLocalUrl]: {
+            loading: false,
+            error: null,
+            text: res.text,
+            truncated: res.truncated,
+            language: res.language,
+          },
+        }));
+        if (res.summaryEn || res.translatedBodyEn) {
+          setLocalSummaries((prev) => {
+            const current = prev[openLocalUrl];
+            if (current?.data?.summaryEn && current.data.translatedBodyEn) return prev;
+            return {
+              ...prev,
+              [openLocalUrl]: {
+                loading: current?.loading ?? false,
+                error: null,
+                data: {
+                  titleEn: current?.data?.titleEn ?? res.titleEn ?? openLocalTitle ?? "",
+                  category: current?.data?.category ?? "corporate_regulatory",
+                  material: current?.data?.material ?? true,
+                  routine: current?.data?.routine ?? false,
+                  summaryStatus: res.summaryEn ? "ready" : (current?.data?.summaryStatus ?? "none"),
+                  summaryEn: current?.data?.summaryEn ?? res.summaryEn,
+                  summaryPoints: current?.data?.summaryPoints?.length
+                    ? current.data.summaryPoints
+                    : (res.summaryPoints ?? []),
+                  translatedBodyEn:
+                    current?.data?.translatedBodyEn ?? res.translatedBodyEn ?? null,
+                  model: current?.data?.model ?? res.summaryModel,
+                  cached: true,
+                },
+              },
+            };
+          });
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          requestedLocalDocumentsRef.current.delete(openLocalUrl);
+          return;
+        }
+        setLocalDocuments((prev) => ({
+          ...prev,
+          [openLocalUrl]: {
+            loading: false,
+            error: err instanceof Error ? err.message : "Failed to load document.",
+            text: null,
+            truncated: false,
+          },
+        }));
+      });
+    return () => controller.abort();
+  }, [openLocalUrl, openLocalTitle, localVenue, localSymbol]);
+
+  const cloudSession = useResearchCloudSession();
+  useEffect(() => {
+    requestedLocalSummariesRef.current.clear();
+  }, [cloudSession.requestKey]);
+
   useEffect(() => {
     if (!openLocalUrl || !openLocalTitle || !localVenue || !localSymbol) return;
+    if (!apiClient.isSignedIn()) {
+      setLocalSummaries((prev) => ({
+        ...prev,
+        [openLocalUrl]: {
+          loading: false,
+          error: CLOUD_SESSION_REQUIRED,
+          data: prev[openLocalUrl]?.data ?? null,
+        },
+      }));
+      return;
+    }
     if (requestedLocalSummariesRef.current.has(openLocalUrl)) return;
     requestedLocalSummariesRef.current.add(openLocalUrl);
 
     const controller = new AbortController();
     setLocalSummaries((prev) => ({
       ...prev,
-      [openLocalUrl]: { loading: true, error: null, data: null },
+      [openLocalUrl]: { loading: true, error: null, data: prev[openLocalUrl]?.data ?? null },
     }));
     apiClient
       .summarizeExternalCloudDisclosure(
@@ -468,12 +576,12 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
           [openLocalUrl]: {
             loading: false,
             error: err instanceof Error ? err.message : "Failed to summarize filing.",
-            data: null,
+            data: prev[openLocalUrl]?.data ?? null,
           },
         }));
       });
     return () => controller.abort();
-  }, [openLocalUrl, openLocalTitle, openLocalCompany, localVenue, localSymbol]);
+  }, [openLocalUrl, openLocalTitle, openLocalCompany, localVenue, localSymbol, cloudSession.requestKey]);
   const timeline = useMemo(() => {
     const sec = filings.map(filing => ({ id: filing.accessionNumber, date: +new Date(filing.filingDate), filing }));
     if (!localRows.length) return sec;
@@ -519,7 +627,6 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   }, [timeline, isSupplement, loading, localLoading, archiveFeed.error, openItemId, scopedFilings, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
   const error = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
   // Hosted, the only filings source is Gloom Cloud, which needs an account.
-  const cloudSession = useResearchCloudSession();
   const authWall = !localLoading && !localRows.length && (!!localKind || formFilings.length === 0) && (isCloudSessionRequired(error) || isCloudSessionRequired(localError));
 
   const openFiling = openItemId
@@ -643,7 +750,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     label: openLocal ? "filing" : openFiling ? openFiling.pressReleaseUrl ? "press release" : "filing"
       : factsUrl ? "source" : abroadPage ? "issuer page" : announcements ? "announcements" : "filing",
     // Rows read in the background for their insiders do not hold up the pane.
-    loading: loading || localLoading || loadingDocuments || (!!loadingKey && viewedTargets.some((target) => target.accessionNumber === loadingKey)),
+    loading: loading || localLoading || (!!openLocalUrl && Boolean(localDocuments[openLocalUrl]?.loading)) || loadingDocuments || (!!loadingKey && viewedTargets.some((target) => target.accessionNumber === loadingKey)),
     error: authWall ? null : error ?? detailError ?? localError,
     stale: (!!localKind || !!archiveFeed.data) && localData?.stale === true,
     hints,
@@ -793,27 +900,30 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       const id = `exchange:${row.url}`;
       const summaryEntry = localSummaries[row.url];
       const summaryData = summaryEntry?.data;
+      const docEntry = localDocuments[row.url] ?? null;
       const displayTitle = summaryData?.titleEn?.trim() || row.filing;
-      const bodyParts: string[] = [];
-      if (summaryEntry?.loading) {
-        bodyParts.push("Summary\nTranslating and summarizing filing...");
-      } else if (summaryData?.summaryEn) {
-        const bullets = summaryData.summaryPoints.length
-          ? "\n\nKey Takeaways\n" + summaryData.summaryPoints.map((p) => `• ${p}`).join("\n")
-          : "";
-        bodyParts.push(`Summary\n${summaryData.summaryEn}${bullets}`);
-      } else if (summaryEntry?.error) {
-        bodyParts.push(`Summary\nUnavailable: ${summaryEntry.error}`);
-      }
-      if (summaryData?.titleEn && summaryData.titleEn.trim() !== row.filing.trim()) {
-        bodyParts.push(`Original Title\n${row.filing}`);
-      }
+      const summaryState: DisclosureReaderSummaryState = {
+        loading: Boolean(summaryEntry?.loading),
+        error: summaryEntry?.error ?? null,
+        summaryEn: summaryData?.summaryEn ?? null,
+        summaryPoints: summaryData?.summaryPoints ?? [],
+        translatedBodyEn: summaryData?.translatedBodyEn ?? null,
+        model: summaryData?.model ?? null,
+      };
+      const detailBody = formatDisclosureReaderMarkdown({
+        title: row.filing,
+        titleEn: summaryData?.titleEn ?? null,
+        language: docEntry?.language ?? null,
+        summary: summaryState,
+        document: docEntry,
+      });
       byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, eyebrow: row.source,
         detailTitle: displayTitle,
         detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Filed", value: formatFilingDate(row.filedAt) },
           { label: "Document", value: row.source, link: { label: "Open filing", onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
         detailMeta: [row.form, formatFilingDate(row.filedAt)],
-        ...(bodyParts.length ? { detailBody: bodyParts.join("\n\n") } : {}),
+        detailBody,
+        detailBodyFormat: "markdown",
       });
     }
     items = visible.map(item => byId.get(item.id)!);

@@ -188,8 +188,9 @@ const VENUE_COUNTRY: Readonly<Record<string, string>> = {
   SWX: "CH",
   XETRA: "DE", FWB2: "DE", EPA: "FR", AMS: "NL", BRU: "BE", LIS: "PT", BIT: "IT", MCE: "ES", ISE: "IE",
   SFB: "SE", HEL: "FI", CPH: "DK", OSL: "NO", ICEX: "IS", WSE: "PL", PSE: "CZ", VIE: "AT", WBDM: "AT",
-  JPX: "JP", HKEX: "HK", KRX: "KR", KOSDAQ: "KR", TWSE: "TW", TPEX: "TW", SSE: "CN", SZSE: "CN",
-  NSE: "IN", BSE: "IN", SGX: "SG", SET: "TH",
+  JPX: "JP", HKEX: "HK", KRX: "KR", KOSDAQ: "KR", TWSE: "TW", TPEX: "TW", SSE: "CN", SZSE: "CN", BJSE: "CN",
+  NSE: "IN", BSE: "IN", SGX: "SG", SET: "TH", JAKARTA: "ID", HOSE: "VN", HNX: "VN", UPCOM: "VN", XPHS: "PH", BURSAMY: "MY",
+  MSE: "MN", UZSE: "UZ", COLOMBO: "LK", KASE: "KZ", BVL: "PE", NGX: "NG",
   BMV: "MX", B3: "BR", BYMA: "AR", JSE: "ZA", TASE: "IL", BIST: "TR", TADAWUL: "SA",
 };
 

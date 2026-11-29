@@ -123,16 +123,50 @@ describe("disclosures pane model", () => {
     expect(symbolsForScope("tickers:FPT:HOSE, ICT:XPHS", tickers)).toEqual(["FPT:HOSE", "ICT:XPHS"]);
   });
 
-  test("renders summary bullets and original non-English title in detail body", () => {
-    const body = disclosureDetailBody(sampleItem(), {
-      loading: false,
-      error: null,
-      summaryEn: "Toyota raised FY26 operating profit guidance by 12%.",
-      summaryPoints: ["Operating profit guidance lifted 12%"],
-      model: "codex:gpt-6-luna",
-    });
-    expect(body).toContain("Toyota raised FY26 operating profit guidance by 12%.");
-    expect(body).toContain("• Operating profit guidance lifted 12%");
-    expect(body).toContain("Original Title (JA)\n業績予想の修正に関するお知らせ");
+  test("renders structured Markdown summary, English translation, full document, and original title", () => {
+    const body = disclosureDetailBody(
+      sampleItem(),
+      {
+        loading: false,
+        error: null,
+        summaryEn: "Toyota raised FY26 operating profit guidance by 12%.",
+        summaryPoints: ["Operating profit guidance lifted 12%"],
+        translatedBodyEn: "Toyota Motor Corporation hereby notifies that it has revised its full-year forecast.",
+        model: "codex:gpt-6-luna",
+      },
+      {
+        loading: false,
+        error: null,
+        text: "トヨタ自動車株式会社は2026年3月期の業績予想を上方修正しました。",
+        truncated: false,
+        language: "ja",
+      },
+    );
+    expect(body).toContain("## Summary\n\nToyota raised FY26 operating profit guidance by 12%.");
+    expect(body).toContain("### Key Takeaways\n\n- Operating profit guidance lifted 12%");
+    expect(body).toContain("## English Translation\n\nToyota Motor Corporation hereby notifies");
+    expect(body).toContain("## Original Document (JA)\n\nトヨタ自動車株式会社は2026年3月期");
+    expect(body).toContain("### Original Title (JA)\n\n業績予想の修正に関するお知らせ");
+
+    const truncatedBody = disclosureDetailBody(
+      sampleItem({ language: "en", title: "Interim Results", titleEn: "Interim Results" }),
+      {
+        loading: true,
+        error: null,
+        summaryEn: null,
+        summaryPoints: [],
+        model: null,
+      },
+      {
+        loading: false,
+        error: null,
+        text: "Full filing text paragraph.",
+        truncated: true,
+        language: "en",
+      },
+    );
+    expect(truncatedBody).toContain("_Generating English summary");
+    expect(truncatedBody).toContain("## Full Document\n\nFull filing text paragraph.");
+    expect(truncatedBody).toContain("Document preview truncated at 40,000 characters");
   });
 });
