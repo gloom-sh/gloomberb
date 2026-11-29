@@ -1,71 +1,234 @@
-import { useRef, useState } from "react";
-import { Box } from "../../../ui";
+import { useMemo, useRef, useState } from "react";
+import {
+  LETTER_GRADE_FIELDS,
+  MEMBERSHIP_FIELDS,
+  type NumericField,
+  type ScreenCriterion,
+  type ScreenFieldDefinition,
+  type ScreenOperator,
+  type ScreenPayload,
+} from "../../../api-client/equity-screener";
 import {
   Button,
+  MultiSelectDialogButton,
   Notice,
   SelectButton,
   TextField,
   type SelectControl,
 } from "../../../components";
+import type { MultiSelectOption } from "../../../components/ui/multi-select";
 import { useShortcut } from "../../../public/react";
-import type {
-  ScreenCriterion,
-  ScreenFieldDefinition,
-  ScreenOperator,
-} from "../../../api-client/equity-screener";
-import { criterionInputText, criterionValueHint, criterionValueLabel, parseCriterion, typedListName } from "./model";
+import { useThemeColors } from "../../../theme/theme-context";
+import { Box, Text, useUiCapabilities } from "../../../ui";
+import {
+  criterionInputText,
+  criterionValueHint,
+  criterionValueLabel,
+  parseCriterion,
+  typedListName,
+} from "./model";
+import {
+  buildCurrencyOptions,
+  buildExchangeOptions,
+  buildIndustryOptions,
+  buildSectorOptions,
+  COMPOSITE_SCORE_OPTIONS,
+  defaultOperatorForField,
+  GRADE_LETTER_OPTIONS,
+  groupedFieldOptions,
+  MEMBERSHIP_OPTIONS,
+  quickPresetsForField,
+} from "./screen-filters";
+
+const OPERATOR_LABELS: Record<ScreenOperator, string> = {
+  gte: "At least (>=)",
+  lte: "At most (<=)",
+  gt: "Above (>)",
+  lt: "Below (<)",
+  eq: "Equals (=)",
+  between: "Between",
+  in: "One of",
+  present: "Available",
+  missing: "Unavailable",
+};
+
+const PICKER_CATEGORY_FIELDS = new Set<string>(["exchange", "sector", "industry", "currency"]);
+const LETTER_GRADE_SET = new Set<string>(LETTER_GRADE_FIELDS);
+const MEMBERSHIP_SET = new Set<string>(MEMBERSHIP_FIELDS);
+
+function initialSelectedValues(criterion: ScreenCriterion | null): string[] {
+  if (!criterion || criterion.op !== "in" || !("value" in criterion) || !Array.isArray(criterion.value)) {
+    return [];
+  }
+  return criterion.value.map((entry) => String(entry));
+}
+
+function initialRangeParts(criterion: ScreenCriterion | null): [string, string] {
+  if (!criterion || criterion.op !== "between" || !("value" in criterion) || !Array.isArray(criterion.value)) {
+    return ["", ""];
+  }
+  const formatted = criterionInputText(criterion).split(",").map((part) => part.trim());
+  return [formatted[0] ?? "", formatted[1] ?? ""];
+}
+
+function defaultDiscreteValue(fieldId: string): string {
+  if (MEMBERSHIP_SET.has(fieldId)) return "1";
+  if (LETTER_GRADE_SET.has(fieldId)) return "B+";
+  if (fieldId === "gradeComposite") return "3.5";
+  return "";
+}
 
 export function CriterionEditor({
   fields,
   value,
+  universe,
+  watchlistNames = [],
   onSave,
   onCancel,
+  onDelete,
   focused,
   width,
+  inline = false,
   readWatchlist,
 }: {
   fields: ScreenFieldDefinition[];
   value: ScreenCriterion | null;
+  universe?: Pick<ScreenPayload["universe"], "exchanges" | "sectors" | "currencies"> | null;
+  watchlistNames?: readonly string[];
   /** One name typed for the symbol field, read as that watchlist's symbols with the note saying so, or null. */
   readWatchlist?: (typed: string) => { symbols: readonly string[]; note: string } | null;
   /** `note` says how a watchlist's name was read, as `fn EQS` says it. */
   onSave: (criterion: ScreenCriterion, note: string | null) => void;
   onCancel: () => void;
+  onDelete?: () => void;
   focused: boolean;
   width: number;
+  inline?: boolean;
 }) {
-  const [fieldId, setFieldId] = useState(
-    value?.field ??
-      (fields.find((row) => row.id === "trailingPE") ??
-        fields.find((row) => row.kind === "number") ??
-        fields[0]!).id,
-  );
-  const field = fields.find((row) => row.id === fieldId)!;
+  const colors = useThemeColors();
+  const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
+
+  const defaultField =
+    (value ? fields.find((row) => row.id === value.field) : null) ??
+    fields.find((row) => row.id === "trailingPE") ??
+    fields.find((row) => row.kind === "number") ??
+    fields[0]!;
+
+  const [fieldId, setFieldId] = useState(defaultField.id);
+  const field = fields.find((row) => row.id === fieldId) ?? defaultField;
+
   const [operator, setOperator] = useState<ScreenOperator>(
-    value?.op ?? field.operators[0]!,
+    value?.op ?? defaultOperatorForField(field),
   );
-  const [text, setText] = useState(criterionInputText(value));
+  const [selectedValues, setSelectedValues] = useState<string[]>(() => initialSelectedValues(value));
+  const [text, setText] = useState<string>(() => {
+    if (value) return criterionInputText(value);
+    return defaultDiscreteValue(field.id);
+  });
+  const [initialMin, initialMax] = initialRangeParts(value);
+  const [minText, setMinText] = useState<string>(() =>
+    value?.op === "between" ? initialMin : LETTER_GRADE_SET.has(field.id) ? "B" : "",
+  );
+  const [maxText, setMaxText] = useState<string>(() =>
+    value?.op === "between" ? initialMax : LETTER_GRADE_SET.has(field.id) ? "A+" : "",
+  );
   const [error, setError] = useState<string | null>(null);
-  const [active, setActive] = useState("field");
-  const fieldControl = useRef<SelectControl>(null),
-    operatorControl = useRef<SelectControl>(null);
+  const [active, setActive] = useState(value ? "value" : "field");
+
+  const fieldControl = useRef<SelectControl>(null);
+  const operatorControl = useRef<SelectControl>(null);
+
+  const groupedFields = useMemo(() => groupedFieldOptions(fields), [fields]);
+
+  const categoryOptions = useMemo<MultiSelectOption[]>(() => {
+    if (field.id === "exchange") return buildExchangeOptions(universe?.exchanges);
+    if (field.id === "sector") return buildSectorOptions(universe?.sectors);
+    if (field.id === "industry") return buildIndustryOptions();
+    if (field.id === "currency") return buildCurrencyOptions(universe?.currencies);
+    return [];
+  }, [field.id, universe?.currencies, universe?.exchanges, universe?.sectors]);
+
+  const isPickerCategory = PICKER_CATEGORY_FIELDS.has(field.id) && operator === "in";
+  const isMembershipEq = MEMBERSHIP_SET.has(field.id) && operator === "eq";
+  const isLetterGrade = LETTER_GRADE_SET.has(field.id as NumericField) && !["present", "missing"].includes(operator);
+  const isCompositeSelect = field.id === "gradeComposite" && ["gte", "lte", "gt", "lt", "eq"].includes(operator);
+  const isBetweenNumeric = operator === "between" && !isLetterGrade;
+  const presets = !["present", "missing", "between"].includes(operator) && !isPickerCategory && !isMembershipEq && !isLetterGrade && !isCompositeSelect
+    ? quickPresetsForField(field.id)
+    : [];
+
+  const needsValue = !["present", "missing"].includes(operator);
   const ring = [
     "field",
-    "operator",
-    ...(["present", "missing"].includes(operator) ? [] : ["value"]),
+    ...(field.operators.length > 1 ? ["operator"] : []),
+    ...(needsValue ? (isBetweenNumeric ? ["min", "max"] : ["value"]) : []),
     "save",
+    ...(onDelete ? ["delete"] : []),
     "cancel",
   ];
+
+  // Clear/reset all value inputs cleanly whenever the user switches fields.
+  const handleFieldChange = (nextId: string) => {
+    const nextField = fields.find((row) => row.id === nextId);
+    if (!nextField) return;
+    const nextOp = defaultOperatorForField(nextField);
+    setFieldId(nextField.id);
+    setOperator(nextOp);
+    setSelectedValues([]);
+    setText(defaultDiscreteValue(nextField.id));
+    setMinText(LETTER_GRADE_SET.has(nextField.id) ? "B" : "");
+    setMaxText(LETTER_GRADE_SET.has(nextField.id) ? "A+" : "");
+    setError(null);
+    setActive(nextOp === "present" || nextOp === "missing" ? "save" : "value");
+  };
+
+  const handleOperatorChange = (nextOp: ScreenOperator) => {
+    setOperator(nextOp);
+    setError(null);
+    if (nextOp === "between") {
+      if (LETTER_GRADE_SET.has(field.id)) {
+        if (!minText) setMinText("B");
+        if (!maxText) setMaxText("A+");
+      } else if (!minText && text.trim()) {
+        const parts = text.split(",").map((part) => part.trim()).filter(Boolean);
+        setMinText(parts[0] ?? "");
+        setMaxText(parts[1] ?? "");
+      }
+    } else if (["gte", "lte", "gt", "lt", "eq"].includes(nextOp) && !text.trim()) {
+      const seed = defaultDiscreteValue(field.id) || minText;
+      if (seed) setText(seed);
+    }
+  };
+
   // A watchlist's name typed for the symbol list: what it reads as, before Save.
   const listName = typedListName(field.id, operator, text);
   const watchlistRead = listName ? readWatchlist?.(listName) ?? null : null;
+
+  const buildSubmissionText = (): string => {
+    if (operator === "present" || operator === "missing") return "";
+    if (isPickerCategory) return selectedValues.join(", ");
+    if (operator === "between") return `${minText.trim()}, ${maxText.trim()}`;
+    return text;
+  };
+
   const save = () => {
+    if (isPickerCategory && selectedValues.length === 0) {
+      setError(`Select at least one ${field.label.toLowerCase()}.`);
+      return;
+    }
+    if (operator === "between" && (!minText.trim() || !maxText.trim())) {
+      setError("Enter both a minimum and a maximum value.");
+      return;
+    }
     try {
-      onSave(parseCriterion(field, operator, text, readWatchlist), watchlistRead?.note ?? null);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Invalid criterion.");
+      const submitted = buildSubmissionText();
+      const parsed = parseCriterion(field, operator, submitted, readWatchlist);
+      onSave(parsed, watchlistRead?.note ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid criterion.");
     }
   };
+
   useShortcut(
     (event) => {
       if (event.name === "tab") {
@@ -85,6 +248,7 @@ export function CriterionEditor({
         if (active === "field") fieldControl.current?.open();
         else if (active === "operator") operatorControl.current?.open();
         else if (active === "cancel") onCancel();
+        else if (active === "delete" && onDelete) onDelete();
         else save();
       }
     },
@@ -95,73 +259,299 @@ export function CriterionEditor({
       scope: "equity-screen-criterion",
     },
   );
-  return (
-    <Box paddingX={1} paddingTop={1} flexDirection="column" gap={1}>
-      <SelectButton
-        label="Field"
-        emphasized={focused && active === "field"}
-        value={fieldId}
-        options={fields.map((row) => ({ value: row.id, label: row.access === "pro" ? `${row.label} · Pro` : row.label }))}
-        variant="field"
-        width={Math.min(40, width - 4)}
-        onFocus={() => setActive("field")}
-        controlRef={fieldControl}
-        onChange={(id) => {
-          setFieldId(id);
-          const next = fields.find((row) => row.id === id)!;
-          setOperator(next.operators[0]!);
-          setError(null);
-        }}
-      />
-      <SelectButton
-        label="Operator"
-        emphasized={focused && active === "operator"}
-        value={operator}
-        options={field.operators.map((op) => ({
-          value: op,
-          label: {
-            gte: "At least",
-            lte: "At most",
-            gt: "Above",
-            lt: "Below",
-            eq: "Equals",
-            between: "Between",
-            in: "One of",
-            present: "Available",
-            missing: "Unavailable",
-          }[op],
-        }))}
-        variant="field"
-        width={Math.min(30, width - 4)}
-        onChange={setOperator}
-        onFocus={() => setActive("operator")}
-        controlRef={operatorControl}
-      />
-      {!["present", "missing"].includes(operator) ? (
+
+  const narrowWidth = Math.max(20, width - 4);
+  const controlRowDirection = isDesktopWeb && inline ? "row" : "column";
+
+  const renderValueControl = () => {
+    if (!needsValue) return null;
+
+    if (isPickerCategory) {
+      return (
+        <Box flexDirection="column" gap={1}>
+          <MultiSelectDialogButton
+            label={field.label}
+            title={`Select ${field.label.toLowerCase()}`}
+            options={categoryOptions}
+            selectedValues={selectedValues}
+            emptyLabel={`Choose ${field.label.toLowerCase()}…`}
+            searchable
+            onChange={(next) => {
+              setSelectedValues(next);
+              setError(null);
+            }}
+          />
+          {selectedValues.length > 0 ? (
+            <Box flexDirection="row" gap={1} style={isDesktopWeb ? { flexWrap: "wrap" } : undefined}>
+              {selectedValues.slice(0, 8).map((val) => (
+                <Button
+                  key={val}
+                  label={`${val} ×`}
+                  variant="ghost"
+                  compact
+                  onPress={() => setSelectedValues((prev) => prev.filter((item) => item !== val))}
+                />
+              ))}
+              {selectedValues.length > 8 ? (
+                <Text fg={colors.textDim}>{`+${selectedValues.length - 8} more`}</Text>
+              ) : null}
+            </Box>
+          ) : null}
+        </Box>
+      );
+    }
+
+    if (isMembershipEq) {
+      return (
+        <SelectButton
+          label="Status"
+          emphasized={focused && active === "value"}
+          value={text === "0" ? "0" : "1"}
+          options={MEMBERSHIP_OPTIONS}
+          variant="field"
+          width={Math.min(26, narrowWidth)}
+          onFocus={() => setActive("value")}
+          onChange={(next) => {
+            setText(next);
+            setError(null);
+          }}
+        />
+      );
+    }
+
+    if (isLetterGrade) {
+      if (operator === "between") {
+        return (
+          <Box flexDirection="row" gap={1} alignItems="center">
+            <SelectButton
+              label="From"
+              emphasized={focused && active === "min"}
+              value={minText || "B"}
+              options={GRADE_LETTER_OPTIONS}
+              variant="field"
+              width={14}
+              onFocus={() => setActive("min")}
+              onChange={(next) => {
+                setMinText(next);
+                setError(null);
+              }}
+            />
+            <SelectButton
+              label="To"
+              emphasized={focused && active === "max"}
+              value={maxText || "A+"}
+              options={GRADE_LETTER_OPTIONS}
+              variant="field"
+              width={14}
+              onFocus={() => setActive("max")}
+              onChange={(next) => {
+                setMaxText(next);
+                setError(null);
+              }}
+            />
+          </Box>
+        );
+      }
+      return (
+        <SelectButton
+          label="Grade"
+          emphasized={focused && active === "value"}
+          value={GRADE_LETTER_OPTIONS.some((o) => o.value === text) ? text : "B+"}
+          options={GRADE_LETTER_OPTIONS}
+          variant="field"
+          width={18}
+          onFocus={() => setActive("value")}
+          onChange={(next) => {
+            setText(next);
+            setError(null);
+          }}
+        />
+      );
+    }
+
+    if (isCompositeSelect) {
+      const selectedComposite = COMPOSITE_SCORE_OPTIONS.some((o) => o.value === text)
+        ? text
+        : "3.5";
+      return (
+        <SelectButton
+          label="Score"
+          emphasized={focused && active === "value"}
+          value={selectedComposite}
+          options={COMPOSITE_SCORE_OPTIONS}
+          variant="field"
+          width={Math.min(26, narrowWidth)}
+          onFocus={() => setActive("value")}
+          onChange={(next) => {
+            setText(next);
+            setError(null);
+          }}
+        />
+      );
+    }
+
+    if (isBetweenNumeric) {
+      return (
+        <Box flexDirection="row" gap={1} alignItems="center">
+          <TextField
+            label={`Min${field.unit ? ` (${field.unit})` : ""}`}
+            value={minText}
+            onChange={(next) => {
+              setMinText(next);
+              setError(null);
+            }}
+            placeholder="min"
+            width={Math.min(18, Math.floor(narrowWidth / 2) - 1)}
+            focused={focused && active === "min"}
+            onMouseDown={() => setActive("min")}
+            onSubmit={() => setActive("max")}
+          />
+          <TextField
+            label={`Max${field.unit ? ` (${field.unit})` : ""}`}
+            value={maxText}
+            onChange={(next) => {
+              setMaxText(next);
+              setError(null);
+            }}
+            placeholder="max"
+            width={Math.min(18, Math.floor(narrowWidth / 2) - 1)}
+            focused={focused && active === "max"}
+            onMouseDown={() => setActive("max")}
+            onSubmit={save}
+          />
+        </Box>
+      );
+    }
+
+    return (
+      <Box flexDirection="column" gap={1}>
         <TextField
           label={criterionValueLabel(field)}
           value={text}
-          onChange={setText}
+          onChange={(next) => {
+            setText(next);
+            setError(null);
+          }}
           placeholder={criterionValueHint(field, operator)}
-          width={Math.min(45, width - 4)}
+          width={Math.min(34, narrowWidth)}
           focused={focused && active === "value"}
           onMouseDown={() => setActive("value")}
           onSubmit={save}
         />
+        {presets.length > 0 ? (
+          <Box flexDirection="row" gap={1} alignItems="center" style={isDesktopWeb ? { flexWrap: "wrap" } : undefined}>
+            <Text fg={colors.textDim}>Quick:</Text>
+            {presets.map((preset) => (
+              <Button
+                key={preset.value}
+                label={preset.label}
+                variant={text.trim().toLowerCase() === preset.value.toLowerCase() ? "primary" : "ghost"}
+                compact
+                onPress={() => {
+                  setText(preset.value);
+                  setError(null);
+                }}
+              />
+            ))}
+          </Box>
+        ) : null}
+        {field.id === "symbol" && watchlistNames.length > 0 ? (
+          <Box flexDirection="row" gap={1} alignItems="center" style={isDesktopWeb ? { flexWrap: "wrap" } : undefined}>
+            <Text fg={colors.textDim}>Watchlists:</Text>
+            {watchlistNames.slice(0, 6).map((list) => (
+              <Button
+                key={list}
+                label={list}
+                variant={text.trim().toLowerCase() === list.toLowerCase() ? "primary" : "ghost"}
+                compact
+                onPress={() => {
+                  setText(list);
+                  setError(null);
+                }}
+              />
+            ))}
+          </Box>
+        ) : null}
+      </Box>
+    );
+  };
+
+  return (
+    <Box
+      paddingX={1}
+      paddingY={1}
+      flexDirection="column"
+      gap={1}
+      backgroundColor={inline ? colors.panel : undefined}
+      border={inline}
+      borderColor={inline ? colors.border : undefined}
+    >
+      <Box
+        flexDirection={controlRowDirection}
+        gap={1}
+        alignItems={controlRowDirection === "row" ? "flex-start" : undefined}
+        style={isDesktopWeb && inline ? { flexWrap: "wrap" } : undefined}
+      >
+        <SelectButton
+          label="Field"
+          emphasized={focused && active === "field"}
+          value={fieldId}
+          options={groupedFields}
+          variant="field"
+          width={Math.min(34, narrowWidth)}
+          onFocus={() => setActive("field")}
+          controlRef={fieldControl}
+          onChange={handleFieldChange}
+        />
+        {field.operators.length > 1 ? (
+          <SelectButton
+            label="Condition"
+            emphasized={focused && active === "operator"}
+            value={operator}
+            options={field.operators.map((op) => ({
+              value: op,
+              label: OPERATOR_LABELS[op],
+            }))}
+            variant="field"
+            width={Math.min(22, narrowWidth)}
+            onChange={handleOperatorChange}
+            onFocus={() => setActive("operator")}
+            controlRef={operatorControl}
+          />
+        ) : null}
+        {renderValueControl()}
+      </Box>
+
+      {field.description ? (
+        <Text fg={colors.textDim} wrapText>
+          {field.description}
+        </Text>
       ) : null}
-      {error ? <Notice tone="negative">{error}</Notice>
-        : watchlistRead ? <Notice tone="muted">{watchlistRead.note}</Notice>
-        : null}
-      <Box flexDirection="row" gap={1}>
+
+      {error ? (
+        <Notice tone="negative">{error}</Notice>
+      ) : watchlistRead ? (
+        <Notice tone="muted">{watchlistRead.note}</Notice>
+      ) : null}
+
+      <Box flexDirection="row" gap={1} alignItems="center">
         <Button
-          label="Save criterion"
+          label={value ? "Update filter" : "Add filter"}
           variant="primary"
           active={focused && active === "save"}
           onPress={save}
         />
+        {onDelete ? (
+          <Button
+            label="Remove"
+            variant="secondary"
+            active={focused && active === "delete"}
+            onPress={onDelete}
+          />
+        ) : null}
         <Button
           label="Cancel"
-          variant="secondary"
+          variant="ghost"
           active={focused && active === "cancel"}
           onPress={onCancel}
         />

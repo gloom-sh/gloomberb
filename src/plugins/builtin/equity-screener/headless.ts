@@ -292,7 +292,7 @@ function currencyFallbackLead(screenCurrency: string, baseCurrency: string | und
 export const equityScreenerHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle",
   freshness: { status: "not-a-feed", basis: "screener snapshot" },
-  argument: { kind: "none" },
+  argument: { kind: "none", placeholder: "" },
   options: [
     {
       key: "check",

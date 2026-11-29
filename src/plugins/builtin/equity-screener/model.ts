@@ -29,7 +29,8 @@ import {
   type ScreenRow,
 } from "../../../api-client/equity-screener";
 import { yearToDateBaseLabel } from "../../../market-data/market/year-to-date";
-import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../../../utils/exchanges";
+import { canonicalExchange, isUsListingExchange, parsePublicTickerKey, typedExchangeVenue } from "../../../utils/exchanges";
+import { SCREEN_INDUSTRIES, SCREEN_SECTORS } from "./categories";
 import { LATEST_DISTRIBUTION, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS } from "../../../utils/forward-dividend";
 import { MISSING_VALUE, formatCompact, formatNumber, formatPercentRaw } from "../../../utils/format";
 import { formatMarketPrice } from "../../../market-data/market/format";
@@ -690,7 +691,23 @@ export function parseCriterion(
       .filter(Boolean);
     const name = typedListName(field.id, operator, text);
     const listed = name ? readWatchlist?.(name)?.symbols ?? null : null;
-    const values = [...new Set(listed ?? typed)];
+    const normalizeCategoryEntry = (entry: string): string => {
+      if (field.id === "exchange") {
+        return typedExchangeVenue(entry) ?? canonicalExchange(entry);
+      }
+      if (field.id === "currency") return entry.trim().toUpperCase();
+      if (field.id === "sector") {
+        const lower = entry.trim().toLowerCase();
+        return SCREEN_SECTORS.find((sector) => sector.toLowerCase() === lower) ?? entry.trim();
+      }
+      if (field.id === "industry") {
+        const lower = entry.trim().toLowerCase();
+        return SCREEN_INDUSTRIES.find((industry) => industry.toLowerCase() === lower) ?? entry.trim();
+      }
+      return entry.trim();
+    };
+    const rawValues = listed ?? typed.map(normalizeCategoryEntry);
+    const values = [...new Set(rawValues.filter(Boolean))];
     const maximum = maxCategoryValues(field.id);
     if (operator !== "in" || !values.length || values.length > maximum || values.some((value) => value.length > 120))
       throw new Error(field.id === "symbol"
