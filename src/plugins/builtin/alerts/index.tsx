@@ -25,7 +25,8 @@ import {
   scheduledTargetKey,
 } from "./scheduled";
 import { isResearchAlertKind, MAX_LEAD_DAYS } from "./research-rules";
-import { EVENT_ALERT_TEMPLATES, MAX_EVENT_ALERTS, createEventAlert, eventAlertStoreKey, readEventAlertStores, updateEventAlerts } from "./events";
+import { EVENT_ALERT_TEMPLATES, MAX_EVENT_ALERTS, createEventAlert, eventAlertStoreKey, readEventAlertStores, updateEventAlerts, type EventAlertRule } from "./events";
+import { provideEventAlertWriter, type EventAlertAddResult } from "./event-alert-writer";
 import { AlertListingRefusal, resolveAlertListing } from "../../../cli/alert-listing";
 import { earningsListingVenue } from "./earnings-listing";
 import { parseListingArg } from "../../../cli/listing-arg";
@@ -441,6 +442,89 @@ export const alertsPlugin: GloomPlugin = {
       },
     });
 
+    // Add Event Alert's checks and save: what its form adds, and each earnings alert ERN sets at once on a list.
+    const addEventAlert = async (submitted: Record<string, string>): Promise<{ rule: EventAlertRule; notes: string[] }> => {
+      let values = submitted;
+      const event = values.event || "congress-watched";
+      const readAll = () => readEventAlertStores((key) => ctx.configState.get<string>(key));
+      const initial = readAll();
+      if (initial.error) throw new Error(initial.error);
+      if (initial.rules.length >= MAX_EVENT_ALERTS)
+        throw new Error("Keep at most 40 event alerts.");
+      const scheduled = event === "earnings_date" || event === "macro_event";
+      const awaitsResults = event === "earnings_date" && values["earnings_date:when"] === "results";
+      if (scheduled && !awaitsResults && parseLeadDays(values[`${event}:leadDays`]) == null)
+        throw new Error(`Days before must be a whole number from 1 to ${MAX_LEAD_DAYS}.`);
+      // A bare symbol is read as every alert reads it: D05 is on SGX, which earnings alerts do not follow, as `alerts add` says.
+      const earningsSymbol = event === "earnings_date" ? String(values["earnings_date:symbol"] ?? "").trim() : "";
+      if (earningsSymbol && (values["earnings_date:exchange"] ?? "US") === "US" && !parseListingArg(earningsSymbol).exchange) {
+        const abroad = await earningsListingVenue(earningsSymbol, { store: ctx.tickerRepository, dataProvider: ctx.marketData }).catch((error: unknown) => {
+          if (error instanceof AlertListingRefusal) throw new Error(error.details ? `${error.message} ${error.details}` : error.message);
+          throw error;
+        });
+        if (abroad.exchange) throw new Error(earningsUsOnlyMessage(`${abroad.symbol}:${abroad.exchange}`));
+      }
+      // A contract typed loosely (`SPY 680C 11/19`) is the one listed contract it names, as `alerts add` reads it.
+      const typedContract = event === "iv_spike" ? String(values["iv_spike:contract"] ?? "").trim() : "";
+      const looseContract = typedContract && !OCC_CONTRACT.test(typedContract) ? parseLooseOptionContract(typedContract) : null;
+      const notes: string[] = [];
+      if (looseContract) {
+        const getChain = ctx.marketData.getOptionsChain?.bind(ctx.marketData);
+        if (!getChain) throw new Error(`Option chains cannot be read here to find ${typedContract}.`);
+        const resolved = await resolveLooseOptionContract(typedContract, looseContract, (expiration) => getChain(looseContract.root, "", expiration), Date.now());
+        values = { ...values, "iv_spike:contract": resolved.contract };
+        if (resolved.readAs) notes.push(resolved.readAs);
+      }
+      let rule = isResearchAlertKind(event) ? createResearchAlert(event, values) : createEventAlert(event, values?.[event] || "");
+      const target = scheduled ? readScheduledRule(rule)?.target : null;
+      if (target) {
+        const lookup = (await lookupScheduledDates([target], scheduledEventSources(ctx.marketData), newYorkToday()))
+          .get(scheduledTargetKey(target));
+        if (!lookup || "error" in lookup) throw new Error(eventDateUnavailableMessage(target, lookup?.error ?? "no answer"));
+        if (lookup.date) rule = { ...rule, eventDate: lookup.date };
+        else if (target.kind === "earnings") notes.push("Waiting for the next earnings date to be published.");
+        else throw new Error(noUpcomingEventMessage(target));
+      }
+      // Read again: the lookup took a while and the rules may have changed meanwhile.
+      const result = scheduled ? readAll() : initial;
+      if (result.error) throw new Error(result.error);
+      if (
+        result.rules.some(
+          (existing) =>
+            existing.kind === rule.kind &&
+            existing.target === rule.target &&
+            existing.value.toLowerCase() === rule.value.toLowerCase(),
+        )
+      )
+        throw new Error("This event is already followed.");
+      // An IV level goes in its own list, which released versions never read.
+      const key = eventAlertStoreKey(rule);
+      await ctx.configState.set(key, updateEventAlerts(ctx.configState.get<string>(key), (rules) => [...rules, rule]));
+      recordFired(alertChangeEntry("created", alertLogRule(rule)));
+      return { rule, notes };
+    };
+    // A new earnings, macro or IV level rule is checked at once, not at the next check.
+    const checkNewRules = (rules: readonly EventAlertRule[]) => {
+      if (rules.some((rule) => rule.kind === "earnings_date" || rule.kind === "macro_event")) checkScheduledEventAlertsNow();
+      if (rules.some((rule) => rule.kind === "iv_level")) checkIvLevelAlertsNow();
+    };
+    provideEventAlertWriter({
+      read: () => readEventAlertStores((key) => ctx.configState.get<string>(key)),
+      async add(batch) {
+        // One after another: each save reads the lists as the one before left them.
+        const results: EventAlertAddResult[] = [];
+        for (const values of batch) {
+          try {
+            results.push({ rule: (await addEventAlert(values)).rule });
+          } catch (error) {
+            results.push({ error: error instanceof Error ? error.message : String(error) });
+          }
+        }
+        checkNewRules(results.flatMap((result) => "rule" in result ? [result.rule] : []));
+        return results;
+      },
+    });
+
     ctx.registerCommand({
       id: "set-event-alert",
       label: "Add Event Alert",
@@ -474,68 +558,12 @@ export const alertsPlugin: GloomPlugin = {
         ...researchWizardFields,
       ],
       async execute(values = {}) {
-        const event = values?.event || "congress-watched";
-        const readAll = () => readEventAlertStores((key) => ctx.configState.get<string>(key));
-        const initial = readAll();
-        if (initial.error) throw new Error(initial.error);
-        if (initial.rules.length >= MAX_EVENT_ALERTS)
-          throw new Error("Keep at most 40 event alerts.");
-        const scheduled = event === "earnings_date" || event === "macro_event";
-        const awaitsResults = event === "earnings_date" && values["earnings_date:when"] === "results";
-        if (scheduled && !awaitsResults && parseLeadDays(values[`${event}:leadDays`]) == null)
-          throw new Error(`Days before must be a whole number from 1 to ${MAX_LEAD_DAYS}.`);
-        // A bare symbol is read as every alert reads it: D05 is on SGX, which earnings alerts do not follow, as `alerts add` says.
-        const earningsSymbol = event === "earnings_date" ? String(values["earnings_date:symbol"] ?? "").trim() : "";
-        if (earningsSymbol && (values["earnings_date:exchange"] ?? "US") === "US" && !parseListingArg(earningsSymbol).exchange) {
-          const abroad = await earningsListingVenue(earningsSymbol, { store: ctx.tickerRepository, dataProvider: ctx.marketData }).catch((error: unknown) => {
-            if (error instanceof AlertListingRefusal) throw new Error(error.details ? `${error.message} ${error.details}` : error.message);
-            throw error;
-          });
-          if (abroad.exchange) throw new Error(earningsUsOnlyMessage(`${abroad.symbol}:${abroad.exchange}`));
-        }
-        // A contract typed loosely (`SPY 680C 11/19`) is the one listed contract it names, as `alerts add` reads it.
-        const typedContract = event === "iv_spike" ? String(values["iv_spike:contract"] ?? "").trim() : "";
-        const looseContract = typedContract && !OCC_CONTRACT.test(typedContract) ? parseLooseOptionContract(typedContract) : null;
-        const notes: string[] = [];
-        if (looseContract) {
-          const getChain = ctx.marketData.getOptionsChain?.bind(ctx.marketData);
-          if (!getChain) throw new Error(`Option chains cannot be read here to find ${typedContract}.`);
-          const resolved = await resolveLooseOptionContract(typedContract, looseContract, (expiration) => getChain(looseContract.root, "", expiration), Date.now());
-          values = { ...values, "iv_spike:contract": resolved.contract };
-          if (resolved.readAs) notes.push(resolved.readAs);
-        }
-        let rule = isResearchAlertKind(event) ? createResearchAlert(event, values) : createEventAlert(event, values?.[event] || "");
-        const target = scheduled ? readScheduledRule(rule)?.target : null;
-        if (target) {
-          const lookup = (await lookupScheduledDates([target], scheduledEventSources(ctx.marketData), newYorkToday()))
-            .get(scheduledTargetKey(target));
-          if (!lookup || "error" in lookup) throw new Error(eventDateUnavailableMessage(target, lookup?.error ?? "no answer"));
-          if (lookup.date) rule = { ...rule, eventDate: lookup.date };
-          else if (target.kind === "earnings") notes.push("Waiting for the next earnings date to be published.");
-          else throw new Error(noUpcomingEventMessage(target));
-        }
-        // Read again: the lookup took a while and the rules may have changed meanwhile.
-        const result = scheduled ? readAll() : initial;
-        if (result.error) throw new Error(result.error);
-        if (
-          result.rules.some(
-            (existing) =>
-              existing.kind === rule.kind &&
-              existing.target === rule.target &&
-              existing.value.toLowerCase() === rule.value.toLowerCase(),
-          )
-        )
-          throw new Error("This event is already followed.");
-        // An IV level goes in its own list, which released versions never read.
-        const key = eventAlertStoreKey(rule);
-        await ctx.configState.set(key, updateEventAlerts(ctx.configState.get<string>(key), (rules) => [...rules, rule]));
-        recordFired(alertChangeEntry("created", alertLogRule(rule)));
+        const { rule, notes } = await addEventAlert(values);
         // Saved without Pro, a Pro rule waits on it, as its form said and its row reads (Needs Pro).
         const signedIn = !!apiClient.getSessionToken() || !!apiClient.getCurrentUser();
         const waitsOnPro = checkedOnlyWithPro(rule) && !checksProRules(signedIn, apiClient.getCurrentUser());
         ctx.notify({ body: [`Event alert saved.${waitsOnPro ? savedWithoutProNote(rule) : ""}`, ...notes].join(" "), type: "success" });
-        if (scheduled) checkScheduledEventAlertsNow();
-        if (rule.kind === "iv_level") checkIvLevelAlertsNow();
+        checkNewRules([rule]);
       },
     });
 
@@ -713,6 +741,7 @@ export const alertsPlugin: GloomPlugin = {
   },
 
   dispose() {
+    provideEventAlertWriter(null);
     catalystAlertsStop?.();
     catalystAlertsStop = null;
     scheduledAlertsStop?.();
