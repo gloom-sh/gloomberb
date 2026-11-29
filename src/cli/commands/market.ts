@@ -2653,7 +2653,7 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
   if (backAdjust && currencyAsked) ctx.fail("--back-adjust stitches a future's prices in its contract's unit; --currency converts a listing's.");
   const raw = requireOneArg(args, HISTORY_USAGE, "symbol", ctx);
   await withMarketData(ctx, async (market) => {
-    const listing = await requireCliListing(raw, requestedExchange, market, ctx);
+    const listing = await requireCliListing(raw, requestedExchange, market, ctx, { command: "history" });
     const loaded = await loadListingHistory(listing, market, ctx, ask, { lookups: true }).catch((error: unknown) => {
       // A word no source serves that names a currency (`history yen`) says which pair to ask for.
       const currency = !requestedExchange && isNoProviderError(error) ? currencyNameMiss(raw, "history") : null;
@@ -2988,7 +2988,9 @@ async function runHistoryList(
       // A catalog series is no listing: it is read as a series below.
       if (catalogSeriesId(symbol)) return { typed: symbol, listing: null, error: null };
       try {
-        const listing = await resolveCliListing(symbol, exchange, market, { ownExchangeWins: true, companyWord: lookups && typedList, listingAbroad: lookups });
+        const listing = await resolveCliListing(symbol, exchange, market, {
+          ownExchangeWins: true, companyWord: lookups && typedList, listingAbroad: lookups, command: "history",
+        });
         return { typed: symbol, listing };
       } catch (error) {
         return { typed: symbol, listing: null, error };
