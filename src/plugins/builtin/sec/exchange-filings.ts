@@ -40,9 +40,11 @@ export function emptyOwnershipArchive(stale: boolean | undefined) {
 }
 
 // The extended archives are bounded. The pane reveals their rows as the user scrolls.
+// HNX stays at RECENT_EXCHANGE_FILING_LIMIT because HNX's portal stalls on 200-row pages.
 export function exchangeFilingHistoryLimit(venue: string | undefined, kind?: ExchangeAnnouncementsRequest["kind"]): number {
   if (venue === "HKEX" && kind === "results") return HKEX_FILING_HISTORY_LIMIT;
-  return kind || venue === "JPX" || venue === "BURSAMY" || venue === "HNX" || venue === "HOSE"
+  if (venue === "HNX" && !kind) return RECENT_EXCHANGE_FILING_LIMIT;
+  return kind || venue === "JPX" || venue === "BURSAMY" || venue === "HOSE"
     ? 200 : RECENT_EXCHANGE_FILING_LIMIT;
 }
 
