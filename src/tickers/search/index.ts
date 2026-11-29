@@ -466,6 +466,11 @@ interface ResolveTickerSearchOptions {
   tickers: ReadonlyMap<string, TickerRecord>;
   dataProvider: DataProvider;
   searchContext?: SearchRequestContext;
+  /**
+   * The query is the key of a saved row a list or badge shows: that row answers for it, never
+   * the US listing the same bare symbol typed means (`savedAbroadForBareSymbol`).
+   */
+  savedRow?: boolean;
 }
 
 /** `NET:` asks which NET. `NET:N` narrows that list. `NET:XNYS` already names one. An index (`^VIX:`) is asked the same way. */
@@ -601,7 +606,7 @@ const isIndexRow = (result: InstrumentSearchResult | undefined) => /^\s*index\s*
 
 async function resolveTickerSymbol(
   symbol: string,
-  { tickers, dataProvider, searchContext }: ResolveTickerSearchOptions,
+  { tickers, dataProvider, searchContext, savedRow }: ResolveTickerSearchOptions,
   /** The `NET:` text that asked for every venue, or null to settle on one. */
   pickerQuery: string | null,
 ): Promise<ResolvedTickerSearch | null> {
@@ -615,8 +620,9 @@ async function resolveTickerSymbol(
       [...contracts.values()].map((contract) => tickerInstrumentLabel(local.metadata.ticker, contract)));
   }
   // A bare symbol is its US listing whenever it has one (`savedAbroadForBareSymbol`): a row abroad saved under it
-  // (SHEL on LSE, from SHEL.L) gives way to the US row saved beside it, else to search's US listing.
-  const abroad = !pickerQuery && !!local && savedAbroadForBareSymbol(symbol, local);
+  // (SHEL on LSE, from SHEL.L) gives way to the US row saved beside it, else to search's US listing. A row's
+  // own key, opened from the row, is never read as typed.
+  const abroad = !pickerQuery && !savedRow && !!local && savedAbroadForBareSymbol(symbol, local);
   const savedUs = abroad ? savedUsListingOf(symbol, tickers.values()) : null;
   if (savedUs) return { kind: "local", symbol: savedUs.metadata.ticker, ticker: savedUs };
   // A saved symbol keeps its company. The colon still offers the others.

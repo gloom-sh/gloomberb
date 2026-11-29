@@ -65,6 +65,18 @@ export interface PinTickerOptions {
    * it yet: Enter on a list row with no research pane of its own.
    */
   reusePaneId?: string;
+  /**
+   * The venue of the listing the caller shows under `symbol` (a list row's, a holding's, a
+   * badge's: `ticker.metadata.exchange`). Its saved row opens as it is, so a bare key saved for
+   * a listing abroad (AAA on ASX) opens that listing, not the US one the bare symbol typed means.
+   */
+  exchange?: string;
+}
+
+export interface NavigateTickerOptions {
+  sourcePaneId?: string | null;
+  /** The venue of the listing the caller shows under the symbol, as `PinTickerOptions.exchange`. */
+  exchange?: string;
 }
 
 export interface GloomPluginContext {
@@ -134,7 +146,7 @@ export interface GloomPluginContext {
   hidePane(paneId: string): void;
   focusPane(paneId: string): void;
   pinTicker(symbol: string, options?: PinTickerOptions): void;
-  navigateTicker(symbol: string, options?: { sourcePaneId?: string | null }): void;
+  navigateTicker(symbol: string, options?: NavigateTickerOptions): void;
   openPaneSettings(paneId?: string): void;
   /** Shares a pane instance (the focused pane when omitted): copies a live link to it. */
   sharePane(paneId?: string): void;

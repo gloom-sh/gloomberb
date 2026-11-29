@@ -866,7 +866,9 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
   const matrixSymbols = matrixShown ? basketMatrix!.symbols : [];
   const { pinTicker, navigateTicker } = usePluginTickerActions();
   const openMatrixSymbol = useCallback((symbol: string) => {
-    if (tickers.has(symbol)) pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
+    // A holding opens the listing it is (AAA held on ASX), not the one the bare symbol typed means.
+    const saved = tickers.get(symbol);
+    if (saved) pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, exchange: saved.metadata.exchange });
     else navigateTicker(symbol);
   }, [navigateTicker, pinTicker, tickers]);
   // CORR's cursor, hover and keys; a pair opens in GR, as it does from CORR.

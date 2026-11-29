@@ -626,8 +626,9 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     }));
   }, [activeSort.columnId, activeSort.direction, setSortPreference]);
 
-  const openTickerFloating = useCallback((symbol: string, options?: { newPane?: boolean }) => {
-    activateTicker(symbol, { floating: true, newPane: options?.newPane });
+  // A row opens the listing it shows: AAA held on ASX under its bare key is that fund, not the US one typed AAA means.
+  const openTickerFloating = useCallback((ticker: TickerRecord, options?: { newPane?: boolean }) => {
+    activateTicker(ticker.metadata.ticker, { floating: true, newPane: options?.newPane, exchange: ticker.metadata.exchange });
   }, [activateTicker]);
 
   const toggleViewMode = useCallback(() => {
@@ -640,7 +641,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     flushCursorSymbol(ticker.metadata.ticker);
     const perpetual = perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
     if (perpetual) openPerpMarket(perpetual.marketId);
-    else openTickerFloating(ticker.metadata.ticker);
+    else openTickerFloating(ticker);
   }, [flushCursorSymbol, openPerpMarket, openTickerFloating]);
   const handleTickerAdded = useCallback((symbol: string) => {
     setCursorSymbol(symbol, { immediate: true });
@@ -648,7 +649,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
 
   const openTickerInNewPane = useCallback((ticker: TickerRecord) => {
     flushCursorSymbol(ticker.metadata.ticker);
-    openTickerFloating(ticker.metadata.ticker, { newPane: true });
+    openTickerFloating(ticker, { newPane: true });
   }, [flushCursorSymbol, openTickerFloating]);
 
   // `c` (cash), `d` (delete), and `s` (table or grid) are footer hints, which

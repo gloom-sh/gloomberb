@@ -269,10 +269,18 @@ function useInlineQuoteSubscription(symbol: string | null, ticker: TickerRecord 
   return { instrument, keys, subscribe };
 }
 
-export function useInlineTickerOpener(): (symbol: string) => void {
+/**
+ * Opens a ticker link in Ticker Research. `exchange` is the venue of the saved row the link
+ * shows, when it shows one: that row opens as it is (`PinTickerOptions.exchange`).
+ */
+export function useInlineTickerOpener(): (symbol: string, exchange?: string) => void {
   const registry = getSharedRegistry();
-  return useCallback((symbol: string) => {
-    registry?.pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
+  return useCallback((symbol: string, exchange?: string) => {
+    registry?.pinTicker(symbol, {
+      floating: true,
+      paneType: TICKER_RESEARCH_PANE_ID,
+      ...(typeof exchange === "string" ? { exchange } : {}),
+    });
   }, [registry]);
 }
 
@@ -515,7 +523,14 @@ export function useInlineTickers(
     return () => clearTimeout(timer);
   }, [liveQuotes, refreshVersion, settled, symbols, symbolsKey]);
 
-  const openTicker = useInlineTickerOpener();
+  // A badge opens the listing it shows: the saved row its symbol stands for, on that row's venue, so
+  // $AAA priced as the fund held on ASX opens that fund, not the US one the bare symbol typed means.
+  const openLink = useInlineTickerOpener();
+  const openTicker = useCallback((symbol: string) => {
+    const ticker = badgeTicker(latestRef.current.tickers, symbol);
+    if (ticker) openLink(ticker.metadata.ticker, ticker.metadata.exchange);
+    else openLink(symbol);
+  }, [openLink]);
 
   const catalog = useMemo(() => {
     const entries: Record<string, InlineTickerCatalogEntry> = {};

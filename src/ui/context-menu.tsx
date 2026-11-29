@@ -279,16 +279,18 @@ export function tickerContextMenuItems({
   copyText: (text: string) => Promise<void>;
 }): ContextMenuItem[] {
   const symbol = ticker.metadata.ticker;
+  // The menu's row opens the listing it is (AAA on ASX under its bare key), not the one typed AAA means.
+  const exchange = ticker.metadata.exchange;
   const items: ContextMenuItem[] = [
     {
       id: "ticker:open",
       label: tf("Open {symbol} Ticker Research", { symbol }),
-      onSelect: () => (openTicker ? openTicker(symbol) : registry?.navigateTicker(symbol)),
+      onSelect: () => (openTicker ? openTicker(symbol) : registry?.navigateTicker(symbol, { exchange })),
     },
     {
       id: "ticker:pin-floating",
       label: tf("Open {symbol} in New Floating Ticker Research", { symbol }),
-      onSelect: () => registry?.pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, forceNewPane: true }),
+      onSelect: () => registry?.pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, forceNewPane: true, exchange }),
     },
     {
       id: "ticker:copy-symbol",

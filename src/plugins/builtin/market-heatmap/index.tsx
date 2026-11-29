@@ -579,9 +579,11 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     setSelectedSymbol(null);
   }, [activeUniverse, setActiveUniverse, universeTabs]);
 
+  // A portfolio or watchlist tile is a saved row: it opens the listing it is (AAA held on ASX). A market tile is the symbol's US listing.
   const openSymbol = useCallback((symbol: string) => {
-    pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
-  }, [pinTicker]);
+    const saved = portfolioTab ? collectionTickers.find((ticker) => ticker.metadata.ticker === symbol) : undefined;
+    pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, ...(saved ? { exchange: saved.metadata.exchange } : {}) });
+  }, [collectionTickers, pinTicker, portfolioTab]);
 
   // j and k walk the tiles in reading order: sector by sector, largest first.
   const selectIndex = useCallback((index: number) => {

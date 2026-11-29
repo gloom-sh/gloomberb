@@ -157,8 +157,10 @@ function CorrelationMatrixPane({ focused, width, height }: PaneProps) {
       createPaneFromTemplate("chart-composer-pane", { arg: symbol });
       return;
     }
-    if (tickers.has(symbol)) {
-      pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
+    const saved = tickers.get(symbol);
+    if (saved) {
+      // A saved row opens the listing it is (AAA held on ASX), not the one the bare symbol typed means.
+      pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, exchange: saved.metadata.exchange });
       return;
     }
     navigateTicker(symbol);

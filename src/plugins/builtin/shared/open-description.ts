@@ -11,8 +11,9 @@ import { usePluginAppActions, usePluginTickerActions } from "../../runtime";
  * linked row) goes through here, so none opens `NEE:XNYS` beside the `NEE` already on screen.
  *
  * The listing opens under the key DES gives it: a US listing under its bare symbol (the US venues share one
- * namespace), as does a listing abroad already saved under its bare symbol. A bare symbol saved for another
- * listing keeps the venue on, so the security asked for is the one that opens.
+ * namespace), as does a listing abroad already saved under its bare symbol, which the venue passed along
+ * opens as that row (`PinTickerOptions.exchange`), never the US listing a bare symbol typed means. A bare
+ * symbol saved for another listing keeps the venue on, so the security asked for is the one that opens.
  */
 export function useOpenDescription(): (ticker: string, exchange?: string) => void {
   const { pinTicker } = usePluginTickerActions();
@@ -25,7 +26,7 @@ export function useOpenDescription(): (ticker: string, exchange?: string) => voi
     const bare = saved
       ? canonicalExchange(saved) === venue || (isUsListingExchange(saved) && isUsListingExchange(venue))
       : isUsListingExchange(venue);
-    pinTicker(bare ? symbol : key, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
+    pinTicker(bare ? symbol : key, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, ...(venue ? { exchange: venue } : {}) });
   }, [getState, pinTicker]);
 }
 
