@@ -99,6 +99,9 @@ const US_EXCHANGES = new Set([
   "OTC",
   "US",
 ])
+/** An exchange a US company rule takes, as its form's US exchange field offers them (OTC among them), or none. */
+export const isUsAlertExchange = (exchange: string): boolean =>
+  US_EXCHANGES.has(exchange.trim().toUpperCase())
 const object = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value)
 export const isResearchAlertKind = (kind: string): kind is ResearchAlertKind =>

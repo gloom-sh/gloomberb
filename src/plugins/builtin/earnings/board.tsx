@@ -404,13 +404,13 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
   // through Add Event Alert's checks, while ALRT is on. Never on the market, a fund or a list deleted or empty.
   const list = !scoped && (scope.kind === "portfolio" || scope.kind === "watchlist") && !scope.deleted && named.length > 0 ? scope : null;
   const registry = getSharedRegistry();
-  const listAlerts = !!list && !!registry && !!eventAlertWriter() && pluginCommandAvailable(registry, ADD_EVENT_ALERT, config.disabledPlugins);
+  const listAlerts = !!list && !!registry && !!eventAlertWriter(registry) && pluginCommandAvailable(registry, ADD_EVENT_ALERT, config.disabledPlugins);
   const listNames = useMemo(() => !listAlerts || !list ? [] : listAlertNames(
     [...tickers.values()].filter(({ metadata }) => (list.kind === "portfolio" ? metadata.portfolios : metadata.watchlists).includes(list.id)),
     kinds.upcoming,
   ), [kinds.upcoming, list, listAlerts, tickers]);
   const setListAlerts = useCallback(() => {
-    const saved = eventAlertWriter()?.read();
+    const saved = eventAlertWriter(registry)?.read();
     if (!saved) return;
     if (saved.error) {
       notify({ body: saved.error, type: "error" });
@@ -426,10 +426,10 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
       confirmId: "earnings-list-alerts",
       ...confirm,
       tone: "default",
-      onConfirm: async () => { notify(await saveListAlerts(listNames, eventAlertWriter())); },
+      onConfirm: async () => { notify(await saveListAlerts(listNames, eventAlertWriter(getSharedRegistry()))); },
     });
     if (!opened) notify({ body: "Open this from the main window.", type: "info" });
-  }, [listNames, notify]);
+  }, [listNames, notify, registry]);
   usePaneFooter("earnings-actions", () => ({
     order: 10,
     hints: [

@@ -61,6 +61,21 @@ test("a mixed list offers its US listings with a report to come, the soonest fir
   });
 });
 
+test("a US line over the counter is offered on OTC, as Add Event Alert takes it, not left out as abroad", () => {
+  const names = listAlertNames([
+    // An ADR's venue as its quote names it, and an OTC Markets tier's code.
+    createTestTicker("TCEHY", "Tencent ADR", { exchange: "OTC MARKETS OTCPK" }),
+    createTestTicker("NTDOY", "Nintendo ADR", { exchange: "PNK" }),
+    createTestTicker("0700.HK", "Tencent", { exchange: "HKEX" }),
+  ], [report("TCEHY", "2026-12-03"), report("NTDOY", "2026-12-04"), report("0700:HKEX", "2026-12-03")]);
+  expect(names).toEqual([
+    { name: "0700:HKEX", listing: null },
+    { name: "TCEHY", listing: { symbol: "TCEHY", exchange: "OTC" } },
+    { name: "NTDOY", listing: { symbol: "NTDOY", exchange: "OTC" } },
+  ]);
+  expect(listAlertsConfirm(planListAlerts(names, []))?.body).toEqual(["When results are out: TCEHY, NTDOY", "Not a US listing: 0700:HKEX"]);
+});
+
 test("a listing a results alert already follows is left out whatever venue the rule names, and a days-before alert is not one", () => {
   const paused = { ...results("META"), status: "paused" } satisfies EventAlertRule;
   const before = createResearchAlert("earnings_date", { "earnings_date:symbol": "NVDA", "earnings_date:when": "before", "earnings_date:leadDays": "3" });
@@ -89,7 +104,7 @@ test.each<{ saved: number; added: string[]; over: string[] }>([
   }
 });
 
-let registry: PluginRegistry | null = null;
+let registries: PluginRegistry[] = [];
 let pluginConfig: Map<string, unknown>;
 let notified: AppNotificationRequest[];
 
@@ -100,8 +115,8 @@ beforeEach(() => {
   notified = [];
 });
 afterEach(() => {
-  registry?.destroy();
-  registry = null;
+  for (const registry of registries) registry.destroy();
+  registries = [];
   setSystemTime();
   resetEarningsCalendarPersistence();
 });
@@ -116,7 +131,8 @@ async function startAlerts(saved: EventAlertRule[]) {
     // D05, saved with no venue, is DBS on SGX.
     getQuote: async (symbol) => createTestQuote({ symbol, exchangeName: symbol === "D05" ? "SGX" : "NASDAQ", currency: symbol === "D05" ? "SGD" : "USD" }),
   });
-  registry = new PluginRegistry(provider, new TickerRepository(persistence.tickers), persistence, { runtime: "command" });
+  const registry = new PluginRegistry(provider, new TickerRepository(persistence.tickers), persistence, { runtime: "command" });
+  registries.push(registry);
   const key = (pluginId: string, name: string) => `${pluginId}\0${name}`;
   registry.bindHost({
     getConfig: () => createDefaultConfig("/tmp/gloomberb-list-alerts-test"),
@@ -128,7 +144,7 @@ async function startAlerts(saved: EventAlertRule[]) {
   store(saved);
   await registry.register(alertsPlugin);
   const stored = () => readEventAlertStores((name) => pluginConfig.get(key("alerts", name))).rules;
-  return { writer: eventAlertWriter()!, stored, store };
+  return { writer: eventAlertWriter(registry)!, stored, store, registry };
 }
 
 const outcome = (results: readonly EventAlertAddResult[]) => results.map((result) => "error" in result ? result.error : result.rule.value);
@@ -157,4 +173,26 @@ test("a confirmed list saves through Add Event Alert's checks, planned again fro
   expect(outcome(await writer.add([earningsResultsAlertValues("TSLA", "NASDAQ")]))).toEqual(["Keep at most 40 event alerts."]);
   await expect(saveListAlerts(names, writer)).rejects.toThrow("No earnings alerts to set. Already alerted: AAPL, MSFT, NVDA, AMZN. Past the 40 event alert limit: TSLA.");
   await expect(saveListAlerts(names, null)).rejects.toThrow("Alerts are off.");
+});
+
+test("Add Event Alert saves a list's over-the-counter lines it was offered on OTC", async () => {
+  const { writer, stored } = await startAlerts([]);
+  const names = listAlertNames([createTestTicker("TCEHY", "Tencent ADR", { exchange: "OTC MARKETS OTCPK" })], [report("TCEHY", "2026-12-03")]);
+  expect(await saveListAlerts(names, writer)).toEqual({ body: "1 earnings alert saved.", type: "success" });
+  expect(stored().map((rule) => rule.value)).toEqual([results("TCEHY", "OTC").value]);
+});
+
+test("each registry's Add Event Alert brings its own writer, which leaves with it and with nothing else", async () => {
+  const first = await startAlerts([]);
+  const second = await startAlerts([]);
+  expect(second.writer).not.toBe(first.writer);
+  first.registry.destroy();
+  registries = registries.filter((registry) => registry !== first.registry);
+  // The registry that went first takes only its own writer: the other's alerts still set a list's.
+  expect(eventAlertWriter(first.registry)).toBeNull();
+  expect(eventAlertWriter(second.registry)).toBe(second.writer);
+  expect(await saveListAlerts(us("MSFT"), eventAlertWriter(second.registry))).toEqual({ body: "1 earnings alert saved.", type: "success" });
+  second.registry.destroy();
+  registries = [];
+  expect(eventAlertWriter(second.registry)).toBeNull();
 });

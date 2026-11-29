@@ -1,3 +1,4 @@
+import type { CommandDef } from "../../../types/plugin-commands";
 import type { EventAlertRule } from "./events";
 
 /** What one rule handed to `EventAlertWriter.add` came to: the rule saved, or why Add Event Alert refused it. */
@@ -5,8 +6,8 @@ export type EventAlertAddResult = { rule: EventAlertRule } | { error: string };
 
 /**
  * Add Event Alert's checks and save, for a pane that sets several rules at
- * once (ERN on a list, its earnings alerts). The alerts plugin provides it
- * while it runs; null otherwise, and then nothing can be added this way.
+ * once (ERN on a list, its earnings alerts). It comes with the Add Event Alert
+ * a registry holds; with none, nothing can be added this way.
  */
 export interface EventAlertWriter {
   /** The event alerts saved, every list of them, as Add Event Alert counts them toward its limit. */
@@ -18,13 +19,20 @@ export interface EventAlertWriter {
   add(batch: ReadonlyArray<Record<string, string>>): Promise<EventAlertAddResult[]>;
 }
 
-let writer: EventAlertWriter | null = null;
+/** Each Add Event Alert registration's writer, so it lives and goes with the command in that registry. */
+const writers = new WeakMap<CommandDef, EventAlertWriter>();
 
-/** Set by the alerts plugin as it starts, cleared as it stops. */
-export function provideEventAlertWriter(next: EventAlertWriter | null): void {
-  writer = next;
+/** Add Event Alert's command, with `writer` as its writer while a registry holds it. */
+export function withEventAlertWriter(writer: EventAlertWriter, command: CommandDef): CommandDef {
+  writers.set(command, writer);
+  return command;
 }
 
-export function eventAlertWriter(): EventAlertWriter | null {
-  return writer;
+/**
+ * The writer of the Add Event Alert `registry` holds: none once the alerts
+ * plugin leaves that registry, whatever another registry has registered.
+ */
+export function eventAlertWriter(registry: { readonly commands: ReadonlyMap<string, CommandDef> } | null | undefined): EventAlertWriter | null {
+  const command = registry?.commands.get("set-event-alert");
+  return command ? writers.get(command) ?? null : null;
 }
