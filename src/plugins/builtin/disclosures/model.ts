@@ -42,6 +42,7 @@ export const DISCLOSURE_CATEGORY_OPTIONS: ReadonlyArray<{
   { value: "capital_raising", label: "Capital Raising" },
   { value: "mna", label: "M&A" },
   { value: "ownership", label: "Ownership" },
+  { value: "investor_qa", label: "Investor Q&A" },
   { value: "corporate_regulatory", label: "Corporate" },
 ];
 
@@ -54,6 +55,7 @@ export const DISCLOSURE_CATEGORY_LABELS: Readonly<
   capital_raising: "Capital Raising",
   mna: "M&A",
   ownership: "Ownership",
+  investor_qa: "Investor Q&A",
   corporate_regulatory: "Corporate",
 };
 
@@ -83,6 +85,7 @@ const EXCHANGE_TO_COUNTRY: Readonly<Record<string, CloudDisclosureCountry>> = {
   TDNET: "JP",
   SSE: "CN",
   SZSE: "CN",
+  BJSE: "CN",
   CNINFO: "CN",
   SGX: "SG",
   IDX: "ID",
@@ -118,6 +121,7 @@ export function disclosureCategoryTone(
     case "capital_raising":
       return "negative";
     case "ownership":
+    case "investor_qa":
       return "accent";
     default:
       return "muted";

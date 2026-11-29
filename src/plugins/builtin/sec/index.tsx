@@ -840,6 +840,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
         : hasLocalForms && (loading || localLoading) ? "Loading filings..."
         : hasLocalForms && feedError ? "Filings unavailable."
         : localKind === "ownership" ? emptyOwnershipArchive(localData?.stale)
+        : localKind === "qa" ? "No institutional investor survey Q&A transcripts in the past year."
         : localKind === "results" ? localFeed.data?.stale
           ? "Results archive unavailable or incomplete."
           : "No results or presentations in the exchange archive."

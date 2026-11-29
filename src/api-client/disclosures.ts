@@ -5,6 +5,7 @@ export type CloudDisclosureCategory =
   | "capital_raising"
   | "mna"
   | "ownership"
+  | "investor_qa"
   | "corporate_regulatory";
 
 export type CloudDisclosureCountry =

@@ -52,6 +52,7 @@ const PAGES: Readonly<Record<string, (code: string) => ExchangeAnnouncementsPage
   BURSAMY: () => ({ name: "Bursa Malaysia company announcements", url: "https://www.bursamalaysia.com/market_information/announcements/company_announcement" }),
   SSE: () => ({ name: "CNINFO filings", url: "https://www.cninfo.com.cn/new/index" }),
   SZSE: () => PAGES.SSE!(""),
+  BJSE: () => PAGES.SSE!(""),
   SGX: () => ({ name: "SGX company announcements", url: "https://www.sgx.com/securities/company-announcements" }),
   SET: () => ({ name: "SET company news", url: "https://www.set.or.th/en/market/news-and-alert/news" }),
   // The Public Disclosure Platform, where every Borsa Istanbul company files its disclosures.
@@ -63,6 +64,7 @@ export function issuerFilingSuffixVenue(symbol: string): string | undefined {
   if (/^[A-Z]{4}\.JK$/i.test(symbol)) return "JAKARTA";
   if (/^[A-Z0-9][A-Z0-9&-]*\.BK$/i.test(symbol)) return "SET";
   if (/^[A-Z0-9][A-Z0-9-]{0,11}\.PS$/i.test(symbol)) return "XPHS";
+  if (/^\d{6}\.BJ$/i.test(symbol)) return "BJSE";
   return listingSuffixExchange(symbol) ?? nonUsSecListingVenue(symbol) ?? undefined;
 }
 
@@ -79,7 +81,7 @@ const PUBLISHERS: Readonly<Record<string, string>> = {
   JAKARTA: "Indonesia Stock Exchange",
   XPHS: "Philippine Stock Exchange",
   ASX: "ASX", CXA: "ASX", HKEX: "HKEXnews", SWX: "SIX Swiss Exchange", NSE: "NSE", SET: "SET",
-  JPX: "TDnet", HNX: "HNX", HOSE: "HOSE", KRX: "DART", KOSDAQ: "DART", SGX: "SGX", SSE: "CNINFO", SZSE: "CNINFO",
+  JPX: "TDnet", HNX: "HNX", HOSE: "HOSE", KRX: "DART", KOSDAQ: "DART", SGX: "SGX", SSE: "CNINFO", SZSE: "CNINFO", BJSE: "CNINFO",
 };
 
 /**

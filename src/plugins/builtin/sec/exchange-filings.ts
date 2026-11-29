@@ -17,6 +17,9 @@ interface ExchangeFilingForm {
 const presentations: readonly ExchangeFilingForm[] = [
   { value: PRESENTATIONS_FORM, label: "Presentations", kind: PRESENTATIONS_FORM },
 ];
+const chinaQa: readonly ExchangeFilingForm[] = [
+  { value: "cninfo-qa", label: "Investor Q&A", kind: "qa" },
+];
 const noForms: readonly ExchangeFilingForm[] = [];
 const exchangeForms = new Map<string, readonly ExchangeFilingForm[]>([
   ["HKEX", [{ value: "hkex-results", label: "Results", kind: "results" }]],
@@ -25,6 +28,9 @@ const exchangeForms = new Map<string, readonly ExchangeFilingForm[]>([
     { value: "sgx-results", label: "Results & presentations", kind: "results" },
     { value: SGX_OWNERSHIP_FORM, label: "Ownership disclosures", kind: "ownership" },
   ]],
+  ["SSE", chinaQa],
+  ["SZSE", chinaQa],
+  ["BJSE", chinaQa],
   ["HOSE", [{ value: "hose-results", label: "Results & presentations", kind: "results" }]],
   ["HNX", [{ value: "hnx-results", label: "Results & presentations", kind: "results" }]],
   ["TWSE", presentations],
