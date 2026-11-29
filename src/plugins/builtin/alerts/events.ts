@@ -21,6 +21,11 @@ export const CALENDAR_ALERTS_KEY = "calendarAlerts";
  * reads this list beside `eventAlerts`.
  */
 export const IPO_ALERTS_KEY = "ipoAlerts";
+/**
+ * Pan-Asia and global exchange disclosure rules, kept apart for backward
+ * compatibility with older apps. Gloom Cloud reads this list beside `eventAlerts`.
+ */
+export const DISCLOSURE_ALERTS_KEY = "disclosureAlerts";
 export const MAX_EVENT_ALERTS = 40;
 
 /** The config key a rule is kept under. */
@@ -28,16 +33,23 @@ export const eventAlertStoreKey = (rule: Pick<EventAlertRule, "kind">) =>
   rule.kind === "iv_level" ? IV_LEVEL_ALERTS_KEY
     : rule.kind === "calendar_event" ? CALENDAR_ALERTS_KEY
       : rule.kind === "ipo" ? IPO_ALERTS_KEY
-        : EVENT_ALERTS_KEY;
+        : rule.kind === "disclosure" ? DISCLOSURE_ALERTS_KEY
+          : EVENT_ALERTS_KEY;
 
 /** Every config key event alerts are kept under. */
-export const EVENT_ALERT_STORE_KEYS = [EVENT_ALERTS_KEY, IV_LEVEL_ALERTS_KEY, CALENDAR_ALERTS_KEY, IPO_ALERTS_KEY] as const;
+export const EVENT_ALERT_STORE_KEYS = [
+  EVENT_ALERTS_KEY,
+  IV_LEVEL_ALERTS_KEY,
+  CALENDAR_ALERTS_KEY,
+  IPO_ALERTS_KEY,
+  DISCLOSURE_ALERTS_KEY,
+] as const;
 type EventAlertStoreKey = (typeof EVENT_ALERT_STORE_KEYS)[number];
 
 export interface EventAlertRule {
   id: string;
-  kind: "congress_trade" | "thirteenf_filing" | "catalyst" | ResearchAlertKind;
-  target: "watched" | "member" | "fund" | "rule" | "ticker" | "type" | "agency" | "country";
+  kind: "congress_trade" | "thirteenf_filing" | "catalyst" | "disclosure" | ResearchAlertKind;
+  target: "watched" | "member" | "fund" | "rule" | "ticker" | "listing" | "type" | "agency" | "country";
   value: string;
   createdAt: number;
   status: "active" | "paused";
@@ -69,6 +81,9 @@ export function isScheduledEventRule(rule: Pick<EventAlertRule, "kind">): boolea
 }
 
 export const EVENT_ALERT_TEMPLATES = [
+  { id: "disclosure-watched", kind: "disclosure", target: "watched", label: "Disclosures: portfolio and watchlists", field: null, placeholder: "", normalize: (_value: string) => "" },
+  { id: "disclosure-listing", kind: "disclosure", target: "listing", label: "Disclosures: company", field: "Ticker", placeholder: "7203:JPX, 0700:HKEX, FPT:HOSE, ICT:XPHS", normalize: (value: string) => /^[A-Z0-9][A-Z0-9.:-]{0,31}$/.test(value.trim().toUpperCase()) ? value.trim().toUpperCase() : "" },
+  { id: "disclosure-country", kind: "disclosure", target: "country", label: "Disclosures: market", field: "Country code", placeholder: "HK, JP, CN, VN, ID, PH, SG, KR, TW, TH, MY", normalize: (value: string) => /^[A-Z]{2}$/.test(value.trim().toUpperCase()) ? value.trim().toUpperCase() : "" },
   { id: "catalyst-watched", kind: "catalyst", target: "watched", label: "Catalyst: portfolio and watchlists", field: null, placeholder: "", normalize: (_value: string) => "" },
   { id: "catalyst-ticker", kind: "catalyst", target: "ticker", label: "Catalyst: company", field: "Ticker", placeholder: "PFE or NOVN:SIX", normalize: (value: string) => /^[A-Z0-9][A-Z0-9.^:/-]{0,39}$/.test(value.trim().toUpperCase()) ? value.trim().toUpperCase() : "" },
   { id: "catalyst-type", kind: "catalyst", target: "type", label: "Catalyst: event type", field: "Event type", placeholder: "clinical, antitrust, litigation, sanctions", normalize: (value: string) => CATALYST_TYPES.includes(value.trim().toLowerCase() as typeof CATALYST_TYPES[number]) ? value.trim().toLowerCase() : "" },
@@ -114,7 +129,10 @@ export function createEventAlert(
   const normalized = template.normalize(value);
   if (template.field && !normalized)
     throw new Error(
-      template.kind === "catalyst" ? "Enter a valid catalyst target." : template.target === "fund" ? "Enter a numeric SEC CIK." : "Enter the member's first and last name.",
+      template.kind === "disclosure" ? "Enter a valid ticker or 2-letter country code."
+        : template.kind === "catalyst" ? "Enter a valid catalyst target."
+          : template.target === "fund" ? "Enter a numeric SEC CIK."
+            : "Enter the member's first and last name.",
     );
   if (normalized.length > 160) throw new Error("The alert target is too long.");
   return {

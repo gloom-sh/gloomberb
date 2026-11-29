@@ -2,6 +2,7 @@ import { creditDocumentsModule } from "./builtin/credit-documents";
 import { attentionModule } from "./builtin/attention";
 import { companyAttentionModule } from "./builtin/company-attention";
 import { catalystsModule } from "./builtin/catalysts";
+import { disclosuresModule } from "./builtin/disclosures";
 import { companyKpisModule } from "./builtin/company-kpis";
 import { powerModule } from "./builtin/power";
 import { perpsModule } from "./builtin/perps";
@@ -170,7 +171,7 @@ const browserOptionsVolatilityPlugin = composeBuiltinPlugin({
 const browserFilingsPlugin = composeBuiltinPlugin({
   ...filingsPluginMeta,
   // Filings come through Gloom Cloud, behind a sign-in wall.
-  modules: [secModule, riskFactorsModule, filingEventsModule, catalystsModule, mnaModule],
+  modules: [secModule, disclosuresModule, riskFactorsModule, filingEventsModule, catalystsModule, mnaModule],
 });
 
 const browserNewsPlugin = composeBuiltinPlugin({

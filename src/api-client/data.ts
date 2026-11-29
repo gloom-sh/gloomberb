@@ -37,6 +37,14 @@ import type { CatalystResponse, CatalystDetail, CatalystFilters, CatalystStatus,
 import type { KpisPayload, GuidancePayload, KpiQueryOptions } from "./company-kpis";
 import { companyDisclosurePath } from "./company-kpis";
 import { cloudExchangeAnnouncementsPath } from "./exchange-announcements";
+import {
+  cloudDisclosuresPath,
+  type CloudDisclosureMarketHealth,
+  type CloudDisclosuresPayload,
+  type CloudDisclosuresRequest,
+  type CloudDisclosureSummaryPayload,
+  type CloudExternalDisclosureSummaryRequest,
+} from "./disclosures";
 import type { PowerBoard, PowerDetail, PowerFilter, PowerHistory } from "./power";
 import type { PerpBoardPayload, PerpEquitiesPayload, PerpEquityListing, PerpHistoryPayload, PerpRankingsPayload, PerpBoardQuery, PerpHistoryQuery,
   PerpMarketPayload, PerpLiquidationsPayload, PerpDepthPayload } from "./perps";
@@ -630,6 +638,43 @@ export class CloudDataApi {
   getCloudExchangeAnnouncements(params: import("./exchange-announcements").ExchangeAnnouncementsRequest) {
     return this.request<import("./exchange-announcements").ExchangeAnnouncementsPayload>(
       cloudExchangeAnnouncementsPath(params),
+    );
+  }
+
+  getCloudDisclosures(params: CloudDisclosuresRequest = {}, options: { signal?: AbortSignal } = {}) {
+    return this.request<CloudDisclosuresPayload>(
+      cloudDisclosuresPath(params),
+      signalInit(options.signal),
+    );
+  }
+
+  getCloudDisclosureMarkets(options: { signal?: AbortSignal } = {}) {
+    return this.request<{ markets: CloudDisclosureMarketHealth[]; retrievedAt: string }>(
+      "/cloud/disclosures/markets",
+      signalInit(options.signal),
+    );
+  }
+
+  summarizeCloudDisclosure(id: number, options: { force?: boolean; signal?: AbortSignal } = {}) {
+    const qs = options.force ? "?force=true" : "";
+    return this.request<CloudDisclosureSummaryPayload>(
+      `/cloud/disclosures/${encodeURIComponent(String(id))}/summary${qs}`,
+      { method: "POST", ...signalInit(options.signal) },
+    );
+  }
+
+  summarizeExternalCloudDisclosure(
+    body: CloudExternalDisclosureSummaryRequest,
+    options: { signal?: AbortSignal } = {},
+  ) {
+    return this.request<CloudDisclosureSummaryPayload>(
+      "/cloud/disclosures/summarize-external",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        ...signalInit(options.signal),
+      },
     );
   }
 

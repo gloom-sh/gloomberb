@@ -38,6 +38,7 @@ export interface AlertHistory {
 
 const KIND_LABELS: Record<string, string> = {
   catalyst: "Catalyst",
+  disclosure: "Disclosure",
   price: "Price",
   move: "Move",
   pe: "P/E", ps: "P/S", rsi: "RSI", ma_cross: "MA crossover", close_ma: "Close vs MA", rs_ratio: "Ratio", rrg: "RRG quadrant",

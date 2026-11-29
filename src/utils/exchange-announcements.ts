@@ -62,6 +62,7 @@ export function issuerFilingSuffixVenue(symbol: string): string | undefined {
   if (/^\d{4}\.KL$/i.test(symbol)) return "BURSAMY";
   if (/^[A-Z]{4}\.JK$/i.test(symbol)) return "JAKARTA";
   if (/^[A-Z0-9][A-Z0-9&-]*\.BK$/i.test(symbol)) return "SET";
+  if (/^[A-Z0-9][A-Z0-9-]{0,11}\.PS$/i.test(symbol)) return "XPHS";
   return nonUsSecListingVenue(symbol) ?? undefined;
 }
 

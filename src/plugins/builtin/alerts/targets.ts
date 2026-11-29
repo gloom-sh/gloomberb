@@ -52,6 +52,7 @@ export function alertTarget(subject: AlertSubject): AlertTarget | null {
     // Any other release opens the economic calendar on its country.
     case "calendar_event": return pane("econ-calendar-pane", subject.country ? { arg: subject.country } : undefined);
     case "catalyst": return pane("catalysts-pane", symbol ? { symbol } : undefined);
+    case "disclosure": return pane("disclosures-pane", symbol ? { arg: symbol } : subject.country ? { arg: subject.country } : undefined);
     case "congress_trade": return pane("congress-trades-pane");
     case "thirteenf_filing": return pane(THIRTEENF_TEMPLATE_ID, subject.cik ? { arg: subject.cik } : undefined);
     case "news_keyword": if (!symbol) return pane(RESEARCH_SEARCH_TEMPLATE_ID, subject.keyword ? { arg: subject.keyword } : undefined); break;
@@ -75,7 +76,16 @@ export function eventRuleSubject(rule: EventAlertRule): AlertSubject {
     return { kind: rule.kind, symbol: config?.symbol, exchange: venue(config?.exchange), marketId: config?.marketId, event: config?.event, keyword: config?.keyword,
       ...config?.country ? { country: config.country } : {} };
   }
-  return { kind: rule.kind, ...(rule.target === "ticker" ? { symbol: rule.value } : rule.target === "fund" ? { cik: rule.value } : {}) };
+  return {
+    kind: rule.kind,
+    ...(rule.target === "ticker" || rule.target === "listing"
+      ? { symbol: rule.value }
+      : rule.target === "country"
+        ? { country: rule.value }
+        : rule.target === "fund"
+          ? { cik: rule.value }
+          : {}),
+  };
 }
 
 export const priceRuleSubject = (alert: AlertRule): AlertSubject => ({ kind: "price", symbol: alert.symbol, exchange: alert.exchange });

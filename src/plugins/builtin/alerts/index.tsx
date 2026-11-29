@@ -533,7 +533,7 @@ export const alertsPlugin: GloomPlugin = {
         "alert", "event", "congress", "13f", "fund", "member", "follow", "earnings", "cpi", "fomc", "days before",
         "filing", "filings", "sec", "8-k", "news", "keyword", "analyst", "52-week", "unusual volume", "volume",
         "short interest", "insider", "catalyst", "implied volatility", "iv spike", "iv level", "risk reversal", "skew", "options flow", "perps", "funding", "hiring", "jobs",
-        "ipo", "going public", "listing",
+        "ipo", "going public", "listing", "disclosure", "disclosures", "asia", "hkex", "tdnet", "cninfo", "sgx", "hose", "idx", "pse",
       ],
       category: "data",
       wizardLayout: "form",
