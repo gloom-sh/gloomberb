@@ -29,7 +29,7 @@ export const disclosuresHeadless: HeadlessPaneDefinition<"rows"> = {
   argument: {
     kind: "free-text",
     optional: true,
-    description: "Optional country code (HK, JP, CN, VN, ID, PH, SG, KR, TW, TH, MY, US) or comma-separated tickers.",
+    description: "Optional country code (HK, JP, CN, VN, ID, PH, SG, KR, TW, TH, MY, MN, UZ, LK, KZ, US) or comma-separated tickers.",
   },
   options: [
     enumOption(
@@ -50,7 +50,7 @@ export const disclosuresHeadless: HeadlessPaneDefinition<"rows"> = {
   discovery: {
     aliases: ["DISC", "FIL"],
     dataRequirements: ["Gloom Cloud live exchange disclosures"],
-    limitations: ["Covers HK, JP, CN, SG, ID, VN, PH, KR, TW, TH, MY and US SEC filings."],
+    limitations: ["Covers HK, JP, CN, SG, ID, VN, PH, KR, TW, TH, MY, MN, UZ, LK, KZ and US SEC filings."],
   },
   describe: "Live multi-ticker Pan-Asia and US exchange disclosures with English translation and AI summaries",
   async load(args, ctx) {

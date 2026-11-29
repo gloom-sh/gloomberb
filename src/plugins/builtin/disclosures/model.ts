@@ -28,6 +28,10 @@ export const DISCLOSURE_MARKET_OPTIONS: ReadonlyArray<{
   { value: "TW", label: "Taiwan (MOPS)" },
   { value: "TH", label: "Thailand (SET)" },
   { value: "MY", label: "Malaysia (Bursa)" },
+  { value: "MN", label: "Mongolia (MSE)" },
+  { value: "UZ", label: "Uzbekistan (OpenInfo)" },
+  { value: "LK", label: "Sri Lanka (Colombo)" },
+  { value: "KZ", label: "Kazakhstan (KASE)" },
   { value: "US", label: "US / ADRs (SEC)" },
 ];
 
@@ -71,11 +75,15 @@ const TZ_ABBR_BY_COUNTRY: Readonly<Record<CloudDisclosureCountry, string>> = {
   TW: "TST",
   TH: "ICT",
   MY: "MYT",
+  MN: "ULAT",
+  UZ: "UZT",
+  LK: "IST",
+  KZ: "ALMT",
   US: "ET",
 };
 
 const COUNTRY_CODES = new Set<string>([
-  "HK", "JP", "CN", "SG", "ID", "VN", "PH", "KR", "TW", "TH", "MY", "US",
+  "HK", "JP", "CN", "SG", "ID", "VN", "PH", "KR", "TW", "TH", "MY", "MN", "UZ", "LK", "KZ", "US",
 ]);
 
 const EXCHANGE_TO_COUNTRY: Readonly<Record<string, CloudDisclosureCountry>> = {
@@ -103,6 +111,16 @@ const EXCHANGE_TO_COUNTRY: Readonly<Record<string, CloudDisclosureCountry>> = {
   SET: "TH",
   BURSA: "MY",
   BURSAMY: "MY",
+  MSE: "MN",
+  XULA: "MN",
+  UZSE: "UZ",
+  XSTE: "UZ",
+  OPENINFO: "UZ",
+  COLOMBO: "LK",
+  XCOL: "LK",
+  CSELK: "LK",
+  KASE: "KZ",
+  XKAZ: "KZ",
   SEC: "US",
 };
 

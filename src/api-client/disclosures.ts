@@ -20,6 +20,10 @@ export type CloudDisclosureCountry =
   | "TW"
   | "TH"
   | "MY"
+  | "MN"
+  | "UZ"
+  | "LK"
+  | "KZ"
   | "US";
 
 export interface CloudDisclosureItem {

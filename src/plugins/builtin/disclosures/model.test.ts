@@ -79,6 +79,12 @@ describe("disclosures pane model", () => {
 
     expect(parseDisclosuresArg("HK", watchlists, portfolios)).toEqual({ market: "HK" });
     expect(parseDisclosuresArg("TDNET", watchlists, portfolios)).toEqual({ market: "JP" });
+    expect(parseDisclosuresArg("MN", watchlists, portfolios)).toEqual({ market: "MN" });
+    expect(parseDisclosuresArg("MSE", watchlists, portfolios)).toEqual({ market: "MN" });
+    expect(parseDisclosuresArg("UZ", watchlists, portfolios)).toEqual({ market: "UZ" });
+    expect(parseDisclosuresArg("OPENINFO", watchlists, portfolios)).toEqual({ market: "UZ" });
+    expect(parseDisclosuresArg("COLOMBO", watchlists, portfolios)).toEqual({ market: "LK" });
+    expect(parseDisclosuresArg("KASE", watchlists, portfolios)).toEqual({ market: "KZ" });
     expect(parseDisclosuresArg("asia", watchlists, portfolios)).toEqual({ market: PAN_ASIA_VALUE });
     expect(parseDisclosuresArg("watched", watchlists, portfolios)).toEqual({ scope: ALL_WATCHED_SCOPE });
     expect(parseDisclosuresArg("@asia", watchlists, portfolios)).toEqual({ scope: "watch:wl-asia" });
