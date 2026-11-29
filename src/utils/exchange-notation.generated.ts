@@ -454,4 +454,5 @@ export const EXCHANGE_NOTATION: ExchangeNotation = {
   },
 }
 
+/** @knipignore Generated metadata constant. */
 export const EXCHANGE_NOTATION_VERSION = "fc4b0afb93504f0e"

@@ -212,18 +212,18 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
           );
         });
       }
-    } catch {
-      // Background live ticks fail silently; manual refresh surfaces errors.
+    } catch (err) {
+      logFailure("disclosures", "Background live disclosure poll failed")(err);
     }
   }, [buildRequest, emptyScope, loadFull]);
 
   useEffect(() => {
-    void loadFull(false);
+    loadFull(false).catch(logFailure("disclosures", "Initial disclosure load failed"));
   }, [loadFull, cloudSession.requestKey]);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      void pollIncremental();
+      pollIncremental().catch(logFailure("disclosures", "Incremental disclosure poll failed"));
     }, LIVE_POLL_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [pollIncremental]);
@@ -321,7 +321,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
     (event) => {
       if (searchActive) return;
       if (isPlainKey(event, "r")) {
-        void loadFull(true);
+        loadFull(true).catch(logFailure("disclosures", "Manual disclosure refresh failed"));
       } else if (isPlainKey(event, "d") && selectedDisclosure) {
         openDescription(
           selectedDisclosure.symbol,
