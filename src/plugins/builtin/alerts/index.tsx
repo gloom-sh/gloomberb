@@ -26,7 +26,7 @@ import {
 } from "./scheduled";
 import { isResearchAlertKind, MAX_LEAD_DAYS } from "./research-rules";
 import { EVENT_ALERT_TEMPLATES, MAX_EVENT_ALERTS, createEventAlert, eventAlertStoreKey, readEventAlertStores, updateEventAlerts, type EventAlertRule } from "./events";
-import { provideEventAlertWriter, type EventAlertAddResult } from "./event-alert-writer";
+import { withEventAlertWriter, type EventAlertAddResult, type EventAlertWriter } from "./event-alert-writer";
 import { AlertListingRefusal, resolveAlertListing } from "../../../cli/alert-listing";
 import { earningsListingVenue } from "./earnings-listing";
 import { parseListingArg } from "../../../cli/listing-arg";
@@ -443,8 +443,8 @@ export const alertsPlugin: GloomPlugin = {
     });
 
     // Add Event Alert's checks and save: what its form adds, and each earnings alert ERN sets at once on a list.
-    const addEventAlert = async (submitted: Record<string, string>): Promise<{ rule: EventAlertRule; notes: string[] }> => {
-      let values = submitted;
+    const addEventAlert = async (submitted: Record<string, string> | null | undefined): Promise<{ rule: EventAlertRule; notes: string[] }> => {
+      let values = submitted ?? {};
       const event = values.event || "congress-watched";
       const readAll = () => readEventAlertStores((key) => ctx.configState.get<string>(key));
       const initial = readAll();
@@ -508,7 +508,7 @@ export const alertsPlugin: GloomPlugin = {
       if (rules.some((rule) => rule.kind === "earnings_date" || rule.kind === "macro_event")) checkScheduledEventAlertsNow();
       if (rules.some((rule) => rule.kind === "iv_level")) checkIvLevelAlertsNow();
     };
-    provideEventAlertWriter({
+    const eventAlertWriter: EventAlertWriter = {
       read: () => readEventAlertStores((key) => ctx.configState.get<string>(key)),
       async add(batch) {
         // One after another: each save reads the lists as the one before left them.
@@ -523,9 +523,9 @@ export const alertsPlugin: GloomPlugin = {
         checkNewRules(results.flatMap((result) => "rule" in result ? [result.rule] : []));
         return results;
       },
-    });
+    };
 
-    ctx.registerCommand({
+    ctx.registerCommand(withEventAlertWriter(eventAlertWriter, {
       id: "set-event-alert",
       label: "Add Event Alert",
       description: "Create an alert before earnings, CPI or FOMC, when earnings results are out, or for filings, news, IPOs, IV levels, hiring and market moves",
@@ -565,7 +565,7 @@ export const alertsPlugin: GloomPlugin = {
         ctx.notify({ body: [`Event alert saved.${waitsOnPro ? savedWithoutProNote(rule) : ""}`, ...notes].join(" "), type: "success" });
         checkNewRules([rule]);
       },
-    });
+    }));
 
     // The poll carries whatever the stream does not: symbols the feed has not
     // delivered lately, and every symbol while the app is hidden.
@@ -741,7 +741,6 @@ export const alertsPlugin: GloomPlugin = {
   },
 
   dispose() {
-    provideEventAlertWriter(null);
     catalystAlertsStop?.();
     catalystAlertsStop = null;
     scheduledAlertsStop?.();

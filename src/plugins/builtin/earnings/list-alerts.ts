@@ -1,8 +1,8 @@
 import type { TickerRecord } from "../../../types/ticker";
-import { canonicalTickerKey, displayTickerKey, isUsListingExchange, parsePublicTickerKey } from "../../../utils/exchanges";
+import { canonicalTickerKey, displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
 import type { EventAlertAddResult, EventAlertWriter } from "../alerts/event-alert-writer";
 import { MAX_EVENT_ALERTS, type EventAlertRule } from "../alerts/events";
-import { earningsResultsAlertValues } from "../alerts/research-builder";
+import { earningsAlertExchange, earningsResultsAlertValues } from "../alerts/research-builder";
 import { readResearchRule } from "../alerts/research-rules";
 import { boardKey, boardRowOf, type BoardReport } from "./board-model";
 
@@ -36,14 +36,19 @@ const NAMES_SHOWN = 6;
 
 /**
  * The listing an earnings alert on a saved row follows, read as every alert
- * reads the row (its key with its venue): its US venue (AAPL on NASDAQ), US
- * for a bare symbol, which Add Event Alert then reads as any alert does, or
- * null for a line abroad (BHP on ASX, SAP on XETRA, a vendor's 9988.HK).
+ * reads the row (its key with its venue), with the exchange Add Event Alert
+ * takes for it: a US venue as its form names it (AAPL on NASDAQ, TCEHY over the
+ * counter on OTC), US for a bare symbol, which Add Event Alert then reads as
+ * any alert does, or null for a line abroad, which it refuses (BHP on ASX, SAP
+ * on XETRA, a vendor's 9988.HK).
  */
 function earningsAlertListing(ticker: string, exchange: string | undefined): ListAlertName["listing"] {
   const key = canonicalTickerKey(ticker, exchange);
   const parsed = parsePublicTickerKey(key);
-  if (parsed.exchange) return isUsListingExchange(parsed.exchange) ? { symbol: parsed.symbol, exchange: parsed.exchange } : null;
+  if (parsed.exchange) {
+    const venue = earningsAlertExchange(parsed.exchange);
+    return venue ? { symbol: parsed.symbol, exchange: venue } : null;
+  }
   return boardKey(key).includes(":") ? null : { symbol: parsed.symbol, exchange: "US" };
 }
 

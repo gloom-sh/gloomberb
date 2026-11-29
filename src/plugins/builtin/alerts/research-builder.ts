@@ -1,5 +1,5 @@
 import type { GloomPlugin } from "../../../types/plugin";
-import { DEFAULT_LEAD_DAYS, isResearchAlertKind, MACRO_ALERT_EVENTS, normalizeResearchRule, readResearchRule, RESEARCH_ALERT_FORMS, type IvLevelMetric, type MacroAlertEvent, type ResearchAlertKind } from "./research-rules";
+import { DEFAULT_LEAD_DAYS, isResearchAlertKind, isUsAlertExchange, MACRO_ALERT_EVENTS, normalizeResearchRule, readResearchRule, RESEARCH_ALERT_FORMS, type IvLevelMetric, type MacroAlertEvent, type ResearchAlertKind } from "./research-rules";
 import type { EventAlertRule } from "./events";
 import { isLiveOptionExpiry, parseOptionExpiration } from "../../../utils/option-expiry";
 import { proRuleFormNote } from "./pro-rules";
@@ -9,6 +9,7 @@ import { futuresListingVenue } from "../../../utils/futures-generic";
 import { isFuturesInstrument } from "../../../market-data/futures-contract";
 import { listedOptionsAlternative, optionsUnavailableDetails } from "../../../market-data/options-alternatives";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
+import { canonicalExchange, isUsOtcVenue } from "../../../utils/exchanges";
 
 /** What a macro event is called in a rule, a list and a notification. */
 export const MACRO_EVENT_NAMES: Record<MacroAlertEvent, string> = { cpi: "CPI release", fomc: "FOMC decision" };
@@ -99,6 +100,16 @@ export const researchWizardFields: Field[] = RESEARCH_FORM_KINDS.flatMap(kind =>
  */
 export function earningsResultsAlertValues(symbol: string, exchange?: string): Record<string, string> {
   return { event: "earnings_date", "earnings_date:symbol": symbol, ...exchange ? { "earnings_date:exchange": exchange } : {}, "earnings_date:when": "results" };
+}
+/**
+ * The US exchange an earnings alert names for a listing saved on `venue`, as Add Event Alert's US exchange field takes
+ * it: a listing exchange as itself, and any over-the-counter tier as OTC (TCEHY's "OTC Markets OTCPK", PNK). Null
+ * for a venue the rule refuses, which is every venue abroad.
+ */
+export function earningsAlertExchange(venue: string): string | null {
+  const code = canonicalExchange(venue);
+  const exchange = isUsOtcVenue(code) ? "OTC" : code;
+  return exchange && isUsAlertExchange(exchange) ? exchange : null;
 }
 /** A US company rule an app pane offers on the listing it shows: before earnings, or on an SEC filing. */
 export type ListingResearchAlertKind = Extract<ResearchAlertKind, "earnings_date" | "filing_type">;
