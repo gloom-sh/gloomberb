@@ -600,7 +600,8 @@ async function sendRead(
     if (signal?.aborted) controller.abort(signal.reason);
     let sent: Promise<CloudApiResponse>;
     try {
-      sent = sendTry(controller.signal, fresh);
+      // A transport that hands back its answer as is, not in a promise, is answered all the same.
+      sent = Promise.resolve(sendTry(controller.signal, fresh));
     } catch (error) {
       sent = Promise.reject(error);
     }

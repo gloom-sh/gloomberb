@@ -159,6 +159,8 @@ test.each(["5xx", "offline", "timeout"] as const)("an inconclusive web boot (%s)
   try {
     await withBrowserSession(async () => {
       let reads = 0;
+      // Offline, the read that could not connect is sent again at once, and that fails too.
+      const failedReads = failure === "offline" ? 2 : 1;
       const held = Promise.withResolvers<Response>();
       const recovered = Promise.withResolvers<void>();
       const stop = apiClient.subscribeCurrentUser(() => {
@@ -171,7 +173,7 @@ test.each(["5xx", "offline", "timeout"] as const)("an inconclusive web boot (%s)
         }
         expect(init.credentials).toBe("include");
         reads += 1;
-        if (reads !== 1) return sessionResponse(proUser);
+        if (reads > failedReads) return sessionResponse(proUser);
         if (failure === "timeout") return held.promise;
         if (failure === "offline") throw new TypeError("Failed to fetch");
         return sessionResponse(null, 500);
@@ -180,11 +182,11 @@ test.each(["5xx", "offline", "timeout"] as const)("an inconclusive web boot (%s)
         await restoreBrowserCloudSession(failure === "timeout" ? 1 : 500);
         expect(apiClient.isDisplayScopePending()).toBe(false);
         expect(cloudDisplayScope()).toBe(JSON.stringify([null, false, false]));
-        expect(reads).toBe(1);
+        expect(reads).toBe(failedReads);
         await browserCredentialedFetch(`${origin}/api/market/quote`);
         if (failure === "timeout") held.resolve(sessionResponse(null, 500));
         await withDeadline(recovered.promise, 2_500, "Session did not retry");
-        expect(reads).toBe(2);
+        expect(reads).toBe(failedReads + 1);
         expect(apiClient.isCookieIdentityUnavailable()).toBe(false);
         expect(cloudDisplayScope()).toBe(JSON.stringify([proUser.id, true, true]));
       } finally {
