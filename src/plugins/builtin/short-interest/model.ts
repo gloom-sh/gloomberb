@@ -1,5 +1,6 @@
 import type { DataTableColumn, StatItem } from "../../../components";
 import { spanDigits } from "../../../components/chart-table";
+import type { CompositeAxisValueFormatter } from "../../../components/chart/composite/format";
 import type { CompositeAxisDomain } from "../../../components/chart/composite/types";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../utils/format";
 import { formatDay } from "../../../utils/day-format";
@@ -227,18 +228,27 @@ export function buildColumns(
   ];
 }
 
-const SHARE_UNITS = [[1e9, "B"], [1e6, "M"], [1e3, "k"]] as const;
+/** Each compact unit with the decimals a figure in it reads to: `112.12M`, `478.0k`. */
+const SHARE_UNITS = [[1e9, "B", 2], [1e6, "M", 2], [1e3, "k", 1]] as const;
+
+function sharesAxisLabel(value: number, domain: Pick<CompositeAxisDomain, "min" | "max">, tag: boolean): string {
+  if (value === 0 && !tag) return "0";
+  const magnitude = Math.max(Math.abs(domain.min), Math.abs(domain.max));
+  const [divisor, suffix, figureDigits] = SHARE_UNITS.find(([unit]) => magnitude >= unit) ?? [1, "", 0];
+  const digits = spanDigits({ min: domain.min / divisor, max: domain.max / divisor });
+  return `${(value / divisor).toFixed(tag ? Math.max(digits, figureDigits) : digits)}${suffix}`;
+}
 
 /**
- * Share counts on the chart axis, compact with the decimals the plotted range
- * needs, so 114M to 118M reads 114.5M / 115.0M rather than 115M twice.
+ * Share counts on the chart axis, in one compact unit with the decimals the
+ * plotted range needs, so 114M to 118M reads 114.5M / 115.0M rather than 115M
+ * twice. The cursor's tag keeps a figure's own decimals in that unit
+ * (`114.52M` on an axis ticked `114M`), so it never outgrows the axis.
  */
-export function formatSharesAxis(value: number, domain: Pick<CompositeAxisDomain, "min" | "max">): string {
-  const magnitude = Math.max(Math.abs(domain.min), Math.abs(domain.max));
-  const [divisor, suffix] = SHARE_UNITS.find(([unit]) => magnitude >= unit) ?? [1, ""];
-  const digits = spanDigits({ min: domain.min / divisor, max: domain.max / divisor });
-  return `${(value / divisor).toFixed(digits)}${suffix}`;
-}
+export const formatSharesAxis: CompositeAxisValueFormatter = Object.assign(
+  (value: number, domain: CompositeAxisDomain) => sharesAxisLabel(value, domain, false),
+  { tag: (value: number, domain: CompositeAxisDomain) => sharesAxisLabel(value, domain, true) },
+);
 
 function signed(value: number, text: string): string {
   return value > 0 ? `+${text}` : text;
