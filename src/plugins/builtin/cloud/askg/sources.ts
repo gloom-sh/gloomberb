@@ -10,6 +10,7 @@ import {
   takesNoArgument,
 } from "../../../../cli/pane-functions/capabilities";
 import type { PaneDef, PaneTemplateDef } from "../../../../types/plugin";
+import { stableStringify } from "../../../../utils/hash";
 import { isSourceRef, type ASKGToolRow, type ASKGTurn } from "./model";
 import type { JsonValue } from "./protocol";
 import { resolveRemoteToolBinding } from "./manifest";
@@ -366,35 +367,85 @@ export function sourceRefFromHref(href: string): number | null {
   return isSourceRef(ref) ? ref : null;
 }
 
+/** What may stand between two citations that read as one: nothing, spaces, or a comma. */
+const CITATION_JOIN_RE = /^[ \t]*(?:,[ \t]*)?$/;
+
 /**
- * The answer with each citation that opens a pane written as a link
- * (`[ 3 ](gloom-source:3)`), which the pane draws as the square of the source
- * chip it opens, as wide as the `[3]` it stands for. A citation of a source
- * that opens nothing, or of no source at all, stays the text it was.
+ * The answer with each citation written by `write`, as the numbers of the
+ * sources it cites. Two numbers of one source are one, and a citation right
+ * after another that already shows every number it would is left out with
+ * what joined them, so `[3][4]` of one source reads `[3]`.
  */
-export function linkCitations(written: string, openable: ReadonlySet<number>): string {
-  const answer = withoutWrittenSourceLinks(written);
-  if (openable.size === 0) return answer;
-  const code = withoutCode(answer);
+function rewriteCitations(
+  answer: string,
+  numberOf: (ref: number) => number,
+  write: (numbers: readonly number[]) => string,
+): string {
   let result = "";
   let cursor = 0;
-  for (const match of code.matchAll(CITATION_RE)) {
+  // The numbers the citations just before this one show, while they run on.
+  let shown: number[] = [];
+  for (const match of withoutCode(answer).matchAll(CITATION_RE)) {
     const refs = citationRefs(match[1]!);
-    if (refs.length === 0 || !refs.some((ref) => openable.has(ref))) continue;
+    if (refs.length === 0) continue;
     const index = match.index!;
-    result += answer.slice(cursor, index);
-    result += refs.map((ref) => (
-      openable.has(ref) ? `[ ${ref} ](${SOURCE_LINK_SCHEME}${ref})` : `\\[${ref}\\]`
-    )).join("");
+    const between = answer.slice(cursor, index);
+    if (cursor === 0 || !CITATION_JOIN_RE.test(between)) shown = [];
+    const numbers = [...new Set(refs.map(numberOf))].filter((number) => !shown.includes(number));
+    if (numbers.length > 0) {
+      result += between + write(numbers);
+      shown.push(...numbers);
+    }
     cursor = index + match[0].length;
   }
   return result + answer.slice(cursor);
 }
 
+/** The number each cited read shows as: the number of the source it opens. */
+function citationNumbers(sources: readonly ASKGAnswerSource[]): (ref: number) => number {
+  const numbers = new Map<number, number>();
+  for (const source of sources) {
+    if (source.ref === null) continue;
+    for (const ref of source.cites) numbers.set(ref, source.ref);
+  }
+  return (ref) => numbers.get(ref) ?? ref;
+}
+
+/**
+ * The answer with each citation that opens a pane written as a link
+ * (`[ 3 ](gloom-source:3)`), which the pane draws as the square of the source
+ * chip it opens, as wide as the `[3]` it stands for. A citation of a source
+ * that opens nothing, or of no source at all, stays text. Either shows the
+ * number of its source's chip, once.
+ */
+export function linkCitations(written: string, sources: readonly ASKGAnswerSource[]): string {
+  const answer = withoutWrittenSourceLinks(written);
+  if (sources.length === 0) return answer;
+  const openable = new Set(sources.flatMap((source) => (
+    source.ref !== null && source.target.kind === "pane" ? [source.ref] : []
+  )));
+  return rewriteCitations(answer, citationNumbers(sources), (numbers) => (
+    numbers.some((number) => openable.has(number))
+      ? numbers.map((number) => (
+        openable.has(number) ? `[ ${number} ](${SOURCE_LINK_SCHEME}${number})` : `\\[${number}\\]`
+      )).join("")
+      : `[${numbers.join(", ")}]`
+  ));
+}
+
 /** One source under an answer: the number it is cited by, and what it opens. */
 export interface ASKGAnswerSource {
-  /** The number the answer cites it by; null for a read an answer from an older server could not cite. */
+  /**
+   * The number its chip and its citations show; null for a read an answer
+   * from an older server could not cite.
+   */
   ref: number | null;
+  /**
+   * The numbers the answer cites it by, as the server numbered its reads:
+   * several when several reads open the same pane, as reads of two sections
+   * of one transcript do.
+   */
+  cites: readonly number[];
   /** The call that read it; null when the answer cites a number no call carries. */
   row: ASKGToolRow | null;
   target: ASKGSourceTarget;
@@ -406,32 +457,67 @@ function readSomething(row: ASKGToolRow): boolean {
 }
 
 /**
- * The sources an answer lists. A cited number is looked up among every call
- * of the conversation up to this turn (numbers run on across it, so a
- * follow-up can cite what an earlier turn read). An answer that cites nothing
- * lists the reads its own turn made, so an answer from an older server, or
- * one that forgot to cite, still opens what it read.
+ * What makes two sources one chip: the words their pane opens with, or for a
+ * read no pane shows, the same tool asked the same thing. A number no read
+ * carries, or a read that cannot say what it asked, is only ever itself.
  */
-export function answerSources(
+function sourceKey(ref: number | null, row: ASKGToolRow | null, target: ASKGSourceTarget): string {
+  if (target.kind === "pane") return `pane:${formatSourceCommand(target.command)}`;
+  if (row?.writeTier === "read" && row.args !== undefined) {
+    return `read:${row.origin}:${row.name}:${stableStringify(row.args)}`;
+  }
+  return row ? `call:${row.toolCallId}` : `ref:${ref}`;
+}
+
+/**
+ * The sources each answer of a conversation lists, one per pane they open.
+ * A cited number is looked up among every call of the conversation up to its
+ * turn (numbers run on across it, so a follow-up can cite what an earlier
+ * turn read). An answer that cites nothing lists the reads its own turn made,
+ * so an answer from an older server, or one that forgot to cite, still opens
+ * what it read.
+ *
+ * Sources are numbered across the conversation in the order the answers cite
+ * them, so the numbers run 1, 2, 3 with no gaps, and a source keeps its number
+ * in every answer that cites it again. Reads that open the same pane share
+ * the number of the first one cited.
+ */
+export function answerSourcesByTurn(
   turns: readonly ASKGTurn[],
-  turnIndex: number,
   resolver: ASKGSourceResolver,
-): ASKGAnswerSource[] {
-  const turn = turns[turnIndex];
-  if (!turn) return [];
-  const refs = citedRefs(turn.answer);
-  if (refs.length === 0) {
-    return turn.tools
-      .filter((row) => readSomething(row) && resolver.target(row).kind === "pane")
-      .map((row) => ({ ref: row.ref ?? null, row, target: resolver.target(row) }));
-  }
+): ASKGAnswerSource[][] {
   const byRef = new Map<number, ASKGToolRow>();
-  for (const earlier of turns.slice(0, turnIndex + 1)) {
-    for (const row of earlier.tools) if (row.ref !== undefined && !byRef.has(row.ref)) byRef.set(row.ref, row);
-  }
-  return refs.map((ref) => {
-    const row = byRef.get(ref) ?? null;
-    return { ref, row, target: row ? resolver.target(row) : { kind: "none" } };
+  const numbers = new Map<string, number>();
+  const numberOf = (key: string): number => {
+    let number = numbers.get(key);
+    if (number === undefined) {
+      number = numbers.size + 1;
+      numbers.set(key, number);
+    }
+    return number;
+  };
+  return turns.map((turn) => {
+    for (const row of turn.tools) if (row.ref !== undefined && !byRef.has(row.ref)) byRef.set(row.ref, row);
+    const refs = citedRefs(turn.answer);
+    const read: Array<{ ref: number | null; row: ASKGToolRow | null; target: ASKGSourceTarget }> = refs.length > 0
+      ? refs.map((ref) => {
+        const row = byRef.get(ref) ?? null;
+        return { ref, row, target: row ? resolver.target(row) : { kind: "none" } };
+      })
+      : turn.tools
+        .filter((row) => readSomething(row) && resolver.target(row).kind === "pane")
+        .map((row) => ({ ref: row.ref ?? null, row, target: resolver.target(row) }));
+    const sources = new Map<string, ASKGAnswerSource & { cites: number[] }>();
+    for (const { ref, row, target } of read) {
+      const key = sourceKey(ref, row, target);
+      const kept = sources.get(key);
+      if (kept) {
+        if (ref !== null) kept.cites.push(ref);
+        continue;
+      }
+      sources.set(key, { ref: ref === null ? null : numberOf(key), cites: ref === null ? [] : [ref], row, target });
+    }
+    return [...sources.values()];
   });
 }
 
@@ -449,16 +535,24 @@ export function answerReadNothing(turn: ASKGTurn): boolean {
 }
 
 /**
- * An answer as it is shared: its text, then each source on a line of its own
- * with the link that opens it for whoever reads it (`[2] HP NVDA --range 6M
- * <link>`), or what it read when no pane shows it. Chat draws the links as
- * the chips they open.
+ * An answer as it is shared: its text, its citations numbered as its chips
+ * are, then each source on a line of its own with the link that opens it for
+ * whoever reads it (`[2] HP NVDA --range 6M <link>`), or what it read when no
+ * pane shows it. Chat draws the links as the chips they open.
  */
 export function answerWithSourceLinks(
   answer: string,
-  sources: ReadonlyArray<{ label: string; url: string | null }>,
+  sources: readonly ASKGAnswerSource[],
+  line: (source: ASKGAnswerSource) => { label: string; url: string | null },
 ): string {
-  const text = withoutWrittenSourceLinks(answer).trim();
-  const lines = sources.map((source) => (source.url ? `${source.label} ${source.url}` : source.label));
+  const text = rewriteCitations(
+    withoutWrittenSourceLinks(answer),
+    citationNumbers(sources),
+    (numbers) => `[${numbers.join(", ")}]`,
+  ).trim();
+  const lines = sources.map((source) => {
+    const { label, url } = line(source);
+    return url ? `${label} ${url}` : label;
+  });
   return lines.length > 0 ? `${text}\n\n${lines.join("\n")}` : text;
 }

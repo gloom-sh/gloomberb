@@ -73,7 +73,7 @@ import { createASKGPaneSession, disposeASKGPaneSession } from "./pane-session";
 import { getSharedRegistry } from "../../../registry";
 import {
   answerReadNothing,
-  answerSources,
+  answerSourcesByTurn,
   answerWithSourceLinks,
   createSourceResolver,
   formatSourceCommand,
@@ -538,10 +538,8 @@ function TurnView({
   // lines before them, which would open a gap under the answer. A first
   // line keeps its indent: it can start a block of code.
   const answerText = turn.answer.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
-  // A citation opens its source; one that opens nothing stays the text it was.
-  const answer = useMemo(() => linkCitations(answerText, new Set(sources.flatMap((source) => (
-    source.ref !== null && source.target.kind === "pane" ? [source.ref] : []
-  )))), [answerText, sources]);
+  // A citation opens its source and shows its chip's number; one that opens nothing stays text.
+  const answer = useMemo(() => linkCitations(answerText, sources), [answerText, sources]);
   const openLink = useCallback((href: string) => {
     const ref = sourceRefFromHref(href);
     const source = ref === null ? undefined : sources.find((entry) => entry.ref === ref);
@@ -1283,9 +1281,9 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       : null;
   }, [feedbackFollowUpTurnId, state]);
 
-  // What each answer cites, as the commands that show it.
+  // What each answer cites, as the commands that show it, one per pane.
   const turnSources = useMemo(
-    () => state.turns.map((_turn, index) => answerSources(state.turns, index, sourceResolver)),
+    () => answerSourcesByTurn(state.turns, sourceResolver),
     [sourceResolver, state.turns],
   );
   // The answer `o` and Copy Answer with Source Links act on, as `g` and `b`
@@ -1370,10 +1368,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       const linkOf = (source: ASKGAnswerSource) => (
         source.target.kind === "pane" ? links.get(formatSourceCommand(source.target.command)) ?? null : null
       );
-      const text = answerWithSourceLinks(turn.answer, sources.map((source) => ({
+      const text = answerWithSourceLinks(turn.answer, sources, (source) => ({
         label: answerSourceLabel(source, displayContext),
         url: linkOf(source),
-      })));
+      }));
       await rendererHost.copyText(text);
       const unlinked = openableSources.filter((source) => linkOf(source) === null);
       if (unlinked.length === 0) {
