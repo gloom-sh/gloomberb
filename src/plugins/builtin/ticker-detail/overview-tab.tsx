@@ -94,6 +94,8 @@ import { formatBasisPoints } from "../../../utils/basis-points";
 import { coinPriceVenueText, quoteStatsBasisText } from "../../../market-data/quotes/export-identity";
 import { hiddenOnLogScale, logScaleHiddenWarning } from "../../../time-series/log-scale";
 import type { AhPairState } from "./adr-pair/ah";
+import type { OtherListingItem } from "./overview/other-listings";
+import { OtherListingsSection } from "./overview/other-listings-section";
 import {
   autoOverviewChartScale, resolveOverviewChartScale, toggledOverviewChartScale, type OverviewChartScaleChoice,
 } from "./overview/chart-scale";
@@ -149,6 +151,8 @@ interface OverviewTabProps {
   ah?: AhPairState | null;
   /** The shares one lot of an HKEX or SGX line trades in (useListingBoardLot); none elsewhere. */
   boardLot?: number | null;
+  /** Every other verified trading line of the company (useOtherListings); omitted when none exist. */
+  otherListings?: readonly OtherListingItem[];
   /** Where the ticker's snapshot load stands (useTickerSnapshotState), for the state shown before anything of it is in. */
   snapshot?: TickerSnapshotState;
   /** The rates `fn DES --tax-rate` set (taxRatesFromSettings): a fund's tax-equivalent yield and muni/Treasury ratio follow its facts. */
@@ -189,7 +193,7 @@ export function OverviewTab(props: OverviewTabProps) {
 const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
 
 function ResolvedOverviewTab({
-  width, height, focused = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, tax = null,
+  width, height, focused = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
   chartScale: chartScaleChoice = "auto", onChartScaleChange,
 }: OverviewTabProps & { ticker: TickerRecord }) {
   const trade = useResearchTrading();
@@ -802,6 +806,15 @@ function ResolvedOverviewTab({
         )}
 
         {perpetualMarkets && <PaneLinkMenu>{typeof perpetualMarkets === "function" ? perpetualMarkets(contentWidth) : perpetualMarkets}</PaneLinkMenu>}
+
+        {otherListings.length > 0 && (
+          <OtherListingsSection
+            items={otherListings}
+            currentKey={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}
+            width={contentWidth}
+            onOpenListing={onOpenListing}
+          />
+        )}
 
         {positionRows.length > 0 && (
           <Box flexDirection="column">

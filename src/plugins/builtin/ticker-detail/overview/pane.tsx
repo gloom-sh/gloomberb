@@ -21,6 +21,7 @@ import type { OverviewFunctionLink } from "./types";
 import { useOverviewDividend } from "./dividend";
 import { useAhPair } from "../adr-pair/ah";
 import { useListingBoardLot } from "./board-lot";
+import { useOtherListings } from "./other-listings";
 import { useTickerSnapshotState } from "../../../../market-data/hooks";
 import { taxRatesFromSettings } from "../../../../market-data/tax-equivalent";
 import { PaneLinkMenu } from "../../../../components";
@@ -77,6 +78,8 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   const openNewsView = useCallback(() => !!openResearchTab?.(TICKER_NEWS_TAB_ID), [openResearchTab]);
   const instrumentType = financials?.quote?.instrumentType ?? ticker?.metadata.assetCategory;
   const onContract = !!ticker && !!perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
+  // Every verified trading line of this company on other venues (dual listings, ADRs/GDRs, Frankfurt, CEDEARs).
+  const otherListings = useOtherListings(ticker, financials, onContract);
   return (
     <OverviewTab
       width={width}
@@ -92,6 +95,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
       dividend={dividend}
       ah={ah}
       boardLot={boardLot}
+      otherListings={otherListings}
       snapshot={snapshot}
       tax={taxRatesFromSettings(paneInstance?.settings)}
       chartScale={parseOverviewChartScaleChoice(chartScale)}
