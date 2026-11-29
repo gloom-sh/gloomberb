@@ -5,6 +5,11 @@ import type {
 } from "../../../api-client/disclosures";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
 import { canonicalTickerKey } from "../../../utils/exchanges";
+import {
+  formatDisclosureReaderMarkdown,
+  type DisclosureReaderDocumentState,
+  type DisclosureReaderSummaryState,
+} from "../shared/disclosure-reader";
 import type { StateTone } from "../shared/research-cells";
 
 export const ALL_VALUE = "all";
@@ -264,34 +269,16 @@ export function disclosureSourceLabel(item: CloudDisclosureItem): string {
 
 export function disclosureDetailBody(
   item: CloudDisclosureItem,
-  summary: {
-    loading: boolean;
-    error: string | null;
-    summaryEn: string | null;
-    summaryPoints: string[];
-    model: string | null;
-  },
+  summary: DisclosureReaderSummaryState,
+  document?: DisclosureReaderDocumentState | null,
 ): string {
-  const sections: string[] = [];
-
-  if (summary.loading) {
-    sections.push("Summary\nTranslating and summarizing disclosure...");
-  } else if (summary.summaryEn) {
-    const bullets = summary.summaryPoints.length
-      ? "\n\nKey Takeaways\n" + summary.summaryPoints.map((p) => `• ${p}`).join("\n")
-      : "";
-    sections.push(`Summary\n${summary.summaryEn}${bullets}`);
-  } else if (summary.error) {
-    sections.push(`Summary\nUnavailable: ${summary.error}`);
-  } else {
-    sections.push("Summary\nOpen the original disclosure document for full details.");
-  }
-
-  if (item.titleEn && item.titleEn.trim() !== item.title.trim()) {
-    sections.push(`Original Title (${item.language.toUpperCase()})\n${item.title}`);
-  }
-
-  return sections.join("\n\n");
+  return formatDisclosureReaderMarkdown({
+    title: item.title,
+    titleEn: item.titleEn,
+    language: item.language,
+    summary,
+    document,
+  });
 }
 
 export function symbolsForScope(

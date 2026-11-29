@@ -108,8 +108,26 @@ export interface CloudDisclosureSummaryPayload {
   summaryStatus: "none" | "ready" | "unavailable";
   summaryEn: string | null;
   summaryPoints: string[];
+  translatedBodyEn?: string | null;
   model: string | null;
   summarizedAt?: string | null;
+  cached: boolean;
+}
+
+export interface CloudDisclosureDocumentPayload {
+  id?: number;
+  title: string;
+  titleEn: string | null;
+  language: string;
+  documentType: "pdf" | "html" | "text";
+  url: string;
+  text: string | null;
+  truncated: boolean;
+  summaryStatus: "none" | "ready" | "unavailable";
+  summaryEn: string | null;
+  summaryPoints: string[];
+  summaryModel: string | null;
+  translatedBodyEn: string | null;
   cached: boolean;
 }
 
@@ -119,6 +137,14 @@ export interface CloudExternalDisclosureSummaryRequest {
   companyName?: string | null;
   title: string;
   url: string;
+  language?: string | null;
+}
+
+export interface CloudExternalDisclosureDocumentRequest {
+  url: string;
+  exchange?: string | null;
+  symbol?: string | null;
+  title?: string | null;
   language?: string | null;
 }
 

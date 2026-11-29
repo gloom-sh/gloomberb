@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../../api-client";
 import type {
   CloudDisclosureCategory,
+  CloudDisclosureDocumentPayload,
   CloudDisclosureItem,
   CloudDisclosureSummaryPayload,
 } from "../../../api-client/disclosures";
@@ -26,9 +27,17 @@ import { isPlainKey } from "../../../utils/keyboard";
 import { logFailure } from "../../../utils/log-failure";
 import { useDebouncedPluginPaneState, usePluginPaneState } from "../../runtime";
 import { SignInWall } from "../cloud/auth-actions";
+import {
+  type DisclosureReaderDocumentState,
+  type DisclosureReaderSummaryState,
+} from "../shared/disclosure-reader";
 import { useOpenDescription } from "../shared/open-description";
 import { toneColor } from "../shared/research-cells";
-import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
+import {
+  CLOUD_SESSION_REQUIRED,
+  isCloudSessionRequired,
+  useResearchCloudSession,
+} from "../shared/research-cloud-session";
 import {
   ALL_VALUE,
   buildScopeOptions,
@@ -51,13 +60,8 @@ export const DISCLOSURES_PANE_ID = "disclosures";
 const LIVE_POLL_INTERVAL_MS = 25_000;
 const INITIAL_LIMIT = 100;
 
-interface CachedSummaryState {
-  loading: boolean;
-  error: string | null;
-  summaryEn: string | null;
-  summaryPoints: string[];
-  model: string | null;
-}
+type CachedSummaryState = DisclosureReaderSummaryState;
+type CachedDocumentState = DisclosureReaderDocumentState;
 
 export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
@@ -136,6 +140,10 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
     Record<number, CachedSummaryState>
   >({});
   const requestedSummaryIdsRef = useRef<Set<number>>(new Set());
+  const [documents, setDocuments] = useState<
+    Record<number, CachedDocumentState>
+  >({});
+  const requestedDocumentIdsRef = useRef<Set<number>>(new Set());
 
   const buildRequest = useCallback(
     (afterId?: number) => ({
@@ -240,10 +248,102 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
       openDisclosure.summaryEn,
   );
 
-  // Trigger single-call GPT Luna translate + summarize on demand when opening
-  // a disclosure that doesn't already have a cached summary.
+  // Load the clean formatted full document body immediately on open so every
+  // filing is readable inside the app without leaving to a browser.
+  useEffect(() => {
+    if (openDisclosureId == null) return;
+    if (requestedDocumentIdsRef.current.has(openDisclosureId)) return;
+    requestedDocumentIdsRef.current.add(openDisclosureId);
+
+    const controller = new AbortController();
+    const id = openDisclosureId;
+    setDocuments((prev) => ({
+      ...prev,
+      [id]: {
+        loading: true,
+        error: null,
+        text: null,
+        truncated: false,
+      },
+    }));
+
+    apiClient
+      .getCloudDisclosureDocument(id, { signal: controller.signal })
+      .then((res: CloudDisclosureDocumentPayload) => {
+        setDocuments((prev) => ({
+          ...prev,
+          [id]: {
+            loading: false,
+            error: null,
+            text: res.text,
+            truncated: res.truncated,
+            language: res.language,
+          },
+        }));
+        if (res.summaryEn || res.translatedBodyEn) {
+          setSummaries((prev) => {
+            const current = prev[id];
+            if (current?.summaryEn && current.translatedBodyEn) return prev;
+            return {
+              ...prev,
+              [id]: {
+                loading: current?.loading ?? false,
+                error: null,
+                summaryEn: current?.summaryEn ?? res.summaryEn,
+                summaryPoints: current?.summaryPoints.length
+                  ? current.summaryPoints
+                  : (res.summaryPoints ?? []),
+                translatedBodyEn:
+                  current?.translatedBodyEn ?? res.translatedBodyEn ?? null,
+                model: current?.model ?? res.summaryModel,
+              },
+            };
+          });
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          requestedDocumentIdsRef.current.delete(id);
+          return;
+        }
+        setDocuments((prev) => ({
+          ...prev,
+          [id]: {
+            loading: false,
+            error:
+              err instanceof Error ? err.message : "Failed to load document",
+            text: null,
+            truncated: false,
+          },
+        }));
+      });
+
+    return () => controller.abort();
+  }, [openDisclosureId]);
+
+  // Clear summary request memo when auth state changes so signing in unlocks AI summaries.
+  useEffect(() => {
+    requestedSummaryIdsRef.current.clear();
+  }, [cloudSession.requestKey]);
+
+  // Trigger single-call translate + summarize on demand when opening a
+  // disclosure that doesn't already have a cached summary.
   useEffect(() => {
     if (openDisclosureId == null || openDisclosureHasSummary) return;
+    if (!apiClient.isSignedIn()) {
+      setSummaries((prev) => ({
+        ...prev,
+        [openDisclosureId]: {
+          loading: false,
+          error: CLOUD_SESSION_REQUIRED,
+          summaryEn: prev[openDisclosureId]?.summaryEn ?? null,
+          summaryPoints: prev[openDisclosureId]?.summaryPoints ?? [],
+          translatedBodyEn: prev[openDisclosureId]?.translatedBodyEn ?? null,
+          model: prev[openDisclosureId]?.model ?? null,
+        },
+      }));
+      return;
+    }
     if (requestedSummaryIdsRef.current.has(openDisclosureId)) return;
     requestedSummaryIdsRef.current.add(openDisclosureId);
 
@@ -254,9 +354,10 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
       [id]: {
         loading: true,
         error: null,
-        summaryEn: null,
-        summaryPoints: [],
-        model: null,
+        summaryEn: prev[id]?.summaryEn ?? null,
+        summaryPoints: prev[id]?.summaryPoints ?? [],
+        translatedBodyEn: prev[id]?.translatedBodyEn ?? null,
+        model: prev[id]?.model ?? null,
       },
     }));
 
@@ -273,6 +374,8 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
                 : "Summary unavailable for this filing.",
             summaryEn: res.summaryEn,
             summaryPoints: res.summaryPoints ?? [],
+            translatedBodyEn:
+              res.translatedBodyEn ?? prev[id]?.translatedBodyEn ?? null,
             model: res.model,
           },
         }));
@@ -305,15 +408,16 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
             loading: false,
             error:
               err instanceof Error ? err.message : "Failed to summarize filing",
-            summaryEn: null,
-            summaryPoints: [],
-            model: null,
+            summaryEn: prev[id]?.summaryEn ?? null,
+            summaryPoints: prev[id]?.summaryPoints ?? [],
+            translatedBodyEn: prev[id]?.translatedBodyEn ?? null,
+            model: prev[id]?.model ?? null,
           },
         }));
       });
 
     return () => controller.abort();
-  }, [openDisclosureId, openDisclosureHasSummary]);
+  }, [openDisclosureId, openDisclosureHasSummary, cloudSession.requestKey]);
 
   const selectedDisclosure = openDisclosure ?? rows[selectedIdx] ?? null;
 
@@ -356,6 +460,9 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
 
   const authWall = isCloudSessionRequired(error) && rows.length === 0;
 
+  const openDocumentLoading =
+    openDisclosureId != null && Boolean(documents[openDisclosureId]?.loading);
+
   usePaneStatusLinkFooter({
     registrationId: "disclosures",
     focused,
@@ -366,7 +473,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         ? "Live disclosures"
         : null,
     label: "filing",
-    loading: loading || refreshing,
+    loading: loading || refreshing || openDocumentLoading,
     error: authWall ? null : error,
     hints,
     showOpenHint: Boolean(openDisclosure?.url ?? selectedDisclosure?.url),
@@ -482,8 +589,11 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
           error: null,
           summaryEn: item.summaryEn,
           summaryPoints: item.summaryPoints,
+          translatedBodyEn: null,
           model: item.summaryModel,
         };
+      const documentState: CachedDocumentState | null =
+        documents[item.id] ?? null;
       const facts: DetailFact[] = [
         {
           label: "Company",
@@ -555,10 +665,11 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
           `${item.publisher} · ${catLabel}`,
           formatDisclosureFullLocalTime(item),
         ],
-        detailBody: disclosureDetailBody(item, summaryState),
+        detailBody: disclosureDetailBody(item, summaryState, documentState),
+        detailBodyFormat: "markdown",
       };
     });
-  }, [rows, summaries, colors, host, openDescription]);
+  }, [rows, summaries, documents, colors, host, openDescription]);
 
   if (authWall) {
     return (
