@@ -609,6 +609,7 @@
       "contributes": {
         "panes": [
           "catalysts",
+          "disclosures",
           "filing-events",
           "litigation",
           "mna",
@@ -627,6 +628,11 @@
             "code": "ETF",
             "name": "Fund Facts",
             "description": "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT."
+          },
+          {
+            "code": "DISC",
+            "name": "Disclosures",
+            "description": "Live multi-ticker exchange disclosures across Pan-Asia (HKEX, TDnet, CNINFO, SGX, IDX, HOSE/HNX, PSE, KRX, MOPS, SET, Bursa) and US SEC with English translation and AI summaries."
           },
           {
             "code": "RISK",
