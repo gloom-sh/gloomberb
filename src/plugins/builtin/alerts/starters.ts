@@ -2,6 +2,7 @@
 // each opening the form that adds an alert on it, filled in. Nothing is saved until the form is sent.
 import { tf } from "../../../i18n";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
+import { SEEDED_LIST_MIN_STARTERS, STARTER_SYMBOLS } from "../../../tickers/starter-symbols";
 import type { TickerInstrumentKind } from "../../../types/instrument";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
 import { ADD_ALERT_COMMAND_ID, alertListingOfTicker } from "../../../ui/context-menu";
@@ -40,26 +41,41 @@ const PRICED_KINDS: ReadonlySet<TickerInstrumentKind> = new Set(["equity", "fund
  * PF lists them. A portfolio imported from a manager's 13F holds the
  * manager's names, not theirs, so it comes after the watchlists. A ticker on
  * no list the config still has is followed by none.
+ *
+ * A watchlist of starter names only, as many as the app seeds, is the app's
+ * list, not theirs, as the server and the company picker read it: it offers
+ * none. On a watchlist of their own, a starter name comes after the names
+ * they added to it.
  */
 function followedTickers(
   lists: { portfolios: readonly Portfolio[]; watchlists: readonly Watchlist[] },
   tickers: Iterable<TickerRecord>,
 ): TickerRecord[] {
+  const all = [...tickers];
+  const members = new Map<string, string[]>();
+  for (const { metadata } of all) {
+    for (const id of metadata.watchlists) members.set(id, [...members.get(id) ?? [], metadata.ticker]);
+  }
+  const watchlists = lists.watchlists.filter((watchlist) => {
+    const symbols = members.get(watchlist.id) ?? [];
+    return symbols.length < SEEDED_LIST_MIN_STARTERS || !symbols.every((symbol) => STARTER_SYMBOLS.has(symbol));
+  });
   const own = lists.portfolios.filter((portfolio) => !portfolio.importedFrom);
   const imported = lists.portfolios.filter((portfolio) => portfolio.importedFrom);
   const portfolioRank = new Map([...own.map((portfolio, index) => [portfolio.id, index] as const),
-    ...imported.map((portfolio, index) => [portfolio.id, own.length + lists.watchlists.length + index] as const)]);
-  const watchlistRank = new Map(lists.watchlists.map((watchlist, index) => [watchlist.id, own.length + index] as const));
-  const ranked: Array<{ ticker: TickerRecord; rank: number }> = [];
-  for (const ticker of tickers) {
-    const ranks = [
-      ...ticker.metadata.portfolios.map((id) => portfolioRank.get(id)),
-      ...ticker.metadata.watchlists.map((id) => watchlistRank.get(id)),
-    ].filter((rank): rank is number => rank !== undefined);
-    if (ranks.length) ranked.push({ ticker, rank: Math.min(...ranks) });
+    ...imported.map((portfolio, index) => [portfolio.id, own.length + watchlists.length + index] as const)]);
+  const watchlistRank = new Map(watchlists.map((watchlist, index) => [watchlist.id, own.length + index] as const));
+  const ranked: Array<{ ticker: TickerRecord; rank: number; seeded: boolean }> = [];
+  for (const ticker of all) {
+    const held = ticker.metadata.portfolios.map((id) => portfolioRank.get(id)).filter((rank): rank is number => rank !== undefined);
+    const watched = ticker.metadata.watchlists.map((id) => watchlistRank.get(id)).filter((rank): rank is number => rank !== undefined);
+    if (!held.length && !watched.length) continue;
+    const rank = Math.min(...held, ...watched);
+    ranked.push({ ticker, rank, seeded: !held.includes(rank) && STARTER_SYMBOLS.has(ticker.metadata.ticker) });
   }
   return ranked
-    .sort((left, right) => left.rank - right.rank || left.ticker.metadata.ticker.localeCompare(right.ticker.metadata.ticker))
+    .sort((left, right) => left.rank - right.rank || Number(left.seeded) - Number(right.seeded)
+      || left.ticker.metadata.ticker.localeCompare(right.ticker.metadata.ticker))
     .map(({ ticker }) => ticker);
 }
 
