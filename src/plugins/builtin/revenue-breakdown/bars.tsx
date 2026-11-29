@@ -1,7 +1,8 @@
+import { RatioBar } from "../../../components/ui/ratio-bar";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { blendHex } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
-import { BAR_CELLS_PER_QUARTER } from "./model";
+import { BAR_CELLS_PER_QUARTER, MIX_BAR_MAX_WIDTH } from "./model";
 
 /**
  * One bar per quarter, oldest first. Taller bars are brighter, so the peak
@@ -108,6 +109,30 @@ export function QuarterBars({
           </Text>
         </Box>
       ))}
+    </Box>
+  );
+}
+
+/**
+ * One row's share of the latest period as a bar, for a company whose halves
+ * and years are too few to draw as a run. The length is measured against the
+ * largest row and a longer bar is brighter, as a taller quarter is, so the
+ * biggest line reads first. A row without a share draws nothing.
+ */
+export function MixBar({ level, width, muted = false }: {
+  level: number | null;
+  width: number;
+  /** A placeholder bar under the locked rows. */
+  muted?: boolean;
+}) {
+  const colors = useThemeColors();
+  const cells = Math.min(MIX_BAR_MAX_WIDTH, Math.floor(width));
+  if (level === null || cells <= 0) return <Text>{""}</Text>;
+  const low = muted ? blendHex(colors.bg, colors.textMuted, 0.5) : blendHex(colors.bg, colors.textMuted, 0.75);
+  const high = muted ? colors.textMuted : colors.textBright;
+  return (
+    <Box width={cells} height={1} flexDirection="row" alignItems="center" overflow="hidden" data-gloom-role="revenue-mix-bar">
+      <RatioBar ratio={level} width={cells} color={blendHex(low, high, Math.min(1, Math.max(0, level)))} resolution="eighth" />
     </Box>
   );
 }
