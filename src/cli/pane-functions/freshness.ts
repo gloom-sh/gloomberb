@@ -149,6 +149,13 @@ export interface ReportFreshness {
   /** The newest observation is a bar of this many minutes opening at `asOf`: the line names its span (`last bar 15:00–16:00 UTC`). */
   barMinutes?: number;
   barCloseBoundary?: { at: string; session: "regular" | "extended" | "unreported" };
+  /**
+   * The newest row is a regular-session bar stamped at or after its session's
+   * regular close, this instant: no bar opens there, so `asOf` is when the row
+   * was observed and the line names that time alone, with no span (`last bar
+   * stamped 18:00 UTC (regular close 18:00 UTC)`). `barMinutes` is then absent.
+   */
+  barStampedAfterClose?: string;
   /** The line says when the report was retrieved after the newest observation's date (`retrieved Wed 28 Oct 2026 19:07 UTC`). */
   retrievedToo?: true;
   /** What the figures are, said after the status: `funding = current estimate, pays 08:00 UTC`. */
@@ -630,9 +637,12 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
   const note = declared.note?.trim();
   const noteVariants = note ? (declared.noteVariants ?? []).map((variant) => variant.trim()).filter((variant) => variant && variant !== note) : [];
   const asOfLabel = asOf ? declared.asOfLabel?.trim() : undefined;
-  const barMinutes = asOf && !asOf.dateOnly && !declaredAsOf && declared.barMinutes != null && declared.barMinutes > 0 ? declared.barMinutes : undefined;
+  const barSize = asOf && !asOf.dateOnly && !declaredAsOf && declared.barMinutes != null && declared.barMinutes > 0 ? declared.barMinutes : undefined;
+  const barVenue = declared.barSessionVenue ?? declared.cadenceExchange;
+  const barStampedAfterClose = asOf && barSize && declared.barSession === "regular" ? regularCloseAtOrBefore(asOf.time, barVenue) : null;
+  const barMinutes = barStampedAfterClose ? undefined : barSize;
   const barCloseBoundary = asOf && barMinutes && declared.barSession
-    ? barBoundary(asOf.time, barMinutes, declared.cadenceExchange, declared.barSession) : null;
+    ? barBoundary(asOf.time, barMinutes, barVenue, declared.barSession) : null;
   const schedule = declared.schedule?.trim();
   const scheduleVariants = schedule ? (declared.scheduleVariants ?? []).map((variant) => variant.trim()).filter((variant) => variant && variant !== schedule) : [];
   const publisher = declared.publisher?.trim();
@@ -688,6 +698,7 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
     ...(asOfLabel ? { asOfLabel } : {}),
     ...(barMinutes ? { barMinutes } : {}),
     ...(barCloseBoundary ? { barCloseBoundary } : {}),
+    ...(barStampedAfterClose ? { barStampedAfterClose } : {}),
     ...(asOf && declared.retrievedToo ? { retrievedToo: true as const } : {}),
     ...(note ? { note } : {}),
     ...(noteVariants.length > 0 ? { noteVariants } : {}),
@@ -1015,6 +1026,8 @@ function asOfText(freshness: ReportFreshness, short: boolean, local: boolean, un
       : freshness.asOfLastPrint && time && !time.dateOnly
         ? `last print ${undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt)
           ? `${new Date(time.time).toISOString().slice(11, 16)} UTC` : timeText(freshness.asOf, local)}`
+      : freshness.barStampedAfterClose && time && !time.dateOnly
+        ? barStampText(time.time, freshness.barStampedAfterClose, undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt))
       : freshness.barMinutes && time && !time.dateOnly
         ? barSpanText(time.time, freshness.barMinutes, undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt), freshness.barCloseBoundary)
       : time?.dateOnly ? tradingDayText(freshness.asOf, market)
@@ -1034,6 +1047,27 @@ function barBoundary(open: number, minutes: number, venue: string | undefined, s
   const end = open + minutes * 60_000;
   if (close == null || close <= open || close > end) return;
   return { at: new Date(close).toISOString(), session: close === end ? "regular" : session };
+}
+
+/**
+ * The regular close of the session on the day `stamp` falls on at `venue`,
+ * as an ISO instant, when the stamp is at or after it: a regular-session bar
+ * opens before its close, so a row stamped then was observed then (the S&P
+ * 500's last hourly row on Fri 27 Nov 2026, stamped at the 18:00 UTC early
+ * close with prices from 17:30). Null before the close, on a day without a
+ * session, and at a venue whose hours are unknown.
+ */
+function regularCloseAtOrBefore(stamp: number, venue: string | undefined): string | null {
+  const zone = sessionCalendarTimeZone(venue);
+  const close = zone ? regularSessionCloseOn(venue, zonedDateKey(stamp, zone)) : null;
+  return close != null && close <= stamp ? new Date(close).toISOString() : null;
+}
+
+/** `Fri 27 Nov 2026, last bar stamped 18:00 UTC (regular close 18:00 UTC)`: a row observed at or after the close, no span; `undated` leaves the day off. */
+function barStampText(stamp: number, close: string, undated: boolean): string {
+  const at = new Date(stamp).toISOString();
+  const span = `last bar stamped ${at.slice(11, 16)} UTC (regular close ${close.slice(11, 16)} UTC)`;
+  return undated ? span : `${dayText(at)}, ${span}`;
 }
 
 /** `Fri 30 Oct 2026, last bar 15:00–16:00 UTC`: the newest bar's span; `undated` leaves the day off. */

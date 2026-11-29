@@ -28,7 +28,7 @@ import type {
 } from "../../types/financials";
 import { currencyPriceMinDigits, formatMarketPrice, formatMarketPriceWithCurrency, nearParCoinPriceDigits, penceFigure, quoteFormatOptions, withCurrencyMinorDigits } from "../../market-data/market/format";
 import { INDEX_POINTS_EXPORT_UNIT, indexBarVolume, isIndexLevel, reportedQuoteVolume, YIELD_INDEX_EXPORT_UNIT } from "../../market-data/market/index-level";
-import { changeBasisJson, changeBasisLabel, changeBasisNote, closeDayLabel, futuresQuoteFromSettle, printPredatesChangeBasis, quoteChangeBasis, quotePreviousCloseDate, quoteSettleText } from "../../market-data/market/change-basis";
+import { calendarVenue, changeBasisJson, changeBasisLabel, changeBasisNote, closeDayLabel, futuresQuoteFromSettle, printPredatesChangeBasis, quoteChangeBasis, quotePreviousCloseDate, quoteSettleText } from "../../market-data/market/change-basis";
 import { asOfClock } from "../../market-data/quotes/time";
 import {
   EXTENDED_SESSION_LABELS,
@@ -2342,6 +2342,7 @@ async function loadListingHistory(
   // A coin priced by an exchange's own trade is still a reader without real-time access, whose bars stay held back.
   const barsHeldBack = quote?.dataSource === "delayed" || (quote?.priceVenue != null && intraday && await cloudRealtimeAccess() === false);
   const delayedTail = barsHeldBack && !quote?.delisting && (dayToDate || (intraday && sessionTrading));
+  const usIndexCalendar = intraday ? usIndexBarCalendar(quote) : null;
   // The source that served the bars, a broker or another source when Gloom Cloud could not.
   const source = loaded.sourceName ? { source: loaded.sourceName } : {};
   // A coin's volume unit, or what an index's volume counts (a day's total, an intraday count).
@@ -2363,7 +2364,9 @@ async function loadListingHistory(
     cadenceExchange: venue || identity.exchange,
     // An intraday bar is dated by its open, so the line names its span: `last bar 15:00–16:00 UTC`.
     ...(intraday && interval && interval in CHART_RESOLUTION_STEP_MS ? { barMinutes: CHART_RESOLUTION_STEP_MS[interval] / 60_000 } : {}),
-    ...(loaded.extendedHours ? { barSession: "extended" as const } : loaded.session?.kind === "regular" ? { barSession: "regular" as const }
+    // An S&P, Dow Jones or Nasdaq index has no session past its venue's close: its bars are that regular session's.
+    ...(usIndexCalendar ? { barSession: "regular" as const, barSessionVenue: usIndexCalendar }
+      : loaded.extendedHours ? { barSession: "extended" as const } : loaded.session?.kind === "regular" ? { barSession: "regular" as const }
       : isUsEquityExchange(venue || identity.exchange) ? { barSession: "unreported" as const } : {}),
     ...(forming ? { periodToDate: forming.periodToDate } : closedDay ? { asOf: closedDay } : {}),
     ...(dayToDate ? { basis: "daily bars", ...(quote && Number.isFinite(quote.lastUpdated) ? { asOf: new Date(quote.lastUpdated).toISOString() } : {}) } : {}),
@@ -2735,6 +2738,18 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
       exportIdentity: { symbolOrSeries: history.listing.key, currencyOrUnit: historyExportUnit(unit), interval },
     });
   });
+}
+
+/**
+ * The calendar whose session an S&P, Dow Jones or Nasdaq index's bars keep
+ * (SNP and DJI follow NYSE, Nasdaq's index feed Nasdaq), each day ending at
+ * that venue's close. Null for anything else, Cboe's indices included, whose
+ * hours run past the bell (^VIX closes 15 minutes after it).
+ */
+function usIndexBarCalendar(quote: Quote | null | undefined): string | null {
+  if (!quote || !isIndexLevel(quote.instrumentType)) return null;
+  const venue = calendarVenue(quote);
+  return venue === "NYSE" || venue === "NASDAQ" ? venue : null;
 }
 
 /** The deepest of the drawdowns measured within each run between demergers. */
