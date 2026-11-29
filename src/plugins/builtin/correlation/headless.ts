@@ -57,20 +57,25 @@ export const correlationHeadless: HeadlessPaneDefinition<"rows"> = {
     const loaded = await loadHeadlessSymbols(symbols, ctx, (symbol) => loadCorrelationInput(ctx, symbol, range, (history) => histories.set(symbol, history)));
     const bySymbol = new Map(loaded.entries.map(({ symbol, data }) => [symbol, data]));
     const matrix = buildCorrelationMatrix(symbols, bySymbol);
-    const rows = symbols.flatMap((left, index) => symbols.slice(index + 1).map((right) => {
+    const pairs = symbols.flatMap((left, index) => symbols.slice(index + 1).map((right) => {
       const result = matrix.results.get(pairKey(left, right));
-      return { left, right, correlation: result?.correlation ?? null, sampleSize: result?.sampleSize ?? 0 };
+      return { left, right, correlation: result?.correlation ?? null, sampleSize: result?.sampleSize ?? 0, lastSharedDate: result?.lastSharedDate ?? null };
     }));
+    const rows = pairs.map(({ lastSharedDate: _date, ...row }) => row);
     const unavailableSymbols = symbols.filter((symbol) => bySymbol.get(symbol)?.status !== "ready");
     if (!unavailableSymbols.length && rows.every((row) => row.correlation == null)) unavailableSymbols.push(...symbols);
     const unavailablePairs = rows.filter((row) => row.correlation == null).map((row) => ({
       left: row.left, right: row.right, sampleSize: row.sampleSize,
       reason: row.sampleSize < 5 ? "Insufficient shared return observations" : "Zero return variance",
     }));
-    const asOf = newestReportTime(symbols.map((symbol) => bySymbol.get(symbol)?.prices.at(-1)?.dateKey));
+    // Dated by the newest return a pair uses, not the newest bar read: SPY through Friday and a coin's Saturday give a
+    // pair through Friday. Only the listings of the pairs through that day say what its bars are.
+    const asOf = newestReportTime(pairs.map(({ lastSharedDate }) => lastSharedDate));
+    const legs = [...new Set(pairs.flatMap((row) => row.lastSharedDate && row.lastSharedDate === asOf ? [row.left, row.right] : []))]
+      .flatMap((symbol) => { const history = histories.get(symbol); return history ? [{ symbol, ...history }] : []; });
     const rollNotes = correlationRollNotes(symbols, bySymbol);
     return {
-      freshness: { asOf, ...correlationBarFreshness([...histories.values()], asOf?.slice(0, 10)) },
+      freshness: { asOf, ...correlationBarFreshness(legs, asOf) },
       rows, unavailableSymbols,
       notes: [CORRELATION_PRICE_RETURN_NOTE, ...rollNotes],
       errors: [
@@ -142,7 +147,8 @@ export const relationshipHeadless: HeadlessPaneDefinition<"series"> = {
         })),
         { key: "returnCount", label: "Shared returns", value: analysis.stats?.sampleSize ?? analysis.returns.length },
       ],
-      freshness: correlationBarFreshness([...listings.values()], analysis.aligned.at(-1)?.dateKey) ?? {},
+      freshness: correlationBarFreshness(symbols.flatMap((symbol) => { const listing = listings.get(symbol); return listing ? [{ symbol, ...listing }] : []; }),
+        analysis.aligned.at(-1)?.dateKey) ?? {},
       unavailableSymbols: [...new Set(unavailableSymbols)],
       errors: [...loaded.errors, ...(analysis.correlationUnavailableReason ? [analysis.correlationUnavailableReason] : [])],
       ...(analysis.rollNotes.length ? { notes: analysis.rollNotes } : {}),

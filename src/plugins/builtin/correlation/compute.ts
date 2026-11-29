@@ -7,7 +7,8 @@ export interface CorrelationResult {
   sampleSize: number;
 }
 
-interface DatedCorrelationResult extends CorrelationResult {
+export interface DatedCorrelationResult extends CorrelationResult {
+  /** The date of the pair's newest shared return, the newest day its figures use; null with none. */
   lastSharedDate: string | null;
 }
 
