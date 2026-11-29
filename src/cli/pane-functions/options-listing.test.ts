@@ -7,10 +7,21 @@ import { realizedVolModule } from "../../plugins/builtin/realized-vol";
 import { realizedVolHeadless } from "../../plugins/builtin/realized-vol/headless";
 import { volSurfaceModule } from "../../plugins/builtin/vol-surface";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
-import { createTestHeadlessArgs, createTestHeadlessContext } from "../../test-support/headless";
 import { createTestTicker } from "../../test-support/ticker";
 import { createDefaultConfig } from "../../types/config";
+import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../types/headless";
 import { ListingArgError } from "../listing-arg";
+
+const headlessArgs = (overrides: Partial<HeadlessPaneLoadArgs> = {}): HeadlessPaneLoadArgs => ({
+  rawArgument: "", argument: null, symbols: [], options: {}, ...overrides,
+});
+const headlessContext = (overrides: Partial<HeadlessPaneContext> = {}): HeadlessPaneContext => ({
+  marketData: createTestDataProvider(),
+  apiClient: {} as HeadlessPaneContext["apiClient"],
+  config: createDefaultConfig("."),
+  signal: new AbortController().signal,
+  ...overrides,
+});
 import type { MarketContext } from "../types";
 import type { PaneFunctionCatalog } from "./catalog";
 import { parsePaneFunctionArgs } from "./options";
@@ -75,14 +86,14 @@ test.each(["HVT", "HVG"])("%s still shows foreign HV and only skips the IV reque
   const definition = realizedVolHeadless(code === "HVT" ? "cone" : "graph");
   let optionsRequests = 0;
   const bars = [{ date: new Date("2026-11-18T00:00:00Z"), close: 100 }];
-  const ctx = createTestHeadlessContext({ marketData: { ...dataProvider,
+  const ctx = headlessContext({ marketData: { ...dataProvider,
     getPriceHistory: async () => bars, getPriceHistoryForResolution: async () => bars,
     getOptionsChain: async () => { optionsRequests += 1; throw new Error("Test chain unavailable"); },
   } });
   Object.assign(ctx.apiClient, { getCloudYieldCurve: async () => [] });
   for (const key of ["PIRC", "PIRC:BIT", "AAPL", "AAPL:NASDAQ"]) {
     const resolved = await apply(code, key);
-    const result = await definition.load(createTestHeadlessArgs({ symbols: [resolved.arg], options: { windows: "20", showIv: true } }), ctx);
+    const result = await definition.load(headlessArgs({ symbols: [resolved.arg], options: { windows: "20", showIv: true } }), ctx);
     expect(result.freshness?.asOf).toBe("2026-11-18");
     expect(result.metadata?.notices).toEqual(key.startsWith("PIRC")
       ? ["Options data covers US listings only, so PIRC:BIT has no current IV."] : undefined);
