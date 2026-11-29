@@ -2,7 +2,7 @@ import type { PricePoint } from "../../../types/financials";
 import { getPricePointTimestamp } from "../../../utils/price-history";
 import { pricePointCloseCopied, pricePointIntegrity } from "../../../utils/price-history-integrity";
 
-export interface CorrelationResult {
+interface CorrelationResult {
   correlation: number | null;
   sampleSize: number;
 }
