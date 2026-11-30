@@ -77,7 +77,7 @@ function buildHelpFunctionIndex(sources: HelpFunctionSources): HelpFunctionIndex
       name: command.label,
       description: command.description,
       aliases,
-      searchFields: [],
+      searchFields: command.keywords ?? [],
       paneId: COMMAND_PANES[command.id],
       argPlaceholder: command.hasArg ? command.argPlaceholder : undefined,
       ...(command.listed === false ? { unlisted: true as const } : {}),

@@ -26,7 +26,12 @@ export interface Command {
   execute?: CommandExecutor;
   /** A code the bar runs that is no function (QUIT): no help card, docs entry or place in HELP's lists. */
   listed?: false;
+  /** Words HELP's search also finds it by, beyond its code, name and description: "zoom" for the font size. */
+  keywords?: readonly string[];
 }
+
+/** What people look for the font size by: "No functions match" answered `catalog font` and `catalog accessibility`. */
+const FONT_SIZE_KEYWORDS = ["font", "text size", "zoom", "accessibility", "larger text", "smaller text"];
 
 export const commands: Command[] = [
   // Security description
@@ -268,6 +273,7 @@ export const commands: Command[] = [
     label: "Increase Font Size",
     description: "Increase the app-wide font size",
     category: "Config",
+    keywords: FONT_SIZE_KEYWORDS,
   },
   {
     id: "font-size-decrease",
@@ -275,6 +281,7 @@ export const commands: Command[] = [
     label: "Decrease Font Size",
     description: "Decrease the app-wide font size",
     category: "Config",
+    keywords: FONT_SIZE_KEYWORDS,
   },
   {
     id: "check-for-updates",
