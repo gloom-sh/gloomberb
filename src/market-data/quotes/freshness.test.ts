@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Quote } from "../../types/financials";
-import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession, noPrintsTodayText,
-  withVerifiedIndexClose } from "./freshness";
+import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
+  noPrintsTodayText, withVerifiedIndexClose } from "./freshness";
 import { quoteSessionLabel } from "../market/status";
 import { venueSessionNow } from "../market/venue-session";
 import { createDailyNavQuote } from "../../test-support/daily-nav";
@@ -624,6 +624,11 @@ describe("an index's verified close", () => {
     expect(isQuoteStaleForCurrentSession(close, saturday)).toBe(false);
     // Its move, previous close and session are as served: from Wednesday, Thanksgiving closed.
     expect([close.price, close.previousClose, close.changeSessionDate]).toEqual([23.81, 28.29, "2026-11-27"]);
+    // A report reads Friday's sessions to that close, so the print is the close, not a feed that stopped early.
+    const sessions = indexSessionToVerifiedClose(close, saturday)!;
+    expect([sessions.current.end, sessions.regular.at(-1)!.end]).toEqual([Date.parse("2026-11-27T18:15:00Z"), Date.parse("2026-11-27T18:15:00Z")]);
+    expect(sessions.regular[0]).toEqual(window("2026-11-26"));
+    expect(indexSessionToVerifiedClose(vix({ lastUpdated: Date.parse("2026-11-27T18:05:00Z") }), saturday)!.current).toEqual(friday);
     // A full session's close is 15:15 Chicago, 15 minutes past the bell.
     const wednesday = vix({ lastUpdated: Date.parse("2026-11-25T21:15:00Z"), changeSessionDate: "2026-11-25" }, { fetchedAt: "2026-11-25T23:00:00Z" });
     expect(verified({ ...wednesday, indexSession: { ...wednesday.indexSession!, current: window("2026-11-25"), regular: [window("2026-11-24"), window("2026-11-25")] } },

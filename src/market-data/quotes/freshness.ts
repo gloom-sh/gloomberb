@@ -1,4 +1,4 @@
-import type { Quote } from "../../types/financials";
+import type { Quote, QuoteIndexSession } from "../../types/financials";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import { formatUtcDayTime } from "../../utils/utc-time";
@@ -180,20 +180,43 @@ function indexCloseLagMs(windows: ReadonlyArray<{ start: number; end: number }>,
  * are untouched.
  */
 export function isVerifiedIndexSessionClose(quote: Quote, now = Date.now()): boolean {
-  if (!isIndexLevel(quote.instrumentType) || isYieldIndexSymbol(quote.symbol)) return false;
-  if (quote.marketState !== "CLOSED" || quote.sessionConfidence !== "explicit" || !hasValidQuoteObservationTime(quote, now)) return false;
+  return verifiedIndexCloseTime(quote, now) != null;
+}
+
+/** When the index's verified close (isVerifiedIndexSessionClose) was set: 18:15 UTC for ^VIX on Fri 27 Nov 2026. Null for any other print. */
+function verifiedIndexCloseTime(quote: Quote, now: number): number | null {
+  if (!isIndexLevel(quote.instrumentType) || isYieldIndexSymbol(quote.symbol)) return null;
+  if (quote.marketState !== "CLOSED" || quote.sessionConfidence !== "explicit" || !hasValidQuoteObservationTime(quote, now)) return null;
   const printed = quote.lastUpdated;
   const closed = readClosedQuote(quote.indexSession);
   if (!closed || closed.asOf !== printed || closed.fetchedAt > now + quoteFutureToleranceMs()
-    || now - closed.fetchedAt > CLOSED_CONFIRMATION_MAX_AGE_MS) return false;
+    || now - closed.fetchedAt > CLOSED_CONFIRMATION_MAX_AGE_MS) return null;
   const venue = calendarVenue(quote);
-  if (!getPublishedUsEquityCalendarYears(venue) || isRegularSessionTime(venue, now) !== false) return false;
+  if (!getPublishedUsEquityCalendarYears(venue) || isRegularSessionTime(venue, now) !== false) return null;
   const latest = latestRegularSessionClose(venue, now);
-  if (!latest || zonedDateKey(printed, latest.timeZone) !== latest.date || printed > now) return false;
+  if (!latest || zonedDateKey(printed, latest.timeZone) !== latest.date || printed > now) return null;
   const windows = readWindows(quote.indexSession);
-  if (windows.some((window) => window.start <= now && now < window.end)) return false;
+  if (windows.some((window) => window.start <= now && now < window.end)) return null;
   const closes = latest.close + indexCloseLagMs(windows, venue, latest.timeZone);
-  return printed >= closes - INDEX_CLOSE_TOLERANCE_MS;
+  return printed >= closes - INDEX_CLOSE_TOLERANCE_MS ? closes : null;
+}
+
+/**
+ * An index quote's own sessions (readIndexSession), the day of a verified
+ * close (isVerifiedIndexSessionClose) ending at that close, so a report reads
+ * the print as the close: ^VIX's source ended Fri 27 Nov 2026 at the full
+ * day's 15:15 Chicago, and its 12:15 close read as a feed that stopped early
+ * (`last print`). The sessions as they are for any other quote.
+ */
+export function indexSessionToVerifiedClose(quote: Quote, now = Date.now()): QuoteIndexSession | null {
+  const session = readIndexSession(quote.indexSession);
+  const close = session ? verifiedIndexCloseTime(quote, now) : null;
+  if (!session || close == null) return session;
+  const printed = quote.lastUpdated;
+  const toClose = (window: QuoteIndexSession["current"]) => (
+    window.start <= printed && printed <= window.end && window.start < close && close < window.end ? { ...window, end: close } : window
+  );
+  return { ...session, current: toClose(session.current), regular: session.regular.map(toClose) };
 }
 
 /**
