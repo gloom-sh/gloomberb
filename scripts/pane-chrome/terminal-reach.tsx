@@ -1,6 +1,8 @@
 /** @jsxImportSource react */
+import { existsSync } from "fs";
 import { appendFile, mkdir, rm } from "fs/promises";
 import { join, resolve } from "path";
+import { findAbsorbedPlugin } from "../../src/plugins/absorbed";
 import { takeOption, writeFreshInstallConfig } from "../tui-benchmark-harness";
 import { cacheDir } from "./browser";
 import { checkoutPlugin, pluginLock } from "./plugin-lock";
@@ -27,9 +29,11 @@ import { argument, createReplay, fallbackInstance, readCatalog, serveWebApp, sha
  * installed plugin, each of their functions opened the same way.
  *
  *   bun run check:terminal-reach [--only TOP,CHG] [--shard 0/2] [--replay <dir>] [--record]
- *                                [--registry] [--width 110] [--height 24] [--out <dir>] [--list]
+ *                                [--registry] [--jobs 3] [--width 110] [--height 24] [--out <dir>] [--list]
  *
  * `--list` prints the functions it would open (token, pane, plugin) and stops.
+ * `--jobs 3` runs this shard as three processes at once, each an app of its
+ * own on a third of the functions.
  *
  * A view with content out of reach fails the run, unless
  * `src/architecture/ui-tokens-allowlist.json` allows `reach` for the
@@ -49,7 +53,8 @@ const offline = !args.includes("--record");
 const withRegistry = args.includes("--registry");
 const replayDir = resolve(takeOption(args, "--replay") ?? cacheDir("ui-tokens-replay"));
 const replay = createReplay(replayDir, { offline });
-const home = cacheDir("terminal-reach-home");
+const jobs = Math.max(1, Number(takeOption(args, "--jobs") ?? 1));
+const home = cacheDir(`terminal-reach-home-${shardIndex}of${shardCount}`);
 
 interface SweepEntry extends CatalogEntry {
   /** The registry plugin a function comes from; built-in functions have none. */
@@ -62,6 +67,103 @@ interface ViewResult {
   paneId: string;
   view: string;
   unreachable: Array<{ rows: number; text: string; path: string }>;
+}
+
+interface Outcome {
+  results: ViewResult[];
+  /** Functions the sweep failed on, with why. */
+  unopened: string[];
+  hiringFailures: string[];
+}
+
+/** The summary, printed and in the run's step summary, and the exit code: 1 when a built-in view cuts content off. */
+async function report({ results, unopened, hiringFailures }: Outcome): Promise<number> {
+  const allowlist: Record<string, Array<{ measure: string; why: string }>> = await Bun.file(join(root, "src/architecture/ui-tokens-allowlist.json")).json();
+  const cut = results.filter((result) => result.unreachable.length > 0 && !(allowlist[result.token] ?? []).some((entry) => entry.measure === "reach"));
+  // A registry plugin's views draw the plugin's code at the snapshot's commit: what they cut is for its author.
+  const failing = cut.filter((result) => !result.plugin);
+  const pluginWarnings = cut.filter((result) => result.plugin);
+  const describeCut = (result: ViewResult) => result.unreachable.map((entry) => `- ${result.token} ${result.view}: ${entry.rows} rows of "${entry.text}" past the bottom of ${entry.path}`);
+  const lines = [
+    "## Reach in the terminal",
+    "",
+    `${results.length} views of ${new Set(results.map((result) => result.token)).size} functions at ${width}x${height} cells.`,
+    failing.length
+      ? `**${failing.length} views draw content out of reach.** Put a body taller than its box in a ScrollBox or DetailScrollBody (docs/pane-conventions.md, Stack):`
+      : "Every view's content can be scrolled to.",
+    ...failing.flatMap(describeCut),
+    ...(pluginWarnings.length ? ["", `Registry plugins' own views with content out of reach (warnings, for their authors): ${pluginWarnings.length}`, ...pluginWarnings.flatMap((result) => describeCut(result).map((line) => `${line} (${result.plugin})`))] : []),
+    ...(hiringFailures.length ? ["", "**A Hiring company's tabs on invented data did not scroll as they should:**", ...hiringFailures.map((failure) => `- ${failure}`)] : []),
+    ...(unopened.length ? ["", `Not measured (the sweep failed on them): ${unopened.join(", ")}.`] : []),
+  ];
+  const summary = lines.join("\n");
+  console.log(`\n${summary}`);
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
+  return failing.length || hiringFailures.length ? 1 : 0;
+}
+
+const builtInCatalog: SweepEntry[] = readCatalog(root, cacheDir(`terminal-reach-catalog-${shardIndex}of${shardCount}`));
+const builtInTokens = new Set(builtInCatalog.map((entry) => entry.token));
+const inShard = (entry: SweepEntry) => shardOf(entry.token, shardCount) === shardIndex && (!only || only.includes(entry.token));
+// Scoped to built-in functions alone, the registry is not checked out.
+const wantsRegistry = withRegistry && (!only || only.some((token) => !builtInTokens.has(token)));
+const pluginsDir = cacheDir("ui-audit-plugins");
+
+/**
+ * The registry's plugins at the snapshot's commits (plugin-lock.ts), checked out and linked to this
+ * checkout's host packages; with TERMINAL_REACH_REGISTRY_READY, as a parent process left them.
+ */
+async function registryPluginDirs(): Promise<string[]> {
+  await mkdir(pluginsDir, { recursive: true });
+  const lock = await pluginLock(replayDir, pluginsDir);
+  const ready = !!process.env.TERMINAL_REACH_REGISTRY_READY;
+  const dirs: string[] = [];
+  for (const plugin of lock.plugins) {
+    // Built in again under the same id; loading time leaves out any other built-in id.
+    if (findAbsorbedPlugin({ id: plugin.id })) continue;
+    const kept = join(pluginsDir, plugin.repo.split("/")[1]!);
+    const dir = ready ? (existsSync(join(kept, "package.json")) ? kept : null) : await checkoutPlugin(plugin, pluginsDir);
+    if (dir) dirs.push(dir);
+    else if (!ready) console.warn(`Left out ${plugin.id}: could not fetch ${plugin.repo}@${plugin.commit.slice(0, 12)}`);
+  }
+  if (!ready) {
+    const { linkHostPackages } = await import("../../src/plugins/host-link");
+    // Linked once all are checked out: a plugin's peer may come after it.
+    for (const dir of dirs) linkHostPackages(dir, undefined, pluginsDir);
+  }
+  return dirs;
+}
+
+if (jobs > 1) {
+  // A function in shard s of n is in shard s + k*n of n*jobs for one k: a hash mod n*jobs, mod n, is the hash mod n.
+  const rest: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] === "--shard" || args[index] === "--jobs") index += 1;
+    else if (!/^--(shard|jobs)=/.test(args[index]!)) rest.push(args[index]!);
+  }
+  // Checked out once, here, rather than by every process at the same time; one clock for all of them.
+  if (wantsRegistry) await registryPluginDirs();
+  await replay.clock();
+  await mkdir(out, { recursive: true });
+  if (shardCount === 1) await rm(join(out, "frames"), { recursive: true, force: true });
+  const outcomes = Array.from({ length: jobs }, (_, k) => join(out, `outcome-${shardIndex + k * shardCount}of${shardCount * jobs}.json`));
+  const children = outcomes.map((outcome, k) => Bun.spawn(
+    [process.execPath, import.meta.path, ...rest, "--shard", `${shardIndex + k * shardCount}/${shardCount * jobs}`],
+    { stdout: "inherit", stderr: "inherit", env: { ...process.env, TERMINAL_REACH_OUTCOME: outcome, TERMINAL_REACH_REGISTRY_READY: wantsRegistry ? "1" : "" } },
+  ));
+  const codes = await Promise.all(children.map((child) => child.exited));
+  const merged: Outcome = { results: [], unopened: [], hiringFailures: [] };
+  for (const [k, outcome] of outcomes.entries()) {
+    const file = Bun.file(outcome);
+    if (codes[k] !== 0 || !(await file.exists())) { merged.unopened.push(`shard ${shardIndex + k * shardCount}/${shardCount * jobs} (exited ${codes[k]})`); continue; }
+    const part: Outcome = await file.json();
+    merged.results.push(...part.results);
+    merged.unopened.push(...part.unopened);
+    merged.hiringFailures.push(...part.hiringFailures);
+    await rm(outcome, { force: true });
+  }
+  const failed = codes.some((code) => code !== 0);
+  process.exit(Math.max(await report(merged), failed ? 1 : 0));
 }
 
 // The replay's clock, restarted for each function as a page load restarts it on the web.
@@ -88,9 +190,6 @@ Object.assign(process.env, {
   DO_NOT_TRACK: "1",
 });
 
-const builtInCatalog: SweepEntry[] = readCatalog(root, cacheDir("terminal-reach-catalog"));
-const inShard = (entry: SweepEntry) => shardOf(entry.token, shardCount) === shardIndex && (!only || only.includes(entry.token));
-
 const { setConfigStoreHost, initDataDir } = await import("../../src/data/config/store");
 const nodeConfigStoreHost = await import("../../src/data/config/store/node");
 const { setCurrentPluginTarget } = await import("../../src/plugins/current-target");
@@ -110,7 +209,6 @@ const { App } = await import("../../src/app");
 const { createAppServices } = await import("../../src/core/app-services");
 const { getLoadablePlugins } = await import("../../src/plugins/catalog");
 const { loadExternalPlugin } = await import("../../src/plugins/loader");
-const { linkHostPackages } = await import("../../src/plugins/host-link");
 const { ScrollBoxRenderable } = await import("@opentui/core");
 const { apiClient, setCloudApiFetchTransport } = await import("../../src/api-client");
 const { createTestJobsSummary } = await import("../../src/test-support/jobs");
@@ -118,29 +216,18 @@ const { createTestJobsSummary } = await import("../../src/test-support/jobs");
 type LoadedPlugin = NonNullable<Awaited<ReturnType<typeof loadExternalPlugin>>>;
 
 /**
- * The registry's plugins that are not built in, at the snapshot's commits, loaded as the terminal
- * loads an installed plugin, and their functions: a template's shortcut, or a pane with none.
+ * The registry's plugins that are not built in, loaded as the terminal loads an installed plugin,
+ * and their functions: a template's shortcut, or a pane with none.
  */
 async function registryPlugins(): Promise<{ loaded: LoadedPlugin[]; entries: SweepEntry[] }> {
   const builtInIds = new Set(getLoadablePlugins([]).map((plugin) => plugin.id));
   const builtInPanes = new Set(builtInCatalog.map((entry) => entry.paneId));
-  const pluginsDir = cacheDir("ui-audit-plugins");
-  await mkdir(pluginsDir, { recursive: true });
-  const lock = await pluginLock(replayDir, pluginsDir);
-  const dirs: string[] = [];
-  for (const plugin of lock.plugins) {
-    if (builtInIds.has(plugin.id)) continue;
-    const dir = await checkoutPlugin(plugin, pluginsDir);
-    if (dir) dirs.push(dir);
-    else console.warn(`Left out ${plugin.id}: could not fetch ${plugin.repo}@${plugin.commit.slice(0, 12)}`);
-  }
-  // Linked once all are checked out: a plugin's peer may come after it.
-  for (const dir of dirs) linkHostPackages(dir, undefined, pluginsDir);
   const loaded: LoadedPlugin[] = [];
   const entries: SweepEntry[] = [];
-  for (const dir of dirs) {
+  for (const dir of await registryPluginDirs()) {
     const result = await loadExternalPlugin(dir, "tui");
     if (!result || result.error) { console.warn(`Left out ${dir}: ${result?.error ?? "not a plugin"}`); continue; }
+    if (builtInIds.has(result.plugin.id)) continue;
     loaded.push(result);
     const { plugin } = result;
     const templated = new Set<string>();
@@ -156,15 +243,20 @@ async function registryPlugins(): Promise<{ loaded: LoadedPlugin[]; entries: Swe
   return { loaded, entries };
 }
 
-// Scoped to built-in functions alone, the registry is not checked out.
-const builtInTokens = new Set(builtInCatalog.map((entry) => entry.token));
-const registry = withRegistry && (!only || only.some((token) => !builtInTokens.has(token)))
+const registry = wantsRegistry
   ? await registryPlugins()
   : { loaded: [] as LoadedPlugin[], entries: [] as SweepEntry[] };
 const catalog = [...builtInCatalog, ...registry.entries].filter(inShard);
+const checksHiring = shardOf("JOBS", shardCount) === shardIndex && (!only || only.includes("JOBS"));
 if (args.includes("--list")) {
   for (const entry of catalog) console.log(`${entry.token}\t${entry.paneId}\t${entry.plugin ?? ""}`);
   app.stop();
+  process.exit(0);
+}
+// A shard --only leaves empty.
+if (!catalog.length && !checksHiring && process.env.TERMINAL_REACH_OUTCOME) {
+  app.stop();
+  await Bun.write(process.env.TERMINAL_REACH_OUTCOME, JSON.stringify({ results: [], unopened: [], hiringFailures: [] } satisfies Outcome));
   process.exit(0);
 }
 
@@ -291,8 +383,7 @@ async function openAlone(instance: Record<string, unknown>): Promise<string> {
   const id = `${instance.instanceId as string}-r${++opened}`;
   startedAt = RealDate.now();
   await setLayout(EMPTY);
-  await closeOverlays();
-  await settle(100, 1_000);
+  await settle(60, 600);
   trace(`open ${id}`);
   await setLayout({ dockRoot: { kind: "pane", instanceId: id }, instances: [{ ...instance, instanceId: id }], floating: [], detached: [] });
   await call("pane.focus", { paneId: id }).catch(() => {});
@@ -437,6 +528,8 @@ try {
       setup.mockInput.pressEnter();
       const after = await settle();
       if (after !== before) await recordView("detail");
+      // What Enter opened over the layout (a sign-in dialog) would sit over every tab.
+      await closeOverlays();
       const rootId = await openAlone(instance);
       for (const node of await tabsOf(rootId)) {
         const tabs = (node.metadata?.tabs ?? []).filter((tab) => !tab.disabled);
@@ -459,31 +552,15 @@ try {
     console.log(`${entry.token}: ${results.filter((result) => result.token === entry.token).length} views in ${Math.round((performance.now() - started) / 1000)}s`);
   }
   // Last, as signing in changes what other functions draw.
-  if (shardOf("JOBS", shardCount) === shardIndex && (!only || only.includes("JOBS"))) hiringFailures.push(...await checkHiringCompany());
+  if (checksHiring) hiringFailures.push(...await checkHiringCompany());
 } finally {
   setup.renderer.destroy();
   app.stop();
 }
 
-const allowlist: Record<string, Array<{ measure: string; why: string }>> = await Bun.file(join(root, "src/architecture/ui-tokens-allowlist.json")).json();
-const cut = results.filter((result) => result.unreachable.length > 0 && !(allowlist[result.token] ?? []).some((entry) => entry.measure === "reach"));
-// A registry plugin's views draw the plugin's code at the snapshot's commit: what they cut is for its author.
-const failing = cut.filter((result) => !result.plugin);
-const pluginWarnings = cut.filter((result) => result.plugin);
-const describeCut = (result: ViewResult) => result.unreachable.map((entry) => `- ${result.token} ${result.view}: ${entry.rows} rows of "${entry.text}" past the bottom of ${entry.path}`);
-const lines = [
-  "## Reach in the terminal",
-  "",
-  `${results.length} views of ${new Set(results.map((result) => result.token)).size} functions at ${width}x${height} cells.`,
-  failing.length
-    ? `**${failing.length} views draw content out of reach.** Put a body taller than its box in a ScrollBox or DetailScrollBody (docs/pane-conventions.md, Stack):`
-    : "Every view's content can be scrolled to.",
-  ...failing.flatMap(describeCut),
-  ...(pluginWarnings.length ? ["", `Registry plugins' own views with content out of reach (warnings, for their authors): ${pluginWarnings.length}`, ...pluginWarnings.flatMap((result) => describeCut(result).map((line) => `${line} (${result.plugin})`))] : []),
-  ...(hiringFailures.length ? ["", "**A Hiring company's tabs on invented data did not scroll as they should:**", ...hiringFailures.map((failure) => `- ${failure}`)] : []),
-  ...(unopened.length ? ["", `Not measured (the sweep failed on them): ${unopened.join(", ")}.`] : []),
-];
-const summary = lines.join("\n");
-console.log(`\n${summary}`);
-if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
-process.exit(failing.length || hiringFailures.length ? 1 : 0);
+// Run as one of --jobs, the parent reports for all of them.
+if (process.env.TERMINAL_REACH_OUTCOME) {
+  await Bun.write(process.env.TERMINAL_REACH_OUTCOME, JSON.stringify({ results, unopened, hiringFailures } satisfies Outcome));
+  process.exit(0);
+}
+process.exit(await report({ results, unopened, hiringFailures }));

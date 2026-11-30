@@ -178,7 +178,8 @@ jobs:
             bun run check:ui-tokens --shard "$((SHARD - 1))/2" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
           fi
 
-      # Recording, it reads live and keeps the terminal's reads in the snapshot beside the web's.
+      # Three apps at once on a third of the shard each. Recording, it reads live and keeps the
+      # terminal's reads in the snapshot beside the web's.
       - name: Hold terminal views to their reach
         if: ${{ !cancelled() && steps.keys.outcome == 'success' }}
         env:
@@ -188,9 +189,9 @@ jobs:
           RECORD: ${{ github.ref == 'refs/heads/main' && steps.snapshot.outputs.cache-hit != 'true' && '--record' || '' }}
         run: |
           if [ "$MODE" = scoped ] && [ -n "$ONLY" ]; then
-            bun run check:terminal-reach --registry --only "$ONLY" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
+            bun run check:terminal-reach --registry --jobs 3 --only "$ONLY" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
           else
-            bun run check:terminal-reach --registry --shard "$((SHARD - 1))/2" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
+            bun run check:terminal-reach --registry --jobs 3 --shard "$((SHARD - 1))/2" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
           fi
 
       - name: Keep this week's snapshot
