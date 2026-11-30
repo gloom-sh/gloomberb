@@ -41,3 +41,59 @@ export function rowViewportVisibility(top: number, bottom: number, viewportTop: 
   if (bottom <= viewportTop + 1 || top >= viewportBottom - 1) return "outside";
   return top >= viewportTop - 1 && bottom <= viewportBottom + 1 ? "whole" : "partial";
 }
+
+/** An element the bottom edge of a scrolling box cuts in a capture. */
+export interface BottomEdgeCut {
+  element: HTMLElement;
+  /** How far past the edge it runs, in px. */
+  over: number;
+  /** How much of it, from its top, a capture draws, in px: the lines it shows whole. 0 draws none of it. */
+  keep: number;
+}
+
+/**
+ * What the bottom edge of each scrolling box under `root` cuts, for a capture,
+ * which has no scrolling to bring the rest into view: a text box keeps the
+ * lines it shows whole, and a chart, a picture, a bar or a table row is drawn
+ * whole or not at all, so a capture never ends on half a line or on the top
+ * slice of a chart. A box whose content fits cuts nothing, and an element that
+ * starts above its box (taller than the box) keeps what shows. A table's own
+ * scrolling body is left to its rows' rule (hideCutRows). Self-contained so the
+ * screenshot runner can evaluate it in the browser.
+ */
+export function bottomEdgeCuts(root: Element): BottomEdgeCut[] {
+  const drawnWhole = [
+    '[data-gloom-role="composite-chart"]', '[data-gloom-role="data-table-row"]', '[data-gloom-role="data-table-section-header"]',
+    '[data-gloom-role="desktop-list-row"]', '[data-gloom-row="true"]', "canvas", "svg", "img", "video",
+  ].join(", ");
+  const cuts: BottomEdgeCut[] = [];
+  const seen = new Set<Element>();
+  for (const box of Array.from(root.querySelectorAll("[data-gloom-scrollbar-y]"))) {
+    if (!(box instanceof HTMLElement) || box.getAttribute("data-gloom-role") === "data-table-body-scroll") continue;
+    if (box.scrollHeight <= box.clientHeight + 1) continue;
+    const area = box.getBoundingClientRect();
+    const top = area.top + box.clientTop;
+    const bottom = top + box.clientHeight;
+    const visit = (element: Element): void => {
+      if (!(element instanceof HTMLElement) || seen.has(element)) return;
+      const rect = element.getBoundingClientRect();
+      // Wholly above or below the edge: the edge cuts nothing of it.
+      if (rect.height <= 0 || rect.bottom <= bottom + 1 || rect.top >= bottom - 1) return;
+      const children = Array.from(element.children);
+      const whole = element.matches(drawnWhole);
+      // A text box: its words are inline runs, so it is cut by its lines.
+      const text = !whole && children.every((child) => getComputedStyle(child).display === "inline");
+      if (!whole && !text) {
+        children.forEach(visit);
+        return;
+      }
+      seen.add(element);
+      if (rect.top < top - 1) return;
+      const line = text ? Number.parseFloat(getComputedStyle(element).lineHeight) || rect.height : rect.height;
+      const lines = Math.floor((bottom - rect.top + 1) / line);
+      cuts.push({ element, over: rect.bottom - bottom, keep: Math.min(rect.height, Math.max(0, lines * line)) });
+    };
+    Array.from(box.children).forEach(visit);
+  }
+  return cuts;
+}
