@@ -1749,8 +1749,8 @@
   {
    "code": "SB",
    "name": "Status bar",
-   "description": "Toggle the status bar",
-   "detail": "Shows or hides the status bar at the bottom.",
+   "description": "Toggle the shortcuts bar",
+   "detail": "Shows or hides the keyboard shortcuts bar at the bottom.",
    "category": "app",
    "lesson": "/academy/terminal-and-workspace/how-the-terminal-works/make-it-yours"
   },
@@ -2841,10 +2841,13 @@
     {
      "type": "list",
      "items": [
-      "`TEAM invite link`: a link that lasts seven days, optionally capped to a number of uses.",
-      "`TEAM invite @name`: someone on Gloom. They accept from `TEAM`.",
-      "An email address: someone not on Gloom yet."
+      "In the terminal, run `TEAM invite link` and share the resulting link.",
+      "In your [Gloom account](/cloud/account?view=teams), open Teams, select your team, then choose **Invite links** → **New link** and share the resulting link."
      ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Invite links last seven days by default."
     },
     {
      "type": "paragraph",
