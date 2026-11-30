@@ -17,7 +17,7 @@ import { t, tf } from "../../../i18n";
 import { colors } from "../../../theme/colors";
 import { Box, ScrollBox, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../ui";
 import { useOptionalDialog } from "../../../ui/dialog";
-import { formatTimeAgo } from "../../../utils/datetime-format";
+import { formatShortDate } from "../../../utils/datetime-format";
 import { ProWall, SignInWall } from "../cloud/auth-actions";
 import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { usePlanAccess } from "../../../api-client/plan-access";
@@ -526,6 +526,8 @@ export function EquityDiagnosticView({ focused, width, height }: {
     { id: "manage-account", label: t("Manage account"), onSelect: openPlan },
   ] : null, [openPlan, openUpgrade, previewShown]);
 
+  const generatedDay = report && new Date(report.generatedAt).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)
+    ? formatShortDate(report.generatedAt, { utc: true, year: false }) : null;
   usePaneFooter(FOOTER_ID, () => ({
     info: [
       ...(loading ? [{ id: "loading", parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
@@ -534,13 +536,13 @@ export function EquityDiagnosticView({ focused, width, height }: {
         ? [{ id: "partial", parts: [{ text: t("partial"), tone: "warning" as const }] }]
         : []),
       ...(report?.stale ? [{ id: "stale", parts: [{ text: t("stale"), tone: "warning" as const }] }] : []),
-      ...(report?.cached && !report.stale ? [{ id: "cached", parts: [{ text: t("cached"), tone: "muted" as const }] }] : []),
-      ...(report ? [{ id: "generated", parts: [{ text: tf("generated {age}", { age: formatTimeAgo(report.generatedAt) }), tone: "muted" as const }] }] : []),
+      // The day the report was written, when it is not today's.
+      ...(generatedDay ? [{ id: "generated", parts: [{ text: tf("generated {age}", { age: generatedDay }), tone: "muted" as const }] }] : []),
     ],
     hints: sources.length > 0
       ? [{ id: "source", key: "o", label: "pen source", title: sources.length > 1 ? "Open Source…" : "Open Source", onPress: openSource }]
       : [],
-  }), [failure, loading, openSource, report, sources.length]);
+  }), [failure, generatedDay, loading, openSource, report, sources.length]);
 
   const contentWidth = Math.max(12, width - 2);
 

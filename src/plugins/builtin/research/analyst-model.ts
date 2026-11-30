@@ -1,7 +1,6 @@
 import type { DataTableColumn, PaneFooterSegment } from "../../../components";
 import type { AnalystRatingRecord, AnalystResearchData, Quote } from "../../../types/financials";
 import { resolveCurrencyUnit } from "../../../utils/currency-units";
-import { formatRelativeTime } from "../../../utils/datetime-format";
 import { MISSING_VALUE, displayWidth, formatCurrency, formatNumber, formatPercent } from "../../../utils/format";
 import { compareSortValues, type SortDirection } from "../../../utils/sort-values";
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
@@ -523,13 +522,6 @@ function buildAnalystStatusSegments(
       ],
     });
     if (delay) segments.push(delayedFooterSegment({ id: "analyst-reference-delay", detail: `Price ${reference.freshness}`, delay }));
-  }
-
-  if (!data.stale && data.fetchedAt) {
-    segments.push({
-      id: "analyst-fetched",
-      parts: [{ text: `fetched ${formatRelativeTime(data.fetchedAt)} ago`, tone: "muted" }],
-    });
   }
 
   return segments;
