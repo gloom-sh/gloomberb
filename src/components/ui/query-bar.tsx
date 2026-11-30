@@ -75,6 +75,12 @@ export interface QueryBarSelectFilter<T extends string = string> extends QueryBa
    * filters only.
    */
   chartRange?: boolean;
+  /**
+   * The choice says what the view shows (FA's statement), not how it is
+   * narrowed: a rendered-view report names it in its heading, as it names the
+   * open tab.
+   */
+  heading?: boolean;
 }
 
 export interface QueryBarMultiFilter extends QueryBarFilterBase {
@@ -451,12 +457,14 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
     ...filters.flatMap((filter) => {
       if (filter.kind === "text" || filter.kind === "toggle" || filter.kind === "multi") return [];
       const current = filter.options.find((option) => option.value === filter.value);
-      return [{ id: filter.id, value: String(filter.value), label: current?.label ?? null }];
+      return [{ id: filter.id, value: String(filter.value), label: current?.label ?? null, ...filter.heading ? { heading: true } : {} }];
     }),
     ...(view ? [{
       id: "view",
       value: String(view.value),
       label: view.options.find((option) => option.value === view.value)?.label ?? null,
+      // A nested tab strip's choice is the open tab.
+      ...view.start ? { heading: true } : {},
     }] : []),
   ];
 

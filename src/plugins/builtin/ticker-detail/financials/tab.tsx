@@ -111,11 +111,13 @@ function financialGroupNameCell(
   row: Extract<FinancialTableRow, { kind: "group" }>,
   color: string,
   attributes: number,
-): Pick<DataTableCell, "text" | "contentWidth" | "content"> {
+): Pick<DataTableCell, "text" | "reportText" | "contentWidth" | "content"> {
   const indent = " ".repeat(row.depth * 2);
   const marker = row.toggleable ? (row.expanded ? "\u25be" : "\u25b8") : " ";
   return {
     text: `${indent}${marker} ${row.unitLabel}`,
+    // A report reads the line's name; the marker is a control drawn beside it.
+    reportText: row.unitLabel,
     contentWidth: Math.max(1, displayWidth(indent)) + 1 + displayWidth(marker) + 1 + displayWidth(row.unitLabel),
     content: (
       <Box flexDirection="row" alignItems="center" gap={1}>
@@ -626,14 +628,14 @@ export function ResolvedFinancialsTab({
       filters={[
         // The ratio tabs sit behind one Ratios segment, so the statement strip
         // keeps its width; the open ratio tab is picked beside it.
-        { id: "statement", label: "Statement", inline: true,
+        { id: "statement", label: "Statement", inline: true, heading: !ratioTab,
           value: ratioTab ? RATIOS_SEGMENT : section.key,
           options: [
             ...FINANCIAL_SUB_TABS.map((tab) => ({ label: tab.name, value: tab.key })),
             { label: "Ratios", value: RATIOS_SEGMENT },
           ],
           onChange: (value: string) => selectSection(value === RATIOS_SEGMENT ? lastRatioKey : value) },
-        ...(ratioTab ? [{ id: "ratio", label: "Ratio",
+        ...(ratioTab ? [{ id: "ratio", label: "Ratio", heading: true,
           value: ratioTab.key,
           options: RATIO_TABS.map((tab) => ({ label: tab.name, value: tab.key })),
           onChange: selectSection }] : []),

@@ -82,18 +82,35 @@ function proseLines(render: PaneScreenshotResult["render"], title: string): stri
 const HEADING_SYMBOLS = 3;
 
 /**
+ * The labels a node says the view is open on, each with how far in it sits: a tab row's active tab (0), a query bar's
+ * nested tab (1), then its heading choices (2). Nodes register inner first, so the depth puts them in reading order.
+ */
+function openViewLabels(node: RemoteUiNodeSnapshot): Array<{ depth: number; label: unknown }> {
+  const metadata = node.metadata;
+  if (!metadata) return [];
+  if (node.role === "tabs") {
+    const { activeValue, tabs } = metadata as { activeValue?: unknown; tabs?: unknown };
+    const active = Array.isArray(tabs) ? tabs.find((tab) => isRecord(tab) && tab.value === activeValue) : undefined;
+    return isRecord(active) ? [{ depth: 0, label: active.label }] : [];
+  }
+  if (node.role === "query-bar") {
+    const { selections } = metadata as { selections?: unknown };
+    return Array.isArray(selections) ? selections.flatMap((choice) => isRecord(choice) && choice.heading === true
+      ? [{ depth: choice.id === "view" ? 1 : 2, label: choice.label }] : []) : [];
+  }
+  return [];
+}
+
+/**
  * A rendered-view report's heading: the view's title, the tickers it shows and the tabs it is open on, as a reader
- * who cannot see the pane needs them (`Ticker Research · 9988:HKEX · Financials · Balance Sheet`). A tab the title
- * already names (CCASS's) is not said twice.
+ * who cannot see the pane needs them (`Ticker Research · 9988:HKEX · Financials · Statements · Balance Sheet`). A tab
+ * the title already names (CCASS's) is not said twice.
  */
 function renderedReportHeading(title: string, symbols: readonly string[], semanticUi: readonly RemoteUiNodeSnapshot[]): string {
   const parts = [title, ...symbols.length <= HEADING_SYMBOLS ? symbols : []];
-  for (const node of semanticUi) {
-    if (node.role !== "tabs" || !node.metadata) continue;
-    const { activeValue, tabs } = node.metadata as { activeValue?: unknown; tabs?: unknown };
-    const active = Array.isArray(tabs) ? tabs.find((tab) => isRecord(tab) && tab.value === activeValue) : undefined;
-    const label = isRecord(active) && typeof active.label === "string" ? active.label.trim() : "";
-    if (label && !parts.some((part) => part.toLowerCase().includes(label.toLowerCase()))) parts.push(label);
+  for (const { label } of semanticUi.flatMap(openViewLabels).sort((a, b) => a.depth - b.depth)) {
+    const text = typeof label === "string" ? label.trim() : "";
+    if (text && !parts.some((part) => part.toLowerCase().includes(text.toLowerCase()))) parts.push(text);
   }
   return parts.join(" · ");
 }
