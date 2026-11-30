@@ -72,7 +72,7 @@ const ASSET_DATA_OPERATION_SPECS: Readonly<Record<string, AssetDataOperationSpec
   },
   getIssuerListings: {
     summary: "Every listing of the company a listing belongs to",
-    fields: [required("symbol", "string"), optional("exchange", "string")],
+    fields: [required("symbol", "string"), optional("exchange", "string"), optional("related", "boolean")],
   },
   getTickerChanges: { summary: "Symbol changes a listing went through", fields: [required("symbol", "string")] },
   getEarningsCalendar: { summary: "Upcoming and recent earnings dates", fields: [required("symbols", "array"), optional("context", "object")] },

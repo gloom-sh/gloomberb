@@ -73,8 +73,12 @@ export function assetDataProvider(provider: AssetDataProvider): AssetDataCapabil
       }, "query"),
       ...(provider.getSplitHistoryBatch ? { getSplitHistoryBatch: op((input: any) =>
         provider.getSplitHistoryBatch!(input.symbols ?? []), "query") } : {}),
-      ...(provider.getIssuerListings ? { getIssuerListings: op((input: any, { signal }) =>
-        provider.getIssuerListings!(input.symbol, input.exchange, signal ? { signal } : undefined), "query") } : {}),
+      ...(provider.getIssuerListings ? { getIssuerListings: op((input: any, { signal }) => {
+        const opts: { signal?: AbortSignal; related?: boolean } = {};
+        if (input.related) opts.related = true;
+        if (signal) opts.signal = signal;
+        return provider.getIssuerListings!(input.symbol, input.exchange, Object.keys(opts).length > 0 ? opts : undefined);
+      }, "query") } : {}),
       getTickerChanges: op((input: any) => provider.getTickerChanges?.(input.symbol) ?? Promise.resolve(null), "query"),
       getEarningsCalendar: op((input: any) => {
         if (!provider.getEarningsCalendar) throw new Error(`${provider.name} does not provide earnings calendar.`);

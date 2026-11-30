@@ -1002,10 +1002,15 @@ export class CloudDataApi {
   }
 
   /** Every listing of the company a listing belongs to (RCI and RCI.B:TSX are Rogers); empty for one the service does not hold. */
-  getCloudIssuerListings(symbol: string, exchange = "", options: { signal?: AbortSignal } = {}): Promise<CloudMarketResponse<IssuerListings>> {
+  getCloudIssuerListings(
+    symbol: string,
+    exchange = "",
+    options: { signal?: AbortSignal; related?: boolean } = {},
+  ): Promise<CloudMarketResponse<IssuerListings>> {
     return this.request(queryPath("/market/issuer-listings", {
       symbol: symbol.trim().toUpperCase(),
       exchange: exchange.trim().toUpperCase() || undefined,
+      related: options.related ? "1" : undefined,
     }), signalInit(options.signal));
   }
 

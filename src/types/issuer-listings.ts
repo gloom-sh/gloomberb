@@ -5,18 +5,30 @@
  */
 
 /** One listing, written as the service writes it: bare on a US venue (RCI), SYMBOL:EXCHANGE elsewhere (RCI.B:TSX). */
-interface IssuerListing {
+export interface IssuerListing {
   symbol: string;
   /** The canonical venue code. */
   exchange: string;
   name: string;
   /** The company's primary line. */
   primary: boolean;
+  /** Verified security ISIN when supplied by the related-listings directory. */
+  isin?: string;
+  /** True when this listing is a depositary receipt (ADR, GDR, CEDEAR). */
+  depositary?: boolean;
+  /** Underlying ordinary ISIN when this listing is a depositary receipt. */
+  underlyingIsin?: string;
+  /** Ordinary shares represented by one receipt (e.g. 5 for 1 ADR = 5 shares, 0.05 for 20 CEDEARs = 1 share). */
+  sharesPerReceipt?: number;
+  /** True when the listing comes from the supplemental trading-lines directory rather than company_universe. */
+  directoryOnly?: boolean;
   /** The shares one lot trades in, where the line's exchange states it (an HKEX or SGX line); absent elsewhere. */
   boardLot?: number;
 }
 
 export interface IssuerListings {
+  /** The resolved listing for a related-listings navigation lookup, in directory symbol format. */
+  requestedSymbol?: string;
   /** The service's key for the company (cik:733099). */
   issuer: string;
   name: string;
