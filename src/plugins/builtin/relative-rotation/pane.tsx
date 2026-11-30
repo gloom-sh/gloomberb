@@ -62,7 +62,8 @@ const PALETTE = [
 // The observation week is the same for every row, so it lives in the footer.
 // Percentiles rank against the trailing year of weekly readings.
 const COLUMNS: DataTableColumn[] = [
-  { id: "symbol", label: "ETF", width: 7, align: "left" },
+  // Wide enough for a coin's pair (DOGE-USD, MATIC-BTC), not just a sector fund's code.
+  { id: "symbol", label: "SYMBOL", width: 9, align: "left" },
   { id: "label", label: "NAME", width: 16, flexGrow: 1, align: "left" },
   { id: "quadrant", label: "QUADRANT", width: 10, align: "left" },
   { id: "strength", label: "STRENGTH", width: 10, align: "right" },

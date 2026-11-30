@@ -1450,7 +1450,10 @@ The latest eligible benchmark daily observation in each completed Friday-ending
 week defines the required date for peers. The current week is excluded. The final session must match the existing published NYSE/Nasdaq closure calendar;
 a Thursday is accepted only for a verified Friday closure. Unknown venues and years
 are unavailable, and a missing expected weekly close is flagged. Earlier history
-outside the published calendar does not enter the model. Missing or contradictory closes break continuity; no forward-fill,
+outside the published calendar does not enter the model. A crypto benchmark
+(`--benchmark BTC-USD`) trades every day, so its weeks end Sunday 24:00 UTC: each
+week's close is its Sunday daily close, and every symbol needs a close on that day
+(a stock against BTC-USD has none and says so). Missing or contradictory closes break continuity; no forward-fill,
 zero price or cross-currency comparison is allowed. Seventeen consecutive matched
 weekly closes are needed for momentum. Returned history identity and currency are
 checked against the requested listing and quote metadata. Stale histories keep

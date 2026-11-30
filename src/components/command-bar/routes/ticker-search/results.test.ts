@@ -89,9 +89,15 @@ test("\"full\" runs Fullscreen Pane: a line that stopped trading goes last, and 
   expect(wordNamesCommand("maxim", [fullscreen])).toBe(true);
   expect(orderListResults(rows, { sectionOrder: "app-first", categoryPriorities: exactMatchAfterCommands() }).map((item) => item.id))
     .toEqual(["fullscreen", "eq-full"]);
-  // Capitals are a ticker, and three letters are too few to name a command.
+  // Capitals are a ticker, and three letters name a command only as its whole word: "ask" is Ask Gloom, above EQ ASK.
   expect(wordNamesCommand("FULL", [fullscreen])).toBe(false);
   expect(wordNamesCommand("ful", [fullscreen])).toBe(false);
+  const askGloom = { ...resultItem("pane-template:askg", "Ask Gloom", "", "command"), category: "Panes", shortcutQuery: "ASKG" };
+  expect(wordNamesCommand("ask", [askGloom])).toBe(true);
+  expect(wordNamesCommand("ASK", [askGloom])).toBe(false);
+  const ask = { ...resultItem("eq-ask", "ASK", "SET", "search"), category: "Other Listings" };
+  expect(orderListResults(mergePlainRootTickerResults("ask", [ask], [askGloom]), { sectionOrder: "app-first", categoryPriorities: exactMatchAfterCommands() })
+    .map((item) => item.id)).toEqual(["pane-template:askg", "eq-ask"]);
   // A function's examples name no command: "nvda" is not EXPO's `NVDA=40%`.
   expect(wordNamesCommand("nvda", [{ ...resultItem("expo", "Exposure", "", "action"), shortcutQuery: "EXPO", searchText: "AAPL=60% NVDA=40%" }])).toBe(false);
   expect(orderListResults(rows, { sectionOrder: "app-first" }).map((item) => item.id)).toEqual(["eq-full", "fullscreen"]);

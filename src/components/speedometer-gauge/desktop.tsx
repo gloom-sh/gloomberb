@@ -3,7 +3,10 @@ import { Box } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
 import {
   compactSegmentLabel,
+  DESKTOP_GAUGE,
+  desktopGaugeLabel,
   formatGaugeValue,
+  gaugePoint,
   valueToDegrees,
   type SpeedometerGaugeProps,
 } from "./model";
@@ -11,26 +14,16 @@ import {
 const DESKTOP_VIEWBOX_WIDTH = 520;
 const DESKTOP_VIEWBOX_HEIGHT = 232;
 const DESKTOP_COMPACT_VIEWBOX_HEIGHT = 214;
-const DESKTOP_CENTER_X = 260;
-const DESKTOP_CENTER_Y = 182;
-const DESKTOP_ARC_RADIUS = 138;
+const { centerX: DESKTOP_CENTER_X, centerY: DESKTOP_CENTER_Y, arcRadius: DESKTOP_ARC_RADIUS, arcStroke: DESKTOP_ARC_STROKE } = DESKTOP_GAUGE;
 const DESKTOP_NEEDLE_RADIUS = 104;
 
 function SvgText(props: SVGProps<SVGTextElement>) {
   return createElement("text", props);
 }
 
-function polarToCartesian(centerX: number, centerY: number, radius: number, angleDegrees: number) {
-  const angleRadians = (angleDegrees - 90) * Math.PI / 180;
-  return {
-    x: centerX + radius * Math.cos(angleRadians),
-    y: centerY + radius * Math.sin(angleRadians),
-  };
-}
-
 function describeArc(centerX: number, centerY: number, radius: number, startAngle: number, endAngle: number): string {
-  const start = polarToCartesian(centerX, centerY, radius, endAngle);
-  const end = polarToCartesian(centerX, centerY, radius, startAngle);
+  const start = gaugePoint(centerX, centerY, radius, endAngle);
+  const end = gaugePoint(centerX, centerY, radius, startAngle);
   const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
   return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArcFlag} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
 }
@@ -52,7 +45,7 @@ export function DesktopSpeedometerGauge({
   const gaugeHeight = compact ? 9 : 12;
   const viewBoxHeight = compact ? DESKTOP_COMPACT_VIEWBOX_HEIGHT : DESKTOP_VIEWBOX_HEIGHT;
   const needleAngle = valueToDegrees(value, min, max);
-  const needleEnd = polarToCartesian(DESKTOP_CENTER_X, DESKTOP_CENTER_Y, DESKTOP_NEEDLE_RADIUS, needleAngle);
+  const needleEnd = gaugePoint(DESKTOP_CENTER_X, DESKTOP_CENTER_Y, DESKTOP_NEEDLE_RADIUS, needleAngle);
 
   return (
     <Box
@@ -82,24 +75,23 @@ export function DesktopSpeedometerGauge({
             )}
             fill="none"
             stroke={segment.color}
-            strokeWidth="22"
+            strokeWidth={DESKTOP_ARC_STROKE}
             strokeLinecap="butt"
             opacity={value >= segment.from && value <= segment.to ? 0.96 : 0.42}
           />
         ))}
         {segments.map((segment) => {
-          const midpoint = (valueToDegrees(segment.from, min, max) + valueToDegrees(segment.to, min, max)) / 2;
-          const point = polarToCartesian(DESKTOP_CENTER_X, DESKTOP_CENTER_Y, DESKTOP_ARC_RADIUS + 36, midpoint);
+          const label = desktopGaugeLabel(segment, min, max);
           return (
             <SvgText
               key={`label:${segment.label}`}
-              x={point.x}
-              y={point.y}
+              x={label.x}
+              y={label.y}
               fill={segment.color}
-              textAnchor="middle"
-              dominantBaseline="middle"
+              textAnchor={label.textAnchor}
+              dominantBaseline={label.dominantBaseline}
               fontFamily="inherit"
-              fontSize="14"
+              fontSize={DESKTOP_GAUGE.labelFontSize}
               fontWeight="700"
             >
               {compactSegmentLabel(segment)}
@@ -108,8 +100,8 @@ export function DesktopSpeedometerGauge({
         })}
         {[min, min + (max - min) * 0.25, min + (max - min) * 0.5, min + (max - min) * 0.75, max].map((tick) => {
           const angle = valueToDegrees(tick, min, max);
-          const outer = polarToCartesian(DESKTOP_CENTER_X, DESKTOP_CENTER_Y, DESKTOP_ARC_RADIUS + 16, angle);
-          const inner = polarToCartesian(DESKTOP_CENTER_X, DESKTOP_CENTER_Y, DESKTOP_ARC_RADIUS - 10, angle);
+          const outer = gaugePoint(DESKTOP_CENTER_X, DESKTOP_CENTER_Y, DESKTOP_ARC_RADIUS + 16, angle);
+          const inner = gaugePoint(DESKTOP_CENTER_X, DESKTOP_CENTER_Y, DESKTOP_ARC_RADIUS - 10, angle);
           return (
             <line key={tick} x1={inner.x} y1={inner.y} x2={outer.x} y2={outer.y} stroke={colors.textDim} strokeWidth="2" />
           );

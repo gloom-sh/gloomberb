@@ -3,6 +3,7 @@ import { historyStatistics } from "../../../components/chart/curve/model";
 import type { CloudPricePointPayload } from "../../../api-client/types";
 import { getSectorCollection } from "../sectors/sector-data";
 import { rotationQuadrant, rotationSeries, type RotationQuadrantName } from "../alerts/metric-model";
+import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
 import {
   canonicalExchange,
   normalizeSymbol,
@@ -103,17 +104,33 @@ function day(value: string) {
     ? parsed.toISOString().slice(0, 10)
     : null;
 }
-function weekEnd(date: string) {
+/** Friday for a market's week; Sunday for a coin's, which trades all week and closes it at 24:00 UTC. */
+const FRIDAY = 5,
+  SUNDAY = 0;
+/** The last day of the week a date is in: the Friday on or after it, or the Sunday for a coin's week. */
+function weekEnd(date: string, lastDay = FRIDAY) {
   const time = Date.parse(date),
     weekday = new Date(time).getUTCDay();
-  return new Date(time + ((5 - weekday + 7) % 7) * DAY)
+  return new Date(time + ((lastDay - weekday + 7) % 7) * DAY)
     .toISOString()
     .slice(0, 10);
 }
-/** A duplicate contradiction is a gap. A correction must be resolved by Cloud. */
+/**
+ * Whether a benchmark trades around the clock (BTC-USD, ETH-BTC): its weeks
+ * end with Sunday's UTC day, the close of the coin's week, where a market's
+ * end with its last session of the week.
+ */
+function rotationWeekEndsSunday(benchmark: RotationInstrument): boolean {
+  return isRoundTheClockCoin(benchmark.symbol, benchmark.exchange);
+}
+/**
+ * A duplicate contradiction is a gap. A correction must be resolved by Cloud.
+ * Weekend days are left out unless `weekends` (a coin's week, which closes on Sunday).
+ */
 export function rotationCloses(
   points: CloudPricePointPayload[],
   through: string,
+  weekends = false,
 ): Map<string, number> {
   const rows = new Map<string, number>();
   const invalid = new Set<string>();
@@ -121,7 +138,7 @@ export function rotationCloses(
     const date = day(point.date);
     if (!date || date > through) continue;
     const weekday = new Date(date).getUTCDay();
-    if (weekday === 0 || weekday === 6) continue;
+    if (!weekends && (weekday === 0 || weekday === 6)) continue;
     if (
       !Number.isFinite(point.close) ||
       point.close <= 0 ||
@@ -160,30 +177,31 @@ export function buildRotation(
   now = new Date(),
 ): RotationPayload {
   const today = now.toISOString().slice(0, 10);
-  // Exclude the current day and any week whose Friday has not completed.
+  // Exclude the current day and any week whose last day has not completed.
   const through = new Date(Date.parse(today) - DAY).toISOString().slice(0, 10);
-  const reference = rotationCloses(benchmark.points, through);
+  // A coin's week closes Sunday 24:00 UTC: its Sunday's daily close, there every week, so no calendar decides it.
+  const coinWeek = rotationWeekEndsSunday(benchmark.instrument);
+  const lastDay = coinWeek ? SUNDAY : FRIDAY;
+  const weekClose = (week: string) =>
+    coinWeek ? week : publishedWeekClose(week, benchmark.instrument.exchange);
+  const reference = rotationCloses(benchmark.points, through, coinWeek);
   const weekly = new Map<string, { date: string; close: number }>();
   for (const [date, close] of [...reference].sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
-    const week = weekEnd(date);
+    const week = weekEnd(date, lastDay);
     if (week <= through) weekly.set(week, { date, close });
   }
   for (const [week, point] of weekly) {
-    if (point.date !== publishedWeekClose(week, benchmark.instrument.exchange))
-      weekly.delete(week);
+    if (point.date !== weekClose(week)) weekly.delete(week);
   }
   const weekday = new Date(through).getUTCDay();
-  const lastFriday = new Date(
-    Date.parse(through) - ((weekday - 5 + 7) % 7) * DAY,
+  const lastWeekEnd = new Date(
+    Date.parse(through) - ((weekday - lastDay + 7) % 7) * DAY,
   )
     .toISOString()
     .slice(0, 10);
-  const expectedClose = publishedWeekClose(
-    lastFriday,
-    benchmark.instrument.exchange,
-  );
+  const expectedClose = weekClose(lastWeekEnd);
   const end = [...weekly.keys()].at(-1) ?? null;
   const weeks: string[] = [];
   if (end && weekly.size) {
@@ -196,8 +214,8 @@ export function buildRotation(
     benchmark.error,
     !expectedClose
       ? "Benchmark market calendar is outside published coverage."
-      : !weekly.has(lastFriday)
-        ? `Benchmark week ending ${lastFriday} is missing its verified ${expectedClose} close.`
+      : !weekly.has(lastWeekEnd)
+        ? `Benchmark week ending ${lastWeekEnd} is missing its verified ${expectedClose} close.`
         : null,
     benchmark.stale ? "Benchmark history is stale." : null,
     !benchmark.currency ? "Benchmark currency is unavailable." : null,
@@ -207,7 +225,12 @@ export function buildRotation(
   ].filter((x): x is string => !!x);
   const benchmarkUsable = !!benchmark.currency && !!asOf;
   const rows = instruments.map((source): RotationRow => {
-    const closes = rotationCloses(source.points, through);
+    const closes = rotationCloses(source.points, through, coinWeek);
+    // A listing with no Sunday closes (a stock against BTC-USD) has none on the coin's week closes.
+    const noSundays =
+      coinWeek &&
+      closes.size > 0 &&
+      ![...closes.keys()].some((date) => new Date(date).getUTCDay() === SUNDAY);
     // A benchmark with no usable weeks says so once in `gaps`; its rows are not to blame for it.
     const gaps = [
       source.error,
@@ -215,6 +238,9 @@ export function buildRotation(
       benchmarkUsable &&
       (source.currency !== benchmark.currency || !source.currency)
         ? "Price currency does not match the benchmark."
+        : null,
+      benchmarkUsable && noSundays
+        ? "No Sunday closes: a crypto benchmark's weeks end Sunday 24:00 UTC."
         : null,
     ].filter((x): x is string => !!x);
     const ratios = weeks.map((week) => {
@@ -259,6 +285,7 @@ export function buildRotation(
       Number.isFinite(latest.momentum);
     if (
       benchmarkUsable &&
+      !noSundays &&
       (!latest || latest.strength == null || latest.momentum == null)
     )
       gaps.push(

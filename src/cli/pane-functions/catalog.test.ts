@@ -172,6 +172,7 @@ test("the morning's European words lead to the index board, a question asked sig
     // A question no function answers gets none, not the closest noise (ECO, ATS and DOE; Time and Sales).
     expect(await ask("Why did airline stocks fall this week?")).toEqual([]);
     expect(await ask("Is now a good time to buy?")).toEqual([]);
+    expect((await ask("altcoin rotation vs BTC last week")).map(([command]) => command)).toEqual(["gloom fn RRG <symbol-list>"]);
     // A bank, an index or an indicator in capitals took the price functions as a ticker; RSI took the one-ticker functions from NVDA.
     expect(await ask("How has the RBNZ cash rate moved?")).toEqual([["gloom fn CBR", null], ["gloom fn GC --tab world", null], ["gloom fn ECO NZ", "ECO NZ"]]);
     expect(await ask("How did DXY do?")).toEqual([["gloom fn WEI", null]]);

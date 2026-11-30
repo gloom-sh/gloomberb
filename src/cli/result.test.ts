@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { printCliResult, serializeCliError, serializeCliResult, type CliResultRenderOptions } from "./result";
 import { windowTextRows } from "./row-window";
 import { printCliError } from "./errors";
+import { reportFailure } from "./pane-functions";
 import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
 import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
@@ -487,6 +488,47 @@ test("a warning, an export note and a command's own text print without the termi
   } finally {
     setCliColorEnabledOverride(null);
   }
+});
+
+describe("fn's exit on a report with no data", () => {
+  // `fn RRG ETH-USD,SOL-USD,DOGE-USD --benchmark BTC-USD` before a coin's week was read: every row its name and dashes.
+  const rrg = {
+    empty: false,
+    rowCount: 3,
+    symbols: ["ETH-USD", "SOL-USD", "DOGE-USD"],
+    unavailableSymbols: ["ETH-USD", "SOL-USD", "DOGE-USD"],
+    errors: ["Benchmark market calendar is outside published coverage."],
+  };
+  const table = (rows: (string | number)[][]) => ({
+    footer: [],
+    tables: [{ title: "Versus BTC-USD", columns: ["Symbol", "Name", "Quadrant", "Strength", "Pctl 1Y", "Momentum", "Pctl 1Y"], rows }],
+  });
+
+  test("fails a report whose every symbol is unavailable and whose rows hold names but no figure", () => {
+    const blank = table([
+      ["DOGE-USD", "DOGE-USD", "", "", "", "", ""],
+      ["ETH-USD", "ETH-USD", "", "", "", "", ""],
+      ["SOL-USD", "SOL-USD", "", "", "", "", ""],
+    ]);
+    expect(reportFailure(rrg, "fn RRG ETH-USD,SOL-USD,DOGE-USD", { tables: blank })).toEqual({
+      code: "no_data",
+      message: "fn RRG ETH-USD,SOL-USD,DOGE-USD: Benchmark market calendar is outside published coverage.",
+    });
+  });
+
+  test("a count of nothing is no figure: CORR's 0 shared observations for two symbols it read no bars of", () => {
+    const corr = {
+      footer: [],
+      tables: [{ title: "Correlation", columns: ["Pair", "Correlation", "Shared obs"], rows: [["QQQQX/ZZQZ", "", 0]] }],
+    };
+    const data = { empty: false, rowCount: 1, symbols: ["QQQQX", "ZZQZ"], unavailableSymbols: ["QQQQX", "ZZQZ"] };
+    expect(reportFailure(data, "fn CORR QQQQX,ZZQZ", { tables: corr })?.code).toBe("no_data");
+  });
+
+  test("a report with a figure for a symbol it names unavailable is a result", () => {
+    const read = table([["ETH-USD", "ETH-USD", "Lagging", 92.1, 16, 97.39, 33]]);
+    expect(reportFailure({ ...rrg, rowCount: 1 }, "fn RRG ETH-USD", { tables: read })).toBeNull();
+  });
 });
 
 describe("serializeCliError", () => {
