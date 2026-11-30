@@ -27,9 +27,11 @@ const COLUMNS: DataTableColumn[] = [
   { id: "company", label: "Reports", width: 24, flexGrow: 1, align: "left" },
   { id: "link", label: "Link", width: 13, align: "left" },
   { id: "holding", label: "Holding", width: 9, align: "left" },
-  { id: "pct", label: "Revenue share", width: 15, align: "right" },
+  // No row owes a share: most filings name a link without one.
+  { id: "pct", label: "Revenue share", width: 15, align: "right", mayBeBlank: true },
   { id: "move", label: "Avg move", width: 9, align: "right" },
-  { id: "holdingDate", label: "Holding reports", width: 16, align: "right" },
+  // No row owes it: the holding's own report is often outside the window.
+  { id: "holdingDate", label: "Holding reports", width: 16, align: "right", mayBeBlank: true },
 ];
 
 const SECOND_HOP_COLUMNS: DataTableColumn[] = [
@@ -41,7 +43,7 @@ const SECOND_HOP_COLUMNS: DataTableColumn[] = [
   { id: "holding", label: "Holding", width: 9, align: "left" },
   { id: "shares", label: "Share per hop", width: 28, align: "left" },
   { id: "move", label: "Avg move", width: 9, align: "right" },
-  { id: "holdingDate", label: "Holding reports", width: 16, align: "right" },
+  { id: "holdingDate", label: "Holding reports", width: 16, align: "right", mayBeBlank: true },
 ];
 const HOP_SEPARATOR = " › ";
 
