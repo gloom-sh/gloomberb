@@ -17,7 +17,7 @@ import { treasuryAuctionsHeadless } from "./headless";
 import { hkTendersReport } from "./hk-headless";
 import { colors } from "../../../theme/colors";
 import { Box, ScrollBox, Text, TextAttributes } from "../../../ui";
-import { formatRelativeAge, formatShortDate } from "../../../utils/datetime-format";
+import { formatShortDate } from "../../../utils/datetime-format";
 import { cycleSortPreference, nextHeaderSort } from "../../../utils/sort-values";
 import type { AuctionHistoryWindow } from "./client";
 import { AuctionMarketView, useAuctionMarketShell } from "./market-shell";

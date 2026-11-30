@@ -47,7 +47,7 @@ export function quoteSourceFooterSegment(
   const shown = [...quotes].filter((quote): quote is Quote => quote != null && quote.lastUpdated > 0);
   const freshness = quotesFreshness(shown, undefined, now, brokerName);
   if (!freshness) return null;
-  return sourceFooterSegment(dated ? freshness : { ...freshness, asOf: undefined }, { id });
+  return sourceFooterSegment(dated ? freshness : { ...freshness, asOf: null }, { id });
 }
 
 /**

@@ -15,7 +15,7 @@ import { getCachedGpuBoard, getCachedGpuModelPreviews, GPU_NOT_AVAILABLE, gpuPre
 import { GpuChanges } from "./changes";
 import { GpuEquities } from "./equities";
 import { GpuHistory } from "./history";
-import { GPU_TABS, gpuEquityModels, gpuFamilies, gpuFamily, gpuNoMatch, gpuTab, gpuTime } from "./model";
+import { GPU_TABS, gpuEquityModels, gpuFamilies, gpuFamily, gpuNoMatch, gpuTab } from "./model";
 import { observationFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 export function GpuPane(props: PaneProps) {

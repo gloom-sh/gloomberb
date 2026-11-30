@@ -29,7 +29,6 @@ import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { useDialog } from "../../../ui/dialog";
 import { isPlainKeyboardEvent } from "../../../utils/keyboard";
-import { formatRelativeAge } from "../../../utils/datetime-format";
 import { displayWidth } from "../../../utils/format";
 import { requiredGloomberb } from "../../../utils/semver";
 import { logFailure } from "../../../utils/log-failure";
@@ -449,7 +448,6 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
   const [registry, setRegistry] = useState<RegistryPlugin[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [stale, setStale] = useState(false);
-  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   // Bumped after any local change so the list is re-read from the host.
   const [localRevision, setLocalRevision] = useState(0);
   const [busy, setBusy] = useState<Busy>(null);
@@ -466,7 +464,6 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     void loadRegistry({ force }).then((result) => {
       setRegistry(result.plugins);
       setStale(result.stale);
-      setFetchedAt(result.fetchedAt);
       setStatus(result.error && result.plugins.length === 0 ? "error" : "ready");
     });
   }, []);
