@@ -157,7 +157,7 @@ export interface SignInWallProps {
 export function SignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, width = 0, height = 0, symbol, exchange }: SignInWallProps) {
   const { openCommandBar } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
-  const offer = useLockWall(lock, symbol, exchange);
+  const offer = useLockWall(lock, "sign-in", symbol, exchange);
   if (offer.pending || offer.none) return <LockState none={offer.none} />;
   const hint = [paneHint, offer.free].filter(Boolean).join(" ") || undefined;
   const title = needsVerification
@@ -202,24 +202,24 @@ export interface ProWallProps {
   title: string;
   /** What Pro unlocks here. */
   message: string;
-  /** The pane's lock, as its `fn` note has it: the wall names its free route for `symbol` after the message. */
+  /** The pane's lock, as its `fn` note has it: the wall names its free route for `symbol` in a line under the message. */
   lock?: ProLock;
 }
 
 /** The upgrade wall for a pane body that needs Pro; Manage account covers a plan the account already has. */
-export function ProWall({ placement, title, message: unlocks, lock, width, height, symbol, exchange }: ProWallProps) {
+export function ProWall({ placement, title, message, lock, width, height, symbol, exchange }: ProWallProps) {
   const openUpgrade = useCloudUpgradeAction(placement);
   const openPlan = useCloudPlanAction();
-  const offer = useLockWall(lock, symbol, exchange);
+  const offer = useLockWall(lock, "pro", symbol, exchange);
   if (offer.pending || offer.none) return <LockState none={offer.none} />;
-  const message = offer.free ? `${unlocks} ${offer.free}` : unlocks;
   // The status body carries the pane inset that a bare EmptyState lacks.
   return (
-    <WallTeaser placement={placement} title={title} message={message} width={width} height={height} symbol={symbol} exchange={exchange}>
+    <WallTeaser placement={placement} title={title} message={message} hint={offer.free} width={width} height={height} symbol={symbol} exchange={exchange}>
       <PaneStatusBody
         empty
         emptyTitle={title}
         emptyMessage={message}
+        emptyHint={offer.free}
         actions={<>
           <Button label={t("Upgrade to Pro")} onPress={openUpgrade} />
           <Button label={t("Manage account")} variant="secondary" onPress={openPlan} />

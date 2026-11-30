@@ -4,6 +4,7 @@ import { usePaneVisible } from "../../../state/app/activity";
 import { displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
 import { logFailure } from "../../../utils/log-failure";
 import { useAssetData } from "../../runtime";
+import type { PaneLock } from "../../../types/plugin";
 import { knownLockOffer, lockOffer, lockWallCopy, type LockOffer, type LockWallCopy, type ProLock } from "./pro-lock-note";
 
 /** A wall with nothing to add: it has no lock, or its routes could not be asked. */
@@ -15,11 +16,18 @@ const NOTHING: LockOffer = { free: null, uncovered: false };
  */
 const NEVER = new AbortController().signal;
 
+/**
+ * How often one wall asks its routes. An answer cut short (a read that failed
+ * or outran the deadline) is asked for again behind the wall it left, so a
+ * slow first read of a listing abroad still ends in what the lock offers.
+ */
+const MAX_ASKS = 3;
+
 export interface LockWall extends LockWallCopy {
   /**
-   * The lock's routes are being asked. The wall waits for them, a few
-   * seconds at most, so it never shows an ask it then takes back and its
-   * buttons never move under the pointer.
+   * The lock's routes are being asked for the first time. The wall waits for
+   * them, a few seconds at most, so it seldom shows an ask it then takes back
+   * and its buttons seldom move under the pointer.
    */
   pending: boolean;
 }
@@ -27,26 +35,29 @@ export interface LockWall extends LockWallCopy {
 /**
  * What a pane's wall says for its lock and the pane's ticker, decided as the
  * pane's `fn` note decides it (`lockOffer`): the free route to name, or that
- * no plan reads anything for the ticker. The routes are asked once the pane
- * is on screen, and an answer is kept a while, so a wall drawn again says the
- * same at once.
+ * no plan reads anything for the ticker. `gate` is the wall asking: the
+ * sign-in wall or the upgrade wall. The routes are asked once the pane is on
+ * screen, and an answer is kept a while, so a wall drawn again says the same
+ * at once.
  */
-export function useLockWall(lock: ProLock | undefined, symbol: string | null | undefined, exchange = ""): LockWall {
+export function useLockWall(lock: ProLock | undefined, gate: PaneLock["gate"], symbol: string | null | undefined, exchange = ""): LockWall {
   const marketData = useAssetData();
   const visible = usePaneVisible();
   const argument = symbol?.trim() || null;
   const key = `${argument ?? ""}\n${exchange}`;
-  const [asked, setAsked] = useState<{ lock: ProLock; key: string; offer: LockOffer } | null>(null);
-  const offer = !lock || !marketData ? NOTHING
-    : asked?.lock === lock && asked.key === key ? asked.offer
-      : knownLockOffer(lock, argument);
-  const pending = !offer;
+  const [asked, setAsked] = useState<{ lock: ProLock; key: string; offer: LockOffer; asks: number } | null>(null);
+  const mine = asked && asked.lock === lock && asked.key === key ? asked : null;
+  const asks = mine?.asks ?? 0;
+  // Every check it rests on answered: nothing more to ask.
+  const known = lock && marketData ? knownLockOffer(lock, argument) : NOTHING;
+  const offer = known ?? mine?.offer ?? null;
+  const ask = !known && asks < MAX_ASKS;
 
   useEffect(() => {
-    if (!lock || !marketData || !pending || !visible) return;
+    if (!lock || !marketData || !ask || !visible) return;
     let current = true;
     const settle = (answer: LockOffer) => {
-      if (current) setAsked({ lock, key, offer: answer });
+      if (current) setAsked({ lock, key, offer: answer, asks: asks + 1 });
     };
     lockOffer(lock, argument, {
       marketData,
@@ -62,8 +73,8 @@ export function useLockWall(lock: ProLock | undefined, symbol: string | null | u
       settle(NOTHING);
     });
     return () => { current = false; };
-  }, [lock, marketData, pending, visible, argument, key, exchange]);
+  }, [lock, marketData, ask, asks, visible, argument, key, exchange]);
 
   if (!offer) return { pending: true };
-  return { pending: false, ...(lock ? lockWallCopy(lock, offer, argument ? displayTickerKey(argument) : null) : {}) };
+  return { pending: false, ...(lock ? lockWallCopy(lock, offer, argument ? displayTickerKey(argument) : null, gate) : {}) };
 }

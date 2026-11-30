@@ -14,8 +14,13 @@ export async function filesForm(symbol: string, form: string, context: FreeRoute
     resolveHeadlessInstrument(context, symbol),
     resolveHeadlessIssuerListing(context, symbol),
   ]);
-  // A listing abroad whose company is unknown cannot be matched to a registrant, and `filings` says so.
-  if (listing.exchange && !listing.name) return false;
+  if (listing.exchange && !listing.name) {
+    // A quote that could not be read says nothing of the company: the check fails, so it is neither
+    // kept nor taken for an answer that the company files nothing.
+    await context.marketData.getQuote(ticker, listing.exchange);
+    // A listing abroad whose company is unknown cannot be matched to a registrant, and `filings` says so.
+    return false;
+  }
   const { filings } = await context.apiClient.getCloudSecFilings(
     { ticker, ...listing, forms: [form], limit: 1 },
     { signal: context.signal },

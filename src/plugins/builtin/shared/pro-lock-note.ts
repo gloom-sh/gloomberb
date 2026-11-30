@@ -185,14 +185,18 @@ export interface LockWallCopy {
 }
 
 /**
- * The wall's words for an offer. A wall that only asks for a free account
- * says its route needs no sign-in, since the account is free too.
+ * The wall's words for an offer, at the gate the wall stands for: the sign-in
+ * wall of a session that is missing or unverified, or the upgrade wall of a
+ * plan without access. A wall that only asks for a free account says its
+ * route needs no sign-in, since the account it asks for is free too.
  */
-export function lockWallCopy(pane: Pick<ProLock, "needs" | "noneFor">, offer: LockOffer, symbol: string | null): LockWallCopy {
+export function lockWallCopy(pane: Pick<ProLock, "needs" | "noneFor">, offer: LockOffer, symbol: string | null, gate: PaneLock["gate"]): LockWallCopy {
   const ticker = symbol ?? "<ticker>";
   if (offer.uncovered && pane.noneFor) return { none: pane.noneFor(ticker) };
   if (!offer.free) return {};
-  return { free: `${pane.needs === "sign-in" ? "No sign-in needed" : "Free"}: ${offer.free.wall(ticker)}.` };
+  // A plan refused at the server is Pro whatever the function usually asks for.
+  const pro = pane.needs !== "sign-in" || gate === "pro";
+  return { free: `${pro ? "Free" : "No sign-in needed"}: ${offer.free.wall(ticker)}.` };
 }
 
 /**

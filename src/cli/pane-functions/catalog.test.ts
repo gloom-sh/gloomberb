@@ -137,6 +137,8 @@ test("the morning's European words lead to the index board, a question asked sig
     for (const query of ["dax", "xetra", "stoxx", "germany", "european indices"]) expect(codes(query), query).toContain("WEI");
     expect(codes("germany")).toContain("GC");
     expect(codes("dax")).toContain("CMP");
+    // Time and Sales lists each trade, the one view finer than a minute: "intraday" found the 1-minute bars and the quotes without it.
+    for (const query of ["intraday", "seconds", "tick", "tick data", "prints"]) expect(codes(query), query).toContain("TAS");
     // The question's asking words ("what", "did", "do") name nothing: "do" found DOE and DOCS.
     const found = await functionsForQuestion(registry, "what did the DAX do yesterday?");
     expect(found.map((entry) => entry.code).sort()).toEqual(["CMP", "WEI"]);
