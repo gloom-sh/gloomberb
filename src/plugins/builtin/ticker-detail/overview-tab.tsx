@@ -790,8 +790,8 @@ function ResolvedOverviewTab({
           <Box flexDirection="column">
             <SectionHeading title={t("Fundamentals")} />
             <PaneLinkMenu>
-              <FundamentalsGrid fields={stats} width={contentWidth} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
-              {beta && <FundamentalsGrid fields={[beta]} columns={1} width={contentWidth} onOpenLink={onOpenFunction} />}
+              {/* Beta is a cell of the grid, after the figures it joins once its history loads, never a row across the pane. */}
+              <FundamentalsGrid fields={beta ? [...stats, beta] : stats} width={contentWidth} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
               {/* The statements behind the figures, for a company that has them. */}
               {onOpenFunction && hasStatementFinancials(financials) ? <FunctionLinkRow link={FINANCIALS} onOpen={onOpenFunction} /> : null}
             </PaneLinkMenu>
