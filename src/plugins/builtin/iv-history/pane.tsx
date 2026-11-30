@@ -22,6 +22,7 @@ import { loadIvHistory } from "./client";
 import { formatRank, formatStat, statSource } from "./format";
 import { HV_WINDOWS, type HvWindow, type IvLookback, type IvStatRow, projectIvHistory } from "./model";
 import { footerDate, footerStamp } from "../../../components/layout/pane/footer/freshness";
+import { dailyBarQuoteKey } from "../../../time-series/daily-bar-state";
 
 /** Pane borders, the footer's padding and its [s]urface hint. */
 const FOOTER_RESERVE = 16;
@@ -70,9 +71,14 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   });
   useEffect(() => () => controller.current?.abort(), [loader, coverageNote]);
   useAutoRefresh(resource.updatedAt, resource.load);
+  // The quote can verify a US cash close at the bell for HV; only what decides that is a dependency, not every tick.
+  const quoteRef = useRef(quote);
+  quoteRef.current = quote;
+  const barQuoteKey = dailyBarQuoteKey(quote);
   const model = useMemo(() => resource.data
-    ? projectIvHistory(resource.data.payload, resource.data.prices.history, { lookback, hvWindow }) : null,
-  [resource.data, lookback, hvWindow]);
+    ? projectIvHistory(resource.data.payload, resource.data.prices.history, { lookback, hvWindow,
+      listing: instrument ? { symbol: instrument.symbol, exchange: instrument.exchange, quote: quoteRef.current } : null, now: Date.now() }) : null,
+  [resource.data, lookback, hvWindow, instrumentKey, barQuoteKey]);
   // A queued symbol backfills within minutes; check back while it does.
   useEffect(() => {
     if (!model || model.status === "ready" || model.status === "unavailable") return;

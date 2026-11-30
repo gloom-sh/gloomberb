@@ -8,6 +8,7 @@ import { BACKTEST_PRESETS, CUSTOM_PRESET_ID, DEFAULT_PRESET, lookbackYears, pres
 import { BACKTEST_FRESHNESS, backtestPriceUnit, backtestReport } from "./report";
 import { parseRule, RULE_SYNTAX } from "./rules";
 import { runHistoryBacktest } from "./window";
+import { isFormingBar } from "../shared/forming-bars";
 
 /** The listing's price unit, as `history` reads it from its contract terms or quote. */
 async function priceUnit(ctx: HeadlessPaneContext, instrument: InstrumentRef): Promise<string | null> {
@@ -47,7 +48,7 @@ export const backtestHeadless: HeadlessPaneDefinition<"bundle"> = {
       description: `Last session to test, as ${DATE_OPTION_EXAMPLES}, so the same run gives the same curve, trades and statistics; the newest complete session when omitted`,
       normalize: (value) => isoDateOption(value, "end") },
     { key: "include-partial", settingKey: "includePartial", type: "boolean", defaultValue: false,
-      description: "Keep a session still forming (partial), which is left out by default because its close moves until the day ends" },
+      description: "Keep the newest session while its bar is not final (today so far, or partial or unsettled once it has closed), which is left out by default because its close can still move" },
     { key: "equity", shot: { reportOnly: "prints the daily equity curve in place of the summary" }, type: "boolean", defaultValue: false, example: "--csv --equity --output curve.csv",
       description: "Report the daily curve instead: date, close in the listing's price unit, position (1 long, 0 flat), strategy and"
         + " buy-and-hold growth of 1 on the price alone (distributions not included) and drawdown in percent, every digit in --csv and --json" },
@@ -69,8 +70,13 @@ export const backtestHeadless: HeadlessPaneDefinition<"bundle"> = {
     ]);
     const costBps = Number(args.options.cost ?? 5);
     const window = { end: String(args.options.end ?? "").trim() || null, includePartial: args.options["include-partial"] === true };
+    // Only a bar flagged unfinished needs the quote: whether its session still trades, or has ended with it not final.
+    const quote = history.bars.some(isFormingBar)
+      ? await ctx.marketData.getQuote(instrument.symbol, instrument.exchange ?? "").catch(logFailure("backtest.headless", "Read listing quote failed", null))
+      : null;
     const result = runHistoryBacktest(history, entry, exit, {
       lookbackYears: lookbackYears(args.options.lookback), costBps, ...window,
+      listing: { symbol: instrument.symbol, exchange: instrument.exchange, quote }, now: Date.now(),
     });
     return backtestReport({
       symbol: history.symbol, exchange: instrument.exchange ?? null, rules, costBps, window, unit, result,
