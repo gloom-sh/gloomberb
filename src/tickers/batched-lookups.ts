@@ -5,6 +5,7 @@ import { logFailure } from "../utils/log-failure";
 import { chunked } from "../utils/concurrency";
 import { createProviderMiss, isNoProviderMessage, isNoSourceAnswer, isProviderBusy, notATickerSymbol } from "../sources/provider-errors";
 import { ApiRequestError } from "../api-client/errors";
+import { apiClient } from "../api-client";
 
 /** The service refusing a request for the caller's rate (429). */
 const isRateRefusal = (error: unknown) => error instanceof ApiRequestError && error.status === 429;
@@ -493,4 +494,19 @@ export function listLookups(dataProvider: DataProvider, { allowances = null }: {
       paced(Math.ceil(new Set(symbols.map(searchKey)).size / TICKER_CHANGES_PER_UNIT), () => dataProvider.getTickerChangesBatch!(symbols, options), "listLookups", options?.signal);
   }
   return withOverrides(dataProvider, overrides);
+}
+
+/**
+ * The data provider a list add reads through: reading its names and looking
+ * its symbols up share their answers, and signed out, its requests keep to
+ * the service's allowance, waiting for room rather than being refused. The
+ * CLI holds only the saved session's token, so the session is checked first:
+ * a verified account is not paced as a signed-out caller. The add row of a
+ * list pane keeps one for what is pasted into it, so the add that Enter makes
+ * reads the answers its check got.
+ */
+export async function listAddLookups(dataProvider: DataProvider): Promise<DataProvider> {
+  const verified = await apiClient.ensureVerifiedSession()
+    .catch(logFailure("tickers.batched-lookups", "Checking the session before a list add failed", null));
+  return listLookups(dataProvider, { allowances: verified ? null : signedOutAllowances() });
 }

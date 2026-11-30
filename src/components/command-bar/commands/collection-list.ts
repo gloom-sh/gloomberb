@@ -21,6 +21,7 @@ import {
   getCollectionTargetOptions,
   resolvePreferredCollectionTarget,
   resolveSoleCollectionTarget,
+  type CollectionKind,
   type SharedWorkflowDeps,
 } from "../workflow/ops";
 import { resolveCollectionTicker } from "../workflow/collection-ticker";
@@ -191,13 +192,13 @@ const UNRESOLVED = new Set<SymbolRow["status"]>(["not_found", "needs_choice", "f
  * symbols, in one line), and one line for the symbols Gloom Cloud did not
  * answer for. Skipped symbols keep the report up longer.
  */
-function describeListAdd(
+export function describeListAdd(
   rows: readonly SymbolRow[],
-  watchlistName: string,
+  collection: { kind: CollectionKind; name: string },
   repeated: number,
   notes: readonly string[] = [],
 ): { body: string; type: "success" | "info" | "error"; duration?: number } {
-  const summary = `Watchlist "${watchlistName}": ${summarizeSymbolRows(rows, "add", repeated)}`;
+  const summary = `${collection.kind === "portfolio" ? "Portfolio" : "Watchlist"} "${collection.name}": ${summarizeSymbolRows(rows, "add", repeated)}`;
   const reasons = rows.map(reasonLine).filter((line): line is string => !!line);
   const unanswered = rows.filter((row) => row.status === "not_looked_up").length;
   const added = rows.some((row) => row.status === "added");
@@ -214,6 +215,81 @@ function describeListAdd(
   };
 }
 
+/** A pasted list as `gloom watchlist add` reads it (`readSymbolList`): its entries, the repeats dropped and what it left out. */
+export interface PastedListRead {
+  symbols: string[];
+  repeated: number;
+  /** What the reader left out and why: the prices beside the symbols, a header row. */
+  notes: string[];
+}
+
+/**
+ * Reads a pasted list as `watchlist add` reads a list: an entry with spaces is a company's name search finds, or the
+ * symbols it holds, a spreadsheet's noise (`N/A`, `--`, `#REF!`) stays to be named as no symbol, and a price beside
+ * a symbol (`ED 2.582,52`) is left out and named.
+ */
+export function readPastedList(rawInput: string, dataProvider: DataProvider): Promise<PastedListRead> {
+  return readSymbolList({ args: [rawInput], stdinPiped: false, readEntries: (entries) => readNameEntries(entries, dataProvider) });
+}
+
+/**
+ * Adds a pasted list to one watchlist or portfolio as `gloom watchlist add` adds it (`addSymbols`): each symbol
+ * looked up the same way, in batches, and one the CLI leaves for a choice (its company moved or merged away, its line
+ * stopped trading, the match is abroad while the symbol names a US listing) left out here too, never stored bare. A
+ * symbol several listings carry is left out and named, for the single add to ask which. With `dryRun`, nothing is
+ * saved: the rows say what the add would do. `saved` holds each record written, as written.
+ */
+export async function addSymbolList({
+  list,
+  collection,
+  dataProvider,
+  tickerRepository,
+  getTickers,
+  onSaved,
+  onRetry,
+  onProgress,
+  dryRun = false,
+}: {
+  list: PastedListRead;
+  collection: { kind: CollectionKind; id: string };
+  dataProvider: DataProvider;
+  tickerRepository: Pick<SharedWorkflowDeps["tickerRepository"], "loadTicker" | "loadAllTickers" | "saveTicker">;
+  /** The records the app holds now, for a holding's alias to resolve to the holding's own record. */
+  getTickers: () => ReadonlyMap<string, TickerRecord>;
+  onSaved?: (ticker: TickerRecord) => void;
+  onRetry?: (count: number, waitMs: number) => void;
+  onProgress?: (looked: number, total: number) => void;
+  dryRun?: boolean;
+}): Promise<{ rows: SymbolRow[]; saved: TickerRecord[] }> {
+  const { kind, id } = collection;
+  const saved: TickerRecord[] = [];
+  // The command's changes are written once at the end, each as the single add writes it.
+  const store = {
+    loadTicker: (symbol: string) => tickerRepository.loadTicker(symbol),
+    loadAllTickers: () => tickerRepository.loadAllTickers(),
+    saveTicker: async (ticker: TickerRecord) => {
+      await tickerRepository.saveTicker(ticker);
+      saved.push(ticker);
+      onSaved?.(ticker);
+    },
+  };
+  const rows = await addSymbols({
+    symbols: list.symbols,
+    exchange: undefined,
+    store,
+    dataProvider,
+    askWhenAmbiguous: true,
+    failure: ambiguityFailure,
+    onRetry,
+    onProgress,
+    dryRun,
+    // A saved alias of a holding is the holding's own record, as for the single add.
+    add: (ticker) => withCollectionMembership(resolveCollectionTicker(ticker, getTickers(), kind, id), kind, "add", id),
+    member: (ticker) => (kind === "watchlist" ? ticker.metadata.watchlists : ticker.metadata.portfolios).includes(id),
+  });
+  return { rows, saved };
+}
+
 /**
  * A symbol typed to add on its own that a pasted list would leave for a
  * choice (`typedSymbolChoice`: its company moved or merged away, the match is
@@ -222,7 +298,7 @@ function describeListAdd(
  * match; `refused` says it did. One listed only abroad is added, and `abroad`
  * is the line naming its venue and currency, for the add to say.
  */
-export async function refuseTypedChoice(rawInput: string, deps: SharedWorkflowDeps, notify: Notify): Promise<{ refused: boolean; abroad: string | null }> {
+export async function refuseTypedChoice(rawInput: string, deps: Pick<SharedWorkflowDeps, "tickerRepository" | "dataProvider">, notify: Notify): Promise<{ refused: boolean; abroad: string | null }> {
   const row = await typedSymbolChoice(rawInput, deps.tickerRepository, deps.dataProvider);
   if (row?.status !== "needs_choice") return { refused: false, abroad: row?.abroad ?? null };
   const message = row.message ?? symbolInputKey(row.input);
@@ -260,11 +336,7 @@ export async function addPastedListToWatchlist(options: {
   const deps = options.buildWorkflowDeps();
   // Spaces alone also separate the words of a name, which belongs to search.
   if (!list.separated && await namesOneCompany(list.symbols, deps.dataProvider)) return false;
-  // Read as `watchlist add` reads a list: an entry with spaces is a company's name search finds, or the symbols it
-  // holds, and a price beside a symbol (`ED 2.582,52`) is left out and named.
-  const read = await readSymbolList({
-    args: [options.rawInput], stdinPiped: false, readEntries: (entries) => readNameEntries(entries, deps.dataProvider),
-  });
+  const read = await readPastedList(options.rawInput, deps.dataProvider);
   const symbols = read.symbols;
   const repeated = read.repeated;
   const state = options.getState();
@@ -304,31 +376,17 @@ export async function addPastedListToWatchlist(options: {
 
   const recordAttention = captureAttentionAction();
   const before = new Map(deps.getState().tickers);
-  const saved: TickerRecord[] = [];
-  // The command's changes are written once at the end, each as the single add writes it.
-  const store = {
-    loadTicker: (symbol: string) => deps.tickerRepository.loadTicker(symbol),
-    loadAllTickers: () => deps.tickerRepository.loadAllTickers(),
-    saveTicker: async (ticker: TickerRecord) => {
-      await deps.tickerRepository.saveTicker(ticker);
-      deps.dispatch({ type: "UPDATE_TICKER", ticker });
-      saved.push(ticker);
-    },
-  };
-  const rows = await addSymbols({
-    symbols,
-    exchange: undefined,
-    store,
+  const { rows, saved } = await addSymbolList({
+    list: read,
+    collection: { kind: "watchlist", id: targetId },
     dataProvider: deps.dataProvider,
-    askWhenAmbiguous: true,
-    failure: ambiguityFailure,
+    tickerRepository: deps.tickerRepository,
+    getTickers: () => deps.getState().tickers,
+    onSaved: (ticker) => deps.dispatch({ type: "UPDATE_TICKER", ticker }),
     onRetry: (count, waitMs) => notify(
       `Gloom Cloud refused some requests; looking ${count} symbol${count === 1 ? "" : "s"} up again in ${Math.round(waitMs / 1000)} s.`,
       { type: "info" },
     ),
-    // A saved alias of a holding is the holding's own record, as for the single add.
-    add: (ticker) => withCollectionMembership(resolveCollectionTicker(ticker, deps.getState().tickers, "watchlist", targetId), "watchlist", "add", targetId),
-    member: (ticker) => ticker.metadata.watchlists.includes(targetId),
   });
 
   for (const ticker of saved) {
@@ -338,7 +396,7 @@ export async function addPastedListToWatchlist(options: {
       recordAttention(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), "watchlist_add");
     }
   }
-  const report = describeListAdd(rows, watchlistName, repeated, read.notes);
+  const report = describeListAdd(rows, { kind: "watchlist", name: watchlistName }, repeated, read.notes);
   notify(report.body, { type: report.type, duration: report.duration });
   options.closeAll({ revertThemePreview: false });
   return true;
