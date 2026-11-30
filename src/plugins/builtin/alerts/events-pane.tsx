@@ -45,6 +45,9 @@ import { FIRED_LOG_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
 import { IV_LEVEL_DELIVERY } from "./research-builder";
 import { AlertStarterButtons } from "./starter-buttons";
+import { useAlertRowSelection } from "./focus";
+import { eventRuleNextLevel } from "./next-level";
+import { openPluginCommandForm } from "../../../ui/context-menu";
 
 const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null): DataTableColumn[] => [
   { id: "kind", label: "Event", width: 15, align: "left" },
@@ -107,7 +110,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "created", direction: "desc" });
   const sync = useCloudSyncStatus();
   const dialog = useDialog();
-  const { openPluginCommandWorkflow } = usePluginAppActions();
+  const { openPluginCommandWorkflow, notify } = usePluginAppActions();
   const items = useMemo(
     () =>
       [...rules].sort((a, b) => {
@@ -125,9 +128,17 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
       }),
     [rules, sort],
   );
+  // An alert opened from its notification selects its rule, and a rule added above the selection leaves it on its rule.
+  const itemIds = useMemo(() => items.map((rule) => rule.id), [items]);
+  useAlertRowSelection("events", itemIds, selected, setSelected);
   const selectedRule = items[Math.min(selected, Math.max(0, items.length - 1))];
   const now = Date.now();
   const selectedFired = !!selectedRule && ruleState(selectedRule, now) === "Alerted";
+  // An IV level that went off offers its next level: the form on its symbol, measure and direction, the level to type.
+  const nextLevel = useMemo(() => selectedFired && selectedRule ? eventRuleNextLevel(selectedRule) : null, [selectedFired, selectedRule]);
+  const setNextLevel = useCallback(() => {
+    if (nextLevel) openPluginCommandForm(nextLevel.commandId, nextLevel.values, { notify }, nextLevel.focus);
+  }, [nextLevel, notify]);
   // Research rules keep a dated observation in the Cloud; show its value and percentile.
   const access = usePlanAccess();
   // A saved session counts before its account has loaded, so a signed-in start does not flash "Needs sign-in".
@@ -214,6 +225,11 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
         { id: "sync", parts: [{ text: status, tone: error || sync.error ? "warning" : "muted" }] },
       ],
       hints: [
+        // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
+        ...(selectedFired
+          ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: () => rearm(selectedRule) }]
+          : []),
+        ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
         { id: "add", key: "a", label: "dd event", onPress: add, disabled: !!error },
         ...alertViewHints(selectedTarget, openTarget),
         {
@@ -231,12 +247,9 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
           onPress: () => void remove(),
           disabled: !selectedRule,
         },
-        ...(selectedFired
-          ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: () => rearm(selectedRule) }]
-          : []),
       ],
     }),
-    [status, error, selectedRule, selectedFired, selectedTarget, checks, width, add, toggle, rearm, remove, openTarget],
+    [status, error, selectedRule, selectedFired, selectedTarget, checks, width, add, toggle, rearm, remove, openTarget, nextLevel, setNextLevel],
   );
   return (
     <DataTableView<EventAlertRule, DataTableColumn>

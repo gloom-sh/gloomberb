@@ -1,5 +1,5 @@
 import { setCloudApiFetchTransport } from "../../../api-client";
-import { marketReadLimitMs } from "../../../api-client/request";
+import { readLimitMs } from "../../../api-client/request";
 import {
   createProxyResponse,
   createProxyResponseHeaders,
@@ -12,7 +12,7 @@ import { setHttpFetchTransport } from "../../../utils/http-transport";
 import { backendRequest, onBackendMessage } from "./backend-rpc";
 import { logFailure } from "../../../utils/log-failure";
 
-const MARKET_FETCH_GRACE_MS = 1_000;
+const READ_FETCH_GRACE_MS = 1_000;
 /**
  * The view gives up on a feedback upload after 45 s (api-client/feedback.ts),
  * but aborting in the view does not stop the Bun process's fetch. Stop it a
@@ -59,8 +59,10 @@ async function electrobunCloudApiFetch(url: string, init?: RequestInit): Promise
     throw createAbortError();
   }
   const path = new URL(url).pathname;
-  const timeoutMs = path.startsWith("/market/")
-    ? marketReadLimitMs(path) + MARKET_FETCH_GRACE_MS
+  // A read the view gives up on is stopped in the Bun process too, a little after.
+  const readLimit = readLimitMs(path);
+  const timeoutMs = readLimit !== null
+    ? readLimit + READ_FETCH_GRACE_MS
     : path === "/telemetry/attention"
       ? 5_000
     : path.endsWith("/feedback") && init?.method === "POST"

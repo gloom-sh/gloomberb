@@ -1122,7 +1122,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
   },
   ALRT: {
     summary: "Your price alerts with current price, distance to target and trigger state, plus alerts on earnings, CPI and FOMC dates, filings and 13F, news keywords, analyst changes, 52-week highs and lows, unusual volume, short interest, insider and congress trades, catalysts, IV spikes, options flow and perps.",
-    keys: [key("a", "dd alert"), key("e", "dit"), key("d", "elete"), key("m", "re-arm", "Re-arm")],
+    keys: [key("a", "dd alert"), key("e", "dit"), key("d", "elete"), key("m", "re-arm", "Re-arm"), key("n", "ext level")],
     data: QUOTES,
     bloomberg: true,
   },

@@ -27,6 +27,7 @@ import {
   resolveDividerPreviewRect,
   resolveFloatResizeRect,
   resolvePaneDragFloatingRect,
+  sameRect,
   type DragPreview,
   type PaneDragMode,
 } from "./drag";
@@ -39,7 +40,6 @@ import {
   NO_LATCH,
   snapMovedRect,
   snapResizedRect,
-  TERMINAL_MAGNET_REST_MS,
   type MagnetDistances,
   type MagnetGlide,
   type MagnetLatch,
@@ -59,8 +59,8 @@ interface UseShellActiveDragOptions {
   dockLeafLayouts: DockLeafLayout[];
   dragRuntime: ShellDragRuntimeState;
   focusPane: (paneId: string) => void;
-  /** How close a moving or resizing pane's edge comes to another before it sticks, in cells. */
-  magnetDistances: MagnetDistances;
+  /** How close a moving or resizing pane's edge comes to another before it sticks, in cells; null in the terminal, which has no magnets. */
+  magnetDistances: MagnetDistances | null;
   /** The size of the drop targets a moving pane is offered, in cells. */
   dropZoneMetrics: DropZoneMetrics;
   nativePaneChrome: boolean;
@@ -105,12 +105,12 @@ export function useShellActiveDrag({
   } = dragRuntime;
   // What one drag keeps between moves: a layout pane's floating size, the
   // panes it can land on and the last target it laid out, so a move over the
-  // same target computes nothing, the edges its magnets hold, with the other
-  // panes' rects they hold to, a resize's windows snapped edge to edge with
-  // it, and on the desktop where the pointer has been lately (the magnets wait
-  // for it to slow down) with the check that catches once it rests, and where
-  // the pane is drawn against where the pointer puts it, with the frame that
-  // moves it there while the pointer is still.
+  // same target computes nothing, a resize's windows snapped edge to edge
+  // with it, and on the desktop the edges its magnets hold, with the other
+  // panes' rects they hold to, where the pointer has been lately (the magnets
+  // wait for it to slow down) with the check that catches once it rests, and
+  // where the pane is drawn against where the pointer puts it, with the frame
+  // that moves it there while the pointer is still.
   const memoRef = useRef<{
     drag: unknown;
     baseRect: FloatingRect | null;
@@ -146,6 +146,16 @@ export function useShellActiveDrag({
     const dragThreshold = precisePointer ? PRECISE_PANE_DRAG_THRESHOLD : PANE_DRAG_THRESHOLD;
     const drag = dragRef.current;
     if (!drag) return;
+    // Whether the pane goes where the pointer is: once the pointer has
+    // travelled the threshold from the press, and for a terminal's floating
+    // window from the first cell. A cell is the least it can move and the
+    // least the pointer reports, so there is nothing smaller to wait for;
+    // waiting for the second left the first out of reach and then moved it
+    // two at once. Only that far along do the targets it can land on show, so
+    // a nudge of a cell never puts it in the layout.
+    const underway = drag.type === "pane-drag"
+      && isMeaningfulPaneDrag(drag.startX, drag.startY, preciseX, preciseShellY, dragThreshold);
+    const follows = underway || (drag.type === "pane-drag" && drag.mode === "floating" && !nativePaneChrome);
     const baseLayout = windowMode?.previewLayout ?? visibleLayout;
     const memo = memoRef.current;
     if (memo.drag !== drag) {
@@ -211,31 +221,30 @@ export function useShellActiveDrag({
     // it, its magnets left out (the rest check runs the last move again once
     // the pointer has stopped, so a release then catches). What they hold to
     // still follows every move, so it rests where it would have.
-    const travelling = () => {
+    const travelling = (distances: MagnetDistances) => {
       if (drag.type !== "pane-drag") return false;
-      return memo.pace.travelling({ t: performance.now(), x: preciseX, y: preciseShellY }, magnetDistances, runAgain);
+      return memo.pace.travelling({ t: performance.now(), x: preciseX, y: preciseShellY }, distances, runAgain);
     };
     // Where a move lands the pane (`rect`), and where its magnets hold it as
     // the pointer slows down (`snapped`).
     const snapMove = (paneId: string, rect: FloatingRect): { rect: FloatingRect; snapped: FloatingRect } => {
-      if (magnetsOff) {
+      if (magnetsOff || !magnetDistances) {
         memo.latch = NO_LATCH;
         return { rect, snapped: rect };
       }
       const snapped = snapMovedRect(rect, magnetTargets(paneId), magnetArea, magnetDistances, memo.latch);
       memo.latch = snapped.latch;
-      return { rect: travelling() ? rect : snapped.rect, snapped: snapped.rect };
+      return { rect: travelling(magnetDistances) ? rect : snapped.rect, snapped: snapped.rect };
     };
-    // The moving pane is drawn under the pointer while it moves, and where
-    // its magnets hold it once the pointer slows down to place it. The
-    // desktop glides between the two (the frames after the pointer stops
-    // carry the glide on); the terminal steps onto the magnets, on the move
-    // run again once the pointer rests.
+    // The terminal draws the moving pane where the pointer puts it and
+    // nowhere else: the same pointer cell is always the same place, so it
+    // moves when the pointer does and only then. The desktop draws it under
+    // the pointer while it moves, and where its magnets hold it once the
+    // pointer slows down to place it, gliding between the two (the frames
+    // after the pointer stops carry the glide on).
     const drawMove = (paneId: string, free: FloatingRect, moved: { rect: FloatingRect; snapped: FloatingRect }) => {
-      if (!nativePaneChrome) {
-        const placing = memo.pace.placing(performance.now(), magnetDistances);
-        updateDragFloatingRect({ paneId, rect: placing ? moved.snapped : free });
-        if (!placing && runAgain) memo.pace.rest(runAgain, TERMINAL_MAGNET_REST_MS);
+      if (!nativePaneChrome || !magnetDistances) {
+        updateDragFloatingRect({ paneId, rect: free });
         return;
       }
       const { snapped } = moved;
@@ -254,7 +263,7 @@ export function useShellActiveDrag({
       });
     };
     const snapResize = (paneId: string, rect: FloatingRect, edges: { x: -1 | 0 | 1; y: -1 | 0 | 1 }): FloatingRect => {
-      if (magnetsOff) {
+      if (magnetsOff || !magnetDistances) {
         memo.latch = NO_LATCH;
         return rect;
       }
@@ -365,10 +374,12 @@ export function useShellActiveDrag({
           updateDividerPreview({ pathKey, rect: nextRect, ratio: nextRatio });
         }
       } else if (drag.type === "pane-drag") {
-        if (!isMeaningfulPaneDrag(drag.startX, drag.startY, preciseX, preciseShellY, dragThreshold)) {
+        if (!underway) {
           memo.glide.reset();
           updateDockPreview(null);
           updateDropZone(null);
+        }
+        if (!follows) {
           if (drag.mode === "floating") {
             updateDragFloatingRect({ paneId: drag.paneId, rect: drag.origRect });
           }
@@ -380,18 +391,20 @@ export function useShellActiveDrag({
         const freeRect = resolvePaneDragFloatingRect(drag, dragBaseRect()!, drawX, drawShellY, width, contentHeight);
         drawMove(drag.paneId, freeRect, snapMove(drag.paneId, freeRect));
 
-        // The targets in sight decide, and nothing else: over a pane, the
-        // square of its target under the pointer; along the window's edge,
-        // its strip; anywhere else the pane floats where it is drawn.
-        const zone = resolveDropZone({
-          x: hitX,
-          y: hitShellY,
-          hosts: dropHostsOf(drag.paneId, drag.mode),
-          area: bounds,
-          metrics: dropZoneMetrics,
-        });
-        updateDropZone(zone);
-        updateDockPreview(previewOfZone(drag.paneId, zone));
+        if (underway) {
+          // The targets in sight decide, and nothing else: over a pane, the
+          // square of its target under the pointer; along the window's edge,
+          // its strip; anywhere else the pane floats where it is drawn.
+          const zone = resolveDropZone({
+            x: hitX,
+            y: hitShellY,
+            hosts: dropHostsOf(drag.paneId, drag.mode),
+            area: bounds,
+            metrics: dropZoneMetrics,
+          });
+          updateDropZone(zone);
+          updateDockPreview(previewOfZone(drag.paneId, zone));
+        }
       } else if (drag.type === "float-resize") {
         const edges = drag.edges ?? CORNER_EDGES;
         sharedEdgesOf(drag.paneId, drag.origRect, edges);
@@ -422,16 +435,20 @@ export function useShellActiveDrag({
         }
         updateDividerPreview(null);
       } else if (drag.type === "pane-drag") {
-        const movedEnough = isMeaningfulPaneDrag(drag.startX, drag.startY, preciseX, preciseShellY, dragThreshold);
-        if (!movedEnough) {
+        const releaseRect = follows
+          ? snapMove(drag.paneId, resolvePaneDragFloatingRect(drag, dragBaseRect()!, preciseX, preciseShellY, width, contentHeight)).rect
+          : null;
+        // Let go where it was pressed, it was a click.
+        const clicked = !releaseRect
+          || (!underway && sameRect(releaseRect, constrainFloatingRectToBounds(drag.origRect, width, contentHeight)));
+        if (clicked) {
           updateDockPreview(null);
           updateDropZone(null);
           updateDragFloatingRect(null);
           // A click on a stack's tab shows that pane.
           if (drag.mode !== "floating") focusPane(drag.paneId);
         } else {
-          const releaseRect = snapMove(drag.paneId, resolvePaneDragFloatingRect(drag, dragBaseRect()!, preciseX, preciseShellY, width, contentHeight)).rect;
-          const nextLayout = finalizePaneDragRelease(baseLayout, drag.paneId, releaseRect, live.get().dockPreview, drag.mode);
+          const nextLayout = finalizePaneDragRelease(baseLayout, drag.paneId, releaseRect, underway ? live.get().dockPreview : null, drag.mode);
           if (windowMode) {
             updateWindowModePreviewLayout(nextLayout, drag.paneId);
           } else {

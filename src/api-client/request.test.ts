@@ -180,6 +180,40 @@ describe("CloudApiRequestTransport market deadlines", () => {
     expect((await research).message).toContain("45000ms");
   });
 
+  // The Hiring list sat on its spinner: its read went out on a connection that
+  // had died, the health check answered, and so the read was given a save's
+  // two minutes. The API cuts a request off at 30 s itself.
+  test("an attention pane's read with nothing back fails at 30 s on a service that answers, into the pane's error", async () => {
+    jest.useFakeTimers();
+    const health = new ConnectionHealthRegistry();
+    registerGloomCloudConnectionSources(health);
+    const signals: AbortSignal[] = [];
+    const transport = new CloudApiRequestTransport({ connectionHealth: health, fetchTransport: async (url, init) => {
+      if (new URL(url).pathname === "/health") return Response.json({ ok: true });
+      signals.push(init!.signal!);
+      return new Promise<Response>(() => {});
+    } });
+    const reads = ["/cloud/jobs?limit=200", "/cloud/jobs/AAPL", "/cloud/hiring?limit=100&offset=0", "/cloud/app-attention/board", "/cloud/attention"];
+    const failures = new Map<string, unknown>();
+    for (const path of reads) void transport.request(path).catch((error: unknown) => { failures.set(path, error); });
+    jest.advanceTimersByTime(4_000);
+    await flush();
+    jest.advanceTimersByTime(25_999);
+    await flush();
+    expect(failures.size).toBe(0);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect([...failures.keys()]).toEqual(reads);
+    for (const failure of failures.values()) {
+      expect(failure).toBeInstanceOf(OperationTimeoutError);
+      expect((failure as Error).message).toBe("Cloud request timed out after 30000ms");
+    }
+    // Both tries of every read are stopped, and a service that answers is no outage.
+    expect(signals).toHaveLength(reads.length * 2);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(health.unreachableSince("gloom-cloud-http")).toBeNull();
+  });
+
   // A proxy that accepts and never answers left `quote` and `search` running
   // and printing nothing, or "No quote provider available", long after a
   // refused connection would have said "couldn't reach".
