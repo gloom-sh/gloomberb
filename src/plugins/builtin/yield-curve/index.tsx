@@ -43,6 +43,7 @@ import {
   cachedCurve, cachedWorldBoard, curveViewCache, loadSavedCurve, loadSavedWorldBoard, swapCurveCache, worldCurvesCache,
 } from "./client";
 import { usBondMarketClosedNote } from "../../../market-data/us-bond-market";
+import { RemoteUiShownScope } from "../../../remote/semantic-tree";
 
 type GcTab = "curve" | "world" | "swaps";
 const TABS = [{ label: "Curve", value: "curve" }, { label: "World", value: "world" }, { label: "Swaps", value: "swaps" }];
@@ -161,13 +162,13 @@ function YieldCurvePane({ focused, width, height }: PaneProps) {
       {(["curve", "world", "swaps"] as const).map((id) => mounted.has(id) ? (
         <Box key={id} visible={tab === id} flexDirection="column" width={width} height={bodyHeight} flexGrow={1} flexBasis={0}
           overflow="hidden">
-          <PaneFooterScope active={tab === id}>
+          <RemoteUiShownScope shown={tab === id}><PaneFooterScope active={tab === id}>
             {id === "curve"
               ? <CurveTab curve={curve} onCurveChange={setCurve} focused={focused && tab === "curve"} width={width} height={bodyHeight} />
               : id === "world"
                 ? <WorldTab onOpen={openCurve} focused={focused && tab === "world"} width={width} height={bodyHeight} />
                 : <SwapsTab focused={focused && tab === "swaps"} width={width} height={bodyHeight} />}
-          </PaneFooterScope>
+          </PaneFooterScope></RemoteUiShownScope>
         </Box>
       ) : null)}
     </Box>

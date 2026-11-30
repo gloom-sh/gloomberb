@@ -21,7 +21,7 @@ import type { PaneAccessGate } from "./pane-functions/access-gate";
 import { countContentFigures } from "./content-figures";
 import { retrievedAtOf, savedCopyAt, savedCopyShownAt } from "../data/saved-copies";
 import { readVisibleKeyValues } from "./visible-key-values";
-import { readRenderedTableRows } from "./rendered-table-rows";
+import { readRenderedTableRows, semanticTableFor } from "./rendered-table-rows";
 import { rowViewportVisibility, scrollTruncationReasons } from "./scroll-truncation";
 import {
   SHOT_API_PROXY_PREFIX,
@@ -1086,13 +1086,17 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
       const truncationReasons = new Set();
       const scrollReasons = (${scrollTruncationReasons.toString()});
       const readTableRows = (${readRenderedTableRows.toString()});
+      const semanticTableFor = (${semanticTableFor.toString()});
       const visibleTables = [...root.querySelectorAll('[data-gloom-role="data-table"]')].filter(isVisible);
+      // Each drawn table's own node: never another table's at the same index.
+      const semanticTableOf = (table) => semanticTableFor(table.getAttribute("data-gloom-ui-node"), visibleTables.indexOf(table), semanticTables);
       // A table that publishes every row has nothing cut from a report, whatever the viewport shows.
-      const reportedRowsOf = (tableIndex) => {
-        const metadata = semanticTables[tableIndex] && semanticTables[tableIndex].metadata;
+      const reportedRowsOf = (table) => {
+        const node = semanticTableOf(table);
+        const metadata = node && node.metadata;
         return metadata && Array.isArray(metadata.rows) ? metadata.rows : null;
       };
-      const reportedTables = new Set(visibleTables.filter((_table, tableIndex) => reportedRowsOf(tableIndex)));
+      const reportedTables = new Set(visibleTables.filter((table) => reportedRowsOf(table)));
       const reportRows = [];
       const reportTruncationReasons = new Set();
       const inReportedTable = (element) => {
@@ -1115,7 +1119,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
           scrollbarX: managesRows(element) && element.getAttribute("data-gloom-scrollbar-x") === "visible",
         };
         const table = element.closest('[data-gloom-role="data-table"]');
-        const total = semanticTables[visibleTables.indexOf(table)]?.metadata?.rowCount;
+        const total = table ? semanticTableOf(table)?.metadata?.rowCount : undefined;
         const rowCountAnnouncesCut = typeof total === 'number' && total > [...element.querySelectorAll('[data-gloom-role="data-table-row"]')].filter(isVisible).length;
         const rowsAnnounced = managesRows(element) && (element.hasAttribute('data-gloom-shot-table-overflow') || rowCountAnnouncesCut);
         scrollReasons(metrics, rowsAnnounced).forEach((reason) => truncationReasons.add(reason));
@@ -1127,7 +1131,8 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
       const cutColumns = [];
       visibleTables
         .forEach((table, tableIndex) => {
-          const tableMetadata = semanticTables[tableIndex] && semanticTables[tableIndex].metadata || {};
+          const tableNode = semanticTableOf(table);
+          const tableMetadata = tableNode && tableNode.metadata || {};
           const semanticColumns = Array.isArray(tableMetadata.columns) ? tableMetadata.columns : [];
           const headerCells = [...table.querySelectorAll('[data-gloom-role="data-table-header-cell"]')];
           const headers = headerCells.map((cell) => normalize(cell.innerText));
@@ -1154,7 +1159,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
             rows.push(captured);
             if (!reportedTables.has(table)) reportRows.push(captured);
           });
-          const reported = reportedRowsOf(tableIndex);
+          const reported = reportedRowsOf(table);
           if (!reported) return;
           reported.forEach((row, rowIndex) => {
             const cells = Array.isArray(row && row.cells) ? row.cells.filter((cell) => cell && cell.text) : [];
@@ -1257,8 +1262,9 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         truncated: truncationReasons.size > 0,
         truncationReasons: [...truncationReasons],
         ...(reportedTables.size > 0 ? { reportRows, reportTruncationReasons: [...reportTruncationReasons] } : {}),
-        tableRowTotals: visibleTables.map((_table, tableIndex) => {
-          const metadata = semanticTables[tableIndex] && semanticTables[tableIndex].metadata;
+        tableRowTotals: visibleTables.map((table) => {
+          const node = semanticTableOf(table);
+          const metadata = node && node.metadata;
           return metadata && typeof metadata.rowCount === "number" ? metadata.rowCount : null;
         }),
         semanticUi,

@@ -324,6 +324,12 @@ export interface DataTableProps<
    * draws carries their report text for a rendered-view capture (`data-gloom-row-report-cells`).
    */
   reportTextColumns?: ReadonlyArray<{ column: C; at: number }>;
+  /**
+   * Set by `DataTable`: the table's own node in the semantic tree. The DOM draws it as `data-gloom-ui-node`, so a
+   * rendered-view capture reads each drawn table's columns from its own node, never from another table's (one kept
+   * mounted in a hidden tab, or below the fold) at the same index.
+   */
+  semanticNodeId?: string | null;
   /** Set by `DataTableView`: the table's fit, for the keys that step it sideways. */
   columnFitRef?: RefObject<DataTableColumnFit | null>;
   headerScrollRef: RefObject<ScrollBoxRenderable | null>;
