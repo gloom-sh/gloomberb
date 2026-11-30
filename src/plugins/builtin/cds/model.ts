@@ -1,4 +1,5 @@
 import { formatDay, formatDayTime } from "../../../utils/day-format";
+import { debtIssuingEntity } from "../shared/debt-issuers";
 import type { CloudCdsHistoryPointPayload, CloudCdsLevelPayload, CloudCdsTradePayload } from "../../../api-client";
 import type { DataTableColumn, StatItem } from "../../../components";
 import type { TimeSeriesPoint } from "../../../time-series/types";
@@ -581,37 +582,6 @@ export function noTradesMessage({ query, issuer, days, unmatched = null }: {
 }
 
 /**
- * Listed companies whose CDS references another entity than the one their
- * shares trade as, usually the subsidiary or holding company that issues the
- * debt. The tape never names the listed parent, so its name would match no
- * trade. Every name here matches the entity's own spellings on the tape.
- */
-const CDS_REFERENCE_ENTITIES: Readonly<Record<string, string>> = {
-  CHTR: "CCO Holdings, LLC",
-  GNW: "Genworth Holdings, Inc.",
-  HLT: "Hilton Domestic Operating Company Inc.",
-  HRB: "Block Financial LLC",
-  HTZ: "The Hertz Corporation",
-  IHRT: "iHeartCommunications, Inc.",
-  MPW: "MPT Operating Partnership, LP",
-  NCLH: "NCL Corporation Ltd.",
-  NXST: "Nexstar Media Inc.",
-  OMF: "OneMain Finance Corporation",
-  // Optimum Communications (Altice USA until 2025) issues its debt through its operating subsidiary.
-  OPTU: "CSC Holdings, LLC",
-  ATUS: "CSC Holdings, LLC",
-  PARA: "Paramount Global",
-  PSKY: "Paramount Global",
-  SIRI: "Sirius XM Radio LLC",
-  TMUS: "T-Mobile USA, Inc.",
-};
-
-/** The reference entity a ticker's CDS trades under, when it is not the listed company. */
-export function cdsReferenceEntity(symbol: string): string | null {
-  return CDS_REFERENCE_ENTITIES[symbol.trim().toUpperCase()] ?? null;
-}
-
-/**
  * What the pane asks for. A tracked ticker already carries its company name; an
  * untracked one, or one whose CDS references another entity, yields the bare
  * symbol, which the loader expands before it reaches the backend.
@@ -621,7 +591,7 @@ export function resolveIssuerQuery(
   ticker: TickerRecord | null,
 ): string | null {
   const bare = symbol?.trim().toUpperCase() || null;
-  if (bare && cdsReferenceEntity(bare)) return bare;
+  if (bare && debtIssuingEntity(bare)) return bare;
   return ticker?.metadata.name?.trim() || bare;
 }
 

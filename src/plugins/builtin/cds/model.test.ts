@@ -13,7 +13,6 @@ import {
   newerPrintThanLevel,
   noLevelMessage,
   normalizeCdsTrades,
-  cdsReferenceEntity,
   sortIssuers,
   spreadLevelsOf,
   resolveIssuerQuery,
@@ -26,6 +25,9 @@ import {
   withSpreadLevels,
   type IssuerSortPreference,
 } from "./model";
+import { debtIssuingEntity } from "../shared/debt-issuers";
+import { fetchBondTape, issuerFallbackText } from "../trace-bonds/client";
+import { setHttpFetchTransport } from "../../../utils/http-transport";
 
 function payload(overrides: Partial<CloudCdsTradePayload> = {}): CloudCdsTradePayload {
   return {
@@ -361,8 +363,36 @@ describe("resolveIssuerQuery", () => {
     // Optimum Communications' CDS trades as its operating issuer, CSC Holdings: `fn CDS OPTU` found nothing.
     const optimum = { metadata: { ticker: "OPTU", name: "Optimum Communications, Inc." } } as never;
     expect(resolveIssuerQuery("OPTU", optimum)).toBe("OPTU");
-    expect(cdsReferenceEntity("OPTU")).toBe("CSC Holdings, LLC");
+    expect(debtIssuingEntity("OPTU")).toBe("CSC Holdings, LLC");
   });
+});
+
+test("TRACE asks the tape's own spelling of an issuer (CSC Holdings prints as CSC HLDGS) and reads OPTU as the CSC Holdings CDS reads", async () => {
+  // `fn TRACE "CSC Holdings"` and `fn TRACE OPTU` found no prints while `fn TRACE "CSC HLDGS"` listed 26 issues.
+  const csc = { issuerName: "CSC HLDGS LLC", cusip: "126307BD8", issueSymbolIdentifier: "CVC5040455", couponRate: 4.625,
+    maturityDate: "2030-12-01", lastSalePrice: 14.938, lastSaleYield: 70.21, priceChangeNumber: 0.563, lastTradeDate: "2026-11-25", traceGradeCode: "H" };
+  const asked: string[] = [];
+  setHttpFetchTransport(async (_url, init) => {
+    if (init?.method !== "POST") return new Response("", { headers: { "set-cookie": "XSRF-TOKEN=token; Path=/" } });
+    const filters = (JSON.parse(String(init.body)) as { compareFilters: Array<{ fieldName: string; compareType: string; fieldValue: string | null }> }).compareFilters;
+    const name = filters.find((filter) => filter.fieldName === "issuerName")?.fieldValue ?? null;
+    if (name) asked.push(name);
+    const rows = name && csc.issuerName.startsWith(name) && filters.some((filter) => filter.fieldName === "maturityDate" && filter.fieldValue) ? [csc] : [];
+    return Response.json({ returnBody: { data: JSON.stringify(rows) } });
+  });
+  try {
+    const typed = await fetchBondTape("CSC Holdings", { today: "2026-11-30" });
+    expect(typed.bonds.map((bond) => bond.cusip)).toEqual(["126307BD8"]);
+    expect([...new Set(asked)]).toEqual(["CSC HOLDINGS", "CSC HLDGS"]);
+    asked.length = 0;
+    const ticker = await fetchBondTape("OPTU", { today: "2026-11-30", companyName: async () => "Optimum Communications, Inc." });
+    expect(ticker.bonds.map((bond) => bond.cusip)).toEqual(["126307BD8"]);
+    expect(issuerFallbackText(ticker.query!, ticker.issuer!)).toBe("Showing the bonds of CSC Holdings, LLC, which issues OPTU's debt.");
+    // The company its quote names is not asked once its debt issuer's bonds answer.
+    expect(asked).not.toContain("OPTIMUM COMMUNICATIONS");
+  } finally {
+    setHttpFetchTransport(null);
+  }
 });
 
 const inBp = { quote: "spread", couponBp: null, upfrontPts: null, change1WPts: null, change1MPts: null } as const;

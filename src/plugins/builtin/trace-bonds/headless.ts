@@ -148,6 +148,8 @@ export const traceBondsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const shown = issuer && bonds.length > 0;
     // Bonds its links name are the ticker's own; bonds found by its company's name are said to be a guess.
     const issuerText = shown ? issuerFallbackText(query!, issuer) : null;
+    // Linked bonds and a known debt issuer's are the ticker's own: a note, not a guess's warning.
+    const known = !!issuer?.linked || !!issuer?.issuing;
     const range = (HISTORY_RANGES.some((entry) => entry.value === args.options.range) ? args.options.range : "3M") as HistoryRange;
     const { history, note: historyNote } = await stored;
     ctx.signal.throwIfAborted();
@@ -162,13 +164,13 @@ export const traceBondsHeadless: HeadlessPaneDefinition<"bundle"> = {
       }, ...(history ? [historySection(history, range)] : [])],
       complete: failures.length === 0,
       ...(failures.length > 0 ? { errors: failures } : {}),
-      ...(truncated || kept || historyNote || issuer?.linked ? {
+      ...(truncated || kept || historyNote || known ? {
         notes: [
-          ...(issuerText && issuer?.linked ? [issuerText] : []),
+          ...(issuerText && known ? [issuerText] : []),
           ...(truncated ? [TRUNCATED_TEXT] : []), ...(kept ? [kept] : []), ...(historyNote ? [historyNote] : []),
         ],
       } : {}),
-      ...(issuerText && !issuer?.linked ? { warnings: [issuerText] } : {}),
+      ...(issuerText && !known ? { warnings: [issuerText] } : {}),
       metadata: {
         tradeDate,
         matched: bonds.length,
