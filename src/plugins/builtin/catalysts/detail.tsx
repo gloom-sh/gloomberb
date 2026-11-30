@@ -7,17 +7,24 @@ import type { CatalystDetail, CatalystEvent } from "../../../api-client/catalyst
 import { ActionRow, ChartTableHeader, DataTableView, KeyValueRow, PaneStatusBody, Section, usePagedRows, usePaneStatusFooter, usePaneTabs, useChartTableSelection, type DataTableColumn, useTableLoadMore, type PageRequest } from "../../../components";
 import { usePluginPaneState } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
-import { Box, ScrollBox, Text, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
+import { Box, ScrollBox, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
+import { publicTickerKey } from "../../../utils/exchanges";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { UpgradeLabel } from "../shared/locked-rows";
 import { CATALYST_DATE_WITHHELD, catalystAgency, catalystChangeText, catalystDateBasis, catalystDateText, catalystDateWithheld, catalystFacts, catalystLabel, catalystShownStatus } from "./model";
 import { humanLabel } from "../shared/research-cells";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { loadCatalystDetail } from "./client";
 
+/** The listing an SEC filing behind the event is read under: its one listed party; none when several are. */
+function filerListing(event: Pick<CatalystEvent, "parties">): string | null {
+  const listed = event.parties.filter((party) => party.ticker);
+  return listed.length === 1 ? publicTickerKey(listed[0]!.ticker!, listed[0]!.exchange ?? undefined) : null;
+}
 function Evidence({ event, width, height }: { event: CatalystEvent; width: number; height: number }) {
   const colors = useThemeColors();
   const desktop = !!useUiCapabilities().nativePaneChrome;
-  const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const facts = catalystFacts(event);
   const procedures = Array.isArray(event.metadata?.proceduralStatements) ? event.metadata.proceduralStatements.filter((value): value is string => typeof value === "string") : [];
   const documents = Array.isArray(event.metadata?.documents) ? event.metadata.documents.filter((value): value is { url: string; title?: string; label?: string } => !!value && typeof value === "object" && "url" in value && typeof value.url === "string" && /^https?:\/\//.test(value.url)) : [];
@@ -39,7 +46,7 @@ function Evidence({ event, width, height }: { event: CatalystEvent; width: numbe
       <Text fg={colors.textDim} wrapText width="100%">{event.sourceUrl}</Text>
     </Section>
     {procedures.length ? <Section title="Procedure" width={Math.max(20, width - 2)}>{procedures.map((statement, i) => <Box key={i} paddingBottom={1}><Text fg={colors.text} wrapText width="100%">{statement}</Text></Box>)}</Section> : null}
-    {documents.length ? <Section title="Documents" width={Math.max(20, width - 2)}>{documents.map((document) => <ActionRow key={document.url} label={document.title ?? document.label ?? "Primary document"} onPress={() => void host.openExternal(document.url)} />)}</Section> : null}
+    {documents.length ? <Section title="Documents" width={Math.max(20, width - 2)}>{documents.map((document) => <ActionRow key={document.url} label={document.title ?? document.label ?? "Primary document"} onPress={() => openFilingLink(document.url, { symbol: filerListing(event) })} />)}</Section> : null}
     {event.opinion ? <Section title={event.opinion.label} width={Math.max(20, width - 2)}>
       <KeyValueRow label="Expected impact" value={catalystLabel(event.opinion.direction)} detail={`${Math.round(event.opinion.confidence * 100)}% confidence`} labelWidth={18} />
       <Text fg={colors.text} wrapText width="100%">{event.opinion.rationale}</Text><Text fg={colors.textDim} wrapText width="100%">{event.opinion.quote}</Text>
@@ -50,7 +57,7 @@ function Evidence({ event, width, height }: { event: CatalystEvent; width: numbe
 export function CatalystEventDetail({ event, accessKey, snapshot, width, height, focused, initialTab = "evidence", openUpgrade }: {
   event: CatalystEvent; accessKey: string; snapshot?: CatalystDetail; width: number; height: number; focused: boolean; initialTab?: string; openUpgrade: () => void;
 }) {
-  const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const colors = useThemeColors();
   const [tab, setTab] = usePluginPaneState<string>(`catalyst:detail-tab:${event.id}`, initialTab);
   const [revisionId, setRevisionId] = usePluginPaneState<string | null>(`catalyst:revision:${event.id}`, null);
@@ -75,7 +82,7 @@ export function CatalystEventDetail({ event, accessKey, snapshot, width, height,
   const link = useChartTableSelection({ rows, getId: (row) => row.revisionId, getDate: (row) => enrollmentValue(row) === null ? null : new Date(row.observedAt), selectedId: revision.revisionId, onSelect: setRevisionId, focused: focused && tab === "history", enabled: series.length > 0 });
   const { strip, rows: tabRows } = usePaneTabs({ tabs: [{ value: "evidence", label: "Evidence" }, { value: "history", label: "History" }], activeValue: tab, onSelect: setTab, focused, dense: true });
   usePaneStatusFooter({ registrationId: "catalyst-detail", loading: resource.loading || resource.loadingMore, error: resource.error?.message ?? resource.moreError?.message ?? page?.refreshError, stale: page?.stale,
-    hints: [{ id: "source", key: "o", label: "pen source", onPress: () => void host.openExternal(revision.sourceUrl) }] });
+    hints: [{ id: "source", key: "o", label: "pen source", onPress: () => openFilingLink(revision.sourceUrl, { symbol: filerListing(revision) }) }] });
   return <Box flexDirection="column" flexGrow={1} flexBasis={0} minHeight={0}>
     {strip}
     {tab === "history" ? <PaneStatusBody loading={!data && resource.loading} error={!data ? resource.error?.message : null} subject="event history"><DataTableView<CatalystEvent>

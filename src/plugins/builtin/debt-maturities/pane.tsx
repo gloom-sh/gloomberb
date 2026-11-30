@@ -37,6 +37,7 @@ import { formatCompactAxis } from "../../../components/chart-table";
 import { staticSeries } from "../../../components/chart/static/series";
 import type { PaneProps } from "../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank } from "../../../utils/format";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { usePaneResource } from "../shared/pane-resource";
 import { SignInWall } from "../cloud/auth-actions";
 import {
@@ -449,6 +450,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
   const { ticker } = usePaneTickerIdentity();
   const symbol = listingIdentity(ticker?.metadata.ticker)?.symbol ?? null;
   const listing = useIssuerListing(ticker);
+  const openFilingLink = useOpenFilingLink();
   const session = useResearchCloudSession();
   const loader = useCallback(
     (force: boolean) => loadDebtMaturities(symbol!, listing, force),
@@ -635,6 +637,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
     showOpenHint: true,
     info: filingFooter,
     stale: !!data && resource.data?.stale,
+    onOpen: (url) => openFilingLink(url, { symbol: ticker?.metadata.ticker }),
   });
   const renderBucket = (
     row: MaturityRow,

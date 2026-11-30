@@ -15,12 +15,13 @@ import { choiceDialog, ExternalLinkText, PaneLinkMenu } from "../../../component
 import { ClippedText } from "../../../components/ui/display";
 import { t, tf } from "../../../i18n";
 import { colors } from "../../../theme/colors";
-import { Box, ScrollBox, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../ui";
+import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities } from "../../../ui";
 import { useOptionalDialog } from "../../../ui/dialog";
 import { formatTimeAgo } from "../../../utils/datetime-format";
 import { ProWall, SignInWall } from "../cloud/auth-actions";
 import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { usePlanAccess } from "../../../api-client/plan-access";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { useBoundTicker } from "../shared/ticker-request";
 
 const FOOTER_ID = "equity-diagnostic";
@@ -286,6 +287,9 @@ function FindingView({ finding, evidenceById, width }: {
   width: number;
 }) {
   const kindColor = findingColor(finding.kind);
+  const { symbol } = useBoundTicker();
+  const openFilingLink = useOpenFilingLink();
+  const openCitation = useCallback((url: string) => openFilingLink(url, { symbol }), [openFilingLink, symbol]);
   const citations = finding.evidenceIds
     .map((id) => evidenceById.get(id))
     .filter((evidence): evidence is CloudEquityDiagnosticEvidence => !!evidence);
@@ -308,7 +312,7 @@ function FindingView({ finding, evidenceById, width }: {
           <Box key={evidence.id} flexDirection="row">
             <Text fg={colors.textMuted}>{"  ·  "}</Text>
             {evidence.url
-              ? <ExternalLinkText url={evidence.url} label={citationLabel(evidence)} color={colors.textDim} />
+              ? <ExternalLinkText url={evidence.url} label={citationLabel(evidence)} color={colors.textDim} onOpen={openCitation} />
               : <Text fg={colors.textMuted}>{citationLabel(evidence)}</Text>}
           </Box>
         ))}
@@ -498,13 +502,13 @@ export function EquityDiagnosticView({ focused, width, height }: {
   // them: straight away for one, through a chooser for several.
   const reportShown = !!symbol && !!report && !signInRequired && !verificationRequired && !proRequired;
   const sources = useMemo(() => (reportShown && report ? citedSources(report) : []), [report, reportShown]);
-  const rendererHost = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const dialog = useOptionalDialog();
   const openSource = useCallback(() => {
     const [only] = sources;
     if (!only) return;
     if (sources.length === 1 || !dialog) {
-      void rendererHost.openExternal(only.url);
+      openFilingLink(only.url, { symbol });
       return;
     }
     void choiceDialog(dialog, {
@@ -514,9 +518,9 @@ export function EquityDiagnosticView({ focused, width, height }: {
       logMessage: "Open diagnostic source choices failed",
     }).then((sourceId) => {
       const source = sources.find((entry) => entry.id === sourceId);
-      if (source) void rendererHost.openExternal(source.url);
+      if (source) openFilingLink(source.url, { symbol });
     });
-  }, [dialog, rendererHost, sources]);
+  }, [dialog, openFilingLink, sources, symbol]);
 
   // The preview's pitch sits in the body, not an empty state, so its buttons
   // reach the keyboard through the pane menu instead of Enter.

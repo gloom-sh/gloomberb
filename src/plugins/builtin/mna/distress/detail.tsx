@@ -11,6 +11,7 @@ import { BulletList, ExternalLinkText, Prose, READING_WIDTH } from "../../../../
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../../../ui";
 import { CountryFlagLead } from "../../../../components/ui/country-flag";
+import { useOpenFilingLink } from "../../shared/open-filing";
 import {
   assessmentHorizonLabel,
   cellText,
@@ -31,6 +32,7 @@ import {
   noticeTypeLabel,
   plainText,
   registryLabel,
+  venueTicker,
   VERDICT_LABELS,
 } from "./model";
 
@@ -69,15 +71,17 @@ function Field({ label, value, width, bright = false, country }: {
   );
 }
 
-function LinkField({ label, url, width }: { label: string; url: string; width: number }) {
+/** `symbol`: the listing an SEC filing opens under in the SEC pane; any other link opens in the browser. */
+function LinkField({ label, url, width, symbol }: { label: string; url: string; width: number; symbol?: string | null }) {
   const colors = useThemeColors();
+  const openFilingLink = useOpenFilingLink();
   const valueWidth = Math.max(8, width - LABEL_WIDTH);
   return (
     <Box flexDirection="row" width={width} height={1} flexShrink={0} overflow="hidden">
       <Box width={LABEL_WIDTH} flexShrink={0} overflow="hidden">
         <Text fg={colors.textDim}>{label}</Text>
       </Box>
-      <ExternalLinkText url={url} label={url.replace(/^https?:\/\//, "")} width={valueWidth} />
+      <ExternalLinkText url={url} label={url.replace(/^https?:\/\//, "")} width={valueWidth} onOpen={(link) => openFilingLink(link, { symbol })} />
     </Box>
   );
 }
@@ -136,7 +140,7 @@ export function FilingDetail({ event, width }: { event: CloudFilingEventPayload;
       ) : null}
       {points.length > 0 ? <BulletList items={points} width={bodyWidth} color={colors.text} /> : null}
       <Gap />
-      <LinkField label="Filing" url={event.docUrl} width={bodyWidth} />
+      <LinkField label="Filing" url={event.docUrl} width={bodyWidth} symbol={ticker} />
       <Gap />
       <Muted
         text="Source: SEC EDGAR. The headline and summary are generated from the filing text; the filing is the authoritative record."
@@ -188,7 +192,7 @@ export function GoingConcernDetail({ row, width }: { row: GoingConcernDisclosure
       ))}
       {row.text_truncated ? <Muted text="The note continues in the filing." width={bodyWidth} /> : null}
       <Gap />
-      <LinkField label="Filing" url={row.filing_url} width={bodyWidth} />
+      <LinkField label="Filing" url={row.filing_url} width={bodyWidth} symbol={venueTicker(row.ticker)?.key} />
       <Gap />
       <Muted
         text={`Source: SEC Financial Statement and Notes data set, ${monthName(row.dataset_month)}, XBRL element ${cellText(row.tag)}. The disclosure reading and summary are generated from the note text; the filing is the authoritative record.`}

@@ -16,7 +16,6 @@ import {
   Box,
   ScrollBox,
   Text,
-  useRendererHost,
   useUiCapabilities,
 } from "../../../ui";
 import { isPermanentClientError } from "../../../api-client/errors";
@@ -24,6 +23,7 @@ import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { formatFilingDate, formatShortDate } from "../../../utils/datetime-format";
 import { usePluginPaneState } from "../../runtime";
 import { useFilingYearReader } from "../shared/filing-year-reader";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
 import { useBoundTicker, useIssuerListing } from "../shared/ticker-request";
 import { getSavedRiskReport, getSavedRiskReports, loadRiskReport, loadRiskReports, noRiskFactorsTitle } from "./data";
@@ -119,7 +119,7 @@ function RiskFactorsReader({
   const displayScope = useCloudDisplayScope();
   const exchange = boundTicker?.metadata.exchange;
   const request = useMemo(() => ({ listing, displayScope, exchange }), [listing, displayScope, exchange]);
-  const rendererHost = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
 
   // The year is remembered with the pane; the ticker it was chosen on is the
   // one the pane opened with, so a restored year applies to it.
@@ -148,8 +148,8 @@ function RiskFactorsReader({
     if (year !== null) detail.reload();
   }, [list.reload, detail.reload, year]);
   const openFiling = useCallback(() => {
-    if (report?.docUrl) void rendererHost.openExternal(report.docUrl);
-  }, [rendererHost, report]);
+    if (report?.docUrl) openFilingLink(report.docUrl, { symbol: ticker });
+  }, [openFilingLink, report, ticker]);
   const selectYear = useCallback((next: number) => {
     setSelectedTicker(ticker);
     setSelectedYear(next);

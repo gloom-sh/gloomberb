@@ -125,6 +125,7 @@ export function usePaneStatusLinkFooter({
   info = EMPTY_STATUS_INFO,
   hints,
   showOpenHint = false,
+  onOpen,
 }: PaneStatusInfoOptions & {
   registrationId: string;
   focused: boolean;
@@ -133,6 +134,8 @@ export function usePaneStatusLinkFooter({
   label?: string;
   hints?: PaneHint[];
   showOpenHint?: boolean;
+  /** Opens the link in the app's own reader instead (an SEC filing in the SEC pane); the browser when absent. */
+  onOpen?: (url: string) => void;
 }) {
   const statusInfo = useMemo(
     () => buildPaneStatusInfo({ loading, error, stale, info }),
@@ -148,5 +151,6 @@ export function usePaneStatusLinkFooter({
     info: statusInfo,
     hints,
     showHint: showOpenHint,
+    onOpen,
   });
 }

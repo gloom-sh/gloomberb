@@ -4,7 +4,8 @@ import type { CreditFact, CreditHeadroom, CreditInstrument } from "../../../api-
 import { Button, ChartTableHeader, DataTableStackView, DetailScrollBody, ExternalLinkText, KeyValueRow, Notice, PaneStatusBody, QueryBar, Section, usePaneStatusFooter, type StatItem } from "../../../components";
 import { useAsyncResource, usePluginPaneState } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
-import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { quoteBlockStyle } from "../../../components/ui/quote";
 import { fetchCreditInstrument } from "./client";
 import { comparatorSymbol, covenantNumber, covenantReason, covenantTerms, creditPercent, factColumns, factValue, fieldLabel, hasAmendments, headroomTone, NO_VALUE, sentence, structuredFields } from "./model";
@@ -27,8 +28,8 @@ function LabeledRow({ label, children }: { label: string; children: ReactNode })
     {children}
   </Box>;
 }
-function CreditFactEvidence({ fact, width, scrollRef }: { fact: CreditFact; width: number; scrollRef: RefObject<ScrollBoxRenderable | null> }) {
-  const colors = useThemeColors(), host = useRendererHost();
+function CreditFactEvidence({ symbol, fact, width, scrollRef }: { symbol: string; fact: CreditFact; width: number; scrollRef: RefObject<ScrollBoxRenderable | null> }) {
+  const colors = useThemeColors(), openFilingLink = useOpenFilingLink();
   const inner = Math.max(1, width - 2);
   const terms = covenantTerms(fact), structured = terms ? null : structuredFields(fact);
   const rows = terms?.fields ?? structured ?? [{ label: "Value", value: factValue(fact) }];
@@ -42,7 +43,7 @@ function CreditFactEvidence({ fact, width, scrollRef }: { fact: CreditFact; widt
       <LabeledRow label="Filing">
         <Text fg={colors.text} attributes={TextAttributes.BOLD}>{`${fact.form} · filed ${fact.filedAt}`}</Text>
         <Text fg={colors.textDim}>{"  "}</Text>
-        <ExternalLinkText url={fact.filingUrl} label="Open filing" color={colors.borderFocused} onOpen={(url) => void host.openExternal(url)} />
+        <ExternalLinkText url={fact.filingUrl} label="Open filing" color={colors.borderFocused} onOpen={(url) => openFilingLink(url, { symbol })} />
       </LabeledRow>
       <KeyValueRow label="Period" value={fact.asOf} detail={fact.periodEnd && fact.periodEnd !== fact.asOf ? `period end ${fact.periodEnd}` : undefined} labelWidth={LABEL_WIDTH} />
       {fact.effectiveDate && fact.effectiveDate !== fact.asOf && fact.effectiveDate !== fact.filedAt ? <KeyValueRow label="Effective" value={fact.effectiveDate} labelWidth={LABEL_WIDTH} tone={fact.status === "pending" ? "warning" : undefined} /> : null}
@@ -67,7 +68,8 @@ export function CreditInstrumentDetail({ symbol, instrument, width, height, focu
   symbol: string; instrument: CreditInstrument; width: number; height: number; focused: boolean; accessKey: string;
   view: string; setView: (view: string) => void; covenant?: CreditHeadroom | null; captured?: CreditInstrument | null; pro: boolean; onUpgrade: () => void;
 }) {
-  const colors = useThemeColors(), host = useRendererHost();
+  // The company's filings open in its SEC pane; a document elsewhere in the browser.
+  const colors = useThemeColors(), openFilingLink = useOpenFilingLink();
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const loader = useCallback(() => captured ? Promise.resolve(captured) : fetchCreditInstrument(symbol, instrument.id), [symbol, instrument.id, accessKey, captured]);
   const resource = useAsyncResource(loader, { initialData: () => captured ?? instrument });
@@ -80,7 +82,7 @@ export function CreditInstrumentDetail({ symbol, instrument, width, height, focu
   const selected = rows.find((row) => row.id === selectedId) ?? rows.find((row) => row.id === covenant?.id) ?? rows[0] ?? null;
   const open = rows.find((row) => row.id === openId) ?? null;
   usePaneStatusFooter({ registrationId: "credit:instrument", loading: resource.loading, error: resource.error,
-    hints: selected ? [{ id: "credit:open-source", key: "o", label: "pen filing", onPress: () => void host.openExternal((open ?? selected).filingUrl) }] : [] });
+    hints: selected ? [{ id: "credit:open-source", key: "o", label: "pen filing", onPress: () => openFilingLink((open ?? selected).filingUrl, { symbol }) }] : [] });
   const columns = useMemo(() => factColumns(view, width), [view, width]);
   const query = <QueryBar width={width} view={{ value: view, options: [{ value: "terms", label: "Current terms" }, { value: "history", label: "Amendment history" }], onChange: (value) => { setView(value); setOpen(null); } }} />;
   // Why headroom is missing stays beside the figures it explains.
@@ -105,7 +107,7 @@ export function CreditInstrumentDetail({ symbol, instrument, width, height, focu
       color: row.status === "superseded" ? colors.textDim : row.status === "pending" && column.id === "status" ? colors.warning : column.id === "field" ? colors.textBright : colors.text,
       keepColorWhenSelected: row.status === "pending" && column.id === "status" })}
     onActivate={(row) => setOpen(row.id)} detailOpen={!!open} onBack={() => setOpen(null)} detailTitle={open ? fieldLabel(open.field) : undefined}
-    detailScrollRef={detailScrollRef} detailContent={open ? <CreditFactEvidence scrollRef={detailScrollRef} fact={open} width={width} /> : null}
+    detailScrollRef={detailScrollRef} detailContent={open ? <CreditFactEvidence symbol={symbol} scrollRef={detailScrollRef} fact={open} width={width} /> : null}
     emptyStateTitle="No supported terms in this disclosure."
     selectedTextOverridesCellColor freezeFirstColumn showHorizontalScrollbar />;
 }

@@ -22,7 +22,6 @@ import { useShortcut } from "../../../react/input";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { DetailFact } from "../../../components/reader/detail-reader";
 import type { PaneProps } from "../../../types/plugin";
-import { useRendererHost } from "../../../ui";
 import { isPlainKey } from "../../../utils/keyboard";
 import { logFailure } from "../../../utils/log-failure";
 import { useDebouncedPluginPaneState, usePluginPaneState } from "../../runtime";
@@ -32,6 +31,7 @@ import {
   type DisclosureReaderSummaryState,
 } from "../shared/disclosure-reader";
 import { useOpenDescription } from "../shared/open-description";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { toneColor } from "../shared/research-cells";
 import {
   CLOUD_SESSION_REQUIRED,
@@ -57,6 +57,10 @@ import {
 
 export const DISCLOSURES_PANE_ID = "disclosures";
 
+/** A US filing is read in the SEC pane under the company's ticker, by the accession the feed keys it by. */
+const filingTarget = (item: Pick<CloudDisclosureItem, "exchange" | "symbol" | "listingKey" | "externalId">) =>
+  ({ symbol: item.exchange === "US" ? item.symbol : item.listingKey, accession: item.externalId });
+
 const LIVE_POLL_INTERVAL_MS = 25_000;
 const INITIAL_LIMIT = 100;
 
@@ -65,7 +69,7 @@ type CachedDocumentState = DisclosureReaderDocumentState;
 
 export function DisclosuresPane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
-  const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const openDescription = useOpenDescription();
   const cloudSession = useResearchCloudSession();
   const config = useAppSelector((state) => state.config);
@@ -473,6 +477,11 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         ? "Live disclosures"
         : null,
     label: "filing",
+    // A US filing opens in the SEC pane; another exchange's announcement in the browser.
+    onOpen: (url) => {
+      const item = openDisclosure ?? selectedDisclosure;
+      openFilingLink(url, item ? filingTarget(item) : {});
+    },
     loading: loading || refreshing || openDocumentLoading,
     error: authWall ? null : error,
     hints,
@@ -641,10 +650,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
             : item.publisher,
           link: {
             label: "Open filing",
-            onOpen: () =>
-              host
-                .openExternal(item.url)
-                .catch(logFailure("disclosures.pane", "Open disclosure failed")),
+            onOpen: () => openFilingLink(item.url, filingTarget(item)),
           },
         },
       ];
@@ -669,7 +675,7 @@ export function DisclosuresPane({ width, height, focused }: PaneProps) {
         detailBodyFormat: "markdown",
       };
     });
-  }, [rows, summaries, documents, colors, host, openDescription]);
+  }, [rows, summaries, documents, colors, openFilingLink, openDescription]);
 
   if (authWall) {
     return (

@@ -33,6 +33,7 @@ import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import { COUNTRY_FLAG_CELLS, withCountryFlag } from "../../../../components/ui/country-flag";
 import { usePluginTickerActions } from "../../../runtime";
+import { useOpenFilingLink } from "../../shared/open-filing";
 import { toneColor, type StateTone } from "../../shared/research-cells";
 import {
   canPage,
@@ -530,6 +531,7 @@ function DistressTable<Row>({
 
   const current = openRow ?? selected;
   const ticker = current ? spec.ticker(current) : null;
+  const openFilingLink = useOpenFilingLink();
   const openTicker = useCallback(() => {
     if (ticker) pinTicker(ticker.key, { floating: true });
   }, [pinTicker, ticker]);
@@ -546,6 +548,8 @@ function DistressTable<Row>({
     registrationId: "mna:distress",
     focused,
     url: current ? spec.url(current) : null,
+    // An 8-K or a going-concern filing opens in the company's SEC pane; an exchange's or a registry's notice in the browser.
+    onOpen: (url) => openFilingLink(url, { symbol: ticker?.key }),
     label: "source",
     loading: paged.loading && rows.length > 0,
     // Once rows are drawn, a failed refresh keeps them and says so here.
