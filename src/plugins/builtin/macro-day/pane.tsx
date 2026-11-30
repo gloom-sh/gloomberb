@@ -250,7 +250,7 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
     notices: [...new Set([identityError, history.error, history.data?.error, releasesNotice, earningsNotice, excluded, ...figureGaps]
       .filter((value): value is string => !!value))] });
   usePaneFooter("macro-day", () => ({ info: [
-    ...(history.loading ? [{ id: "loading", parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
+    ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
     ...(history.data?.stale || history.data?.earnings.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
     ...(model?.asOf ? [{ id: "date", parts: [{ text: `daily closes ${model.start} to ${model.asOf}`, tone: "muted" as const }] }] : []),
   ] }), [history.loading, history.data?.stale, history.data?.earnings.stale, model?.start, model?.asOf]);

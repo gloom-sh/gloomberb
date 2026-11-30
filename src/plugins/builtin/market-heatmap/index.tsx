@@ -686,7 +686,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
       ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }]
       : [];
     const loadingSegment: PaneFooterSegment[] = !portfolioTab && loading
-      ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }]
+      ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }]
       : [];
     // The caption takes the room the rest leaves, with "loading" counted in
     // always, so a refresh never squeezes the row; a narrow pane drops its

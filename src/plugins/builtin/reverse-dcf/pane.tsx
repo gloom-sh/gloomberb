@@ -100,7 +100,7 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
     notices: [...new Set([identityError, inputs.error, inputs.data?.error, model?.enterpriseValueNote, model?.freeCashFlowBasis?.note]
       .filter((value): value is string => !!value))] });
   usePaneFooter("reverse-dcf", () => ({ info: [
-    ...(inputs.loading ? [{ id: "loading", parts: [{ text: "loading fundamentals", tone: "muted" as const }] }] : []),
+    ...(inputs.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading fundamentals", tone: "muted" as const }] }] : []),
     ...(inputs.data?.stale ? [{ id: "stale", parts: [{ text: "stale fundamentals", tone: "warning" as const }] }] : []),
     ...(model?.currency ? [{ id: "units", parts: [{ text: `TTM, ${model.currency}`, tone: "muted" as const }] }] : []),
   ] }), [inputs.loading, inputs.data?.stale, model?.currency]);

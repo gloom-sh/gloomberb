@@ -187,7 +187,7 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
   const closes = model?.asOf ? `monthly closes ${model.historyStart ? `${model.historyStart} ` : ""}to ${model.closeDay ?? model.asOf.toISOString().slice(0, 7)}${rolls}`
     : weekdayModel?.start ? `daily closes ${weekdayModel.start} to ${weekdayModel.asOf}${rolls}` : null;
   usePaneFooter("seasonality", () => ({ info: [
-    ...(history.loading ? [{ id: "loading", parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
+    ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
     ...(history.data?.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
     ...(closes ? [{ id: "date", parts: [{ text: closes, tone: "muted" as const }] }] : []),
   ] }), [history.loading, history.data?.stale, closes]);

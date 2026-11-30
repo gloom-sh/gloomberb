@@ -69,7 +69,7 @@ export function ScreenTickerCheck({
   };
   usePaneFooter("equity-screener:check", () => ({
     info: [
-      ...(loading ? [{ id: "loading", parts: [{ text: "checking ticker", tone: "muted" as const }] }] : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "checking ticker", tone: "muted" as const }] }] : []),
       // The snapshot's time when it is not today's.
       ...[timestampFooterSegment("snapshot", "snapshot", data?.snapshot.assembledAt)].filter((segment) => segment !== null),
     ],

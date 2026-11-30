@@ -329,7 +329,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
   usePaneFooter(EXECUTIVES_PANE_ID, () => {
     const info: PaneFooterSegment[] = [];
     if (loading)
-      info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+      info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     if (listError) info.push({ id: "list-error", parts: [{ text: `Proxy list: ${listError}`, tone: "warning" }] });
     if (statementError) info.push({ id: "statement-error", parts: [{ text: `${year} proxy: ${statementError}`, tone: "warning" }] });
     info.push(...savedCopyFooterInfo([list.data?.data ? list.data.savedAt : null, statement ? detail.data?.savedAt : null]));

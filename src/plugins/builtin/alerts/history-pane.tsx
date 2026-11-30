@@ -170,7 +170,7 @@ export function AlertHistoryPane({ focused, width, height }: PaneProps) {
     "alert-history",
     () => ({
       info: [
-        ...(loadingMore ? [{ id: "more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+        ...(loadingMore ? [{ id: "more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
         ...(cloudError && items.length > 0 ? [{ id: "cloud-error", parts: [{ text: cloudError, tone: "warning" as const }] }] : []),
         ...(data && data.status !== "unavailable"
           ? [{

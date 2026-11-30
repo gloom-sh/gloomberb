@@ -9,7 +9,7 @@ import type { TickerFinancials } from "../../../../types/financials";
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
 import type { BrokerAccount, BrokerCashBalance } from "../../../../types/trading";
 import { formatClockTime, formatShortDate } from "../../../../utils/datetime-format";
-import { MISSING_VALUE, displayWidth, formatPercentRaw } from "../../../../utils/format";
+import { displayWidth, formatPercentRaw } from "../../../../utils/format";
 import { getBrokerInstance } from "../../../../utils/broker-instances";
 import {
   resolvePortfolioAccountMetrics,
@@ -493,11 +493,11 @@ export function buildPortfolioFooterSegments({
   if (savedAt != null) return [...accountStatus, savedCopyFooterSegment("refresh", savedAt)];
   if (isPortfolioTab ? !totals.hasPositions && !accountStatusText : totals.watchlistCount === 0) return [];
 
+  if (refreshingSize > 0) return [...accountStatus, { id: "refresh", progress: true, parts: [{ text: "Refreshing...", tone: "muted" }] }];
   // The newest quote's session when it is not today's (`Fri 27 Nov close`), after the broker it is from when it is
-  // not Gloom Cloud's. Today's Gloom Cloud quotes need no line.
-  const quoted = refreshingSize > 0 ? null : quoteSourceFooterSegment(quotes, { id: "refresh" });
-  const refresh: PaneFooterSegment = quoted ?? { id: "refresh", parts: [{ text: refreshingSize > 0 ? "Refreshing..." : MISSING_VALUE, tone: "muted" }] };
-  return [...accountStatus, refresh];
+  // not Gloom Cloud's. Today's Gloom Cloud quotes need no line, and neither do no quotes.
+  const quoted = quoteSourceFooterSegment(quotes, { id: "refresh" });
+  return quoted ? [...accountStatus, quoted] : accountStatus;
 }
 
 const MAX_NOTICE_SYMBOLS = 12;

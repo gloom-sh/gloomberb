@@ -74,6 +74,14 @@ export interface PaneFooterSegment {
    */
   age?: boolean;
   /**
+   * The segment only says work is in progress (`loading`, `refreshing`,
+   * `loading more`). It shows in a row the rest of the footer keeps and never
+   * adds one ({@link hasPaneFooterContent}): on the desktop and the web, where
+   * an empty footer takes no row, a refresh would otherwise add the row and
+   * take it away again, moving the pane body each time.
+   */
+  progress?: boolean;
+  /**
    * When the copy the pane shows was saved, on the saved-copy segment
    * ({@link savedCopyFooterSegment}). The footer draws that segment first,
    * wherever a pane registers it, and once: the oldest when several parts of
@@ -645,9 +653,15 @@ export function paneHintTitle(hint: Pick<PaneHint, "key" | "label" | "title" | "
   return keyHintTitle(hint);
 }
 
+/**
+ * Whether the footer has anything to draw a row for: a segment that is not
+ * only progress (`loading`, {@link PaneFooterSegment.progress}), or a hint.
+ * Progress shows in a row something else keeps, so loading or refreshing data
+ * already on screen never adds or removes the row.
+ */
 export function hasPaneFooterContent(footer?: CombinedPaneFooter | null): boolean {
   if (!footer) return false;
-  return footer.info.length > 0 || footer.hints.some((hint) => !hint.disabled);
+  return footer.info.some((segment) => !segment.progress) || footer.hints.some((hint) => !hint.disabled);
 }
 
 export function combinePaneFooterRegistrations(registrations: Map<string, PaneFooterRegistration>): CombinedPaneFooter {

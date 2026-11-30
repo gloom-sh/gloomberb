@@ -157,7 +157,7 @@ function PowerView({ width, height, focused, scope, canSave, needsVerification }
   const error = pages.error?.message ?? (tab === "history" ? historyPages.error?.message : null);
   usePaneStatusFooter({ registrationId: "power", loading: pages.loading || historyPages.loading,
     error: board ? error : null, stale: pages.pages.some((p) => p.stale) || historyData?.stale,
-    info: [...(pages.loadingMore || historyPages.loadingMore ? [{ id: "more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+    info: [...(pages.loadingMore || historyPages.loadingMore ? [{ id: "more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
       ...(active?.project ? [{ id: "as-of", parts: [{ text: active.project.asOf ? `as of ${active.project.asOf}` : `observed ${active.project.observedAt.slice(0, 10)}`, tone: "muted" as const }] }] : [])], hints });
   // Unavailable queues are a coverage gap in plain words; per-source reasons live on the Coverage tab.
   const notices = [pages.moreError?.message, historyPages.moreError?.message, ...pages.pages.map((p) => p.refreshError), historyData?.refreshError,

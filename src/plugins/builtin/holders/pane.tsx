@@ -413,7 +413,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           : listData?.asOf ? [{ id: "as-of", parts: [{ text: listData.asOf, tone: "value" as const }] }] : []),
         // The index's first page replaces the source's list, so it is loading too; a failed one leaves that list.
         ...loadingErrorFooterInfo(loading || (indexPending && !!data), listData ? error : null),
-        ...(index.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+        ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
         // A later page that failed keeps the rows loaded; scrolling asks for it again.
         ...(indexed && index.moreError && !index.loadingMore
           ? [{ id: "more-error", parts: [{ text: "more holders could not be read", tone: "warning" as const }] }]

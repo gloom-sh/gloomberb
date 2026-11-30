@@ -343,7 +343,7 @@ export function OpenFdaPane({ width, height, focused }: PaneProps) {
 
   const linkRecord = openRecord ?? selected;
   const info = useMemo<PaneFooterSegment[]>(() => [
-    ...(records.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+    ...(records.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
     ...(records.moreError ? [{ id: "more-error", parts: [{ text: records.moreError.message, tone: "warning" as const }] }] : []),
   ], [records.loadingMore, records.moreError]);
   const hints = useMemo<PaneHint[]>(

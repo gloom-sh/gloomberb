@@ -278,7 +278,7 @@ function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQu
       ...(loadError ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
       ...(data ? moverFreshnessFooter(data.asOf, shownListSession(data.asOf, freshnessNow), freshnessNow) : []),
-      ...(loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
       // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
       // streamed and polled quotes, or only polling, says so.
       ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),

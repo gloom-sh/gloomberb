@@ -364,7 +364,7 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     // An amount the board cannot read: the one typed, else the one saved.
     const unreadAmount = amountError ?? (typedAmount && "error" in typedAmount ? typedAmount.error : null);
     if (unreadAmount) info.push({ id: "amount", parts: [{ text: unreadAmount, tone: "warning" }] });
-    if (status.loading > 0) info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+    if (status.loading > 0) info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     // Where the rates are from and when, as `fn FXC` ends, dates them: the rates' status then says only what is wrong,
     // naming the pair, never the oldest rate's time again.
     const observations = savedAt == null ? rateObservations() : [];

@@ -794,7 +794,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     }).catch(logFailure("options.view", "Open analytics as-of dialog failed"));
   }, [dialog, enrichment]);
   usePaneFooter("options-enrichment", () => ({ info: [
-    ...(enrichmentState.loading ? [{ id: "enrichment-loading", parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
+    ...(enrichmentState.loading ? [{ id: "enrichment-loading", progress: true, parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
     // When the analytics are from, only when that is not today.
     ...[timestampFooterSegment("enrichment-asof", "analytics", enrichment?.asOf)].flatMap((segment) => segment && enrichment ? [{
       ...segment, title: analyticsAsOfRows(enrichment).map((row) => `${row.label}: ${row.value}`).join("\n") }] : []),

@@ -909,7 +909,7 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
 
   const info = loadingErrorFooterInfo(status === "loading", status === "error" ? "catalog unavailable" : null);
   if (stale) info.push({ id: "stale", parts: [{ text: "stale catalog", tone: "warning" }] });
-  if (checkingRemotes) info.push({ id: "remote-check", parts: [{ text: "checking unlisted plugins", tone: "muted" }] });
+  if (checkingRemotes) info.push({ id: "remote-check", progress: true, parts: [{ text: "checking unlisted plugins", tone: "muted" }] });
   if (remoteCheckError) info.push({ id: "remote-error", parts: [{ text: remoteCheckError, tone: "warning" }] });
   const restartCount = entries.filter((entry) => entry.needsRestart).length;
   if (restartCount > 0 && !busy) {

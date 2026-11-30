@@ -789,6 +789,7 @@ function EquityScreenView({
           ? [
               {
                 id: "loading",
+                progress: true,
                 parts: [
                   {
                     text: results.loadingMore

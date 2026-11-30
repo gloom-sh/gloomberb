@@ -16,7 +16,6 @@ import {
   PANE_FOOTER_SEPARATOR,
   fitPaneFooterInfo,
   separatesPaneFooterSegments,
-  hasPaneFooterContent,
   layoutPaneFooterHintRow,
   paneFooterInfoWidth,
   paneHintTitle,
@@ -399,7 +398,8 @@ export function PaneFooterBar({
 }) {
   const { nativePaneChrome } = useUiCapabilities();
   const resolvedFooter = footer ?? EMPTY_FOOTER;
-  const empty = !hasPaneFooterContent(resolvedFooter);
+  // Progress alone takes no row of its own (hasPaneFooterContent), but a row the terminal keeps still says it.
+  const empty = resolvedFooter.info.length === 0 && !resolvedFooter.hints.some((hint) => !hint.disabled);
   const borderColor = focused ? colors.borderFocused : colors.border;
   const nativeBackgroundColor = empty
     ? "transparent"

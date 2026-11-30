@@ -689,7 +689,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   usePaneFooter(TEAM_PANE_ID, () => ({
     info: [
       ...(teamBusy ? [{ id: "busy", parts: [{ text: "working", tone: "muted" as const }] }] : []),
-      ...(details.loading && !busy ? [{ id: "loading", parts: [{ text: "syncing", tone: "muted" as const }] }] : []),
+      ...(details.loading && !busy ? [{ id: "loading", progress: true, parts: [{ text: "syncing", tone: "muted" as const }] }] : []),
       ...(result && !busy ? [{
         id: "result",
         parts: [{
