@@ -29,6 +29,8 @@ import type { CompositeAxisDomain } from "../../../components/chart/composite/ty
 import type { ResolvedSeries } from "../../../time-series/types";
 import { handleRefreshKey, usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../react/async-resource";
+import { useUtcDay } from "../../../react/auto-refresh";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 import { useShortcut } from "../../../react/input";
 import { colors } from "../../../theme/colors";
 import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
@@ -301,6 +303,8 @@ function CompanyView({
   embedded: boolean;
 }) {
   const rendererHost = useRendererHost();
+  // The footer dates the last read only once it is not today's, so it reads again at UTC midnight.
+  const utcDay = useUtcDay();
   const [tab, setTab] = usePluginPaneState<DetailTab>("jobs:tab", "roles");
   const [sort, setSort] = usePluginPaneState<PostingSort>("jobs:sort", DEFAULT_POSTING_SORT);
   // Keyed by posting, not by position, so a reload or a shared layout keeps the row.
@@ -359,9 +363,12 @@ function CompanyView({
 
   usePaneFooter(registrationId, () => {
     const info: PaneFooterSegment[] = [];
-    if (loading) info.push({ id: "loading", parts: [{ text: "refreshing", tone: "muted" }] });
-    if (more.loadingMore) info.push({ id: "loading-more", parts: [{ text: "loading more roles", tone: "muted" }] });
+    if (loading) info.push({ id: "loading", progress: true, parts: [{ text: "refreshing", tone: "muted" }] });
+    if (more.loadingMore) info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more roles", tone: "muted" }] });
     if (error) info.push({ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" }] });
+    // When the careers platform was last read, if not today: a read that stopped would otherwise look current.
+    const read = timestampFooterSegment("source", "read", summary.coverage.lastCollectedAt);
+    if (read) info.push(read);
     if (summary.coverage.daysObserved > 1) {
       info.push({ id: "history", parts: [{ text: `${summary.coverage.daysObserved}d of history`, tone: "muted" }] });
     }
@@ -374,7 +381,7 @@ function CompanyView({
       ...(embedded ? [{ id: "section", key: "1-4", label: "section", title: "Next Section", onPress: cycleTab }] : []),
     ];
     return { info, hints };
-  }, [loading, more.loadingMore, error, summary, tab, selected, openSelected, rendererHost, embedded, cycleTab]);
+  }, [loading, more.loadingMore, error, summary, utcDay, tab, selected, openSelected, rendererHost, embedded, cycleTab]);
 
   // Unstable dates are a limitation of every age on screen, so they sit
   // behind the footer notice rather than a standing line under the chart.
@@ -662,8 +669,8 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
     info: detailOpen
       ? []
       : [
-          ...(status === "loading" ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-          ...(more.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more companies", tone: "muted" as const }] }] : []),
+          ...(status === "loading" ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+          ...(more.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more companies", tone: "muted" as const }] }] : []),
           // A failed refresh under the list; with nothing loaded the body says it, with its Retry.
           ...(error && data ? [{ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" as const }] }] : []),
         ],
