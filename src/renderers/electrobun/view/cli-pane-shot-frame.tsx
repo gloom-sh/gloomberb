@@ -7,7 +7,27 @@ import { noteLineParts } from "../../../components/layout/pane/footer/model";
 import { resolvePaneBodyFrame } from "../../../components/layout/pane/sizing";
 import { Prose } from "../../../components/ui/prose";
 import { statusLineCuts } from "../../../utils/status-line-fit";
+import { wrapTextLines } from "../../../utils/text-wrap";
 import { useThemeColors } from "../../../theme/theme-context";
+
+/** The most lines a capture's notes take above its status line: a long one (an EV bridge) must not crowd the body out. */
+const CAPTURE_NOTE_LINES = 2;
+
+/**
+ * A capture's notes in at most CAPTURE_NOTE_LINES lines of `width` cells: the first note whole where it fits them,
+ * else cut after a whole word, then how many more there are (`+2 more`), as the footer's note line says them.
+ */
+function captureNoteText(notes: readonly string[], width: number): string {
+  const text = (room: number) => noteLineParts(notes, room).map((part) => part.text).join(" ");
+  const fits = (line: string) => wrapTextLines(line, width).length <= CAPTURE_NOTE_LINES;
+  const whole = text(Number.POSITIVE_INFINITY);
+  if (fits(whole)) return whole;
+  for (let room = width * CAPTURE_NOTE_LINES; room > 0; room -= 1) {
+    const cut = text(room);
+    if (fits(cut)) return cut;
+  }
+  return text(0);
+}
 
 /** What a capture's status line dates (`CaptureStatusLine`): the pane's own data, the quotes on screen, or neither. */
 type ShotLineDates = "data" | "quotes" | null;
@@ -197,7 +217,8 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
       footerSupplement={warnings.length > 0 ? <div ref={measureNotes} style={{ flexShrink: 0, padding: "var(--gloom-space-xs) var(--gloom-space-sm)" }}>
         {warnings.map((segment) => {
           const notes = segment.notes ?? [segment.label ?? segment.title ?? segment.parts.map((part) => part.text).join(" ")];
-          const text = noteLineParts(notes, Number.POSITIVE_INFINITY).map((part) => part.text).join(" ");
+          // The note box's inset takes a cell each side.
+          const text = captureNoteText(notes, Math.max(8, width - 2));
           return <div key={segment.id} data-gloom-role="pane-footer-notes">
             <Prose text={text} width={width} color={palette.warning} figures={false} />
           </div>;

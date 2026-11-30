@@ -73,7 +73,8 @@ export function buildOverviewBeta(stats: Pick<RelationshipRegressionStats, "beta
   if (!stats || stats.sampleSize < MIN_OVERVIEW_BETA_RETURNS || !finite(stats.beta)) return null;
   return {
     label: "Beta", value: formatNumber(stats.beta, 3),
-    detail: relationshipBetaBasis(DEFAULT_RELATIONSHIP_RANGE, DEFAULT_RELATIONSHIP_SECOND_SYMBOL),
+    // A narrow column keeps the benchmark at least.
+    detail: [relationshipBetaBasis(DEFAULT_RELATIONSHIP_RANGE, DEFAULT_RELATIONSHIP_SECOND_SYMBOL), `vs ${DEFAULT_RELATIONSHIP_SECOND_SYMBOL}`],
     link: RELATIONSHIP_GRAPH,
   };
 }
