@@ -23,9 +23,12 @@ import {
 import { useThemeColors } from "../../theme/theme-context";
 import { NATIVE_COMMAND_SURFACE, nativeCommandSurfaceBorder } from "../command-bar/panel/native-surface";
 import {
+  attachCommandBarPromptInput,
+  takeCommandBarPromptCaret,
   useCommandBarPromptBinding,
   type CommandBarPromptBinding,
 } from "../command-bar/panel/prompt-binding";
+import { placeInputCaret } from "../../ui/host";
 import { useAppDispatch, useAppSelector, type AppState } from "../../state/app/context";
 import { useViewport } from "../../react/input";
 import { canRetryUpdate } from "../../updater";
@@ -172,13 +175,18 @@ function HeaderPromptInput({
   const shownColumns = query ? displayWidth(query) + displayWidth(ghostSuffix ?? "") : displayWidth(placeholder);
   const hintColumns = keyHints ? displayWidth(keyHintsText(keyHints, formatKey)) : 0;
 
+  useLayoutEffect(() => attachCommandBarPromptInput(inputRef), []);
   // The buffer is the source of truth while typing; only an outside change,
-  // such as Ctrl+U or a popped route restoring its query, has to be written back.
+  // such as Ctrl+U or a popped route restoring its query, has to be written
+  // back, with the caret where that change asked for it (Ctrl+W cuts at the
+  // caret and leaves it there), else at the end.
   useLayoutEffect(() => {
     const input = inputRef.current;
-    if (!input || input.editBuffer.getText() === query) return;
-    input.editBuffer.setText?.(query);
-    input.setCursorOffset?.(query.length);
+    if (!input) return;
+    const caret = takeCommandBarPromptCaret(query);
+    if (input.editBuffer.getText() !== query) input.editBuffer.setText?.(query);
+    else if (caret === null) return;
+    placeInputCaret(input, caret ?? query.length);
   }, [query, screenKey]);
 
   const ghostLeft = Math.max(0, Math.min(query.length, width - 1));

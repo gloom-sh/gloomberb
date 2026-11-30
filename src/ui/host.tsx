@@ -210,6 +210,12 @@ export interface InputRenderable {
   readonly focused?: boolean;
 }
 
+/** Puts a field's caret at `offset`: the DOM field takes a call, the terminal's a property. */
+export function placeInputCaret(input: InputRenderable, offset: number): void {
+  if (input.setCursorOffset) input.setCursorOffset(offset);
+  else input.cursorOffset = offset;
+}
+
 export interface TextareaRenderable extends InputRenderable {
   virtualLineCount: number;
   visualCursor: {

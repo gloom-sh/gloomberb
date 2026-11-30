@@ -58,6 +58,27 @@ export function resolveListJump(event: KeyEventLike): ListJump | null {
   return null;
 }
 
+/**
+ * The query after a shell line key cuts it at the caret: the whole line before
+ * the caret (Ctrl+U, Cmd+Backspace), the word before it with the spaces after
+ * that word (Ctrl+W), or the rest of the line after it (Cmd+Delete). The text
+ * on the other side of the caret stays. A word cut at the end of the query
+ * takes the spaces before the word too, so `DES AAPL` leaves `DES`, the
+ * command, not `DES ` and its argument list.
+ */
+export function cutAtCaret(
+  query: string,
+  caret: number,
+  extent: "line-start" | "word-start" | "line-end",
+): { query: string; caret: number } {
+  const at = Math.max(0, Math.min(caret, query.length));
+  if (extent === "line-end") return { query: query.slice(0, at), caret: at };
+  const after = query.slice(at);
+  let before = extent === "line-start" ? "" : query.slice(0, at).replace(/\S*\s*$/, "");
+  if (after.length === 0) before = before.replace(/\s+$/, "");
+  return { query: before + after, caret: before.length };
+}
+
 export function handleRouteBackShortcut({
   currentRoute,
   event,
