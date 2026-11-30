@@ -2,7 +2,7 @@ import type { ContextMenuItem } from "../../../../types/context-menu";
 import { t, tf } from "../../../../i18n";
 import { type CompanyFrom, companyFromLabel } from "../../../../types/company-from";
 import { displayWidth } from "../../../../utils/format";
-import { formatShortDate } from "../../../../utils/datetime-format";
+import { readerStampParts } from "../../../../utils/datetime-format";
 import { readableStatus } from "../../../../utils/reason-codes";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
@@ -142,14 +142,12 @@ export function delayedFooterSegment({
 
 /**
  * When a copy the footer speaks of was read or saved: `14:37` today, with its
- * day (`Nov 20 14:37`) when on another, and its year when in another.
+ * day (`20 Nov 14:37`) when on another, and its year when in another. On the
+ * reader's clock, the zone they set when they set one (readerStampParts).
  */
 export function footerTimeText(at: number, now = Date.now()): string {
-  const saved = new Date(at);
-  const time = saved.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const today = new Date(now);
-  const year = saved.getFullYear() !== today.getFullYear() ? "numeric" : false;
-  return saved.toDateString() === today.toDateString() ? time : `${formatShortDate(saved, { year })} ${time}`;
+  const { day, time } = readerStampParts(at, now);
+  return day ? `${day} ${time}` : time;
 }
 
 /**

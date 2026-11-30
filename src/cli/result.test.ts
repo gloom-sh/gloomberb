@@ -11,7 +11,8 @@ import { rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { combinePaneFooterRegistrations, hasPaneFooterContent } from "../components/layout/pane/footer/model";
+import { combinePaneFooterRegistrations, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
+import { setDisplayTimeZone } from "../utils/utc-time";
 import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
 import type { HeadlessPaneFreshness } from "../types/headless";
 import type { Quote } from "../types/financials";
@@ -291,6 +292,22 @@ describe("serializeCliResult", () => {
     const freshness = rowsFreshness(rows, declared(), undefined, now)!;
     const text = serializeCliResult({ data: rows, freshness }, baseOptions).replace(/\u001b\[[0-9;]*m/g, "");
     expect(text.split("\n").at(-1)).toBe("Source: Gloom Cloud · Thu 12 Nov 2026 · not a live feed (daily levels)");
+  });
+
+  test("a saved copy's time reads on the clock the reader set, with its day when that clock was on another", () => {
+    const now = Date.parse("2026-11-29T15:40:00Z");
+    try {
+      // A host eight hours ahead printed "saved copy from 23:16" to a reader who set Los Angeles.
+      setDisplayTimeZone("America/Los_Angeles");
+      expect(savedCopyFooterSegment("saved", Date.parse("2026-11-29T15:16:00Z"), now).parts[0]?.text).toBe("saved copy from 07:16");
+      expect(footerTimeText(Date.parse("2026-11-29T07:00:00Z"), now)).toBe("28 Nov 23:00");
+      // In Tokyo both are already the 30th: one day, no date.
+      setDisplayTimeZone("Asia/Tokyo");
+      expect(footerTimeText(Date.parse("2026-11-29T15:16:00Z"), now)).toBe("00:16");
+      expect(footerTimeText(Date.parse("2025-11-29T15:16:00Z"), now)).toBe("30 Nov 2025 00:16");
+    } finally {
+      setDisplayTimeZone(null);
+    }
   });
 
   // Tencent's row of `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read "Observation date:" of a New York time.

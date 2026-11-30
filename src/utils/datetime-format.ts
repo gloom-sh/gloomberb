@@ -1,5 +1,6 @@
 import { MISSING_VALUE } from "./format";
 import { toTimestampMillis } from "./timestamp";
+import { displayTimeZone } from "./utc-time";
 import { timeZoneLabel, zonedDateTimeParts } from "./zoned-date-time";
 
 export type DisplayDateValue = Date | string | number | null | undefined;
@@ -293,4 +294,23 @@ export function formatZonedMoment(value: DisplayDateValue, now = Date.now(), tim
     zonedDayFormatters.set(key, formatter);
   }
   return `${dayFirstParts(formatter, date)} ${formatDetailTime(date, MISSING_VALUE, zone)}`;
+}
+
+/**
+ * When something a footer speaks of was saved or synced, on the reader's
+ * clock: its time (`14:37`), with its day (`20 Nov`) when it was not today
+ * and that day's year when not this year, unless `year` is false. The
+ * reader's clock is the zone `config set timezone` names (displayTimeZone),
+ * else the host's: a CLI run on a host eight hours ahead of a reader who set
+ * America/Los_Angeles printed "saved copy from 23:16" at 07:16 there.
+ */
+export function readerStampParts(at: number, now = Date.now(), { year = true }: { year?: boolean } = {}): { day: string | null; time: string } {
+  const zone = displayTimeZone() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
+  const time = formatClockTime(at, MISSING_VALUE, zone);
+  const stamp = zonedDateTimeParts(at, zone);
+  const today = zonedDateTimeParts(now, zone);
+  if (stamp.year === today.year && stamp.month === today.month && stamp.day === today.day) return { day: null, time };
+  const withYear = year && stamp.year !== today.year;
+  const day = formatShortDate(Date.UTC(stamp.year, stamp.month - 1, stamp.day), { year: withYear ? "numeric" : false, utc: true });
+  return { day, time };
 }
