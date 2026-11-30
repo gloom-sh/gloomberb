@@ -1876,6 +1876,7 @@ export const es: Record<string, string> = {
   "Resize sidebar": "Cambiar tamaño de la barra lateral",
   "Open {label}": "Abrir {label}",
   "Clear Filters": "Borrar filtros",
+  "More filters": "Más filtros",
   "Loading {thing}...": "Cargando {thing}...",
   "{thing} unavailable.": "{thing} no disponible.",
   "Nothing to show yet.": "Aún no hay nada que mostrar.",

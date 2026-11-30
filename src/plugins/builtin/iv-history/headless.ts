@@ -238,7 +238,10 @@ export const ivScreenHeadless: HeadlessPaneDefinition<"bundle"> = {
         ...(dates.hvApart ? [{ key: "hvDate", header: "HV as of", format: dated }] : []),
         { key: "ivHv", header: "IV/HV", format: (value: unknown) => typeof value === "number" ? value.toFixed(2) : MISSING_VALUE },
         ...(noted.size > 0 ? [{ key: "note", header: "Note", underRow: true }] : []),
-      ], rows: rows.map((row) => ({ ...row, ...noted.has(row.symbol) ? { note: noted.get(row.symbol)!.note } : {} })) }],
+      ], rows: rows.map((row) => ({ ...row, ...noted.has(row.symbol) ? { note: noted.get(row.symbol)!.note } : {} })),
+      // Each exported row names its ticker and its own reading's date; the figures are daily, and Spot, the only money, is in USD
+      // (US listings only), the volatilities in the percent and points their headers say.
+      rowSymbolKey: "symbol", rowAsOfKey: "date", interval: "daily", unit: "USD" }],
       // A symbol with no options history is final; only history still to come leaves the screen incomplete.
       complete: !coverage.pending.length && !universe.error, unavailableSymbols: coverage.missing,
       errors: [universe.error].filter((value): value is string => !!value),

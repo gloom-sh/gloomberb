@@ -1873,6 +1873,7 @@ export const zhCN: Record<string, string> = {
   "Resize sidebar": "调整侧栏宽度",
   "Open {label}": "打开 {label}",
   "Clear Filters": "清除筛选",
+  "More filters": "更多筛选",
   "Loading {thing}...": "正在加载{thing}...",
   "{thing} unavailable.": "{thing}不可用。",
   "Nothing to show yet.": "暂无内容。",

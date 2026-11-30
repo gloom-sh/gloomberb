@@ -4,6 +4,7 @@ import { loadResolvedHeadlessPaneModel, reportCoverage, reportGaps, type LoadedH
 import { createOutputFolder, writeOutputFile } from "../output-file";
 import type { Quote } from "../../types/financials";
 import { isRecord } from "../../utils/guards";
+import { displayTimeZone } from "../../utils/utc-time";
 import { savedCopyAt, savedCopyShownAt } from "../../data/saved-copies";
 import {
   prepareDesktopPaneShotView,
@@ -347,6 +348,9 @@ export async function renderDesktopShot({
     if (statusLine && captureImage && shotHasStatusLine(resolved)) payload.statusLine = true;
     // A report reads the table's columns, not a picture of them: every one is drawn.
     if (!captureImage) payload.everyColumn = true;
+    // Its text puts the reader's clock beside each UTC time, as the CLI's does; a picture keeps UTC alone.
+    const readerZone = captureImage ? null : displayTimeZone();
+    if (readerZone) payload.readerTimeZone = readerZone;
     const fitRoles = [
       ...(fitRows && paneFitsRows(resolved) ? ["data-table-body-scroll"] : []),
       ...(fitReader && resolved.pane.shotFitsReader ? ["detail-scroll-body"] : []),

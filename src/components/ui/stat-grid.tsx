@@ -136,6 +136,23 @@ function splitBarCells(room: number): number {
   return room >= 4 ? Math.min(SPLIT_BAR_CELLS, room) : 0;
 }
 
+/**
+ * Whether the shortest form of `item`'s detail fits beside its value in one
+ * cell of a grid of `items` with `columns` columns, measured in terminal cells
+ * as a one-line cell draws it (the desktop's cell is never narrower). A figure
+ * that cannot be read without its detail (a sign convention, the tenor a
+ * slope runs to) takes a whole row where it does not, rather than lose it.
+ */
+export function statDetailFits(items: StatItem[], width: number, columns: number, item: StatItem): boolean {
+  const shortest = sizingDetail(item);
+  if (!shortest) return true;
+  const { labels, cellWidth, widestValue } = gridGeometry(items, width, Math.max(1, columns), false);
+  const valueWidth = Math.max(1, cellWidth - cellLabelWidth(cellWidth, labels, widestValue));
+  const value = displayWidth(clipToDisplayWidth(item.value, valueWidth));
+  const barCells = item.split ? splitBarCells(valueWidth - value - 1) : 0;
+  return displayWidth(shortest) <= valueWidth - value - (barCells ? barCells + 1 : 0) - 2;
+}
+
 const MONTH = "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?";
 /** A date, time or day count in a cell: `2026-10-29`, `18:00`, `Dec 9`, `30 Sep`, `Dec '26`, `2026`, `in 40 days`, `3d ago`. */
 const DATED = new RegExp([

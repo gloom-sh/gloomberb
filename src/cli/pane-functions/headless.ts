@@ -47,7 +47,7 @@ import type { ResolvedPaneFunction } from "./resolver";
 import { isRecord } from "../../utils/guards";
 import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
-import { formatUtcTime, localTimeSuffix } from "../../utils/utc-time";
+import { formatUtcTime, localSpanSuffix, localTimeSuffix } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
 import { MISSING_VALUE, formatCompact, formatSignificant } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
@@ -522,7 +522,9 @@ function seriesLatestReading(series: HeadlessSeries, point: HeadlessSeriesPoint)
     if (Number.isFinite(startTime) && Number.isFinite(endTime)) {
       const start = new Date(startTime).toISOString().slice(0, 16), end = new Date(endTime).toISOString().slice(0, 16);
       const endClock = start.slice(0, 10) === end.slice(0, 10) ? end.slice(11) : end.replace("T", " ");
-      return `${start.replace("T", " ")}–${endClock} UTC (${chartBarSizeName(series.interval as ChartBarSize)} bar close)`;
+      const note = `${chartBarSizeName(series.interval as ChartBarSize)} bar close`;
+      // The reader's clock shares the brackets with what the span is, when they set a zone.
+      return `${start.replace("T", " ")}–${endClock} UTC${localSpanSuffix(startTime, endTime, `, ${note}`) || ` (${note})`}`;
     }
   }
   return seriesLatestDate(series, point.date);

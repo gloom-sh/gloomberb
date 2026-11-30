@@ -1871,6 +1871,7 @@ export const ko: Record<string, string> = {
   "Resize sidebar": "사이드바 크기 조정",
   "Open {label}": "{label} 열기",
   "Clear Filters": "필터 지우기",
+  "More filters": "필터 더 보기",
   "Loading {thing}...": "{thing} 불러오는 중...",
   "{thing} unavailable.": "{thing}을(를) 사용할 수 없습니다.",
   "Nothing to show yet.": "아직 표시할 내용이 없습니다.",

@@ -51,12 +51,23 @@ export interface ScenarioMarketSnapshot {
    * ask again, or none is listed (`chainReadFailure`). Absent from older snapshots.
    */
   chainUnavailable?: string;
+  /**
+   * The chain read failed in a way asking again may get past (the service could
+   * not be reached, did not answer, or asked to wait), so `chainUnavailable`
+   * is no word on whether a chain is listed. Absent from older snapshots.
+   */
+  chainRetry?: boolean;
 }
 
 export interface ScenarioLoaderDependencies {
   loadQuote(instrument: InstrumentRef, options?: { forceRefresh?: boolean }): Promise<QueryEntry<Quote>>;
   loadSnapshot(instrument: InstrumentRef, options?: { forceRefresh?: boolean }): Promise<QueryEntry<TickerFinancials>>;
-  loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean }): Promise<QueryEntry<OptionsChain>>;
+  /**
+   * `current`: the chain is valued, so a stored copy past its stale time is
+   * read again before it answers, joining a refresh already running
+   * (`MarketDataCoordinator.loadOptions`).
+   */
+  loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean; current?: boolean }): Promise<QueryEntry<OptionsChain>>;
   loadYieldCurve(): Promise<YieldPoint[]>;
   /** The distribution history, read when the fundamentals state no dividend yield or a forward one that may have stopped. */
   loadCorporateActions?(instrument: InstrumentRef): Promise<CorporateActionsData | null>;
@@ -100,6 +111,8 @@ export async function loadScenarioMarket(
   const now = dependencies.now?.() ?? Date.now();
   const symbol = request.instrument.symbol.trim().toUpperCase();
   const options = { forceRefresh: request.forceRefresh };
+  // A chain past its stale time is read again before it is valued, never stood in while the app reads it in the background.
+  const chainOptions = { ...options, current: true };
   const warnings: string[] = [];
   const exchange = request.instrument.exchange;
   const coverageTitle = !request.instrument.instrument ? optionsListingCoverageTitle(symbol, exchange) : null;
@@ -108,7 +121,7 @@ export async function loadScenarioMarket(
   const settled = await abortable(Promise.allSettled([
     dependencies.loadQuote(request.instrument, options),
     dependencies.loadSnapshot(request.instrument, options),
-    coverageTitle ? null : dependencies.loadOptions({ instrument: request.instrument, expirationDate: expired ? undefined : request.expiration }, options),
+    coverageTitle ? null : dependencies.loadOptions({ instrument: request.instrument, expirationDate: expired ? undefined : request.expiration }, chainOptions),
     dependencies.loadYieldCurve(),
   ]), request.signal, CANCELLED);
   if (request.signal?.aborted) throw abortError(CANCELLED);
@@ -158,7 +171,7 @@ export async function loadScenarioMarket(
   if (reload != null) {
     // Or a source that keys chains by its exact stamp answered the midnight request empty.
     chainRejection = undefined;
-    chainEntry = await abortable(dependencies.loadOptions({ instrument: request.instrument, expirationDate: reload }, options)
+    chainEntry = await abortable(dependencies.loadOptions({ instrument: request.instrument, expirationDate: reload }, chainOptions)
       .catch((error: unknown) => { warnings.push(`Options chain: ${errorMessage(error)}`); chainRejection = error ?? new Error("Options chain read failed"); return null; }), request.signal, CANCELLED);
     if (request.signal?.aborted) throw abortError(CANCELLED);
     if (chainEntry?.error) warnings.push(`Options chain: ${chainEntry.error.message}`);
@@ -179,8 +192,10 @@ export async function loadScenarioMarket(
     warnings.push("Selected expiration unavailable in the returned options chain"); chain = null;
   }
   // A read that failed says why: a service that did not answer is asked again, a chain none lists is not.
-  const chainUnavailable = coverageTitle ?? (!missingExpiry && (!chain || chainEntry?.error)
-    ? chainReadFailure(symbol, exchange, chainRejection, chainEntry, chain != null) : undefined);
+  const failure = !coverageTitle && !missingExpiry && (!chain || chainEntry?.error)
+    // A chain that answered with no expiry lists none; only one that lists some is kept.
+    ? chainReadFailure(symbol, exchange, chainRejection, chainEntry, chain != null && chain.expirationDates.length > 0) : undefined;
+  const chainUnavailable = coverageTitle ?? failure?.text;
   if (chainUnavailable && chainUnavailable !== noChainListed(symbol, request.instrument.exchange)) {
     // The router's "No options provider available" of a read that timed out reads as no chain at all.
     for (let index = warnings.length - 1; index >= 0; index -= 1) if (warnings[index]!.startsWith("Options chain: ")) warnings.splice(index, 1);
@@ -207,6 +222,7 @@ export async function loadScenarioMarket(
     underlyingQuote: quoteCurrent ? quote : null, rateAsOf: rate.asOf, warnings: [...new Set(warnings)],
     ...(missingExpiry ? { missingExpiry } : {}),
     ...(chainUnavailable ? { chainUnavailable } : {}),
+    ...(failure?.retry ? { chainRetry: true } : {}),
   };
 }
 
@@ -215,7 +231,8 @@ export async function loadScenarioMarket(
  * not be reached or did not answer in time, which asking again may get past
  * and is said with that advice, or it answered with none it lists. `kept` is
  * a chain an earlier read left, which only a failure worth retrying explains.
- * Undefined when the read did not fail.
+ * `retry` marks a failure asking again may get past. Undefined when the read
+ * did not fail.
  */
 function chainReadFailure(
   symbol: string,
@@ -223,18 +240,18 @@ function chainReadFailure(
   rejection: unknown,
   entry: QueryEntry<OptionsChain> | null,
   kept: boolean,
-): string | undefined {
+): { text: string; retry: boolean } | undefined {
   if (rejection === undefined && !entry?.error) return undefined;
   const what = `the ${symbol} options chain`;
   const message = rejection !== undefined ? errorMessage(rejection) : entry!.error!.message;
   if (isNetworkFailure(rejection) || message === DATA_SERVICE_UNREACHABLE_MESSAGE || isNetworkFailure(message)) {
-    return `${DATA_SERVICE_UNREACHABLE_MESSAGE} for ${what}. Try again in a moment.`;
+    return { text: `${DATA_SERVICE_UNREACHABLE_MESSAGE} for ${what}. Try again in a moment.`, retry: true };
   }
   // A rate limit, or a read the service failed twice, already says when to ask again.
-  if (/\btry again\b/i.test(message)) return message;
+  if (/\btry again\b/i.test(message)) return { text: message, retry: true };
   const transient = rejection !== undefined ? isTransientFailure(rejection) || isTransientSourceFailure(rejection) : entryFailedTransiently(entry);
-  if (transient) return serviceDidNotAnswerMessage(what);
-  return kept ? undefined : noChainListed(symbol, exchange);
+  if (transient) return { text: serviceDidNotAnswerMessage(what), retry: true };
+  return kept ? undefined : { text: noChainListed(symbol, exchange), retry: false };
 }
 
 /**

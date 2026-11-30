@@ -116,10 +116,28 @@ export function zonedClock(time: number, zone: string): { date: string; time: st
  */
 export function localTimeSuffix(time: number, seconds = false): string {
   if (!displayZone || !Number.isFinite(time)) return "";
-  const local = zonedDateTimeParts(time, displayZone);
+  const local = localClock(time, displayZone, seconds);
+  return ` (${local.day} ${local.clock} ${displayZone})`;
+}
+
+/** An instant on `zone`'s clock: `Sun 11 Oct` and `01:56` (to the second with `seconds`). */
+function localClock(time: number, zone: string, seconds = false): { day: string; clock: string } {
+  const local = zonedDateTimeParts(time, zone);
   const weekday = WEEKDAYS[new Date(Date.UTC(local.year, local.month - 1, local.day)).getUTCDay()];
   const clock = [local.hour, local.minute, ...(seconds ? [local.second] : [])].map((part) => String(part).padStart(2, "0")).join(":");
-  return ` (${weekday} ${local.day} ${MONTHS[local.month - 1]} ${clock} ${displayZone})`;
+  return { day: `${weekday} ${local.day} ${MONTHS[local.month - 1]}`, clock };
+}
+
+/**
+ * ` (Sat 28 Nov 01:59–02:00 Asia/Hong_Kong)`: a span on the reader's clock, to
+ * follow its UTC span (a bar's start to its close), the end's day named only
+ * when it is another. `note` joins the same brackets (`, 1-minute bar
+ * close`). Empty when no zone is set.
+ */
+export function localSpanSuffix(start: number, end: number, note = ""): string {
+  if (!displayZone || !Number.isFinite(start) || !Number.isFinite(end)) return "";
+  const from = localClock(start, displayZone), to = localClock(end, displayZone);
+  return ` (${from.day} ${from.clock}–${to.day === from.day ? "" : `${to.day} `}${to.clock} ${displayZone}${note})`;
 }
 
 /**

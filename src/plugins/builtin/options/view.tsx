@@ -38,7 +38,7 @@ import {
   type DataTableVisibleRange,
 } from "../../../components";
 import { createDataTableCsv } from "../../../components/data-table/export";
-import { statGridWithin } from "../../../components/ui/stat-grid";
+import { statDetailFits, statGridWithin } from "../../../components/ui/stat-grid";
 import { useShortcut } from "../../../react/input";
 import { useOptionalDialog, type AlertContext } from "../../../ui/dialog";
 import { useLiveQuoteEntries, useQuoteUpdates } from "../../../state/hooks/quote-streaming";
@@ -192,8 +192,13 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
   const skew = points(enrichment?.skew25);
   const slope = points(enrichment?.termSlope);
   const slopeAnnualized = enrichment?.termSlopeAnnualized === true;
-  // The selected expiry is the active choice in the bar above, so the slope names only the one it runs to.
-  const slopeTo = enrichment?.neighbourExpiration == null ? undefined : `to ${formatExpDate(enrichment.neighbourExpiration)}`;
+  // The selected expiry is the active choice in the bar above, so the slope names only the one it runs to:
+  // the later expiry's IV less the selected one's. The year goes first where both share it.
+  const neighbour = enrichment?.neighbourExpiration ?? null;
+  const slopeTo = neighbour == null ? undefined : `to ${formatExpDate(neighbour)}`;
+  const sameYear = neighbour != null && enrichment != null
+    && new Date(neighbour * 1000).getUTCFullYear() === new Date(enrichment.expiration * 1000).getUTCFullYear();
+  const slopeToShort = sameYear && slopeTo ? [slopeTo.replace(/ '\d{2}$/, "")] : undefined;
   // A blank flow figure says why. A contract sent without a count leaves its total unknown, not zero;
   // with every contract counted, a blank ratio has no calls to divide by.
   const uncounted = (count: number, what: string, short: string): Pick<StatItem, "detail" | "detailVariants"> =>
@@ -214,12 +219,32 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
     }] : []),
     { id: "straddle", label: "Straddle", ...move(enrichment?.expectedMove.straddle, enrichment?.expectedMove.straddlePercent) },
     { id: "sigma", label: "1σ fit", ...move(enrichment?.expectedMove.sigma, enrichment?.expectedMove.sigmaPercent) },
-    { id: "skew", label: "Skew", value: skew == null ? MISSING_VALUE : `${skew} pp`, detail: "25d P-C" },
-    { id: "slope", label: "Slope", value: slope == null ? MISSING_VALUE : `${slope} ${slopeAnnualized ? "pp/y" : "pp"}`, detail: slopeTo },
+    // Their signs read only with the detail (put less call; to the later expiry): see readableFigures.
+    { id: "skew", label: "Skew", value: skew == null ? MISSING_VALUE : `${skew} pp`, detail: "25d P-C", detailVariants: ["P-C"] },
+    { id: "slope", label: "Slope", value: slope == null ? MISSING_VALUE : `${slope} ${slopeAnnualized ? "pp/y" : "pp"}`,
+      detail: slopeTo, detailVariants: slopeToShort },
     { id: "volume", label: "Volume", value: summary?.expirationVolume == null ? MISSING_VALUE : formatCompact(summary.expirationVolume, { fixedDecimals: true }),
       ...volumeBlank },
     { id: "pc-volume", label: "P/C vol", value: formatRatio(summary?.putCallVolumeRatio), ...putCallVolumeBlank },
     { id: "pc-oi", label: "P/C OI", value: formatRatio(summary?.putCallOpenInterestRatio), ...putCallOpenInterestBlank },
+  ];
+}
+
+/** The figures whose sign reads only with their detail: the skew's put less call, the slope's later expiry. */
+const READ_WITH_DETAIL = new Set(["skew", "slope"]);
+
+/**
+ * The figures as the band lays them out at `columns`: one whose sign reads
+ * only with its detail, where no form of the detail fits beside it in a cell,
+ * takes a whole row after the other figures rather than show a bare sign.
+ */
+function readableFigures(figures: StatItem[], statItems: StatItem[], width: number, columns: number): StatItem[] {
+  const whole = new Set(figures.filter((item) => READ_WITH_DETAIL.has(item.id ?? "") && item.value !== MISSING_VALUE
+    && !statDetailFits(statItems, width, columns, item)).map((item) => item.id));
+  if (whole.size === 0) return figures;
+  return [
+    ...figures.filter((item) => !whole.has(item.id)),
+    ...figures.filter((item) => whole.has(item.id)).map((item) => ({ ...item, wide: true })),
   ];
 }
 
@@ -1121,7 +1146,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     + expiryLabel.length + 2 + Math.max("(9999d)".length, expiryDetail.length);
   const expiryInline = Math.floor((statWidth - 2 * (cellColumns - 1)) / cellColumns) >= expiryCells;
   const statColumns = expiryInline ? cellColumns : figureColumns;
-  const statItems = [expiryInline ? expiryItem : { ...expiryItem, wide: true }, ...figures];
+  const expiryCell = expiryInline ? expiryItem : { ...expiryItem, wide: true };
+  const statItems = [expiryCell, ...readableFigures(figures, [expiryCell, ...figures], statWidth, statColumns)];
   // A short band gives up figures from the end, by lines: a row that wraps
   // takes two. The expiry leads, so it stays.
   const summaryLines = Math.min(statGridRows(statItems, statWidth, statColumns), Math.max(0, height - 6));

@@ -4,13 +4,13 @@ import type { ScenarioQuoteTimes } from "./freshness";
 import { expiryIsoDate } from "../../../utils/option-expiry";
 import { probabilityAbove } from "../shared/volatility";
 import {
-  loadScenarioMarket, nearestDeltaContract, seededLeg, seedScreenPosition,
+  loadScenarioMarket, nearestDeltaContract, scenarioSpotBasis, seededLeg, seedScreenPosition,
   type QuotedChain, type QuotedContract, type ScenarioLoaderDependencies, type ScenarioMarketSnapshot, type ScreenSeed, type StrategyPricing,
   type UnusableChainText,
 } from "./client";
 import { calendarDaysToExpiry, earningsBeforeExpiry, type CspEarnings } from "./csp";
 import {
-  cspTargetDate, loadScreenMarket, nearestListedExpiry, readCspScreenCriteria, readNumber, ScreenNameError, screenNames, supplied,
+  cspTargetDate, loadScreenMarket, nearestListedExpiry, readCspScreenCriteria, readNumber, ScreenNameError, screenNames, supplied, unreadChainError,
   type CspScreen, type CspScreenCriteria, type CspScreenDependencies,
 } from "./csp-screen";
 import { seededLegQuotes } from "./hedge";
@@ -293,6 +293,8 @@ interface StrategyTrade {
   valuationDate: string;
   /** The spot the option quotes imply, which the trade is valued from. */
   spot: number;
+  /** What that spot is (`scenarioSpotBasis`): `implied by option quotes`, or the last price and its session where none is implied. */
+  spotBasis?: string;
   /** Per share: the options' premium at their midpoints, taken in when positive, paid when negative. */
   net: number;
   /** The same premium for one contract a leg, in currency, as OSA counts money: what the Credit or Debit column shows. */
@@ -495,7 +497,7 @@ async function screenStrategy(
     const back = await loadScenarioMarket({ instrument, expiration: far, signal }, dependencies);
     farMarket = back;
     if (!back.chain || back.warnings.includes("Options chain is stale")) {
-      throw new ScreenNameError(back.missingExpiry ?? `No current ${expiryIsoDate(far)} chain to buy the calendar on`, "no chain");
+      throw unreadChainError(back) ?? new ScreenNameError(back.missingExpiry ?? `No current ${expiryIsoDate(far)} chain to buy the calendar on`, "no chain");
     }
     // The bought contracts by the date they are listed on in the catalogue.
     const backExpiration = [...back.chain.calls, ...back.chain.puts][0]?.expiration ?? far;
@@ -503,7 +505,8 @@ async function screenStrategy(
     merged = { ...market.chain, calls: [...market.chain.calls, ...back.chain.calls], puts: [...market.chain.puts, ...back.chain.puts] };
   }
   const position = seedScreenPosition(market, (quoted, pricing, unusable) => pickStrategyLegs(criteria, quoted, pricing, unusable, near!, far), merged);
-  return { value: strategyTrade(criteria.strategy, position, seededLegQuotes(position, merged ?? market.chain), earningsDate), market, farMarket };
+  const trade = strategyTrade(criteria.strategy, position, seededLegQuotes(position, merged ?? market.chain), earningsDate);
+  return { value: { ...trade, spotBasis: scenarioSpotBasis({}, position, market) }, market, farMarket };
 }
 
 /** Each name's trade of the family, ranked. */

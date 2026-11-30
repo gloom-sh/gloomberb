@@ -1873,6 +1873,7 @@ export const ja: Record<string, string> = {
   "Resize sidebar": "サイドバーのサイズを変更",
   "Open {label}": "{label} を開く",
   "Clear Filters": "フィルターをクリア",
+  "More filters": "その他のフィルター",
   "Loading {thing}...": "{thing}を読み込み中...",
   "{thing} unavailable.": "{thing}は利用できません。",
   "Nothing to show yet.": "まだ表示する内容がありません。",

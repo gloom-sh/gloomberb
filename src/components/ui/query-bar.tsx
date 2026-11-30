@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref, type RefObject } from "react";
+import { useCallback, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref, type RefObject } from "react";
 import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
 import type { HostQueryBarItem, HostQueryBarProps } from "../../ui/host";
 import { assignRef } from "../../react/assign-ref";
@@ -11,7 +11,7 @@ import { summarizeMultiSelectValues, toggleMultiSelectValue, type MultiSelectOpt
 import { SelectButton, type SelectButtonOption, type SelectControl } from "./select-button";
 import { SegmentedControl } from "./toggle";
 import { Tabs } from "./tabs";
-import { useQueryBarKeys } from "./query-bar-keys";
+import { queryBarFilterSummary, useQueryBarKeys } from "./query-bar-keys";
 import { useCaptureDatesData } from "../layout/pane/capture-status";
 import { useChartViewReset } from "../chart/core/view-reset";
 import { displayWidth } from "../../utils/format";
@@ -189,29 +189,87 @@ function collapsibleInline(filter: QueryBarFilter): filter is QueryBarSelectFilt
   return (filter.kind === undefined || filter.kind === "select") && filter.inline === true;
 }
 
+const segmentCells = (options: readonly { label: string; short?: string; hint?: string }[]) =>
+  options.reduce((sum, option) => sum + (keyedStrip(options) && option.hint ? option.hint.length + 1 : 0) + displayWidth(option.short ?? option.label) + 2, 0);
+
+/** Cells one filter takes in a terminal row, drawn in full (`menu`: an inline filter collapsed to its menu). */
+function terminalFilterCells(filter: QueryBarFilter, menu: boolean): number {
+  if (filter.kind === "text") return textFieldCells(filter) + filter.label.length + 1;
+  // `  [✓] Label`, and a multi's ` Label: summary ` button.
+  if (filter.kind === "toggle") return displayWidth(filter.short ?? filter.label) + 6;
+  if (filter.kind === "multi") {
+    const summary = summarizeMultiSelectValues({ options: filter.options, selectedValues: filter.values, emptyLabel: filter.emptyLabel ?? "All" });
+    return displayWidth(` ${filter.label}: ${summary} `);
+  }
+  if (filter.inline && !menu) return filter.label.length + 1 + segmentCells(filter.options);
+  const current = filter.options.find((option) => option.value === filter.value);
+  return filter.label.length + displayWidth(current?.short ?? current?.label ?? "") + 1;
+}
+
 /**
  * The cells a terminal query bar takes with every control drawn in full: what decides whether its inline filters
  * collapse to menus so the controls and as-of can keep their places. `meta` gives way by itself.
  */
 function terminalRowCells(width: number, { search, filters = [], view, asOf }: Pick<QueryBarProps, "search" | "filters" | "view" | "asOf">, filterMenus = false, viewMenu = false): number {
-  const segments = (options: readonly { label: string; short?: string; hint?: string }[]) =>
-    options.reduce((sum, option) => sum + (keyedStrip(options) && option.hint ? option.hint.length + 1 : 0) + displayWidth(option.short ?? option.label) + 2, 0);
   const parts = [
     ...search ? [Math.max(16, Math.min(36, Math.floor(width * 0.3)))] : [],
-    ...filters.map((filter) => {
-      if (filter.kind === "text") return textFieldCells(filter) + filter.label.length + 1;
-      if (filter.kind === "toggle") return (filter.short ?? filter.label).length + 4;
-      if (filter.kind === "multi") return filter.label.length + 8;
-      if (filter.inline && !filterMenus) return filter.label.length + 1 + segments(filter.options);
-      const current = filter.options.find((option) => option.value === filter.value);
-      return filter.label.length + displayWidth(current?.short ?? current?.label ?? "") + 1;
-    }),
+    ...filters.map((filter) => terminalFilterCells(filter, filterMenus)),
     ...view ? [viewMenu
       ? displayWidth(view.options.find((option) => option.value === view.value)?.label ?? "")
-      : segments(view.options)] : [],
+      : segmentCells(view.options)] : [],
     ...asOf ? [asOf.length] : [],
   ];
   return 2 + parts.reduce((sum, part) => sum + part, 0) + 2 * Math.max(0, parts.length - 1);
+}
+
+/** Cells a strip that scrolls (expiries) keeps when the row runs short: its label and a few of its options. */
+const SCROLLING_STRIP_MIN_CELLS = 10;
+
+/**
+ * The filters a terminal row too narrow for every control leaves out, the
+ * last first, after inline filters and the view have collapsed to menus: a
+ * control is drawn whole or not at all (`Delta 0.30`, never `Delta 0`), and the
+ * bar's `+N` opens the ones it leaves out, as the pane menu does. The search,
+ * text fields, the view and the as-of keep their places, and a strip that
+ * scrolls gives up cells instead. None with a leading node, whose width the
+ * bar does not know.
+ */
+function omittedTerminalFilters(
+  width: number,
+  { search, filters = [], view, asOf, meta, leading }: Pick<QueryBarProps, "search" | "filters" | "view" | "asOf" | "meta" | "leading">,
+  filterMenus: boolean,
+  viewMenu: boolean,
+  clear: boolean,
+): QueryBarFilter[] {
+  if (leading) return [];
+  const scrolls = (options: readonly unknown[]) => options.length > TERMINAL_SEGMENT_LIMIT;
+  const scrollingStrip = (filter: QueryBarFilter) => !filterMenus && collapsibleInline(filter) && scrolls(filter.options);
+  const filterCells = (filter: QueryBarFilter) => scrollingStrip(filter)
+    ? filter.label.length + 1 + SCROLLING_STRIP_MIN_CELLS
+    : terminalFilterCells(filter, filterMenus);
+  const viewAtEnd = !!view && !view.start;
+  const fixed = [
+    ...search ? [Math.max(16, Math.min(36, Math.floor(width * 0.3)))] : [],
+    ...clear ? ["clear".length] : [],
+    ...view ? [viewMenu ? displayWidth(view.options.find((option) => option.value === view.value)?.label ?? "")
+      : scrolls(view.options) ? SCROLLING_STRIP_MIN_CELLS : segmentCells(view.options)] : [],
+    // The spacer before the as-of, and the context that gives way to nothing: each still costs its gap.
+    ...viewAtEnd || meta || asOf ? [0] : [],
+    ...asOf ? [displayWidth(asOf)] : [],
+    ...meta ? [0] : [],
+  ];
+  const cells = (parts: readonly number[]) => 2 + parts.reduce((sum, part) => sum + part, 0) + 2 * Math.max(0, parts.length - 1);
+  const omittable = (filter: QueryBarFilter) => filter.kind !== "text" && !scrollingStrip(filter);
+  const kept = [...filters];
+  const omitted: QueryBarFilter[] = [];
+  const marker = () => omitted.length ? [displayWidth(`+${omitted.length}`)] : [];
+  while (cells([...fixed, ...kept.map(filterCells), ...marker()]) > width) {
+    const index = kept.findLastIndex(omittable);
+    if (index < 0) break;
+    omitted.unshift(kept[index]!);
+    kept.splice(index, 1);
+  }
+  return omitted;
 }
 
 /**
@@ -284,6 +342,42 @@ function isNarrowing(filter: QueryBarFilter): boolean {
   if (filter.kind === "toggle") return filter.value !== (filter.defaultValue ?? false);
   if (filter.kind === "multi") return filter.values.length > 0;
   return filter.defaultValue !== undefined && filter.value !== filter.defaultValue;
+}
+
+/**
+ * A select filter the narrow terminal bar leaves out behind `+N`. Its menu is
+ * not drawn, so this keeps what its SelectButton gives when it is: the handle a
+ * pane shortcut opens it by (`controlRef`), and the remote `select` node that
+ * sets it. Through React's own ref, so the drawn button's unmount, clearing the
+ * ref, lands before this sets it, and the other way when the bar widens again.
+ */
+function OmittedSelectFilter({ filter, open }: { filter: QueryBarSelectFilter; open: () => void }) {
+  const { label, value, options, onChange } = filter;
+  useRemoteUiNode({
+    role: "select",
+    label,
+    actions: {
+      select: (next: unknown) => {
+        const candidate = typeof next === "string" ? next : (next as { value?: string } | null | undefined)?.value;
+        const match = options.find((option) => option.value === candidate);
+        if (match && !match.disabled && match.value !== value) onChange(match.value);
+      },
+    },
+    metadata: { value, options: options.map((option) => ({ value: option.value, label: option.label })), omitted: true },
+  });
+  useImperativeHandle(filter.controlRef, () => ({ open }), [open]);
+  return null;
+}
+
+/** The `+N` standing for the filters a narrow bar leaves out: a click, or its remote `press`, offers them. */
+function OmittedFiltersMarker({ count, label, onOpen }: { count: number; label: string; onOpen: () => void }) {
+  const colors = useThemeColors();
+  useRemoteUiNode({ role: "button", label, actions: { press: onOpen }, metadata: { omittedFilters: count } });
+  return (
+    <Box flexShrink={0} height={1} onMouseDown={onOpen} cursor="pointer" data-gloom-interactive="true" data-gloom-label={label}>
+      <Text fg={colors.textDim}>{`+${count}`}</Text>
+    </Box>
+  );
 }
 
 export interface QueryBarSearchFocus {
@@ -366,7 +460,7 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
     }] : []),
   ];
 
-  useQueryBarKeys({
+  const { openFilters } = useQueryBarKeys({
     search,
     filters,
     view,
@@ -574,12 +668,17 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
     </Box>
   ) : null;
   const viewAtEnd = !!view && !view.start;
+  const omitted = omittedTerminalFilters(width, { search, filters, view, asOf: showAsOf ? asOf : undefined, meta, leading },
+    collapseInline, collapseView, narrowingCount >= 2);
+  const omittedIds = new Set(omitted.map((filter) => filter.id));
+  const omittedLabel = `${omitted.length} more ${omitted.length === 1 ? "filter" : "filters"}: ${omitted.map(queryBarFilterSummary).join(", ")}`;
   return (
     <Box height={1} width={width} flexDirection="row" gap={2} paddingX={1} overflow="hidden" flexShrink={0}>
       {view?.start ? viewStrip : null}
       {leading ? <Box flexShrink={0} height={1}>{leading}</Box> : null}
       {searchNode}
       {filters.map((filter) => {
+        if (omittedIds.has(filter.id)) return null;
         if (filter.kind === "text") {
           return <Box key={filter.id} flexShrink={0}>{textNodes.get(filter.id)}</Box>;
         }
@@ -630,6 +729,12 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
           />
         );
       })}
+      {omitted.map((filter) => filter.kind === "text" || filter.kind === "toggle" || filter.kind === "multi" ? null : (
+        <OmittedSelectFilter key={filter.id} filter={filter} open={() => openFilters([filter.id])} />
+      ))}
+      {omitted.length > 0 && (
+        <OmittedFiltersMarker count={omitted.length} label={omittedLabel} onOpen={() => openFilters(omitted.map((filter) => filter.id))} />
+      )}
       {narrowingCount >= 2 && (
         <Box onMouseDown={resetAll} cursor="pointer"><Text fg={colors.textDim}>clear</Text></Box>
       )}

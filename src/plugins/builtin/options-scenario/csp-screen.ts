@@ -168,7 +168,9 @@ export async function loadScreenMarket(
   }
   const expiration = nearestListedExpiry(first.expirationDates, target);
   if (expiration == null) {
-    throw new ScreenNameError(first.warnings.find((warning) => warning.startsWith("Options chain")) ?? "No listed option expiries", "no chain");
+    throw unreadChainError(first)
+      ?? new ScreenNameError(first.missingExpiry ?? first.chainUnavailable
+        ?? first.warnings.find((warning) => warning.startsWith("Options chain")) ?? "No listed option expiries", "no chain");
   }
   const loaded = first.chain ? [...first.chain.puts, ...first.chain.calls][0]?.expiration : undefined;
   return requireScreenInputs(loaded != null && expiryIsoDate(loaded) === expiryIsoDate(expiration)
@@ -186,10 +188,27 @@ export class ScreenNameError extends Error {
   }
 }
 
+/**
+ * Why a name's chain could not be read now, apart from none being listed or
+ * the expiry being past: the data service did not answer (`retry`, its own
+ * words on when to ask again), or the copy the app holds is past its stale
+ * time and reading it again failed (`stale`). Null when the chain is current
+ * or the answer is that there is none.
+ */
+export function unreadChainError(market: ScenarioMarketSnapshot): ScreenNameError | null {
+  if (market.missingExpiry) return null;
+  if (market.chainRetry && market.chainUnavailable) return new ScreenNameError(market.chainUnavailable, "retry");
+  // A chain that answered with no expiry is the answer that none is listed, not a copy out of date.
+  if (market.chain?.expirationDates.length && market.warnings.includes("Options chain is stale")) {
+    return new ScreenNameError(`The ${market.symbol} options chain is out of date and could not be read again`, "stale");
+  }
+  return null;
+}
+
 /** The market a name's trade is valued at, or why it cannot be: its chain, price, Treasury rate and dividend yield, in that order. */
 function requireScreenInputs(market: ScenarioMarketSnapshot): ScenarioMarketSnapshot {
   if (!market.chain || market.warnings.includes("Options chain is stale")) {
-    throw new ScreenNameError(market.missingExpiry ?? "No current options chain", "no chain");
+    throw unreadChainError(market) ?? new ScreenNameError(market.missingExpiry ?? market.chainUnavailable ?? "No current options chain", "no chain");
   }
   if (market.spot == null) throw new ScreenNameError("No current price for the underlying", "no price");
   if (market.rate == null) throw new ScreenNameError("No Treasury rate to value its options at", "no rate");
@@ -329,21 +348,26 @@ export function cspScreenCriteriaText(criteria: CspScreenCriteria, now: number):
     + (criteria.expiration == null ? ` (${criteria.days} days)` : "");
 }
 
-/** `before 28 Oct`: a screen's Earnings cell, the flag and the day without its year, which the next report never needs. */
+/**
+ * `28 Oct pre-exp`, `19 Jan post-exp`: a screen's Earnings cell, the next
+ * report's day without its year (which it never needs), then whether it falls
+ * before the expiry or after it. The date leads, so the flag reads as the
+ * report's against the expiry, never as the expiry's against the date.
+ */
 export function cspEarningsCell(row: { earningsDate?: unknown; earningsBeforeExpiry?: unknown; earnings?: unknown }): string {
   const date = typeof row.earningsDate === "string" ? row.earningsDate : null;
   if (!date || typeof row.earningsBeforeExpiry !== "boolean") return String(row.earnings ?? MISSING_VALUE);
-  return `${row.earningsBeforeExpiry ? "before" : "after"} ${formatDay(date, "no-year")}`;
+  return `${formatDay(date, "no-year")} ${row.earningsBeforeExpiry ? "pre-exp" : "post-exp"}`;
 }
 
 /**
- * `before 2026-11-04`, `after 2027-01-19`, `unknown`: whether the next report falls before the put (or a trade's first leg)
- * expires, and its date; `unavailable` when the earnings calendar could not be read.
+ * `2026-11-04 before expiry`, `2027-01-19 after expiry`, `unknown`: the next report's date and whether it falls before the put
+ * (or a trade's last leg) expires; `unavailable` when the earnings calendar could not be read.
  */
 export function cspEarningsText(csp: Pick<CashSecuredPut, "earnings"> | null): string {
   if (!csp) return MISSING_VALUE;
   const { beforeExpiry, date, unavailable } = csp.earnings;
   if (unavailable) return "unavailable";
-  return beforeExpiry == null ? "unknown" : `${beforeExpiry ? "before" : "after"} ${date}`;
+  return beforeExpiry == null ? "unknown" : `${date} ${beforeExpiry ? "before" : "after"} expiry`;
 }
 
