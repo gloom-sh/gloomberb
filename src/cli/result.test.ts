@@ -285,6 +285,9 @@ describe("serializeCliResult", () => {
     const stamp = (at: string) => observationFooterSegment(at, now)?.parts[0]?.text ?? null;
     expect(stamp("2026-11-12T00:30:00Z")).toBeNull();
     expect(stamp("2026-11-11T23:30:00Z")).toBe("as of 11 Nov 2026, 23:30 UTC");
+    // A date alone is a day, with no midnight made up for it; today's is left out too.
+    expect(stamp("2026-11-11")).toBe("as of 11 Nov 2026");
+    expect(stamp("2026-11-12")).toBeNull();
 
     // The report the same pane prints keeps citing where its data is from, its feed and what it is.
     const rows = [{ date: "2026-11-12" }];

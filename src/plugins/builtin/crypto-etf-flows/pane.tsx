@@ -26,6 +26,8 @@ import { isPlainKeyboardEvent } from "../../../utils/keyboard";
 import { cachedCryptoEtfFlows, loadCryptoEtfFlows } from "./client";
 import { cryptoEtfFlowFreshness, cryptoEtfFlowsHeadless } from "./headless";
 import { reportFooterInfo } from "../shared/source-footer";
+import { footerDate } from "../../../components/layout/pane/footer/freshness";
+import { MISSING_VALUE } from "../../../utils/format";
 import {
   CRYPTO_ETF_FLOW_ASSETS,
   CRYPTO_ETF_FLOW_RANGES,
@@ -126,7 +128,7 @@ export function CryptoEtfFlowsPane({ focused, width, height }: PaneProps) {
   usePaneNoticeFooter({
     registrationId: `${CRYPTO_ETF_FLOWS_PANE_ID}:notices`, focused,
     notices: [
-      ...(data?.stale ? [`The flows were last read ${data.fetchedAt.slice(0, 10)}; newer days may be missing.`] : []),
+      ...(data?.stale ? [`The flows were last read ${footerDate(data.fetchedAt)?.day ?? MISSING_VALUE}; newer days may be missing.`] : []),
       ...(data && current?.refreshError ? [current.refreshError] : []),
     ],
   });

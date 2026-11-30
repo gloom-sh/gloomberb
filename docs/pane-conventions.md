@@ -368,7 +368,11 @@ line leaves out is never lost; a pane that draws the clock itself
 quotes arrive (`polling`, `mixed`) is said only on a real-time list, where
 it means the stream is not delivering. `observationFooterSegment` and
 `timestampFooterSegment` give no segment for today's data. Today is the UTC
-day everywhere in a footer, and a past stamp is given in UTC. Text reports,
+day everywhere in a footer, and a past stamp is given in UTC. A date or
+stamp inside any other footer segment or notice is written the same way,
+never as the raw ISO string: `footerDate` (`27 Nov 2026`, `27 Nov 2026,
+21:59 UTC`) for a date shown whatever its day (`since`, `known by`, a
+range), `footerStamp` for the data's date, none when it is today's. Text reports,
 captures' status lines, exports, citations and the `report-freshness`
 metadata keep the full line for their readers.
 

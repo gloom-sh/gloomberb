@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { PaneFooterSegment, PaneHint } from "../../../components";
 import { delayedFooterSegment, savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
+import { footerDate } from "../../../components/layout/pane/footer/freshness";
 import { t, tf } from "../../../i18n";
 import type { OptionsChain } from "../../../types/financials";
 import { formatRelativeTime } from "../../../utils/datetime-format";
@@ -135,7 +136,7 @@ export function useOptionsAccessFooter({
   const accessInfo = useMemo<PaneFooterSegment[]>(() => {
     if (unserved) return [];
     if (snapshot?.status === "stale" || snapshot?.status === "unreported") {
-      const stamp = snapshot.asOf?.replace("T", " ").replace(/(?:\.\d+)?Z$/, " UTC");
+      const stamp = footerDate(snapshot.asOf)?.full;
       const stale = snapshot.status === "stale";
       const title = stale ? `Stale options snapshot${stamp ? ` · ${stamp}` : ""}` : snapshot.note;
       const snapshotStatus: PaneFooterSegment = { ...segment, id: "options-snapshot", title,

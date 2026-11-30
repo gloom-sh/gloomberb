@@ -38,6 +38,7 @@ import {
   type DealerRow,
   type DealerTab,
 } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const TABS = [
   { label: "Positions", value: "positions" },
@@ -96,7 +97,7 @@ export function PrimaryDealersPane({ focused, width, height }: PaneProps) {
   }, [rows]);
   const columns = useMemo(() => buildDealerColumns(width), [width]);
   const footerInfo = useMemo(
-    () => asOf ? [{ id: "as-of", parts: [{ text: asOf, tone: "muted" as const }] }] : [],
+    () => [timestampFooterSegment("as-of", "as of", asOf)].filter((segment) => segment !== null),
     [asOf],
   );
 

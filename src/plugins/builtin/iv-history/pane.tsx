@@ -21,6 +21,7 @@ import { IvHistoryChart } from "./charts";
 import { loadIvHistory } from "./client";
 import { formatRank, formatStat, statSource } from "./format";
 import { HV_WINDOWS, type HvWindow, type IvLookback, type IvStatRow, projectIvHistory } from "./model";
+import { footerDate, footerStamp } from "../../../components/layout/pane/footer/freshness";
 
 /** Pane borders, the footer's padding and its [s]urface hint. */
 const FOOTER_RESERVE = 16;
@@ -95,18 +96,21 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
     event.preventDefault(); event.stopPropagation();
   }, { enabled: focused });
   // In a pane too narrow for the whole footer, the history start drops its prefix.
-  const sinceText = model?.since ? `trade closes since ${model.since}` : null;
-  const footerText = [sinceText, model?.oneYearNote, model?.asOf].filter(Boolean).join(" ");
-  const since = sinceText && footerText.length + FOOTER_RESERVE > width ? `since ${model!.since}` : sinceText;
+  const sinceDay = model?.since ? footerDate(model.since)?.day ?? model.since : null;
+  // The latest close's date only when it is not today's, as every footer dates its data.
+  const asOfDay = footerStamp(model?.asOf)?.day ?? null;
+  const sinceText = sinceDay ? `trade closes since ${sinceDay}` : null;
+  const footerText = [sinceText, model?.oneYearNote, asOfDay].filter(Boolean).join(" ");
+  const since = sinceText && footerText.length + FOOTER_RESERVE > width ? `since ${sinceDay}` : sinceText;
   usePaneFooter("iv-history", () => ({ info: [
     ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
     ...(since ? [{ id: "since", parts: [{ text: since, tone: "muted" as const }] }] : []),
     ...(model?.oneYearNote ? [{ id: "one-year", parts: [{ text: model.oneYearNote, tone: "muted" as const }] }] : []),
-    ...(model?.asOf ? [{ id: "date", parts: [{ text: model.asOf, tone: "muted" as const }] }] : []),
+    ...(asOfDay ? [{ id: "date", parts: [{ text: asOfDay, tone: "muted" as const }] }] : []),
   ], hints: [
     // Lookback (y) and realized window (w) keep their keys; the query bar shows them.
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
-  ] }), [resource.loading, since, model?.oneYearNote, model?.asOf, lookback, hvWindow, symbol]);
+  ] }), [resource.loading, since, model?.oneYearNote, asOfDay, lookback, hvWindow, symbol]);
 
   const statsHeight = model ? model.stats.length + 1 : 0;
   const statSelection = statSelectionValue ?? model?.stats[0]?.id ?? "";

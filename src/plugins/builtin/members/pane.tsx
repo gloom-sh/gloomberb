@@ -21,6 +21,7 @@ import { cachedChanges, cachedFunds, cachedMembers, cachedStockFunds, loadChange
 import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, indexNotCoveredMessage, isTab,
   type MemberIndex, memberColumns, memberIndex, memberRows, membersFeed, membersTitle, noStockFundsMessage, percent, stockFundAsOf, stockFundAsOfFits, stockFundColumns, stockFundRows, stockListingInput, TABS,
   type MembersTab, unresolvedText } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 type ViewProps = Pick<PaneProps, "width" | "height" | "focused"> & { fund: string; active: boolean };
 const rowKey = (row: SectionedRow<FundMember>) => row.key;
@@ -141,7 +142,7 @@ function Changes({ fund, width, height, focused, active }: ViewProps) {
   usePaneRefreshKey(() => resource.reload(), { focused, enabled: active });
   useExternalLinkFooter({ registrationId: "members:source", focused, url: selectedRow?.url });
   usePaneStatusFooter({ registrationId: "members:changes", loading: !!data && resource.loading, stale: !!data && (data.stale || resource.data!.stale || !!resource.error),
-    info: data?.asOf ? [{ id: "updated", parts: [{ text: `as of ${data.asOf.slice(0, 10)}`, tone: "muted" }] }] : [] });
+    info: [timestampFooterSegment("updated", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null) });
   usePaneNoticeFooter({ registrationId: "members:changes-notices", focused, notices: resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : [] });
   const renderCell = useCallback((row: FundChange, column: DataTableColumn): DataTableCell => {
     if (column.id === "effectiveDate") return { text: row.effectiveDate ?? MISSING_VALUE };

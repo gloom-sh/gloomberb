@@ -29,6 +29,7 @@ import { DEFAULT_WINDOWS, ESTIMATOR_OPTIONS, selectedWindows } from "./settings"
 import { priceSeriesUnit } from "../../../market-data/market/index-level";
 import { currentIvCoverageNote, fxVolatilityPair } from "../../../market-data/options-alternatives";
 import { fxProxyChain, fxProxyChainLabel, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy } from "./fx-proxy";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 /** In session, while visible, the current ATM IV reference re-reads its expiry this often. */
 const ATM_IV_REFRESH_MS = 60_000;
@@ -170,7 +171,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
       text: model ? `daily closes · ${barsPerYearLabel(model.barsPerYear)}${model.rollNote ? ` · ${model.rollNote}` : ""}` : "daily closes",
       tone: "muted" as const,
     }] }] : []),
-    ...(model?.asOf ? [{ id: "date", parts: [{ text: model.asOf.toISOString().slice(0, 10), tone: "muted" as const }] }] : []),
+    ...[timestampFooterSegment("date", "", model?.asOf?.toISOString().slice(0, 10))].filter((segment) => segment !== null),
     ...(showIv && iv.loading ? [{ id: "iv-loading", progress: true, parts: [{ text: "loading ATM IV", tone: "muted" as const }] }] : []),
     ...(showIv && proxy.loading ? [{ id: "proxy-loading", progress: true, parts: [{ text: "loading FX vol proxy", tone: "muted" as const }] }] : []),
   ], hints: [

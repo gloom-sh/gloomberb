@@ -28,6 +28,7 @@ import { useAwardsEvidence } from "./evidence";
 import { AWARD_TABS, aggregateId, amountWithheld, awardHistorySeries, awardPercent, awardPeriod, awardPeriodValue, awardsAmountNotices, awardsAttributions, awardScope, awardsCoverageNotes, awardsPreviewNote,
   awardAmountLabel, awardsQueryShared, awardTab, awardTypeLabel, futureAwardDatesNote, money, rankedAggregates, WITHHELD_AMOUNT, type AwardsQueryShared } from "./model";
 import { logFailure } from "../../../utils/log-failure";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 type Item = { kind: "award"; row: AwardRow } | { kind: "aggregate"; row: AwardAggregate } | { kind: "leader"; row: AwardCompanyLeader } | { kind: "locked"; id: string }
   | { kind: "section"; id: string; label: string; count: number } | { kind: "note"; id: string; text: string };
@@ -207,7 +208,7 @@ function AwardsView({ width, height, focused, symbol }: PaneProps & { symbol: st
   ];
   usePaneStatusFooter({ registrationId: "awards", loading: paged.loading || paged.loadingMore,
     error: data && !denied ? failed?.message ?? null : null, stale: loaded?.stale,
-    info: data?.asOf ? [{ id: "asof", parts: [{ text: `as of ${data.asOf.slice(0, 10)}`, tone: "muted" }] }] : [], hints });
+    info: [timestampFooterSegment("asof", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null), hints });
   usePaneNoticeFooter({ registrationId: "awards:notices", focused, notices: [
     // The same coverage notes `fn AWARDS` prints: what the awards shown may be missing.
     ...(data ? awardsCoverageNotes(data) : []),

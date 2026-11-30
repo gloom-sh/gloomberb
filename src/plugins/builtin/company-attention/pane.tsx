@@ -30,6 +30,7 @@ import { appsModel, attentionNumber, attentionPaneTabs, attentionRowTicker, atte
 import { HiringMovesView } from "./moves";
 import { HiringSignalsView } from "./signals";
 import { HiringBuildingView } from "./building";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 type Size = Pick<PaneProps, "width" | "height" | "focused">;
 const rowId = (row: AttentionRow) => row.id;
@@ -193,7 +194,7 @@ function AttentionView({ kind, symbol, width, height, focused, initialTab }: Siz
     ...(model?.preview ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade }] : []),
   ];
   usePaneStatusFooter({ registrationId: `${kind}:status`, enabled: !openCompany && !app && !moves, loading: resource.loading || paged.loadingMore || (!!evidence && postingResource.loading), error: data ? resource.error ?? paged.moreError?.message ?? paged.error?.message : null, stale: resource.data?.stale,
-    info: [...(model?.asOf ? [{ id: "observed", asOf: true, parts: [{ text: `as of ${model.asOf.slice(0, 10)}`, tone: "muted" as const }] }] : []), ...(model?.preview ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])], hints });
+    info: [...[timestampFooterSegment("observed", "as of", model?.asOf?.slice(0, 10))].flatMap((segment) => segment ? [{ ...segment, asOf: true }] : []), ...(model?.preview ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])], hints });
   usePaneNoticeFooter({ registrationId: `${kind}:notices`, enabled: !openCompany && !app && !moves, focused, notices: [...(model?.notices ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   // A receipt's or foreign line's hiring or apps are its company's, read from the home line.
   useCompanyDataFooter(data && "companyFrom" in data ? data.companyFrom : null, !openCompany && !app && !moves);

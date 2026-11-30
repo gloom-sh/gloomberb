@@ -50,6 +50,7 @@ import {
 } from "./model";
 import type { DividendMetrics, GrowthPayments } from "./types";
 import { dividendPriceStatus, dividendPriceTime, dividendQuotePriceMetadata } from "./reference-price";
+import { footerStamp } from "../../../components/layout/pane/footer/freshness";
 import type { FundBondFacts } from "../../../api-client/fund-facts";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { mayBeUsEquityOrFundTicker } from "../../../utils/sec";
@@ -293,16 +294,17 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
   usePaneFooter("dividend-yield", () => {
     const active = loadingErrorFooterInfo(loading, authWall ? null : error ?? data?.historyError ?? data?.summaryError ?? null);
     if (active.length > 0) return { info: active };
-    const priceText = priceStatus === "unknown-time" ? "Reference price time unavailable"
-      : priceStatus === "stale" ? `Stale price${priceAsOf ? ` ${priceAsOf}` : ""}`
-      : currentPrice != null && priceAsOf ? `Price ${priceAsOf}` : "";
-    const historyText = historyData?.fetchedAt ? `History fetched ${historyData.fetchedAt}` : "";
-    const showHistory = historyText && (!priceText || priceText.length + historyText.length + 3 <= width - 4);
-    return { info: priceText || showHistory ? [{ id: "source-time", parts: [
-      ...(priceText ? [{ text: priceText, tone: priceStatus ? "warning" as const : "muted" as const }] : []),
-      ...(showHistory ? [{ text: `${priceText ? " · " : ""}${historyText}`, tone: "muted" as const }] : []),
-    ] }] : [] };
-  }, [authWall, currentPrice, historyData?.fetchedAt, data?.historyError, data?.summaryError, error, loading, priceAsOf, priceStatus, width]);
+    // The reference price's date when it is not today's, as every footer dates its data; a stale one says so
+    // whatever its day. When the history was fetched is not the footer's: a stale history is a notice.
+    const stamp = footerStamp(priceAsOf);
+    if (priceStatus === "unknown-time") return { info: [{ id: "source-time", parts: [{ text: "Reference price time unavailable", tone: "warning" }] }] };
+    const stale = priceStatus === "stale";
+    if (!stale && (currentPrice == null || !stamp)) return { info: [] };
+    const label = stale ? "Stale price" : "price as of";
+    const tone = stale ? "warning" as const : "muted" as const;
+    return { info: [{ id: "source-time", parts: [{ text: stamp ? `${label} ${stamp.full}` : label, tone }],
+      variants: stamp && stamp.full !== stamp.day ? [[{ text: `${label} ${stamp.day}`, tone }]] : [] }] };
+  }, [authWall, currentPrice, data?.historyError, data?.summaryError, error, loading, priceAsOf, priceStatus]);
 
   const sourceWarnings = [
     ...(data?.stale ? [staleHistoryText(data.fetchedAt)] : []),
