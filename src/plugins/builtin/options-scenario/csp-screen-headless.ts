@@ -75,14 +75,15 @@ const COLUMNS: HeadlessPaneColumn[] = [
 ];
 const NOTE: HeadlessPaneColumn = { key: "note", header: "Note", underRow: true };
 /**
- * What Spot and DTE are measured from, after every column an export had
- * before them: the spot is the one the option quotes imply when the trade is
- * seeded at their mids, not the equity's own print, and DTE counts calendar
- * days from the quote's New York date, not today's.
+ * What Spot and DTE are measured from: the spot is the one the option quotes
+ * imply when the trade is seeded at their mids, not the equity's own print,
+ * and DTE counts calendar days from the quote's New York date, not today's.
+ * Added after the export's other columns, they close the row after
+ * `retrieved_at` (`exportLast`), so neither `status` nor a fixed column moves.
  */
 const BASIS_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "spotBasis", header: "Spot basis" },
-  { key: "valuationDate", header: "DTE from" },
+  { key: "spotBasis", header: "Spot basis", exportLast: true },
+  { key: "valuationDate", header: "DTE from", exportLast: true },
 ];
 /** Each exported row names its ticker, the currency its prices are in and its own option quotes' time, never another name's. */
 const ROW_IDENTITY = { rowSymbolKey: "symbol", rowUnitKey: "currency", rowAsOfKey: "optionQuotesAt", interval: "snapshot" } as const;
