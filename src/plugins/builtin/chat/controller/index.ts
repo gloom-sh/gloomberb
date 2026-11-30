@@ -182,7 +182,7 @@ export class ChatController {
     },
     emit: () => this.emit(),
     getSafetyRefreshChannelIds: () => getChannelIdsForSafetyRefresh(this.storage.channelStates),
-    runSafetyRefresh: (channelId) => this.messageLoading.runMessagesRefresh(channelId, { showLoading: false }),
+    runSafetyRefresh: (channelId) => this.messageLoading.runMessagesRefresh(channelId, { showLoading: false, background: true }),
     resyncChannels: () => this.resyncConnectedChannels(),
     invalidateMentionCandidates: () => this.mentionCandidates.invalidate(),
   });
@@ -947,7 +947,8 @@ export class ChatController {
       canConnect: scope !== null && !!this.session.user?.emailVerified,
       stopSafetyRefresh: () => this.realtime.stopSafetyRefresh(),
       startSafetyRefresh: () => this.realtime.startSafetyRefresh(),
-      refreshMessages: () => this.refreshChannelMessages(normalizedChannelId),
+      // Connecting every conversation a session reads live reads each, a few at a time unless a view has it open.
+      refreshMessages: () => this.messageLoading.runMessagesRefresh(normalizedChannelId, { showLoading: true, background: true }),
       connectChannel: (nextChannelId, onMessage, onDisconnect) => (
         apiClient.connectChannel(nextChannelId, (message) => {
           if (this.getComposerScope() === scope) onMessage(message);
@@ -1027,7 +1028,7 @@ export class ChatController {
       const inFlight = this.ensureChannelState(channelId).refreshMessagesPromise ?? Promise.resolve();
       void inFlight
         .catch(() => {})
-        .then(() => this.messageLoading.runMessagesRefresh(channelId, { showLoading: false }))
+        .then(() => this.messageLoading.runMessagesRefresh(channelId, { showLoading: false, background: true }))
         .catch(() => {});
     }
   }
