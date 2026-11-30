@@ -6,12 +6,12 @@ import type { GraphEvidence, GraphPath, GraphPayload } from "../../../api-client
 import type { HeadlessBundleResult, HeadlessBundleSection, HeadlessPaneColumn, HeadlessPaneDefinition, HeadlessPaneRow } from "../../../types/plugin";
 import { directoryColumns, directoryRows } from "./directories";
 import { fetchSupplyChain } from "./client";
-import { evidenceDate, evidenceLabel, isUnconfirmed, matchesSupplyOptions, supplyOptions, trustTier } from "./trust";
+import { evidenceDate, evidenceLabel, isUnconfirmed, supplyOptions, trustTier } from "./trust";
 import { fetchSupplyGraph, graphOptions } from "./graph-client";
 import { entityTicker, exposureLabel, graphDisclosureDates, pathLabel, supplyDisplayName } from "./graph-model";
 import { graphEvidenceRow } from "./graph-evidence";
-import { counterpartyKind, counterpartyName, disclosedValue, disclosureText, earlierRows, isRelatedParty, isTaggedFact, knownSupplyPeriod, lockedDisclosures, mergeCompanyRows, nativeValue, periodText, relationshipLabel, shareParts, supplyEmptyText, supplyPreviewNote,
-  supplyRoleCounts } from "./model";
+import { counterpartyKind, counterpartyName, disclosedValue, disclosureText, earlierRows, isRelatedParty, isTaggedFact, knownSupplyPeriod, lockedDisclosures, nativeValue, periodText, relationshipLabel, shareParts, supplyEmptyText, supplyPreviewNote,
+  shownSupplyRows, supplyRoleCounts } from "./model";
 
 /**
  * The Table tab's columns, printed as the pane prints them: the share with
@@ -193,7 +193,7 @@ export const supplyChainHeadless: HeadlessPaneDefinition<"bundle"> = {
     const viewTitle = (view: "says" | "names") => view === "says" ? `${data.symbol} says` : `Names ${data.symbol}`;
     const sections = args.options.tab === "directories" ? [] : views.flatMap((view): HeadlessBundleSection[] => {
       // One row per company and role, as the pane's table reads them.
-      const shown = (rows: SupplyRow[]) => mergeCompanyRows(rows.filter((row) => matchesSupplyOptions(row, options)));
+      const shown = (rows: SupplyRow[]) => shownSupplyRows(rows, options);
       const parts = [
         { title: viewTitle(view), rows: shown(data[view]).filter((row) => !isUnconfirmed(row)).map(record) },
         { title: `${viewTitle(view)} | Unconfirmed`, rows: shown(data[view]).filter(isUnconfirmed).map(record) },

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { SupplyEntity, SupplyEvidenceItem, SupplyRow } from "../../../api-client/supply-chain";
 import { DEFAULT_GRAPH_OPTIONS, type GraphEvidence, type GraphPath, type GraphPayload } from "../../../api-client/supply-chain-graph";
 import { validateGraph } from "./graph-client";
-import { flowBands, mergeCompanyRows, supplyRoleCounts } from "./model";
+import { flowBands, mergeCompanyRows, shownSupplyRows, supplyRoleCounts } from "./model";
 import { supplyOptions } from "./trust";
 
 const ZERO = { customer: 0, supplier: 0, partner: 0, competitor: 0, investee: 0 };
@@ -77,7 +77,7 @@ describe("one row per company and role", () => {
     expect(flowBands(rows, 10).related.map((node) => node.row?.counterparty.ticker).sort()).toEqual(["CSCO", "DELL"]);
   });
 
-  test("shows two cuts of one passage as one line of evidence", () => {
+  test("shows two cuts of one passage as one line of evidence, the longer", () => {
     // The core table keeps the paragraph up to the list, the extractor the sentence from the list on.
     const paragraph = row("36766", entity("23", "CISCO SYSTEMS, INC.", "CSCO"), {
       quote: "In recent years, we have experienced increased competition from ODMs. We believe our principal competitors include: • global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise, and Lenovo;",
@@ -86,7 +86,34 @@ describe("one row per company and role", () => {
       evidence: [evidence("322", "We believe our principal competitors include: • global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise, and Lenovo; and • ODMs, such as Foxconn.")],
     });
     const other = row("36770", entity("23", "CISCO SYSTEMS, INC.", "CSCO"), { quote: "Cisco also resells our servers." });
-    expect(mergeCompanyRows([paragraph, sentence, other])[0]!.evidence!.map((item) => item.id)).toEqual(["322", "row:36770"]);
+    expect(mergeCompanyRows([paragraph, sentence, other])[0]!.evidence!.map((item) => item.id)).toEqual(["row:36766", "row:36770"]);
+
+    // A cut the passage holds gives way to the passage, wherever it comes; a short quote inside it is not the passage.
+    const passage = "We believe our principal competitors include global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise, and Lenovo.";
+    const cut = "global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise";
+    const quoted = (id: string, quote: string) => row(id, entity("23", "CISCO SYSTEMS, INC.", "CSCO"), { evidence: [evidence(id, quote)] });
+    const evidenceOf = (rows: SupplyRow[]) => mergeCompanyRows(rows)[0]!.evidence!.map((item) => item.id);
+    expect(evidenceOf([quoted("cut", cut), quoted("passage", passage), quoted("other", "Cisco also resells our servers.")])).toEqual(["passage", "other"]);
+    expect(evidenceOf([quoted("passage", passage), quoted("cut", cut)])).toEqual(["passage"]);
+    expect(evidenceOf([quoted("short", "such as Cisco, Dell"), quoted("passage", passage)])).toEqual(["short", "passage"]);
+  });
+
+  test("counts the companies the table lists, with a filter on", () => {
+    // The default filter leaves out Acme Group's reported row: the table lists Acme and Acme Holdings as one company.
+    const customer = (id: string, counterparty: SupplyEntity, extra: Partial<SupplyRow> = {}) => row(id, counterparty, { role: "customer", direction: "out", ...extra });
+    const says = [customer("x1", entity("1", "Acme")), customer("x2", entity("2", "Acme Holdings")), customer("x3", entity("3", "Acme Group"), { tier: 4, sourceKind: "news" }),
+      customer("f1", entity("8828", "Fidelity")), customer("f2", entity("1136893", "Fidelity National Information Services, Inc.", "FIS", { exchange: "NYSE" }))];
+    // Names SMCI: names the says table never holds.
+    const names = [row("x4", entity("4", "Acme International"), { role: "supplier", direction: "in" }), row("f3", entity("280178", "Fidelity Investments"), { role: "supplier", direction: "in" })];
+    const data = { says, names, counts: { says: { ...ZERO, customer: 5 }, names: { ...ZERO, supplier: 2 } } };
+    const options = supplyOptions();
+    const listed = shownSupplyRows(says, options);
+    expect(listed.map((entry) => entry.counterparty.name)).toEqual(["Acme", "Fidelity", "Fidelity National Information Services, Inc."]);
+    expect(supplyRoleCounts(data, ["says"], options)).toEqual([{ role: "customer", counterparties: listed.length, locked: 0 }]);
+    // The flow over both views counts the cards it draws.
+    const flow = flowBands([...listed, ...shownSupplyRows(names, options)], 10);
+    expect(supplyRoleCounts(data, ["says", "names"], options).map((count) => [count.role, count.counterparties]))
+      .toEqual([["customer", flow.customers.length], ["supplier", flow.suppliers.length]]);
   });
 });
 
@@ -94,21 +121,23 @@ describe("one company under its name variants", () => {
   const customer = (id: string, counterparty: SupplyEntity, extra: Partial<SupplyRow> = {}) => row(id, counterparty, { role: "customer", direction: "out", ...extra });
   const names = (rows: SupplyRow[]) => mergeCompanyRows(rows).map((entry) => entry.counterparty.name);
 
-  test("reads a short name as the one listed company whose name it opens", () => {
-    // WMG's 10-K names Tencent Music Entertainment Group, listed, and in another passage "Tencent Music".
-    const listed = customer("93441", entity("813", "Tencent Music Entertainment Group", "TME", { exchange: "NYSE" }));
-    const short = customer("93444", entity("1801294", "Tencent Music"));
-    // "Fidelity" opens two companies' names, so it is neither; a listed name opening an unlisted one is another company.
-    const fidelity = customer("f1", entity("8828", "Fidelity"));
-    const fis = customer("f2", entity("1136893", "Fidelity National Information Services, Inc.", "FIS", { exchange: "NYSE" }));
-    const investments = customer("f3", entity("280178", "Fidelity Investments"));
-    const cactus = customer("c1", entity("1515", "Cactus, Inc.", "WHD", { exchange: "NYSE" }));
-    const drilling = customer("c2", entity("488031", "Cactus Drilling Co."));
-    const merged = mergeCompanyRows([listed, short, fidelity, fis, investments, cactus, drilling]);
-    expect(merged.map((entry) => entry.counterparty.name)).toEqual([
-      "Tencent Music Entertainment Group", "Fidelity", "Fidelity National Information Services, Inc.", "Fidelity Investments", "Cactus, Inc.", "Cactus Drilling Co.",
-    ]);
-    expect(merged[0]!.evidence!.map((item) => item.id)).toEqual(["row:93441", "row:93444"]);
+  test("never reads a name as a longer one that starts with it", () => {
+    // Each short name is a company of its own beside the one listed company whose name it starts.
+    const samsungSdi = entity("006400", "Samsung SDI Co., Ltd.", "006400", { exchange: "KRX" });
+    for (const [short, listed] of [
+      ["Fidelity", entity("1136893", "Fidelity National Information Services, Inc.", "FIS", { exchange: "NYSE" })],
+      ["American", entity("4962", "American Express Company", "AXP", { exchange: "NYSE" })],
+      ["Samsung", samsungSdi],
+      ["Mitsubishi", entity("6503", "Mitsubishi Electric Corporation", "6503", { exchange: "JPX" })],
+      // WMG's 10-K names Tencent Music Entertainment Group, listed, and in another passage "Tencent Music": the server's to link.
+      ["Tencent Music", entity("813", "Tencent Music Entertainment Group", "TME", { exchange: "NYSE" })],
+    ] as const) expect(names([customer("s", entity("9", short)), customer("l", listed)])).toEqual([short, listed.name]);
+    // Nor is an undisclosed customer whose label starts a company's name.
+    expect(names([customer("u", entity("29840", "Undisclosed customer (Samsung)", null, { anonymous: true })), customer("l", samsungSdi)]))
+      .toEqual(["Undisclosed customer (Samsung)", "Samsung SDI Co., Ltd."]);
+    // A group word that tells two names apart keeps them apart, and the bare name belongs to neither.
+    expect(names([customer("h", entity("1", "Acme Holdings Inc.")), customer("i", entity("2", "Acme International")), customer("a", entity("3", "Acme"))]))
+      .toEqual(["Acme Holdings Inc.", "Acme International", "Acme"]);
   });
 
   test("reads a filing's defined short name as the company it defines", () => {
@@ -117,7 +146,12 @@ describe("one company under its name variants", () => {
     // Two filings' licensors are two companies: a defined term joins only a company bearing it as its name.
     const licensorA = row("l1", entity("700", "Alpha Pharma Ltd. (“Licensor”)"), { role: "supplier", direction: "in" });
     const licensorB = row("l2", entity("701", "Beta Bio Inc. (“Licensor”)"), { role: "supplier", direction: "in" });
-    expect(names([defined, short, licensorA, licensorB])).toEqual(["Itochu Chemical Frontier Corporation (“Itochu”)", "Alpha Pharma Ltd. (“Licensor”)", "Beta Bio Inc. (“Licensor”)"]);
+    const licensor = row("l3", entity("702", "Licensor"), { role: "supplier", direction: "in" });
+    expect(names([defined, short, licensorA, licensorB, licensor]))
+      .toEqual(["Itochu Chemical Frontier Corporation (“Itochu”)", "Alpha Pharma Ltd. (“Licensor”)", "Beta Bio Inc. (“Licensor”)", "Licensor"]);
+    // A short name a listing bears is that listing: the subsidiary that defined it stays apart.
+    const parent = row("p1", entity("8001", "ITOCHU Corporation", "8001", { exchange: "JPX" }), { role: "supplier", direction: "in" });
+    expect(names([defined, short, parent])).toEqual(["Itochu Chemical Frontier Corporation (“Itochu”)", "ITOCHU Corporation"]);
   });
 
   test("reads a customer with its subcontractors as the customer, under its listing", () => {
@@ -129,21 +163,23 @@ describe("one company under its name variants", () => {
     expect(boeing).toMatchObject({ id: "20702", pctOfRevenue: 13, counterparty: { ticker: "BA", name: "BOEING CO" } });
   });
 
-  test("reads an undisclosed customer whose label names a company as that company", () => {
-    // WMG tags Spotify's share of revenue under an undisclosed member labelled with its name, beside Spotify's share of receivables.
-    const tagged = customer("93400", entity("29840", "Undisclosed customer (Spotify)", null, { anonymous: true }), { sourceKind: "xbrl", pctOfRevenue: 21, pctBasis: "revenue", confidence: 0.9 });
-    const receivables = customer("93398", entity("158", "Spotify Technology S.A.", "SPOT", { exchange: "NYSE" }), { sourceKind: "xbrl", pctOfRevenue: 18, pctBasis: "receivables", confidence: 1 });
+  test("reads an undisclosed customer whose label is a company's name as that company", () => {
+    // WMG tags YouTube's share of revenue under an undisclosed member labelled with its name; a passage names YouTube.
     const youtube = customer("93401", entity("29838", "Undisclosed customer (YouTube)", null, { anonymous: true }), { sourceKind: "xbrl", pctOfRevenue: 14, pctBasis: "revenue" });
     const named = customer("93445", entity("289965", "YouTube"));
+    // A label that only starts a company's name is not that company.
+    const spotify = customer("93400", entity("29840", "Undisclosed customer (Spotify)", null, { anonymous: true }), { sourceKind: "xbrl", pctOfRevenue: 21, pctBasis: "revenue" });
+    const technology = customer("93398", entity("158", "Spotify Technology S.A.", "SPOT", { exchange: "NYSE" }), { sourceKind: "xbrl", pctOfRevenue: 18, pctBasis: "receivables" });
     // A placeholder names no company, whatever company shares its word.
     const placeholder = customer("s1", entity("11311", "Undisclosed customer (Commercial)", null, { anonymous: true }), { pctOfRevenue: 30, pctBasis: "revenue" });
     const metals = customer("s2", entity("900", "Commercial Metals Company", "CMC", { exchange: "NYSE" }));
-    const merged = mergeCompanyRows([tagged, receivables, youtube, named, placeholder, metals]);
+    const merged = mergeCompanyRows([youtube, named, spotify, technology, placeholder, metals]);
     expect(merged.map((entry) => [entry.counterparty.name, entry.pctOfRevenue, entry.pctBasis])).toEqual([
-      ["Spotify Technology S.A.", 21, "revenue"], ["YouTube", 14, "revenue"], ["Undisclosed customer (Commercial)", 30, "revenue"], ["Commercial Metals Company", null, null],
+      ["YouTube", 14, "revenue"], ["Undisclosed customer (Spotify)", 21, "revenue"], ["Spotify Technology S.A.", 18, "receivables"],
+      ["Undisclosed customer (Commercial)", 30, "revenue"], ["Commercial Metals Company", null, null],
     ]);
-    // The flow sizes Spotify by its share of revenue, against the largest one (30%).
-    expect(flowBands(merged, 10).customers.find((node) => node.row?.counterparty.ticker === "SPOT")?.weight).toBeCloseTo(0.7);
+    // The flow sizes YouTube by its tagged share of revenue, against the largest one (30%).
+    expect(flowBands(merged, 10).customers.find((node) => node.row?.counterparty.name === "YouTube")?.weight).toBeCloseTo(14 / 30);
   });
 
   test("reads group words and the legal forms a name keeps as the same company", () => {
@@ -199,5 +235,26 @@ describe("one node per company in the graph", () => {
     }));
     expect(data.nodes.map((node) => node.id)).toEqual(["748", "900"]);
     expect(data.upstream.map((entry) => [entry.entityId, entry.hops, entry.bestPath.nodeIds, entry.bestPath.linkIds])).toEqual([["900", 1, ["748", "900"], ["l2"]]]);
+  });
+
+  test("keeps a group and its listed subsidiary apart, and the link between them", () => {
+    const focus = listed("1", "Focus Corp", "FOC"), group = entity("2", "Samsung"), sdi = entity("006400", "Samsung SDI Co., Ltd.", "006400", { exchange: "KRX" });
+    const data = validateGraph(graph(focus, [group, sdi], [link("l1", focus, group, "commerce"), link("l2", group, sdi, "partner")], {
+      downstream: [reach("downstream", path("p1", [focus, group], ["l1"], 0.9)), reach("downstream", path("p2", [focus, group, sdi], ["l1", "l2"], 0.5))],
+    }));
+    expect(data.nodes.map((node) => node.id)).toEqual(["1", "2", "006400"]);
+    expect(data.links.map((entry) => entry.id)).toEqual(["l1", "l2"]);
+    expect(data.downstream.map((entry) => entry.bestPath.nodeIds)).toEqual([["1", "2"], ["1", "2", "006400"]]);
+  });
+
+  test("shows a link's two cuts of one passage once, the longer speaking for it", () => {
+    const smci = listed("498", "Super Micro Computer, Inc.", "SMCI"), cisco = listed("23", "CISCO SYSTEMS, INC.", "CSCO");
+    const passage = "We believe our principal competitors include global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise, and Lenovo.";
+    const evidenceOf = (quotes: string[]) => {
+      const [line] = validateGraph(graph(smci, [cisco], [link("l1", smci, cisco, "competitor", quotes)], {})).links;
+      return [line!.primaryEvidenceId, line!.evidence.map((item) => item.id)];
+    };
+    expect(evidenceOf(["global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise", passage])).toEqual(["l1:1", ["l1:1"]]);
+    expect(evidenceOf(["such as Cisco, Dell", passage])).toEqual(["l1:0", ["l1:0", "l1:1"]]);
   });
 });

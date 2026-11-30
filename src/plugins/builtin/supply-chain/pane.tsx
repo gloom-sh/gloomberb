@@ -33,12 +33,12 @@ import { SupplyFlow } from "./flow";
 import { SupplyGraphPane } from "./graph-pane";
 import { entityKey, entityTicker, supplyDisplayName } from "./graph-model";
 import {
-  cellText, counterpartyKind, disclosureText, isTaggedFact, counterpartyKindLabel, counterpartyLabel, counterpartyLabelEnd, counterpartyName, disclosedValue, earlierRows, fitShareBasis, focusCompanyLabel, focusCompanyName, receivablesConcentration, lockedDisclosures, mergeCompanyRows, nativeValue, percentage, relationshipLabel, ROLE_COLORS, openingSupplyView, rowRoleLabel,
-  periodDate, shareParts, sortRows, supplyEmptyText, supplyPreviewNote, supplyRoleCounts, type SupplySort,
+  cellText, counterpartyKind, disclosureText, isTaggedFact, counterpartyKindLabel, counterpartyLabel, counterpartyLabelEnd, counterpartyName, disclosedValue, earlierRows, fitShareBasis, focusCompanyLabel, focusCompanyName, receivablesConcentration, lockedDisclosures, nativeValue, percentage, relationshipLabel, ROLE_COLORS, openingSupplyView, rowRoleLabel,
+  periodDate, shareParts, shownSupplyRows, sortRows, supplyEmptyText, supplyPreviewNote, supplyRoleCounts, type SupplySort,
 } from "./model";
 import { RowEvidence } from "./row-evidence";
 import { DisclosureQuote } from "./disclosure-quote";
-import { canShowQuote, evidenceDate, evidenceLabel, isUnconfirmed, matchesSupplyOptions, supplyOptions, TIER_OPTIONS } from "./trust";
+import { canShowQuote, evidenceDate, evidenceLabel, isUnconfirmed, supplyOptions, TIER_OPTIONS } from "./trust";
 import { logFailure } from "../../../utils/log-failure";
 
 type Item = { kind: "edge"; row: SupplyRow } | { kind: "locked"; id: string };
@@ -269,11 +269,11 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const [openingEvidence] = usePaneSettingValue("evidence", false);
   const [openId, setOpen] = usePluginPaneState<string | null>("supply:evidence", null);
   // One row per company and role in each direction, however many disclosures the server sends for it.
-  const allRows = useMemo(() => data ? (["says", "names"] as const).flatMap((key) => mergeCompanyRows(data[key].filter((row) => matchesSupplyOptions(row, options)))) : [], [data, options]);
+  const allRows = useMemo(() => data ? (["says", "names"] as const).flatMap((key) => shownSupplyRows(data[key], options)) : [], [data, options]);
   const [flowIds, setFlowIds] = useState<string[]>([]);
-  const rows = useMemo(() => data ? sortRows(mergeCompanyRows(data[view].filter((row) => matchesSupplyOptions(row, options))), sort) : [], [data, view, sort, options]);
+  const rows = useMemo(() => data ? sortRows(shownSupplyRows(data[view], options), sort) : [], [data, view, sort, options]);
   // Shares from before the reporter's latest period: their own section, never among the current rows or the flow.
-  const earlier = useMemo(() => data ? sortRows(mergeCompanyRows(earlierRows(data, view).filter((row) => matchesSupplyOptions(row, options))), sort) : [], [data, view, sort, options]);
+  const earlier = useMemo(() => data ? sortRows(shownSupplyRows(earlierRows(data, view), options), sort) : [], [data, view, sort, options]);
   const tableRows = useMemo(() => [...rows, ...earlier], [rows, earlier]);
   const selectionRows = tab === "flow" ? allRows.filter((row) => flowIds.includes(row.id)) : tableRows;
   const selected = tab === "flow" && selectedId?.startsWith("more:") ? null

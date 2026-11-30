@@ -6,7 +6,7 @@ import { isCalendarDay, isFraction, isNullableCalendarDay } from "../../../utils
 import { batchReplyItems, createCloudBatchAhead, createCloudEndpoint } from "../shared/cloud-resource";
 import { laterSupplyEvidence, normalizeSupplyRow, validPeriodMonths, validSupplyEntity, validSupplyRow } from "./client";
 import { graphEvidenceRow } from "./graph-evidence";
-import { companyKeysOf, samePassage } from "./model";
+import { companyKeysOf, distinctPassages, samePassage } from "./model";
 import { activeRelationship, isUnconfirmed } from "./trust";
 
 const id = (x: unknown): x is string => typeof x === "string" && x.length > 0;
@@ -85,15 +85,17 @@ function mergeGraphCompanies(data: GraphPayload): GraphPayload {
     upstream: reaches(data.upstream), downstream: reaches(data.downstream), related: reaches(data.related), paths };
 }
 
-/** A link's evidence one line per passage: the core table and the extractor can cut one paragraph of a filing twice (SMCI's 10-K on Cisco). */
-function distinctLinkEvidence(link: GraphLink): GraphLink["evidence"] {
+/**
+ * A link's evidence one line per passage: the core table and the extractor can cut one paragraph of a filing twice
+ * (SMCI's 10-K on Cisco). The longer cut stays, and speaks for the link when the other was its primary evidence.
+ */
+function distinctLinkEvidence(link: GraphLink): Pick<GraphLink, "evidence" | "primaryEvidenceId"> {
   const primary = link.evidence.find(item => item.id === link.primaryEvidenceId)!;
   const document = (item: GraphEvidence) => item.filingUrl.split("#")[0];
-  const figure = (item: GraphEvidence) => JSON.stringify([item.pctOfRevenue ?? null, item.usd ?? null, item.nativeAmount ?? null]);
-  const kept = [primary];
-  for (const item of link.evidence) if (!kept.some(other => other.id === item.id
-    || document(other) === document(item) && figure(other) === figure(item) && samePassage(other.quote, item.quote))) kept.push(item);
-  return link.evidence.filter(item => kept.includes(item));
+  const figure = (item: GraphEvidence) => JSON.stringify([item.tier, item.pctOfRevenue ?? null, item.usd ?? null, item.nativeAmount ?? null]);
+  const kept = distinctPassages([primary, ...link.evidence.filter(item => item !== primary)], (other, item) => other.id === item.id
+    || document(other) === document(item) && figure(other) === figure(item) && samePassage(other.quote, item.quote), item => item.quote);
+  return { evidence: link.evidence.filter(item => kept.includes(item)), primaryEvidenceId: kept[0]!.id };
 }
 
 export function validateGraph(data: GraphPayload, requestedCutoff?: string): GraphPayload {
@@ -165,13 +167,16 @@ export function validateGraph(data: GraphPayload, requestedCutoff?: string): Gra
     routes.add(key);
     return true;
   });
-  return { ...graph, related, links: graph.links.map(link => ({ ...link, evidence: distinctLinkEvidence(link).map(item => {
-    const row = normalizeSupplyRow(graphEvidenceRow(item));
-    return { ...item, trustTier: row.tier, quote: row.quote, quoteLanguage: row.quoteLanguage, quoteGloss: row.quoteGloss,
-      pctOfRevenue: row.pctOfRevenue, pctBasis: row.pctBasis, pctScope: row.pctScope,
-      usd: row.usd, usdBasis: row.usdBasis, nativeAmount: row.nativeAmount, nativeCurrency: row.nativeCurrency, nativeScale: row.nativeScale,
-      lastConfirmedAt: row.lastConfirmedAt, evidence: row.evidence };
-  }) })) };
+  return { ...graph, related, links: graph.links.map(link => {
+    const distinct = distinctLinkEvidence(link);
+    return { ...link, primaryEvidenceId: distinct.primaryEvidenceId, evidence: distinct.evidence.map(item => {
+      const row = normalizeSupplyRow(graphEvidenceRow(item));
+      return { ...item, trustTier: row.tier, quote: row.quote, quoteLanguage: row.quoteLanguage, quoteGloss: row.quoteGloss,
+        pctOfRevenue: row.pctOfRevenue, pctBasis: row.pctBasis, pctScope: row.pctScope,
+        usd: row.usd, usdBasis: row.usdBasis, nativeAmount: row.nativeAmount, nativeCurrency: row.nativeCurrency, nativeScale: row.nativeScale,
+        lastConfirmedAt: row.lastConfirmedAt, evidence: row.evidence };
+    }) };
+  }) };
 }
 const key = (symbol: string, target: string, options: Partial<GraphOptions>, access = "") => `${access}:${symbol.toUpperCase()}:${target.toUpperCase()}:${supplyGraphQuery(options)}`;
 const graphEndpoint = createCloudEndpoint<{ symbol: string; target: string; options: Partial<GraphOptions>; access?: string }, GraphPayload, Pick<typeof apiClient, "getCloudSupplyGraph" | "getCloudSupplyPaths">>({
