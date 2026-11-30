@@ -62,6 +62,7 @@ import {
   debtFilingUrl,
   debtMetricCaption,
   debtMetricValue,
+  debtFreeFiling,
   debtNotices,
   debtPercent,
   historyAxis,
@@ -90,6 +91,8 @@ const TABS = [
 ];
 /** A schedule in its filing's own bands has no principal by year to compare across filings. */
 const BAND_TABS = TABS.filter((entry) => entry.value !== "history");
+/** No schedule to show the filing of: the debt-free 10-K is the figures, the schedules before it the history. */
+const DEBT_FREE_TABS = TABS.filter((entry) => entry.value !== "filing");
 /** The near-term lines run edge to edge, one filing a slot. */
 const LINE_SLOTS = { edges: false };
 /** Legend, four plot rows and the year axis. */
@@ -484,9 +487,11 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
   );
   const data = resource.data?.payload,
     latest = data?.latest;
+  // A 10-K reporting no debt after every schedule: zero principal as of it, the schedules before it under History.
+  const free = data ? debtFreeFiling(data) : null;
   // A schedule in its filing's own bands: its bands as reported, no history.
   const bands = debtBands(latest);
-  const tabs = bands ? BAND_TABS : TABS;
+  const tabs = bands ? BAND_TABS : free ? DEBT_FREE_TABS : TABS;
   const tab = tabs.some((entry) => entry.value === savedTab)
     ? savedTab
     : "maturities";
@@ -568,6 +573,11 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
   // The as-of date is said once; a figure from another date carries its own.
   // Most important first: a short pane keeps the leading figures.
   const statItems = useMemo<StatItem[]>(() => {
+    if (!latest && free) return [
+      { id: "principal", label: "Principal total", value: `${debtAmount(0)} ${free.currency}`, detail: "No debt reported" },
+      { id: "as-of", label: "As of", value: formatDay(free.asOf) },
+      { id: "filed", label: free.form, value: `filed ${formatDay(free.filed)}`, wide: true },
+    ];
     if (!latest) return [];
     if (bands) {
       // The bands' own total and standard; a share of it only where the bands end exactly at that horizon.
@@ -600,7 +610,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
         detail: `filed ${formatDay(quarter.filed)}`, detailVariants: [""], wide: true,
       }] : []),
     ];
-  }, [latest, bands, quarter]);
+  }, [latest, bands, quarter, free]);
   const historyStrip = useMemo(() => {
     const values = bars.flatMap((row) => row.totalPrincipal === null ? [] : [row.totalPrincipal]);
     const last = values.at(-1);
@@ -629,7 +639,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
     url:
       tab === "history" && selectedHistoryRow && data?.cik
         ? debtFilingUrl(data.cik, selectedHistoryRow.accession)
-        : (latest?.filingUrl ?? data?.source.url ?? null),
+        : (latest?.filingUrl ?? free?.filingUrl ?? data?.source.url ?? null),
     showOpenHint: true,
     info: filingFooter,
     stale: !!data && resource.data?.stale,
@@ -699,6 +709,83 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
         needsVerification={session.needsVerification}
       />
     );
+  // The filings' history: a schedule's, or the schedules a debt-free 10-K superseded.
+  const historyTable = (
+    <DataTableStackView<DebtHistoryPoint, HistoryColumn>
+      emptyStateTitle="No comparable filing history."
+      focused={focused}
+      rootWidth={width}
+      rootHeight={bodyHeight}
+      rootBefore={
+        <ChartTableHeader
+          width={width}
+          height={bodyHeight}
+          tableRows={history.length}
+          tableChromeRows={tableChrome(HISTORY_COLUMNS, width)}
+          chart={bars.length ? {
+            // A custom chart only so each filing's year sits under its own bar.
+            render: (size) => (
+              <CompositeChart
+                series={historySeries}
+                panels={PANELS}
+                width={size.width}
+                height={size.height}
+                focused={false}
+                navigable={false}
+                showLegend
+                showTimeAxis
+                xAxis={barAxis}
+                formatValue={(value) => debtAmount(value)}
+                formatAxisValue={formatCompactAxis}
+                remoteKind="debt-filing-history"
+                {...historyLink}
+              />
+            ),
+            minRows: HISTORY_CHART_MIN_ROWS,
+            strip: historyStrip,
+          } : null}
+        />
+      }
+      columns={HISTORY_COLUMNS}
+      items={history}
+      getItemKey={historyKey}
+      renderCell={renderHistory}
+      freezeFirstColumn
+      resetScrollKey={symbol}
+      selection={{
+        kind: "id",
+        selectedId: selectedHistoryId,
+        getId: historyKey,
+        onChange: setSelectedHistory,
+      }}
+      onActivate={(row) => setOpenHistory(historyKey(row))}
+      detailOpen={!!openHistoryRow}
+      onBack={() => setOpenHistory(null)}
+      detailTitle={openHistoryRow ? formatDay(openHistoryRow.asOf) : undefined}
+      detailContent={
+        openHistoryRow ? (
+          <HistoryDetail
+            point={openHistoryRow}
+            history={data?.history ?? []}
+            width={width}
+            height={bodyHeight - 2}
+          />
+        ) : null
+      }
+      sortColumnId={historySort.column}
+      sortDirection={historySort.direction}
+      onHeaderClick={(column) =>
+        setHistorySort((current) => ({
+          column: column as HistoryColumnId,
+          direction:
+            current.column === column &&
+            current.direction === "desc"
+              ? "asc"
+              : "desc",
+        }))
+      }
+    />
+  );
   return (
     <Box width={width} height={height} flexDirection="column">
       {tabStrip}
@@ -706,7 +793,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
         loading={resource.loading && !data}
         error={!data ? resource.error : null}
         subject="debt maturities"
-        empty={!!data && !latest}
+        empty={!!data && !latest && !free}
         emptyTitle="No supported principal maturity schedule."
         emptyMessage={data?.warnings[0]}
       >
@@ -789,82 +876,13 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
                 }
               />
             ) : (
-              <DataTableStackView<DebtHistoryPoint, HistoryColumn>
-                emptyStateTitle="No comparable filing history."
-                focused={focused}
-                rootWidth={width}
-                rootHeight={bodyHeight}
-                rootBefore={
-                  <ChartTableHeader
-                    width={width}
-                    height={bodyHeight}
-                    tableRows={history.length}
-                    tableChromeRows={tableChrome(HISTORY_COLUMNS, width)}
-                    chart={bars.length ? {
-                      // A custom chart only so each filing's year sits under its own bar.
-                      render: (size) => (
-                        <CompositeChart
-                          series={historySeries}
-                          panels={PANELS}
-                          width={size.width}
-                          height={size.height}
-                          focused={false}
-                          navigable={false}
-                          showLegend
-                          showTimeAxis
-                          xAxis={barAxis}
-                          formatValue={(value) => debtAmount(value)}
-                          formatAxisValue={formatCompactAxis}
-                          remoteKind="debt-filing-history"
-                          {...historyLink}
-                        />
-                      ),
-                      minRows: HISTORY_CHART_MIN_ROWS,
-                      strip: historyStrip,
-                    } : null}
-                  />
-                }
-                columns={HISTORY_COLUMNS}
-                items={history}
-                getItemKey={historyKey}
-                renderCell={renderHistory}
-                freezeFirstColumn
-                resetScrollKey={symbol}
-                selection={{
-                  kind: "id",
-                  selectedId: selectedHistoryId,
-                  getId: historyKey,
-                  onChange: setSelectedHistory,
-                }}
-                onActivate={(row) => setOpenHistory(historyKey(row))}
-                detailOpen={!!openHistoryRow}
-                onBack={() => setOpenHistory(null)}
-                detailTitle={openHistoryRow ? formatDay(openHistoryRow.asOf) : undefined}
-                detailContent={
-                  openHistoryRow ? (
-                    <HistoryDetail
-                      point={openHistoryRow}
-                      history={data?.history ?? []}
-                      width={width}
-                      height={bodyHeight - 2}
-                    />
-                  ) : null
-                }
-                sortColumnId={historySort.column}
-                sortDirection={historySort.direction}
-                onHeaderClick={(column) =>
-                  setHistorySort((current) => ({
-                    column: column as HistoryColumnId,
-                    direction:
-                      current.column === column &&
-                      current.direction === "desc"
-                        ? "asc"
-                        : "desc",
-                  }))
-                }
-              />
+              historyTable
             )}
           </>
+        ) : free ? (
+          tab === "history" ? historyTable : (
+            <ChartTableHeader width={width} height={bodyHeight} tableRows={0} tableChromeRows={0} figures={statItems} chart={null} />
+          )
         ) : null}
       </PaneStatusBody>
     </Box>

@@ -125,7 +125,9 @@ Liquidity's two runway rows say how many months available cash and short-term in
 
 ## Valuation at the period end
 
-The Valuation tab prices each period at its own period end, not today:
+The Valuation tab's newest column (TTM, else the latest year or quarter) is priced today, at the regular session's price and the market cap `RV` and the screener divide by, so its P/E, EV/EBITDA, P/S, P/B and FCF yield match theirs. It takes today's price only together with today's cap, both in the statements' currency: without either (no quote, no cap, or a cap or a rate it cannot convert yet) the whole column is priced at its period end like the others.
+
+Every older column is priced at its own period end, not today:
 
 - **Price** is the last daily close on or up to seven days before the period end; for TTM, the end of its last quarter. Weekly or monthly bars are never used, because their close can fall after the period end.
 - **Market cap** is that close × period-end shares outstanding from the balance sheet, never weighted-average shares.
@@ -133,6 +135,6 @@ The Valuation tab prices each period at its own period end, not today:
 - **Splits.** Closes are split-adjusted and statement EPS and share counts are on the current share basis, so a split since the period does not distort the multiple (NVIDIA's FY2023 reads 20.37 ÷ 0.174 = 117.0x).
 - **Currency.** The close is converted to the reporting currency at the daily FX close on or before the period end. GBp converts to GBP without an FX rate. A period without a comparable close or a nearby FX rate reads `no price`.
 
-Current multiples at today's price are in `DES` and `RV`; once the regular session is over they are measured at its close, never at an after-hours print.
+Current multiples at today's price are in the newest column, `DES` and `RV`; once the regular session is over they are measured at its close, never at an after-hours print.
 
 `gloom shot FA <ticker> --statement valuation` captures the same daily closes back to the oldest column. It stops with the reason when they are missing, fail to load or end more than a week before the latest period end. The shot's JSON reports `usable: false` while any column reads `no price`, and for any ratio tab when every ratio is `not reported` or `N/M`, or when the rendered cells differ from the table the captured data gives.
