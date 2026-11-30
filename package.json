@@ -100,6 +100,7 @@
     "check:pane-layout": "bun run scripts/pane-chrome/layout-sweep.ts",
     "check:pane-data": "bun run scripts/pane-chrome/data-sweep.ts",
     "check:ui-tokens": "bun run scripts/pane-chrome/ui-tokens.ts",
+    "check:terminal-reach": "bun run scripts/pane-chrome/terminal-reach.tsx",
     "ui:benchmark": "bun run scripts/pane-chrome/ui-benchmark.ts",
     "askg:tool-sweep": "bun run scripts/askg-tool-sweep.ts",
     "ui:badge-ink": "bun run scripts/pane-chrome/badge-ink.ts",

@@ -1,5 +1,5 @@
 import { appendFileSync } from "fs";
-import { mkdir } from "fs/promises";
+import { mkdir, rename } from "fs/promises";
 import { join } from "path";
 import { testAppEnv } from "../test-app-env";
 import { evaluate, frames, sleep, waitFor, type Cdp } from "./browser";
@@ -99,8 +99,9 @@ export function createReplay(dir: string, { offline = false }: { offline?: boole
       const fresh = remember(await load().catch((error) => ({ status: 502, type: "text/plain", bytes: new TextEncoder().encode(String(error)) })));
       if (fresh.status < 500 && fresh.status !== 429) {
         await mkdir(dir, { recursive: true });
-        await Bun.write(`${file}.body`, fresh.bytes);
-        await Bun.write(`${file}.json`, JSON.stringify({ status: fresh.status, type: fresh.type, label }));
+        // Whole files or none: another page or process may read the same answer while this one keeps it.
+        await writeWhole(`${file}.body`, fresh.bytes);
+        await writeWhole(`${file}.json`, JSON.stringify({ status: fresh.status, type: fresh.type, label }));
       }
       return fresh;
     },
@@ -124,6 +125,12 @@ export function createReplay(dir: string, { offline = false }: { offline?: boole
       return ms;
     },
   };
+}
+
+async function writeWhole(path: string, data: string | Uint8Array): Promise<void> {
+  const partial = `${path}.${process.pid}.${Math.random().toString(36).slice(2)}.partial`;
+  await Bun.write(partial, data);
+  await rename(partial, path);
 }
 
 /**
@@ -447,7 +454,8 @@ export async function runCommand(
   if (submit) await key(cdp, "Enter", "Enter", 13);
 }
 
-function argument(entry: CatalogEntry): string {
+/** What a function is opened on through the command bar: a company, two, or nothing. */
+export function argument(entry: CatalogEntry): string {
   // A function on one company that also takes several (INS: its placeholder is a ticker) is pictured on one.
   if (entry.argKind === "ticker" || entry.argPlaceholder === "ticker") return "AAPL";
   if (entry.argKind === "tickers" || entry.argKind === "symbol-list") return "AAPL,MSFT";

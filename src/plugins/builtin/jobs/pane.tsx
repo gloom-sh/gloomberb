@@ -8,6 +8,7 @@ import {
   CompositeChart,
   DataTableStackView,
   DataTableView,
+  DetailScrollBody,
   EmptyState,
   PaneStatusBody,
   SectionHeading,
@@ -54,6 +55,7 @@ import {
   buildPostingRows,
   buildShareBars,
   changeTone,
+  fitShareBars,
   formatChange,
   formatSalaryRange,
   formatShare,
@@ -174,7 +176,13 @@ function OpenRolesBand({ summary, series, functionRows, width, height, wide }: {
   height: number;
   wide: boolean;
 }) {
-  const ageRows = useMemo(() => buildAgeBars(summary), [summary]);
+  // Under each heading, the bars that fit and one row for the rest, which the
+  // Seniority section then lists whole: a bar past the band's edge is cut off.
+  const ageRows = useMemo(() => fitShareBars(buildAgeBars(summary), height - 1, () => "older"), [summary, height]);
+  const bandFunctionRows = useMemo(
+    () => (functionRows.length < height ? functionRows : buildShareBars(summary.functions, Math.max(0, height - 2))),
+    [functionRows, height, summary],
+  );
   const chartWidth = wide ? Math.floor(width * 0.58) : width;
   const barsWidth = wide ? width - chartWidth - 1 : 0;
   return (
@@ -210,7 +218,7 @@ function OpenRolesBand({ summary, series, functionRows, width, height, wide }: {
       {wide ? (
         <Box flexDirection="column" width={barsWidth} height={height} paddingX={1} overflow="hidden">
           <SectionHeading title="By function" />
-          <ShareBars rows={functionRows} width={barsWidth - 2} showDelta />
+          <ShareBars rows={bandFunctionRows} width={barsWidth - 2} showDelta />
         </Box>
       ) : null}
     </Box>
@@ -236,20 +244,14 @@ function Signals({ summary }: { summary: CloudJobsSummaryPayload }) {
 
 function SalaryPanel({ summary, width }: { summary: CloudJobsSummaryPayload; width: number }) {
   const salary = summary.salary;
-  if (!salary) {
-    return (
-      <Box paddingX={1} paddingY={1}>
-        <Text fg={colors.textDim}>No pay ranges in the postings collected so far.</Text>
-      </Box>
-    );
-  }
+  if (!salary) return <Text fg={colors.textDim}>No pay ranges in the postings collected so far.</Text>;
   const rows = buildShareBars(
     salary.byFunction.map((band) => ({ id: band.id, label: band.label, count: band.count, share: band.count / salary.count, previous: null })),
     8,
   );
   const bandFor = new Map(salary.byFunction.map((band) => [band.id, band]));
   return (
-    <Box flexDirection="column" paddingX={1}>
+    <Box flexDirection="column">
       <Box height={1} flexDirection="row">
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>
           {formatSalaryRange(salary.medianMin, salary.medianMax, salary.currency, salary.period)}
@@ -450,6 +452,10 @@ function CompanyView({
   const layout = useChartTableLayout({ ...header, height: bodyHeight });
   const bandRows = layout.mode === "full" ? layout.chartRows : layout.mode === "strip" ? 1 : 0;
   const lowerHeight = Math.max(1, bodyHeight - layout.figureRows - bandRows);
+  // A list the band shows whole under its heading; any other one the Seniority section lists.
+  const fullBandRows = layout.mode === "full" ? layout.chartRows : 0;
+  const functionsInBand = wide && fullBandRows > functionRows.length;
+  const agesInBand = !series && fullBandRows > ageRowCount;
 
   return (
     <Box flexDirection="column" width={width} height={height}>
@@ -489,24 +495,33 @@ function CompanyView({
             selectedTextOverridesCellColor
             emptyStateTitle="No open roles"
           />
-        ) : tab === "locations" ? (
-          <Box flexDirection="column" paddingX={1} paddingTop={1}>
-            {countryRows.length === 0
-              ? <Text fg={colors.textDim}>No locations in the postings collected so far.</Text>
-              : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.warning} showDelta flags />}
-          </Box>
-        ) : tab === "seniority" ? (
-          <Box flexDirection="column" paddingX={1} paddingTop={1}>
-            <ShareBars rows={seniorityRows} width={Math.min(width - 2, 80)} color={colors.neutral} showDelta />
-            {!wide ? (
-              <Box flexDirection="column" marginTop={1}>
-                <SectionHeading title="By function" />
-                <ShareBars rows={functionRows} width={Math.min(width - 2, 80)} showDelta />
-              </Box>
-            ) : null}
-          </Box>
         ) : (
-          <SalaryPanel summary={summary} width={width} />
+          // The other sections are read, not navigated: they scroll as one body.
+          <DetailScrollBody resetScrollKey={tab}>
+            {tab === "locations" ? (
+              countryRows.length === 0
+                ? <Text fg={colors.textDim}>No locations in the postings collected so far.</Text>
+                : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.warning} showDelta flags />
+            ) : tab === "seniority" ? (
+              <Box flexDirection="column">
+                <ShareBars rows={seniorityRows} width={Math.min(width - 2, 80)} color={colors.neutral} showDelta />
+                {!functionsInBand ? (
+                  <Box flexDirection="column" marginTop={1}>
+                    <SectionHeading title="By function" />
+                    <ShareBars rows={functionRows} width={Math.min(width - 2, 80)} showDelta />
+                  </Box>
+                ) : null}
+                {!series && ageRowCount > 0 && !agesInBand ? (
+                  <Box flexDirection="column" marginTop={1}>
+                    <SectionHeading title="Open roles by posting age" />
+                    <ShareBars rows={buildAgeBars(summary)} width={Math.min(width - 2, 80)} color={colors.borderFocused} />
+                  </Box>
+                ) : null}
+              </Box>
+            ) : (
+              <SalaryPanel summary={summary} width={width} />
+            )}
+          </DetailScrollBody>
         )}
       </Box>
     </Box>

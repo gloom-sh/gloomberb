@@ -49,7 +49,7 @@ export function shareCell(text: string, ratio: number | null, width: number, col
   // since a track of block cells would join the rows above and below into one wall.
   return { text, content: <Box flexDirection="row" height={1} width={width} overflow="hidden" alignItems="center">
     <RatioBar ratio={ratio} width={barCells} color={selected ? colors.selectedText : color} track />
-    <Box flexGrow={1} justifyContent="flex-end"><Text fg={selected ? colors.selectedText : colors.text}>{` ${text}`}</Text></Box>
+    <Box flexGrow={1} flexDirection="row" justifyContent="flex-end"><Text fg={selected ? colors.selectedText : colors.text}>{` ${text}`}</Text></Box>
   </Box> };
 }
 

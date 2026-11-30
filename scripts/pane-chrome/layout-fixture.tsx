@@ -7,13 +7,14 @@
  * under a query bar), plus the real Trials and
  * Changelog panes, whose open items read through the detail reader, the
  * Calls pane on an invented earnings call with its recording, and Ask Gloom,
- * RISK and EK on an invented answer and invented filings. Every study,
+ * RISK and EK on an invented answer and invented filings, and Hiring on an
+ * invented company's roles. Every study,
  * release, article, call, answer and filing is invented, and nothing is
  * fetched: the Trials registry, the release feed and Gloom Cloud's reads are
  * answered in the page, signed in on a Pro plan.
  *
  * Scenario options (query string, after `scenario=layout`): `pane=<id>`
- * (trials, changelog, calls, askg, risk, ek, reader, markdown, prose, inline, list, or a pane of the main
+ * (trials, changelog, calls, askg, risk, ek, jobs, reader, markdown, prose, inline, list, or a pane of the main
  * fixture such as table or chart-bar), `audio=<url>` (the recording the call
  * plays, `none` for a call without one), `calls=calendar` or `calls=META`
  * (the Calls pane alone or on one company, over a production-like day of
@@ -38,6 +39,8 @@ import { ASKGPane } from "../../src/plugins/builtin/cloud/askg/pane";
 import { askgConversationListStore } from "../../src/plugins/builtin/cloud/askg/conversation-store";
 import { RiskFactorsPane } from "../../src/plugins/builtin/risk-factors/pane";
 import { FilingEventsPane } from "../../src/plugins/builtin/filing-events/pane";
+import { JobsPane } from "../../src/plugins/builtin/jobs/pane";
+import { createTestJobsSummary } from "../../src/test-support/jobs";
 import { apiClient, setCloudApiFetchTransport, type CloudEarningsCallPayload, type CloudEarningsTranscriptPayload, type CloudTranscriptTurnPayload } from "../../src/api-client";
 import { setSharedRegistryForTests, type PluginRegistry } from "../../src/plugins/registry";
 import { PluginRenderProvider } from "../../src/plugins/runtime";
@@ -122,6 +125,7 @@ export function installLayoutFetches(params?: URLSearchParams): void {
   if (params?.get("pane") === "askg") installAskgFetches();
   if (params?.get("pane") === "risk") installRiskFetches();
   if (params?.get("pane") === "ek") installFilingEventFetches();
+  if (params?.get("pane") === "jobs") installJobsFetches();
   const answer = (url: string): Response | null => {
     if (url.startsWith("https://clinicaltrials.gov/api/v2/studies")) {
       return Response.json({ studies: Array.from({ length: 12 }, (_, index) => inventedStudy(index)) });
@@ -572,7 +576,33 @@ function installFilingEventFetches(): void {
     : Response.json({ message: "Not in the fixture" }, { status: 404 })));
 }
 
+/** Hiring's coverage table holds one invented company, whose summary fills every section past a short pane. */
+const JOBS_SUMMARY = createTestJobsSummary();
+
+function installJobsFetches(): void {
+  signInOnPro((path) => {
+    if (path.endsWith("/cloud/jobs")) {
+      const { ticker, companyName, openCount, coverage, change30d, posted30d, new7d } = JOBS_SUMMARY;
+      return Response.json({
+        asOf: FIXTURE_AT, covered: 1, total: 1,
+        movers: [{ ticker, companyName, openCount, employeeCount: coverage.employeeCount, change30d, posted30d, new7d, topFunction: "Engineering", topCountry: { code: "US", share: 0.32 } }],
+      });
+    }
+    if (path.endsWith("/postings")) return Response.json({ postings: [], total: JOBS_SUMMARY.recent.length });
+    if (path.includes("/cloud/jobs/")) return Response.json(JOBS_SUMMARY);
+    return Response.json({ message: "Not in the fixture" }, { status: 404 });
+  });
+}
+
 const RUNTIME = createTestPluginRuntime();
+
+function JobsFixturePane(props: PaneProps) {
+  return (
+    <PluginRenderProvider pluginId="jobs" runtime={RUNTIME}>
+      <JobsPane {...props} />
+    </PluginRenderProvider>
+  );
+}
 
 function CallsFixturePane(props: PaneProps) {
   return (
@@ -780,6 +810,7 @@ export const LAYOUT_PANES = {
   askg: { name: "Ask Gloom", component: AskgFixturePane },
   risk: { name: "Risk Factors", component: RiskFixturePane },
   ek: { name: "8-K Events", component: FilingEventsFixturePane },
+  jobs: { name: "Hiring", component: JobsFixturePane },
   reader: { name: "Reader", component: ReaderFixturePane },
   markdown: { name: "Markdown", component: MarkdownFixturePane },
   prose: { name: "Prose", component: ProseFixturePane },

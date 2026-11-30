@@ -158,7 +158,15 @@ system in CI, and both run locally:
   400 and 700, a kit element's corner off 0, 3, 6, 8 and 999px, and pane-body
   text closer than the inset (8px) to the pane's left edge. Labels a chart
   fits to its shapes, a chart's axes and legends, and a spinner's turning
-  glyph are left out. A deliberate exception is an entry in
+  glyph are left out. It fails as well on content out of reach: with the
+  window 480 px tall, text, a chart or a picture past the bottom of a box
+  that cuts it off (`overflow: hidden` or the window) with no scroll box
+  between the two (`scripts/pane-chrome/reach-measure.ts`). The same step
+  runs `bun run check:terminal-reach`, which opens the same views in the
+  terminal at 110 by 24 cells on the same snapshot and fails on rows past the
+  bottom of a box with nothing to scroll them into view, and opens a Hiring
+  company on invented data, whose tabs must scroll to their end and back by
+  End, Home and the wheel. A deliberate exception is an entry in
   `src/architecture/ui-tokens-allowlist.json` (the function, the measure, the
   value, the component, and why). The page reads Gloom Cloud only from a
   snapshot kept in the Actions cache, so a pull request is measured on the
@@ -210,8 +218,9 @@ Not covered by the checks, so the reviewer still looks: the right edge and
 vertical spacing (a wrapped line's box and a table that scrolls sideways reach
 the edge on purpose), colours (the audit's report lists them), hover and focus
 states, WebKit (Linux WebKit crashes on several panes; the local audit
-pictures it), signed-in and Pro panes beyond their walls, and the terminal
-(its own frames, held byte for byte by the terminal tests).
+pictures it), signed-in and Pro panes beyond their walls (but the Hiring
+company), and the terminal's look (its own frames, held byte for byte by the
+terminal tests; the reach check reads only what can be scrolled to).
 
 Where a chip's icon and letters sit is measured from their ink, in the font
 in question, not judged from font metrics: `bun run ui:badge-ink` pictures
@@ -851,6 +860,17 @@ write it to lead with what names the item. Rules:
   scrolls vertically, with the wheel and, while the pane is focused, with the
   arrows, j/k, PageUp, PageDown, Home and End; `scrollY={false}` turns that off.
   A body does not bind those keys itself unless it wants to step by a line.
+- Whatever a pane draws can be read in a short pane. A tab or detail that can
+  outgrow its box (bar lists, label and value rows, sections one under
+  another) sits in a `DetailScrollBody` or a `ScrollBox`, never in a `Box`
+  that cuts it off. A band that keeps its height beside a chart shows the rows
+  that fit and ends in a rest row (`5 more`, the rows it leaves out summed),
+  not a row cut in half, and the whole list reads in a body below that
+  scrolls (Hiring's band and its Seniority tab).
+  The UI tokens check holds this on the web and in the terminal (Holding the
+  line). It leaves two cuts alone: a one-line row that wraps, so a ticker that
+  does not fit beside a long name drops, and a map's places outside the part
+  it shows, which a pan brings in.
 - A detail the user reads and comes back from is the stack, not a dialog or
   a floating pane. A new pane (`pinTicker`, `createPaneFromTemplate`) is for
   something kept beside the list.

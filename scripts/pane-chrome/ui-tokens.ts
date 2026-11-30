@@ -6,6 +6,7 @@ import { takeOption } from "../tui-benchmark-harness";
 import { cacheDir } from "./browser";
 import { readPluginLock } from "./plugin-lock";
 import type { AuditElement, AuditMeasure, AuditTextRun } from "./ui-audit-measure";
+import { describeReach, type ReachMeasure } from "./reach-measure";
 import { FITTED } from "./ui-audit-report";
 
 /**
@@ -52,7 +53,14 @@ export const PANE_INSET = 8;
 /** Subpixel layout and rounding: 7.6 is the inset, 7 is not. */
 const TOLERANCE = 0.5;
 
-export type TokenMeasure = "font size" | "font weight" | "radius" | "inset";
+export type TokenMeasure = "font size" | "font weight" | "radius" | "inset" | "reach";
+
+/**
+ * The window height each pane view is measured at once more, for content cut
+ * off with nothing to scroll it into view (reach-measure.ts): a short desktop
+ * window, about 400px of pane.
+ */
+export const REACH_HEIGHT = 480;
 
 export interface TokenViolation {
   view: string;
@@ -76,6 +84,7 @@ export interface ResultLine {
   view: string;
   width: number;
   measure: AuditMeasure;
+  reach?: ReachMeasure & { height: number };
 }
 
 export interface TokenAllowance {
@@ -134,6 +143,8 @@ export function violationsOf(result: ResultLine): TokenViolation[] {
       if (!near(radius, TOKEN_RADII)) add("radius", radius, element.component, element.chain, element.text ?? "");
     }
   }
+  // Content out of reach is one fault however far it runs: the value is 0, so a known one stays known as data moves.
+  for (const entry of result.reach?.unreachable ?? []) add("reach", 0, entry.component, entry.path, describeReach(entry));
   return [...found.values()];
 }
 
@@ -218,9 +229,13 @@ const HOW = {
   "font weight": `${TOKEN_WEIGHTS.join(" or ")} (var(--gloom-weight-regular|bold))`,
   radius: `${TOKEN_RADII.join(", ")}px (0 for bars and tables, var(--gloom-radius-sm|md|lg|full))`,
   inset: `at least ${PANE_INSET}px from the pane's left edge (var(--gloom-inset); the kit's states, rows and readers take it)`,
+  reach: "nothing cut off where it cannot scroll: a body taller than its box goes in a ScrollBox or DetailScrollBody (docs/pane-conventions.md, Stack)",
 } satisfies Record<TokenMeasure, string>;
 
 export function describe(violation: TokenViolation): string {
+  if (violation.measure === "reach") {
+    return `${violation.view} at ${violation.width}x${REACH_HEIGHT}px: ${violation.sample}; ${HOW.reach}`;
+  }
   const unit = violation.measure === "font weight" ? "" : "px";
   const sample = violation.sample ? ` "${violation.sample.slice(0, 40)}"` : "";
   return `${violation.view} at ${violation.width}px: ${violation.measure} ${violation.value}${unit} from ${violation.component || "?"}${sample} (${violation.chain.split("<").slice(0, 4).join(" < ")}); the token set is ${HOW[violation.measure]}`;
@@ -265,6 +280,7 @@ async function main(): Promise<void> {
       const command = [
         "bun", join(import.meta.dir, "ui-audit.ts"), "--registry", "--no-shots", "--no-report", "--themes", "white",
         "--widths", widths,
+        "--reach-height", String(REACH_HEIGHT),
         "--out", pass.out,
         "--web", web,
         "--replay", replayDir,
@@ -315,8 +331,8 @@ async function main(): Promise<void> {
     "",
     `${views.size} views of ${functions.size} functions and shell views, at ${[...new Set(results.map((result) => result.width))].join(" and ")}px.`,
     failing.length
-      ? `**${failing.length} values outside the tokens.** Use the design system's tokens (docs/pane-conventions.md, "Design system"), or add an entry with its reason to \`src/architecture/ui-tokens-allowlist.json\`:`
-      : `Every value is on the tokens or allowed (${allowed.length} allowed by \`src/architecture/ui-tokens-allowlist.json\`).`,
+      ? `**${failing.length} values outside the tokens or content out of reach.** Use the design system's tokens (docs/pane-conventions.md, "Design system") and scroll what does not fit, or add an entry with its reason to \`src/architecture/ui-tokens-allowlist.json\`:`
+      : `Every value is on the tokens or allowed (${allowed.length} allowed by \`src/architecture/ui-tokens-allowlist.json\`), and every pane's content can be scrolled to in a window ${REACH_HEIGHT}px tall.`,
     ...failing.map((violation) => `- ${describe(violation)}${violation.plugin && registry?.plugins.has(violation.plugin) ? " (a registry plugin's view: its code and data are the snapshot's, and the recording did not have this value)" : ""}`),
     ...(warned.length ? ["", `Warnings, not failures: ${warned.length} values in registry plugins' views are the plugins' own (${recorded}). Their authors fix them in the plugins' repos:`, ...warned.map((violation) => `- ${describe(violation)}`)] : []),
     ...(failedViews.length ? ["", `Not measured (the function did not open): ${failedViews.join(", ")}.`] : []),
