@@ -45,6 +45,8 @@ type Field = NonNullable<Command["wizard"]>[number];
 /** An earnings alert goes off days before the report, or once its results are out. */
 const EARNINGS_ALERT_WHEN = [{ value: "before", label: "Days before the date" }, { value: "results", label: "When results are out" }];
 const choices = (values: string[]) => values.map(value => ({label: value.replaceAll("_", " "), value}));
+/** What a US company rule's exchange field offers: any US venue, or one of them. */
+const US_EXCHANGE_CHOICES = ["US","NASDAQ","NYSE","ARCA","AMEX","BATS","OTC"];
 /**
  * The kinds Add Event Alert offers. A calendar event is added by name from the
  * shell (`alerts add "NBS PMI"`), which matches it against the calendar; the
@@ -66,7 +68,7 @@ export const researchWizardFields: Field[] = RESEARCH_FORM_KINDS.flatMap(kind =>
     // A deal on the IPO calendar has no listing to name yet: it is followed by its name.
     : kind === "ipo" ? [{key:"keyword", label:"Company or keyword", type:"text", placeholder:"Stripe", required:true}]
     : [{key:"symbol",label:kind === "news_keyword" ? "Symbol (optional)" : kind === "options_flow" ? "Symbol (blank: portfolio and watchlists)" : "Symbol",type:"text",placeholder:"AAPL", required:kind !== "news_keyword" && kind !== "options_flow"},
-      {key:"exchange",label:"US exchange",type:"select",defaultValue:"US",options:choices(["US","NASDAQ","NYSE","ARCA","AMEX","BATS","OTC"])}];
+      {key:"exchange",label:"US exchange",type:"select",defaultValue:"US",options:choices(US_EXCHANGE_CHOICES)}];
   if (kind === "earnings_date") {
     fields.push({key:"when",label:"Alert",type:"select",defaultValue:"before",options:EARNINGS_ALERT_WHEN});
     fields.push({key:"leadDays",label:"Days before earnings",type:"number",defaultValue:String(DEFAULT_LEAD_DAYS)});
@@ -110,6 +112,18 @@ export function earningsAlertExchange(venue: string): string | null {
   const code = canonicalExchange(venue);
   const exchange = isUsOtcVenue(code) ? "OTC" : code;
   return exchange && isUsAlertExchange(exchange) ? exchange : null;
+}
+/**
+ * The Add Event Alert form filled in for an IV level on a rule's symbol, measure and direction, its level left to
+ * type: what a rule that went off opens for its next level. A venue the form's exchange field does not offer
+ * leaves the field on any US venue, which reads the symbol as the rule does.
+ */
+export function ivLevelAlertValues(rule: { symbol: string; exchange?: string; metric: string; direction: string }): Record<string, string> {
+  const exchange = rule.exchange === "NYSEARCA" ? "ARCA" : rule.exchange;
+  return {
+    event: "iv_level", "iv_level:symbol": rule.symbol, ...exchange && US_EXCHANGE_CHOICES.includes(exchange) ? { "iv_level:exchange": exchange } : {},
+    "iv_level:metric": rule.metric, "iv_level:direction": rule.direction,
+  };
 }
 /** A US company rule an app pane offers on the listing it shows: before earnings, or on an SEC filing. */
 export type ListingResearchAlertKind = Extract<ResearchAlertKind, "earnings_date" | "filing_type">;

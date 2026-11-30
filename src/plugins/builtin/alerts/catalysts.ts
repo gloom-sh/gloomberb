@@ -51,7 +51,8 @@ export function startCatalystAlerts(ctx: GloomPluginContext): () => void {
           if (state.delivered[ruleKey] && BigInt(state.delivered[ruleKey]!) >= BigInt(event.revisionId)) continue;
           if (!catalystMatches(rule, event, watched)) continue;
           ctx.notify({ body: `${event.title} · ${event.status}`, type: "info", desktop: "always", persistent: true, refId: `catalyst:${event.id}`,
-            action: { label: "Open catalyst", onClick: () => ctx.createPaneFromTemplate("catalysts-pane", { values: { event: event.id }, symbol: (() => { const party = event.parties.find((party) => party.ticker); return party?.ticker ? publicTickerKey(party.ticker, party.exchange ?? undefined) : undefined; })() }) } });
+            // The catalyst itself, in CATL on its company: what the alert is about, under the one label every alert's action has.
+            action: { label: "Open", onClick: () => ctx.createPaneFromTemplate("catalysts-pane", { values: { event: event.id }, symbol: (() => { const party = event.parties.find((party) => party.ticker); return party?.ticker ? publicTickerKey(party.ticker, party.exchange ?? undefined) : undefined; })() }) } });
           state.delivered[ruleKey] = event.revisionId;
         }
       }

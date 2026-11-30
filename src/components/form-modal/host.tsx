@@ -172,7 +172,7 @@ function resolveFormRequest(
     }
     case "plugin-command": {
       const command = deps.pluginRegistry.commands.get(request.commandId);
-      return command ? buildPluginCommandFormRoute(command, state, request.values) : { kind: "none" };
+      return command ? buildPluginCommandFormRoute(command, state, request.values, request.focus) : { kind: "none" };
     }
     case "pane-template":
       return buildPaneTemplateFormRoute(deps.pluginRegistry, request.templateId, request.arg, state, request.options);

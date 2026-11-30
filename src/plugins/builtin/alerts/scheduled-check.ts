@@ -11,6 +11,7 @@ import {
 } from "./calendar-events";
 import { eventAlertTarget, isScheduledEventRule, readEventAlertStores, writeEventAlertStores, EVENT_ALERT_STORE_KEYS, type EventAlertRule } from "./events";
 import type { FiredAlertInput } from "./fired-log";
+import { firedAlertAction } from "./fired-open";
 import {
   followsRelease,
   lookupScheduledDates,
@@ -74,7 +75,7 @@ function awaitedRow(rule: EventAlertRule, scheduled: ScheduledRule, calendar: re
  * it requests nothing.
  */
 export function startScheduledEventAlerts(
-  ctx: Pick<GloomPluginContext, "configState" | "notify" | "showPane" | "log">,
+  ctx: Pick<GloomPluginContext, "configState" | "notify" | "showPane" | "pinTicker" | "getTicker" | "log">,
   sources: ScheduledEventSources,
   now: () => number = Date.now,
   /** Keeps each alert sent in the device's log of fired alerts. */
@@ -152,7 +153,7 @@ export function startScheduledEventAlerts(
     let changed = false;
     let delay = CHECK_INTERVAL_MS;
     // Sent once the rules are saved: a save that fails tells no one, so the next check cannot tell twice.
-    const due: { body: string; entry: FiredAlertInput; pane: string }[] = [];
+    const due: { body: string; entry: FiredAlertInput }[] = [];
     const next = current.rules.map((rule): EventAlertRule => {
       const scheduled = rule.status === "active" ? readScheduledRule(rule) : null;
       if (!scheduled) return rule;
@@ -165,7 +166,7 @@ export function startScheduledEventAlerts(
         updated = date ? { ...rest, eventDate: date } : rest;
         changed = true;
       }
-      const notify = (body: string, entry: Partial<FiredAlertInput>, pane = "alerts") => due.push({ body, pane, entry: {
+      const notify = (body: string, entry: Partial<FiredAlertInput>) => due.push({ body, entry: {
         kind: rule.kind, ruleId: rule.id, rule: eventAlertTarget(rule), firedAt: at, value: null, detail: body, quoteAt: null, source: null, ...entry,
       } });
       // The release's row on the day followed: its time, and its figures once out.
@@ -202,7 +203,7 @@ export function startScheduledEventAlerts(
       if (row && time != null && followsRelease(target) && updated.printedFor !== updated.eventDate && expectsFigures(row)) {
         if (row.actual && at >= time && at - time <= PRINT_WINDOW_MS && time >= rule.createdAt) {
           const body = releasePrintMessage(target, row);
-          notify(body, { value: null, ...printedValue(row.actual) }, "econ-calendar");
+          notify(body, { value: null, ...printedValue(row.actual) });
           // The figures count as its alert for the date, as the reminder does.
           updated = { ...updated, firedFor: updated.eventDate, printedFor: updated.eventDate };
           changed = true;
@@ -223,13 +224,14 @@ export function startScheduledEventAlerts(
       ctx.log.warn(due.length ? "Event alerts not saved, so not sent" : "Event dates not saved", { error: String(error) });
       return delay;
     }
-    for (const { body, entry, pane } of due) {
+    for (const { body, entry } of due) {
       ctx.notify({
         body,
         type: "info",
         desktop: "always",
         persistent: true,
-        action: { label: "Open", onClick: () => ctx.showPane(pane) },
+        // An earnings alert opens its company; a release has no listing, so its rule's row in ALRT.
+        action: firedAlertAction(ctx, entry),
       });
       record?.(entry);
     }

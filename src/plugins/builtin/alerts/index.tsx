@@ -5,7 +5,8 @@ import { closeBasis, isDailyMetric, isRelativeMetric, metricTrigger, validMetric
 import { canonicalExchange } from "../../../utils/exchanges";
 import { startCatalystAlerts } from "./catalysts";
 import { notTheCoinNote } from "../../../cli/commands/crypto-hints";
-import { alertChangeEntry, createFiredAlertRecorder, firedAlertTime, quoteSourceWords } from "./fired-log";
+import { alertChangeEntry, createFiredAlertRecorder, firedAlertTime, quoteSourceWords, type FiredAlertInput } from "./fired-log";
+import { firedAlertAction } from "./fired-open";
 import { checkIvLevelAlertsNow, startIvLevelAlerts } from "./iv-level";
 import { logFailure } from "../../../utils/log-failure";
 import { RESEARCH_FORM_KINDS, RESEARCH_LABELS, researchWizardFields, createResearchAlert } from "./research-builder";
@@ -120,13 +121,14 @@ export const alertsPlugin: GloomPlugin = {
       const price = quote.price;
       // The price at the instrument's precision, as the quote that fired it says it (1.33702, 69.80p).
       const priced = { ...alert, ...quoteAlertFields(quote) };
-      recordFired({
+      const entry: FiredAlertInput = {
         // The rule as every other entry of the log names it: the listing once, the level at its precision and in its unit.
         kind: "price", ruleId: alert.id, rule: alertLogRule(priced).rule,
         firedAt, value: price, ...(quote.currency ? { unit: quote.currency } : {}),
         quoteAt: firedAlertTime(quote.lastUpdated), source: quoteSourceWords(quote.dataSource),
         symbol: alert.symbol, ...(alert.exchange ? { exchange: alert.exchange } : {}),
-      });
+      };
+      recordFired(entry);
       ctx.notify({
         body: `${formatAlertDescription(priced)} triggered at ${alertPriceText(priced, price)}`,
         type: "success",
@@ -134,10 +136,7 @@ export const alertsPlugin: GloomPlugin = {
         desktop: "always",
         persistent: true,
         sound: "Glass",
-        action: {
-          label: "Open",
-          onClick: () => ctx.showPane("alerts"),
-        },
+        action: firedAlertAction(ctx, entry),
       });
     };
 
@@ -153,14 +152,15 @@ export const alertsPlugin: GloomPlugin = {
       const listing = alertListing({ symbol: alert.symbol, exchange: alert.exchange });
       const body = moveFiredText(listing, reading, alertPriceText(alert, quote.price), now);
       ctx.log.info("move: TRIGGERED", { symbol: alert.symbol, percent: reading.percent });
-      recordFired({
+      const entry: FiredAlertInput = {
         kind: "move", ruleId: alert.id, rule: formatAlertDescription(alert), firedAt: now, value: Number(reading.percent.toFixed(4)), unit: "%",
         detail: moveBasisText(reading.basis, now), quoteAt: firedAlertTime(quote.lastUpdated), source: quoteSourceWords(quote.dataSource),
         symbol: alert.symbol, ...(alert.exchange ? { exchange: alert.exchange } : {}),
-      });
+      };
+      recordFired(entry);
       ctx.notify({
         body, type: "success", refId: `price:${alert.id}`, desktop: "always", persistent: true, sound: "Glass",
-        action: { label: "Open", onClick: () => ctx.showPane("alerts") },
+        action: firedAlertAction(ctx, entry),
       });
       return true;
     };
@@ -624,15 +624,16 @@ export const alertsPlugin: GloomPlugin = {
               alert.status = "triggered"; alert.triggeredAt = firedAt;
               const description = formatAlertDescription(alert);
               const readingText = formatMetricReading(alert.metric, reading);
-              recordFired({ kind: alert.metric.kind, ruleId: alert.id, rule: description, firedAt, value: reading.value,
+              const entry: FiredAlertInput = { kind: alert.metric.kind, ruleId: alert.id, rule: description, firedAt, value: reading.value,
                 unit: alert.metric.kind === "pe" || alert.metric.kind === "ps" ? "x" : undefined,
                 // An RRG quadrant is two readings; the figure is strength, the detail says both.
                 ...(alert.metric.kind === "rrg" ? { detail: readingText } : {}),
                 quoteAt: firedAlertTime(reading.at), source: closeBasis(alert.metric) ?? quoteSourceWords(reading.quoteSource),
-                symbol: alert.symbol, exchange: alert.exchange });
+                symbol: alert.symbol, exchange: alert.exchange };
+              recordFired(entry);
               ctx.notify({ body: alert.metric.kind === "rrg" ? `${description} triggered: ${readingText}` : `${description} triggered at ${readingText}`, type: "success",
                 refId: `price:${alert.id}`, desktop: "always", persistent: true, sound: "Glass",
-                action: { label: "Open", onClick: () => ctx.showPane("alerts") } });
+                action: firedAlertAction(ctx, entry) });
             }
             Object.assign(alert, metricReadingFields(reading, Date.now()));
           }

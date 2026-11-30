@@ -38,7 +38,8 @@ export interface ConfirmModalOptions {
  */
 export type FormModalRequest =
   | { kind: "builtin"; actionId: string }
-  | { kind: "plugin-command"; commandId: string; values?: Record<string, string> }
+  /** `focus` is the field typing starts in when `values` fill the ones before it; the first one when missing or hidden. */
+  | { kind: "plugin-command"; commandId: string; values?: Record<string, string>; focus?: string }
   /** `options` are the caller's own (a symbol, an instrument), kept for the pane the form creates. */
   | { kind: "pane-template"; templateId: string; arg?: string; options?: PaneTemplateCreateOptions }
   | { kind: "add-to-portfolio"; ticker: TickerRecord; portfolioId?: string | null }

@@ -7,6 +7,7 @@ import { createSurfaceDependencies, loadVolatilitySurface, withReusedYieldCurve,
 import { buildSurfaceGrid, DEFAULT_SURFACE_SETTINGS, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
 import { IV_LEVEL_ALERTS_KEY, readEventAlerts, updateEventAlerts, type EventAlertRule } from "./events";
 import { type FiredAlertInput } from "./fired-log";
+import { firedAlertAction } from "./fired-open";
 import { formatIvLevel, IV_LEVEL_NAMES, researchAlertDescription } from "./research-builder";
 import { readResearchRule, type IvLevelMetric, type ResearchAlertConfig } from "./research-rules";
 
@@ -217,7 +218,7 @@ export interface IvLevelAlertOptions {
  * config changes only then. With no such rules it requests nothing.
  */
 export function startIvLevelAlerts(
-  ctx: Pick<GloomPluginContext, "configState" | "resume" | "notify" | "showPane" | "log" | "marketData">,
+  ctx: Pick<GloomPluginContext, "configState" | "resume" | "notify" | "showPane" | "pinTicker" | "getTicker" | "log" | "marketData">,
   record: (entry: FiredAlertInput) => void,
   options: IvLevelAlertOptions = {},
 ): () => void {
@@ -310,20 +311,21 @@ export function startIvLevelAlerts(
     for (const rule of fired) {
       const { config, check: result } = reached.get(rule.id)!;
       const metric = config.metric as IvLevelMetric;
+      const entry: FiredAlertInput = {
+        kind: "iv_level", ruleId: rule.id, rule: researchAlertDescription(rule), firedAt: checkedAt,
+        value: result.value, unit: metric === "atm" ? "%" : "vol pts",
+        quoteAt: result.quoteAt ?? null, source: result.source ?? null,
+        symbol: config.symbol, ...(config.exchange && config.exchange !== "US" ? { exchange: config.exchange } : {}),
+      };
       ctx.notify({
         body: ivLevelMessage(config, result.value!),
         type: "success",
         desktop: "always",
         persistent: true,
         sound: "Glass",
-        action: { label: "Open", onClick: () => ctx.showPane("alerts") },
+        action: firedAlertAction(ctx, entry),
       });
-      record({
-        kind: "iv_level", ruleId: rule.id, rule: researchAlertDescription(rule), firedAt: checkedAt,
-        value: result.value, unit: metric === "atm" ? "%" : "vol pts",
-        quoteAt: result.quoteAt ?? null, source: result.source ?? null,
-        symbol: config.symbol, ...(config.exchange && config.exchange !== "US" ? { exchange: config.exchange } : {}),
-      });
+      record(entry);
     }
   };
 

@@ -63,7 +63,9 @@ import { useQuoteEntries } from "../../../market-data/hooks";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
 import { alertInstrument, streamedAlertQuote, syncAlertQuoteStream } from "./live";
 import { moveQuoteFields, quoteAlertFields } from "./quotes";
-import { clearPriceAlertFocus, getPriceAlertFocus, subscribePriceAlertFocus } from "./focus";
+import { clearAlertFocus, getAlertFocus, subscribeAlertFocus } from "./focus";
+import { levelRuleNextLevel } from "./next-level";
+import { openPluginCommandForm } from "../../../ui/context-menu";
 import { alertTarget, alertViewHints, priceRuleSubject, useOpenAlertTarget } from "./targets";
 import { useCloudSyncStatus } from "../../../sync/react";
 import { usePlanAccess } from "../../../api-client/plan-access";
@@ -159,13 +161,14 @@ function AlertDetail({ alert, scrollRef }: { alert: AlertRule; scrollRef: RefObj
 
 export function AlertsPane(props: PaneProps) {
   const [tab, setTab] = usePluginPaneState<string>("tab", "prices");
-  // A missed price alert opened from the Unread list selects its rule on Prices.
+  // An alert opened from its notification, or from the Unread list, selects its rule on the tab that holds it.
   useEffect(() => {
-    const showPrices = () => {
-      if (getPriceAlertFocus()) setTab("prices");
+    const showTab = () => {
+      const focus = getAlertFocus();
+      if (focus) setTab(focus.tab);
     };
-    showPrices();
-    return subscribePriceAlertFocus(showPrices);
+    showTab();
+    return subscribeAlertFocus(showTab);
   }, [setTab]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
     tabs: ALERT_TABS,
@@ -248,14 +251,14 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     };
   }, [savedMoveChecks, stores]);
 
-  const focusedAlertId = useSyncExternalStore(subscribePriceAlertFocus, getPriceAlertFocus, getPriceAlertFocus);
+  const alertFocus = useSyncExternalStore(subscribeAlertFocus, getAlertFocus, getAlertFocus);
   useEffect(() => {
-    if (!focusedAlertId) return;
+    if (alertFocus?.tab !== "prices") return;
     // A rule deleted since it fired leaves the selection where it was.
-    const index = rows.findIndex((row) => row.id === focusedAlertId);
+    const index = rows.findIndex((row) => row.id === alertFocus.id);
     if (index >= 0) setSelectedIdx(index);
-    clearPriceAlertFocus();
-  }, [focusedAlertId, rows]);
+    clearAlertFocus();
+  }, [alertFocus, rows]);
 
   // The store keeps the last checked price at a coarse cadence; while a
   // symbol streams the table shows its live price instead.
@@ -363,6 +366,12 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     if (selected?.status === "triggered") rearmAlert(selected.id);
   }, [rearmAlert, rows, selectedIdx]);
 
+  // A rule that went off offers its next level: Add Alert's form on its listing, kind and condition, the level to type.
+  const nextLevel = useMemo(() => selectedRule?.status === "triggered" ? levelRuleNextLevel(selectedRule) : null, [selectedRule]);
+  const setNextLevel = useCallback(() => {
+    if (nextLevel) openPluginCommandForm(nextLevel.commandId, nextLevel.values, { notify }, nextLevel.focus);
+  }, [nextLevel, notify]);
+
   const editSelectedAlert = useCallback(() => {
     const selected = rows[selectedIdx];
     if (!selected) return;
@@ -428,11 +437,14 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       ...(rows[selectedIdx]?.status === "triggered"
         ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: rearmSelectedAlert }]
         : []),
+      ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
     ],
   }), [
     deleteSelectedAlert,
     editSelectedAlert,
     rearmSelectedAlert,
+    nextLevel,
+    setNextLevel,
     selectedTarget,
     openTarget,
     rows,
@@ -460,12 +472,12 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     if (detailOpen) detailAlertId.current = rows[selectedIdx]?.id ?? null;
   }, [detailOpen, selectedIdx]);
 
-  // The footer hints bind a, e, d and m; `n` is a second key for adding.
+  // The footer hints bind a, e, d and m, and `n` on a rule that went off; on any other row `n` is a second key for adding.
   const handleTableKeyDown = useCallback((event: DataTableKeyEvent) => {
-    if (!isPlainKey(event, "n")) return false;
+    if (!isPlainKey(event, "n") || nextLevel) return false;
     startAddAlert();
     return true;
-  }, [startAddAlert]);
+  }, [nextLevel, startAddAlert]);
 
   const renderCell = useCallback((
     alert: AlertRule,
@@ -550,7 +562,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       sortColumnId={null}
       sortDirection="asc"
       getItemKey={(alert) => alert.id}
-      // Enter opens the alert; `m` re-arms a triggered one.
+      // Enter opens the alert; `m` re-arms a triggered one and `n` sets its next level.
       onActivate={(alert) => {
         detailAlertId.current = alert.id;
         setDetailOpen(true);

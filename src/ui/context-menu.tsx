@@ -252,11 +252,11 @@ export function alertListingOfTicker(ticker: TickerRecord): string {
 
 /**
  * A plugin command's form, as the command bar opens it, filled in with
- * `values`. Nothing runs until the form is sent. Forms open in the main
- * window only; anywhere else this says so.
+ * `values`, typing starting in `focus` when given. Nothing runs until the
+ * form is sent. Forms open in the main window only; anywhere else this says so.
  */
-export function openPluginCommandForm(commandId: string, values: Record<string, string>, registry: Pick<PluginRegistry, "notify">): void {
-  const opened = openFormModal({ kind: "plugin-command", commandId, values });
+export function openPluginCommandForm(commandId: string, values: Record<string, string>, registry: Pick<PluginRegistry, "notify">, focus?: string): void {
+  const opened = openFormModal({ kind: "plugin-command", commandId, values, ...(focus ? { focus } : {}) });
   if (!opened) registry.notify({ body: t("Open this from the main window."), type: "info" });
 }
 
