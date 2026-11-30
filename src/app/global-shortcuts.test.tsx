@@ -25,6 +25,8 @@ function createRegistry(
       ["chat", {}],
       ["help", {}],
     ]),
+    commands: new Map(),
+    paneTemplates: new Map(),
     getPluginPaneIds: () => [],
     getShortcutPluginId: () => null,
     showPane: onShowPane ?? (() => {}),
@@ -362,12 +364,14 @@ describe("useAppGlobalShortcuts", () => {
       actions: [{ type: "SWITCH_LAYOUT", index: 1 }],
       consumed: true,
     },
-    // Leaving the digit unclaimed lets the desktop webview treat Cmd-digit as its
-    // own browser tab shortcut, which navigates the app away.
+    // The bar closes, as its own layout rows close it. Leaving the digit
+    // unclaimed lets the desktop webview treat Cmd-digit as its own browser tab
+    // shortcut, which navigates the app away.
     {
-      name: "consumes layout numbers while the command bar is open without switching",
+      name: "closes the command bar and switches layouts with a layout number",
       state: () => layoutState({ commandBarOpen: true }),
       key: { name: "2", ctrl: true },
+      actions: [{ type: "SET_COMMAND_BAR", open: false }, { type: "SWITCH_LAYOUT", index: 1 }],
       consumed: true,
     },
     {
@@ -376,11 +380,45 @@ describe("useAppGlobalShortcuts", () => {
       key: { name: "1", super: true },
       consumed: true,
     },
+    // A field types nothing with Cmd or Ctrl and a digit, nor, in a terminal,
+    // with Alt and a digit, so chat or a search keeps the layout keys working.
     {
-      name: "consumes layout numbers while an editable field owns the keyboard",
+      name: "switches layouts with Cmd-number from a focused text field",
       state: () => layoutState(),
       editorFocused: true,
       key: { name: "2", super: true },
+      actions: [{ type: "SWITCH_LAYOUT", index: 1 }],
+      consumed: true,
+    },
+    {
+      name: "switches layouts with Alt-number from a focused terminal text field",
+      state: () => layoutState(),
+      editorFocused: true,
+      key: { name: "3", alt: true },
+      actions: [{ type: "SWITCH_LAYOUT", index: 2 }],
+      consumed: true,
+    },
+    {
+      name: "leaves a plain digit to a focused text field",
+      state: () => layoutState(),
+      editorFocused: true,
+      key: { name: "2", sequence: "2" },
+      consumed: false,
+    },
+    // Terminal fields move by word with Alt and a letter.
+    {
+      name: "leaves an Alt-letter command binding to a focused terminal text field",
+      state: () => stateWithKeybindings("alt-letter-field", { commands: { "Alt+B": "NEWS" } }),
+      editorFocused: true,
+      key: { name: "b", alt: true },
+      consumed: false,
+    },
+    // A function key types nothing.
+    {
+      name: "opens Help with F1 from a focused text field",
+      editorFocused: true,
+      key: { name: "f1" },
+      openedPanes: ["help"],
       consumed: true,
     },
     {

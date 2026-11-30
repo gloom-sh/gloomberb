@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch } from "react";
-import { useShortcut } from "../react/input";
+import { useShortcut, type KeyEventLike } from "../react/input";
 import { useNativeRenderer, useRendererHost, useUiHost } from "../ui";
 import { useDialogState } from "../ui/dialog";
 import { useToastHost } from "../ui/toast";
@@ -35,6 +35,7 @@ import {
   resolvePluginShortcutChords,
   type ResolvedKeybindings,
 } from "./keybindings";
+import { keyChordDigit } from "./keybindings/chord";
 
 /** Long enough to read a few conflicts and choose Review. */
 const KEYBINDING_NOTICE_DURATION_MS = 15_000;
@@ -128,6 +129,9 @@ export function useAppGlobalShortcuts({
   }), [isDetachedWindow, pluginRegistry]);
 
   useShortcut((event) => {
+    // A focused text field keeps the keys it types or edits with; the app's
+    // own chords still reach it from there (textFieldTakesKey).
+    if (event.targetEditable === true && textFieldTakesKey(event, uiKind === "opentui")) return;
     if (isCopyShortcut(event) && copyActiveSelection(nativeRenderer)) {
       event.preventDefault();
       event.stopPropagation();
@@ -161,21 +165,21 @@ export function useAppGlobalShortcuts({
 
     // Terminals send Ctrl; the browser and the desktop webview send Cmd on
     // macOS, which the OpenTUI host also reports as `super` under the kitty
-    // protocol. While a dialog, the command bar or an editable field owns the
-    // keyboard the digit must not move layouts, but it still has to be
-    // swallowed there or the webview hands Cmd-digit to the browser's own tab
-    // switcher.
+    // protocol. The layout keys work from a text field (chat, a search, the
+    // command bar, which closes as its own layout rows close it): a field
+    // types nothing with them. Only a dialog keeps the layout: it is modal,
+    // and its form or question is about the layout under it. The key is still
+    // swallowed there, or the webview hands Cmd-digit to its own tab switcher.
     const directLayoutIndex = match?.kind === "action" ? match.action.def?.layoutIndex : undefined;
     const layoutIndex = match?.kind === "action"
       ? directLayoutIndex ?? (action === "switch-layout" && match.digit !== null ? match.digit - 1 : null)
       : null;
     if (!isDetachedWindow && layoutIndex !== null) {
       const layouts = state.config.layouts ?? [];
-      const idx = layoutIndex;
-      const uiOwnsKeyboard = dialogOpen || state.commandBarOpen || event.targetEditable === true;
-      if (directLayoutIndex !== undefined && (uiOwnsKeyboard || state.inputCaptured)) return;
-      if (!uiOwnsKeyboard && idx < layouts.length && idx !== state.config.activeLayoutIndex) {
-        dispatch({ type: "SWITCH_LAYOUT", index: idx });
+      if (directLayoutIndex !== undefined && (dialogOpen || state.inputCaptured)) return;
+      if (!dialogOpen && layoutIndex < layouts.length && layoutIndex !== state.config.activeLayoutIndex) {
+        if (state.commandBarOpen) dispatch({ type: "SET_COMMAND_BAR", open: false });
+        dispatch({ type: "SWITCH_LAYOUT", index: layoutIndex });
       }
       event.preventDefault();
       event.stopPropagation();
@@ -343,5 +347,24 @@ export function useAppGlobalShortcuts({
         }
       }
     }
-  }, { phase: "before" });
+  }, { phase: "before", allowEditable: true });
+}
+
+/** F1 to F24: no field types or edits with them. */
+const FUNCTION_KEY = /^f([1-9]|1\d|2[0-4])$/;
+
+/**
+ * Whether a focused text field may use the key, to type or to edit, so a
+ * global key leaves it there. Ctrl and Cmd chords reach the app as they
+ * always have: an action that shares one with a field (Ctrl+Z) leaves it to
+ * the field itself. Function keys type and edit nothing. Alt types characters
+ * in a browser (Option on a Mac, AltGr elsewhere); a terminal sends it as Esc
+ * and the key, which its fields never type, though they move and delete by
+ * word with Alt and a letter or an arrow, so Alt with a digit, the terminal's
+ * layout key, is the only Alt chord free there.
+ */
+function textFieldTakesKey(event: KeyEventLike, terminal: boolean): boolean {
+  if (event.ctrl || event.meta || event.super === true) return false;
+  if (FUNCTION_KEY.test(event.name ?? "")) return false;
+  return !(terminal && event.alt && keyChordDigit(event) !== null);
 }
