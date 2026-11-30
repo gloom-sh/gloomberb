@@ -75,7 +75,7 @@ import { statsCache } from "../../../plugins/builtin/econ-statistics/cache";
 import { apiClient, setCloudApiFetchTransport } from "../../../api-client";
 import { createGloomberbCloudCapabilities, createGloomberbCloudProvider } from "../../../sources/gloomberb-cloud";
 import { logFailure } from "../../../utils/log-failure";
-import { setDisplayTimeZone } from "../../../utils/utc-time";
+import { setDisplayTimeZone, setReaderClockZone } from "../../../utils/utc-time";
 import { markSavedCopy, stampRetrievedAt } from "../../../data/saved-copies";
 
 declare global {
@@ -579,6 +579,8 @@ async function render() {
   if (!rootElement) throw new Error("Missing root element.");
   // A report's text puts the reader's clock beside each UTC time, as the CLI's own text does.
   setDisplayTimeZone(payload.readerTimeZone);
+  // News and footer times read on the clock the reader set, in a picture too, where UTC times stay alone.
+  setReaderClockZone(payload.readerClockZone);
   installShotFetchTracker();
   installShotCloudApiTransport();
   installShotHttpFetchTransport();

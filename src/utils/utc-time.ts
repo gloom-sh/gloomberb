@@ -59,6 +59,8 @@ const UTC_ZONES = new Set(["UTC", "ETC/UTC", "UCT", "ETC/UCT", "GMT", "ETC/GMT",
   "GREENWICH", "ETC/GREENWICH", "UNIVERSAL", "ETC/UNIVERSAL", "ZULU", "ETC/ZULU"]);
 
 let displayZone: string | null = null;
+/** The zone the reader set, UTC included (`setDisplayTimeZone`, `setReaderClockZone`). */
+let clockZone: string | null = null;
 
 /** The IANA name a time zone is known by (`asia/tokyo` is `Asia/Tokyo`), or null when the text names none. */
 export function canonicalTimeZone(value: string): string | null {
@@ -78,11 +80,30 @@ export function canonicalTimeZone(value: string): string | null {
  */
 export function setDisplayTimeZone(zone: string | null | undefined): void {
   displayZone = readerTimeZone(zone);
+  setReaderClockZone(zone);
 }
 
 /** The zone CLI text shows local times in (setDisplayTimeZone), or null when none is set. */
 export function displayTimeZone(): string | null {
   return displayZone;
+}
+
+/**
+ * The reader's clock alone, with no second time beside each UTC one: for a
+ * picture of a pane, which keeps UTC alone yet reads news and footer times
+ * on the clock the reader set. `setDisplayTimeZone` sets it too.
+ */
+export function setReaderClockZone(zone: string | null | undefined): void {
+  clockZone = zone ? canonicalTimeZone(zone) : null;
+}
+
+/**
+ * The zone the reader set (`config set timezone`), UTC included, or null when
+ * none is: the clock a footer's saved time and every news time read on
+ * (readerClockZone), where `displayTimeZone` leaves UTC out.
+ */
+export function readerClockSetting(): string | null {
+  return clockZone;
 }
 
 /** The zone a configured name shows a second clock in: null when unset, unknown or UTC all year. */

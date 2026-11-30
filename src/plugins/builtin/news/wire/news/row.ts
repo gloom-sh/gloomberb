@@ -1,13 +1,20 @@
 import { TextAttributes } from "../../../../../ui";
 import type { MarketNewsItem } from "../../../../../types/news-source";
 import { colors } from "../../../../../theme/colors";
-import { formatFeedTime } from "../../../../../utils/datetime-format";
+import { formatFeedTime, localTimeZoneShortName, readerClockZone } from "../../../../../utils/datetime-format";
+import { MISSING_VALUE } from "../../../../../utils/format";
 import { listedHeadline } from "../../../../../news/news-model";
 
 /**
  * How a story reads in a row wherever stories are listed (the news tables, a
  * ticker overview's latest news): when it came out, dim; who published it,
  * muted; the headline in the text colour, bold until it is read.
+ *
+ * Its time is on the reader's clock (readerClockZone: the zone `config set
+ * timezone` names, else the host's), and every list names that zone once,
+ * as `newsTimeZoneLabel` writes it: the tables' TIME header, the overview's
+ * News heading. A DES overview printed "Sun 03:01" under quote rows in UTC,
+ * saying nothing of which 03:01.
  */
 
 /** "Mon 09:10", or "Sep 18, 25" for a story from another year. */
@@ -23,8 +30,13 @@ export interface NewsRowCell {
   attributes?: number;
 }
 
-export function newsTimeCell(article: MarketNewsItem): NewsRowCell {
-  return { text: formatFeedTime(article.publishedAt), color: colors.textDim };
+export function newsTimeCell(article: MarketNewsItem, now = Date.now()): NewsRowCell {
+  return { text: formatFeedTime(article.publishedAt, now, MISSING_VALUE, { timeZone: readerClockZone() }), color: colors.textDim };
+}
+
+/** The zone news times read in, as a header over them names it: `HKT`, `PT`, `UTC`. */
+export function newsTimeZoneLabel(now = Date.now()): string {
+  return localTimeZoneShortName(now, readerClockZone());
 }
 
 export function newsSourceCell(article: MarketNewsItem): NewsRowCell {

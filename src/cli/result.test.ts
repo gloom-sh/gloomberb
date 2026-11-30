@@ -12,7 +12,9 @@ import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/s
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
-import { setDisplayTimeZone } from "../utils/utc-time";
+import { displayTimeZone, setDisplayTimeZone, setReaderClockZone } from "../utils/utc-time";
+import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/news/wire/news/row";
+import type { MarketNewsItem } from "../types/news-source";
 import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
 import type { HeadlessPaneFreshness } from "../types/headless";
 import type { Quote } from "../types/financials";
@@ -305,6 +307,39 @@ describe("serializeCliResult", () => {
       setDisplayTimeZone("Asia/Tokyo");
       expect(footerTimeText(Date.parse("2026-11-29T15:16:00Z"), now)).toBe("00:16");
       expect(footerTimeText(Date.parse("2025-11-29T15:16:00Z"), now)).toBe("30 Nov 2025 00:16");
+    } finally {
+      setDisplayTimeZone(null);
+    }
+  });
+
+  test("news times read on the reader's clock in every list, which names that zone, never the host's unnamed", () => {
+    const now = Date.parse("2026-11-30T15:40:00Z");
+    const story = (at: string) => ({ publishedAt: new Date(at) }) as MarketNewsItem;
+    // CN NVDA's stories of 28 Nov at 19:01 and 12:00 UTC.
+    const times = () => ["2026-11-28T19:01:00Z", "2026-11-28T12:00:00Z"].map((at) => newsTimeCell(story(at), now).text);
+    try {
+      // A Hong Kong host's DES overview printed these with no zone, under quote rows in UTC; now under "News · HKT".
+      setDisplayTimeZone("Asia/Hong_Kong");
+      expect(times()).toEqual(["Sun 03:01", "Sat 20:00"]);
+      expect(newsTimeZoneLabel(now)).toBe("HKT");
+      // A reader who set Los Angeles reads them on that clock, whatever the host's.
+      setDisplayTimeZone("America/Los_Angeles");
+      expect(times()).toEqual(["Sat 11:01", "Sat 04:00"]);
+      expect(newsTimeZoneLabel(now)).toBe("PT");
+      // Its days are counted there too: today's time alone, the weekday within the week, the date before it.
+      expect(newsTimeCell(story("2026-11-30T09:00:00Z"), now).text).toBe("01:00");
+      expect(newsTimeCell(story("2026-11-30T07:00:00Z"), now).text).toBe("Sun 23:00");
+      expect(newsTimeCell(story("2026-11-20T12:00:00Z"), now).text).toBe("20 Nov");
+      expect(newsTimeCell(story("2025-11-20T12:00:00Z"), now).text).toBe("20 Nov '25");
+      // A reader who set UTC reads UTC, though no second clock follows UTC times.
+      setDisplayTimeZone("UTC");
+      expect(displayTimeZone()).toBeNull();
+      expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 19:01", "Sat 12:00", "UTC"]);
+      // A picture keeps UTC times alone, yet its news reads on the reader's clock.
+      setDisplayTimeZone(null);
+      setReaderClockZone("America/Los_Angeles");
+      expect(displayTimeZone()).toBeNull();
+      expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 11:01", "Sat 04:00", "PT"]);
     } finally {
       setDisplayTimeZone(null);
     }
