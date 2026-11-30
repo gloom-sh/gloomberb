@@ -11,7 +11,16 @@ import {
   unprojectCompositeValue,
 } from "./scene";
 import { buildCompositeColumnLayout } from "./column-layout";
-import { compositeAxisTicks, compositeGridRatios, fitCompositeAxisLabel, formatCompositeAxisValue } from "./format";
+import { createTabCursorLink } from "../../../state/app/tab-cursor";
+import {
+  compositeAxisTicks,
+  compositeGridRatios,
+  fitCompositeAxisLabel,
+  formatCompositeAxisValue,
+  formatCompositeCursorValue,
+  formatCompositePinnedStamp,
+} from "./format";
+import { compositeAxisLabelWidth } from "./panel-labels";
 import { renderCompositeAxisText } from "./text-renderer";
 import { COMPOSITE_RIGHT_OFFSET_RATIO } from "./time-scale";
 import { buildCompositeTimeAxisLayout } from "./time-axis";
@@ -833,6 +842,31 @@ test("a window to the end of its last day names that day once, under its observa
   const lastX = scene.panels[0]!.series[0]!.points.at(-1)!.xRatio * 159;
   expect(end.start).toBeLessThanOrEqual(lastX);
   expect(end.end).toBeGreaterThanOrEqual(lastX);
+});
+
+test("a chart opened after another's crosshair came to rest reads its latest values, and a pinned moment says its date", () => {
+  // Home's chart left on 1 Dec 2025 by the arrows, then a DES chart opened in the same tab.
+  const rested = Date.UTC(2025, 11, 1);
+  const home = createTabCursorLink("rest-test", "home-chart");
+  home.publish(rested);
+  const des = createTabCursorLink("rest-test", "des-chart");
+  expect(des.time()).toBeNull();
+  // The next move is shown, and a pin at once on a chart opened under it.
+  home.publish(Date.UTC(2025, 11, 2));
+  expect(des.time()).toBe(Date.UTC(2025, 11, 2));
+  home.pin!(rested);
+  expect(createTabCursorLink("rest-test", "later-chart").time()).toBe(rested);
+  expect(formatCompositePinnedStamp(new Date(rested), Date.UTC(2026, 10, 30), undefined, false)).toBe("1 Dec 2025");
+  expect(formatCompositePinnedStamp(new Date(Date.UTC(2026, 10, 26, 14, 30)), Date.UTC(2026, 10, 30), undefined, true)).toBe("26 Nov 14:30 UTC");
+  home.pin!(null);
+  home.publish(null);
+  // BTC-USD's volume that day, the value traded in dollars, tags at its scale as its legend reads.
+  const volume = series({ id: "volume", unit: "USD", unitGroup: "volume", style: "columns", points: [
+    point("2025-11-28", 342_118_220_100), point("2025-12-01", 457_343_640_300), point("2025-12-02", 401_904_552_700),
+  ] });
+  const domain = buildCompositeChartScene([volume], [{ id: "main" }], { width: 80, height: 10 })!.panels[0]!.axes.left!;
+  expect(formatCompositeCursorValue(457_343_640_300, domain)).toBe("$457.34B");
+  expect(compositeAxisLabelWidth(domain, undefined, true)).toBeLessThanOrEqual("$457.34B".length);
 });
 
 test("a missing step observation before the viewport prevents carrying an older known level into it", () => {

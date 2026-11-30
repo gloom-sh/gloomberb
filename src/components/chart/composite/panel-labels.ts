@@ -5,6 +5,7 @@ import {
   compositeAxisTagFormatter,
   compositeAxisTicks,
   formatCompositeAxisValue,
+  isCurrencyTotal,
   type CompositeAxisValueFormatter,
 } from "./format";
 import { projectCompositeValue, unprojectCompositeValue } from "./scene";
@@ -139,7 +140,7 @@ function axisLabelWidth(
       labels.push(cursorFormat(value, domain));
       // Totals use two decimals at their compact scale; prices can use four
       // below one currency unit. Probe those digits without changing the data.
-      const scale = domain.unitGroup.toLowerCase().split(":")[0] === "currency-total"
+      const scale = isCurrencyTotal(domain.unit, domain.unitGroup)
         ? 10 ** Math.max(0, Math.min(12, Math.floor(Math.log10(Math.abs(value) || 1) / 3) * 3))
         : Math.abs(value) > 0 && Math.abs(value) < 0.01
           ? 10 ** Math.floor(Math.log10(Math.abs(value))) : 1;

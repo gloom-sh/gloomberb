@@ -9,6 +9,7 @@ import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
 import {
   formatCompositeCarriedStamp,
   formatCompositeDatasetDate,
+  formatCompositePinnedStamp,
   formatCompositePointDetails,
   formatCompositeSeriesValue,
   seriesPriceReference,
@@ -267,6 +268,8 @@ export function CompositeLegend({
   onWantedRowsChange,
   collapsed = false,
   onToggleCollapsed,
+  pinnedCursor = false,
+  intradayBars = false,
 }: {
   scene: CompositeChartScene | null;
   series: ResolvedSeries[];
@@ -298,6 +301,14 @@ export function CompositeLegend({
   collapsed?: boolean;
   /** Folds or opens the legend: a chevron in its inset, shown under the pointer while it is open. */
   onToggleCollapsed?: () => void;
+  /**
+   * The crosshair is the tab's pinned moment, which stays after the pointer
+   * leaves and shows on charts opened since: the legend leads with its date,
+   * so its values never read as the latest.
+   */
+  pinnedCursor?: boolean;
+  /** Bars shorter than a day, whose pinned moment also says its time of day. */
+  intradayBars?: boolean;
 }) {
   const accessory = usePaneCapture() ? null : liveAccessory;
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
@@ -310,6 +321,9 @@ export function CompositeLegend({
     scene?.cursorValues.map((entry) => [entry.seriesId, entry] as const) ?? [],
   );
   const valueDates = legendValueDates(series, scene, cursorValueById);
+  const lead = pinnedCursor && scene?.cursorDate
+    ? formatCompositePinnedStamp(scene.cursorDate, scene.endTime, scene.timeZone, intradayBars)
+    : valueDates.lead;
   // A series read against the right axis while others in its panel read against the left says which is its scale.
   const leftPanels = new Set(allSeries.filter((entry) => entry.axis === "left" && !entry.hidden).map((entry) => entry.panelId));
   let context: string | null = null;
@@ -411,7 +425,7 @@ export function CompositeLegend({
   // One cell in from the pane border, so the first marker and the legend text
   // line up with the query bar and tables above and below the chart.
   const inset = width > 1 ? 1 : 0;
-  const leadWidth = valueDates.lead ? displayWidth(valueDates.lead) + 1 : 0;
+  const leadWidth = lead ? displayWidth(lead) + 1 : 0;
   if (measureSeriesWidth() > width - inset - leadWidth - (accessory ? accessoryWidth ?? 14 : 0)) {
     context = sharedLegendContext(series);
     if (context) entries = buildEntries(true);
@@ -779,9 +793,9 @@ export function CompositeLegend({
           <DisclosureMarker expanded={foldedCount === 0} color={themeColors.textDim} />
         </Box>
       ) : null}
-      {valueDates.lead ? (
+      {lead ? (
         <Box width={leadWidth} height={1} flexShrink={0} data-gloom-role="composite-chart-legend-date">
-          <Text fg={themeColors.textMuted}>{valueDates.lead}</Text>
+          <Text fg={themeColors.textMuted}>{lead}</Text>
         </Box>
       ) : null}
       {context ? (
