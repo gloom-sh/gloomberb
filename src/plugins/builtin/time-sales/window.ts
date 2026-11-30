@@ -143,15 +143,23 @@ export function servedWindow(snapshot: Pick<TapeSnapshot, "session" | "generated
   return { date, from, to: Math.min(close, cutoff), cutoff: cutoff < close, delayMinutes: Math.round(snapshot.delaySeconds / 60) };
 }
 
-export function lastSessionNote(snapshot: Pick<TapeSnapshot, "session" | "generatedAt" | "delaySeconds" | "asOf">): string | null {
+/** The session a tape from before today is of (`Fri 27 Nov 2026`), or null for today's tape. */
+export function lastSessionDay(snapshot: Pick<TapeSnapshot, "session" | "generatedAt" | "delaySeconds" | "asOf">): string | null {
   const served = servedWindow(snapshot);
   if (!served) return null;
   const now = newYorkParts(Date.parse(snapshot.generatedAt));
   const observedDay = snapshot.asOf ? newYorkParts(Date.parse(snapshot.asOf)).date : served.date;
   if (observedDay > served.date) return null;
   if (now.date <= served.date && served.cutoff) return null;
+  return sessionDay(served.date);
+}
+
+export function lastSessionNote(snapshot: Pick<TapeSnapshot, "session" | "generatedAt" | "delaySeconds" | "asOf">): string | null {
+  const day = lastSessionDay(snapshot);
+  if (!day) return null;
+  const now = newYorkParts(Date.parse(snapshot.generatedAt));
   const closed = !isVenueTradingDay("NYSE", now.date) || now.seconds < SIP_OPEN || now.seconds >= SIP_CLOSE;
-  return `${closed ? "Market closed; last session" : "Last available session"} ${sessionDay(served.date)}.`;
+  return `${closed ? "Market closed; last session" : "Last available session"} ${day}.`;
 }
 
 /** What TAS serves, for a window it cannot read: `Fri 16 Oct 2026, 04:00:00 ET (08:00:00 UTC) to ...`. */

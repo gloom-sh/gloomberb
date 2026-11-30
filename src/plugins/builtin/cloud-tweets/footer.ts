@@ -1,6 +1,5 @@
 import { useMemo } from "react";
-import type { PaneFooterSegment, PaneHint } from "../../../components";
-import { formatTimeAgo } from "../../../utils/datetime-format";
+import type { PaneHint } from "../../../components";
 import {
   TWITTER_FEED_PANE_ID,
   type TwitterFeed,
@@ -20,11 +19,6 @@ export function useTwitterFeedFooter({
   removeFeed: (feedId: string) => void;
   tweetOpen: boolean;
 }) {
-  const info = useMemo<PaneFooterSegment[]>(() => (
-    activeFeed?.lastSuccessAt
-      ? [{ id: "last", parts: [{ text: `ran ${formatTimeAgo(new Date(activeFeed.lastSuccessAt))}`, tone: "muted" }] }]
-      : []
-  ), [activeFeed?.lastSuccessAt]);
   // The same keys the pane handles; [ and ] stay implicit because the feed
   // tabs already switch feeds.
   const activeFeedId = activeFeed?.id ?? null;
@@ -36,5 +30,5 @@ export function useTwitterFeedFooter({
       ? [{ id: "remove-feed", key: "d", label: " remove feed", onPress: () => removeFeed(activeFeedId) }]
       : []),
   ], [activeFeedId, addFeed, focusSearch, removeFeed, tweetOpen]);
-  usePaneStatusFooter({ registrationId: TWITTER_FEED_PANE_ID, info, hints });
+  usePaneStatusFooter({ registrationId: TWITTER_FEED_PANE_ID, hints });
 }

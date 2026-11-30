@@ -165,7 +165,8 @@ export function createNotesTab(registry: NotesStoreRegistry) {
     usePaneFooter("ticker-notes", () => ({
       info: loadError
         ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }]
-        : [{ id: "mode", parts: [{ text: notesFiles.readOnly ? "read-only" : notesFocused ? "editing" : "viewing", tone: "muted" as const }] }],
+        // Reading the notes needs no word; a read-only file and the editor in hand do.
+        : notesFiles.readOnly || notesFocused ? [{ id: "mode", parts: [{ text: notesFiles.readOnly ? "read-only" : "editing", tone: "muted" as const }] }] : [],
     }), [loadError, notesFiles.readOnly, notesFocused]);
 
     if (!ticker) return <EmptyState title="Select a ticker." />;

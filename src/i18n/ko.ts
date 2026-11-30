@@ -1959,7 +1959,7 @@ export const ko: Record<string, string> = {
   "partial": "일부",
   "stale": "오래됨",
   "cached": "캐시됨",
-  "generated {age}": "{age} 생성",
+  "generated {date}": "{date}에 생성",
   "No diagnostic available yet.": "아직 진단이 없습니다.",
   "Open ticker": "종목 열기",
   "Current quote unavailable. Other research data is still available.": "현재 시세를 사용할 수 없습니다. 다른 리서치 데이터는 계속 볼 수 있습니다.",

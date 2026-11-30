@@ -1138,6 +1138,44 @@ test("another device's layout never replaces this device's view", async () => {
   expect(state.paneState["portfolio-list:main"]?.pluginState?.jobs?.["jobs:open"]).toBe("AMD");
 });
 
+test("the launch's early read is the first sync's pull, and only for the session that asked for it", async () => {
+  let identity: object | null = {};
+  let pulls = 0;
+  const applied: unknown[] = [];
+  const transport: SyncTransport = {
+    id: "early-read",
+    isAvailable: () => identity !== null,
+    pullSnapshot: async () => {
+      pulls += 1;
+      return { snapshot: remoteSnapshot("test.data", { read: pulls }, "2026-10-01T00:00:00.000Z"), revision: pulls, updatedAt: null };
+    },
+    pushSnapshot: async () => ({ revision: 9, updatedAt: "2026-10-01T00:00:01.000Z" }),
+  };
+  const contributor: SyncContributor = {
+    id: "test.data", schemaVersion: 1,
+    collect: () => applied.at(-1) ?? null,
+    apply: (payload) => { applied.push(payload); },
+  };
+  const controller = startController({ transport, contributors: [contributor], getSessionIdentity: () => identity });
+
+  controller.prefetchPull();
+  controller.prefetchPull();
+  expect(controller.hasEarlyPullInHand()).toBe(false);
+  await Bun.sleep(0);
+  expect(controller.hasEarlyPullInHand()).toBe(true);
+  await controller.requestSync({ reason: "startup" });
+  expect(pulls).toBe(1);
+  expect(applied).toEqual([{ read: 1 }]);
+  expect(controller.hasEarlyPullInHand()).toBe(false);
+
+  // Read for a session that has since been replaced: never applied.
+  controller.prefetchPull();
+  await Bun.sleep(0);
+  identity = {};
+  await controller.requestSync({ reason: "session-verified", force: true });
+  expect(applied).toEqual([{ read: 1 }, { read: 3 }]);
+});
+
 test("pulls remote changes on later syncs instead of only once per session", async () => {
   const applied: unknown[] = [];
   const contributor: SyncContributor = {

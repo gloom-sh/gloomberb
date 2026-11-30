@@ -170,7 +170,7 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
   usePaneNoticeFooter({ registrationId: "backtest-notices", notices: [...new Set(notices)], focused });
   usePaneFooter("backtest", () => ({
     info: [
-      ...(history.loading ? [{ id: "loading", parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
+      ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
       // The metric column reads "Price return"; what that leaves out is said here, once,
       // and kept as the row narrows: the session count and bar rate give way first.
       ...(result ? [{ id: "window", parts: [{

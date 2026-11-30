@@ -74,7 +74,7 @@ export function LettersBody({ focused, width, height, codeFilter }: {
   const basisInFooter = width < BASIS_COLUMN_MIN_WIDTH && selected ? letterDateBasisLabel(selected).toLowerCase() : null;
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(basisInFooter ? [{ id: "date-basis", parts: [{ text: basisInFooter, tone: "muted" as const }] }] : []),
-    ...(letters.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+    ...(letters.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
     ...(letters.moreError ? [{ id: "more-error", parts: [{ text: letters.moreError.message, tone: "warning" as const }] }] : []),
   ], [basisInFooter, letters.loadingMore, letters.moreError]);
   usePaneStatusLinkFooter({

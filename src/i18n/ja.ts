@@ -1961,7 +1961,7 @@ export const ja: Record<string, string> = {
   "partial": "一部",
   "stale": "古い",
   "cached": "キャッシュ",
-  "generated {age}": "{age}に生成",
+  "generated {date}": "{date}に生成",
   "No diagnostic available yet.": "診断はまだありません。",
   "Open ticker": "銘柄を開く",
   "Current quote unavailable. Other research data is still available.": "現在の株価を取得できません。他のリサーチデータは引き続き利用できます。",

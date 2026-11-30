@@ -166,7 +166,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
     : sparse ? selected.history.at(-1)?.observedAt : null;
   const observationBasis = intraday ? "intraday" : sparse ? "observation" : settled ? "close" : DAY_SO_FAR_TEXT;
   usePaneFooter("volatility", () => ({ info: [
-    ...(resource.loading ? [{ id: "loading", parts: [{ text: "loading volatility", tone: "muted" as const }] }] : []),
+    ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading volatility", tone: "muted" as const }] }] : []),
     // A saved copy answering a failed refresh says when it was saved; other stale closes say only that.
     ...savedCopyFooterInfo([result?.savedAt]),
     ...(result?.stale && result.savedAt == null ? [STALE_SEGMENT] : []),

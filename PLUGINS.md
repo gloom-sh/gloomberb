@@ -1715,12 +1715,12 @@ List the same hosts in `gloom.json`: the plugin directory shows those, and `plug
 { "hosts": ["hacker-news.firebaseio.com"], "linkHosts": ["news.ycombinator.com"] }
 ```
 
-Pane footers show changing status such as loading, errors, stale data, or live/delayed feeds. Preserve existing pane-specific action shortcuts instead of duplicating them in body toolbars. Do not repeat the pane title, fixed labels, row counts, or generic keyboard hints:
+Pane footers show changing status such as loading, errors, stale data, whose data it is, and its date when it is not today's ([What a footer says](docs/pane-conventions.md#what-a-footer-says)). Preserve existing pane-specific action shortcuts instead of duplicating them in body toolbars. Do not repeat the pane title, fixed labels, row counts, how long ago the data loaded, or generic keyboard hints. Mark a segment that only says work is under way `progress`: it shows in a row the rest of the footer keeps, so a refresh never adds or removes the desktop footer row:
 
 ```typescript
 usePaneFooter("my-pane", () => ({
   info: loading
-    ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" }] }]
+    ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] }]
     : error ? [{ id: "error", parts: [{ text: error, tone: "warning" }] }] : [],
 }), [loading, error]);
 ```

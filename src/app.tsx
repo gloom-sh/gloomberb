@@ -414,19 +414,18 @@ function AppInner({
     tickerRepository,
   });
 
-  useCloudSyncRuntime({
+  // Keep a first-run workspace stable while the local guide is active. Once
+  // onboarding finishes, the normal pull-before-push sync starts immediately.
+  const syncsHere = !appWideWorkElsewhere && !onboardingActive && !signInGateActive;
+  const syncedWorkspaceArriving = useCloudSyncRuntime({
     state: syncState,
     getState: getSyncState,
     dispatch: syncDispatch,
     tickerRepository,
     pluginRegistry,
     appActive,
-    // Keep a first-run workspace stable while the local guide is active. Once
-    // onboarding finishes, the normal pull-before-push sync starts immediately.
-    initialized: state.initialized
-      && !appWideWorkElsewhere
-      && !onboardingActive
-      && !signInGateActive,
+    initialized: state.initialized && syncsHere,
+    launching: !state.initialized && syncsHere,
   });
 
   const persistConfig = useCallback((nextConfig: AppState["config"]) => {
@@ -594,7 +593,9 @@ function AppInner({
           {showSinceLastVisit ? <SinceLastVisitStrip strip={sinceLastVisit} /> : null}
           {showProWelcome ? <ProWelcomeRow welcome={proWelcome} /> : null}
           <TransientLayoutProvider>
-            {(!sessionSnapshot || initialized) && <Shell
+            {/* With a saved session the panes wait for it, and for a synced
+                workspace that is already here, so they are drawn once. */}
+            {(!sessionSnapshot || (initialized && !syncedWorkspaceArriving)) && <Shell
               pluginRegistry={pluginRegistry}
               dataProvider={dataProvider}
               tickerRepository={tickerRepository}

@@ -8,16 +8,16 @@ import {
   type QueryBarSelectFilter,
 } from "../../../components";
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
-import { ageFooterSegment, savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { hkTendersReport } from "./hk-headless";
 import { colors } from "../../../theme/colors";
 import { Box, ScrollBox, Text, TextAttributes } from "../../../ui";
-import { formatRelativeAge, formatShortDate } from "../../../utils/datetime-format";
+import { formatShortDate } from "../../../utils/datetime-format";
 import { cycleSortPreference, nextHeaderSort } from "../../../utils/sort-values";
 import type { AuctionHistoryWindow } from "./client";
 import { AuctionMarketView, useAuctionMarketShell } from "./market-shell";
@@ -212,12 +212,11 @@ export function HkTendersView({
     // HKMA's terms ask for the credit; its figures lag the tenders, so the footer dates the newest listed,
     // as `fn AUCT HK` ends.
     if (board && tenders.length) {
-      segments.push(reportFooterSegment(treasuryAuctionsHeadless,
+      segments.push(...reportFooterInfo(treasuryAuctionsHeadless,
         hkTendersReport(board, { search: searchQuery, filter, window: historyDays, view: "results", sort: null })));
     }
     if (savedAt != null) segments.push(...savedCopyFooterInfo([savedAt]));
     else if (stale) segments.push(STALE_SEGMENT);
-    if (fetchedAt && savedAt == null) segments.push(ageFooterSegment(formatRelativeAge(fetchedAt)));
     return segments;
   }, [board, error, fetchedAt, filter, historyDays, loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
   const toggleMarket = useCallback(() => marketFilter.onChange("us"), [marketFilter]);

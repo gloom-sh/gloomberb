@@ -1964,7 +1964,7 @@ export const es: Record<string, string> = {
   "partial": "parcial",
   "stale": "desactualizado",
   "cached": "en caché",
-  "generated {age}": "generado {age}",
+  "generated {date}": "generado el {date}",
   "No diagnostic available yet.": "Aún no hay diagnóstico.",
   "Open ticker": "Abrir ticker",
   "Current quote unavailable. Other research data is still available.": "Cotización actual no disponible. El resto de datos de análisis sigue disponible.",

@@ -17,7 +17,7 @@ import { t, tf } from "../../../i18n";
 import { colors } from "../../../theme/colors";
 import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities } from "../../../ui";
 import { useOptionalDialog } from "../../../ui/dialog";
-import { formatTimeAgo } from "../../../utils/datetime-format";
+import { formatShortDate } from "../../../utils/datetime-format";
 import { ProWall, SignInWall } from "../cloud/auth-actions";
 import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { usePlanAccess } from "../../../api-client/plan-access";
@@ -530,21 +530,26 @@ export function EquityDiagnosticView({ focused, width, height }: {
     { id: "manage-account", label: t("Manage account"), onSelect: openPlan },
   ] : null, [openPlan, openUpgrade, previewShown]);
 
+  // The UTC day the report was written (`27 Nov`, with its year when not this one's), when it is not today's.
+  const generatedAt = report ? Date.parse(report.generatedAt) : Number.NaN;
+  const generatedIso = Number.isFinite(generatedAt) ? new Date(generatedAt).toISOString() : null;
+  const todayIso = new Date().toISOString();
+  const generatedDay = generatedIso && generatedIso.slice(0, 10) !== todayIso.slice(0, 10)
+    ? formatShortDate(generatedAt, { utc: true, year: generatedIso.slice(0, 4) === todayIso.slice(0, 4) ? false : "numeric" }) : null;
   usePaneFooter(FOOTER_ID, () => ({
     info: [
-      ...(loading ? [{ id: "loading", parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
       ...(failure ? [{ id: "error", parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
       ...(report?.access === "full" && report.status === "partial"
         ? [{ id: "partial", parts: [{ text: t("partial"), tone: "warning" as const }] }]
         : []),
       ...(report?.stale ? [{ id: "stale", parts: [{ text: t("stale"), tone: "warning" as const }] }] : []),
-      ...(report?.cached && !report.stale ? [{ id: "cached", parts: [{ text: t("cached"), tone: "muted" as const }] }] : []),
-      ...(report ? [{ id: "generated", parts: [{ text: tf("generated {age}", { age: formatTimeAgo(report.generatedAt) }), tone: "muted" as const }] }] : []),
+      ...(generatedDay ? [{ id: "generated", parts: [{ text: tf("generated {date}", { date: generatedDay }), tone: "muted" as const }] }] : []),
     ],
     hints: sources.length > 0
       ? [{ id: "source", key: "o", label: "pen source", title: sources.length > 1 ? "Open Source…" : "Open Source", onPress: openSource }]
       : [],
-  }), [failure, loading, openSource, report, sources.length]);
+  }), [failure, generatedDay, loading, openSource, report, sources.length]);
 
   const contentWidth = Math.max(12, width - 2);
 

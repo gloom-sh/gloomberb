@@ -158,7 +158,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const fullDatesText = useMemo(() => sharedDates(dates).join(" · "), [dates]);
   const datesText = fullDatesText.length + FOOTER_MARGIN > width ? sharedDates(dates, true).join(" · ") : fullDatesText;
   usePaneFooter("iv-screen", () => ({ info: [
-    ...(resource.loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+    ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
     ...(datesText ? [{ id: "dates", parts: [{ text: datesText, tone: "muted" as const }] }] : []),
   ] }), [resource.loading, datesText]);
   const handleKey = (event: DataTableKeyEvent): boolean => {

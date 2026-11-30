@@ -16,7 +16,6 @@ import {
   PANE_FOOTER_SEPARATOR,
   fitPaneFooterInfo,
   separatesPaneFooterSegments,
-  hasPaneFooterContent,
   layoutPaneFooterHintRow,
   paneFooterInfoWidth,
   paneHintTitle,
@@ -30,7 +29,6 @@ import {
 import { logFailure } from "../../../../utils/log-failure";
 
 export {
-  ageFooterSegment,
   companyDataFooterSegment,
   datesPaneData,
   DELAYED_SEGMENT,
@@ -400,7 +398,8 @@ export function PaneFooterBar({
 }) {
   const { nativePaneChrome } = useUiCapabilities();
   const resolvedFooter = footer ?? EMPTY_FOOTER;
-  const empty = !hasPaneFooterContent(resolvedFooter);
+  // Progress alone takes no row of its own (hasPaneFooterContent), but a row the terminal keeps still says it.
+  const empty = resolvedFooter.info.length === 0 && !resolvedFooter.hints.some((hint) => !hint.disabled);
   const borderColor = focused ? colors.borderFocused : colors.border;
   const nativeBackgroundColor = empty
     ? "transparent"
@@ -440,15 +439,16 @@ export function PaneFooterBar({
   }
 
   if (focused || showBorder) {
-    // The row ends as the title bar does (` x ─┐`): the last hint, a blank, then the rule's last dash
-    // and the corner, or the floating pane's `─◢` in the cells it reserves. A hint against the dash
-    // read as one word (`ticker─`).
+    // The row starts and ends as the title bar does (`┌─:: title` and ` x ─┐`): the corner and one dash,
+    // the status, the last hint, a blank, then the rule's last dash and the corner, or the floating
+    // pane's `─◢` in the cells it reserves. Text against a corner or a dash read as one word (`└US`, `ticker─`).
+    const ruleStart = "└─";
     const ruleEnd = reservedRight > 0 ? "" : "─┘";
-    const rowWidth = Math.max(0, Math.floor(width) - 1 - reservedRight - ruleEnd.length);
+    const rowWidth = Math.max(0, Math.floor(width) - ruleStart.length - reservedRight - ruleEnd.length);
     const contentWidth = Math.max(0, rowWidth - FOOTER_FRAME_GAP);
     return (
       <Box height={1} width={width} flexDirection="row" data-gloom-role="pane-footer" data-focused={focused ? "true" : "false"} data-empty={empty ? "true" : "false"}>
-        <Text fg={borderColor} selectable={false}>└</Text>
+        <Text fg={borderColor} selectable={false}>{ruleStart}</Text>
         <Box width={rowWidth} height={1} overflow="hidden">
           {empty
             ? <Text fg={borderColor} selectable={false}>{"─".repeat(rowWidth)}</Text>

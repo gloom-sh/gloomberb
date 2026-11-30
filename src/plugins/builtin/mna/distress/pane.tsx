@@ -541,7 +541,7 @@ function DistressTable<Row>({
   ], [extraHints, openId, openTicker, ticker]);
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(spec.footerInfo && rows.length > 0 ? spec.footerInfo(rows) : []),
-    ...(paged.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+    ...(paged.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
     ...(paged.moreError ? [{ id: "more-error", parts: [{ text: paged.moreError.message, tone: "warning" as const }] }] : []),
   ], [paged.loadingMore, paged.moreError, rows, spec]);
   usePaneStatusLinkFooter({

@@ -151,7 +151,7 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
     return { text: compact(column.id === "oi" ? market.openInterestUsd : market.volume24hUsd), color: colors.text };
   };
   const body = rows.map((entry) => columns.map((column) => cell(column, entry)));
-  // Each venue's own time, as PERP's footer gives it: the first form that fits.
+  // Each venue's own time, as `fn PERP` gives it: the first form that fits.
   const status = freshnessLine(venueMarketsFreshness(rows.map(({ market }) => market), { now, streaming: live.liveMarkets, refreshFailed: !!resource.data?.stale }), now);
   const statusText = status.variants.find((variant) => displayWidth(variant) <= width) ?? status.variants.at(-1);
   return (

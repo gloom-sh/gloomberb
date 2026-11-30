@@ -190,12 +190,18 @@ export function returnWindowEnd(market: { symbol: string; exchange: string }, no
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
+/** `last session Fri 9 Oct`, as a footer says it beside the header's market state; the year only when it is not the current one. */
+export function lastSessionText(lastSession: string, now: number): string | null {
+  const day = new Date(`${lastSession}T00:00:00Z`);
+  if (!Number.isFinite(day.getTime())) return null;
+  const year = day.getUTCFullYear() === new Date(now).getUTCFullYear() ? "" : ` ${day.getUTCFullYear()}`;
+  return `last session ${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}${year}`;
+}
+
 /** `market closed, last session Fri 9 Oct`; the year only when it is not the current one. */
 export function closedMarketNote(lastSession: string, now: number): string {
-  const day = new Date(`${lastSession}T00:00:00Z`);
-  if (!Number.isFinite(day.getTime())) return "market closed";
-  const year = day.getUTCFullYear() === new Date(now).getUTCFullYear() ? "" : ` ${day.getUTCFullYear()}`;
-  return `market closed, last session ${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}${year}`;
+  const session = lastSessionText(lastSession, now);
+  return session ? `market closed, ${session}` : "market closed";
 }
 
 const WINDOW_DAYS: Record<ReturnRange, number> = {

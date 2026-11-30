@@ -2046,6 +2046,8 @@ A top-level `source` object has `name`, `publisher`, `observationDate`, `publica
 
 Quotes name where each comes from: Gloom Cloud, a connected broker by its name, a plugin's data provider by the name it gives itself, joined with `and` (`Source: Gloom Cloud and Acme Feed · ...`). A quote whose source has no name to give leaves the source out of the line, and `name` is `null` in `--json`, rather than being credited to Gloom Cloud.
 
+A pane footer says less than this line: only what the reader needs at that spot. It names a broker, an exchange or another publisher, never Gloom Cloud; it gives the data's date only when it is not today's, and a state such as `stale` or a saved copy (`Interactive Brokers`, `DTCC · Mon 9 Nov`, `Fri 27 Nov close`). Data Gloom Cloud serves today leaves that part of the footer empty, while a delay clock (`◷15m`) stays. The `fn` report, the `shot` status line, exports and `--json` keep the full line, Gloom Cloud included.
+
 **In `--csv`,** the source line, `Publisher:`, `Observation date:` (and `Oldest observation:` when relevant), `Publication time:` and `Retrieval time:` (UTC) are retained in every row's `export_notes` and repeated on stderr.
 
 `--ndjson` stays rows only, each ending with the [fixed fields](#what-every-exported-row-says). A field the data does not state reads `not published` in CSV and `null` in JSON, never a guess.
@@ -2424,7 +2426,7 @@ A broker can declare bond cost and mark prices as `percent-of-par`: quantity is 
 
 Sign in with email and password, or pick `Log In with QR Code` from the command bar and scan the code with the Gloom mobile companion app (the onboarding wizard recommends it).
 
-Signed in, your layouts, settings, portfolios and watchlists sync between your devices. What each pane is showing (cursor, open detail, scroll position) and which floating pane is on top stay on each device. If two devices change the layouts before either has synced, the later change wins.
+Signed in, your layouts, settings, portfolios and watchlists sync between your devices. What each pane is showing (cursor, open detail, scroll position) and which floating pane is on top stay on each device. If two devices change the layouts before either has synced, the later change wins. The app reads the synced copy while it starts. A layout changed on another device is what opens when that copy is in by the time this device's own is loaded; otherwise this device's layout opens and the changed one replaces it as soon as it is read.
 
 Signing out pauses sync and keeps unsynced edits for your next sign-in to the same account, including after restarting the app. Signing into a different account starts by merging its cloud workspace. If a sign-in is interrupted, sync stays paused while the app automatically retries session validation; uploads resume only after the account is confirmed.
 

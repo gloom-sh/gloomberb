@@ -68,12 +68,19 @@ export interface PaneFooterSegment {
   notes?: readonly string[];
   /**
    * The segment only says how long ago the pane's data loaded (`5m ago`,
-   * `fetched just now`), relative to the moment it is read: build it with
-   * {@link ageFooterSegment}. A row too narrow for every segment leaves it out
-   * first, whole, before anything else shortens or is cut, so the source and
-   * the date stay.
+   * `fetched just now`). A footer does not draw it: a date dates the data
+   * when it is not today's, and a stale warning says when it is too old
+   * (docs/pane-conventions.md, "What a footer says").
    */
   age?: boolean;
+  /**
+   * The segment only says work is in progress (`loading`, `refreshing`,
+   * `loading more`). It shows in a row the rest of the footer keeps and never
+   * adds one ({@link hasPaneFooterContent}): on the desktop and the web, where
+   * an empty footer takes no row, a refresh would otherwise add the row and
+   * take it away again, moving the pane body each time.
+   */
+  progress?: boolean;
   /**
    * When the copy the pane shows was saved, on the saved-copy segment
    * ({@link savedCopyFooterSegment}). The footer draws that segment first,
@@ -161,19 +168,6 @@ export function savedCopyFooterSegment(id: string, savedAt: number, now = Date.n
     parts: [{ text, tone: "warning" }],
     variants: [[{ text: t("saved copy"), tone: "warning" }]],
   };
-}
-
-/**
- * The footer's one form for how long ago the pane's data loaded: `5m ago`,
- * or `fetched 5m ago` with a `verb`. A narrow row leaves it out first (`age`).
- */
-export function ageFooterSegment(ago: string, { id = "updated", verb, tone = "muted" }: {
-  id?: string;
-  /** Said before the age: `fetched`, `checked`, `updated`. */
-  verb?: string;
-  tone?: PaneFooterPart["tone"];
-} = {}): PaneFooterSegment {
-  return { id, age: true, parts: [{ text: verb ? `${verb} ${ago}` : ago, tone }] };
 }
 
 /**
@@ -518,10 +512,6 @@ export function fitPaneFooterInfo(
   width: number,
   { besideHints = true, terminal = false }: { besideHints?: boolean; terminal?: boolean } = {},
 ): PaneFooterSegment[] {
-  // How long ago the data loaded goes first, whole: a cut age (`fetched just`) says nothing.
-  if (infoTextWidth(info) > width && info.some((segment) => segment.age)) {
-    return fitPaneFooterInfo(info.filter((segment) => !segment.age), width, { besideHints, terminal });
-  }
   if (info.some(isNoteLine)) {
     // The rest fits beside the share a note line keeps; the note line then takes what they leave.
     const held = info.map((segment): PaneFooterSegment => isNoteLine(segment) ? {
@@ -663,9 +653,15 @@ export function paneHintTitle(hint: Pick<PaneHint, "key" | "label" | "title" | "
   return keyHintTitle(hint);
 }
 
+/**
+ * Whether the footer has anything to draw a row for: a segment that is not
+ * only progress (`loading`, {@link PaneFooterSegment.progress}), or a hint.
+ * Progress shows in a row something else keeps, so loading or refreshing data
+ * already on screen never adds or removes the row.
+ */
 export function hasPaneFooterContent(footer?: CombinedPaneFooter | null): boolean {
   if (!footer) return false;
-  return footer.info.length > 0 || footer.hints.some((hint) => !hint.disabled);
+  return footer.info.some((segment) => !segment.progress) || footer.hints.some((hint) => !hint.disabled);
 }
 
 export function combinePaneFooterRegistrations(registrations: Map<string, PaneFooterRegistration>): CombinedPaneFooter {
@@ -681,7 +677,7 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
   const menu: ContextMenuItem[] = [];
   const keys: PaneHint[] = [];
   for (const [id, registration] of ordered) {
-    if (registration.info) info.push(...registration.info);
+    if (registration.info) info.push(...registration.info.filter(drawn));
     if (registration.hints) hints.push(...registration.hints);
     if (registration.keys) keys.push(...registration.keys);
     if (registration.menu?.length) {
@@ -705,6 +701,15 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
 
   if (info.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
   return { info: savedCopyFirst(info.map(readableFailure)), hints: shown, menu, keys };
+}
+
+/**
+ * Whether the footer draws a segment: not one with nothing to say (the source
+ * line of today's Gloom Cloud data), so no separator stands alone, and not how
+ * long ago the data loaded (`age`).
+ */
+function drawn(segment: PaneFooterSegment): boolean {
+  return !segment.age && (!!segment.icon || segment.parts.some((part) => part.text.trim() !== ""));
 }
 
 const failureTone = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
@@ -741,7 +746,7 @@ function savedCopyFirst(info: PaneFooterSegment[]): PaneFooterSegment[] {
   for (const segment of info) {
     if (segment.savedCopyAt != null && (oldest?.savedCopyAt == null || segment.savedCopyAt < oldest.savedCopyAt)) oldest = segment;
   }
-  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null && !segment.age)] : info;
+  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null)] : info;
 }
 
 function sameFooterParts(left: PaneFooterPart[], right: PaneFooterPart[]): boolean {

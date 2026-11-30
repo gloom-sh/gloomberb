@@ -489,7 +489,7 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   const savedAt = savedAts.length ? Math.min(...savedAts) : null;
   usePaneFooter("ovdv", () => ({
     info: [
-      ...(active.loading ? [{ id: "loading", parts: [{ text: snapshot && snapshot.loaded < snapshot.requested
+      ...(active.loading ? [{ id: "loading", progress: true, parts: [{ text: snapshot && snapshot.loaded < snapshot.requested
         ? `loading ${snapshot.loaded}/${snapshot.requested} expiries` : "loading", tone: "muted" as const }] }] : []),
       ...(storedSource ? [storedSource] : freshness ? splitDelayedStatus({ id: "source", parts: [{ text: freshness, tone: "muted" }] }) : []),
       // Chains (and a coin's DVOL) kept from an earlier load say when they were saved; anything else old says stale.

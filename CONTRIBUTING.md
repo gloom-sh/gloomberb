@@ -141,7 +141,7 @@ Basic UI must use the shared kit: actions, selectable and expandable rows, field
 
 [PLUGINS.md](PLUGINS.md) is the guide to building a plugin and its APIs. [docs/pane-conventions.md](docs/pane-conventions.md) covers how a pane is put together: where actions, status and warnings go, detail stacks, load-more lists, tabs, forms, reserved keys, and a checklist for a new pane. The rules that come up most in review:
 
-- The pane footer shows what changes (loading, error, live or delayed, stale, auth state) and the pane's action keys. No fixed labels, row counts or generic keyboard hints there, and no button rows in the body.
+- The pane footer shows what changes (loading, error, stale, auth state), whose data it is when it is not Gloom Cloud's, its date when it is not today's, the delay clock and anything else that leads to Pro, and the pane's action keys. No Gloom Cloud, load ages, live or real-time words, fixed labels, row counts or generic keyboard hints there, and no button rows in the body. [What a footer says](docs/pane-conventions.md#what-a-footer-says) has the full rule.
 - Never show internal provider or source identifiers in a pane (`provider:*`, raw feed names). Say what the data is instead: real-time, 15m delayed, settlement, as of a date. Gloom Cloud is the public market-data service.
 - Say each thing once. When a pane title or detail header names the item, the body starts with metadata or content.
 - Methodology, model assumptions and usage explanations go in `docs/`, not in always-visible pane text or new info buttons. Units, source dates and active data failures stay in context.

@@ -74,7 +74,7 @@ import {
   type HeatmapBoardAsset,
   type HeatmapSizeBy,
 } from "./portfolio";
-import { useAutoRefresh, useUpdatedAgo } from "../../../react/auto-refresh";
+import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
 import {
   LIVE_STREAMING_QUICK_SETTING,
@@ -393,7 +393,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
   const loadUniverse = useMemo(() => isRemoteHeatmapUniverse(activeUniverse)
     ? (forceRefresh: boolean) => fetchMarketHeatmap(activeUniverse, { count: requestCount, forceRefresh })
     : null, [activeUniverse, requestCount, scope]);
-  const { data: currentBoard, loading, error, reload, savedAt } = useAsyncResource(loadUniverse, {
+  const { data: currentBoard, loading, error, reload } = useAsyncResource(loadUniverse, {
     savedCopy: scope ? { key: ["market-heatmap", scope, activeUniverse, requestCount] } : null,
   });
   const previousBoard = useRef<{ scope: string | null; board: MarketHeatmapBoard } | null>(null);
@@ -619,9 +619,6 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     },
   });
 
-  // Ages the last check that succeeded, not the snapshot, which the server can
-  // hand back unchanged long after it was put together.
-  const checked = useUpdatedAgo(savedAt === null ? shownBoard?.checkedAt ?? null : null);
   // The snapshot carries sizes and every name the stream does not: a minute on the server, a quarter of one real-time.
   useAutoRefresh(board?.checkedAt ?? null, reload, { intervalMs: heatmapCheckIntervalMs(board) });
 
@@ -683,18 +680,20 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     const failed: PaneFooterSegment[] = !portfolioTab && loadError && hasBoard
       ? [{ id: "error", parts: [{ text: "refresh failed", tone: "warning" as const }] }]
       : [];
-    const feed: PaneFooterSegment[] = feedStatus
-      ? [{ id: "feed", parts: [{ text: feedStatus, tone: feedStatus === "live" ? "value" as const : "muted" as const }] }]
+    // A live feed needs no word, nor a delayed board, which never streams (its clock says it); a real-time board
+    // mixing streamed and polled quotes, or only polling, says so.
+    const feed: PaneFooterSegment[] = feedStatus && feedStatus !== "live" && !quoteDelay
+      ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }]
       : [];
     const loadingSegment: PaneFooterSegment[] = !portfolioTab && loading
-      ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }]
+      ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }]
       : [];
     // The caption takes the room the rest leaves, with "loading" counted in
     // always, so a refresh never squeezes the row; a narrow pane drops its
     // least important parts rather than truncating every segment.
     const others = [...selected, ...failed, ...feed, ...(quoteDelay ? [quoteDelay] : [])];
     const room = width - others.reduce((total, segment) => total + footerSegmentWidth(segment) + 1, 0) - LOADING_FOOTER_WIDTH - 1;
-    const caption = shownBoard ? heatmapBoardCaption(shownBoard, { now: Date.now(), checked, failed: failed.length > 0, maxWidth: room }) : null;
+    const caption = shownBoard ? heatmapBoardCaption(shownBoard, { now: Date.now(), maxWidth: room }) : null;
     return {
       info: [
         ...selected,
@@ -705,7 +704,7 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
         ...(quoteDelay ? [quoteDelay] : []),
       ],
     };
-  }, [checked, feedStatus, hasBoard, loadError, loading, portfolioTab, quoteDelay, selectedAsset, shownBoard, width]);
+  }, [feedStatus, hasBoard, loadError, loading, portfolioTab, quoteDelay, selectedAsset, shownBoard, width]);
 
   return (
     <Box flexDirection="column" width={width} height={height}>

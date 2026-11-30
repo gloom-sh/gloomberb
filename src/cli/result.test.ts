@@ -8,6 +8,13 @@ import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } 
 import type { CliGlobalOptions } from "./options";
 import type { ReportFreshness } from "./pane-functions/freshness";
 import { rowsFreshness } from "./freshness";
+import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
+import { createTestQuote } from "../test-support/data-provider";
+import type { PaneFooterSegment } from "../components/layout/pane/footer";
+import { combinePaneFooterRegistrations, hasPaneFooterContent } from "../components/layout/pane/footer/model";
+import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
+import type { HeadlessPaneFreshness } from "../types/headless";
+import type { Quote } from "../types/financials";
 
 const baseOptions: CliGlobalOptions = {
   format: "text",
@@ -220,6 +227,70 @@ describe("serializeCliResult", () => {
     const cited = { data: { rows: [] }, exportFreshness: freshness };
     expect(JSON.parse(serializeCliResult(cited, { ...baseOptions, format: "json" }))).toEqual({ ok: true, data: { rows: [] }, source });
     expect(serializeCliResult(cited, baseOptions, { text: () => "Report" })).toBe("Report");
+  });
+
+  test("a pane footer says only whose data it is when not Gloom Cloud's and its date when not today's, while the report line says it all", () => {
+    const now = Date.parse("2026-11-12T12:30:00Z");
+    // Each form of the footer's line, longest first, as a narrower row steps down to the next; none when it says nothing.
+    const lines = (segment: PaneFooterSegment | null | undefined) => (segment ? [segment.parts, ...segment.variants ?? []] : [])
+      .map((parts) => parts.map((part) => part.text).join(" ")).filter(Boolean);
+    const quote = createTestQuote({ lastUpdated: Date.parse("2026-11-12T12:25:00Z"), dataSource: "delayed" });
+    const brokerName = (id: string) => (id === "ibkr" ? "Interactive Brokers" : null);
+    const quoted = (quotes: Quote[], dated = true) => lines(quoteSourceFooterSegment(quotes, { now, brokerName, dated }));
+    // Today's quotes: no time, no delay (the clock says it), no market; a broker is named, beside ours too.
+    expect(quoted([quote])).toEqual([]);
+    expect(quoted([{ ...quote, providerId: "ibkr" }])).toEqual(["Interactive Brokers"]);
+    expect(quoted([quote, { ...quote, symbol: "MSFT", providerId: "ibkr" }])).toEqual(["Interactive Brokers"]);
+    // Quotes from before today are dated, unless the pane dates them itself (a quote headline).
+    const tuesday = { ...quote, lastUpdated: Date.parse("2026-11-10T20:00:00Z") };
+    expect(quoted([tuesday])[0]).toStartWith("Tue 10 Nov");
+    expect(quoted([tuesday], false)).toEqual([]);
+    expect(quoted([{ ...tuesday, providerId: "ibkr" }], false)).toEqual(["Interactive Brokers"]);
+
+    const declared = (source?: string): HeadlessPaneFreshness => ({ ...source ? { source } : {}, status: "not-a-feed", basis: "daily levels", observedKey: "date" });
+    const report = (source: string | undefined, date: string) => lines(reportFooterInfo({ shape: "rows", freshness: declared(source) }, { rows: [{ date }] }, { now })[0]);
+    expect(report(undefined, "2026-11-12")).toEqual([]);
+    expect(report("Gloom Cloud", "2026-11-12")).toEqual([]);
+    expect(report("Gloom Cloud", "2026-11-10")).toEqual(["Tue 10 Nov"]);
+    expect(report("Federal Reserve Board via FRED", "2026-11-12")).toEqual(["Federal Reserve Board via FRED"]);
+    expect(report("Federal Reserve Board via FRED", "2026-11-10")).toEqual(["Federal Reserve Board via FRED · Tue 10 Nov", "Tue 10 Nov"]);
+    expect(report("SEC EDGAR and Gloom Cloud", "2026-11-10")[0]).toBe("SEC EDGAR · Tue 10 Nov");
+    expect(report(undefined, "2025-12-31")).toEqual(["Wed 31 Dec 2025"]);
+    // A dataset names an outside source, ours not at all, and its date without the lag.
+    const dataset = (source?: string) => lines(reportFooterInfo(
+      { shape: "rows", freshness: { ...declared(source), dataset: true } }, { rows: [{ date: "2026-11-09" }] }, { now },
+    )[0]);
+    expect(dataset("DTCC")).toEqual(["DTCC · Mon 9 Nov", "Mon 9 Nov"]);
+    expect(dataset()).toEqual(["Mon 9 Nov"]);
+    const all = [...quoted([quote]), ...quoted([tuesday]), ...report(undefined, "2026-11-10"), ...report("DTCC", "2026-11-10"), ...dataset()];
+    for (const line of all) expect(line).not.toMatch(/Gloom|^ ?· | · $|live|delayed|market|session opens|not a live feed|lag|ago/);
+    // A delay the line leaves out is the footer's clock, which leads to Pro: a report read as delayed draws it, and only then.
+    const fixings = (delayMinutes?: number) => reportFooterInfo(
+      { shape: "rows", freshness: { status: delayMinutes ? "delayed" : "live", ...delayMinutes ? { delayMinutes } : {} } },
+      { rows: [{ quoteTime: "2026-11-12T12:25:00Z" }] }, { now },
+    ).slice(1).map((segment) => [segment.icon, segment.parts[0]?.text, segment.title]);
+    expect(fixings(15)).toEqual([["clock", "◷15m", "15 min delayed"]]);
+    expect(fixings()).toEqual([]);
+
+    // The footer leaves out a line with nothing to say and how long ago the data loaded, so no separator stands alone.
+    const footer = combinePaneFooterRegistrations(new Map([["pane", { info: [
+      { id: "source", parts: [] }, { id: "updated", age: true, parts: [{ text: "fetched just now" }] }, { id: "stale", parts: [{ text: "stale" }] },
+    ] }]]));
+    expect(footer.info.map((segment) => segment.id)).toEqual(["stale"]);
+    // Loading or refreshing alone takes no row, so a refresh of data on screen never adds the desktop's footer row and takes it away again.
+    const loading = { id: "loading", progress: true, parts: [{ text: "refreshing" }] };
+    expect(hasPaneFooterContent(combinePaneFooterRegistrations(new Map([["pane", { info: [loading] }]])))).toBe(false);
+    expect(hasPaneFooterContent(combinePaneFooterRegistrations(new Map([["pane", { info: [loading, ...footer.info] }]])))).toBe(true);
+    // A stamp is today's by the UTC day, as a report's date is, and says the UTC time it compared.
+    const stamp = (at: string) => observationFooterSegment(at, now)?.parts[0]?.text ?? null;
+    expect(stamp("2026-11-12T00:30:00Z")).toBeNull();
+    expect(stamp("2026-11-11T23:30:00Z")).toBe("as of 11 Nov 2026, 23:30 UTC");
+
+    // The report the same pane prints keeps citing where its data is from, its feed and what it is.
+    const rows = [{ date: "2026-11-12" }];
+    const freshness = rowsFreshness(rows, declared(), undefined, now)!;
+    const text = serializeCliResult({ data: rows, freshness }, baseOptions).replace(/\u001b\[[0-9;]*m/g, "");
+    expect(text.split("\n").at(-1)).toBe("Source: Gloom Cloud · Thu 12 Nov 2026 · not a live feed (daily levels)");
   });
 
   // Tencent's row of `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read "Observation date:" of a New York time.

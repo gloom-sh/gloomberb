@@ -159,7 +159,7 @@ export function CommentLettersPane({ width, height, focused }: PaneProps) {
   const linkLetter = openLetter ?? selected;
   const detailUrl = linkLetter ? linkLetter.primaryDocumentUrl ?? linkLetter.filingUrl : null;
   const info = useMemo<PaneFooterSegment[]>(() => [
-    ...(letters.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+    ...(letters.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
     ...(letters.moreError ? [{ id: "more-error", parts: [{ text: letters.moreError.message, tone: "warning" as const }] }] : []),
   ], [letters.loadingMore, letters.moreError]);
   // Funds and BDCs file without a ticker; their rows have nothing to open.

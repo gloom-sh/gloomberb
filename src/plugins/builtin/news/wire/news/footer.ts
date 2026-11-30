@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { PaneFooterSegment } from "../../../../../components";
 import { delayedFooterSegment } from "../../../../../components/layout/pane/footer/model";
 import type { NewsAccess } from "../../../../../news/types";
-import { t, tf } from "../../../../../i18n";
+import { tf } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { useCloudAccessFooter } from "../../../shared/cloud-upgrade";
 import { cloudNewsFreshness, cloudPlanRealtimeAccess } from "../../../shared/report-freshness";
@@ -78,10 +78,8 @@ export function useNewsArticleFooter({
   });
 
   const accessInfo = useMemo<PaneFooterSegment[]>(() => {
-    // A trial keeps its days-left segment, which manages the plan.
-    if (realtime === true && !access.isTrialActive) {
-      return [{ id: "news-access", parts: [{ text: t("real-time news"), tone: "positive" }] }];
-    }
+    // Real-time news needs no word; a trial keeps its days-left segment, which manages the plan.
+    if (realtime === true && !access.isTrialActive) return [];
     // A story open from before the delay was never held back; the list's delay comes back with the list.
     if (storyPastDelay && !access.isTrialActive) return [];
     // Held back although the account has Pro (a read that went out before its session): say so, without a pitch.

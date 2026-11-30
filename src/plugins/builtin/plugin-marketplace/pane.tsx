@@ -21,7 +21,6 @@ import {
   type PaneHint,
 } from "../../../components";
 import { choiceDialog } from "../../../components/ui";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
 import { useRowNotes } from "../../../components/ui/row-notes";
 import { colors } from "../../../theme/colors";
@@ -30,7 +29,6 @@ import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { useDialog } from "../../../ui/dialog";
 import { isPlainKeyboardEvent } from "../../../utils/keyboard";
-import { formatRelativeAge } from "../../../utils/datetime-format";
 import { displayWidth } from "../../../utils/format";
 import { requiredGloomberb } from "../../../utils/semver";
 import { logFailure } from "../../../utils/log-failure";
@@ -450,7 +448,6 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
   const [registry, setRegistry] = useState<RegistryPlugin[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [stale, setStale] = useState(false);
-  const [fetchedAt, setFetchedAt] = useState<number | null>(null);
   // Bumped after any local change so the list is re-read from the host.
   const [localRevision, setLocalRevision] = useState(0);
   const [busy, setBusy] = useState<Busy>(null);
@@ -467,7 +464,6 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
     void loadRegistry({ force }).then((result) => {
       setRegistry(result.plugins);
       setStale(result.stale);
-      setFetchedAt(result.fetchedAt);
       setStatus(result.error && result.plugins.length === 0 ? "error" : "ready");
     });
   }, []);
@@ -913,14 +909,11 @@ export function PluginMarketplacePane({ focused, width, height }: PaneProps) {
 
   const info = loadingErrorFooterInfo(status === "loading", status === "error" ? "catalog unavailable" : null);
   if (stale) info.push({ id: "stale", parts: [{ text: "stale catalog", tone: "warning" }] });
-  if (checkingRemotes) info.push({ id: "remote-check", parts: [{ text: "checking unlisted plugins", tone: "muted" }] });
+  if (checkingRemotes) info.push({ id: "remote-check", progress: true, parts: [{ text: "checking unlisted plugins", tone: "muted" }] });
   if (remoteCheckError) info.push({ id: "remote-error", parts: [{ text: remoteCheckError, tone: "warning" }] });
   const restartCount = entries.filter((entry) => entry.needsRestart).length;
   if (restartCount > 0 && !busy) {
     info.push({ id: "restart", parts: [{ text: "restart to finish loading", tone: "warning" }] });
-  }
-  if (status === "ready" && fetchedAt && !stale && !busy) {
-    info.push(ageFooterSegment(formatRelativeAge(fetchedAt)));
   }
 
   const hints: PaneHint[] = [];

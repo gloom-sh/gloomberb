@@ -399,10 +399,10 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
   const footerInfo = useMemo<PaneFooterSegment[]>(() => {
     const info: PaneFooterSegment[] = [];
     if (status === "loading" || documentLoading || savedStatus === "loading") {
-      info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+      info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     }
     if (loadingMore) {
-      info.push({ id: "loading-more", parts: [{ text: "loading more", tone: "muted" }] });
+      info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" }] });
     }
     if (proRequired) {
       info.push({ id: "pro", parts: [{ text: "pro required", tone: "warning" }] });

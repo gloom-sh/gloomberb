@@ -133,7 +133,7 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
     model?.notice, model && !model.error && inputs.data?.fxError ? `EPS in another currency is not converted: ${inputs.data.fxError}.` : null,
     unavailableNotice, undatedNotice].filter((value): value is string => !!value))] });
   usePaneFooter("pe-band", () => ({ info: [
-    ...(inputs.loading ? [{ id: "loading", parts: [{ text: "loading statements", tone: "muted" as const }] }] : []),
+    ...(inputs.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading statements", tone: "muted" as const }] }] : []),
     ...(inputs.data?.stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
     ...(currency && model?.weeks.length ? [{ id: "units", parts: [{ text: `weekly closes, ${currency}`, tone: "muted" as const }] }] : []),
   ] }), [inputs.loading, inputs.data?.stale, currency, model?.weeks.length]);

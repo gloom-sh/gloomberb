@@ -1961,7 +1961,7 @@ export const zhCN: Record<string, string> = {
   "partial": "部分",
   "stale": "过期",
   "cached": "已缓存",
-  "generated {age}": "生成于 {age}",
+  "generated {date}": "生成于 {date}",
   "No diagnostic available yet.": "暂无诊断。",
   "Open ticker": "打开代码",
   "Current quote unavailable. Other research data is still available.": "当前报价不可用，其他研究数据仍可查看。",

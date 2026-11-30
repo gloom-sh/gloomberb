@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Box } from "../../../ui";
 import { DataTableView, usePaneFooter, usePaneTabs, type DataTableCell, type DataTableKeyEvent, type DataTableVisibleRange } from "../../../components";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
-import { ageFooterSegment, savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { connectionHealth, recoversDataRequests } from "../../../core/connection-health";
 import type { PaneProps } from "../../../types/plugin";
 import type { PluginModule } from "../plugin-module";
@@ -15,7 +15,7 @@ import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors"
 import type { QuoteSubscriptionTarget } from "../../../types/data-provider";
 import type { Quote } from "../../../types/financials";
 import type { ExtendedSession } from "../../../market-data/market/status";
-import { useAutoRefresh, useUpdatedAgo } from "../../../react/auto-refresh";
+import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { isStreamCarryingQuote, useVisibleBoardSymbols } from "../shared/use-quote-board";
 import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
@@ -361,7 +361,6 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
     }
   }, []);
 
-  const updatedAgo = useUpdatedAgo(refreshFailed ? null : lastRefreshMs);
   const returnAsOfDate = rows.map((row) => row.returnAsOfDate).filter((date): date is string => !!date).sort().at(-1);
   // A row with a value the source could not supply says so on that row: its
   // ETF in the warning colour, and the reason under the table while it is
@@ -379,10 +378,9 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
       ...(info.length > 0 ? [{ id: "status", parts: info.flatMap((segment, index) => [
         ...(index > 0 ? [{ text: "·", tone: "muted" as const }] : []), ...segment.parts,
       ]) }] : []),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo, { verb: "checked" })] : []),
       ...(quoteDelay ? [quoteDelay] : []),
     ] };
-  }, [loadError, loading, quoteDelay, refreshFailed, returnAsOfDate, savedAt, updatedAgo]);
+  }, [loadError, loading, quoteDelay, refreshFailed, returnAsOfDate, savedAt]);
 
   return (
     <DataTableView<SectorRow, SectorColumn>

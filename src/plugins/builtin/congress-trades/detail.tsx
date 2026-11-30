@@ -223,8 +223,8 @@ export function MemberTradesDetail({
   usePaneFooter(`${CONGRESS_TRADES_PANE_ID}:member-detail`, () => ({
     info: [
       ...congressFreshnessFooter(detailPayload, latestCongressFiling(trades)),
-      ...(status === "loading" ? [{ id: "member-loading", parts: [{ text: "loading member trades", tone: "muted" as const }] }] : []),
-      ...(loadingMore ? [{ id: "member-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+      ...(status === "loading" ? [{ id: "member-loading", progress: true, parts: [{ text: "loading member trades", tone: "muted" as const }] }] : []),
+      ...(loadingMore ? [{ id: "member-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
       ...(error ? [{ id: "member-error", parts: [{ text: error, tone: "warning" as const }] }] : []),
     ],
     hints: [
