@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import { Box, Input, Text, useUiCapabilities, type InputRenderable } from "../ui";
+import { placeInputCaret } from "../ui/host";
 import { colors, placeholderText } from "../theme/colors";
 import { Icon } from "./ui/icon";
 import { useAppInputCapture } from "../state/app/input-capture";
@@ -129,9 +130,7 @@ export function InputSearchBar({
   useEffect(() => {
     const input = inputRef.current;
     if (!terminal || !input) return;
-    const offset = editing ? input.editBuffer.getText().length : 0;
-    if (input.setCursorOffset) input.setCursorOffset(offset);
-    else input.cursorOffset = offset;
+    placeInputCaret(input, editing ? input.editBuffer.getText().length : 0);
   }, [editing, inputRef, terminal, editing ? null : value]);
 
   useEffect(() => {

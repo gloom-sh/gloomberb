@@ -1,4 +1,4 @@
-import { click, evaluate, frames, type Cdp } from "./browser";
+import { click, evaluate, frames, pressKey, waitFor, type Cdp } from "./browser";
 import { HEADER_UPDATE_STATES } from "./header-fixture";
 import { HEADER_MEASURE, headerControl, headerFailures, type HeaderMeasure } from "./header-measure";
 
@@ -14,7 +14,10 @@ import { HEADER_MEASURE, headerControl, headerFailures, type HeaderMeasure } fro
  * real click on Restart restarts and one on Help opens Help. The open command
  * bar's sheet hangs under its prompt edge to edge at every text size, after
  * the size changes as well (where a 13 px text size left the prompt at the
- * default size's columns and the sheet 6 px to its right).
+ * default size's columns and the sheet 6 px to its right). Typed into the open
+ * prompt, text goes in at the caret after Home and the line keys cut at it
+ * (where only the first key after Home went in there, the rest at the end,
+ * and Ctrl+W and Ctrl+U cut at the end whatever the caret).
  */
 
 interface HeaderStep {
@@ -74,7 +77,68 @@ const SHEET_EDGES = `(() => {
   return prompt && sheet ? { prompt: [prompt.left, prompt.right], sheet: [sheet.left, sheet.right] } : null;
 })()`;
 
-export const headerSteps: HeaderStep[] = MODES.flatMap(({ label, query, fullscreen, widths = WIDTHS, clickAt = widths[0]! }): HeaderStep[] => [
+/** The open prompt's text and caret. */
+const PROMPT_FIELD = `(() => {
+  const field = document.querySelector('[data-gloom-role="header-command-prompt"] input');
+  return field && document.activeElement === field ? { value: field.value, caret: field.selectionStart } : null;
+})()`;
+
+/** Real typing: a key down with its text and a key up per character, with no frame between keys, as a fast typist sends them. */
+async function typeKeys(cdp: Cdp, text: string): Promise<void> {
+  for (const char of text) {
+    const code = char === " " ? "Space" : `Key${char.toUpperCase()}`;
+    const keyCode = char.toUpperCase().charCodeAt(0);
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: char, code, text: char, windowsVirtualKeyCode: keyCode });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: char, code, windowsVirtualKeyCode: keyCode });
+  }
+  await frames(cdp, 2);
+}
+
+/** Home, as the field's own key: Chrome on a Mac moves the caret for it only when told to. */
+async function pressHome(cdp: Cdp): Promise<void> {
+  const home = { key: "Home", code: "Home", windowsVirtualKeyCode: 36 };
+  await cdp.send("Input.dispatchKeyEvent", {
+    type: "rawKeyDown",
+    ...home,
+    ...(process.platform === "darwin" ? { commands: ["moveToBeginningOfLine"] } : {}),
+  });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...home });
+  await frames(cdp, 2);
+}
+
+const promptCaretStep: HeaderStep = {
+  name: "top bar (macOS title bar): the command bar types at the caret after Home, and Ctrl+W and Ctrl+U cut at the caret",
+  scenario: "header&platform=darwin",
+  async run(cdp) {
+    const expectPrompt = async (after: string, value: string, caret: number) => {
+      const field = await waitFor<{ value: string; caret: number } | null>(
+        cdp,
+        `(() => { const field = ${PROMPT_FIELD}; return field && field.value === ${JSON.stringify(value)} && field.caret === ${caret} ? field : null; })()`,
+        1_000,
+      );
+      if (!field) fail(`after ${after} the prompt should read ${JSON.stringify(value)} with the caret at ${caret}`, await evaluate(cdp, PROMPT_FIELD));
+    };
+    try {
+      await evaluate(cdp, "window.__paneChrome.header.commandBar(true)");
+      if (!await waitFor(cdp, PROMPT_FIELD)) fail("the open command bar's prompt has no focused field");
+      await typeKeys(cdp, "msft");
+      await expectPrompt("typing msft", "msft", 4);
+      await pressHome(cdp);
+      await typeKeys(cdp, "zz aapl ");
+      await expectPrompt("Home and typing", "zz aapl msft", 8);
+      await pressKey(cdp, "w", ["ctrl"]);
+      await expectPrompt("Ctrl+W", "zz msft", 3);
+      await pressKey(cdp, "u", ["ctrl"]);
+      await expectPrompt("Ctrl+U", "msft", 0);
+      await typeKeys(cdp, "x");
+      await expectPrompt("Ctrl+U and typing", "xmsft", 1);
+    } finally {
+      await evaluate(cdp, "window.__paneChrome.header.commandBar(false)");
+    }
+  },
+};
+
+export const headerSteps: HeaderStep[] = [...MODES.flatMap(({ label, query, fullscreen, widths = WIDTHS, clickAt = widths[0]! }): HeaderStep[] => [
   {
     name: `top bar (${label}): every update state fits beside Help and the market summary from ${widths[0]} to ${widths.at(-1)} px, the command bar closed and open`,
     scenario: `header&${query}`,
@@ -150,4 +214,4 @@ export const headerSteps: HeaderStep[] = MODES.flatMap(({ label, query, fullscre
       }
     },
   },
-]);
+]), promptCaretStep];

@@ -594,7 +594,7 @@ export const zhCN: Record<string, string> = {
   "Run the selected result or its secondary action.": "执行所选结果或其次要操作。",
   "Accept a suggested command argument when one is available.": "有推荐参数时按 Tab 采纳。",
   "Close the command bar.": "关闭命令栏。",
-  "Clear command text.": "清空命令文本。",
+  "Delete the command text before the caret.": "删除光标前的命令文本。",
   "Delete the previous word in command text.": "删除命令文本中的前一个词。",
   "Go back from a nested command screen when the query is empty.": "查询为空时从嵌套命令界面返回。",
   "Reorder ordered multi-select choices.": "调整有序多选项的顺序。",

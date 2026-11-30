@@ -592,7 +592,7 @@ export const ko: Record<string, string> = {
   "Run the selected result or its secondary action.": "선택한 결과 또는 해당 보조 작업을 실행합니다.",
   "Accept a suggested command argument when one is available.": "사용 가능한 경우 제안된 명령 인수를 수락합니다.",
   "Close the command bar.": "명령 팔레트를 닫습니다.",
-  "Clear command text.": "명령 텍스트를 지웁니다.",
+  "Delete the command text before the caret.": "커서 앞의 명령 텍스트를 삭제합니다.",
   "Delete the previous word in command text.": "명령 텍스트에서 이전 단어를 삭제합니다.",
   "Go back from a nested command screen when the query is empty.": "쿼리가 비어 있으면 중첩된 명령 화면에서 돌아갑니다.",
   "Reorder ordered multi-select choices.": "순서가 있는 다중 선택 항목을 재정렬합니다.",
