@@ -7,6 +7,7 @@ import { checkoutPlugin, pluginLock } from "./plugin-lock";
 import { pathName, visitAlternatives } from "./tab-visits";
 import { isTransientPane } from "../../src/layout/pane-manager/transient";
 import { UI_AUDIT_MEASURE, type AuditMeasure } from "./ui-audit-measure";
+import { REACH_MEASURE, type ReachMeasure } from "./reach-measure";
 import { writeAuditReport } from "./ui-audit-report";
 import {
   createReplay, discover, fallbackInstance, key, loadLayout, readCatalog, routeDirectReads,
@@ -34,7 +35,7 @@ import {
  *   bun run audit:ui [--only TOP,CHG] [--widths 640,1280] [--themes white,paper]
  *                    [--registry] [--build] [--no-shots] [--resume] [--list]
  *                    [--out <dir>] [--web <dir>] [--replay <dir>] [--root <checkout>]
- *                    [--offline] [--shard 0/4] [--no-report] [--no-variants]
+ *                    [--offline] [--shard 0/4] [--no-report] [--no-variants] [--reach-height 440]
  *
  * `--offline` reads only what the replay kept (web-app.ts); `--shard i/n`
  * takes the functions whose token hashes to `i` of `n` (the shell views go
@@ -61,6 +62,11 @@ const root = resolve(takeOption(args, "--root") ?? join(import.meta.dir, "../.."
 const only = takeOption(args, "--only")?.split(",");
 const widths = (takeOption(args, "--widths") ?? "640,1280").split(",").map(Number);
 const height = Number(takeOption(args, "--height") ?? 800);
+/**
+ * With a height, each pane view is measured once more with the window cut to
+ * it, for content cut off with nothing to scroll it into view (reach-measure.ts).
+ */
+const reachHeight = Number(takeOption(args, "--reach-height") ?? 0) || null;
 const themes = (takeOption(args, "--themes") ?? "white,paper").split(",");
 const out = resolve(takeOption(args, "--out") ?? cacheDir("ui-audit"));
 const web = resolve(takeOption(args, "--web") ?? cacheDir("ui-audit-web"));
@@ -116,6 +122,8 @@ interface AuditResult extends AuditView {
   height: number;
   theme: string;
   measure: AuditMeasure;
+  /** The view with the window `--reach-height` tall: what it draws out of reach. */
+  reach?: ReachMeasure & { height: number };
 }
 
 /** `i/n`, or every function. */
@@ -369,20 +377,39 @@ async function main(): Promise<void> {
     }
   };
 
+  /** The view in a window `reachHeight` tall, then the window put back. */
+  const measureReach = async (cdp: Cdp, scope: string, width: number): Promise<AuditResult["reach"]> => {
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: reachHeight!, deviceScaleFactor: 1, mobile: false });
+    try {
+      await frames(cdp, 2);
+      await settleAction(cdp, `[data-gloom-pane-id="${scope}"]`);
+      const value = await evaluate<ReachMeasure>(cdp, REACH_MEASURE(scope), 30_000);
+      return value.missing ? undefined : { ...value, height: reachHeight! };
+    } finally {
+      await setViewport(cdp, width);
+      await frames(cdp, 2);
+    }
+  };
+
   const record = async (cdp: Cdp, view: AuditView, scope: string | null, width: number, theme: string, measure: boolean) => {
     debug(`record ${view.id} ${width} ${theme}`);
+    let result: AuditResult | null = null;
     if (measure) {
       const value = await evaluate<AuditMeasure>(cdp, UI_AUDIT_MEASURE(scope), 60_000);
       debug(`measured ${value.texts?.length ?? 0} runs, ${value.elements?.length ?? 0} elements`);
       if (value.missing) return false;
-      const result: AuditResult = { ...view, width, height, theme, measure: value };
-      await writeLine(resultsFile, result);
+      result = { ...view, width, height, theme, measure: value };
       if (variants) await pictureVariants(cdp, view, width, value);
     }
     if (shots) {
       const dir = join(out, "shots", theme, String(width));
       await mkdir(dir, { recursive: true });
       await shot(cdp, null, join(dir, `${view.id}.jpg`));
+    }
+    if (result) {
+      // Last, so the pictures and the measures above see the window as set.
+      if (reachHeight && scope && view.kind === "pane") result.reach = await measureReach(cdp, scope, width);
+      await writeLine(resultsFile, result);
     }
     return true;
   };

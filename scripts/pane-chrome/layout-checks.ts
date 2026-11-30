@@ -1,5 +1,7 @@
 import { click, evaluate, frames, sleep, waitFor, type Cdp } from "./browser";
 import { LAYOUT_MEASURE, layoutFailures, type LayoutMeasure } from "./layout-measure";
+import { REACH_MEASURE, describeReach, type ReachMeasure } from "./reach-measure";
+import { key } from "./web-app";
 
 /**
  * Where content stops on the desktop and the web (layout-fixture.tsx): at
@@ -254,6 +256,104 @@ layoutSteps.push({
     } finally {
       await cdp.send("Emulation.setDeviceMetricsOverride", { ...RESTORE, deviceScaleFactor: 1, mobile: false });
     }
+    if (problems.length > 0) fail(problems.join("\n     "));
+  },
+});
+
+/** Short windows: a laptop's browser with its toolbars, and a narrow one, about 400px of pane. */
+const SHORT_SIZES = [
+  { width: 1280, height: 480 },
+  { width: 720, height: 480 },
+] as const;
+
+const HIRING_SECTIONS = ["Roles", "Locations", "Seniority", "Pay"] as const;
+
+/** The open section's scroll body: how far it runs past its box, where it is, and whether its last line shows. */
+const SECTION_SCROLL = (paneId: string) => `(() => {
+  const body = document.querySelector('[data-gloom-pane-id="${paneId}"] [data-gloom-role=detail-scroll-body]');
+  if (!body) return null;
+  const box = body.getBoundingClientRect();
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  let last = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.textContent.trim()) last = node;
+  const range = document.createRange();
+  if (last) range.selectNodeContents(last);
+  const end = last ? range.getBoundingClientRect() : null;
+  return {
+    overflow: body.scrollHeight - body.clientHeight,
+    top: body.scrollTop,
+    last: last ? last.textContent.trim() : "",
+    lastShows: !!end && end.bottom <= box.bottom + 1 && end.top >= box.top - 1,
+    x: box.x + box.width / 2,
+    y: box.y + box.height / 2,
+  };
+})()`;
+
+/**
+ * Hiring's company view in a short window, opened from the coverage table as
+ * a person does: no section draws past the pane where nothing scrolls to it
+ * (reach-measure.ts), and each section the roles table does not hold scrolls
+ * to its last line with the pane keys (End, then Home) and with the wheel.
+ */
+layoutSteps.push({
+  name: "layout: each Hiring section of a company reads to its end in a short window, docked and floating, by the wheel and the pane keys",
+  scenario: "layout&pane=jobs&mode=dock",
+  async run(cdp) {
+    const problems: string[] = [];
+    const paneId = "jobs:layout";
+    const pane = `document.querySelector('[data-gloom-pane-id="${paneId}"]')`;
+    const scrolled = new Set<string>();
+    try {
+      for (const size of SHORT_SIZES) {
+        for (const mode of ["dock", "float"] as const) {
+          const at = `${mode} ${size.width}x${size.height}`;
+          await openLayout(cdp, "jobs", mode, size);
+          const row = await waitFor<{ x: number; y: number } | null>(cdp, `(() => {
+            const row = ${pane}?.querySelector("[data-gloom-role=data-table-row]");
+            if (!row) return null;
+            const r = row.getBoundingClientRect();
+            return { x: r.x + r.width / 3, y: r.y + r.height / 2 };
+          })()`, 10_000) ?? fail(`${at}: the coverage table drew no company`, await evaluate(cdp, `${pane}?.innerText?.slice(0, 200)`));
+          await doubleClick(cdp, row.x, row.y);
+          if (!await waitFor(cdp, `(${pane}?.querySelector("[data-gloom-role=page-stack-detail]")?.innerText ?? "").includes("Seniority")`, 8_000)) {
+            fail(`${at}: double clicking the company did not open it`, await evaluate(cdp, `${pane}?.innerText?.slice(0, 200)`));
+          }
+          for (const [index, section] of HIRING_SECTIONS.entries()) {
+            const digit = String(index + 1);
+            await key(cdp, digit, `Digit${digit}`, 48 + index + 1, 0, digit);
+            await frames(cdp, 3);
+            await sleep(50);
+            const reach = await evaluate<ReachMeasure>(cdp, REACH_MEASURE(paneId));
+            if (reach.missing) fail(`${at}: no Hiring pane`);
+            for (const entry of reach.unreachable) problems.push(`${at}, ${section}: ${describeReach(entry)}`);
+            if (section === "Roles") continue;
+            type Scroll = { overflow: number; top: number; last: string; lastShows: boolean; x: number; y: number };
+            const read = () => evaluate<Scroll | null>(cdp, SECTION_SCROLL(paneId));
+            const start = await read();
+            if (!start) { problems.push(`${at}, ${section}: no scroll body`); continue; }
+            // A section that fits shows its last line already; the others are scrolled to it.
+            if (start.lastShows) continue;
+            scrolled.add(section);
+            await key(cdp, "End", "End", 35);
+            await frames(cdp, 3);
+            const end = await read();
+            if (!end?.lastShows) problems.push(`${at}, ${section}: End did not bring "${start.last}" into view (${JSON.stringify(end)})`);
+            await key(cdp, "Home", "Home", 36);
+            await frames(cdp, 3);
+            if ((await read())?.top !== 0) problems.push(`${at}, ${section}: Home did not go back to the top`);
+            await cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: start.x, y: start.y, deltaX: 0, deltaY: start.overflow + 200 });
+            await frames(cdp, 3);
+            await sleep(100);
+            const wheeled = await read();
+            if (!wheeled?.lastShows) problems.push(`${at}, ${section}: the wheel did not bring "${start.last}" into view (${JSON.stringify(wheeled)})`);
+          }
+        }
+      }
+    } finally {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { ...RESTORE, deviceScaleFactor: 1, mobile: false });
+    }
+    // The windows are short enough that every section runs past one of them.
+    for (const section of HIRING_SECTIONS.slice(1)) if (!scrolled.has(section)) problems.push(`${section} fit every window, so its scrolling went unchecked`);
     if (problems.length > 0) fail(problems.join("\n     "));
   },
 });

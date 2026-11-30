@@ -253,6 +253,27 @@ export function buildShareBars(buckets: readonly CloudJobsBucket[], limit: numbe
   return rows.map((row) => ({ ...row, ratio: row.count / max }));
 }
 
+/**
+ * Bars for a box of `room` rows: all of them when they fit, else the first
+ * ones and one row for the rest, so no bar is drawn past the box's edge.
+ */
+export function fitShareBars(rows: readonly ShareBarRow[], room: number, restLabel: (hidden: number) => string): ShareBarRow[] {
+  if (rows.length <= room) return [...rows];
+  const kept = rows.slice(0, Math.max(0, room - 1));
+  const hidden = rows.slice(kept.length);
+  const rest: ShareBarRow = {
+    key: "rest",
+    label: restLabel(hidden.length),
+    count: hidden.reduce((sum, row) => sum + row.count, 0),
+    share: hidden.reduce((sum, row) => sum + row.share, 0),
+    ratio: 0,
+    delta: null,
+  };
+  const fitted = [...kept, rest];
+  const max = Math.max(1, ...fitted.map((row) => row.count));
+  return fitted.map((row) => ({ ...row, ratio: row.count / max }));
+}
+
 // Movers table --------------------------------------------------------------
 
 export type MoverColumnId = "ticker" | "company" | "open" | "change" | "posted30d" | "new7d" | "function" | "country";
