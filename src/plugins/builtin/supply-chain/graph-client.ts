@@ -1,13 +1,101 @@
 import { apiClient } from "../../../api-client";
-import { DEFAULT_GRAPH_OPTIONS, supplyGraphQuery, type GraphOptions, type GraphPayload, type GraphPath } from "../../../api-client/supply-chain-graph";
+import type { SupplyEntity } from "../../../api-client/supply-chain";
+import { DEFAULT_GRAPH_OPTIONS, supplyGraphQuery, type GraphEvidence, type GraphOptions, type GraphPayload, type GraphPath } from "../../../api-client/supply-chain-graph";
 import { dateOptionError, readCalendarDate } from "../../../utils/calendar-date";
 import { isCalendarDay, isFraction, isNullableCalendarDay } from "../../../utils/guards";
 import { batchReplyItems, createCloudBatchAhead, createCloudEndpoint } from "../shared/cloud-resource";
 import { laterSupplyEvidence, normalizeSupplyRow, validPeriodMonths, validSupplyEntity, validSupplyRow } from "./client";
 import { graphEvidenceRow } from "./graph-evidence";
+import { companyKeysOf, samePassage } from "./model";
 import { activeRelationship, isUnconfirmed } from "./trust";
 
 const id = (x: unknown): x is string => typeof x === "string" && x.length > 0;
+type GraphLink = GraphPayload["links"][number];
+type GraphReach = GraphPayload["upstream"][number];
+
+/**
+ * One node per company. The server can hold one company under several
+ * entities (The Adecco Group and Adecco Group, Weatherford listed and not),
+ * each a node, so the graph drew it twice and listed a route to each. The
+ * nodes of one company become the one that speaks for it: the focus, the
+ * target, else a listed one, else a named one. Links between the same two
+ * companies with the same relationship become one with all their evidence. A
+ * link inside one company drops out of the routes over it, and a route that
+ * comes back to a company it left is no route. A company reached in one
+ * direction keeps its best route and its shortest, as one reach.
+ */
+function mergeGraphCompanies(data: GraphPayload): GraphPayload {
+  const keys = companyKeysOf(data.nodes);
+  const rank = (node: SupplyEntity) => node.id === data.entity?.id ? 0 : node.id === data.target?.id ? 1 : node.ticker ? 2 : node.anonymous ? 4 : 3;
+  const leads = new Map<string, SupplyEntity>();
+  for (const node of data.nodes) {
+    const key = keys.get(node)!, held = leads.get(key);
+    if (!held || rank(node) < rank(held)) leads.set(key, node);
+  }
+  const lead = new Map(data.nodes.map(node => [node.id, leads.get(keys.get(node)!)!.id]));
+  if (data.nodes.every(node => lead.get(node.id) === node.id)) return data;
+  const as = (node: string) => lead.get(node) ?? node;
+  const linkIds = new Map<string, string>();
+  const links = new Map<string, GraphLink>();
+  for (const link of data.links) {
+    const from = as(link.from), to = as(link.to);
+    if (from === to) continue;
+    const ends = link.relationship === "partner" || link.relationship === "competitor" ? [from, to].sort() : [from, to];
+    const key = JSON.stringify([link.relationship, ...ends]);
+    const held = links.get(key);
+    linkIds.set(link.id, held?.id ?? link.id);
+    links.set(key, held ? { ...held, evidence: [...held.evidence, ...link.evidence.filter(item => !held.evidence.some(other => other.id === item.id))],
+      confidence: Math.max(held.confidence, link.confidence), weight: Math.max(held.weight, link.weight) } : { ...link, from, to });
+  }
+  const reroute = (path: GraphPath): GraphPath | null => {
+    const nodeIds = [as(path.nodeIds[0]!)], hops: string[] = [];
+    path.linkIds.forEach((link, index) => {
+      const next = as(path.nodeIds[index + 1]!);
+      if (next === nodeIds.at(-1)) return;
+      nodeIds.push(next);
+      hops.push(linkIds.get(link)!);
+    });
+    if (!hops.length || new Set(nodeIds).size !== nodeIds.length) return null;
+    return { ...path, nodeIds, linkIds: hops, hops: hops.length, exposure: path.exposure && { ...path.exposure, denominatorEntityId: as(path.exposure.denominatorEntityId) } };
+  };
+  const reaches = (list: readonly GraphReach[]) => {
+    const merged = new Map<string, GraphReach>();
+    for (const reach of list) {
+      const rerouted = reroute(reach.bestPath), quickest = reroute(reach.shortestPath);
+      const best = rerouted ?? quickest, shortest = quickest ?? rerouted;
+      if (!best || !shortest) continue;
+      const entry: GraphReach = { ...reach, entityId: as(reach.entityId), bestPath: best, shortestPath: shortest, hops: shortest.hops };
+      const key = JSON.stringify([entry.entityId, entry.direction]);
+      const held = merged.get(key);
+      merged.set(key, !held ? entry : { ...held,
+        bestPath: entry.bestPath.score > held.bestPath.score ? entry.bestPath : held.bestPath,
+        shortestPath: entry.shortestPath.hops < held.shortestPath.hops ? entry.shortestPath : held.shortestPath,
+        hops: Math.min(held.hops, entry.hops) });
+    }
+    return [...merged.values()];
+  };
+  const routes = new Set<string>();
+  const paths = data.paths.flatMap(path => {
+    const entry = reroute(path), key = entry && JSON.stringify([entry.nodeIds, entry.linkIds]);
+    if (!entry || routes.has(key!)) return [];
+    routes.add(key!);
+    return [entry];
+  });
+  return { ...data, nodes: data.nodes.filter(node => lead.get(node.id) === node.id), links: [...links.values()],
+    upstream: reaches(data.upstream), downstream: reaches(data.downstream), related: reaches(data.related), paths };
+}
+
+/** A link's evidence one line per passage: the core table and the extractor can cut one paragraph of a filing twice (SMCI's 10-K on Cisco). */
+function distinctLinkEvidence(link: GraphLink): GraphLink["evidence"] {
+  const primary = link.evidence.find(item => item.id === link.primaryEvidenceId)!;
+  const document = (item: GraphEvidence) => item.filingUrl.split("#")[0];
+  const figure = (item: GraphEvidence) => JSON.stringify([item.pctOfRevenue ?? null, item.usd ?? null, item.nativeAmount ?? null]);
+  const kept = [primary];
+  for (const item of link.evidence) if (!kept.some(other => other.id === item.id
+    || document(other) === document(item) && figure(other) === figure(item) && samePassage(other.quote, item.quote))) kept.push(item);
+  return link.evidence.filter(item => kept.includes(item));
+}
+
 export function validateGraph(data: GraphPayload, requestedCutoff?: string): GraphPayload {
   try {
     if (!data || !id(data.symbol) || !["available", "unavailable"].includes(data.status) || !["full", "preview"].includes(data.access)
@@ -66,17 +154,18 @@ export function validateGraph(data: GraphPayload, requestedCutoff?: string): Gra
       throw new Error(`Supply chain graph returned disclosures published after ${cutoff}; none are shown.`);
     }
   }
+  const graph = mergeGraphCompanies(data);
   // A partner or competitor link has no direction, so the server reaches the company over it both ways round:
-  // the same route listed twice (SMCI's Cisco). A company reached by two different routes keeps both.
+  // the same route listed twice (SMCI's Cisco). A company reached upstream on one route and downstream on another keeps both.
   const route = (path: GraphPath) => [path.nodeIds, path.linkIds];
   const routes = new Set<string>();
-  const related = data.related.filter(reach => {
+  const related = graph.related.filter(reach => {
     const key = JSON.stringify([reach.entityId, route(reach.bestPath), route(reach.shortestPath)]);
     if (routes.has(key)) return false;
     routes.add(key);
     return true;
   });
-  return { ...data, related, links: data.links.map(link => ({ ...link, evidence: link.evidence.map(item => {
+  return { ...graph, related, links: graph.links.map(link => ({ ...link, evidence: distinctLinkEvidence(link).map(item => {
     const row = normalizeSupplyRow(graphEvidenceRow(item));
     return { ...item, trustTier: row.tier, quote: row.quote, quoteLanguage: row.quoteLanguage, quoteGloss: row.quoteGloss,
       pctOfRevenue: row.pctOfRevenue, pctBasis: row.pctBasis, pctScope: row.pctScope,

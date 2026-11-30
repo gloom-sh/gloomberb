@@ -1,4 +1,4 @@
-import type { SupplyChainPayload, SupplyEvidenceItem, SupplyOptions, SupplyRole, SupplyRow } from "../../../api-client/supply-chain";
+import type { SupplyChainPayload, SupplyEntity, SupplyEvidenceItem, SupplyOptions, SupplyRole, SupplyRow } from "../../../api-client/supply-chain";
 import { currentThemeColorSet, SERIES_COLORS } from "../../../theme/series-colors";
 import { companyKey, companyNameCase, shortCompanyName } from "../../../tickers/company-name";
 import { MISSING_VALUE, clipToDisplayWidth, displayWidth } from "../../../utils/format";
@@ -435,32 +435,113 @@ export function flowGroups(rows: readonly SupplyRow[]): SupplyRow[] {
 }
 
 /**
- * The company each row names, one key per company: its listing (ticker and
- * venue) when it has one, else its name without the legal form, so an issuer
- * filed under two entities, or listed on one row and not the other, is one
- * company. A name only one listing bears among the rows is that listing's.
- * An undisclosed customer or a cohort is its own entity: one filing's
- * "Customer A" is not another's.
+ * Words a name can end in that tell no two companies apart: The Adecco Group
+ * is Adecco, Crown Castle International Crown Castle, and the legal forms
+ * `companyKey` keeps (Nephrocare Health Services Private Limited is
+ * Nephrocare Health Services Limited).
  */
-function companyKeys(rows: readonly SupplyRow[]): Map<SupplyRow, string> {
-  const listing = (row: SupplyRow) => row.counterparty.ticker ? `listing:${entityKey(row.counterparty).toUpperCase()}` : null;
+const TRAILING_WORDS = new Set(["group", "holdings", "holding", "international", "private", "pvt", "pte"]);
+/** "Airbus and its subcontractors" buys as Airbus: a customer counted with the companies that work for it. */
+const AND_ITS = /\s+and\s+(?:its|their)\s+(?:subcontractors|subsidiaries|affiliates|affiliated\s+companies)\s*$/iu;
+/** The short name a filing gives a company, which its other passages call it by: Itochu in "Itochu Chemical Frontier Corporation (“Itochu”)". */
+const DEFINED_NAME = /\(\s*[“"]([^”")]+)[”"]/u;
+
+/** The label an undisclosed counterparty's name ends in: "Spotify" in "Undisclosed customer (Spotify)". */
+const UNDISCLOSED_LABEL = /\(([^()]+)\)\s*$/u;
+/** The words of a label that stands in for a name ("Customer A", "Largest Customer", "Commercial", "Non-U.S. customers"), which name no company. */
+const PLACEHOLDER_WORD = /^(?:[a-z]|\d+|one|two|three|four|five|six|seven|eight|nine|ten|first|second|customers?|clients?|suppliers?|vendors?|distributors?|payors?|payers?|partners?|licensees?|largest|major|single|top|other|others|third|parties|party|commercial|industrial|government|governmental|federal|domestic|foreign|non|us|retail|wholesale)$/u;
+
+/** A name without its legal form and trailing group words: "Weatherford International plc" is "weatherford", "Lowe's" "lowes". */
+function supplyNameKey(name: string): string {
+  const words = companyKey(name.replace(AND_ITS, "").replace(/['’]/gu, "")).split(" ").filter(Boolean);
+  while (words.length > 1 && TRAILING_WORDS.has(words.at(-1)!)) words.pop();
+  return words.join(" ");
+}
+
+/**
+ * The company each entity is, one key per company, so one issuer the server
+ * files under several entities is one row in the table and one node in the
+ * graph. A listed entity is its listing (ticker and venue). Unlisted entities
+ * are one company when they share an id or a name without the legal form, or
+ * one's name is the short name the other's filing defines for it. An unlisted
+ * company is a listing's when that is the only listing bearing its name, or
+ * the only company among the rest whose name its own opens: "Tencent Music"
+ * beside Tencent Music Entertainment Group, but not "Fidelity" beside two
+ * Fidelity companies, nor one listing's name opening another's. A cohort is
+ * its own entity, and so is an undisclosed customer, one filing's "Customer
+ * A" not another's, unless its label names a company among the rest.
+ */
+export function companyKeysOf(entities: readonly SupplyEntity[]): Map<SupplyEntity, string> {
+  const companies = entities.filter((entity) => !entity.aggregate && !entity.anonymous);
+  const listing = (entity: SupplyEntity) => entity.ticker ? `listing:${entityKey(entity).toUpperCase()}` : null;
+  const own = new Map(companies.map((entity) => [entity, supplyNameKey(entity.name)]));
+  const defined = new Map(companies.map((entity) => {
+    const term = DEFINED_NAME.exec(entity.name)?.[1];
+    return [entity, term ? supplyNameKey(term) : ""];
+  }));
+  const names = (entity: SupplyEntity) => [own.get(entity)!, defined.get(entity)!].filter(Boolean);
   const listingsById = new Map<string, Set<string>>();
   const listingsByName = new Map<string, Set<string>>();
   const add = (map: Map<string, Set<string>>, key: string, value: string) => map.set(key, (map.get(key) ?? new Set()).add(value));
-  for (const row of rows) {
-    const key = counterpartyKind(row) === "company" ? listing(row) : null;
+  for (const entity of companies) {
+    const key = listing(entity);
     if (!key) continue;
-    add(listingsById, row.counterparty.id, key);
-    const name = companyKey(row.counterparty.name);
-    if (name) add(listingsByName, name, key);
+    add(listingsById, entity.id, key);
+    for (const name of names(entity)) add(listingsByName, name, key);
   }
-  const only = (listings: Set<string> | undefined) => listings?.size === 1 ? [...listings][0]! : null;
-  return new Map(rows.map((row) => {
-    const own = `entity:${row.counterparty.id}`;
-    if (counterpartyKind(row) !== "company") return [row, own];
-    const name = companyKey(row.counterparty.name);
-    return [row, listing(row) ?? only(listingsById.get(row.counterparty.id)) ?? (name ? only(listingsByName.get(name)) ?? `name:${name}` : own)];
+  // Unlisted entities as companies: one id, one name, or one entity's name the short name the other's filing defines.
+  const unlisted = companies.filter((entity) => !listing(entity));
+  const parent = new Map(unlisted.map((entity) => [entity, entity]));
+  const find = (entity: SupplyEntity): SupplyEntity => {
+    const up = parent.get(entity)!;
+    if (up === entity) return entity;
+    const root = find(up);
+    parent.set(entity, root);
+    return root;
+  };
+  const joined = new Map<string, SupplyEntity>();
+  const join = (entity: SupplyEntity, other: SupplyEntity | undefined) => { if (other) parent.set(find(entity), find(other)); };
+  for (const entity of unlisted) for (const key of [`id:${entity.id}`, ...(own.get(entity) ? [`name:${own.get(entity)}`] : [])]) {
+    if (joined.has(key)) join(entity, joined.get(key));
+    else joined.set(key, entity);
+  }
+  for (const entity of unlisted) if (defined.get(entity)) join(entity, joined.get(`name:${defined.get(entity)}`));
+  const members = new Map<SupplyEntity, SupplyEntity[]>();
+  for (const entity of unlisted) members.set(find(entity), [...(members.get(find(entity)) ?? []), entity]);
+  const only = (keys: Iterable<string>) => { const set = new Set(keys); return set.size === 1 ? [...set][0]! : null; };
+  const keys = new Map([...members].map(([root, group]) => {
+    const listings = group.flatMap((entity) => [entity.id, ...names(entity)].flatMap((key) => [...listingsById.get(key) ?? [], ...listingsByName.get(key) ?? []]));
+    const name = group.map((entity) => own.get(entity)!).filter(Boolean).sort()[0];
+    return [root, only(listings) ?? (name ? `name:${name}` : `entity:${root.id}`)];
   }));
+  // A short name the start of only one other company's: that company, when it is listed.
+  const others = [
+    ...companies.filter(listing).map((entity) => ({ root: entity, key: listing(entity)!, names: [own.get(entity)!] })),
+    ...[...members].map(([root, group]) => ({ root, key: keys.get(root)!, names: group.map((entity) => own.get(entity)!) })),
+  ];
+  const opens = (shortNames: string[], self?: SupplyEntity) => {
+    const key = only(others.filter((other) => other.root !== self && other.names.some((name) => shortNames.some((short) => short && name.startsWith(`${short} `)))).map((other) => other.key));
+    return key?.startsWith("listing:") ? key : null;
+  };
+  const opened = new Map([...members.keys()].filter((root) => !keys.get(root)!.startsWith("listing:"))
+    .map((root) => [root, opens(members.get(root)!.map((entity) => own.get(entity)!), root)]));
+  for (const [root, key] of opened) if (key) keys.set(root, key);
+  // A customer filed as undisclosed under a label that names a company among the rest is that company: WMG's
+  // tagged shares "Undisclosed customer (Spotify)" beside Spotify Technology. "Customer A" names none.
+  const labelled = (entity: SupplyEntity) => {
+    const label = supplyNameKey(UNDISCLOSED_LABEL.exec(entity.name)?.[1] ?? "");
+    if (!label || label.split(" ").every((word) => PLACEHOLDER_WORD.test(word))) return null;
+    const named = [...listingsByName.get(label) ?? [], ...[...members].filter(([, group]) => group.some((member) => own.get(member) === label)).map(([root]) => keys.get(root)!)];
+    return named.length ? only(named) : opens([label]);
+  };
+  return new Map(entities.map((entity) => [entity, entity.aggregate ? `entity:${entity.id}` : entity.anonymous ? labelled(entity) ?? `entity:${entity.id}`
+    : listing(entity) ?? keys.get(find(entity))!]));
+}
+
+/** The company each row names, by `companyKeysOf`. */
+function companyKeys(rows: readonly SupplyRow[]): Map<SupplyRow, string> {
+  const keys = companyKeysOf(rows.map((row) => row.counterparty));
+  return new Map(rows.map((row) => [row, keys.get(row.counterparty)!]));
 }
 
 /** A figure the row discloses: a share, an amount in its own currency, or dollars. */
@@ -490,20 +571,44 @@ function rowEvidence(row: SupplyRow): SupplyEvidenceItem {
   };
 }
 
-/** One sentence of one filing once: the server can attach the same passage to a row twice. */
-function distinctEvidence(items: readonly SupplyEvidenceItem[]): SupplyEvidenceItem[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const keys = [`id:${item.id}`, JSON.stringify([item.url.split("#")[0], (item.quote ?? "").replace(/\s+/g, " ").trim(), item.tier, item.valueKind, item.value])];
-    if (keys.some((key) => seen.has(key))) return false;
-    for (const key of keys) seen.add(key);
-    return true;
-  });
+/** The shortest run of words two cuts of one passage share where one stops and the other goes on. */
+const PASSAGE_OVERLAP = 60;
+/**
+ * Whether two quotes are one passage cut twice: one holds the other, or one
+ * runs on where the other stops. SMCI's 10-K reaches the reader as the
+ * paragraph that ends "such as Cisco, Dell, Hewlett-Packard Enterprise, and
+ * Lenovo;" and as the sentence that starts with that list and goes on.
+ */
+export function samePassage(left: string | null | undefined, right: string | null | undefined): boolean {
+  const a = (left ?? "").replace(/\s+/g, " ").trim(), b = (right ?? "").replace(/\s+/g, " ").trim();
+  if (!a || !b) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const runsOn = (first: string, next: string) => {
+    if (next.length < PASSAGE_OVERLAP) return false;
+    const opening = next.slice(0, PASSAGE_OVERLAP);
+    for (let at = first.indexOf(opening); at >= 0; at = first.indexOf(opening, at + 1)) if (next.startsWith(first.slice(at))) return true;
+    return false;
+  };
+  return runsOn(a, b) || runsOn(b, a);
 }
 
-/** The row that speaks for a company: the best evidence, then a disclosed figure, then the latest period and filing. */
+/** One passage of one filing once: the server can attach the same passage to a row twice, or two cuts of it. */
+function distinctEvidence(items: readonly SupplyEvidenceItem[]): SupplyEvidenceItem[] {
+  const kept: SupplyEvidenceItem[] = [];
+  const document = (item: SupplyEvidenceItem) => item.url.split("#")[0];
+  for (const item of items) {
+    if (kept.some((other) => other.id === item.id || document(other) === document(item) && other.tier === item.tier
+      && other.valueKind === item.valueKind && other.value === item.value && (samePassage(other.quote, item.quote) || !other.quote?.trim() && !item.quote?.trim()))) continue;
+    kept.push(item);
+  }
+  return kept;
+}
+
+/** The row that speaks for a company: the best evidence, then a disclosed figure, then the latest period, a share of revenue and the latest filing. */
 const preferredRow = (a: SupplyRow, b: SupplyRow) => trustTier(a) - trustTier(b) || Number(disclosesFigure(b)) - Number(disclosesFigure(a))
-  || b.asOf.localeCompare(a.asOf) || evidenceDate(b).localeCompare(evidenceDate(a)) || (b.evidence?.length ?? 0) - (a.evidence?.length ?? 0) || b.confidence - a.confidence;
+  // A share of revenue before one of receivables or costs on the same date: the flow sizes its ribbons by it.
+  || b.asOf.localeCompare(a.asOf) || Number(b.pctBasis === "revenue") - Number(a.pctBasis === "revenue")
+  || evidenceDate(b).localeCompare(evidenceDate(a)) || (b.evidence?.length ?? 0) - (a.evidence?.length ?? 0) || b.confidence - a.confidence;
 
 function mergedRow(rows: readonly SupplyRow[]): SupplyRow {
   if (rows.length === 1) return rows[0]!;
@@ -512,7 +617,10 @@ function mergedRow(rows: readonly SupplyRow[]): SupplyRow {
   const corroboration = rows.some((row) => row.corroboration !== undefined) ? { corroboration: Math.max(...rows.map((row) => row.corroboration ?? 1)) } : {};
   // A related party only when every disclosure behind the row is one, as the server labels a row.
   const related = rows.some((row) => row.relatedParty !== undefined) ? { relatedParty: rows.every(isRelatedParty) } : {};
-  return { ...primary, ...corroboration, ...related, evidence: distinctEvidence(ordered.flatMap((row) => row.evidence?.length ? row.evidence : [rowEvidence(row)])) };
+  // The company by its listing when a row of it has one, else by a name: the share "Boeing and its subcontractors"
+  // files is Boeing's row, and WMG's "Undisclosed customer (YouTube)" share is YouTube's.
+  const counterparty = ordered.find((row) => row.counterparty.ticker)?.counterparty ?? ordered.find((row) => counterpartyKind(row) === "company")?.counterparty ?? primary.counterparty;
+  return { ...primary, counterparty, ...corroboration, ...related, evidence: distinctEvidence(ordered.flatMap((row) => row.evidence?.length ? row.evidence : [rowEvidence(row)])) };
 }
 
 /**
@@ -520,15 +628,16 @@ function mergedRow(rows: readonly SupplyRow[]): SupplyRow {
  * annual report names Cisco as a competitor in two passages, and NVIDIA's
  * suppliers come once from each year's report. Those read as one row, the one
  * `preferredRow` picks, with every disclosure behind it in its evidence.
- * Undisclosed customers and cohorts are never merged, nor an unconfirmed lead
- * with a confirmed row. Rows keep their order; a merged row takes its first.
+ * Cohorts are never merged, nor undisclosed customers unless a label names
+ * the company, nor an unconfirmed lead with a confirmed row. Rows keep their
+ * order; a merged row takes its first.
  */
 export function mergeCompanyRows(rows: readonly SupplyRow[]): SupplyRow[] {
   const keys = companyKeys(rows);
   const groups = new Map<string, SupplyRow[]>();
   const order: (SupplyRow | string)[] = [];
   for (const row of rows) {
-    if (counterpartyKind(row) !== "company") { order.push(row); continue; }
+    if (counterpartyKind(row) !== "company" && keys.get(row) === `entity:${row.counterparty.id}`) { order.push(row); continue; }
     const key = JSON.stringify([keys.get(row), row.role, row.direction, isUnconfirmed(row)]);
     const group = groups.get(key);
     if (group) group.push(row);
