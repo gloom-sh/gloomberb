@@ -370,8 +370,6 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     const observations = savedAt == null ? rateObservations() : [];
     const warns = !!(status.stale || status.unknownTime || status.unavailable);
     if (statusText && (warns || observations.length === 0)) info.push({ id: "rates", parts: [{ text: statusText, tone: warns ? "warning" : "muted" }] });
-    // Every cross is read through each currency's dollar pair, the amount column too; `fx` reads a pair's own quote.
-    info.push({ id: "cross", parts: [{ text: "via USD", tone: "muted" }] });
     if (savedAt != null) info.push(savedCopyFooterSegment("updated", savedAt));
     else {
       if (observations.length) info.push(reportFooterSegment(fxMatrixHeadless, { rows: [], freshness: { observations } }));

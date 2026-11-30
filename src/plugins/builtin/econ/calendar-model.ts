@@ -823,15 +823,6 @@ export function landedHighImpactPrints(
   });
 }
 
-export function formatStaleness(fetchedAt: number, now: number): string {
-  const elapsed = now - fetchedAt;
-  if (elapsed < 60_000) return "updated just now";
-  const minutes = Math.floor(elapsed / 60_000);
-  if (minutes < 60) return `updated ${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  return `updated ${hours}h ago`;
-}
-
 function serializeEvents(events: EconEvent[]): PersistedEconEvent[] {
   return events.map((event) => ({
     ...event,

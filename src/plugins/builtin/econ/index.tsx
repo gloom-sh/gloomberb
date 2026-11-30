@@ -48,7 +48,6 @@ import {
   econFigureCell,
   listedEventName,
   filteredEmptyTitle,
-  formatStaleness,
   getCalendarCache,
   subscribeCalendar,
   impactIndicator,
@@ -154,7 +153,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // In view, a due high-impact print is asked for on the print watch's timing
   // and lands here through the cache; a covered or hidden pane asks nothing.
   useEffect(() => (paneVisible ? retainVisiblePrintRefresh() : undefined), [paneVisible]);
-  // Tick every 30s to update staleness + countdown, only while the pane can be seen.
+  // Tick every 30s to update the countdown, only while the pane can be seen.
   useEffect(() => {
     if (!paneVisible) return;
     setNow(Date.now());
@@ -314,7 +313,6 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   );
   const countryShown = countryColumnShown(countryFilter);
   const separatorBg = blendHex(colors.bg, colors.border, 0.3);
-  const staleness = fetchedAt ? formatStaleness(fetchedAt, now) : "";
   // The calendar has events and the filters hid them all: say which, with the way back.
   // Countries named one by one with nothing in the calendar: a quiet window there, or one the calendar does not cover
   // (EG, NG), said plainly.
@@ -374,7 +372,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
     ...(pastListingStatus ? [{ id: "listed-through", parts: [{ text: pastListingStatus, tone: "muted" as const }],
       variants: [[{ text: `releases through ${shortDayLabel(dayStart(releasesThrough!))}`, tone: "muted" as const }]] }] : []),
     ...(showStale ? [{ id: "stale", parts: [{ text: "STALE", tone: "warning" as const }] }] : []),
-    // Behind the warnings, so a narrow footer gives it up before them, and ahead of the update time, which goes first.
+    // Behind the warnings, so a narrow footer gives it up before them.
     // The blank time first: of the row in hand's notes it is the one the row cannot say itself.
     ...(noTimeNote ? [{ id: "no-time", parts: [{ text: noTimeNote, tone: "muted" as const }],
       variants: [[{ text: "no time stated", tone: "muted" as const }]] }] : []),
@@ -382,8 +380,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       variants: [[{ text: focusedGap === "none" ? "no figure" : "awaiting figure", tone: "warning" as const }]] }] : []),
     ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: NO_CONSENSUS_NOTE, tone: "muted" as const }],
       variants: [[{ text: "no consensus yet", tone: "muted" as const }]] }] : []),
-    ...(staleness ? [{ id: "updated", parts: [{ text: staleness, tone: "muted" as const }] }] : []),
-  ], [allImpactKey, awaitedFigure, detailEvent, focusedGap, hiddenStatus, listedAfterStatus, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, staleness]);
+  ], [allImpactKey, awaitedFigure, detailEvent, focusedGap, hiddenStatus, listedAfterStatus, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale]);
   // A report of the pane (`gloom fn ECO`) says it too.
   const listedThrough = listedEnd;
   useRemoteUiNode(listedAfter && listedThrough ? {

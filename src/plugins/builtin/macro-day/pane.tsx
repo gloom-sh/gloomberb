@@ -182,7 +182,6 @@ function MacroDayComparisonPane({ width, height, focused, list }: PaneProps & { 
   const stale = history.data?.targets.some((target) => target.stale);
   usePaneFooter("macro-day-comparison", () => ({ info: [
     ...(stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
-    { id: "basis", parts: [{ text: "daily close-to-close", tone: "muted" as const }] },
   ] }), [stale]);
   const renderCell = (event: MacroDayComparisonRow, column: DataTableColumn): DataTableCell => {
     if (column.id === "date") return dayCell(event.date);
