@@ -227,7 +227,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const rows = useMemo(() => buildRows(listData), [listData]);
   const shortListShown = indexUnread && rows.length > 0;
   // A report of the view says so after its date, which is the short list's.
-  useRemoteUiNode(shortListShown && viewMode !== "13dg" && viewMode !== "disclosures" ? {
+  useRemoteUiNode(shortListShown && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
     role: "report-freshness", label: "Holder list",
     getMetadata: () => ({ note: INDEX_UNREAD, noteVariants: ["short list"] }),
   } : null);
