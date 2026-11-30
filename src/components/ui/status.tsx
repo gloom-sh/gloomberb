@@ -294,6 +294,8 @@ export interface PaneStatusBodyProps {
   errorTitle?: string;
   emptyTitle?: string;
   emptyMessage?: string;
+  /** One more line under the empty message, as `EmptyState`'s `hint`. */
+  emptyHint?: string;
   actions?: ReactNode;
   /** Asking again from the error or empty state; see StatusRetry. */
   retry?: StatusRetry;
@@ -316,6 +318,7 @@ export function PaneStatusBody({
   errorTitle,
   emptyTitle,
   emptyMessage,
+  emptyHint,
   actions,
   retry,
   align = "start",
@@ -352,6 +355,7 @@ export function PaneStatusBody({
           message={status === "error"
             ? ((errorTitle || subject) && error && error !== (errorTitle ?? unavailableText(subject!)) ? error : undefined)
             : emptyMessage}
+          hint={status === "empty" ? emptyHint : undefined}
           actions={actions}
           retry={retry}
           feedback={feedback}

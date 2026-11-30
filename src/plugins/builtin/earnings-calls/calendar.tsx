@@ -34,6 +34,7 @@ import { newYorkToday } from "../earnings/board-model";
 import { ProWall, SignInWall } from "../cloud/auth-actions";
 import { cachedUpcomingCalls, calendarAway, loadUpcomingCalls, statusOf, upcomingCutNotice, type UpcomingCallsResult } from "./data";
 import { callPeriod, callPeriodMayBeBlank } from "./format";
+import { CALLS_LOCK } from "./lock-note";
 import {
   calendarDays,
   calendarSections,
@@ -258,14 +259,14 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
     return (
       <SignInWall
         placement="calls-signin" width={width} height={height} symbol={null}
-        action="browse earnings call transcripts" needsVerification={verificationRequired} pro
+        action="browse earnings call transcripts" needsVerification={verificationRequired} lock={CALLS_LOCK} pro
       />
     );
   }
   if (proRequired) {
     return (
       <ProWall
-        placement="calls-wall" width={width} height={height} symbol={null}
+        placement="calls-wall" width={width} height={height} symbol={null} lock={CALLS_LOCK}
         title="Earnings call transcripts are part of Gloom Cloud Pro."
         message="Every company's earnings calls this week with their start times, then each call's full transcript with speaker attribution, analyst Q&A, and extracted guidance, risks and tone."
       />

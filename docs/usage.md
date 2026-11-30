@@ -1966,6 +1966,8 @@ The free routes the wall names, only when they have data for the ticker:
 | `fn JOBS NEM` | `fn HIRE NEM`, the free preview of the same hiring data |
 | `fn FLOW [ticker]` | `options <ticker>`, a chain with each contract's volume and open interest |
 
+In the app the same pane's wall says it in one line under its headline, naming the function to open instead (`Free: SEC lists the 8-Ks, each with its items.` on EK, `Free: EVT lists earnings dates with the EPS reported at each.` on CALLS), and RISK names the company's free page (`Free: gloom.sh/stocks/aapl/risk-factors has each 10-K's risk factors.`). EM and GUID, which need only a free sign-in, say `No sign-in needed: ...`. A ticker no plan reads anything for shows no wall: `RISK ALL:ASX`, whose company files no 10-K or 20-F with the SEC, says so in place of the sign-up and upgrade buttons, as `fn RISK ALL:ASX` does.
+
 `gloom config set telemetry.crashReports false` turns off automatic crash reports, `gloom config set telemetry.usage false` turns off anonymous usage counts and the command bar search log, and, with Gloom closed, `gloom config set telemetry.attention false` turns off Attention Counts, the ticker research counts that are on by default (in the app, run Attention Counts in the command bar); see [Crash reports and usage counts](telemetry.md) for what each contains.
 
 On the third day you open the terminal app, after a minute on screen, the status bar asks once to star Gloom on GitHub. `Alt+Enter` opens the repository, `Alt+Backspace` or the × hides the line, and it never comes back either way. `gloom config set starPrompt.enabled false` turns it off before it ever shows.

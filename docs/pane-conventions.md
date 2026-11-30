@@ -289,7 +289,8 @@ the browser, which the command bar also lists (Download Desktop App).
 | No ticker, no selection, empty result | Body | `EmptyState` |
 | Refresh failed but last data exists | Keep the data, failure in footer info | `loading={loading && !data}`, `error={!data ? error : null}` |
 | Limitation on content still worth reading | Inline beside that content | `Notice` |
-| Account state blocks the pane (signed out, unverified, plan) | Body | `SignInWall` (`cloud/auth-actions.tsx`) |
+| Account state blocks the pane (signed out, unverified, plan) | Body | `SignInWall`, `ProWall` (`cloud/auth-actions.tsx`) |
+| What a wall's ticker can read without the account or plan | One line on the wall, `Free: ...`, from the lock the pane's `fn` note uses; never a second sentence written in the pane. A ticker no plan reads anything for gets a plain empty state, no wall | the walls' `lock` (`shared/pro-lock-note.ts`) |
 | Plan gating that only degrades the pane (delayed data, upgrade hint) | Footer, shared wording | `useCloudAccessFooter` (`shared/cloud-upgrade.ts`) |
 | Retry (or look again) from an empty or failed state | Inside that state, first, so it answers Enter | `PaneStatusBody`/`EmptyState` `retry` |
 | Upgrade or start button on an empty or failed state | Inside that state | `PaneStatusBody`/`EmptyState` `actions` |

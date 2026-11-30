@@ -42,7 +42,7 @@ export async function resolveIssuerListing(
 }
 
 /** `resolveIssuerListing` for a report's ticker, with the venue of the saved listing when the key has none. */
-export async function resolveHeadlessIssuerListing(ctx: HeadlessPaneContext, key: string): Promise<IssuerListingParams> {
+export async function resolveHeadlessIssuerListing(ctx: Pick<HeadlessPaneContext, "marketData" | "resolveInstrument">, key: string): Promise<IssuerListingParams> {
   const { exchange } = await resolveHeadlessInstrument(ctx, key);
   return resolveIssuerListing(key, exchange, ctx.marketData);
 }
