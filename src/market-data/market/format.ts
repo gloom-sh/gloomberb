@@ -29,9 +29,11 @@ export interface AssetDisplayContext {
    * The tick table the listing trades on, when its tick is finer than its
    * currency's minor unit: `hkex-reduced`, the spread table Hong Kong's
    * exchange traded products trade on (0.002 from 1 to 5, 0.005 from 5 to 10),
-   * whose prices under 10 print to three decimals (5.325, not 5.33).
+   * whose prices under 10 print to three decimals (5.325, not 5.33); `hkex`,
+   * Hong Kong's stocks, whose prices under 10 trade in half cents too: one
+   * that carries a third decimal keeps it (1.835, not 1.84), any other keeps cents.
    */
-  listingTickTable?: "hkex-reduced";
+  listingTickTable?: "hkex-reduced" | "hkex";
 }
 
 export interface MarketFormatOptions extends AssetDisplayContext {
@@ -66,13 +68,26 @@ function quoteListingTickTable(
   quote: Partial<Pick<Quote, "instrumentType" | "exchangeName" | "listingExchangeName">> | null | undefined,
 ): AssetDisplayContext["listingTickTable"] {
   const venue = (quote?.listingExchangeName || quote?.exchangeName || "").trim().toUpperCase();
-  return HKEX_VENUES.has(venue) && HKEX_REDUCED_SPREAD_TYPES.has(normalizeType(quote?.instrumentType)) ? "hkex-reduced" : undefined;
+  if (!HKEX_VENUES.has(venue)) return undefined;
+  return HKEX_REDUCED_SPREAD_TYPES.has(normalizeType(quote?.instrumentType)) ? "hkex-reduced" : "hkex";
 }
 
 /** The decimals a listing's tick asks for at a price, beyond its currency's; undefined when the currency's are enough. */
 function listingTickDigits(table: AssetDisplayContext["listingTickTable"], price: number | undefined): number | undefined {
-  if (table !== "hkex-reduced" || price === undefined || !Number.isFinite(price)) return undefined;
+  if (table !== "hkex-reduced") return undefined;
+  return listingTickCeiling(table, price);
+}
+
+/** The most decimals a listing's prices can carry at a price, beyond its currency's: an HKEX line's three under 10. */
+function listingTickCeiling(table: AssetDisplayContext["listingTickTable"], price: number | undefined): number | undefined {
+  if (table === undefined || price === undefined || !Number.isFinite(price)) return undefined;
   return Math.abs(price) < 10 ? 3 : undefined;
+}
+
+/** The kind's decimal ceiling at a price, raised to the decimals its listing's tick can carry. */
+function priceDigitCeiling(kind: AssetDisplayKind, value: number, context: AssetDisplayContext): number {
+  const tick = kind === "equity" || kind === "other" ? listingTickCeiling(context.listingTickTable, value) : undefined;
+  return Math.max(getBasePriceMaxFractionDigits(kind, value, context.currency), tick ?? 0);
 }
 
 /** Current price fields use the quote's source metadata; stored cost/mark
@@ -299,10 +314,7 @@ export function formatPriceObservation(
 /** The most decimals formatMarketPrice shows for this asset kind and magnitude,
  * for callers that render a whole column with one fixed decimal count. */
 export function marketPriceFractionDigitCeiling(value: number, context: AssetDisplayContext): number {
-  return Math.max(
-    getBasePriceMaxFractionDigits(resolveAssetDisplayKind(context), value, context.currency),
-    tinyPriceFractionDigits(value),
-  );
+  return Math.max(priceDigitCeiling(resolveAssetDisplayKind(context), value, context), tinyPriceFractionDigits(value));
 }
 
 function getPriceMaxFractionDigits(
@@ -310,12 +322,12 @@ function getPriceMaxFractionDigits(
   value: number,
   priceRange: number | undefined,
   precisionOffset: number,
-  quotedUnitDigits = 0,
-  currency?: string,
+  quotedUnitDigits: number,
+  context: AssetDisplayContext,
 ): number {
   const baseMaxFractionDigits = kind === "other" && priceRange !== undefined
     ? 6
-    : getBasePriceMaxFractionDigits(kind, value, currency) + quotedUnitDigits;
+    : priceDigitCeiling(kind, value, context) + quotedUnitDigits;
   const adaptiveFractionDigits = getAdaptivePriceFractionDigits(priceRange, precisionOffset);
   return adaptiveFractionDigits === null
     ? baseMaxFractionDigits
@@ -433,7 +445,7 @@ export function formatMarketPrice(value: number | undefined, options: MarketForm
     const maxFractionDigits = kind === "other" && options.priceRange !== undefined
       ? 6
       : reference === undefined
-        ? getBasePriceMaxFractionDigits(kind, value, options.currency) + quotedUnitDigits
+        ? priceDigitCeiling(kind, value, options) + quotedUnitDigits
         : marketPriceFractionDigitCeiling(reference, options) + quotedUnitDigits;
     let digits = Math.max(0, Math.min(fixedFractionDigits, maxFractionDigits));
     const tick = kind === "equity" || kind === "other" ? listingTickDigits(options.listingTickTable, reference ?? value) : tickFractionDigits(options.tick);
@@ -459,7 +471,7 @@ export function formatMarketPrice(value: number | undefined, options: MarketForm
     kind === "cash" && options.priceRange === undefined ? baseFractionDigits : 0,
   );
   const maxFractionDigits = Math.max(
-    getPriceMaxFractionDigits(kind, value, options.priceRange, options.precisionOffset ?? 0, quotedUnitDigits, options.currency),
+    getPriceMaxFractionDigits(kind, value, options.priceRange, options.precisionOffset ?? 0, quotedUnitDigits, options),
     minimumFractionDigits,
   );
   return formatPriceNumber(value, maxFractionDigits, options.maxWidth, minimumFractionDigits);
@@ -533,6 +545,13 @@ export function formatMarketChangeWithCurrency(
     const rounded = Math.abs(value) < 0.5 * 10 ** -tick;
     const body = formatMarketPriceWithCurrency(rounded ? 0 : Math.abs(value), currency, { ...options, minimumFractionDigits: tick });
     return rounded ? body : `${value > 0 ? "+" : "-"}${body}`;
+  }
+  // A move on a listing that trades in half cents keeps the half cent it has (+HK$0.015 from 1.82 to 1.835), so price less change is the close.
+  const tickCeiling = listingTickCeiling(options.listingTickTable, referencePrice);
+  const kind = resolveAssetDisplayKind(options);
+  if (tickCeiling !== undefined && (kind === "equity" || kind === "other")
+    && writtenFractionDigits(Number(Math.abs(value).toFixed(tickCeiling)), tickCeiling) > currencyPriceDigits(currency)) {
+    return `${value > 0 ? "+" : "-"}${formatMarketPriceWithCurrency(Math.abs(value), currency, { ...options, fixedFractionDigits: tickCeiling })}`;
   }
   // Cents hide the whole move of a sub-cent asset (-$0.00 for a SHIB day change).
   const unitDigits = currencyPriceDigits(currency);
