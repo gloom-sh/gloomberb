@@ -14,6 +14,7 @@ import { buildCompositeColumnLayout } from "./column-layout";
 import { compositeAxisTicks, compositeGridRatios, fitCompositeAxisLabel, formatCompositeAxisValue } from "./format";
 import { renderCompositeAxisText } from "./text-renderer";
 import { COMPOSITE_RIGHT_OFFSET_RATIO } from "./time-scale";
+import { buildCompositeTimeAxisLayout } from "./time-axis";
 import { createTestResolvedSeries as series, createTestSeriesPoint as point } from "../../../test-support/time-series";
 
 test("a constrained percentage axis keeps a nonzero signed value and its unit", () => {
@@ -815,6 +816,23 @@ describe("composite chart scene", () => {
     expect(withCursor.cursorValues[0]?.value).toBe(10);
     expect(applyCompositeChartCursor(withCursor, new Date("2025-01-01T00:00:00.000Z"))).toBe(withCursor);
   });
+});
+
+test("a window to the end of its last day names that day once, under its observation", () => {
+  // `CMP BTC-USD,... --from 2026-11-23 --to 2026-11-29`: BTC-USD's UTC daily closes, the window to 29 Nov 23:59:59.
+  const closes = [61161.91, 61210.984, 59747.766, 60378.2, 60494.71, 59866.37, 59321.42, 59959.484];
+  const btc = series({ id: "btc", points: closes.map((close, day) => point(`2026-11-${22 + day}`, close)) });
+  const scene = buildCompositeChartScene([btc], [{ id: "main" }], {
+    width: 160, height: 20, clipToViewport: true,
+    viewport: { start: new Date("2026-11-22"), end: new Date("2026-11-29T23:59:59.999Z") },
+  })!;
+  const axis = buildCompositeTimeAxisLayout(scene, 160);
+  // Before, `28 29 29 Nov 2026`, the second over the empty margin after the last close.
+  expect(axis.ticks.map((tick) => tick.label)).toEqual(["22 Nov 2026", "23", "24", "25", "26", "27", "28", "29 Nov 2026"]);
+  const end = axis.ticks.at(-1)!;
+  const lastX = scene.panels[0]!.series[0]!.points.at(-1)!.xRatio * 159;
+  expect(end.start).toBeLessThanOrEqual(lastX);
+  expect(end.end).toBeGreaterThanOrEqual(lastX);
 });
 
 test("a missing step observation before the viewport prevents carrying an older known level into it", () => {
