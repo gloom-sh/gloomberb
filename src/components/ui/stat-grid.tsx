@@ -368,6 +368,10 @@ export function statGridWithin(items: StatItem[], width: number, maxLines: numbe
 }
 
 const WRAPPED_HEAD_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
+/** A desktop detail that shrinks to its cell and ends in a `…` should its room be measured long (a text box keeps its width by default). */
+const DETAIL_STYLE = { flexShrink: 1, minWidth: 0 } as const;
+/** A desktop label column that shrinks, cut behind a `…`, so the value beside it stays whole. */
+const LABEL_YIELDS_STYLE = { flexShrink: 1, minWidth: 0 } as const;
 const WRAPPED_END_STYLE = { flex: "0 0 auto", whiteSpace: "pre" } as const;
 
 /**
@@ -396,6 +400,47 @@ function NativeWrappedLine({ text, role, fg, bold = false, children }: {
 /** A label in its column, cut and padded by terminal cells, so a wide character keeps the values aligned. */
 function labelText(label: string, labelWidth: number): string {
   return padTo(clipToDisplayWidth(label, labelWidth - 1), labelWidth);
+}
+
+/** What a one-line cell shows (statCellLine). */
+export interface StatCellLine {
+  /** The terminal's label column, in cells. */
+  labelWidth: number;
+  /** The label column gives way to the value: cut behind a `…` (the desktop shrinks it). */
+  labelYields: boolean;
+  value: string;
+  /** Cells of the split bar after the value; 0 for none. */
+  bar: number;
+  /** The detail as shown; empty for none. */
+  detail: string;
+}
+
+/**
+ * A one-line cell `width` terminal cells wide (one column's cell, or the row for a `wide` item) in a grid whose label
+ * column is `labels` and widest value `widestValue`. A figure shows whole or not at all, never cut to a stub
+ * (`In CCASS 82.79% 16` for `16.48B sh`): the label column gives way to the value first, and the detail shows in the
+ * longest form that fits beside it, else its leading parts or words where they keep at least half of it, else none.
+ * Worked out in terminal cells for both renderers; the desktop measures its room short, as its cell is wider than a
+ * character, so a form that fits is never clipped by CSS.
+ */
+export function statCellLine(
+  item: StatItem,
+  width: number,
+  { labels, widestValue, nativePaneChrome = false }: { labels: number; widestValue: number; nativePaneChrome?: boolean },
+): StatCellLine {
+  const valueCells = displayWidth(item.value);
+  // The desktop's cell has no gap between cells: its label column, inset and gaps take the room.
+  const nativeRoom = width + (item.wide ? 0 : CELL_GAP) - labels;
+  const fullLabel = cellLabelWidth(width, labels, widestValue);
+  const labelWidth = nativePaneChrome ? labels : Math.min(fullLabel, Math.max(2, width - valueCells));
+  const labelYields = nativePaneChrome ? nativeRoom - valueCells < 2 : labelWidth < fullLabel;
+  const valueWidth = Math.max(1, width - labelWidth);
+  const value = nativePaneChrome ? item.value : clipWords(item.value, valueWidth);
+  // The bar shows only whole enough to read; the value never gives way to it.
+  const bar = !item.split ? 0 : nativePaneChrome ? SPLIT_BAR_CELLS : splitBarCells(valueWidth - displayWidth(value) - 1);
+  const room = (nativePaneChrome ? nativeRoom - 2 : valueWidth) - displayWidth(value) - (bar ? bar + 1 : 0) - 2;
+  const shown = fittingStatDetail(item, room);
+  return { labelWidth, labelYields, value, bar, detail: shown ? oneLineDetail(shown, room) : "" };
 }
 
 /**
@@ -493,21 +538,7 @@ export function StatGrid({ items, width, columns: columnsProp, maxLines }: StatG
           {row.map((item, index) => {
             const label = t(item.label);
             const width = item.wide ? innerWidth : cellWidth;
-            const labelWidth = cellLabelWidth(width, labels, widestValue);
-            const valueWidth = Math.max(1, width - labelWidth);
-            const value = nativePaneChrome ? item.value : clipToDisplayWidth(item.value, valueWidth);
-            // The bar shows only whole enough to read; the value never gives way to it.
-            const barRoom = valueWidth - displayWidth(value) - 1;
-            const barCells = !item.split ? 0 : nativePaneChrome ? SPLIT_BAR_CELLS : splitBarCells(barRoom);
-            const detailWidth = valueWidth - displayWidth(value) - (barCells ? barCells + 1 : 0) - 2;
-            // The desktop cell has no gap between cells: its label column, inset and gaps take the room
-            // (measured short, as a cell is wider than a character, so a form that fits is never clipped).
-            const shownDetail = fittingStatDetail(item, nativePaneChrome
-              ? width + (item.wide ? 0 : CELL_GAP) - labels - displayWidth(value) - (barCells ? barCells + 1 : 0) - 4
-              : detailWidth);
-            const detail = !shownDetail
-              ? ""
-              : nativePaneChrome ? shownDetail : oneLineDetail(shownDetail, detailWidth);
+            const { labelWidth, labelYields, value, bar: barCells, detail } = statCellLine(item, width, { labels, widestValue, nativePaneChrome: !!nativePaneChrome });
             return (
               <Box
                 key={item.id ?? `${rowIndex}:${index}`}
@@ -525,7 +556,7 @@ export function StatGrid({ items, width, columns: columnsProp, maxLines }: StatG
                   ? { gridColumn: `span ${columns - row.length + 1}` }
                   : undefined}
               >
-                <Text fg={colors.textDim} data-gloom-role="stat-grid-label">
+                <Text fg={colors.textDim} data-gloom-role="stat-grid-label" style={nativePaneChrome && labelYields ? LABEL_YIELDS_STYLE : undefined}>
                   {nativePaneChrome ? label : labelText(label, labelWidth)}
                 </Text>
                 <Text fg={toneColor(item)} attributes={TextAttributes.BOLD} data-gloom-role="stat-grid-value">{value}</Text>
@@ -535,7 +566,7 @@ export function StatGrid({ items, width, columns: columnsProp, maxLines }: StatG
                   </Box>
                 ) : null}
                 {detail ? (
-                  <Text fg={colors.textDim} data-gloom-role="stat-grid-detail">{nativePaneChrome ? detail : `  ${detail}`}</Text>
+                  <Text fg={colors.textDim} data-gloom-role="stat-grid-detail" style={nativePaneChrome ? DETAIL_STYLE : undefined}>{nativePaneChrome ? detail : `  ${detail}`}</Text>
                 ) : null}
               </Box>
             );
