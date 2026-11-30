@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { FinancialStatement, PricePoint } from "../../../../types/financials";
+import type { FinancialStatement, PricePoint, TickerFinancials } from "../../../../types/financials";
 import type { AssetDataProvider } from "../../../../types/data-provider";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
@@ -12,6 +12,7 @@ import {
   evaluateRatio,
   periodEndClose,
   ratioPeriodEnd,
+  ratioPeriods,
   ratioTableForFinancials,
   resolveFinancialSectionKey,
   todaysRatioPricing,
@@ -135,6 +136,47 @@ describe("financial ratios", () => {
     expect(todaysRatioPricing(unquoted, createValuationCurrencyContext(unquoted), ttm)).toBeUndefined();
   });
 
+  test("the newest column is priced today only when its price and its cap both are, else wholly at its period end", () => {
+    const newest = (financials: TickerFinancials, statement: FinancialStatement, periodEnd: RatioAmount, fx?: Parameters<typeof createValuationCurrencyContext>[1]) => {
+      const currencies = createValuationCurrencyContext(financials, fx);
+      return ratioPeriods([statement as never], new Map(), "annual", () => periodEnd, { annual: [], quarterly: [] },
+        (row) => todaysRatioPricing(financials, currencies, row, "2026-12-01"))[0]!;
+    };
+    const read = (column: RatioPeriod) => ["pe", "ps", "fcf-yield"].map((id) => evaluateRatio(ratio(id), column).value);
+
+    // A USD receipt of a TWD filer whose cap is served in TWD: the price converts at the day's close, the cap is read as it is.
+    const twd = { date: "TTM", currency: "TWD", eps: 40, totalRevenue: 3_000e9, freeCashFlow: 900e9, ordinarySharesNumber: 26e9 } as FinancialStatement;
+    const receipt = createTestFinancials({
+      quote: createTestQuote({ symbol: "TSM", currency: "USD", price: 250 }),
+      fundamentals: { marketCap: 32_000e9, marketCapCurrency: "TWD" },
+      financialCurrency: "TWD",
+    });
+    const closes = { currency: "TWD", closes: new Map([["2026-11-30", 0.032]]), first: "2020-01-02", asOf: "2026-11-30" };
+    const priced = newest(receipt, twd, "loading", new Map([["TWD", closes]]));
+    expect(priced.price).toBeCloseTo(250 / 0.032, 9);
+    expect(priced.marketCap).toBe(32_000e9);
+    expect(read(priced)).toEqual([250 / 0.032 / 40, 32_000e9 / 3_000e9, 900e9 / 32_000e9]);
+    // While the FX closes load, the whole column reads loading, never no price beside a priced P/E.
+    expect(read(newest(receipt, twd, "loading"))).toEqual(["loading", "loading", "loading"]);
+
+    // A quote in pence beside a cap in pounds: the price is scaled to the statement's pounds.
+    const gbp = { date: "TTM", currency: "GBP", eps: 0.2, totalRevenue: 30e9, freeCashFlow: 1e9, ordinarySharesNumber: 5e9 } as FinancialStatement;
+    const pence = createTestQuote({ symbol: "IAG", currency: "GBp", price: 250, marketCap: 12_500_000_000 });
+    const london = newest(createTestFinancials({ quote: pence, fundamentals: { marketCap: 12.5e9, marketCapCurrency: "GBP" } }), gbp, 2);
+    expect([london.price, london.marketCap]).toEqual([2.5, 12.5e9]);
+    expect(read(london)).toEqual([2.5 / 0.2, 12.5e9 / 30e9, 1e9 / 12.5e9]);
+    // The quote's own cap under GBp is no cap (selectMarketCapitalization), and one under GBX may be in pounds: period end.
+    const periodEnd = [2 / 0.2, (2 * 5e9) / 30e9, 1e9 / (2 * 5e9)];
+    expect(read(newest(createTestFinancials({ quote: pence }), gbp, 2))).toEqual(periodEnd);
+    expect(read(newest(createTestFinancials({ quote: { ...pence, currency: "GBX" } }), gbp, 2))).toEqual(periodEnd);
+
+    // No cap at all: the price alone is not taken, so P/E and P/S share the period end's close.
+    const usd = { date: "TTM", currency: "USD", eps: 5, totalRevenue: 400, freeCashFlow: 40, ordinarySharesNumber: 10 } as FinancialStatement;
+    const capless = newest(createTestFinancials({ quote: createTestQuote({ price: 120 }) }), usd, 90);
+    expect([capless.price, capless.marketCap]).toEqual([90, undefined]);
+    expect(read(capless)).toEqual([90 / 5, 900 / 400, 40 / 900]);
+  });
+
   test("a missing line reads not reported and a meaningless denominator reads N/M, never zero", () => {
     // Filers such as Apple stopped tagging interest expense after FY2023.
     const untagged = evaluateRatio(ratio("interest-coverage"), period({ date: "2024-09-28", operatingIncome: 123 }));
@@ -235,8 +277,7 @@ describe("financial ratios", () => {
       ebitda: ebitda * B, ordinarySharesNumber: 4.9 * B,
     });
     const annual = (...annualStatements: FinancialStatement[]) => createTestFinancials({
-      // No quote price: the newest column too is priced at its period end's close (todaysRatioPricing).
-      quote: createTestQuote({ symbol: "IAG", currency: annualStatements[0]!.currency!, price: undefined }), annualStatements, quarterlyStatements: [],
+      quote: createTestQuote({ symbol: "IAG", currency: annualStatements[0]!.currency! }), annualStatements, quarterlyStatements: [],
     });
     const iag = annual(year("2023-12-31", 7.115, undefined, 6.806, 6.214), year("2024-12-31", 8.699, 8.646, 9.799, 6.829), year("2025-12-31", 7.272, 6.995, 8.29, 7.951));
     const leverage = RATIO_TABS.find((tab) => tab.key === "leverage")!;
@@ -341,8 +382,7 @@ describe("financial ratios", () => {
       quarter("2025-12-31", 3.0, 30, 105, 10), quarter("2026-03-31", 3.0, 30, 110, 12), quarter("2026-06-30", 3.5, 35, 115, 14),
     ].map((row) => ({ ...row, ...overrides[row.date] }));
     const build = (rows = quarters()) => createTestFinancials({
-      // No quote price: the newest column too is priced at its period end's close (todaysRatioPricing).
-      quote: createTestQuote({ symbol: "TEST", currency: "USD", price: undefined }),
+      quote: createTestQuote({ symbol: "TEST", currency: "USD" }),
       annualStatements: [{ date: "2025-12-31", currency: "USD", eps: 10.2, ebitda: 101, totalRevenue: 392, freeCashFlow: 30, ordinarySharesNumber: 10, totalDebt: 50, cashCashEquivalentsAndShortTermInvestments: 20 }],
       quarterlyStatements: rows,
     });

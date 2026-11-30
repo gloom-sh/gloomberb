@@ -41,6 +41,18 @@ export function createValuationCurrencyContext(financials: TickerFinancials, fx?
       const rate = rateFor(row, date);
       return rate == null ? null : price * rate;
     },
+    /**
+     * An amount in `currency` (a market cap, say) in the row's units: scaled where only the unit differs, else at the
+     * close on or before `date` of the FX histories loaded. Null where the row is another listing's or no close is on file.
+     */
+    amountInStatementUnits(row: FinancialStatement, amount: number, currency: string, date = row.date.slice(0, 10)): number | null {
+      if (!listingOwnsRow(financials.statementScope, row)) return null;
+      const from = knownUnit(currency), unit = statementUnit(row);
+      if (!from || !unit) return null;
+      if (from.currency === unit.currency) return amount * unit.divisor / from.divisor;
+      const close = fx && crossFxCloseOnOrBefore(fx, from.currency, unit.currency, date);
+      return close ? amount * close.rate * unit.divisor / from.divisor : null;
+    },
     warning(rows: readonly FinancialStatement[], dateOf = (row: FinancialStatement) => row.date.slice(0, 10)): string | undefined {
       const incompatible = rows.filter((row) => rateFor(row, dateOf(row)) == null);
       if (!incompatible.length) return undefined;

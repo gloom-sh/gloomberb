@@ -24,7 +24,9 @@ export const debtMaturitiesCache = createPluginCache<DebtMaturitiesPayload>({
   source: "gloom-cloud",
   // 2: payloads that can hold a schedule in its filing's own bands, so an
   // answer cached before them (one that left the schedule out) is asked again.
-  schemaVersion: 2,
+  // 3: a debt-free 10-K newer than every schedule answers no debt, so a ladder
+  // cached before it (Dynatrace's, Palantir's) is asked again too.
+  schemaVersion: 3,
   policy: { staleMs: 6 * 60 * 60_000, expireMs: 14 * 24 * 60 * 60_000 },
 });
 const BUCKET_IDS = [

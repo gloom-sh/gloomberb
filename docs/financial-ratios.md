@@ -125,7 +125,7 @@ Liquidity's two runway rows say how many months available cash and short-term in
 
 ## Valuation at the period end
 
-The Valuation tab's newest column (TTM, else the latest year or quarter) is priced today, at the regular session's price and the market cap `RV` and the screener divide by, so its P/E, EV/EBITDA, P/S, P/B and FCF yield match theirs. Without a quote price it is priced at its period end like the others.
+The Valuation tab's newest column (TTM, else the latest year or quarter) is priced today, at the regular session's price and the market cap `RV` and the screener divide by, so its P/E, EV/EBITDA, P/S, P/B and FCF yield match theirs. It takes today's price only together with today's cap, both in the statements' currency: without either (no quote, no cap, or a cap or a rate it cannot convert yet) the whole column is priced at its period end like the others.
 
 Every older column is priced at its own period end, not today:
 

@@ -3,6 +3,7 @@ import type { CompanyProfile, FinancialStatement, PricePoint, TickerFinancials }
 import { MISSING_VALUE, formatNumber, pickUnit } from "../../../../utils/format";
 import { pricePointIntegrity } from "../../../../utils/price-history-integrity";
 import { viewMarketCapitalization } from "../../../../utils/market-capitalization";
+import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { regularSessionValuationPrice } from "../../../../market-data/quotes/regular-session-valuation";
 import { formatPerShareNumber } from "../../../../utils/reported-money";
 import { normalizeLookupToken } from "../../../../utils/lookup-token";
@@ -977,8 +978,10 @@ export function oldestRatioPeriodEnd(statements: readonly FinancialTableStatemen
 }
 
 export interface TodaysRatioPricing {
-  price: RatioAmount;
-  marketCap: RatioAmount;
+  /** Today's regular-session price in the statement's units. */
+  price: number;
+  /** Today's market cap in the statement's units. */
+  marketCap: number;
 }
 
 const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && { price: pricing.price, marketCap: pricing.marketCap };
@@ -987,8 +990,13 @@ const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && { p
  * The newest column's price and market cap (TTM, else the latest year or quarter with its trailing year): today's
  * quote and the cap RV and the screener's earnings and FCF yields divide by (viewMarketCapitalization), so its P/E,
  * EV/EBITDA, P/S, P/B and FCF yield read as theirs do: Dynatrace's TTM FCF yield is its 578.7M over today's cap, not
- * over its 30 Sep close times its 30 Sep shares. Older columns stay priced at their period ends. Undefined without a
- * quote price, when the newest column keeps its period end's close too.
+ * over its 30 Sep close times its 30 Sep shares. Older columns stay priced at their period ends.
+ *
+ * Both or neither: undefined, so the whole column keeps its period end's close, unless the price and the cap are each
+ * usable in the statement's units. A receipt's cap served in its home currency is read in that currency; a quote in a
+ * sub-unit (GBp, ZAc) is scaled to the statement's unit; a cap under a sub-unit's code (GBX, ILA) may be served in the
+ * major unit, so it is not read. While the FX closes a cross-currency column needs are loading, the period-end price
+ * reads loading for the column, as every other column does.
  */
 export function todaysRatioPricing(
   financials: Pick<TickerFinancials, "quote" | "fundamentals">,
@@ -998,19 +1006,16 @@ export function todaysRatioPricing(
 ): TodaysRatioPricing | undefined {
   // RV's price: the regular session's, never an after-hours print, and none from a stale quote.
   const quote = financials.quote?.stale === true ? undefined : financials.quote;
-  const price = regularSessionValuationPrice(quote);
-  if (price == null) return undefined;
-  const inUnits = (value: number | null | undefined): RatioAmount =>
-    typeof value === "number" && Number.isFinite(value) && value > 0
-      ? currencies.priceInStatementUnits(statement, value, today) ?? "no-price"
-      : "no-price";
-  const cap = viewMarketCapitalization(quote, financials.fundamentals, price);
-  return {
-    price: inUnits(price),
-    // A cap in another unit than the quote's would be scaled as a price is not.
-    marketCap: cap && cap.currency === quote?.currency ? inUnits(cap.value) : "no-price",
-  };
+  const quoted = regularSessionValuationPrice(quote);
+  if (!positive(quoted)) return undefined;
+  const cap = viewMarketCapitalization(quote, financials.fundamentals, quoted);
+  if (!cap || !positive(cap.value) || resolveCurrencyUnit(cap.currency).divisor !== 1) return undefined;
+  const price = currencies.priceInStatementUnits(statement, quoted, today);
+  const marketCap = currencies.amountInStatementUnits(statement, cap.value, cap.currency, today);
+  return positive(price) && positive(marketCap) ? { price, marketCap } : undefined;
 }
+
+const positive = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
 
 /**
  * A ratio tab for reports: the pane's columns and math, every ratio expanded.
