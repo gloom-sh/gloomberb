@@ -244,10 +244,14 @@ class QuoteGatherer {
  * listing of a batch) and per ticker change lookup, which every read draws
  * on. `listLookups`: a unit per query of a batched search and per hundred
  * symbols of a batched ticker change lookup, a pasted list's own. A little of
- * each is left for the requests a lookup makes beside these (a profile).
+ * each is left for the requests a lookup makes beside these (a profile): the
+ * service holds a signed-out address to 600 shared units and 300 list units a
+ * minute. A list of three hundred names spends about 430 shared units (a
+ * quote each, and the delisted ones asked again alone), so a shared allowance
+ * of half the service's made it wait out the minute halfway through.
  */
 const SIGNED_OUT_ALLOWANCE = {
-  shared: { units: 280, windowMs: 60_000 },
+  shared: { units: 560, windowMs: 60_000 },
   listLookups: { units: 280, windowMs: 60_000 },
 } as const;
 
