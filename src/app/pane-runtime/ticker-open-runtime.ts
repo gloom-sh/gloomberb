@@ -24,6 +24,7 @@ import type { PaneDef, PinTickerOptions } from "../../types/plugin";
 import type { BrokerContractRef } from "../../types/instrument";
 import {
   resolveTickerOpenTarget,
+  savedListingRow,
   tickerOpenFailureMessage,
   type TickerOpenTarget,
 } from "../../tickers/open-target";
@@ -163,10 +164,12 @@ export function useAppTickerOpenRuntime({
     rawSymbol: string,
     publicOnly = false,
     canPresentFeedback: () => boolean = () => true,
+    /** The venue of the listing the caller shows under the symbol (`PinTickerOptions.exchange`). */
+    exchange?: string,
   ): Promise<TickerOpenTarget | null> => {
     try {
       const target = await resolveTickerOpenTarget({
-        query: rawSymbol, publicOnly,
+        query: rawSymbol, publicOnly, exchange,
         tickers: stateRef.current.tickers,
         dataProvider,
         tickerRepository,
@@ -308,7 +311,8 @@ export function useAppTickerOpenRuntime({
     if (paneType !== TICKER_RESEARCH_PANE_ID || !paneDef || !symbol || options?.instrument || options?.reusePaneId) return null;
     const state = stateRef.current;
     const layout = state.config.layout;
-    if (savedTickerForQuery(rawSymbol, state.tickers)) return null;
+    if (savedTickerForQuery(rawSymbol, state.tickers)
+      || (options?.exchange !== undefined && savedListingRow(rawSymbol, options.exchange, state.tickers))) return null;
     if (!options?.forceNewPane && layout.instances.some((instance) => instance.paneId === paneType
       && instance.binding?.kind === "fixed" && instance.binding.symbol === symbol && isPaneInLayout(layout, instance.instanceId))) return null;
     const binding: PaneBinding = {
@@ -428,14 +432,14 @@ export function useAppTickerOpenRuntime({
       // The pane of a ticker found over the network shows now, not once the lookup answers.
       const ahead = openPaneAhead(rawSymbol, options);
       if (!ahead) {
-        target = await resolveOpenTickerTarget(rawSymbol, options?.instrument === null);
+        target = await resolveOpenTickerTarget(rawSymbol, options?.instrument === null, undefined, options?.exchange);
         if (target) placePinnedTickerTarget(target, options, rawSymbol);
       } else {
         // Cleared once it settles, so no frame between says no ticker is selected.
         try {
           // A failure, or the choice of listings, is said only while the pane still waits: one closed was given up.
           target = await resolveOpenTickerTarget(rawSymbol, options?.instrument === null,
-            () => isPaneAheadInPlace(stateRef.current.config.layout, ahead));
+            () => isPaneAheadInPlace(stateRef.current.config.layout, ahead), options?.exchange);
           placed = settlePaneAhead(ahead, target, options, rawSymbol);
         } finally {
           ahead.stopOpening();

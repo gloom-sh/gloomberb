@@ -25,8 +25,9 @@ export {
 export function usePluginTickerActions() {
   const { runtime } = usePluginRenderContext();
   const sourcePaneId = useOptionalPaneInstanceId();
-  const navigateTicker = useCallback((symbol: string) => {
-    runtime.navigateTicker(symbol, { sourcePaneId });
+  // `exchange`: the venue of the listing the pane shows under the symbol (`PinTickerOptions.exchange`).
+  const navigateTicker = useCallback((symbol: string, options?: { exchange?: string }) => {
+    runtime.navigateTicker(symbol, { sourcePaneId, ...(options?.exchange !== undefined ? { exchange: options.exchange } : {}) });
   }, [runtime, sourcePaneId]);
   return {
     pinTicker: runtime.pinTicker,

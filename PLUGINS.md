@@ -1087,6 +1087,7 @@ ctx.focusPane("my-pane");              // Move focus to a pane
 ctx.pinTicker("AAPL");                 // Open or focus a fixed Ticker Research pane for AAPL
 ctx.pinTicker("AAPL", { floating: true, paneType: "ticker-research", forceNewPane: true });
 ctx.pinTicker("AAPL", { tabId: "my-research-tab", tabState: { myTabRequest: requestToken } });
+ctx.pinTicker(row.metadata.ticker, { exchange: row.metadata.exchange }); // A saved row opens its own listing (AAA held on ASX), not the US one bare AAA means
 ctx.createPaneFromTemplate("quote-monitor-new", { symbol: "AAPL" });
 ```
 
