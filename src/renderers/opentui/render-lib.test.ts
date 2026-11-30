@@ -3,7 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "os";
 import { join } from "path";
 
+import { StyledText } from "../../ui/host";
 import { loadRenderLibWith, RenderLibUnavailableError, type RenderLibLoadOptions } from "./render-lib";
+import { mapTextContent, plainTextChildren } from "./text-content";
 
 const scratch: string[] = [];
 
@@ -126,5 +128,26 @@ describe("loadRenderLibWith", () => {
     const fromPackage = setup();
     expect(() => loadRenderLibWith({ ...fromPackage.options, embeddedPath: null })).not.toThrow();
     expect(existsSync(fromPackage.options.cacheDir)).toBe(false);
+  });
+});
+
+// Text another person or a server wrote (a chat message, a headline, a share's
+// title) is drawn through these. An OSC 52 clipboard write or a screen clear
+// inside it must reach the terminal as text, never as a sequence it runs.
+describe("terminal text", () => {
+  test("no ESC, BEL or one-byte CSI reaches a cell from content, styled chunks or children; breaks, tabs and wide characters stay", () => {
+    const dirty = "before\u001b]52;c;Zm9v\u0007mid\u001b[2Jafter\u009b2J";
+    const clean = "before]52;c;Zm9vmid[2Jafter2J";
+    expect(mapTextContent(dirty)).toBe(clean);
+
+    const styled = mapTextContent(new StyledText([{ text: dirty, fg: "#ff0000" }, { text: "ok" }])) as { chunks: Array<{ text: string }> };
+    expect(styled.chunks.map((chunk) => chunk.text)).toEqual([clean, "ok"]);
+
+    const element = { type: "span", props: {} };
+    expect(plainTextChildren(["by ", dirty, element, ["nested ", dirty]] as never)).toEqual(["by ", clean, element, ["nested ", clean]]);
+    const untouched = ["a", "b"];
+    expect(plainTextChildren(untouched)).toBe(untouched);
+
+    expect(mapTextContent("日本 🚀\ttab\nnext line")).toBe("日本 🚀\ttab\nnext line");
   });
 });

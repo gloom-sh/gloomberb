@@ -216,7 +216,13 @@ export async function handleHttpProxy(request: Request, options: HttpProxyOption
   try {
     result = await fetchCheckingRedirects(target.url, init, {
       fetch: fetchUpstream,
-      check: (url) => validateProxyTarget(url, hosts),
+      // Every hop passes the checks the first URL passed: a signed-out caller
+      // is held to the signed-out routes wherever a redirect points.
+      check: (url, method) => {
+        const hop = validateProxyTarget(url, hosts);
+        if ("error" in hop || admission.signedIn || signedOutRouteAllows(hop.url, method, signedOutRoutes)) return hop;
+        return { error: "Sign in to Gloom to follow it.", status: 401 };
+      },
       signal,
     });
   } catch (error) {

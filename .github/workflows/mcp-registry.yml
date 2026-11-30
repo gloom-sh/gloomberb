@@ -48,8 +48,10 @@ defaults:
 jobs:
   publish:
     name: Publish the listing
-    # Only from main in this repository, started (and re-run) by the account
-    # that publishes the listing, matched by its account id as well as its login.
+    # Only from main in this repository, by the account that publishes the
+    # listing. The run's actor (who started its first attempt) is matched by
+    # login and account id; whoever starts this attempt, a re-run included, is
+    # matched by login alone, as GitHub gives no account id for it.
     if: >-
       github.event_name == 'workflow_dispatch' &&
       github.repository == 'gloom-sh/gloomberb' &&
