@@ -1,22 +1,26 @@
 import type { GloomPluginContext } from "../../../types/plugin";
+import { requestCalendarRelease } from "../econ/focus";
+import type { EconEvent } from "../econ/types";
 import { descriptionPin } from "../shared/description-pin";
 import { readFiredAlerts, type FiredAlertInput } from "./fired-log";
 import { requestAlertFocus, type AlertFocusTab } from "./focus";
 import { isResearchAlertKind } from "./research-rules";
 
-/** A rule that went off: its row in ALRT, and the listing it is on when it is on one. */
+/** A rule that went off: its row in ALRT, and the listing or the release it is about. */
 export interface FiredRule {
   tab: AlertFocusTab;
   ruleId: string;
   /** None for a rule on no listing: an economic release, CPI, FOMC. */
   symbol?: string;
   exchange?: string;
+  /** An economic release's row in the calendar, by the row's id, when the calendar lists it. */
+  release?: string;
 }
 
-/** What opens a listing's DES and the alerts pane, from a pane's hooks or a plugin's own context. */
+/** What opens a listing's DES and shows a pane, from a pane's hooks or a plugin's own context. */
 export interface FiredRuleHost {
   openListing(symbol: string, exchange?: string): void;
-  showAlerts(): void;
+  showPane(paneId: string): void;
 }
 
 /**
@@ -44,24 +48,32 @@ export function firedRuleFromLog(log: unknown, ruleId: string): FiredRule {
 
 /**
  * Opens what a rule that went off is about, the same from its toast, a clicked browser banner and its line in
- * Unread: its listing in Ticker Research, as DES opens it, or ALRT for a rule on no listing. Either way ALRT is
- * on the rule's row, now or when it next opens, where `m` re-arms it and `n` sets its next level. A rule deleted
- * since still opens its listing, and leaves ALRT's selection alone.
+ * Unread: its listing in Ticker Research, as DES opens it; an economic release on its row in the calendar, where
+ * its figures sit beside consensus and prior; ALRT for a rule on neither, a date the calendar does not list yet.
+ * In every case ALRT is on the rule's row, now or when it next opens, where `m` re-arms it and `n` sets its next
+ * level. A rule deleted since still opens its listing, and leaves ALRT's selection alone.
  */
 export function openFiredRule(host: FiredRuleHost, fired: FiredRule): void {
   requestAlertFocus({ tab: fired.tab, id: fired.ruleId });
   if (fired.symbol) host.openListing(fired.symbol, fired.exchange);
-  else host.showAlerts();
+  else if (fired.release) {
+    requestCalendarRelease(fired.release);
+    host.showPane("econ-calendar");
+  } else host.showPane("alerts");
 }
 
 type FiredRuleContext = Pick<GloomPluginContext, "getTicker" | "pinTicker" | "showPane">;
 
-/** The action every fired alert's notification carries, whatever its kind. */
+/**
+ * The action every fired alert's notification carries, whatever its kind. `release` is the calendar's row for the
+ * release an alert on one is about: its date's reminder and its figures both open on it.
+ */
 export function firedAlertAction(
   ctx: FiredRuleContext,
   entry: Pick<FiredAlertInput, "kind" | "ruleId" | "symbol" | "exchange">,
+  release?: Pick<EconEvent, "id"> | null,
 ): { label: string; onClick: () => void } {
-  const fired = firedRuleOf(entry);
+  const fired: FiredRule = { ...firedRuleOf(entry), ...(release ? { release: release.id } : {}) };
   return {
     label: "Open",
     onClick: () => openFiredRule({
@@ -69,7 +81,7 @@ export function firedAlertAction(
         const pin = descriptionPin(symbol, exchange, (saved) => ctx.getTicker(saved)?.metadata.exchange);
         ctx.pinTicker(pin.symbol, pin.options);
       },
-      showAlerts: () => ctx.showPane("alerts"),
+      showPane: (paneId) => ctx.showPane(paneId),
     }, fired),
   };
 }

@@ -127,7 +127,7 @@ export function useOpenFiredAlert(): (ruleId: string) => void {
   const { runtime } = usePluginRenderContext();
   return useCallback((ruleId: string) => {
     openFiredRule(
-      { openListing, showAlerts: () => showPane("alerts") },
+      { openListing, showPane },
       firedRuleFromLog(runtime.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY), ruleId),
     );
   }, [openListing, runtime, showPane]);

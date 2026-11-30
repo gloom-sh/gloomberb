@@ -7,6 +7,7 @@ import { parseAlertCommandValues } from "./command";
 import { appendFiredAlert, type FiredAlertInput } from "./fired-log";
 import { firedAlertAction, firedRuleFromLog, openFiredRule } from "./fired-open";
 import { clearAlertFocus, getAlertFocus } from "./focus";
+import { clearCalendarReleaseRequest, getCalendarReleaseRequest } from "../econ/focus";
 import { eventRuleNextLevel, levelRuleNextLevel } from "./next-level";
 import { createResearchAlert } from "./research-builder";
 import { readResearchRule } from "./research-rules";
@@ -147,10 +148,11 @@ describe("a fired alert's notification", () => {
     } as unknown as Parameters<typeof firedAlertAction>[0];
     return { ctx, opened };
   };
-  const open = (entry: FiredAlertInput, saved?: Record<string, string>) => {
+  const open = (entry: FiredAlertInput, saved?: Record<string, string>, release?: { id: string } | null) => {
     clearAlertFocus();
+    clearCalendarReleaseRequest();
     const { ctx, opened } = host(saved);
-    const action = firedAlertAction(ctx, entry);
+    const action = firedAlertAction(ctx, entry, release);
     expect(action.label).toBe("Open");
     action.onClick();
     return { opened, focus: getAlertFocus() };
@@ -168,9 +170,20 @@ describe("a fired alert's notification", () => {
     expect(open(fired({ kind: "earnings_date", ruleId: "f", symbol: "NVDA", exchange: "US" })).opened).toEqual([["NVDA", null, "ticker-research"]]);
   });
 
-  test("opens ALRT on its row when it is on no listing, and a deleted rule's listing from the device's log", () => {
-    expect(open(fired({ kind: "calendar_event", ruleId: "cpi" }))).toEqual({ opened: ["alerts"], focus: { tab: "events", id: "cpi" } });
-    expect(open(fired({ kind: "macro_event", ruleId: "fomc" })).opened).toEqual(["alerts"]);
+  test("opens a release on its calendar row, ALRT's row with no listing or row, and a deleted rule's listing from the device's log", () => {
+    // A release's reminder and its figures name the calendar's row: ECO on that row, with the rule selected in ALRT
+    // for when it opens, where re-arm is one key away.
+    expect(open(fired({ kind: "calendar_event", ruleId: "pmi" }), undefined, { id: "row-pmi" }))
+      .toEqual({ opened: ["econ-calendar"], focus: { tab: "events", id: "pmi" } });
+    expect(getCalendarReleaseRequest()).toBe("row-pmi");
+    expect(open(fired({ kind: "macro_event", ruleId: "cpi", value: 3.1, unit: "%" }), undefined, { id: "row-cpi" }).opened).toEqual(["econ-calendar"]);
+    expect(getCalendarReleaseRequest()).toBe("row-cpi");
+    // A date the calendar does not list yet has no row to land on: ALRT, on the rule, and the calendar is asked nothing.
+    expect(open(fired({ kind: "macro_event", ruleId: "fomc" }), undefined, null)).toEqual({ opened: ["alerts"], focus: { tab: "events", id: "fomc" } });
+    expect(open(fired({ kind: "calendar_event", ruleId: "pmi" })).opened).toEqual(["alerts"]);
+    expect(getCalendarReleaseRequest()).toBeNull();
+    // An earnings alert is on a company, so its listing, whatever the calendar holds.
+    expect(open(fired({ kind: "earnings_date", ruleId: "ern", symbol: "NVDA" }), undefined, null).opened).toEqual([["NVDA", null, "ticker-research"]]);
 
     // A missed notice names its rule alone: the newest time it fired says where, whether the rule is still there or not.
     const log = appendFiredAlert(
@@ -179,7 +192,7 @@ describe("a fired alert's notification", () => {
     );
     expect(firedRuleFromLog(log, "gone")).toEqual({ tab: "prices", ruleId: "gone", symbol: "BHP:ASX", exchange: "ASX" });
     const calls: string[] = [];
-    const pane = { openListing: (symbol: string, exchange?: string) => calls.push(`${symbol}|${exchange ?? ""}`), showAlerts: () => calls.push("alerts") };
+    const pane = { openListing: (symbol: string, exchange?: string) => calls.push(`${symbol}|${exchange ?? ""}`), showPane: (id: string) => calls.push(id) };
     openFiredRule(pane, firedRuleFromLog(log, "gone"));
     // With nothing kept of it, ALRT itself, as before.
     openFiredRule(pane, firedRuleFromLog([], "unknown"));
