@@ -23,7 +23,7 @@ export interface FreeRoute {
   /**
    * The same route as the pane's wall names it, in a few words finishing
    * "Free: ..." with no period: the function a reader of the app opens
-   * (`SEC lists the 8-Ks with their items`), or the page.
+   * (`SEC lists the 8-Ks, each with its items`), or the page.
    */
   wall(ticker: string): string;
   /**
@@ -178,7 +178,7 @@ export function knownLockOffer(pane: Pick<ProLock, "free" | "noneFor">, symbol: 
 
 /** What a pane's wall says for its lock: one line under its ask, or the one sentence in its place. */
 export interface LockWallCopy {
-  /** Names the free route, as a wall's hint or the end of its message: "Free: SEC lists the 8-Ks with their items." */
+  /** Names the free route, as a wall's hint or the end of its message: "Free: SEC lists the 8-Ks, each with its items." */
   free?: string;
   /** Replaces the wall for a symbol no plan reads anything for: no sign-up, no upgrade. */
   none?: string;
