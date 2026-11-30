@@ -10,7 +10,7 @@ import { evidenceDate, evidenceLabel, isUnconfirmed, matchesSupplyOptions, suppl
 import { fetchSupplyGraph, graphOptions } from "./graph-client";
 import { entityTicker, exposureLabel, graphDisclosureDates, pathLabel, supplyDisplayName } from "./graph-model";
 import { graphEvidenceRow } from "./graph-evidence";
-import { counterpartyKind, counterpartyName, disclosedValue, disclosureText, earlierRows, isRelatedParty, isTaggedFact, knownSupplyPeriod, lockedDisclosures, nativeValue, periodText, relationshipLabel, shareParts, supplyEmptyText, supplyPreviewNote,
+import { counterpartyKind, counterpartyName, disclosedValue, disclosureText, earlierRows, isRelatedParty, isTaggedFact, knownSupplyPeriod, lockedDisclosures, mergeCompanyRows, nativeValue, periodText, relationshipLabel, shareParts, supplyEmptyText, supplyPreviewNote,
   supplyRoleCounts } from "./model";
 
 /**
@@ -192,7 +192,8 @@ export const supplyChainHeadless: HeadlessPaneDefinition<"bundle"> = {
     const views: ("says" | "names")[] = requested ? [requested] : ["says", "names"];
     const viewTitle = (view: "says" | "names") => view === "says" ? `${data.symbol} says` : `Names ${data.symbol}`;
     const sections = args.options.tab === "directories" ? [] : views.flatMap((view): HeadlessBundleSection[] => {
-      const shown = (rows: SupplyRow[]) => rows.filter((row) => matchesSupplyOptions(row, options));
+      // One row per company and role, as the pane's table reads them.
+      const shown = (rows: SupplyRow[]) => mergeCompanyRows(rows.filter((row) => matchesSupplyOptions(row, options)));
       const parts = [
         { title: viewTitle(view), rows: shown(data[view]).filter((row) => !isUnconfirmed(row)).map(record) },
         { title: `${viewTitle(view)} | Unconfirmed`, rows: shown(data[view]).filter(isUnconfirmed).map(record) },

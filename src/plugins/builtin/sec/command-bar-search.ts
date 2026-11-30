@@ -7,11 +7,11 @@ import type {
   GloomPluginContext,
 } from "../../../types/plugin";
 import { formatShortDate } from "../../../utils/datetime-format";
-import { secFilingItemCodes } from "../../../utils/sec";
+import { secFilingItemCodes, secPaneSymbol } from "../../../utils/sec";
 import { getFilingColumnText } from "./model";
 import { logFailure } from "../../../utils/log-failure";
 
-const SEC_TEMPLATE_ID = "sec-pane";
+export const SEC_PANE_TEMPLATE_ID = "sec-pane";
 const FILING_ROW_LIMIT = 4;
 /**
  * The issuer's most recent filings, one page of Gloom Cloud's list. Enough to
@@ -111,7 +111,7 @@ const focusListeners = new Map<string, Map<object, FocusListener>>();
  * cannot take it away from that pane.
  */
 function requestSecFilingFocus(symbol: string, accessionNumber: string): void {
-  const key = symbol.toUpperCase();
+  const key = secPaneSymbol(symbol);
   const listeners = focusListeners.get(key) ?? new Map<object, FocusListener>();
   pendingFocus.set(key, { accessionNumber, at: Date.now(), told: new Set(listeners.keys()) });
   for (const listener of listeners.values()) listener(accessionNumber);
@@ -127,14 +127,14 @@ export function openSecFilingInPane(
   accessionNumber: string,
 ): void {
   requestSecFilingFocus(symbol, accessionNumber);
-  void ctx.createPaneFromTemplate(SEC_TEMPLATE_ID, { symbol });
+  void ctx.createPaneFromTemplate(SEC_PANE_TEMPLATE_ID, { symbol: secPaneSymbol(symbol) });
 }
 
 export function useSecFilingFocusRequest(symbol: string | null | undefined, onFocus: FocusListener): void {
   const [view] = useState(() => ({}));
   useEffect(() => {
     if (!symbol) return;
-    const key = symbol.toUpperCase();
+    const key = secPaneSymbol(symbol);
     const listeners = focusListeners.get(key) ?? new Map<object, FocusListener>();
     listeners.set(view, onFocus);
     focusListeners.set(key, listeners);

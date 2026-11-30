@@ -7,11 +7,12 @@ import { usePaneResource } from "../shared/pane-resource";
 import { RatioBar } from "../../../components/ui/ratio-bar";
 import { useInputCapture, usePaneInstance, usePaneSettingValue, usePluginAppActions, usePluginPaneState, useShortcut } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
-import { Box, ScrollBox, Text, TextAttributes, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
+import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { SignInWall } from "../cloud/auth-actions";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useOpenDescription } from "../shared/open-description";
 import { UpgradeLabel } from "../shared/locked-rows";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { cachedGraph, graphOptions, loadGraph, validateGraph } from "./graph-client";
 import { entityKey, entityLabel, entityTicker, exposureLabel, graphDisclosureDates, pathLabel, relatedPartyLink, supplyDisplayName } from "./graph-model";
@@ -57,7 +58,7 @@ function GraphInputs({ options, focused, width, onSave, onCancel }: { options: G
   </Box></ScrollBox>;
 }
 function PathEvidence({ data, path, width, focused, onRecenter }: { data: GraphPayload; path: GraphPath; width: number; focused: boolean; onRecenter: (entity: SupplyEntity) => void }) {
-  const colors = useThemeColors(), host = useRendererHost();
+  const colors = useThemeColors(), openFilingLink = useOpenFilingLink();
   const desktop = !!useUiCapabilities().nativePaneChrome;
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   useShortcut(event => {
@@ -102,7 +103,9 @@ function PathEvidence({ data, path, width, focused, onRecenter }: { data: GraphP
             </> : null}
             {native || row.usd !== null ? <KeyValueRow label="Disclosed value" value={disclosedValue(row)} labelWidth={20} /> : null}
             {native && row.usd !== null ? <KeyValueRow label="USD amount" value={dollars(row)} labelWidth={20} /> : null}
-            <SupplySources row={row} width={width} onOpenSource={url => void host.openExternal(url)} />
+            {/* A filing opens in the SEC pane under its reporting company's listing; any other source in the browser. */}
+            <SupplySources row={row} width={width} sourceButtons onOpenSource={url => openFilingLink(url, { symbol: row.reportingEntity.ticker ? entityKey(row.reportingEntity) : null,
+              accession: url === row.filingUrl ? row.accession : null })} />
           </Box>;
         })}
         <ActionRow label={`Recenter on ${entityLabel(to)}`} onPress={() => onRecenter(to)} />

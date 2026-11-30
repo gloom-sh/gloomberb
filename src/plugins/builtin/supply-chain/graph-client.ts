@@ -66,7 +66,17 @@ export function validateGraph(data: GraphPayload, requestedCutoff?: string): Gra
       throw new Error(`Supply chain graph returned disclosures published after ${cutoff}; none are shown.`);
     }
   }
-  return { ...data, links: data.links.map(link => ({ ...link, evidence: link.evidence.map(item => {
+  // A partner or competitor link has no direction, so the server reaches the company over it both ways round:
+  // the same route listed twice (SMCI's Cisco). A company reached by two different routes keeps both.
+  const route = (path: GraphPath) => [path.nodeIds, path.linkIds];
+  const routes = new Set<string>();
+  const related = data.related.filter(reach => {
+    const key = JSON.stringify([reach.entityId, route(reach.bestPath), route(reach.shortestPath)]);
+    if (routes.has(key)) return false;
+    routes.add(key);
+    return true;
+  });
+  return { ...data, related, links: data.links.map(link => ({ ...link, evidence: link.evidence.map(item => {
     const row = normalizeSupplyRow(graphEvidenceRow(item));
     return { ...item, trustTier: row.tier, quote: row.quote, quoteLanguage: row.quoteLanguage, quoteGloss: row.quoteGloss,
       pctOfRevenue: row.pctOfRevenue, pctBasis: row.pctBasis, pctScope: row.pctScope,

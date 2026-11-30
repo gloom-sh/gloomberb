@@ -1,6 +1,6 @@
 import type { TickerRecord } from "../types/ticker";
 import { tickerHasListingSuffix } from "../sources/listing-symbols";
-import { canonicalExchange, exchangeLabel, isUsEquityExchange, parsePublicTickerKey, publicTickerKey, resolveExchangeTimeZone } from "./exchanges";
+import { canonicalExchange, canonicalTickerKey, exchangeLabel, isUsEquityExchange, isUsListingExchange, parsePublicTickerKey, publicTickerKey, resolveExchangeTimeZone } from "./exchanges";
 import { shortListingTitle } from "../tickers/company-name";
 
 /** Order-routing destinations, not listings. */
@@ -274,4 +274,76 @@ export function secFilingItemCodes(items: string | null | undefined): string | n
     .map((code) => code.trim())
     .filter((code) => /^\d{1,2}\.\d{2}$/.test(code));
   return codes.length > 0 ? codes.join(",") : null;
+}
+
+/**
+ * An accession number as EDGAR prints it, `0001375365-26-000022`, from either
+ * form it is written in: dashed, or the eighteen digits of a filing's folder.
+ * Null for anything else.
+ */
+export function secAccessionNumber(value: string | null | undefined): string | null {
+  const text = value?.trim() ?? "";
+  const match = /^(\d{10})-(\d{2})-(\d{6})$/.exec(text) ?? /^(\d{10})(\d{2})(\d{6})$/.exec(text);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
+}
+
+const SEC_HOSTS = new Set(["sec.gov", "www.sec.gov"]);
+
+function secHost(url: string | null | undefined): URL | null {
+  try {
+    const parsed = new URL(url ?? "");
+    return /^https?:$/.test(parsed.protocol) && SEC_HOSTS.has(parsed.hostname.toLowerCase()) ? parsed : null;
+  } catch {
+    // Intentional ignore: a link that is no URL is no SEC filing.
+    return null;
+  }
+}
+
+/**
+ * The filing an EDGAR link opens, by its filer's CIK and accession: an
+ * Archives path into a filing's folder (`.../data/1375365/000137536526000022/
+ * smci-20260630.htm`), its index page or full text without the folder
+ * (`.../data/1375365/0001375365-26-000022-index.htm`, `.txt`), and either
+ * through the inline XBRL viewer (`/ix?doc=/Archives/...`). Null for any
+ * other page, a company's folder and EDGAR's company search included.
+ */
+export function secFilingLink(url: string | null | undefined): { cik: string; accession: string } | null {
+  const parsed = secHost(url);
+  if (!parsed) return null;
+  const path = parsed.pathname.replace(/\/+$/, "") === "/ix" ? parsed.searchParams.get("doc") ?? "" : parsed.pathname;
+  const match = /^\/Archives\/edgar\/data\/(\d{1,10})\/([^/]+)/i.exec(path);
+  if (!match) return null;
+  const accession = secAccessionNumber(match[2])
+    ?? secAccessionNumber(/^(\d{10}-\d{2}-\d{6})(?:-index(?:-headers)?\.html?|\.txt)$/i.exec(match[2]!)?.[1]);
+  return accession ? { cik: String(Number(match[1])), accession } : null;
+}
+
+/**
+ * The key the SEC pane is opened on and a filing awaited under: a US listing
+ * by its bare symbol, as the pane names it (SMCI:XNAS and SMCI:NASDAQ are
+ * SMCI), a listing abroad by its venue's code (SAN:XPAR is SAN:EPA).
+ */
+export function secPaneSymbol(symbol: string): string {
+  const parsed = parsePublicTickerKey(symbol);
+  return parsed.exchange && isUsListingExchange(parsed.exchange) ? parsed.symbol : canonicalTickerKey(symbol);
+}
+
+/**
+ * The SEC filing a source link opens in the app, under the listing given:
+ * the accession its EDGAR link names, else the one a row carries beside a
+ * sec.gov link or no link at all (another venue's document ids can look like
+ * one). Null opens the link in the browser: any other page, or a filing with
+ * no listing to show it under.
+ */
+export function secFilingRoute(
+  url: string | null | undefined,
+  target: { symbol?: string | null; accession?: string | null } = {},
+): { symbol: string; accession: string } | null {
+  const symbol = target.symbol?.trim();
+  if (!symbol) return null;
+  const linked = secFilingLink(url);
+  if (linked) return { symbol, accession: linked.accession };
+  if (url?.trim() && !secHost(url)) return null;
+  const accession = secAccessionNumber(target.accession);
+  return accession ? { symbol, accession } : null;
 }

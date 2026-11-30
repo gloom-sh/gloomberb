@@ -1,10 +1,10 @@
 import type { SupplyChainPayload, SupplyEvidenceItem, SupplyOptions, SupplyRole, SupplyRow } from "../../../api-client/supply-chain";
 import { currentThemeColorSet, SERIES_COLORS } from "../../../theme/series-colors";
-import { companyNameCase, shortCompanyName } from "../../../tickers/company-name";
+import { companyKey, companyNameCase, shortCompanyName } from "../../../tickers/company-name";
 import { MISSING_VALUE, clipToDisplayWidth, displayWidth } from "../../../utils/format";
 import { revenueAmount } from "../revenue-breakdown/model";
 import { countOf, freePreviewNote } from "../shared/free-preview";
-import { entityTicker, supplyDisplayName } from "./graph-model";
+import { entityKey, entityTicker, supplyDisplayName } from "./graph-model";
 import { activeRelationship, corroborationLabel, evidenceDate, evidenceLabel, isUnconfirmed, matchesSupplyOptions, trustTier } from "./trust";
 
 /** Each role's slot of the shared series palette; the buildout pane's flow draws its suppliers, customers and competitors in the same. */
@@ -235,12 +235,14 @@ export interface SupplyRoleCount { role: SupplyRole; counterparties: number; loc
  * than added to the companies.
  */
 export function supplyRoleCounts(data: Pick<SupplyChainPayload, "says" | "names" | "counts" | "earlier" | "earlierCounts">, views: readonly ("says" | "names")[], options: Required<SupplyOptions>): SupplyRoleCount[] {
+  // One company however many entities or disclosures the server files it under, as the table merges its rows.
+  const keys = companyKeys(views.flatMap((view) => data[view]));
   return SUPPLY_ROLE_ORDER.map((role) => {
     const companies = new Set<string>();
     let locked = 0;
     for (const view of views) {
       const rows = data[view].filter((row) => row.role === role);
-      for (const row of rows) if (!row.counterparty.aggregate && !isUnconfirmed(row) && matchesSupplyOptions(row, options)) companies.add(row.counterparty.id);
+      for (const row of rows) if (!row.counterparty.aggregate && !isUnconfirmed(row) && matchesSupplyOptions(row, options)) companies.add(keys.get(row)!);
       locked += Math.max(0, data.counts[view][role] - rows.length)
         + Math.max(0, (data.earlierCounts?.[view][role] ?? 0) - earlierRows(data, view).filter((row) => row.role === role).length);
     }
@@ -432,6 +434,109 @@ export function flowGroups(rows: readonly SupplyRow[]): SupplyRow[] {
     .sort((a, b) => (b.pctOfRevenue ?? -1) - (a.pctOfRevenue ?? -1));
 }
 
+/**
+ * The company each row names, one key per company: its listing (ticker and
+ * venue) when it has one, else its name without the legal form, so an issuer
+ * filed under two entities, or listed on one row and not the other, is one
+ * company. A name only one listing bears among the rows is that listing's.
+ * An undisclosed customer or a cohort is its own entity: one filing's
+ * "Customer A" is not another's.
+ */
+function companyKeys(rows: readonly SupplyRow[]): Map<SupplyRow, string> {
+  const listing = (row: SupplyRow) => row.counterparty.ticker ? `listing:${entityKey(row.counterparty).toUpperCase()}` : null;
+  const listingsById = new Map<string, Set<string>>();
+  const listingsByName = new Map<string, Set<string>>();
+  const add = (map: Map<string, Set<string>>, key: string, value: string) => map.set(key, (map.get(key) ?? new Set()).add(value));
+  for (const row of rows) {
+    const key = counterpartyKind(row) === "company" ? listing(row) : null;
+    if (!key) continue;
+    add(listingsById, row.counterparty.id, key);
+    const name = companyKey(row.counterparty.name);
+    if (name) add(listingsByName, name, key);
+  }
+  const only = (listings: Set<string> | undefined) => listings?.size === 1 ? [...listings][0]! : null;
+  return new Map(rows.map((row) => {
+    const own = `entity:${row.counterparty.id}`;
+    if (counterpartyKind(row) !== "company") return [row, own];
+    const name = companyKey(row.counterparty.name);
+    return [row, listing(row) ?? only(listingsById.get(row.counterparty.id)) ?? (name ? only(listingsByName.get(name)) ?? `name:${name}` : own)];
+  }));
+}
+
+/** A figure the row discloses: a share, an amount in its own currency, or dollars. */
+const disclosesFigure = (row: SupplyRow) => row.pctOfRevenue !== null || row.usd !== null || row.nativeAmount != null;
+
+/**
+ * A row the server sent without an evidence list, as one item of a merged
+ * row's evidence: its filing, its words, and its figure as a source value
+ * ("Share of revenue 21%"), so merging never drops what it said.
+ */
+function rowEvidence(row: SupplyRow): SupplyEvidenceItem {
+  const day = `${row.filedDate ?? row.asOf}T00:00:00.000Z`;
+  const scale = row.nativeAmount != null ? Object.entries(UNIT_SCALES).find(([, value]) => value === row.nativeScale)?.[0] : undefined;
+  const figure = row.pctOfRevenue !== null && row.pctBasis !== null ? { valueKind: `share_of_${row.pctBasis}`, value: row.pctOfRevenue, valueUnit: "percent", currency: null }
+    : row.nativeAmount != null && scale ? { valueKind: "disclosed_value", value: row.nativeAmount, valueUnit: scale, currency: row.nativeCurrency ?? null }
+    : row.usd !== null ? { valueKind: `${row.usdBasis ?? "disclosed"}_value`, value: row.usd, valueUnit: "units", currency: "USD" }
+    : { valueKind: null, value: null, valueUnit: null, currency: null };
+  return {
+    id: `row:${row.id}`, tier: trustTier(row), claimType: row.claimType ?? "disclosed", url: row.filingUrl,
+    title: [supplyDisplayName(row.reportingEntity.name), row.form ?? sourceLabel(row), row.filedDate].filter(Boolean).join(" "),
+    publisher: row.reportingEntity.name, publishedAt: day, fetchedAt: day,
+    // The row's own words were already readable in full; a tagged fact reads as the Table words it.
+    quote: disclosureText(row), quoteRights: "full", textOrigin: "publisher_text",
+    quoteLanguage: row.quoteLanguage, englishGloss: row.quoteGloss ?? null, originKey: `row:${row.id}`,
+    confidence: row.confidence, status: activeRelationship(row) ? "active" : "stale", ...figure,
+    ...(row.relatedParty !== undefined ? { relatedParty: row.relatedParty } : {}),
+  };
+}
+
+/** One sentence of one filing once: the server can attach the same passage to a row twice. */
+function distinctEvidence(items: readonly SupplyEvidenceItem[]): SupplyEvidenceItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const keys = [`id:${item.id}`, JSON.stringify([item.url.split("#")[0], (item.quote ?? "").replace(/\s+/g, " ").trim(), item.tier, item.valueKind, item.value])];
+    if (keys.some((key) => seen.has(key))) return false;
+    for (const key of keys) seen.add(key);
+    return true;
+  });
+}
+
+/** The row that speaks for a company: the best evidence, then a disclosed figure, then the latest period and filing. */
+const preferredRow = (a: SupplyRow, b: SupplyRow) => trustTier(a) - trustTier(b) || Number(disclosesFigure(b)) - Number(disclosesFigure(a))
+  || b.asOf.localeCompare(a.asOf) || evidenceDate(b).localeCompare(evidenceDate(a)) || (b.evidence?.length ?? 0) - (a.evidence?.length ?? 0) || b.confidence - a.confidence;
+
+function mergedRow(rows: readonly SupplyRow[]): SupplyRow {
+  if (rows.length === 1) return rows[0]!;
+  const primary = [...rows].sort(preferredRow)[0]!;
+  const ordered = [primary, ...rows.filter((row) => row !== primary)];
+  const corroboration = rows.some((row) => row.corroboration !== undefined) ? { corroboration: Math.max(...rows.map((row) => row.corroboration ?? 1)) } : {};
+  // A related party only when every disclosure behind the row is one, as the server labels a row.
+  const related = rows.some((row) => row.relatedParty !== undefined) ? { relatedParty: rows.every(isRelatedParty) } : {};
+  return { ...primary, ...corroboration, ...related, evidence: distinctEvidence(ordered.flatMap((row) => row.evidence?.length ? row.evidence : [rowEvidence(row)])) };
+}
+
+/**
+ * One row per company and role. The server sends a row per disclosure: SMCI's
+ * annual report names Cisco as a competitor in two passages, and NVIDIA's
+ * suppliers come once from each year's report. Those read as one row, the one
+ * `preferredRow` picks, with every disclosure behind it in its evidence.
+ * Undisclosed customers and cohorts are never merged, nor an unconfirmed lead
+ * with a confirmed row. Rows keep their order; a merged row takes its first.
+ */
+export function mergeCompanyRows(rows: readonly SupplyRow[]): SupplyRow[] {
+  const keys = companyKeys(rows);
+  const groups = new Map<string, SupplyRow[]>();
+  const order: (SupplyRow | string)[] = [];
+  for (const row of rows) {
+    if (counterpartyKind(row) !== "company") { order.push(row); continue; }
+    const key = JSON.stringify([keys.get(row), row.role, row.direction, isUnconfirmed(row)]);
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else { groups.set(key, [row]); order.push(key); }
+  }
+  return order.map((entry) => typeof entry === "string" ? mergedRow(groups.get(entry)!) : entry);
+}
+
 export interface ConcentrationPoint { period: string; date: Date; pct: number; rowId: string }
 /**
  * The largest single customer's share of the focus company's receivables at
@@ -464,9 +569,10 @@ const revenueKey = (row: SupplyRow) => JSON.stringify([row.reportingEntity.id, r
 export function flowBands(rows: SupplyRow[], limit: number, pages: Partial<Record<FlowBand, number>> = {}, focusId?: string): Record<FlowBand, FlowNode[]> {
   const grouped: Record<FlowBand, SupplyRow[]> = { suppliers: [], customers: [], related: [] };
   const seen = new Set<string>();
+  const companies = companyKeys(rows);
   for (const row of [...rows].sort((a, b) => trustTier(a) - trustTier(b) || b.asOf.localeCompare(a.asOf) || Number(b.pctOfRevenue !== null || b.usd !== null) - Number(a.pctOfRevenue !== null || a.usd !== null) || b.confidence - a.confidence)) {
     if (row.counterparty.aggregate || isUnconfirmed(row) || !activeRelationship(row)) continue;
-    const key = `${row.counterparty.id}:${row.role}`;
+    const key = `${companies.get(row)}:${row.role}`;
     if (seen.has(key)) continue;
     seen.add(key);
     grouped[row.role === "supplier" ? "suppliers" : row.role === "customer" ? "customers" : "related"].push(row);
