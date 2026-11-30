@@ -18,6 +18,7 @@ import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useQuoteBoard } from "../shared/use-quote-board";
+import { useTickerColumn } from "../shared/column-fit";
 import { useListDelayFooter } from "../shared/cloud-upgrade";
 import {
   attachMarketMoversPersistence,
@@ -69,6 +70,7 @@ const NO_SAVED_SELECTION: string[] = [];
 const SESSION_CHECK_MS = 30_000;
 const NO_QUOTES: MoverQuote[] = [];
 const moverKey = (row: Pick<ScreenerQuote, "symbol" | "exchange">) => publicTickerKey(row.symbol, row.exchange);
+const rowSymbol = (row: { symbol: string }) => row.symbol;
 
 /** What is trading in New York, re-read every half minute so the pane follows 04:00, 09:30 and 16:00. */
 function useUsSession(): UsSession {
@@ -227,10 +229,12 @@ function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQu
   // A pre-market or after-hours column only while a row has such a print.
   const extendedSessionsKey = moverExtendedSessions(rankedRows).join(",");
   const trending = activeTab === "trending";
-  const columns = useMemo(
+  const setColumns = useMemo(
     () => buildMarketMoverColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : [], { float: minFloat != null, trending }),
     [extendedSessionsKey, minFloat, trending, width],
   );
+  // A ticker longer than the column shows whole out of the name's cells.
+  const columns = useTickerColumn(setColumns, rankedRows, rowSymbol, width, "symbol", "name");
   const rows = useMemo(() => sortRows(rankedRows, sortPreference), [rankedRows, sortPreference]);
   const selectedIdx = selectedSymbol
     ? rows.findIndex((row) => moverKey(row) === selectedSymbol)

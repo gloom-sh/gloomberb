@@ -39,6 +39,7 @@ import { ProWall, SignInWall } from "../cloud/auth-actions";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { listingAbroad } from "../../../api-client/paths";
 import { useAgeClock } from "../../../react/auto-refresh";
+import { useTickerColumn } from "../shared/column-fit";
 import { useBoundTicker as useSymbolBinding } from "../shared/ticker-request";
 import { CALLS_VIEWS, UpcomingCallsView, type CallsView } from "./calendar";
 import {
@@ -73,6 +74,7 @@ type CallColumn = DataTableColumn;
  * ("written results"), takes its room. A length no call states (a written
  * call has none) leaves the table.
  */
+const callTicker = (call: CloudEarningsCallPayload) => call.ticker;
 function callListColumns(width: number, showTicker: boolean): CallColumn[] {
   const tickerWidth = showTicker ? 8 : 0;
   const dateWidth = 10;
@@ -753,7 +755,9 @@ function CallsListView({
     (!access.hasProAccess || listError?.status === 402);
   const transcriptProRequired = transcriptError?.status === 402;
 
-  const columns = useMemo(() => callListColumns(width, !ticker), [width, ticker]);
+  const setColumns = useMemo(() => callListColumns(width, !ticker), [width, ticker]);
+  // A listing abroad's key (600690:SSE) shows whole out of the company's cells, whatever the search leaves.
+  const columns = useTickerColumn(setColumns, listedCalls, callTicker, width, "ticker", "company");
   const renderRow = useCallback((call: CloudEarningsCallPayload, column: CallColumn) => callListCell(call, column, now), [now]);
 
   const handleCallsRefreshKey = useCallback(

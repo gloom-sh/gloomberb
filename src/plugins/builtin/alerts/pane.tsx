@@ -26,6 +26,7 @@ import { TextAttributes } from "../../../ui";
 import { useDialog, type AlertContext } from "../../../ui/dialog";
 import type { PaneProps } from "../../../types/plugin";
 import { usePluginAppActions, usePluginConfigState } from "../../runtime";
+import { useTickerColumn } from "../shared/column-fit";
 import {
   deserializeAlerts,
   editAlert,
@@ -109,6 +110,7 @@ const ALERT_COLUMNS: AlertColumn[] = [
  * measure, its level and the time of the quote it was read from stay.
  */
 const ALERT_COLUMN_DROP_ORDER = ["created", "triggered", "session", "away"] as const;
+const alertRowListing = (alert: AlertRule) => alertListing({ symbol: alert.symbol, exchange: alert.exchange });
 const DETAIL_ROW = { labelWidth: 10, emphasis: false } as const;
 
 /** "AAPL above 400.00", "GBPUSD=X moves 0.50% from the previous close": the rule, which titles its detail. */
@@ -224,9 +226,9 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   const detailAlertId = useRef<string | null>(null);
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
   // Keep the rule and daily-close basis visible in a narrow pane; the detail keeps all figures.
-  const columns = width < 106 ? ALERT_COLUMNS.filter(column => column.id !== "away" && column.id !== "triggered" && column.id !== "created")
-    : width < 118 ? ALERT_COLUMNS.filter(column => column.id !== "created") : ALERT_COLUMNS;
-  const showHorizontalScrollbar = columns.reduce((sum, column) => sum + column.width + 1, 2) > width;
+  const setColumns = useMemo(() => width < 106 ? ALERT_COLUMNS.filter(column => column.id !== "away" && column.id !== "triggered" && column.id !== "created")
+    : width < 118 ? ALERT_COLUMNS.filter(column => column.id !== "created") : ALERT_COLUMNS, [width]);
+  const showHorizontalScrollbar = setColumns.reduce((sum, column) => sum + column.width + 1, 2) > width;
   const stores = useMemo(() => readLevelAlertStores(key => key === ALERTS_KEY ? alertsJson : key === METRIC_ALERTS_KEY ? metricsJson
     : key === MOVE_ALERTS_KEY ? movesJson : relativeJson),
   [alertsJson, metricsJson, movesJson, relativeJson]);
@@ -270,6 +272,8 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   useEffect(() => {
     syncAlertQuoteStream();
   }, [liveSymbolsKey]);
+  // A listing longer than the column (MUV2:XETRA) shows whole where the pane is wider than the table.
+  const columns = useTickerColumn(setColumns, rows, alertRowListing, width, "symbol");
   const displayRows = useMemo(() => rows.map((alert) => {
     if (alert.metric) {
       const error = metricAvailabilityError(alert) ?? alert.lastCheckError;

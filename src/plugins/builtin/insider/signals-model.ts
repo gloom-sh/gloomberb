@@ -11,7 +11,7 @@ import type {
 } from "../../../api-client/insider-signals";
 import { formatShortDate } from "../../../utils/datetime-format";
 import { MISSING_VALUE, displayWidth, formatCompact } from "../../../utils/format";
-import { COLUMN_GAP, TABLE_PADDING, fitColumnWidth, sumColumnWidths } from "../shared/column-fit";
+import { COLUMN_GAP, TABLE_PADDING, fitColumnWidth, fitTickerColumn, sumColumnWidths, tickerCells } from "../shared/column-fit";
 import type { SortComparableValue } from "../../../utils/sort-values";
 import { formatInsiderName } from "./display";
 import { MARKET_CAP_BAND_OPTIONS } from "../shared/market-cap-bands";
@@ -671,7 +671,8 @@ export function buildInsiderSignalColumns(
   const company = Math.max(COMPANY_MIN, left);
   // Wider than the names need, the company still takes the rest, so the figures sit at the pane's right edge.
   const role = show.company ? widths.role : widths.role + left;
-  return [
+  // A listing with its venue (0700:HKEX) is longer than a US ticker: it shows whole out of the company's spare cells.
+  return fitTickerColumn<InsiderSignalColumn>([
     { id: "ticker", label: "Ticker", width: widths.ticker, align: "left" },
     ...(show.company ? [{ id: "company" as const, label: "Company", width: company, align: "left" as const, flexGrow: 1 }] : []),
     { id: "score", label: "Score", width: widths.score, align: "right" },
@@ -682,7 +683,7 @@ export function buildInsiderSignalColumns(
     ...(show.insiders ? [{ id: "insiders" as const, label: words.insiders, width: widths.insiders, align: "right" as const }] : []),
     { id: "value", label: words.traded, width: widths.value, align: "right" },
     ...(show.lastBuy ? [{ id: "lastBuy" as const, label: words.last, width: widths.lastBuy, align: "right" as const }] : []),
-  ];
+  ], tickerCells(rows.map((row) => row.ticker)), width);
 }
 
 /** What a column sorts a row by: the shared sort puts a missing fact last either way, and the ranking's order breaks ties. */

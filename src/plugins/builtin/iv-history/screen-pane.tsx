@@ -11,6 +11,7 @@ import { wrapTextLines } from "../../../utils/text-wrap";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
 import { loadIvScreen, loadScreenVolatilities, type ScreenHv } from "./client";
+import { useTickerColumn } from "../shared/column-fit";
 import { formatPoints, formatRank, formatSpot, formatVol, readingLabel, readingValue, sharedDates, shortDate, vcaDefinitions, verdictLabel } from "./format";
 import { projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, screenPaneNotices, type VcaPreset } from "./model";
 import { vcaUniverse } from "./universe";
@@ -57,6 +58,7 @@ const VCA_COLUMN_DROP_ORDER = ["spot", "iv1yPercentile", "iv1y", ["riskReversalP
  * the footer; a column no row fills, or whose dates agree with the row's own,
  * is left out.
  */
+const rowSymbol = (row: RichCheapRow) => row.symbol;
 function vcaColumns(rows: readonly RichCheapRow[], dates: RichCheapDates = richCheapDates(rows)): DataTableColumn[] {
   // A close solved from quote midpoints names itself, which a date alone has no room for.
   const dateWidth = rows.some((row) => !row.stale && readingSource(row.method, row.basis) === "close mid") ? 16 : 12;
@@ -123,7 +125,9 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   }, [resource.data, hv, sort]);
   const dates = useMemo(() => richCheapDates(rows), [rows]);
   const hasSkew = useMemo(() => rows.some((row) => row.riskReversal != null), [rows]);
-  const columns = useMemo(() => vcaColumns(rows, dates), [rows, dates]);
+  const shownColumns = useMemo(() => vcaColumns(rows, dates), [rows, dates]);
+  // A listing longer than the column shows whole where the pane is wider than the table.
+  const columns = useTickerColumn(shownColumns, rows, rowSymbol, width, "symbol");
   const [selected, setSelected] = useState<string | null>(null);
   const coverageNotices = useMemo(() => screenPaneNotices(rows), [rows]);
   // One symbol to screen whose company moved has nothing to show but where it went, as a ticker's panes say.

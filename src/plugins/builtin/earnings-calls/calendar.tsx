@@ -28,6 +28,7 @@ import { useAgeClock, useAutoRefresh } from "../../../react/auto-refresh";
 import { colors } from "../../../theme/colors";
 import { TextAttributes } from "../../../ui";
 import { useSearchUpRootKeyDown } from "../../../components/input-search-bar";
+import { useTickerColumn } from "../shared/column-fit";
 import { usePluginPaneState } from "../../runtime";
 import { newYorkToday } from "../earnings/board-model";
 import { ProWall, SignInWall } from "../cloud/auth-actions";
@@ -79,6 +80,7 @@ const SORTABLE: Partial<Record<CalendarColumnId, CalendarSort["column"]>> = {
   ticker: "ticker", company: "company", local: "time", newYork: "time",
 };
 
+const callTicker = (call: CloudEarningsCallPayload) => call.ticker;
 function calendarColumns(width: number, { localClock }: { localClock: boolean }): CalendarColumn[] {
   const fixed = (list: CalendarColumn[]) =>
     list.reduce((sum, column) => sum + (column.id === "company" ? 0 : tableColumnWidth(column)) + TABLE_COLUMN_GAP, 2);
@@ -212,7 +214,9 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
     ?? callRows[0]
     ?? null;
   const localClock = useMemo(() => !clockIsNewYork(calls, now), [calls, now]);
-  const columns = useMemo(() => calendarColumns(width, { localClock }), [localClock, width]);
+  const setColumns = useMemo(() => calendarColumns(width, { localClock }), [localClock, width]);
+  // A listing abroad's key (600690:SSE) shows whole out of the company's cells, whatever the search leaves.
+  const columns = useTickerColumn(setColumns, calls, callTicker, width, "ticker", "company");
   const renderCell = useCallback((row: CalendarRow, column: CalendarColumn): DataTableCell => (
     isSectionedItemRow(row) ? calendarCallCell(row.item, column, now) : { text: "" }
   ), [now]);

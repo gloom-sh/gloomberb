@@ -13,6 +13,7 @@ import { daysInTextCell, formatDay } from "../../../components/ui/day-cell";
 import { logFailure } from "../../../utils/log-failure";
 import { SignInWall } from "../cloud/auth-actions";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useTickerColumn } from "../shared/column-fit";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { humanLabel, listingCell, missingCell } from "../shared/research-cells";
@@ -80,6 +81,8 @@ function ExposureDetail({ row, data, width }: { row: ExposureRow | null; data: E
 const EXPOSURE_COLUMN_DROP_ORDER = ["classification", "weight", "basis"] as const;
 /** The drivers keep their value and period; the scope's wording and the units go first. */
 const DRIVER_COLUMN_DROP_ORDER = ["scope", "units"] as const;
+/** A row's one holding, as its cell writes it; a list of holdings keeps the column the pane set. */
+const rowHolding = (row: ExposureRow) => row.symbol.includes(",") ? null : row.symbol;
 
 export function ExposurePane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
@@ -192,7 +195,7 @@ export function ExposurePane({ width, height, focused }: PaneProps) {
   const sources = [{ value: "typed", label: "Typed holdings" }, ...config.portfolios.map(p => ({ value: `PORT:${p.id}`, label: `PORT · ${p.name}` })), ...config.watchlists.map(w => ({ value: `WATCH:${w.id}`, label: `Watchlist · ${w.name}` }))];
   const bodyHeight = Math.max(3, height - tabRows);
   const concentration = tab === "portfolio" && view !== "stress";
-  const columns: DataTableColumn[] = tab === "drivers" ? [
+  const setColumns: DataTableColumn[] = tab === "drivers" ? [
     { id: "symbol", label: "Holding", width: 10, align: "left" },
     { id: "label", label: "Company driver", width: width < 115 ? 24 : 32, flexGrow: 1, align: "left" },
     { id: "value", label: "Value", width: width < 115 ? 18 : 22, align: "right" },
@@ -210,6 +213,8 @@ export function ExposurePane({ width, height, focused }: PaneProps) {
     { id: "period", label: "Period", width: 12, align: "left" },
     { id: "weight", label: tab === "portfolio" ? concentration ? "Gross wt. %" : "Covered wt. %" : "NAV wt. %", width: 13, align: "right" },
   ];
+  // A holding listed abroad (SIE:XETRA) shows whole where the pane has the room.
+  const columns = useTickerColumn(setColumns, rows, rowHolding, width, "symbol");
   // What a narrow desktop pane gives up first: the words about a figure before the figure, its basis or its period.
   const columnDropOrder = tab === "drivers" ? DRIVER_COLUMN_DROP_ORDER : EXPOSURE_COLUMN_DROP_ORDER;
   const renderCell = (row: ExposureRow, col: DataTableColumn, _index: number, state: { selected: boolean }): DataTableCell => {

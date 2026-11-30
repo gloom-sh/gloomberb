@@ -73,6 +73,7 @@ import {
 } from "./model";
 import { ShareBars } from "./share-bars";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
+import { useTickerColumn } from "../shared/column-fit";
 import { listingIdentity } from "../shared/ticker-request";
 
 export const JOBS_PANE_ID = "jobs";
@@ -136,6 +137,7 @@ function companyFigures(summary: CloudJobsSummaryPayload, width: number): StatIt
 const COMPACT_AXIS_UNITS = [[1e9, "B"], [1e6, "M"], [1e3, "k"]] as const;
 const OPEN_ROLES_PANELS = [{ id: "main" }];
 const formatOpenRoles = (value: number) => formatNumber(value, 0);
+const moverTicker = (row: MoverRow) => row.ticker;
 
 /**
  * Open-role counts on the chart axis. Below 10k they read as whole counts
@@ -637,7 +639,9 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
   const rows = useMemo(() => sortMoverRows(buildMoverRows(movers), sort), [movers, sort]);
   const hasHistory = rows.some((row) => row.mover.change30d != null);
   const hasWeek = moversHaveWeekHistory(rows);
-  const columns = useMemo(() => buildMoverColumns(width, hasHistory, hasWeek), [width, hasHistory, hasWeek]);
+  const setColumns = useMemo(() => buildMoverColumns(width, hasHistory, hasWeek), [width, hasHistory, hasWeek]);
+  // A listing abroad's key shows whole out of the company's spare cells.
+  const columns = useTickerColumn(setColumns, rows, moverTicker, width);
   const selectedIdx = Math.max(0, rows.findIndex((row) => row.key === selectedKey));
   const selected = rows[selectedIdx] ?? null;
   const openMover: CloudJobsMoverPayload | null = useMemo(

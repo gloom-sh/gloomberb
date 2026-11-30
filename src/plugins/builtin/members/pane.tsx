@@ -15,6 +15,7 @@ import { Box, type ScrollBoxRenderable } from "../../../ui";
 import { nextHeaderSort, type SortPreference } from "../../../utils/sort-values";
 import { stopSearchFocusNavigation } from "../../../utils/search-focus-navigation";
 import { useSearchFocusUp } from "../../../components/input-search-bar";
+import { fitTickerColumn, tickerCells } from "../shared/column-fit";
 import { useMembersMenu, type MemberList } from "../shared/members-menu";
 import { cachedChanges, cachedFunds, cachedMembers, cachedStockFunds, loadChanges, loadFunds, loadMembers, loadStockFunds } from "./client";
 import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, indexNotCoveredMessage, isTab,
@@ -38,7 +39,9 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
   const search = useQueryBarSearch();
   const movers = tab === "movers";
   const rows = useMemo(() => memberRows(data?.members ?? [], tab, query, sort), [data, tab, query, sort]);
-  const columns = useMemo(() => memberColumns(width, movers), [width, movers]);
+  // The fund's longest ticker, not the search's: the column keeps its width while the reader types.
+  const tickerRoom = useMemo(() => tickerCells((data?.members ?? []).map((row) => row.symbol)), [data]);
+  const columns = useMemo(() => memberColumns(width, movers, tickerRoom), [width, movers, tickerRoom]);
   // Movers is a ranked slice of the fund, not its members, so the entries stay on the Members tab.
   const memberList = useMemo((): MemberList | null => {
     if (!data || tab !== "members") return null;
@@ -193,7 +196,8 @@ function FundPicker({ width, height, focused, choose }: Pick<PaneProps, "width" 
   usePaneStatusFooter({ registrationId: "members:picker", loading: resource.loading && !!resource.data, stale: resource.data?.stale });
   return <PaneStatusBody subject="covered funds" loading={!resource.data && resource.loading} error={!resource.data ? resource.error : null}>
     {resource.data && <DataTableView items={resource.data.payload.funds} emptyStateTitle="No covered funds." rootWidth={width} rootHeight={height} focused={focused}
-      columns={[{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16 }]}
+      columns={fitTickerColumn<DataTableColumn>([{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16 }],
+        tickerCells(resource.data.payload.funds.map((fund) => fund.ticker)), width)}
       getItemKey={(row) => row.ticker} selection={{ kind: "id", selectedId: selected, getId: (row) => row.ticker, onChange: (id) => setSelected(String(id)) }}
       onActivate={(row) => choose(row.ticker)} sortColumnId={null} sortDirection="asc" renderCell={(row, col) => col.id === "asOf" ? dayCell(row.asOf) : ({ text: String(row[col.id as "ticker"] ?? MISSING_VALUE) })} />}
   </PaneStatusBody>;
@@ -212,6 +216,7 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
   const data = resource.data?.payload;
   const [selected, setSelected] = usePluginPaneState<string | null>(`holding:${symbol}`, null);
   const rows = useMemo(() => stockFundRows(data?.funds ?? []), [data]);
+  const columns = useMemo(() => stockFundColumns(width, tickerCells((data?.funds ?? []).map((row) => row.ticker))), [data, width]);
   usePaneRefreshKey(() => resource.reload(), { focused });
   usePaneStatusFooter({ registrationId: "members:stock-funds", loading: !!data && resource.loading, stale: !!data && (resource.data!.stale || !!resource.error) });
   usePaneNoticeFooter({ registrationId: "members:stock-funds-notices", focused, notices: resource.error && data ? [resource.error] : [] });
@@ -226,7 +231,7 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
   const none = noStockFundsMessage(data?.symbol ?? symbol, "pane");
   return <PaneStatusBody subject="funds holding the stock" loading={!data && resource.loading} error={!data ? resource.error : null}
     empty={!!data && !data.funds.length} emptyTitle={none.title} emptyMessage={none.message}>
-    {data && !!data.funds.length && <DataTableView<SectionedRow<StockFund>> items={rows} columns={stockFundColumns(width)} rootWidth={width} rootHeight={height} focused={focused}
+    {data && !!data.funds.length && <DataTableView<SectionedRow<StockFund>> items={rows} columns={columns} rootWidth={width} rootHeight={height} focused={focused}
       selection={{ kind: "id", selectedId: selected, getId: stockFundKey, onChange: (id) => setSelected(String(id)) }} getItemKey={stockFundKey}
       isNavigable={isSectionedItemRow} renderSectionHeader={renderSectionedRowHeader} sortColumnId={null} sortDirection="desc"
       onActivate={(row) => { if (isSectionedItemRow(row)) pinTicker(row.item.ticker, { floating: true, instrument: null }); }}
