@@ -25,6 +25,7 @@ import { useViewport } from "../../../../react/input";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../../ui";
 import { useDialog, useDialogKeyboard, type DialogApi, type PromptContext } from "../../../../ui/dialog";
+import { displayWidth } from "../../../../utils/format";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { useCloudUpgradeAction } from "../../shared/cloud-upgrade";
 import { requestAuthDialog } from "../../../../account/auth-dialog";
@@ -245,6 +246,9 @@ function McpConnectDialog({
 
   const footer = tf("c copy · ←/→ client · k {action} · d docs · Esc close", { action: keyAction.hint });
   const narrow = width < 46;
+  const clientOptions = MCP_CLIENTS.map((entry) => ({ label: t(entry.label), value: entry.id }));
+  // The terminal draws each client as ` label `: when they do not fit on one row they wrap rather than clip.
+  const clientsFit = clientOptions.reduce((total, option) => total + displayWidth(option.label) + 2, 0) <= width;
 
   return (
     <DialogFrame
@@ -261,12 +265,12 @@ function McpConnectDialog({
         {/* A row, so the desktop control is as wide as its options rather than the dialog. */}
         <Box flexDirection="row">
           <SegmentedControl
-            options={MCP_CLIENTS.map((entry) => ({ label: t(entry.label), value: entry.id }))}
+            options={clientOptions}
             value={client}
             onChange={selectClient}
             focused
             shortcutScope={dialogId}
-            wrap={narrow}
+            wrap={narrow || !clientsFit}
           />
         </Box>
 

@@ -2440,9 +2440,14 @@ Signing out pauses sync and keeps unsynced edits for your next sign-in to the sa
 
 ## Connect an AI assistant (MCP)
 
-`MCP` opens a short setup for the [Gloom MCP server](https://gloom.sh/docs/mcp) (typing mcp, claude, codex or cursor in the command bar, or `ACM` > Advanced > Assistants (MCP), finds it too). Pick the client and copy its one command or config with `c` or Copy.
+`MCP` opens a short setup for the [Gloom MCP server](https://gloom.sh/docs/mcp) (typing mcp, claude, codex or cursor in the command bar finds it too, and so does `ACM` > Advanced > Assistants (MCP), which needs you signed in). Pick the client and copy its one command or config with `c` or Copy. From the command line, `gloom fn DOCS MCP` prints the same setup.
 
-Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Pro) and fills it into every snippet.
+Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Pro) and fills it into every snippet. On Windows, pick Codex (PowerShell), which sets the key the PowerShell way and keeps the command on one line:
+
+```powershell
+$env:GLOOM_MCP_KEY="gloom_mcp_..."
+codex mcp add gloom --url https://api.gloom.sh/mcp --bearer-token-env-var GLOOM_MCP_KEY
+```
 
 The key is shown once and saved nowhere, so copy it before you close the dialog. Keys made here get Read access (to choose another level or revoke a key, use Cloud settings, Agents on gloom.sh).
 
