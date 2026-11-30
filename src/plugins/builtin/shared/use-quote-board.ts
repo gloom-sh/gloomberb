@@ -658,10 +658,11 @@ export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegmen
 }
 
 /**
- * Board session indicator: one glyph whose color carries the whole signal.
- * `marketStateDot` in `src/market-data/market/status.ts` encodes the state in
- * the glyph instead, which reads poorly in a one-cell column. A closed market
- * is muted, not red: on a weekend every row is closed and nothing is wrong.
+ * Board session indicator: one cell whose shape says the session as well as
+ * its colour, so a narrow board without the session column still tells open
+ * from closed without colour: open `●`, extended hours `◐`, closed `○`,
+ * unknown `◌`. A closed market is muted, not red: on a weekend every row is
+ * closed and nothing is wrong.
  */
 function marketStatusDot(state: MarketState | undefined): { char: string; color: string } {
   switch (state) {
@@ -671,9 +672,11 @@ function marketStatusDot(state: MarketState | undefined): { char: string; color:
     case "POST":
     case "PREPRE":
     case "POSTPOST":
-      return { char: "●", color: colors.warning };
+      return { char: "◐", color: colors.warning };
+    case "CLOSED":
+      return { char: "○", color: colors.textMuted };
     default:
-      return { char: "●", color: colors.textMuted };
+      return { char: "◌", color: colors.textMuted };
   }
 }
 

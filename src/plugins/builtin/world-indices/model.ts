@@ -1,4 +1,4 @@
-import type { MarketState } from "../../../types/financials";
+import type { MarketState, Quote } from "../../../types/financials";
 import { compareSortValues, type SortDirection } from "../../../utils/sort-values";
 import { boardHeadlineQuote, type BoardQuoteMap } from "../shared/use-quote-board";
 import { REGION_ORDER, type IndexEntry } from "./indices";
@@ -27,6 +27,21 @@ export const DEFAULT_SORT_PREFERENCE: WorldIndexSortPreference = {
   direction: "asc",
 };
 
+/** Whether a row shows its quote's own observation rather than the regular session's headline: the dollar index's. */
+export function worldIndexShowsObservation(symbol: string): boolean {
+  return symbol === DOLLAR_INDEX_SYMBOL;
+}
+
+/**
+ * The quote a WEI row shows, sorts and dates: the regular session's figures and their time (boardHeadlineQuote), so
+ * a closed index is dated at its close; the dollar index's own observation. The one source for the pane's TIME
+ * column and `fn WEI`'s lastUpdated, so the two never date one row apart.
+ */
+export function worldIndexRowQuote(symbol: string, quote: Quote | null | undefined): Quote | null {
+  if (!quote) return null;
+  return worldIndexShowsObservation(symbol) ? quote : boardHeadlineQuote(quote);
+}
+
 const MARKET_STATE_SORT_ORDER: Partial<Record<MarketState, number>> = {
   REGULAR: 0,
   PREPRE: 1,
@@ -43,7 +58,7 @@ function getSortValue(
 ): string | number | null {
   const sent = quotes.get(entry.symbol)?.quote;
   // Sorted by the figures the rows show.
-  const quote = sent && entry.symbol !== DOLLAR_INDEX_SYMBOL ? boardHeadlineQuote(sent) : sent;
+  const quote = worldIndexRowQuote(entry.symbol, sent);
 
   switch (columnId) {
     case "status": {

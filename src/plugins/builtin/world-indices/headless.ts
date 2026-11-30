@@ -17,6 +17,7 @@ import {
   type IndexEntry,
 } from "./indices";
 import { quoteFreshnessFields } from "../shared/report-freshness";
+import { worldIndexRowQuote } from "./model";
 import { DOLLAR_INDEX_SYMBOL, dollarIndexQuoteStatus } from "./dollar-index";
 import { numCol, textCol } from "../shared/headless-columns";
 
@@ -85,7 +86,8 @@ function projectWorldIndicesHeadless(
           ...extended,
           marketState: freshness.stale ? null : freshness.marketState ?? quote?.marketState ?? null,
           ...dollarIndex,
-          lastUpdated: quote?.lastUpdated ?? null,
+          // Dated as the pane's TIME column dates the row: the headline price's time, a closed session's at its close.
+          lastUpdated: worldIndexRowQuote(entry.symbol, quote)?.lastUpdated ?? null,
           ...(isGapEntry(entry) ? { unavailable: true } : {}),
         };
       });
