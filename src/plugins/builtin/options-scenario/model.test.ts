@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { daysToExpiryFrom, valueOption } from "../shared/volatility";
 import {
   buildScenario, expiryRisk, optionExpirationClose, parseLegs, scenarioDateLabels, scenarioLegsText, scenarioValue, validatePosition,
@@ -7,7 +7,7 @@ import {
 import { scenarioCollar } from "./collar";
 import { CachedQuery } from "../../../data/cached-query";
 import { MarketDataCoordinator } from "../../../market-data/coordinator";
-import { createTestDataProvider } from "../../../test-support/data-provider";
+import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../../test-support/data-provider";
 import type { DataProvider } from "../../../types/data-provider";
 import type { OptionsChain, Quote, TickerFinancials } from "../../../types/financials";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../../utils/network-failure";
@@ -16,6 +16,14 @@ import type { ScenarioLoaderDependencies } from "./client";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
 import { scenarioQuoteTimesLabel } from "./freshness";
 import { localSpanSuffix, setDisplayTimeZone } from "../../../utils/utc-time";
+import { apiClient } from "../../../api-client";
+import { buildFunctionReport } from "../../../cli/pane-functions/report";
+import { parsePaneFunctionArgs } from "../../../cli/pane-functions/options";
+import { resolvePaneFunction } from "../../../cli/pane-functions/resolver";
+import { renderReportCsv } from "../../../cli/report-tables";
+import type { MarketContext } from "../../../cli/types";
+import { createDefaultConfig } from "../../../types/config";
+import { optionsScenarioModule } from ".";
 
 const DAY_MS = 86_400_000;
 const AS_OF = Date.UTC(2026, 8, 22, 16);
@@ -388,6 +396,47 @@ describe("cash-secured put screen chain freshness", () => {
     expect(cspEarningsText(csp("2026-12-09", false))).toBe("2026-12-09 after expiry");
     expect(cspEarningsText(csp(null, null))).toBe("unknown");
     expect(cspEarningsText(csp(null, null, true))).toBe("unavailable");
+  });
+
+  test("fn CSP and a strategy family write the spot basis and DTE date after retrieved_at, so no column an export had moves", async () => {
+    const quote = createTestQuote({ symbol: "TEST", price: 100, lastUpdated: ACTIVE - 60_000 });
+    const market = { config: createDefaultConfig("."), store: { loadTicker: async () => null }, dataProvider: createTestDataProvider({
+      getQuote: async () => quote,
+      getTickerFinancials: async () => createTestFinancials({ quote, fundamentals: { dividendYield: 0 } } as Partial<TickerFinancials>),
+      getOptionsChain: async (_ticker, _exchange, expiration) => ({ ...priced(expiration ?? NEAR, ACTIVE), asOf: "2026-11-30T15:55:00.000Z" }),
+    }) } as unknown as MarketContext;
+    const catalog = { panes: new Map((optionsScenarioModule.panes ?? []).map((entry) => [entry.id, entry])),
+      paneTemplates: new Map((optionsScenarioModule.paneTemplates ?? []).map((entry) => [entry.id, entry])), destroy: () => {} };
+    const curve = spyOn(apiClient, "getCloudYieldCurve").mockResolvedValue([{ maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-11-27" },
+      { maturity: "3M", maturityYears: 0.25, yield: 4, asOf: "2026-11-27" }] as Awaited<ReturnType<typeof apiClient.getCloudYieldCurve>>);
+    const iv = spyOn(apiClient, "impliedVolatility").mockResolvedValue({ rows: [] });
+    const csv = async (...args: string[]) => {
+      const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(["CSP", "TEST", ...args]), { command: "fn" });
+      const report = await buildFunctionReport(resolved, market, "TEST", catalog);
+      const lines = renderReportCsv(report.tables!, report.data.freshness).split("\n");
+      return { header: lines[0]!.split(","), row: lines[1]!.split(",") };
+    };
+    // Each export's header before the two columns were added; they close the row after it.
+    const closing = ["Note", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of", "retrieved_at"];
+    const shared = ["Wide spread", "Earnings before expiry", "Earnings date", "Spot", "Option quotes (UTC)", "Underlying quote (UTC)", ...closing];
+    const base = {
+      csp: ["\"#\"", "Symbol", "Expiry", "DTE", "Strike", "Bid", "Ask", "Spread (%)", "Delta", "OTM (%)", "Mid yield/yr (%)", "Bid yield/yr (%)",
+        "IVR", "Earnings", ...shared],
+      "put-credit": ["\"#\"", "Symbol", "Expiry", "DTE", "Trade", "Credit", "Max gain", "Max loss", "Break-even", "Second break-even", "PoP (%)",
+        "Return/yr (%)", "IVR", "Spread (%)", "Earnings", "Return to expiry (%)", ...shared],
+    };
+    setSystemTime(new Date(ACTIVE));
+    try {
+      for (const [strategy, header] of Object.entries(base)) {
+        const exported = await csv("--strategy", strategy);
+        expect(exported.header).toEqual([...header, "Spot basis", "DTE from"]);
+        expect(exported.row.slice(header.length - 2)).toEqual(["2026-11-30T15:55:00.000Z", "2026-11-30T16:00:00.000Z", "last price", "2026-11-30"]);
+      }
+    } finally {
+      setSystemTime();
+      curve.mockRestore();
+      iv.mockRestore();
+    }
   });
 
   test("report text puts a reader's clock beside each UTC time, and keeps UTC alone without one", () => {
