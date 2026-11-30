@@ -78,9 +78,8 @@ export function CdxPane({ focused, width, height }: PaneProps) {
   const [openId, setOpenId] = usePluginPaneState<string | null>("cdx:open", null);
 
   // Its source and the newest day the rows carry, not when the response was put together, as `fn CDX` ends.
-  // The clock says the prints are delayed, so the line does not again.
   const sourceLine = useMemo(() => payload
-    ? reportFooterSegment(cdxHeadless, { sections: [{ title: "", columns: [], rows: payload.indexes.map((index) => ({ date: index.date })) }] }, { feed: false })
+    ? reportFooterSegment(cdxHeadless, { sections: [{ title: "", columns: [], rows: payload.indexes.map((index) => ({ date: index.date })) }] })
     : null, [payload]);
   // PCTL 1Y ranks spreads; the rows quoted in price (HY, EM) rank their spread equivalent, which a picture keeps.
   const spreadEqRanked = useMemo(() => rows.filter((row) => row.rank.basis === "spread-eq")

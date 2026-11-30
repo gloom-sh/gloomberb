@@ -1346,21 +1346,12 @@ function datesObservation(freshness: ReportFreshness): freshness is ReportFreshn
 }
 
 /**
- * The status line a pane's footer shows, the one its report and capture end
- * with: without the reader's local time, and without the day when the data is
- * from the day it is read.
- */
-export function paneStatusLine(freshness: ReportFreshness): string {
-  return paneStatusLineVariants(freshness)[0] ?? "";
-}
-
-/**
  * The source a pane's footer names: the report's, without Gloom Cloud. The
  * data a footer shows is Gloom Cloud's unless it says otherwise, so its line
- * gives the date and status alone (`12:25 UTC`, not `Gloom Cloud · 12:25
- * UTC`). An outside source or a broker keeps its name, also when it is joined
- * with ours (`SEC EDGAR and Gloom Cloud` is `SEC EDGAR`). Reports, captures,
- * exports and citations keep naming Gloom Cloud for their readers.
+ * names no source then. An outside source or a broker keeps its name, also
+ * when it is joined with ours (`SEC EDGAR and Gloom Cloud` is `SEC EDGAR`).
+ * Reports, captures, exports and citations keep naming Gloom Cloud for their
+ * readers.
  */
 export function paneSourceName(source: string): string {
   if (!source.includes(DEFAULT_REPORT_SOURCE)) return source;
@@ -1374,57 +1365,91 @@ export function paneFooterFreshness(freshness: ReportFreshness): ReportFreshness
   return source === freshness.source ? freshness : { ...freshness, source };
 }
 
-/**
- * A pane footer's line as `fn` ends, its source first and its data's date
- * after, longest first: `BIS, FRED and central banks · Thu 12 Nov 2026 (oldest
- * Thu 8 Oct 2026) · 3 of 20 stale`. It shortens as `paneStatusLineVariants`
- * does with the source kept, down to the source and the date alone, then gives
- * up the source; the date stays to the last. A line with no source to name
- * (Gloom Cloud's, by {@link paneFooterFreshness}) shortens the same way
- * without it. Without `feed` the line leaves out how current the feed is
- * (`15 min delayed`), for a pane whose delay clock says it.
- */
-export function paneSourceLineVariants(freshness: ReportFreshness, { feed = true }: { feed?: boolean } = {}): string[] {
-  const shown = paneFooterFreshness(freshness);
-  const lineFeed: Pick<StatusLineDetail, "feed"> = feed ? {} : { feed: "none" };
-  const details = paneStatusLineDetails(shown).map((detail) => ({ ...detail, ...lineFeed }));
-  // A dataset's line names its source and says no feed; one that dates each of its sources names them.
-  if (datesObservation(shown)) return paneStatusLineVariants(shown);
-  if (shown.sources?.length) return lineVariants(details.map((detail) => capitalize(statusLineParts(shown, detail).join(" · "))));
-  // Then what not-a-feed data is, how current the feed is, and the oldest date go, before the source.
-  const last = details.at(-1)!;
-  const shorter: StatusLineDetail[] = [{ ...last, basis: "none" }, { ...last, market: "none", feed: "none" },
-    { ...last, asOf: "short", market: "none", feed: "none" }];
-  const parts = [...details, ...shorter].map((detail) => statusLineParts(shown, detail));
-  return lineVariants([
-    ...shown.source ? parts.map((line) => [shown.source, ...line].join(" · ")) : [],
-    ...parts.map((line) => capitalize(line.join(" · "))),
-  ]);
+/** The line a pane's footer shows for its data, longest first ({@link paneStatusLineVariants}); empty when it has nothing to say. */
+export function paneStatusLine(freshness: ReportFreshness): string {
+  return paneStatusLineVariants(freshness)[0] ?? "";
 }
 
-/** Footer lines longest first, each once and none empty. */
-function lineVariants(lines: readonly string[]): string[] {
+/**
+ * The line a pane's footer shows for its data, longest first: only what the
+ * reader needs there (docs/pane-conventions.md, "What a footer says"). Whose
+ * data it is when it is not Gloom Cloud's ({@link paneSourceName}), the data's
+ * date when it is not today's, and what is wrong with it (stale rows, nominal
+ * prices, a saved copy): `DTCC · Mon 9 Nov`, `Fri 27 Nov close`, `BIS, FRED
+ * and central banks · 1 of 22 stale`. It never says how current a feed is
+ * (`live`, `15 min delayed`: the delay clock says that), where the market
+ * stands (the header does), what kind of data it is, when it is published,
+ * how old the oldest row is, or today's date: the line `fn` ends with says
+ * all of those. A narrow row gives up the stale total, then the source; the
+ * date and the state stay. No line at all for today's Gloom Cloud data.
+ */
+export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
+  const shown = paneFooterFreshness(freshness);
+  const source = shown.sources?.length
+    ? listText([...new Set(shown.sources.map(({ source: name }) => paneSourceName(name)).filter(Boolean))])
+    : shown.source;
+  const date = footerDateText(shown);
+  const lines = [
+    [source, date, ...footerStateParts(shown, !!date, false)],
+    [source, date, ...footerStateParts(shown, !!date, true)],
+    [date, ...footerStateParts(shown, !!date, true)],
+  ].map((parts) => parts.filter(Boolean).join(" · "));
   return [...new Set(lines)].filter(Boolean);
 }
 
 /**
- * `paneStatusLine` from longest to shortest, for a footer to show the first
- * that fits beside its keys: the market part shortens, the stale total goes,
- * then what the figures are, then when they are published. A dataset's line
- * names its source as {@link paneFooterFreshness} does.
+ * The data's date as a footer says it, or null when it is today's: `Fri 27 Nov
+ * close`, `Fri 27 Nov 21:59 UTC`, `Mon 9 Nov`, `Sep 2026`, with the year only
+ * when it is not this year's. A dataset that names its observation reads as
+ * its rows do (`last trade 2026-10-09`); a monthly to annual series says its
+ * period whatever the day. Rarer dates (a release, a bar, a period to date)
+ * read as the report says them.
  */
-export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
-  const shown = paneFooterFreshness(freshness);
-  // A dataset's line has no market or local time to leave out: it reads as its report and capture do.
-  if (datesObservation(shown)) return lineVariants(statusLineVariants(shown));
-  return lineVariants(paneStatusLineDetails(shown).map((detail) => capitalize(statusLineParts(shown, detail).join(" · "))));
+function footerDateText(freshness: ReportFreshness): string | null {
+  const { asOf, retrievedAt } = freshness;
+  if (!asOf) return null;
+  const period = freshness.periodicity;
+  if (period && !freshness.referencePeriod && !freshness.periodToDate) return periodText(asOf, period);
+  if (freshness.sources?.length) {
+    const day = freshness.sources.reduce((latest, { asOf: at }) => {
+      const parsed = Date.parse(at);
+      const iso = Number.isFinite(parsed) ? new Date(parsed).toISOString() : "";
+      return iso > latest ? iso : latest;
+    }, "").slice(0, 10);
+    return !day || onRetrievalDay(day, retrievedAt) ? null : observedDayText(day, retrievedAt);
+  }
+  const time = asOfAsDay(freshness, parseReportTime(asOf));
+  if (!time) return null;
+  const iso = new Date(time.time).toISOString();
+  const day = (freshness.asOfClose ?? iso).slice(0, 10);
+  if (onRetrievalDay(day, retrievedAt)) return null;
+  if (datesObservation(freshness) && freshness.observation) return `${freshness.observation} ${asOf.slice(0, 10)}`;
+  const rarer = freshness.venueSessions?.length || freshness.referencePeriod || freshness.periodToDate || freshness.asOfLastPrint
+    || freshness.barStampedAfterClose || freshness.barMinutes || freshness.asOfTradeDate;
+  if (rarer) return asOfText(freshness, true, false, true);
+  const label = freshness.asOfLabel ? `${freshness.asOfLabel} ` : "";
+  if (freshness.asOfClose) return `${label}${observedDayText(freshness.asOfClose, retrievedAt)} ${freshness.asOfSessionPart ?? "close"}`;
+  if (time.dateOnly) return `${label}${observedDayText(iso, retrievedAt)}`;
+  return `${label}${observedDayText(iso, retrievedAt)} ${iso.slice(11, 16)} UTC`;
 }
 
-function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
-  const pane: StatusLineDetail = { local: "none", date: "none" };
-  const shortest: StatusLineDetail = { ...pane, market: "short", status: "short", note: "none" };
-  return [pane, { ...pane, market: "short" }, { ...pane, market: "short", status: "short" }, shortest,
-    ...shorterSchedules(freshness, shortest), { ...shortest, schedule: "none" }];
+/**
+ * What is wrong with a footer's data, if anything: a saved copy shown in
+ * place of a refresh, stale rows (`2 of 16 stale`, `2 stale` when `short`), or
+ * a stale feed with its age when no date says it, and nominal prices.
+ */
+function footerStateParts(freshness: ReportFreshness, dated: boolean, short: boolean): string[] {
+  if (freshness.savedAt) {
+    const at = Date.parse(freshness.savedAt);
+    if (!Number.isFinite(at)) return ["saved copy"];
+    const iso = new Date(at).toISOString();
+    const day = onRetrievalDay(iso, freshness.retrievedAt) ? "" : `${observedDayText(iso, freshness.retrievedAt)} `;
+    return [`saved copy from ${day}${iso.slice(11, 16)} UTC`];
+  }
+  const age = freshness.ageMinutes;
+  const stale = freshness.status !== "stale" ? null
+    : staleRowsText(freshness, short) ?? (!dated && age != null && age > 0 ? `stale (${ageText(age)} old)` : "stale");
+  return [stale, nominalRowsText(freshness, short)].filter((part): part is string => !!part);
 }
 
 /**

@@ -44,8 +44,9 @@ export function tickerQuoteFooterInfo(
   } else if (navAsOf) {
     info.push({ id: "ticker-research-nav", parts: [{ text: navAsOf, tone: "muted" }] });
   } else if (quote) {
-    // Where the quote is from and when, as `quote` ends; the access clock beside it says how late the feed is.
-    const source = quoteSourceFooterSegment([quote], { id: "ticker-research-source" });
+    // The broker or exchange the quote is from when it is not Gloom Cloud's: the headline dates it, and the access
+    // clock beside this says how late the feed is.
+    const source = quoteSourceFooterSegment([quote], { id: "ticker-research-source", dated: false });
     if (source) info.push(source);
   }
   if (access) info.push(access);

@@ -681,7 +681,8 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
   const menu: ContextMenuItem[] = [];
   const keys: PaneHint[] = [];
   for (const [id, registration] of ordered) {
-    if (registration.info) info.push(...registration.info);
+    // A segment with nothing to say (the source line of today's Gloom Cloud data) is left out, so no separator stands alone.
+    if (registration.info) info.push(...registration.info.filter(saysSomething));
     if (registration.hints) hints.push(...registration.hints);
     if (registration.keys) keys.push(...registration.keys);
     if (registration.menu?.length) {
@@ -705,6 +706,10 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
 
   if (info.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
   return { info: savedCopyFirst(info.map(readableFailure)), hints: shown, menu, keys };
+}
+
+function saysSomething(segment: PaneFooterSegment): boolean {
+  return !!segment.icon || segment.parts.some((part) => part.text.trim() !== "");
 }
 
 const failureTone = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";

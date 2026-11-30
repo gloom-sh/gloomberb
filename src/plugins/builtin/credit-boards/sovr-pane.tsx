@@ -88,9 +88,8 @@ export function SovrPane({ focused, width, height }: PaneProps) {
   }, { focused, enabled: !loading });
 
   // Its source and the newest day the rows carry, not when the response was put together, as `fn SOVR` ends.
-  // The clock says the prints are delayed, so the line does not again.
   const sourceLine = useMemo(() => payload
-    ? reportFooterSegment(sovrHeadless, { rows: payload.sovereigns.map((sovereign) => ({ date: sovereign.date })) }, { feed: false })
+    ? reportFooterSegment(sovrHeadless, { rows: payload.sovereigns.map((sovereign) => ({ date: sovereign.date })) })
     : null, [payload]);
   const info = useMemo(() => creditFooterInfo(sourceLine, !!payload, resource.data?.stale), [payload, sourceLine, resource.data?.stale]);
   usePaneStatusFooter({
