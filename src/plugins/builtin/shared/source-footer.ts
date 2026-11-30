@@ -1,5 +1,5 @@
 import { delayedFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { deriveHeadlessFreshness, paneFooterDelay, paneStatusLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
 import { quotesFreshness } from "../../../cli/freshness";
 import type { BrokerNameOf } from "../../../market-data/quotes/export-identity";
 import type { Quote } from "../../../types/financials";
@@ -8,14 +8,14 @@ import { getSharedRegistry } from "../../registry";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 
 /**
- * The footer's one form for a pane's data, the line paneStatusLineVariants
+ * The footer's one form for a pane's data, the line paneFooterLineVariants
  * builds: whose it is when it is not Gloom Cloud's, its date when it is not
  * today's and what is wrong with it (`DTCC · Mon 9 Nov`, `Fri 27 Nov close`).
  * A narrow row shortens it to the date and the state. Today's Gloom Cloud
  * data has no line, and the segment draws nothing.
  */
 function sourceFooterSegment(freshness: ReportFreshness, { id = "source" }: { id?: string } = {}): PaneFooterSegment {
-  const [line, ...shorter] = paneStatusLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
+  const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
   return { id, asOf: true, parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
 }
 

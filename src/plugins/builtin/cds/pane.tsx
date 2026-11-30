@@ -28,7 +28,7 @@ import { usePluginPaneState } from "../../runtime";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { usePaneStatusFooter } from "../../../components/layout/pane/status-footer";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { deriveHeadlessFreshness, paneStatusLineVariants } from "../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, paneFooterLineVariants } from "../../../cli/pane-functions/freshness";
 import {
   CDS_TRADE_DAYS,
   loadCdsActivity,
@@ -321,7 +321,7 @@ interface CdsPaneProps extends PaneProps {
 function cdsStatusSegments(lastTrade: number | string | null): PaneFooterSegment[] {
   if (lastTrade == null) return [];
   const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade) });
-  const [line, ...shorter] = paneStatusLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
+  const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
   return line ? [{ id: "cds-freshness", asOf: true, parts: line, variants: shorter }] : [];
 }
 

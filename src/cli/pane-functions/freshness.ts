@@ -1368,7 +1368,7 @@ function paneFooterFreshness(freshness: ReportFreshness): ReportFreshness {
 /**
  * How late a pane's data is, for the footer's clock (delayedFooterSegment): in words for its tooltip (`15 min
  * delayed`) and in its fewest cells for the terminal (`15m`, `12h`). Null unless the data, or a part of it, comes
- * late. The footer's line never says a delay ({@link paneStatusLineVariants}); the clock does, on every pane.
+ * late. The footer's line never says a delay ({@link paneFooterLineVariants}); the clock does, on every pane.
  */
 export function paneFooterDelay(freshness: ReportFreshness): { detail: string; delay?: string } | null {
   if (freshness.status !== "delayed" && freshness.feed !== "delayed") return null;
@@ -1377,9 +1377,9 @@ export function paneFooterDelay(freshness: ReportFreshness): { detail: string; d
   return { detail: delayedText(freshness), delay: most >= 60 && most % 60 === 0 ? `${most / 60}h` : `${most}m` };
 }
 
-/** The line a pane's footer shows for its data, longest first ({@link paneStatusLineVariants}); empty when it has nothing to say. */
-export function paneStatusLine(freshness: ReportFreshness): string {
-  return paneStatusLineVariants(freshness)[0] ?? "";
+/** The line a pane's footer shows for its data, longest first ({@link paneFooterLineVariants}); empty when it has nothing to say. */
+export function paneFooterLine(freshness: ReportFreshness): string {
+  return paneFooterLineVariants(freshness)[0] ?? "";
 }
 
 /**
@@ -1395,7 +1395,7 @@ export function paneStatusLine(freshness: ReportFreshness): string {
  * all of those. A narrow row gives up the stale total, then the source; the
  * date and the state stay. No line at all for today's Gloom Cloud data.
  */
-export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
+export function paneFooterLineVariants(freshness: ReportFreshness): string[] {
   const shown = paneFooterFreshness(freshness);
   const source = shown.sources?.length
     ? listText([...new Set(shown.sources.map(({ source: name }) => paneSourceName(name)).filter(Boolean))])
@@ -1407,6 +1407,28 @@ export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
     [date, ...footerStateParts(shown, !!date, true)],
   ].map((parts) => parts.filter(Boolean).join(" · "));
   return [...new Set(lines)].filter(Boolean);
+}
+
+/**
+ * The status line a pane draws in its body, as `fn` dates the data but
+ * without the reader's local time or the day it is read, from longest to
+ * shortest for the first that fits: DES's Perpetuals section ends with
+ * PERP's (`Binance 06:10 · Bybit 06:12 · Hyperliquid 06:16 UTC · oldest 6
+ * min`). The market part shortens, the stale total goes, then what the
+ * figures are, then when they are published. A footer says less
+ * ({@link paneFooterLineVariants}).
+ */
+export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
+  // A dataset's line has no market or local time to leave out: it reads as its report and capture do.
+  if (datesObservation(freshness)) return statusLineVariants(freshness);
+  return [...new Set(paneStatusLineDetails(freshness).map((detail) => capitalize(statusLineParts(freshness, detail).join(" · "))))];
+}
+
+function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
+  const pane: StatusLineDetail = { local: "none", date: "none" };
+  const shortest: StatusLineDetail = { ...pane, market: "short", status: "short", note: "none" };
+  return [pane, { ...pane, market: "short" }, { ...pane, market: "short", status: "short" }, shortest,
+    ...shorterSchedules(freshness, shortest), { ...shortest, schedule: "none" }];
 }
 
 /**

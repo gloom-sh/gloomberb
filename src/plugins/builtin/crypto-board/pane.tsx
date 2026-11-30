@@ -25,7 +25,7 @@ import { isAccessDenied } from "../../../api-client/errors";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useAgeClock, useAutoRefresh } from "../../../react/auto-refresh";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
-import { deriveHeadlessFreshness, paneFooterDelay, paneStatusLine } from "../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLine } from "../../../cli/pane-functions/freshness";
 import { usePaneVisible } from "../../../state/app/activity";
 import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
 import { colors, priceColor } from "../../../theme/colors";
@@ -306,7 +306,7 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
       rows: venueShown ? observations.map((row) => row.dataSource === "delayed" ? { quoteTime: row.quoteTime } : row) : observations,
       freshness: CRYPTO_BOARD_FRESHNESS,
     }, now);
-    const line = paneStatusLine(freshness);
+    const line = paneFooterLine(freshness);
     const delay = paneFooterDelay(freshness);
     return [
       ...(line ? [{ id: "updated", asOf: true, parts: [{ text: line, tone: "muted" as const }] }] : []),

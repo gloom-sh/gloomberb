@@ -349,7 +349,7 @@ It never says:
   how it is computed: those are the report's (`gloom fn` ends with the full
   line) and the docs'.
 
-`paneStatusLineVariants` (`cli/pane-functions/freshness.ts`) builds a
+`paneFooterLineVariants` (`cli/pane-functions/freshness.ts`) builds a
 report-dated pane's line by this rule, and `reportFooterInfo`,
 `quoteSourceFooterSegment` and `useShownObservationFooter` draw it; a line
 with nothing to say draws nothing. `reportFooterInfo` adds the clock when
