@@ -284,13 +284,17 @@ describe("useAppGlobalShortcuts", () => {
     expect(actions).toEqual([{ type: "SWITCH_LAYOUT", index }]);
   });
 
-  test("direct layout shortcuts leave a captured form on its current layout", async () => {
+  // A Bépo layout key with no modifier is a character the form types.
+  test("a direct layout key a form could type stays with it, and one with Ctrl switches from it", async () => {
     const state = layoutState({ inputCaptured: true });
-    state.config.keybindings = { actions: { "switch-layout-2": "Ctrl+«" } };
+    state.config.keybindings = { actions: { "switch-layout-2": "«", "switch-layout-3": "Ctrl+»" } };
     const actions: AppAction[] = [];
     await renderHarness(state, createRegistry(), (action) => actions.push(action));
-    await emitKeypress({ name: "«", sequence: "«", ctrl: true });
+    const typed = await emitKeypress({ name: "«", sequence: "«" });
     expect(actions).toEqual([]);
+    expect(typed.defaultPrevented).toBe(false);
+    await emitKeypress({ name: "»", sequence: "»", ctrl: true });
+    expect(actions).toEqual([{ type: "SWITCH_LAYOUT", index: 2 }]);
   });
 
   test("the original layout digit chords still switch layouts during app input capture", async () => {

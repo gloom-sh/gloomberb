@@ -170,13 +170,17 @@ export function useAppGlobalShortcuts({
     // types nothing with them. Only a dialog keeps the layout: it is modal,
     // and its form or question is about the layout under it. The key is still
     // swallowed there, or the webview hands Cmd-digit to its own tab switcher.
+    // A layout's own key (`switch-layout-2`, `Ctrl+«` on Bépo) works the same
+    // way, but it may be one a field types (`«`), which a pane capturing
+    // typing keeps as a focused field does, and it is not swallowed then.
     const directLayoutIndex = match?.kind === "action" ? match.action.def?.layoutIndex : undefined;
     const layoutIndex = match?.kind === "action"
       ? directLayoutIndex ?? (action === "switch-layout" && match.digit !== null ? match.digit - 1 : null)
       : null;
     if (!isDetachedWindow && layoutIndex !== null) {
       const layouts = state.config.layouts ?? [];
-      if (directLayoutIndex !== undefined && (dialogOpen || state.inputCaptured)) return;
+      const typedThere = state.inputCaptured && textFieldTakesKey(event, uiKind === "opentui");
+      if (directLayoutIndex !== undefined && (dialogOpen || typedThere)) return;
       if (!dialogOpen && layoutIndex < layouts.length && layoutIndex !== state.config.activeLayoutIndex) {
         if (state.commandBarOpen) dispatch({ type: "SET_COMMAND_BAR", open: false });
         dispatch({ type: "SWITCH_LAYOUT", index: layoutIndex });

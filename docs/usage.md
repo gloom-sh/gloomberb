@@ -54,7 +54,7 @@ The desktop app and TUI share the command language and plugin system. The [brows
 | `Alt+A` | Ask Gloom about the focused pane, in a new conversation with the pane attached |
 | `Tab` | Switch panes: the tab a stack shows, never the ones behind it, and no pane a floating window hides |
 | `Ctrl+PageDown` / `Ctrl+PageUp` | Show the next or previous tab of the focused pane's stack. `Ctrl+Tab` / `Ctrl+Shift+Tab` too, where the terminal sends them (kitty keyboard protocol) |
-| `Ctrl+1`-`9` or `Alt+1`-`9` | Switch layout tabs. Only terminals with the kitty keyboard protocol (Ghostty, Kitty, WezTerm) send `Ctrl` with a digit, so the tabs show `Alt+1` everywhere else. On a Mac terminal `Alt` is `Option` once it is set to send Meta (Terminal.app: Use Option as Meta key; iTerm2: Option key as Esc+) |
+| `Ctrl+1`-`9` or `Alt+1`-`9` | Switch layout tabs. Only terminals with the kitty keyboard protocol (Ghostty, Kitty, WezTerm) send `Ctrl` with a digit, so the tabs show `Alt+1` everywhere else. On a Mac terminal `Alt` is `Option` once it is set to send Meta (Terminal.app: Use Option as Meta key; iTerm2: Option key as Esc+). They work while you type in a field, such as chat or a search, and from the open command bar, which closes; only a dialog keeps the layout |
 | `?` | Open Help; `?` or `Esc` again closes it |
 | `j` / `k` | Navigate lists |
 | `Home` / `End`, `PageUp` / `PageDown` | Jump through lists and tables |
@@ -191,7 +191,7 @@ Global shortcuts, pane management keys and shared navigation keys can be moved, 
   gloom config set keybindings.actions.switch-layout-5 'Ctrl+)'
   ```
 
-  The layout tabs display those bindings. Direct layout bindings stay inactive while a text field, dialog or the command bar owns input.
+  The layout tabs display those bindings. Like the number keys, they work while you type in a field or the command bar, except a key the field could use (one with no modifier or with `Alt`), which stays with the field. A dialog keeps the layout.
 
 - The layout-number defaults are `CmdOrCtrl+Digit` and, in the terminal, `Alt+Digit`. To also accept shifted numbers on Bépo, add `CmdOrCtrl+Shift+Digit` or `Alt+Shift+Digit` to `switch-layout`. If your terminal uses `Alt+number` for its own tabs, use the Control variant or move the conflicting shortcut. Gloom cannot receive keys the terminal intercepts.
 - Where the backtick is a dead key, type after `Ctrl+P` to search symbols, or rebind ticker search.
