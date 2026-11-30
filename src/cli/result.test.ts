@@ -8,6 +8,11 @@ import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } 
 import type { CliGlobalOptions } from "./options";
 import type { ReportFreshness } from "./pane-functions/freshness";
 import { rowsFreshness } from "./freshness";
+import { quoteSourceFooterSegment, reportFooterSegment } from "../plugins/builtin/shared/source-footer";
+import { createTestQuote } from "../test-support/data-provider";
+import type { PaneFooterSegment } from "../components/layout/pane/footer";
+import type { HeadlessPaneFreshness } from "../types/headless";
+import type { Quote } from "../types/financials";
 
 const baseOptions: CliGlobalOptions = {
   format: "text",
@@ -220,6 +225,46 @@ describe("serializeCliResult", () => {
     const cited = { data: { rows: [] }, exportFreshness: freshness };
     expect(JSON.parse(serializeCliResult(cited, { ...baseOptions, format: "json" }))).toEqual({ ok: true, data: { rows: [] }, source });
     expect(serializeCliResult(cited, baseOptions, { text: () => "Report" })).toBe("Report");
+  });
+
+  test("a pane footer leaves Gloom Cloud unnamed and names a broker or outside source, while the report line still cites Gloom Cloud", () => {
+    const now = Date.parse("2026-11-12T12:30:00Z");
+    // Each form of the footer's line, longest first, as a narrower row steps down to the next.
+    const lines = (segment: PaneFooterSegment | null) => (segment ? [segment.parts, ...segment.variants ?? []] : [])
+      .map((parts) => parts.map((part) => part.text).join(" "));
+    const quote = createTestQuote({ lastUpdated: Date.parse("2026-11-12T12:25:00Z"), dataSource: "delayed" });
+    const brokerName = (id: string) => (id === "ibkr" ? "Interactive Brokers" : null);
+    const quoted = (quotes: Quote[]) => lines(quoteSourceFooterSegment(quotes, { now, brokerName }));
+    expect(quoted([quote])).toEqual(["12:25 UTC"]);
+    expect(quoted([{ ...quote, providerId: "ibkr" }])).toEqual(["Interactive Brokers · 12:25 UTC", "12:25 UTC"]);
+    // Beside ours, the broker is the one source the footer has to name.
+    expect(quoted([quote, { ...quote, symbol: "MSFT", providerId: "ibkr" }])).toEqual(["Interactive Brokers · 12:25 UTC", "12:25 UTC"]);
+
+    const rows = [{ date: "2026-11-12" }];
+    const declared = (source?: string): HeadlessPaneFreshness => ({ ...source ? { source } : {}, status: "not-a-feed", basis: "daily levels", observedKey: "date" });
+    const report = (source?: string) => lines(reportFooterSegment({ shape: "rows", freshness: declared(source) }, { rows }, { now }));
+    const unnamed = ["Thu 12 Nov 2026 · not a live feed (daily levels)", "Thu 12 Nov 2026 · not a live feed", "Thu 12 Nov 2026"];
+    expect(report()).toEqual(unnamed);
+    expect(report("Gloom Cloud")).toEqual(unnamed);
+    expect(report("Federal Reserve Board via FRED")).toEqual([
+      "Federal Reserve Board via FRED · Thu 12 Nov 2026 · not a live feed (daily levels)",
+      "Federal Reserve Board via FRED · Thu 12 Nov 2026 · not a live feed",
+      "Federal Reserve Board via FRED · Thu 12 Nov 2026",
+      ...unnamed,
+    ]);
+    expect(report("SEC EDGAR and Gloom Cloud")[0]).toBe("SEC EDGAR · Thu 12 Nov 2026 · not a live feed (daily levels)");
+    // A dataset names an outside source with its label, and ours not at all, down to its date.
+    const dataset = (source?: string) => lines(reportFooterSegment(
+      { shape: "rows", freshness: { ...declared(source), dataset: true } }, { rows: [{ date: "2026-11-09" }] }, { now },
+    ));
+    expect(dataset("DTCC")).toEqual(["Source: DTCC · observed Mon 9 Nov · lag 3d", "Source: DTCC · observed Mon 9 Nov", "DTCC · observed Mon 9 Nov", "Observed Mon 9 Nov"]);
+    expect(dataset()).toEqual(["Observed Mon 9 Nov · lag 3d", "Observed Mon 9 Nov"]);
+    for (const line of [...quoted([quote]), ...report(), ...dataset()]) expect(line).not.toMatch(/Gloom|^ ?· /);
+
+    // The report the same pane prints keeps citing where its data is from.
+    const freshness = rowsFreshness(rows, declared(), undefined, now)!;
+    const text = serializeCliResult({ data: rows, freshness }, baseOptions).replace(/\u001b\[[0-9;]*m/g, "");
+    expect(text.split("\n").at(-1)).toBe("Source: Gloom Cloud · Thu 12 Nov 2026 · not a live feed (daily levels)");
   });
 
   // Tencent's row of `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read "Observation date:" of a New York time.

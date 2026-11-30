@@ -1351,7 +1351,27 @@ function datesObservation(freshness: ReportFreshness): freshness is ReportFreshn
  * from the day it is read.
  */
 export function paneStatusLine(freshness: ReportFreshness): string {
-  return paneStatusLineVariants(freshness)[0]!;
+  return paneStatusLineVariants(freshness)[0] ?? "";
+}
+
+/**
+ * The source a pane's footer names: the report's, without Gloom Cloud. The
+ * data a footer shows is Gloom Cloud's unless it says otherwise, so its line
+ * gives the date and status alone (`12:25 UTC`, not `Gloom Cloud · 12:25
+ * UTC`). An outside source or a broker keeps its name, also when it is joined
+ * with ours (`SEC EDGAR and Gloom Cloud` is `SEC EDGAR`). Reports, captures,
+ * exports and citations keep naming Gloom Cloud for their readers.
+ */
+export function paneSourceName(source: string): string {
+  if (!source.includes(DEFAULT_REPORT_SOURCE)) return source;
+  const ours = (name: string) => name === DEFAULT_REPORT_SOURCE || name.startsWith(`${DEFAULT_REPORT_SOURCE} `);
+  return listText(source.split(/, | and /).filter((name) => !ours(name)));
+}
+
+/** A report's freshness as a pane footer reads it: its source as {@link paneSourceName} names it. */
+export function paneFooterFreshness(freshness: ReportFreshness): ReportFreshness {
+  const source = paneSourceName(freshness.source);
+  return source === freshness.source ? freshness : { ...freshness, source };
 }
 
 /**
@@ -1359,38 +1379,45 @@ export function paneStatusLine(freshness: ReportFreshness): string {
  * after, longest first: `BIS, FRED and central banks · Thu 12 Nov 2026 (oldest
  * Thu 8 Oct 2026) · 3 of 20 stale`. It shortens as `paneStatusLineVariants`
  * does with the source kept, down to the source and the date alone, then gives
- * up the source; the date stays to the last. Without `feed` the line leaves
- * out how current the feed is (`15 min delayed`), for a pane whose delay
- * clock says it.
+ * up the source; the date stays to the last. A line with no source to name
+ * (Gloom Cloud's, by {@link paneFooterFreshness}) shortens the same way
+ * without it. Without `feed` the line leaves out how current the feed is
+ * (`15 min delayed`), for a pane whose delay clock says it.
  */
 export function paneSourceLineVariants(freshness: ReportFreshness, { feed = true }: { feed?: boolean } = {}): string[] {
+  const shown = paneFooterFreshness(freshness);
   const lineFeed: Pick<StatusLineDetail, "feed"> = feed ? {} : { feed: "none" };
-  const details = paneStatusLineDetails(freshness).map((detail) => ({ ...detail, ...lineFeed }));
+  const details = paneStatusLineDetails(shown).map((detail) => ({ ...detail, ...lineFeed }));
   // A dataset's line names its source and says no feed; one that dates each of its sources names them.
-  if (datesObservation(freshness)) return paneStatusLineVariants(freshness);
-  if (freshness.sources?.length || !freshness.source) {
-    return [...new Set(details.map((detail) => capitalize(statusLineParts(freshness, detail).join(" · "))))];
-  }
+  if (datesObservation(shown)) return paneStatusLineVariants(shown);
+  if (shown.sources?.length) return lineVariants(details.map((detail) => capitalize(statusLineParts(shown, detail).join(" · "))));
   // Then what not-a-feed data is, how current the feed is, and the oldest date go, before the source.
   const last = details.at(-1)!;
   const shorter: StatusLineDetail[] = [{ ...last, basis: "none" }, { ...last, market: "none", feed: "none" },
     { ...last, asOf: "short", market: "none", feed: "none" }];
-  const parts = [...details, ...shorter].map((detail) => statusLineParts(freshness, detail));
-  return [...new Set([
-    ...parts.map((line) => [freshness.source, ...line].join(" · ")),
+  const parts = [...details, ...shorter].map((detail) => statusLineParts(shown, detail));
+  return lineVariants([
+    ...shown.source ? parts.map((line) => [shown.source, ...line].join(" · ")) : [],
     ...parts.map((line) => capitalize(line.join(" · "))),
-  ])];
+  ]);
+}
+
+/** Footer lines longest first, each once and none empty. */
+function lineVariants(lines: readonly string[]): string[] {
+  return [...new Set(lines)].filter(Boolean);
 }
 
 /**
  * `paneStatusLine` from longest to shortest, for a footer to show the first
  * that fits beside its keys: the market part shortens, the stale total goes,
- * then what the figures are, then when they are published.
+ * then what the figures are, then when they are published. A dataset's line
+ * names its source as {@link paneFooterFreshness} does.
  */
 export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
+  const shown = paneFooterFreshness(freshness);
   // A dataset's line has no market or local time to leave out: it reads as its report and capture do.
-  if (datesObservation(freshness)) return statusLineVariants(freshness);
-  return [...new Set(paneStatusLineDetails(freshness).map((detail) => capitalize(statusLineParts(freshness, detail).join(" · "))))];
+  if (datesObservation(shown)) return lineVariants(statusLineVariants(shown));
+  return lineVariants(paneStatusLineDetails(shown).map((detail) => capitalize(statusLineParts(shown, detail).join(" · "))));
 }
 
 function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {

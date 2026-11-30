@@ -1,6 +1,6 @@
 import { formatWeekdayDay } from "../../../utils/datetime-format";
 import type { PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { deriveHeadlessFreshness, paneSourceLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, paneFooterFreshness, paneSourceLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
 import { quotesFreshness } from "../../../cli/freshness";
 import type { BrokerNameOf } from "../../../market-data/quotes/export-identity";
 import { quoteHeadlineTime } from "../../../market-data/market/status";
@@ -13,8 +13,11 @@ import { useRemoteUiNode } from "../../../remote/semantic-tree";
  * The footer's one form for where a pane's data comes from and how current it
  * is, the line its `fn` report ends with (paneSourceLineVariants): `DTCC · Thu
  * 12 Nov 2026 · not a live feed (daily levels of public trades)`. A narrow row
- * shortens it to the source and the date, then the date alone. `feed: false`
- * leaves out the delay a pane's clock already shows.
+ * shortens it to the source and the date, then the date alone. Gloom Cloud's
+ * own data names no source (paneFooterFreshness): its line starts with the
+ * date (`Thu 12 Nov 2026 · not a live feed`), as its report's does after
+ * `Source: Gloom Cloud`. `feed: false` leaves out the delay a pane's clock
+ * already shows.
  */
 function sourceFooterSegment(
   freshness: ReportFreshness,
@@ -25,13 +28,14 @@ function sourceFooterSegment(
     time?: string;
   } = {},
 ): PaneFooterSegment {
-  const lines = paneSourceLineVariants(freshness, { feed });
-  const sourced = freshness.source ? lines.filter((line) => line.startsWith(`${freshness.source} · `)) : [];
+  const shown = paneFooterFreshness(freshness);
+  const lines = paneSourceLineVariants(shown, { feed });
+  const sourced = shown.source ? lines.filter((line) => line.startsWith(`${shown.source} · `)) : [];
   const ordered = time
-    ? [...sourced, ...freshness.source ? [`${freshness.source} · ${time}`] : [], ...lines.filter((line) => !sourced.includes(line)), time]
+    ? [...sourced, ...shown.source ? [`${shown.source} · ${time}`] : [], ...lines.filter((line) => !sourced.includes(line)), time]
     : lines;
   const [line, ...shorter] = [...new Set(ordered)].map((text) => [{ text, tone: "muted" as const }]);
-  return { id, asOf: true, parts: line!, ...(shorter.length ? { variants: shorter } : {}) };
+  return { id, asOf: true, parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
 }
 
 /** `12:25 UTC` on the day it is read, `Thu 12 Nov 12:25 UTC` before. */
@@ -54,11 +58,10 @@ export function reportFooterSegment(
 const registeredBrokerName: BrokerNameOf = (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;
 
 /**
- * {@link sourceFooterSegment} for the quotes a pane shows, as `quote` ends: where they are from (Gloom Cloud, a
- * broker by its name) and the newest's session or time, `Gloom Cloud · EGX trading day Thu 12 Nov 2026 close`,
- * down to `Gloom Cloud · 12:25 UTC` and the time alone in a narrow pane. Its delay is left to the pane's clock.
- * A quote whose source has no name to give leaves the source out rather than calling it Gloom Cloud. Null with
- * no quote.
+ * {@link sourceFooterSegment} for the quotes a pane shows, as `quote` ends: the newest's session or time, `EGX
+ * trading day Thu 12 Nov 2026 close`, down to `12:25 UTC` in a narrow pane, after the broker or exchange they are
+ * from when they are not Gloom Cloud's (`Interactive Brokers · 12:25 UTC`). Its delay is left to the pane's clock.
+ * A quote whose source has no name to give leaves the source out too. Null with no quote.
  */
 export function quoteSourceFooterSegment(
   quotes: Iterable<Quote | null | undefined>,

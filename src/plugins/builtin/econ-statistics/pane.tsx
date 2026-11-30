@@ -22,6 +22,7 @@ import { StatDetail } from "./detail";
 import { DEFAULT_STAT_ID } from "./stats";
 import { selectStatViews, type StatRangeId, type StatViewModel } from "./view";
 import { laggingSeriesNote } from "../../../cli/commands/fred-series";
+import { paneSourceName } from "../../../cli/pane-functions/freshness";
 
 const loadBundle = (force: boolean) => loadStatsBundle({ force });
 
@@ -167,8 +168,10 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
     if (!selected) return [];
     // A Treasury yield names when in the day it was taken, as GC does, so it is not read against ^TNX's earlier close.
     const cutoff = selected.stat.cutoff ? ` ${selected.stat.cutoff}` : "";
+    // Who published the reading, unless it is Gloom Cloud's own: a footer names no source for that.
+    const publisher = paneSourceName(selected.attribution.source);
     const info: PaneFooterSegment[] = [
-      { id: "publisher", parts: [{ text: selected.attribution.source, tone: "muted" }] },
+      ...publisher ? [{ id: "publisher", parts: [{ text: publisher, tone: "muted" as const }] }] : [],
       { id: "as-of", parts: [{ text: `reading for ${formatDaysInText(cutoff ? selected.reading : selected.readingReleased)}${cutoff}`, tone: "muted" }] },
     ];
     const lag = laggingSeriesNote(selected.stat.seriesId);

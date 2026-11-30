@@ -493,8 +493,8 @@ export function buildPortfolioFooterSegments({
   if (savedAt != null) return [...accountStatus, savedCopyFooterSegment("refresh", savedAt)];
   if (isPortfolioTab ? !totals.hasPositions && !accountStatusText : totals.watchlistCount === 0) return [];
 
-  // Where the quotes are from and the newest's time, as `quote` ends (`Gloom Cloud · 14:44 UTC · markets open`):
-  // a bare local time ("Thu 12:25") named neither.
+  // The newest quote's time, as `quote` ends (`14:44 UTC · markets open`), after the broker it is from when it is
+  // not Gloom Cloud's: a bare local time ("Thu 12:25") named neither.
   const quoted = refreshingSize > 0 ? null : quoteSourceFooterSegment(quotes, { id: "refresh" });
   const refresh: PaneFooterSegment = quoted ?? { id: "refresh", parts: [{ text: refreshingSize > 0 ? "Refreshing..." : MISSING_VALUE, tone: "muted" }] };
   return [...accountStatus, refresh];
