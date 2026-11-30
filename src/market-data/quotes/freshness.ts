@@ -179,7 +179,7 @@ function indexCloseLagMs(windows: ReadonlyArray<{ start: number; end: number }>,
  * published US calendar are never verified; the move and its previous close
  * are untouched.
  */
-export function isVerifiedIndexSessionClose(quote: Quote, now = Date.now()): boolean {
+function isVerifiedIndexSessionClose(quote: Quote, now = Date.now()): boolean {
   return verifiedIndexCloseTime(quote, now) != null;
 }
 
