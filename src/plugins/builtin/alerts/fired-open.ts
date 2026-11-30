@@ -24,7 +24,7 @@ export interface FiredRuleHost {
  * (an IV level, a dated event) is on Events, every other on Levels. A research rule's `US` is any US venue,
  * which names no listing.
  */
-export function firedRuleOf(entry: Pick<FiredAlertInput, "kind" | "ruleId" | "symbol" | "exchange">): FiredRule {
+function firedRuleOf(entry: Pick<FiredAlertInput, "kind" | "ruleId" | "symbol" | "exchange">): FiredRule {
   return {
     tab: isResearchAlertKind(entry.kind) ? "events" : "prices",
     ruleId: entry.ruleId,
