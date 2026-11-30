@@ -110,6 +110,7 @@ import {
   strikeWindowValue,
 } from "./strike-window";
 import { logFailure } from "../../../utils/log-failure";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 /** The summary strip and analytics recompute from live quotes at most this often. */
 const OPTIONS_SUMMARY_THROTTLE_MS = 1_000;
@@ -794,9 +795,9 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   }, [dialog, enrichment]);
   usePaneFooter("options-enrichment", () => ({ info: [
     ...(enrichmentState.loading ? [{ id: "enrichment-loading", parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
-    ...(enrichment?.asOf ? [{ id: "enrichment-asof",
-      title: analyticsAsOfRows(enrichment).map((row) => `${row.label}: ${row.value}`).join("\n"),
-      parts: [{ text: `Analytics ${enrichment.asOf.slice(0, 16).replace("T", " ")} UTC`, tone: "muted" as const }] }] : []),
+    // When the analytics are from, only when that is not today.
+    ...[timestampFooterSegment("enrichment-asof", "analytics", enrichment?.asOf)].flatMap((segment) => segment && enrichment ? [{
+      ...segment, title: analyticsAsOfRows(enrichment).map((row) => `${row.label}: ${row.value}`).join("\n") }] : []),
   ] }), [enrichmentState.loading, enrichment]);
   const optionColumns = useMemo<OptionColumn[]>(() => createOptionColumns(shownFieldIds).map((column) => ({
     ...column,

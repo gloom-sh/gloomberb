@@ -25,6 +25,7 @@ import { loadCatalystDetail, loadCatalysts, validateCatalysts } from "./client";
 import { CatalystEventDetail } from "./detail";
 import { catalystAgency, catalystBasisWidth, catalystCell, catalystColumns, catalystDateWithheld, catalystEmptyTitle, catalystLabel, catalystLockedText, catalystQuery, catalystSections, catalystShownStatus, catalystStatusTone, catalystSymbol, catalystTab, catalystTypeTone, CATALYST_TABS } from "./model";
 import { CATALYST_KINDS, catalystKindCell, catalystKindColumns, catalystKindFold, catalystKindNoun, catalystKindOf, catalystKindTypes, catalystKindWidths, catalystOpeningKind, catalystSelf, catalystStreamLimit, catalystWith, createCatalystKindLoader, isCatalystKind, type CatalystKind, type CatalystKindPage } from "./kinds";
+import { observationFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 type Row = SectionedRow<CatalystEvent> | { kind: "locked"; key: string };
 const rowKey = (row: Row) => row.key;
@@ -151,7 +152,7 @@ export function CatalystView({ width, height, focused, symbol, litigation = fals
     ...(data?.access && data.access.lockedRows > 0 ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }] : []),
   ];
   usePaneStatusFooter({ registrationId: "catalysts", enabled: !openId, loading: resource.loading || resource.loadingMore || probe.loading, error: data ? error?.message ?? page?.refreshError : null, stale: page?.stale,
-    info: data?.asOf ? [{ id: "as-of", parts: [{ text: `as of ${data.asOf.slice(0, 16).replace("T", " ")} UTC`, tone: "muted" }] }] : [], hints });
+    info: [observationFooterSegment(data?.asOf)].filter((segment) => segment !== null), hints });
   usePaneNoticeFooter({ registrationId: "catalysts:notice", focused, notices: [
     ...(page?.refreshError ? [page.refreshError] : []),
     ...(data?.coverage.sources.filter((source) => source.enabled && source.state?.lastError).map((source) => `${source.agency} records are delayed. Last successful collection: ${source.state?.lastOkAt?.slice(0, 16).replace("T", " ") ?? "not yet available"}.`) ?? []),

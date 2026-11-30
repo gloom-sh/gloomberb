@@ -1,5 +1,4 @@
 import { usePaneFooter, type PaneFooterSegment } from "../../../components";
-import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 import { formatShortDate } from "../../../utils/datetime-format";
 import type {
   CloudCongressHousePayload,
@@ -20,11 +19,8 @@ export function congressFreshnessFooter(
   payload: Pick<CloudCongressHousePayload, "asOf" | "fetchedAt"> | null,
   latestFiling: string | null,
 ): PaneFooterSegment[] {
-  const fetched = timestampFooterSegment("fetched-at", "fetched", payload?.fetchedAt ?? payload?.asOf);
-  return [
-    ...(latestFiling ? [{ id: "latest-filing", parts: [{ text: `latest filing ${formatShortDate(latestFiling, { utc: true })}`, tone: "muted" as const }] }] : []),
-    ...(fetched ? [fetched] : []),
-  ];
+  // The newest filing dates the list; when it was fetched is not the footer's to say.
+  return latestFiling ? [{ id: "latest-filing", parts: [{ text: `latest filing ${formatShortDate(latestFiling, { utc: true })}`, tone: "muted" as const }] }] : [];
 }
 
 export function useCongressTradesFooter({
