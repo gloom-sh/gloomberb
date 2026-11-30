@@ -68,16 +68,18 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
     // An N-PORT fund's holdings are a quarter's report: always said, with its date and filing day, never as today's.
     const holdingsText = holdingsBasisText(data);
     const nport = data.basis === "nport";
+    // Today's quotes are not dated, and a full count of priced members says nothing.
+    const today = new Date().toISOString().slice(0, 10);
     return [
-      { id: "coverage", parts: [{ text: coverageText(data.aggregate, width < 60), tone: partial ? "warning" : "muted" }] },
+      ...(partial ? [{ id: "coverage", parts: [{ text: coverageText(data.aggregate, width < 60), tone: "warning" as const }] }] : []),
       // A capture's status line says the quotes' date and delay too; it does not say returns are unavailable.
       ...(data.quotesUnavailable
         ? [{ id: "quote-date", title: `${date ?? "Quote date unavailable"} · ${feedText} · ${holdingsText}`, parts: [{ text: "returns unavailable", tone: "muted" as const }] }]
         : [
-          feed.kind === "live" ? { id: "quote-live", quoteStatus: true, parts: [{ text: "live", tone: "positive" as const }] }
-            : feed.kind === "close" ? { id: "quote-close", title: `${feed.label} · ${holdingsText}`, quoteStatus: true, parts: [{ text: feed.label, tone: "muted" as const }] }
-            : delayedFooterSegment({ id: "quote-delay", detail: "15m delayed", delay: "15m", quoteStatus: true }),
-          ...(date && !dateSaid ? [{ id: "quote-date", title: `${date} · ${feedText} · ${holdingsText}`, quoteStatus: true,
+          ...(feed.kind === "live" ? []
+            : feed.kind === "close" ? feed.date === today ? [] : [{ id: "quote-close", title: `${feed.label} · ${holdingsText}`, quoteStatus: true, parts: [{ text: feed.label, tone: "muted" as const }] }]
+            : [delayedFooterSegment({ id: "quote-delay", detail: "15m delayed", delay: "15m", quoteStatus: true })]),
+          ...(date && !dateSaid && date !== today ? [{ id: "quote-date", title: `${date} · ${feedText} · ${holdingsText}`, quoteStatus: true,
             parts: [{ text: width < 60 && dates.length === 1 ? date.slice(5) : date, tone: "muted" as const }] }] : []),
         ]),
       // A shot keeps an N-PORT fund's (capture): a picture of its rows cannot say they are a quarter's report.

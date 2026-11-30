@@ -140,7 +140,6 @@ function VenueMapView({ focused, width, height, start }: PaneProps & { start: Ma
   usePaneFooter(WORLD_VENUE_MAP_PANE_ID, () => ({
     info: [
       ...(loading && !data ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      ...(data && !data.stale ? [{ id: "live", parts: [{ text: "live", tone: "positive" as const }] }] : []),
       ...(data?.stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
       ...(error ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
       ...(start.note ? [{ id: "place", parts: [{ text: start.note, tone: "warning" as const }] }] : []),

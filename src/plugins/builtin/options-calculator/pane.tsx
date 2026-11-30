@@ -287,9 +287,7 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
       ...(surfaceSource && surfaceResource.loading ? [{ id: "loading", parts: [{ text: "loading surface", tone: "muted" as const }] }] : []),
       ...(surfaceSource && surface?.asOf ? [{ id: "surface-asof", parts: [{ text: `surface · ${surface.asOf}`, tone: "muted" as const }] }] : []),
       ...(effectiveSteps && effectiveSteps !== (draft.steps ?? 400) ? [{ id: "refined", parts: [{ text: `tree refined to ${effectiveSteps} steps`, tone: "muted" as const }] }] : []),
-      ...(liveInputs ? [liveInputs.delayed
-        ? delayedFooterSegment({ id: "market", detail: "Delayed market inputs" })
-        : { id: "market", parts: [{ text: "real-time market", tone: "muted" as const }] }] : []),
+      ...(liveInputs?.delayed ? [delayedFooterSegment({ id: "market", detail: "Delayed market inputs" })] : []),
     ],
     hints: activeFieldId ? [] : [
       // Names the cell Enter or `e` edits, which the grid does not mark.
