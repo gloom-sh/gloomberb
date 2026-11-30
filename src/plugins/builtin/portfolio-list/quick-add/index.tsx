@@ -4,7 +4,7 @@ import { usePaneFooter } from "../../../../components";
 import { choiceDialog, InlineQuickAddRow } from "../../../../components/ui";
 import { useShortcut } from "../../../../react/input";
 import { isPlainKey } from "../../../../utils/keyboard";
-import { useAppDispatch, useAppSelector } from "../../../../state/app/context";
+import { useAppDispatch, useAppGetState, useAppSelector } from "../../../../state/app/context";
 import { useAppInputCapture } from "../../../../state/app/input-capture";
 import { t, tf } from "../../../../i18n";
 import { getSharedRegistry } from "../../../registry";
@@ -21,7 +21,7 @@ import { captureAttentionAction } from "../../../../telemetry/attention-counts";
 import { displayTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { tickerChangeLine } from "../../../../tickers/ticker-changes";
 import { logFailure } from "../../../../utils/log-failure";
-import { addSymbolList, describeListAdd, refuseTypedChoice } from "../../../../components/command-bar/commands/collection-list";
+import { addSymbolList, describeListAdd, refuseTypedChoice, withSavedTickers } from "../../../../components/command-bar/commands/collection-list";
 import type { SymbolRow } from "../../../../cli/symbol-rows";
 import { symbolInputKey } from "../../../../cli/symbol-args";
 import { listAddLookups } from "../../../../tickers/batched-lookups";
@@ -184,6 +184,7 @@ export function QuickAddTickerInput({
   onFocusChange?: (focused: boolean) => void;
 }) {
   const dispatch = useAppDispatch();
+  const getState = useAppGetState();
   const { notify } = usePluginAppActions();
   const tickers = useAppSelector((state) => state.tickers);
   const financials = useAppSelector((state) => state.financials);
@@ -414,8 +415,8 @@ export function QuickAddTickerInput({
       dataProvider: await lookups,
       tickerRepository: registry.tickerRepository,
       getTickers: () => tickersRef.current,
-      onSaved: (ticker) => dispatch({ type: "UPDATE_TICKER", ticker }),
     });
+    if (saved.length > 0) dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(getState().tickers, saved) });
     for (const ticker of saved) {
       const previous = before.get(ticker.metadata.ticker);
       if (!previous) registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
@@ -434,7 +435,7 @@ export function QuickAddTickerInput({
       setValidation({ ...list, rows });
       queueMicrotask(() => inputRef.current?.focus?.());
     }
-  }, [closeAfterAdd, collectionId, collectionKind, collectionName, dispatch, listLookups, notify, onAdded]);
+  }, [closeAfterAdd, collectionId, collectionKind, collectionName, dispatch, getState, listLookups, notify, onAdded]);
 
   const dialog = useDialog();
   const submitInput = useCallback(async (submittedValue?: string) => {
