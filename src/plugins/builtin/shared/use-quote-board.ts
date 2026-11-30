@@ -2,7 +2,7 @@ import { errorMessage } from "../../../utils/errors";
 import { logFailure } from "../../../utils/log-failure";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DataTableCell, DataTableVisibleRange, PaneFooterSegment } from "../../../components";
-import { savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
+import { footerTimeText, savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
 import { oldestSavedCopyAt } from "../../../data/saved-copies";
 import { useQuoteEntries } from "../../../market-data/hooks";
 import { getRegularSessionDisplay, quoteDotMarketState, quoteHeadlineTime, quoteSessionColor, quoteSessionLabel } from "../../../market-data/market/status";
@@ -15,7 +15,6 @@ import { colors, priceColor } from "../../../theme/colors";
 import type { MarketDataRequestContext, QuoteBatchResult, QuoteSubscriptionTarget } from "../../../types/data-provider";
 import type { MarketState, Quote } from "../../../types/financials";
 import { MISSING_VALUE, formatPercentRaw } from "../../../utils/format";
-import { formatClockTime } from "../../../utils/datetime-format";
 import { useAssetData } from "../../runtime";
 
 export interface BoardQuoteState {
@@ -651,15 +650,9 @@ export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegmen
   }
   if (status.savedAt != null) {
     info.push(savedCopyFooterSegment("saved-copy", status.savedAt));
-  } else if (status.latestTs > 0) {
-    info.push({
-      id: "fresh",
-      quoteStatus: true,
-      parts: [{
-        text: formatClockTime(status.latestTs),
-        tone: "muted",
-      }],
-    });
+  } else if (status.latestTs > 0 && new Date(status.latestTs).toDateString() !== new Date().toDateString()) {
+    // The newest quote's day and time when it is not today's (`Nov 27 21:59`): today's board is not dated.
+    info.push({ id: "fresh", quoteStatus: true, parts: [{ text: footerTimeText(status.latestTs), tone: "muted" }] });
   }
   return info;
 }
