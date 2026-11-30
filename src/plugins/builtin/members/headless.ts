@@ -3,10 +3,12 @@ import type { HeadlessPaneColumn, HeadlessPaneDefinition } from "../../../types/
 import type { HeadlessRowsResult } from "../../../types/headless";
 import { fetchBreadth, fetchChanges, fetchFunds, fetchMembers, fetchStockFunds, FundNotCoveredError } from "./client";
 import type { FundMembersPayload } from "../../../api-client/members";
-import { canonicalFund, changeReason, coverageText, decimal, DEFAULT_SORT, fundName, fundSource, holdingsCaveats, holdingsSourceText, indexNotCoveredMessage, memberIndex,
-  type MemberIndex, memberRows, membersFeed, noStockFundsMessage, percent, stockFundAsOf, stockFundsNotices, stockHoldingLabel, stockListingInput } from "./model";
+import { canonicalFund, changeReason, coverageGapsText, coverageText, decimal, DEFAULT_SORT, fundName, fundSource, holdingsCaveats, holdingsSourceText, indexNotCoveredMessage, memberIndex,
+  type MemberIndex, memberRows, membersFeed, noStockFundsMessage, percent, stockFundAsOf, stockFundsNotices, stockHoldingLabel, stockListingInput, unresolvedHolding, unresolvedText } from "./model";
 const columns: HeadlessPaneColumn[] = [
-  { key: "symbol", header: "Ticker" }, { key: "name", header: "Name" },
+  // A stock no ticker matched reads as unresolved in the table, not as a dash a missing quote could also be; exports keep it empty.
+  { key: "symbol", header: "Ticker", textFormat: (value, row) => value == null || value === "" ? unresolvedHolding(row as { symbol: null; kind?: string | null }) ? "unresolved" : MISSING_VALUE : String(value) },
+  { key: "name", header: "Name" },
   { key: "weight", header: "Weight %", align: "right", format: (value) => value == null ? MISSING_VALUE : decimal(Number(value) * 100) },
   { key: "shares", header: "Shares", align: "right", format: (value) => decimal(value as number | null, 0) },
   { key: "price", header: "Price $", align: "right", format: (value) => decimal(value as number | null) },
@@ -102,6 +104,8 @@ export const membersHeadless: HeadlessPaneDefinition<"rows"> = {
     // is as of that close and says no feed, as the pane's footer names the close instead of "live".
     const feed = membersFeed(data.access, Date.now());
     const closed = feed.kind === "close";
+    const unavailableSymbols = data.members.flatMap((row) => row.symbol && row.changePercent === null ? [row.symbol] : []);
+    const unresolved = unresolvedText(data.members);
     // With no member quotes the report is the holdings alone: dated by them, and no feed (an N-PORT fund's would read months old and delayed).
     const status = data.stale ? { status: "stale" as const, delayMinutes: 15 } : data.quotesUnavailable ? { status: "not-a-feed" as const, basis: "fund holdings" }
       : closed ? {} : { status: live ? "live" as const : "delayed" as const, delayMinutes: 15 };
@@ -109,11 +113,13 @@ export const membersHeadless: HeadlessPaneDefinition<"rows"> = {
       columns: [...movers ? [...columns.slice(0, 3), { key: "contribution", header: "Contrib. pp", align: "right" as const, format: (value: unknown) => percent(value as number | null, "", 3) }] : columns,
         ...basis.columns],
       complete: !data.stale && data.aggregate.fresh1D === data.aggregate.total,
-      unavailableSymbols: data.members.flatMap((row) => row.symbol && row.changePercent === null ? [row.symbol] : []),
+      unavailableSymbols,
+      // Each holding with no ticker counts too, which no symbol can name (a capture's status says `20 holdings unresolved`).
+      ...(unresolved ? { incompleteDetail: [unresolved, unavailableSymbols.length ? `no data for ${unavailableSymbols.join(", ")}` : null].filter(Boolean).join(", ") } : {}),
       metadata: { fund: data.fund, asOf: data.asOf, ...(closed ? { sessionExchange: "NYSE", observedAt: new Date(feed.closedAt).toISOString() } : {}), snapshotAsOf: data.snapshotAsOf, aggregate: data.aggregate, stale: data.stale, notices: [
         holdingsSourceText(input, data),
         // The pane's coverage figure, and once what the table's dashes mean instead of leaving them bare.
-        [coverageText(data.aggregate), data.aggregate.fresh1D < data.aggregate.total ? `1D -- means no fresh ${live ? "" : "delayed "}quote; those holdings are not counted` : ""].filter(Boolean).join(" | "),
+        [coverageText(data.aggregate), data.aggregate.fresh1D < data.aggregate.total ? coverageGapsText(data, live) : ""].filter(Boolean).join(" | "),
         ...holdingsCaveats(data, movers),
       ] } };
   },
