@@ -1360,7 +1360,7 @@ export function paneSourceName(source: string): string {
 }
 
 /** A report's freshness as a pane footer reads it: its source as {@link paneSourceName} names it. */
-export function paneFooterFreshness(freshness: ReportFreshness): ReportFreshness {
+function paneFooterFreshness(freshness: ReportFreshness): ReportFreshness {
   const source = paneSourceName(freshness.source);
   return source === freshness.source ? freshness : { ...freshness, source };
 }
