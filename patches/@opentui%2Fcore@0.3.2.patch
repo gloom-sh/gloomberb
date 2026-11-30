@@ -1,5 +1,5 @@
 diff --git a/index-218h9p3f.js b/index-218h9p3f.js
-index b9445d2cca9477dfe06026da451b6d19268fcbdd..1f5795ab76800a64fdb0acf4a1ed018629f3ca17 100644
+index b9445d2cca9477dfe06026da451b6d19268fcbdd..05d463e3b7b02c65ea2ac8e29bd7d65191234a85 100644
 --- a/index-218h9p3f.js
 +++ b/index-218h9p3f.js
 @@ -6487,17 +6487,27 @@ class MouseParser {
@@ -375,6 +375,22 @@ index b9445d2cca9477dfe06026da451b6d19268fcbdd..1f5795ab76800a64fdb0acf4a1ed0186
        },
        clock: this.clock
      });
+@@ -22764,11 +22896,11 @@ Captured external output:
+     global.cancelAnimationFrame = (handle) => {
+       this.animationRequest.delete(handle);
+     };
+-    const window = global.window;
+-    if (!window) {
+-      global.window = {};
++    // No stand-in window where there is none: code that looks for `window` to find a browser
++    // (a plugin adding DOM listeners) would take the terminal for one and call what is not there.
++    if (global.window) {
++      global.window.requestAnimationFrame = requestAnimationFrame;
+     }
+-    global.window.requestAnimationFrame = requestAnimationFrame;
+     if (env.OTUI_NO_NATIVE_RENDER) {
+       this.renderNative = () => {
+         if (this._splitHeight > 0) {
 @@ -24021,12 +24153,14 @@ Captured external output:
    enableMouse() {
      this._useMouse = true;
