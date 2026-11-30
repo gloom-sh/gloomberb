@@ -40,9 +40,9 @@ export interface FormingBarsStep<T> {
  * partial is not final; a future's closed session whose settlement is not in
  * yet is not yet settled. Each close can still move, so a study that kept it
  * would give another answer read again. A US cash close the quote verifies at
- * the bell is a finished close: a study that reads closes alone keeps it,
- * never its unverified open, high, low or volume; one that reads whole bars
- * leaves it out as a close only.
+ * the bell is a finished close: a study that reads closes alone keeps it and
+ * reads nothing else of it (its open, high, low and volume are unverified);
+ * one that reads whole bars leaves it out as a close only.
  */
 export function formingBarsStep<T extends DailyBarFields>(bars: readonly T[], options: FormingBarsOptions = {}): FormingBarsStep<T> {
   const listing = options.listing ?? {};
