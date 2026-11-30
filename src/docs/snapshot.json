@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-11-27",
+ "updatedAt": "2026-11-30",
  "categories": [
   {
    "id": "research",
@@ -4752,7 +4752,7 @@
     "terminal",
     "remote control"
    ],
-   "updatedAt": "2026-11-25",
+   "updatedAt": "2026-11-30",
    "blocks": [
     {
      "type": "paragraph",
@@ -4861,11 +4861,11 @@
     },
     {
      "type": "paragraph",
-     "text": "`sec.filings`, `sec.filing_content`, `sec.insider_transactions`, `sec.thirteenf`, `congress.trades`, `company.transcripts`, `research.search`, `company.filings_intel`"
+     "text": "`sec.filings`, `sec.filing_content`, `sec.insider_transactions`, `sec.thirteenf`, `congress.trades`, `company.transcripts`, `research.search`, `company.filings_intel`, `market.disclosures`, `company.disclosures`, `company.disclosure_read`"
     },
     {
      "type": "paragraph",
-     "text": "`sec.filing_content` lists filing exhibits and reads cleaned filing text with paging. `company.transcripts` lists earnings calls and reads full transcripts and Q&A. `research.search` runs full-text search across SEC filings, transcripts and news. `company.filings_intel` covers segment revenue breakdowns, 10-K risk factors, executive pay proxies, M&A deals, IPOs, depositary receipts and Hong Kong CCASS custody flows."
+     "text": "`sec.filing_content` lists filing exhibits and reads cleaned filing text with paging. `company.transcripts` lists earnings calls and reads full transcripts and Q&A. `research.search` runs full-text search across SEC filings, transcripts and news. `company.filings_intel` covers segment revenue breakdowns, 10-K risk factors, executive pay proxies, M&A deals, IPOs, depositary receipts and Hong Kong CCASS custody flows. `market.disclosures`, `company.disclosures` and `company.disclosure_read` cover Pan-Asia and global exchange announcements, with English summaries and extracted document text."
     },
     {
      "type": "heading",
