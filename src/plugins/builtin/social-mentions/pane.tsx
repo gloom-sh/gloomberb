@@ -2,9 +2,8 @@ import { formatDay } from "../../../components/ui/day-cell";
 import { useCallback, useEffect, useMemo } from "react";
 import { listingIdentity } from "../shared/ticker-request";
 import { Box, ScrollBox, Text, useUiCapabilities } from "../../../ui";
-import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginPaneState, useShortcut, useUpdatedAgo } from "../../../public/react";
+import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginPaneState, useShortcut } from "../../../public/react";
 import { CompositeChart, DataTableStackView, EmptyState, PaneStatusBody, usePaneNoticeFooter, usePaneStatusLinkFooter, type DataTableCell, StatGrid } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { reportFooterSegment } from "../shared/source-footer";
 import { socialMentionsHeadless } from "./headless";
@@ -108,7 +107,6 @@ function SocialMentionsTickerView({ width, height, focused, listingKey, onDetail
   const selectedIndex = Math.max(0, rows.findIndex((row) => rowKey(row) === selectedId));
   const openRow = rows.find((row) => rowKey(row) === openId);
   const selected = openRow ?? rows[selectedIndex];
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
   const hasWiki = allRows.some((row) => row.wikiViews !== null);
   const series = useMemo(() => [
     staticSeries(socialChartPoints(allRows), { id: "x-posts", label: "Posts on X", color: colors.warning, style: "columns", calendarSpaced: true }),
@@ -139,7 +137,6 @@ function SocialMentionsTickerView({ width, height, focused, listingKey, onDetail
     // Its source and when the posts were counted, as `fn BUZZ` ends; how long ago it loaded goes first on a narrow row.
     info: data ? [
       reportFooterSegment(socialMentionsHeadless, { sections: [], metadata: { asOf: data.asOf } }),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : []),
       ...(resource.data?.stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
     ] : [],
   });

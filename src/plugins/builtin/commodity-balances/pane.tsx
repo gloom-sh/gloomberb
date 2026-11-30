@@ -9,9 +9,9 @@ import {
   type DataTableColumn,
 } from "../../../components";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { ageFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
+import { type PaneFooterSegment } from "../../../components/layout/pane/footer";
 import { useAsyncResource } from "../../../react/async-resource";
-import { useAutoRefresh, useUpdatedAgo, useUtcDay } from "../../../react/auto-refresh";
+import { useAutoRefresh, useUtcDay } from "../../../react/auto-refresh";
 import { usePaneInstance } from "../../../state/app/context";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
@@ -95,7 +95,6 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
     variant: "underline",
     queryBarWidth: width,
   });
-  const updatedAgo = useUpdatedAgo(updatedAt);
   const utcDay = useUtcDay();
   // Its source and the estimates' month, as `fn PSD` ends; how long ago it loaded goes first on a narrow row.
   const info = useMemo<PaneFooterSegment[]>(() => {
@@ -103,10 +102,9 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
     const year = data.marketYear;
     return [
       reportFooterSegment(commodityBalancesHeadless, { sections: [], ...(data.month ? { metadata: { asOf: `${data.month}-01` } } : {}) }),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : []),
       ...(year ? [{ id: "year", parts: [{ text: year, tone: "muted" as const }] }] : []),
     ];
-  }, [data, updatedAgo, utcDay]);
+  }, [data, utcDay]);
 
   useAutoRefresh(updatedAt, load);
   usePaneRefreshKey(load, { focused });

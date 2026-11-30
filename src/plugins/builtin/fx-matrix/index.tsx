@@ -13,7 +13,7 @@ import {
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
 import { getTableWidth, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { createDataTableCsv } from "../../../components/data-table/export";
-import { ageFooterSegment, savedCopyFooterSegment } from "../../../components/layout/pane/footer";
+import { savedCopyFooterSegment } from "../../../components/layout/pane/footer";
 import { CountryFlag } from "../../../components/ui/country-flag";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { useFxRatesMap } from "../../../market-data/hooks";
@@ -33,7 +33,7 @@ import { summarizeFxRates, fxStatusLabel } from "../../../utils/fx-status";
 import type { PluginModule } from "../plugin-module";
 import { fxRateObservations } from "../shared/fx-rate-freshness";
 import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
-import { useAutoRefresh, useUpdatedAgo, useUtcDay } from "../../../react/auto-refresh";
+import { useAutoRefresh, useUtcDay } from "../../../react/auto-refresh";
 import { reportFooterSegment } from "../shared/source-footer";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { fxBoardMoveDay, fxLegMoveReference, fxLegQuoteKey, fxLegReferenceRate, fxLegSavedAt, fxLegTargets, fxLegs, fxLegsBehind, liveFxLegEntry } from "./live-legs";
@@ -357,7 +357,6 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
 
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
 
-  const updatedAgo = useUpdatedAgo(status.latestFetchedAt || null);
   const utcDay = useUtcDay();
 
   usePaneFooter(FX_MATRIX_PANE_ID, () => {
@@ -376,10 +375,9 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     if (savedAt != null) info.push(savedCopyFooterSegment("updated", savedAt));
     else {
       if (observations.length) info.push(reportFooterSegment(fxMatrixHeadless, { rows: [], freshness: { observations } }));
-      if (updatedAgo) info.push(ageFooterSegment(updatedAgo, { verb: "fetched" }));
     }
     return { info };
-  }, [amountError, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, updatedAgo, utcDay]);
+  }, [amountError, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
 
   const queryBar = (
     <QueryBar

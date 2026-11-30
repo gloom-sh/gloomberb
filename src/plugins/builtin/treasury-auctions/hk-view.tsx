@@ -8,7 +8,7 @@ import {
   type QueryBarSelectFilter,
 } from "../../../components";
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
-import { ageFooterSegment, savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useUtcDay } from "../../../react/auto-refresh";
@@ -217,7 +217,6 @@ export function HkTendersView({
     }
     if (savedAt != null) segments.push(...savedCopyFooterInfo([savedAt]));
     else if (stale) segments.push(STALE_SEGMENT);
-    if (fetchedAt && savedAt == null) segments.push(ageFooterSegment(formatRelativeAge(fetchedAt)));
     return segments;
   }, [board, error, fetchedAt, filter, historyDays, loading, savedAt, searchQuery, stale, tenders.length, utcDay]);
   const toggleMarket = useCallback(() => marketFilter.onChange("us"), [marketFilter]);

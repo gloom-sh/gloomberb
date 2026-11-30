@@ -6,7 +6,7 @@ import {
   type QueryBarSelectFilter,
 } from "../../../components";
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
-import { ageFooterSegment, savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { usePaneInstance } from "../../../state/app/context";
 import { colors } from "../../../theme/colors";
@@ -416,7 +416,6 @@ function UsAuctionsView({
     if (fetchedAt && savedAt == null) {
       // Its source and the newest auction listed, as `fn AUCT` ends; how long ago it loaded goes first on a narrow row.
       if (rows.length) info.push(reportFooterSegment(treasuryAuctionsHeadless, { rows: rows.map((auction) => ({ auctionDate: auction.auctionDate })) }));
-      info.push(ageFooterSegment(formatRelativeAge(fetchedAt)));
     }
     return {
       info,

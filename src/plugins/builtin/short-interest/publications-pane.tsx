@@ -2,10 +2,10 @@ import { MISSING_VALUE } from "../../../utils/format";
 import { formatDay } from "../../../components/ui/day-cell";
 import { useCallback, useMemo } from "react";
 import { ChartTableHeader, DataTableStackView, EmptyState, PaneStatusBody, useChartTableSelection, usePaneNoticeFooter, usePaneStatusLinkFooter, type ChartTableChart, type DataTableCell, type StatItem } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { DetailReader } from "../../../components/reader/detail-reader";
 import { usePaneResource } from "../shared/pane-resource";
-import { usePluginPaneState, useUpdatedAgo } from "../../../public/react";
+import { usePluginPaneState } from "../../../public/react";
+import { useUtcDay } from "../../../react/auto-refresh";
 import { colors } from "../../../theme/colors";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import type { PaneProps } from "../../../types/plugin";
@@ -55,14 +55,14 @@ export function ShortSidePublicationPane({ kind, width, height, focused }: Pick<
   const chart = useMemo<ChartTableChart | null>(() => series.length ? {
     series, formatValue: publicationChartValue, formatAxisValue: publicationAxisValue, remoteKind: `short-side-${kind}-history`, ...link,
   } : null, [kind, link, series]);
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
+  // The footer dates the data once it is not today's, so the pane draws again when the UTC day turns.
+  useUtcDay();
   usePaneNoticeFooter({ registrationId: `${kind}:notices`, focused,
     notices: [...(data?.warnings ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   usePaneStatusLinkFooter({ registrationId: kind, focused, loading: resource.loading, error: resource.error,
     url: selected?.sourceUrl ?? data?.source.url ?? null, showOpenHint: true,
     // Its source and newest date, as `fn FTD` and `fn ATS` end; how long ago it loaded goes first on a narrow row.
-    info: data ? [reportFooterSegment(publicationHeadless(kind), { sections: [{ title: "", columns: [], rows: publicationRows(data) }] }),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : [])] : [],
+    info: data ? [reportFooterSegment(publicationHeadless(kind), { sections: [{ title: "", columns: [], rows: publicationRows(data) }] })] : [],
     stale: !!data && resource.data?.stale,
   });
   if (!symbol) return <EmptyState title="No ticker selected." message={`Select a US stock to view ${subject}.`} />;

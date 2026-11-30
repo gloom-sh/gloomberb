@@ -13,12 +13,11 @@ import {
   type DataTableCell,
   type StatItem,
 } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { formatCompactAxis } from "../../../components/chart-table";
 import { useChartViewReset } from "../../../components/chart/core/view-reset";
 import { scalarPoint, staticSeries } from "../../../components/chart/static/series";
 import { handleRefreshKey, usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginPaneState, useUpdatedAgo } from "../../../public/react";
+import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginPaneState } from "../../../public/react";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
@@ -107,7 +106,6 @@ export function CryptoEtfFlowsPane({ focused, width, height }: PaneProps) {
       ...summary.through ? { detail: `through ${formatDay(summary.through)}` } : {} },
   ] : [];
 
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
   const utcDay = useUtcDay();
   // The publisher and the flows' day, as `fn ETFF` ends; how long ago it loaded goes first on a narrow row.
   const footerInfo = useMemo(() => data ? [
@@ -116,8 +114,7 @@ export function CryptoEtfFlowsPane({ focused, width, height }: PaneProps) {
       parts: [{ text: "Price %: fund close-to-close median · price time/coverage unknown", tone: "muted" as const }],
       variants: [[{ text: "Price %: close median · coverage/time unknown", tone: "muted" as const }]],
     }] : []),
-    ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : []),
-  ] : [], [data, updatedAgo, utcDay]);
+  ] : [], [data, utcDay]);
   useAutoRefresh(resource.updatedAt, resource.load);
   const refresh = useCallback(() => resource.reload(), [resource.reload]);
   usePaneRefreshKey(refresh, { focused });

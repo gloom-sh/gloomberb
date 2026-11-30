@@ -1,8 +1,8 @@
 import { useCallback, useMemo } from "react";
 import { Box } from "../../../ui";
-import { usePluginPaneState, useUpdatedAgo } from "../../../public/react";
+import { usePluginPaneState } from "../../../public/react";
+import { useUtcDay } from "../../../react/auto-refresh";
 import { CompositeChart, MarketBoardStack, PaneStatusBody, usePaneNoticeFooter, usePaneStatusLinkFooter, type StatItem } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { colors } from "../../../theme/colors";
 import { isAccessDenied } from "../../../api-client/errors";
 import type { CentralBankRow } from "../../../api-client/central-bank-rates";
@@ -64,15 +64,15 @@ export function CentralBankRatesPane({ width, height, focused }: PaneProps) {
   const data = resource.data?.payload;
   const rows = useMemo(() => data?.rows.filter((row) => !hasNoPolicyRate(row)).map(policyBoardRow) ?? [], [data]);
   const selected = rows.find((row) => row.id === openId) ?? rows.find((row) => row.id === selectedId);
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
+  // The footer dates the rates once they are not today's, so the pane draws again when the UTC day turns.
+  useUtcDay();
   usePaneNoticeFooter({ registrationId: "central-bank-rates:notices", focused,
     // A bank with no rate or an old one says so on its row (`rowNote`); the footer is the board's.
     notices: resource.data?.refreshError ? [resource.data.refreshError] : [] });
   usePaneStatusLinkFooter({ registrationId: "central-bank-rates", focused, loading: resource.loading, error: resource.error,
     url: selected?.observation.sourceUrl ?? null, showOpenHint: true,
-    // Its sources and the rows' dates, as `fn CBR` ends; how long ago it loaded goes first on a narrow row.
-    info: data ? [reportFooterSegment(centralBankRatesHeadless, { sections: [], freshness: { observations: policyObservations(data) } }),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : [])] : [],
+    // Its sources, the rows' date when it is not today's and how many are stale.
+    info: data ? [reportFooterSegment(centralBankRatesHeadless, { sections: [], freshness: { observations: policyObservations(data) } })] : [],
     stale: !!data && resource.data?.stale,
   });
   return <Box width={width} height={height} flexDirection="column">

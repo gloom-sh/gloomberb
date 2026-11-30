@@ -1,8 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { Box, ScrollBox, useUiCapabilities } from "../../../ui";
-import { usePluginPaneState, useUpdatedAgo } from "../../../public/react";
+import { usePluginPaneState } from "../../../public/react";
 import { ChartTableHeader, DataTableStackView, EmptyState, KeyValueRow, PaneStatusBody, useChartTableSelection, usePaneNoticeFooter, usePaneStatusLinkFooter, type DataTableCell, type StatItem } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { colors } from "../../../theme/colors";
 import type { BuybackDay, BuybacksPayload } from "../../../api-client/buybacks";
 import { isAccessDenied } from "../../../api-client/errors";
@@ -52,7 +51,6 @@ export function BuybacksView({ width, height, focused }: Pick<PaneProps, "width"
   const selectedIndex = Math.max(0, rows.findIndex((row) => rowKey(row) === selectedId));
   const openRow = rows.find((row) => rowKey(row) === openId);
   const selected = openRow ?? rows[selectedIndex];
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
   const currency = data?.currency ?? "";
   // Buying is the subject, so it leads the legend and the strip; the close it is read against follows.
   const series = useMemo(() => data ? [
@@ -76,8 +74,7 @@ export function BuybacksView({ width, height, focused }: Pick<PaneProps, "width"
     label: "next day disclosure return", url: selected?.filing.url ?? data?.mandate?.filing ?? null, showOpenHint: true,
     info: data ? [...(data.asOfSession ? [{ id: "as-of", parts: [{ text: `returns to ${shortDay(data.asOfSession)}`, tone: "muted" as const }] }] : []),
       // Sessions withheld: the chart's buying is blank before the newest sent.
-      ...(data.lockedDays ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : []),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : [])] : [],
+      ...(data.lockedDays ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])] : [],
     stale: !!data && resource.data?.stale,
   });
   if (!symbol) return <EmptyState title="Hong Kong listings only." message="Buybacks are read from Hong Kong next day disclosure returns." />;

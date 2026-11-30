@@ -30,7 +30,6 @@ import {
 import { logFailure } from "../../../../utils/log-failure";
 
 export {
-  ageFooterSegment,
   companyDataFooterSegment,
   datesPaneData,
   DELAYED_SEGMENT,

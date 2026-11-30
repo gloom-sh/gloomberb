@@ -11,14 +11,13 @@ import {
   type QueryBarFilter,
   type QueryBarView,
 } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { handleRefreshKey, usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { openConfirmModal, openFormModal } from "../../../components/form-modal";
 import { FILL_REST } from "../../../components/ui/fill";
 import type { EarningsCalendarQuery } from "../../../api-client/earnings";
 import { useAppSelector, usePaneAppConfig, usePaneSettingValue } from "../../../state/app/context";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
-import { useAsyncResource, useAutoRefresh, usePluginPaneState, useUpdatedAgo } from "../../../public/react";
+import { useAsyncResource, useAutoRefresh, usePluginPaneState } from "../../../public/react";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { withSavedCopyMarkOf } from "../../../data/saved-copies";
 import { reportFooterSegment } from "../shared/source-footer";
@@ -375,7 +374,6 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
   }, [data, days, highlight, requestedKind, setKind, setSelectedKey, sort, today]);
 
   useAutoRefresh(resource.updatedAt, resource.load);
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
   const utcDay = useUtcDay();
   // Its source and when the calendar was read, as `fn EVTS` ends; how long ago it loaded goes first on a narrow row.
   const highlightMissing = market && highlight && !resource.loading && !highlightedReport.loading && !data?.reports.some((report) => boardRowOf(report, highlight));
@@ -386,9 +384,8 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
           : `No report date for ${highlight}.`,
       tone: "warning" as const,
     }] }] : []),
-    ...(data ? [reportFooterSegment(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : [])] : []),
-  ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, updatedAgo, utcDay]);
+    ...(data ? [reportFooterSegment(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } })] : []),
+  ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, utcDay]);
   usePaneStatusFooter({
     registrationId: "earnings-board",
     enabled: !open,

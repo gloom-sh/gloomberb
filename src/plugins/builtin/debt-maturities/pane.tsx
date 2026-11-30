@@ -5,7 +5,6 @@ import { Box, ScrollBox, useUiCapabilities } from "../../../ui";
 import {
   usePaneSettingValue,
   usePluginPaneState,
-  useUpdatedAgo,
 } from "../../../public/react";
 import {
   chartTableChromeRows,
@@ -23,7 +22,6 @@ import {
   type DataTableCell,
   type StatItem,
 } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { colors } from "../../../theme/colors";
 import type {
   DebtBand,
@@ -553,7 +551,6 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
   const wallReserve = buckets.some((row) => bucketBar(row, wallScale)?.capped) ? WALL_CAP_RESERVE : 0;
   const amountColumn = bands && latest ? debtBasis(latest).column : undefined;
   const bucketColumnList = useMemo(() => bucketColumns(width, amountColumn), [width, amountColumn]);
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
   // An open bucket or filing covers its tab; the tab keys wait until it closes.
   const detailOpen =
     tab === "maturities" ? !!openBucketRow : tab === "history" && !!openHistoryRow;
@@ -613,8 +610,7 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
   // Its source and which filing dates it, as `fn DDIS` ends, then how long ago it loaded: the age goes first in a narrow footer.
   const filingFooter = useMemo(() => data ? [
     reportFooterSegment(debtMaturitiesHeadless, { sections: [], freshness: debtReportFreshness(data) }),
-    ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : []),
-  ] : [], [data, updatedAgo, utcDay]);
+  ] : [], [data, utcDay]);
   usePaneNoticeFooter({
     registrationId: "debt-maturities:notices",
     focused,

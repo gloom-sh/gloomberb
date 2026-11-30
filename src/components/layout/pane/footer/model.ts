@@ -68,10 +68,9 @@ export interface PaneFooterSegment {
   notes?: readonly string[];
   /**
    * The segment only says how long ago the pane's data loaded (`5m ago`,
-   * `fetched just now`), relative to the moment it is read: build it with
-   * {@link ageFooterSegment}. A row too narrow for every segment leaves it out
-   * first, whole, before anything else shortens or is cut, so the source and
-   * the date stay.
+   * `fetched just now`). A footer does not draw it: a date dates the data
+   * when it is not today's, and a stale warning says when it is too old
+   * (docs/pane-conventions.md, "What a footer says").
    */
   age?: boolean;
   /**
@@ -161,19 +160,6 @@ export function savedCopyFooterSegment(id: string, savedAt: number, now = Date.n
     parts: [{ text, tone: "warning" }],
     variants: [[{ text: t("saved copy"), tone: "warning" }]],
   };
-}
-
-/**
- * The footer's one form for how long ago the pane's data loaded: `5m ago`,
- * or `fetched 5m ago` with a `verb`. A narrow row leaves it out first (`age`).
- */
-export function ageFooterSegment(ago: string, { id = "updated", verb, tone = "muted" }: {
-  id?: string;
-  /** Said before the age: `fetched`, `checked`, `updated`. */
-  verb?: string;
-  tone?: PaneFooterPart["tone"];
-} = {}): PaneFooterSegment {
-  return { id, age: true, parts: [{ text: verb ? `${verb} ${ago}` : ago, tone }] };
 }
 
 /**
@@ -518,10 +504,6 @@ export function fitPaneFooterInfo(
   width: number,
   { besideHints = true, terminal = false }: { besideHints?: boolean; terminal?: boolean } = {},
 ): PaneFooterSegment[] {
-  // How long ago the data loaded goes first, whole: a cut age (`fetched just`) says nothing.
-  if (infoTextWidth(info) > width && info.some((segment) => segment.age)) {
-    return fitPaneFooterInfo(info.filter((segment) => !segment.age), width, { besideHints, terminal });
-  }
   if (info.some(isNoteLine)) {
     // The rest fits beside the share a note line keeps; the note line then takes what they leave.
     const held = info.map((segment): PaneFooterSegment => isNoteLine(segment) ? {
@@ -681,8 +663,7 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
   const menu: ContextMenuItem[] = [];
   const keys: PaneHint[] = [];
   for (const [id, registration] of ordered) {
-    // A segment with nothing to say (the source line of today's Gloom Cloud data) is left out, so no separator stands alone.
-    if (registration.info) info.push(...registration.info.filter(saysSomething));
+    if (registration.info) info.push(...registration.info.filter(drawn));
     if (registration.hints) hints.push(...registration.hints);
     if (registration.keys) keys.push(...registration.keys);
     if (registration.menu?.length) {
@@ -708,8 +689,13 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
   return { info: savedCopyFirst(info.map(readableFailure)), hints: shown, menu, keys };
 }
 
-function saysSomething(segment: PaneFooterSegment): boolean {
-  return !!segment.icon || segment.parts.some((part) => part.text.trim() !== "");
+/**
+ * Whether the footer draws a segment: not one with nothing to say (the source
+ * line of today's Gloom Cloud data), so no separator stands alone, and not how
+ * long ago the data loaded (`age`).
+ */
+function drawn(segment: PaneFooterSegment): boolean {
+  return !segment.age && (!!segment.icon || segment.parts.some((part) => part.text.trim() !== ""));
 }
 
 const failureTone = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
@@ -746,7 +732,7 @@ function savedCopyFirst(info: PaneFooterSegment[]): PaneFooterSegment[] {
   for (const segment of info) {
     if (segment.savedCopyAt != null && (oldest?.savedCopyAt == null || segment.savedCopyAt < oldest.savedCopyAt)) oldest = segment;
   }
-  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null && !segment.age)] : info;
+  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null)] : info;
 }
 
 function sameFooterParts(left: PaneFooterPart[], right: PaneFooterPart[]): boolean {
