@@ -10,6 +10,7 @@ import { shownPriceColor } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box, Text } from "../../../ui";
 import { nextHeaderSort } from "../../../utils/sort-values";
+import { tickerCells } from "../shared/column-fit";
 import { useMembersMenu } from "../shared/members-menu";
 import { cachedMembers, cachedThemes, loadMembers, loadThemes } from "./client";
 import {
@@ -67,8 +68,9 @@ function Members({ id, width, height, focused }: { id: string; width: number; he
   const extendedSessionsKey = useMemo(() => memberExtendedSessions(data?.members ?? []).join(","), [data]);
   // YTD names the close it is measured from, `31 Dec`.
   const ytdBase = data ? boardYtdBase(data) : null;
-  const columns = useMemo(() => memberColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : [], ytdBase),
-    [extendedSessionsKey, width, ytdBase]);
+  const tickerRoom = useMemo(() => tickerCells((data?.members ?? []).map((row) => row.symbol)), [data]);
+  const columns = useMemo(() => memberColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : [], ytdBase, tickerRoom),
+    [extendedSessionsKey, tickerRoom, width, ytdBase]);
   useBoardRefresh(resource);
   usePaneRefreshKey(() => resource.reload(), { focused });
   useSnapshotFooter("themes:members", resource, focused);

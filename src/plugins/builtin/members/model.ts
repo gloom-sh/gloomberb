@@ -9,6 +9,7 @@ import { isUsOtcVenue, parsePublicTickerKey } from "../../../utils/exchanges";
 import { listingAbroadVenue, nonUsSecListingVenue } from "../../../utils/sec";
 import { compareSortValues, type SortPreference } from "../../../utils/sort-values";
 import { rankTickerMatches } from "../../../utils/ticker-match-order";
+import { fitTickerColumn } from "../shared/column-fit";
 import { closeLabel } from "../themes/model";
 import { WORLD_INDICES } from "../world-indices/indices";
 export type MembersTab = "members" | "movers" | "changes" | "breadth";
@@ -208,15 +209,19 @@ function fit(columns: DataTableColumn[], width: number, drops: string[]) {
   flexible.flexGrow = 1;
   return columns;
 }
-export function memberColumns(width: number, movers = false): DataTableColumn[] {
+/**
+ * A fund's member table at `width`. `tickerCells` is the room its longest ticker takes (`tickerCells`): a listing
+ * abroad's (`SIE:XETRA`) shows whole out of the name's spare cells, and the figures keep theirs (`fitTickerColumn`).
+ */
+export function memberColumns(width: number, movers = false, tickerCells = 0): DataTableColumn[] {
   const compact = width < 50;
-  return fit([column("symbol", "Ticker", 8, "left"), column("name", "Name", 22, "left"),
+  return fitTickerColumn(fit([column("symbol", "Ticker", 8, "left"), column("name", "Name", 22, "left"),
     column("weight", compact ? "Wt. %" : "Weight %", compact ? 7 : 10), ...(movers ? [column("contribution", compact ? "pp" : "Contrib. pp", compact ? 7 : 13)] : []),
     ...(!movers ? [column("shares", "Shares", 14), column("price", "Price $", 11)] : []),
     column("changePercent", "1D", compact ? 8 : 9), ...(!movers ? [column("return1WPercent", "1W", 9), column("return1MPercent", "1M", 9), column("returnYtdPercent", "YTD", 9),
       // Most sponsors' holdings files give no sector (SPDR's, Invesco's, Vanguard's); iShares' do.
       { ...column("sector", "Sector", 22, "left"), omitWhenEmpty: true }] : [])], width,
-    ["sector", "shares", "returnYtdPercent", "return1MPercent", "return1WPercent", "price", "name"]);
+    ["sector", "shares", "returnYtdPercent", "return1MPercent", "return1WPercent", "price", "name"]), tickerCells, width, "symbol");
 }
 export function stockHoldingLabel(row: StockFund): string | undefined {
   if (row.holdingType === "ordinary") return "Ordinary shares";
@@ -232,11 +237,11 @@ export function stockFundRows(rows: readonly StockFund[]): SectionedRow<StockFun
 }
 /** Whether a stock's fund table has room for each row's whole "as of 30 Jun 2026 (N-PORT, filed 26 Aug)". */
 export const stockFundAsOfFits = (width: number) => width >= 96;
-export function stockFundColumns(width: number) {
+export function stockFundColumns(width: number, tickerCells = 0) {
   const compact = width < 50;
   const whole = stockFundAsOfFits(width);
-  return fit([column("ticker", "Fund", 8, "left"), column("name", "Name", whole ? 24 : 14, "left"), column("weight", compact ? "Wt. %" : "Weight %", compact ? 7 : 10),
-    column("asOf", whole ? "Holdings" : "As of", whole ? 46 : compact ? 26 : 30, "left")], width, ["name"]);
+  return fitTickerColumn(fit([column("ticker", "Fund", 8, "left"), column("name", "Name", whole ? 24 : 14, "left"), column("weight", compact ? "Wt. %" : "Weight %", compact ? 7 : 10),
+    column("asOf", whole ? "Holdings" : "As of", whole ? 46 : compact ? 26 : 30, "left")], width, ["name"]), tickerCells, width);
 }
 export function changeColumns(width: number) {
   const compact = width < 50;

@@ -4,7 +4,7 @@ import type { SelectButtonOption } from "../../../components/ui/select-button";
 import type { SocialOutlierRow, SocialOutlierWindow } from "../../../api-client/social-mentions";
 import { formatShortDate } from "../../../utils/datetime-format";
 import { formatPercentRaw } from "../../../utils/format";
-import { COLUMN_GAP, TABLE_PADDING, fitColumnWidth, sumColumnWidths } from "../shared/column-fit";
+import { COLUMN_GAP, TABLE_PADDING, fitColumnWidth, fitTickerColumn, sumColumnWidths, tickerCells } from "../shared/column-fit";
 import type { SortComparableValue } from "../../../utils/sort-values";
 import { MARKET_CAP_BAND_OPTIONS } from "../shared/market-cap-bands";
 import { NO_VALUE } from "../shared/research-cells";
@@ -104,7 +104,8 @@ export function buildSocialOutlierColumns(width: number, rows: readonly SocialOu
     if (room() >= (show.company ? COMPANY_MIN : 0)) break;
     show[drop] = false;
   }
-  return [
+  // A listing with its venue is longer than a US ticker: it shows whole out of the company's spare cells.
+  return fitTickerColumn<SocialOutlierColumn>([
     { id: "ticker", label: "Ticker", width: widths.ticker, align: "left" },
     ...(show.company ? [{ id: "company" as const, label: "Company", width: Math.max(COMPANY_MIN, room()), align: "left" as const, flexGrow: 1 }] : []),
     window === "today"
@@ -115,7 +116,7 @@ export function buildSocialOutlierColumns(width: number, rows: readonly SocialOu
     { id: "ratio", label: "Vs median", width: widths.ratio, align: "right", ...(show.company ? {} : { flexGrow: 1 }) },
     ...(show.stance ? [{ id: "stance" as const, label: "Stance", width: widths.stance, align: "right" as const }] : []),
     { id: "price", label: "Price %", width: widths.price, align: "right" },
-  ];
+  ], tickerCells(rows.map((row) => row.symbol)), width);
 }
 
 /** What a column sorts a row by: a missing value sorts last either way, the ranking's order breaks ties. */

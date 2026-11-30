@@ -6,6 +6,7 @@ import type {
 import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope, usePlanAccess } from "../../../api-client/plan-access";
 import { isPermanentClientError, sourceDidNotAnswer } from "../../../api-client/errors";
 import { useListDelayFooter } from "../shared/cloud-upgrade";
+import { useTickerColumn } from "../shared/column-fit";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, type DataTableKeyEvent } from "../../../components";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
@@ -45,6 +46,7 @@ const DEFAULT_SORT: SessionMoverSortPreference = { columnId: null, direction: "a
 const LIST_REFRESH_MS = 60_000;
 const NO_ROWS: SessionMoverRow[] = [];
 const rowKey = (row: Pick<SessionMoverRow, "symbol" | "exchange">) => publicTickerKey(row.symbol, row.exchange);
+const rowSymbol = (row: { symbol: string }) => row.symbol;
 
 /**
  * Pre-market, after-hours and gap lists. Pre-market and after hours open on
@@ -149,7 +151,9 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
     freshnessScopeKey: `market-movers:${listKey}`,
     liveStreaming,
   });
-  const columns = useMemo(() => buildSessionMoverColumns(view, width, { float: minFloat != null }), [minFloat, view, width]);
+  const setColumns = useMemo(() => buildSessionMoverColumns(view, width, { float: minFloat != null }), [minFloat, view, width]);
+  // A ticker longer than the column shows whole out of the name's cells.
+  const columns = useTickerColumn(setColumns, listRows, rowSymbol, width, "symbol", "name");
   // The sort survives a change of list, but not onto a column this list or width does not show.
   const sort = columns.some((column) => column.id === sortPreference.columnId) ? sortPreference : DEFAULT_SORT;
   const rows = useMemo(

@@ -11,10 +11,11 @@ import { useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "..
 import { logFailure } from "../../../utils/log-failure";
 import type { CloudResource } from "../shared/cloud-resource";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useTickerColumn } from "../shared/column-fit";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { useTickerJumpHints } from "../shared/open-description";
 import { listingCell, missingCell, withoutQuietColumns } from "../shared/research-cells";
-import { sortAttentionRows, type AttentionRow } from "./model";
+import { attentionRowTicker, sortAttentionRows, type AttentionRow } from "./model";
 
 interface HiringCompanyNav { open: string | null; onOpen: (symbol: string | null) => void; render: (symbol: string, width: number, height: number) => ReactNode }
 export interface HiringTabProps { symbol?: string; width: number; height: number; focused: boolean; accessKey: string; company?: HiringCompanyNav }
@@ -115,7 +116,8 @@ export function HiringFeedView<TPayload, TFilter extends string, TView extends s
     ...Array.from({ length: lockedRows }, (_, index) => ({ id: `locked:${index}`, values: {} }) as TRow),
   ], [sectionRows, sort, lockedRows]);
   const dataRows = useMemo(() => rows.filter((row) => !locked(row)), [rows]);
-  const columns = useMemo(() => !section ? [] : withoutQuietColumns(section.columns, dataRows, (row, id) => row.values[id] ?? "", quietColumns), [section, dataRows, quietColumns]);
+  const shownColumns = useMemo(() => !section ? [] : withoutQuietColumns(section.columns, dataRows, (row, id) => row.values[id] ?? "", quietColumns), [section, dataRows, quietColumns]);
+  const columns = useTickerColumn(shownColumns, dataRows, attentionRowTicker, width, "symbol");
   const [selectedId, setSelected] = usePluginPaneState<string | null>(`${scope}:${sectionId}:selected`, null);
   const openCompany = company?.open ?? null;
   const [openRowId, setOpenRow] = usePluginPaneState<string | null>(`${scope}:open`, null);

@@ -53,6 +53,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank, formatPercentRaw } from "../../../utils/format";
 import { wrapTextLines } from "../../../utils/text-wrap";
 import { EXTENDED_SESSION_LABELS, extendedSessionStateLabel, type ExtendedSession } from "../../../market-data/market/status";
+import { useTickerColumn } from "../shared/column-fit";
 import { useOpenDescription } from "../shared/open-description";
 import { useMembersMenu } from "../shared/members-menu";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
@@ -204,6 +205,7 @@ function resultColumns(
 }
 const loadFields = () => fetchScreenFields();
 const criterionRowId = (row: { id: string }) => row.id;
+const rowSymbol = (row: { symbol: string }) => row.symbol;
 const criterionSignature = (row: { criterion: ScreenCriterion }) => JSON.stringify(row.criterion);
 const DETAIL_LABEL_WIDTH = 24;
 /** A long note under a value, wrapped to the detail's width rather than cut: one row per line, the label on the first. */
@@ -492,7 +494,8 @@ function EquityScreenView({
   const unmatchedNames = data && data.rows.length === 0
     ? unmatchedCategoryValues(data.definition, data).map(unmatchedCategoryText).join(" ") || null
     : null;
-  const columns = resultColumns(width, definition, metric, staleFocus, extendedSessions, ytdBase, otherMetrics);
+  // A symbol longer than the column's set width shows whole out of the name's spare cells.
+  const columns = useTickerColumn(resultColumns(width, definition, metric, staleFocus, extendedSessions, ytdBase, otherMetrics), rows, rowSymbol, width, "symbol");
   const exchangeOptions = useMemo(
     () => buildExchangeOptions(data?.universe.exchanges),
     [data?.universe.exchanges],

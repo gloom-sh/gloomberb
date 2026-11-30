@@ -11,6 +11,7 @@ import type { TickerResearchTabProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { MISSING_VALUE } from "../../../../utils/format";
+import { fitTickerColumn, tickerCells } from "../../shared/column-fit";
 import { useOpenDescription } from "../../shared/open-description";
 import { adrPairComparison, adrPairFigures, adrPairInputRows, adrPairLegs, adrPairQuotes, ahPairFigures, ahPairInputRows, type AdrPairInputRow } from "./model";
 import { useAhPair } from "./ah";
@@ -94,7 +95,8 @@ export function AdrPairResearchTab({ width, height, focused }: TickerResearchTab
         {notes.map((note) => <Box key={note} paddingX={1} flexShrink={0}><Notice>{note}</Notice></Box>)}
         <DataTableView<AdrPairInputRow>
           focused={focused}
-          columns={COLUMNS}
+          // A listing's key longer than the column (NOVO-B:CPH) shows whole where the pane is wider than the table.
+          columns={fitTickerColumn(COLUMNS, tickerCells(rows.map((row) => row.listing)), width, "listing")}
           items={rows}
           rootWidth={width}
           rootHeight={tableHeight}

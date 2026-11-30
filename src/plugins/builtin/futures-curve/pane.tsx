@@ -15,6 +15,7 @@ import { dayCell, formatDay } from "../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../utils/day-format";
 import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
 import { useAutoRefresh } from "../../../react/auto-refresh";
+import { useTickerColumn } from "../shared/column-fit";
 import { futuresSessionRefreshInterval } from "../shared/futures-session";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { useQuoteBoard } from "../shared/use-quote-board";
@@ -217,7 +218,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   // Cash-settled roots (ES, CL's Brent, VX) have no first notice day to show.
   const noNotice = !data?.contracts.some((row) => row.firstNotice);
   const shortDated = curveTab && curveRows.some((row) => shortDatedBasis(basis.get(row.symbol)));
-  const columns = useMemo(() => {
+  const fittedColumns = useMemo(() => {
     // Labelled before fitting: a dated header is wider than the column's numbers.
     const shown = (list: DataTableColumn[]) => list.filter((entry) => !(settlesOnly && entry.id === "price") && !(noNotice && entry.id === "notice"))
       .map((entry) => entry.id === "settle" ? { ...entry, label: settleLabel } : entry);
@@ -227,6 +228,8 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
       : basisActive ? fitChartTableColumns(shown(BASIS_CURVE_COLUMNS), width, order(shortDated ? SHORT_DATED_DROP_ORDER : BASIS_DROP_ORDER))
         : fitChartTableColumns(shown(CURVE_COLUMNS), width, order(CURVE_DROP_ORDER));
   }, [basisActive, curveTab, noNotice, settleLabel, settlesOnly, shortDated, width]);
+  // A root whose contract symbols run longer (a four-letter root, a longer venue) shows them whole in the pane's spare cells.
+  const columns = useTickerColumn(fittedColumns, tableRows, contractKey, width, "symbol");
   const formatValue = useCallback((value: number) => curvePrice(value, root), [root]);
   const formatChange = useCallback((value: number) => curveChangeText(value, root), [root]);
   const unit = data ? curveUnitLabel(data) : null;

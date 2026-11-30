@@ -18,6 +18,7 @@ import { Box, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } fro
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import { SignInWall } from "../cloud/auth-actions";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useTickerColumn } from "../shared/column-fit";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
@@ -25,7 +26,7 @@ import { humanLabel, listingCell, missingCell, shareCell, signedColor, toneColor
 import { AppRankView } from "./app-rank";
 import { useAttentionEvidence } from "./evidence";
 import { cachedAttention, fetchAttention, fetchPostingDetail, loadAttention, validateAttention, type AttentionPayload } from "./client";
-import { appsModel, attentionNumber, attentionPaneTabs, attentionSeries, count, hiringModel, OBSERVED_LABELS, remoteText, SIGNED_COLUMNS, sortAttentionRows, type AttentionKind, type AttentionPaneTab, type AttentionRow, type AttentionTab } from "./model";
+import { appsModel, attentionNumber, attentionPaneTabs, attentionRowTicker, attentionSeries, count, hiringModel, OBSERVED_LABELS, remoteText, SIGNED_COLUMNS, sortAttentionRows, type AttentionKind, type AttentionPaneTab, type AttentionRow, type AttentionTab } from "./model";
 import { HiringMovesView } from "./moves";
 import { HiringSignalsView } from "./signals";
 import { HiringBuildingView } from "./building";
@@ -155,9 +156,10 @@ function AttentionView({ kind, symbol, width, height, focused, initialTab }: Siz
   // A company's own apps all carry its ticker; the column only earns its room on the board.
   // The day a whole list was observed on is the footer's, not a column: once every page is in, one shared date leaves.
   const complete = !paginated || (paged.status !== "idle" && !paged.hasMore);
-  const columns = useMemo(() => !section ? [] : withoutQuietColumns(section.columns.filter((column) => !(column.id === "symbol" && kind === "apps" && symbol && tab !== "peers")),
+  const shownColumns = useMemo(() => !section ? [] : withoutQuietColumns(section.columns.filter((column) => !(column.id === "symbol" && kind === "apps" && symbol && tab !== "peers")),
     dataRows, (row, id) => row.values[id] ?? "", QUIET_COLUMNS).map((column) => complete && OBSERVED_LABELS.has(column.label) ? { ...column, omitWhenSame: true } : column),
   [complete, section, dataRows, kind, symbol, tab]);
+  const columns = useTickerColumn(shownColumns, dataRows, attentionRowTicker, width, "symbol");
   const maxShare = Math.max(0, ...dataRows.map((row) => typeof row.values.share === "number" ? row.values.share : 0));
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null;
   const evidence = rows.find((row) => row.id === openEvidence) ?? null;
