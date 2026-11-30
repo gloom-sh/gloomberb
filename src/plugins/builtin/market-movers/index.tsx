@@ -277,12 +277,10 @@ function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQu
     info: [
       ...(loadError ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
-      ...(data ? moverFreshnessFooter(data.asOf, savedAt == null ? updatedAt : null, shownListSession(data.asOf, freshnessNow)) : []),
+      ...(data ? moverFreshnessFooter(data.asOf, shownListSession(data.asOf, freshnessNow), freshnessNow) : []),
       ...(loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      ...(feedStatus && !(delayed && feedStatus === "live") ? [{
-        id: "feed",
-        parts: [{ text: feedStatus === "live" ? "quotes live" : feedStatus, tone: feedStatus === "live" ? "value" as const : "muted" as const }],
-      }] : []),
+      // Live quotes need no word; a list mixing live and other quotes says so.
+      ...(feedStatus && feedStatus !== "live" ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
       ...(stale ? [STALE_SEGMENT] : []),
       // The FLOAT column shows while a minimum is set; a float the source does not date says so once.
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),

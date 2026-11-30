@@ -1,5 +1,5 @@
 import type { PaneFooterSegment } from "../../../components";
-import { observationFooterSegment, timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
+import { observationFooterSegment } from "../../../components/layout/pane/footer/freshness";
 import { shownPriceColor } from "../../../theme/colors";
 import { formatPercentRaw } from "../../../utils/format";
 import { formatUtcDayTime } from "../../../utils/utc-time";
@@ -30,12 +30,19 @@ export function shownListSession(
   return `${formatUtcDayTime({ time: Date.parse(`${day}T00:00:00Z`), dateOnly: true }, now)} ${list.part ?? "close"}`;
 }
 
-/** The list's date (`shownSession` once the market has shut, else when it was read) and when it was last checked. */
-export function moverFreshnessFooter(asOf: number | string | null | undefined, checkedAt: number | null, shownSession: string | null = null): PaneFooterSegment[] {
-  const observation = shownSession ? { id: "as-of", parts: [{ text: shownSession, tone: "muted" as const }] }
-    : observationFooterSegment(asOf) ?? { id: "as-of", parts: [{ text: "observation time unavailable", tone: "muted" as const }] };
-  const checked = timestampFooterSegment("checked-at", "checked", checkedAt);
-  return [observation, ...(checked ? [checked] : [])];
+/**
+ * The list's date when it is not today's: `shownSession` once the market has
+ * shut (`Fri 27 Nov close`), else when it was read. Today's list is not dated:
+ * the header says where the market stands and the clock how late the list is.
+ */
+export function moverFreshnessFooter(asOf: number | string | null | undefined, shownSession: string | null, now: number): PaneFooterSegment[] {
+  const today = formatUtcDayTime({ time: Date.parse(`${new Date(now).toISOString().slice(0, 10)}T00:00:00Z`), dateOnly: true }, now);
+  if (shownSession) return shownSession.startsWith(`${today} `) ? [] : [{ id: "as-of", parts: [{ text: shownSession, tone: "muted" as const }] }];
+  const at = typeof asOf === "number" ? asOf : typeof asOf === "string" ? Date.parse(asOf) : Number.NaN;
+  if (!Number.isFinite(at)) return [{ id: "as-of", parts: [{ text: "observation time unavailable", tone: "muted" as const }] }];
+  if (new Date(at).toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return [];
+  const observation = observationFooterSegment(asOf);
+  return observation ? [observation] : [];
 }
 
 /** The index summary every list's footer leads with. */
