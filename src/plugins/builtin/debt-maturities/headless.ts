@@ -4,7 +4,7 @@ import type { HeadlessPaneDefinition } from "../../../types/plugin";
 import { fetchDebtMaturities } from "./client";
 import {
   bandScaleText, bandTotal, bucketShare, debtAmount, debtBands, debtBasis, debtCostProxyNote, debtHistoryRows, debtNewestAsOf,
-  debtNewestForm, debtNotices, debtPercent, debtStandard, maturityRows, newerQuarter, type DebtLatest,
+  debtFreeFiling, debtNewestForm, debtNotices, debtPercent, debtStandard, maturityRows, newerQuarter, type DebtLatest,
 } from "./model";
 import { SEC_FILINGS } from "../shared/report-freshness";
 import { resolveHeadlessIssuerListing } from "../shared/headless-market-data";
@@ -147,6 +147,8 @@ export const debtMaturitiesHeadless: HeadlessPaneDefinition<"bundle"> = {
       };
     }
     const quarter = newerQuarter(data);
+    // A 10-K reporting no debt after every schedule: zero principal as of it, the schedules before it the history.
+    const free = debtFreeFiling(data);
     const costNote = debtCostProxyNote(data.history);
     const scheduleColumns: HeadlessPaneColumn[] = [
       { key: "label", header: "Maturity" },
@@ -191,21 +193,37 @@ export const debtMaturitiesHeadless: HeadlessPaneDefinition<"bundle"> = {
       complete: data.status === "available",
       errors: debtNotices(data),
       sections: [
-        {
-          title: "Principal maturity schedule",
-          // One filing's buckets: its currency heads them, its date and form end the report.
-          ...(data.latest ? { textTitle: `Principal maturity schedule (${data.latest.currency})` } : {}),
-          textColumns: scheduleColumns.filter((column) => !ONE_FILING_KEYS.has(column.key)),
-          columns: scheduleColumns,
-          rows:
-            data.latest?.buckets.map((row) => ({
-              ...row,
-              currency: data.latest!.currency,
-              share: bucketShare(row, data.latest!),
-              asOf: data.latest!.asOf,
-              filed: data.latest!.filed,
-            })) ?? [],
-        },
+        ...(free ? [{
+          title: "No debt reported",
+          textTitle: `No debt reported (${free.currency})`,
+          columns: [
+            { key: "asOf", header: "As of" },
+            { key: "principal", header: "Principal", align: "right" as const, textFormat: amount },
+            { key: "form", header: "Form" },
+            { key: "filed", header: "Filed" },
+            { key: "accession", header: "Accession" },
+          ],
+          rows: [{
+            asOf: free.asOf, principal: 0, form: free.form, filed: free.filed, accession: free.accession,
+            currency: free.currency, filingUrl: free.filingUrl,
+          }],
+        }] : [
+          {
+            title: "Principal maturity schedule",
+            // One filing's buckets: its currency heads them, its date and form end the report.
+            ...(data.latest ? { textTitle: `Principal maturity schedule (${data.latest.currency})` } : {}),
+            textColumns: scheduleColumns.filter((column) => !ONE_FILING_KEYS.has(column.key)),
+            columns: scheduleColumns,
+            rows:
+              data.latest?.buckets.map((row) => ({
+                ...row,
+                currency: data.latest!.currency,
+                share: bucketShare(row, data.latest!),
+                asOf: data.latest!.asOf,
+                filed: data.latest!.filed,
+              })) ?? [],
+          },
+        ]),
         // A 10-Q filed after the schedule: the balance-sheet debt it reports since.
         ...(quarter ? [{
           title: "Latest 10-Q",

@@ -97,9 +97,22 @@ interface DebtLadderSource {
   scaleStated: boolean;
   reconciledTo: { concept: string; value: number; ratio: number } | null;
 }
+/** The 10-K that reports no debt, confirmed from its own balance sheet (`debtFree`). */
+export interface DebtFreeEvidence {
+  asOf: string;
+  filed: string;
+  form: string;
+  accession: string;
+  filingUrl: string;
+  currency: string;
+}
+
 export interface DebtMaturitiesPayload {
-  /** 1 from servers before ladders in a filing's own bands; 2 when the server serves them. */
-  version: 1 | 2;
+  /**
+   * 1 from servers before ladders in a filing's own bands; 2 when the server serves them; 3 when it also keeps the
+   * schedules a newer debt-free 10-K superseded under `history`.
+   */
+  version: 1 | 2 | 3;
   symbol: string;
   cik: string | null;
   entityName: string | null;
@@ -149,6 +162,12 @@ export interface DebtMaturitiesPayload {
   history: DebtHistoryPoint[];
   /** The latest 10-Q when it is newer than `latest`. Older servers and cached payloads leave it out. */
   latestQuarter?: DebtQuarter | null;
+  /**
+   * The newest 10-K reports no debt and is newer than any schedule: zero principal as of it, with no `latest`.
+   * Version 3 keeps the schedules before it under `history`.
+   */
+  debtFree?: boolean;
+  debtFreeEvidence?: DebtFreeEvidence | null;
   /** What the schedule could not read: a payload with any is partial. */
   warnings: string[];
   /**

@@ -400,12 +400,13 @@ export function cloudProxyStatementPath(ticker: string, year: number, listing?: 
 
 /**
  * The maturity schedule; a US symbol goes as given, as it always has.
- * `version=2` asks for schedules in a filing's own bands too, which servers
- * before them ignore.
+ * `version=3` asks for schedules in a filing's own bands too, and for the
+ * schedules a newer debt-free 10-K superseded under history; servers before
+ * it answer version 2 or 1.
  */
 export function cloudDebtMaturitiesPath(symbol: string, listing: IssuerListingParams = {}): string {
   const abroad = listingAbroad(symbol, listing.exchange, listing.name);
-  return queryPath("/cloud/debt-maturities", { symbol: abroad?.symbol ?? symbol, ...listingAbroadParams(abroad), version: "2" });
+  return queryPath("/cloud/debt-maturities", { symbol: abroad?.symbol ?? symbol, ...listingAbroadParams(abroad), version: "3" });
 }
 
 export function cloudRevenueBreakdownPath(symbol: string, view?: RevenueBreakdownView, listing: IssuerListingParams = {}): string {
