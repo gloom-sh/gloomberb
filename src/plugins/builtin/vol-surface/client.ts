@@ -53,7 +53,8 @@ function selectSurfaceExpiries(catalogue: readonly number[], limit: number, now:
 }
 
 export interface SurfaceLoaderDependencies {
-  loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean; batch?: boolean }): Promise<QueryEntry<OptionsChain>>;
+  /** `current`: a stored copy past its freshness waits for its refresh rather than come back as it is. */
+  loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean; batch?: boolean; current?: boolean }): Promise<QueryEntry<OptionsChain>>;
   loadYieldCurve(): Promise<YieldPoint[]>;
   /** Whether `loadOptions` reaches a source that batches expiries asked together; absent, four are read at a time. */
   batchesExpiries?(): boolean | Promise<boolean>;

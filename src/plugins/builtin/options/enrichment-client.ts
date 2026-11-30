@@ -59,8 +59,10 @@ export async function loadOptionsEnrichment(
   const adjacent = neighbourExpiration == null ? Promise.resolve() : Promise.resolve()
     .then(() => {
       if (request.signal?.aborted) throw abortError(CANCELLED);
+      // The slope refuses an out-of-date copy, and nothing reads the adjacent expiry again once a refresh in the
+      // background lands: an aged copy waits for its refresh (bounded, and joined with one already under way).
       return dependencies.loadOptions({ instrument: request.instrument, expirationDate: neighbourExpiration },
-        { forceRefresh: request.forceRefresh });
+        { forceRefresh: request.forceRefresh, current: true });
     })
     .then((entry) => { neighbourEntry = entry; })
     .catch((error) => { neighbourError = errorMessage(error); }).finally(() => { neighbourLoading = false; publish(); });

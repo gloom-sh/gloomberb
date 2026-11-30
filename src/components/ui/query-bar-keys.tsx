@@ -6,6 +6,7 @@ import { useOptionalDialog, type AlertContext } from "../../ui/dialog";
 import { usePaneMenuItems } from "../layout/pane/footer";
 import { useChartViewReset } from "../chart/core/view-reset";
 import { choiceDialog } from "./choice-dialog";
+import { logFailure } from "../../utils/log-failure";
 import { MultiSelectDialogContent } from "./multi-select/dialog";
 import type { QueryBarFilter, QueryBarSearch, QueryBarView } from "./query-bar";
 
@@ -148,7 +149,7 @@ export function useQueryBarKeys({
       choices: choices.map((filter) => ({ id: filter.id, label: queryBarFilterSummary(filter) })),
       logSource: "ui.query-bar-keys",
       logMessage: "Choose a filter left out of the bar failed",
-    }).then((id) => { if (id) openFilter(id); });
+    }).then((id) => { if (id) openFilter(id); }).catch(logFailure("ui.query-bar-keys", "Open a filter left out of the bar failed"));
   };
 
   usePaneMenuItems(registrationId, () => {

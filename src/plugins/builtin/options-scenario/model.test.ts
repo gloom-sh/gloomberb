@@ -14,6 +14,8 @@ import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../../utils/network-failure
 import type { ImpliedVolatilityApi } from "../iv-history/client";
 import type { ScenarioLoaderDependencies } from "./client";
 import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
+import { scenarioQuoteTimesLabel } from "./freshness";
+import { localSpanSuffix, setDisplayTimeZone } from "../../../utils/utc-time";
 
 const DAY_MS = 86_400_000;
 const AS_OF = Date.UTC(2026, 8, 22, 16);
@@ -386,5 +388,21 @@ describe("cash-secured put screen chain freshness", () => {
     expect(cspEarningsText(csp("2026-12-09", false))).toBe("2026-12-09 after expiry");
     expect(cspEarningsText(csp(null, null))).toBe("unknown");
     expect(cspEarningsText(csp(null, null, true))).toBe("unavailable");
+  });
+
+  test("report text puts a reader's clock beside each UTC time, and keeps UTC alone without one", () => {
+    const times = { options: Date.UTC(2026, 10, 27, 18, 15), underlying: Date.UTC(2026, 10, 30, 10, 6), earlierSession: true };
+    expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 18:15 UTC (earlier session) · Underlying Mon 30 Nov 10:06 UTC");
+    expect(localSpanSuffix(Date.UTC(2026, 10, 27, 17, 59), Date.UTC(2026, 10, 27, 18))).toBe("");
+    setDisplayTimeZone("Asia/Hong_Kong");
+    try {
+      expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 18:15 UTC (Sat 28 Nov 02:15 Asia/Hong_Kong) (earlier session)"
+        + " · Underlying Mon 30 Nov 10:06 UTC (Mon 30 Nov 18:06 Asia/Hong_Kong)");
+      // A bar across the reader's midnight names the day its close falls on.
+      expect(localSpanSuffix(Date.UTC(2026, 10, 27, 15, 59), Date.UTC(2026, 10, 27, 16), ", 1-minute bar close"))
+        .toBe(" (Fri 27 Nov 23:59–Sat 28 Nov 00:00 Asia/Hong_Kong, 1-minute bar close)");
+    } finally {
+      setDisplayTimeZone(null);
+    }
   });
 });

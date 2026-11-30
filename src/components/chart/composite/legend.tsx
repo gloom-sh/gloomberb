@@ -463,10 +463,22 @@ export function CompositeLegend({
     withPeriods = false;
     entries = buildEntries(false);
   }
-  // The latest change goes the same way, whole: names lose words before it does, and past that it stays in the
-  // tooltip rather than read cut (`$312.34 +3.82` beside a price reads as a price move, not a percent).
+  // The latest change goes the same way, whole: names lose words before it does, entries take the lines the chart
+  // gives the legend, and past that it stays in the tooltip rather than read cut (`$312.34 +3.82` beside a price
+  // reads as a price move, not a percent). The least an entry takes is its name with a compact form at its first
+  // word whole, as the rows below cut it, and any other at its shortest fragment.
+  const leastWidth = (entry: LegendEntry) => {
+    const { name, suffix } = labelParts(entry, entry.compactLabel);
+    const least = entry.entry.compactLabel ? (nameWords(name)[0] ?? name) + suffix : shortestName(entry, false, entry.compactLabel);
+    return Math.max(1, displayWidth([least, entry.valueText].filter(Boolean).join(" "))) + entry.markerWidth;
+  };
+  const fitsGivenLines = (list: LegendEntry[]) => {
+    const widths = list.map(leastWidth);
+    return widths.every((entryWidth) => entryWidth <= widthBeforeAccessory)
+      && packLegendLines(widths, widthBeforeAccessory).length <= Math.max(1, rows);
+  };
   let withChange = true;
-  if (entries.some(({ changeText }) => changeText) && minimumWidthOf(entries) > widthBeforeAccessory) {
+  if (entries.some(({ changeText }) => changeText) && !fitsGivenLines(entries)) {
     withChange = false;
     entries = buildEntries(withPeriods, true, false);
   }
