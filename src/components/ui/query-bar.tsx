@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref, type RefObject } from "react";
+import { useCallback, useImperativeHandle, useMemo, useRef, useState, type ComponentType, type ReactNode, type Ref, type RefObject } from "react";
 import { Box, Text, useUiHost, type InputRenderable } from "../../ui";
 import type { HostQueryBarItem, HostQueryBarProps } from "../../ui/host";
 import { assignRef } from "../../react/assign-ref";
@@ -342,6 +342,42 @@ function isNarrowing(filter: QueryBarFilter): boolean {
   if (filter.kind === "toggle") return filter.value !== (filter.defaultValue ?? false);
   if (filter.kind === "multi") return filter.values.length > 0;
   return filter.defaultValue !== undefined && filter.value !== filter.defaultValue;
+}
+
+/**
+ * A select filter the narrow terminal bar leaves out behind `+N`. Its menu is
+ * not drawn, so this keeps what its SelectButton gives when it is: the handle a
+ * pane shortcut opens it by (`controlRef`), and the remote `select` node that
+ * sets it. Through React's own ref, so the drawn button's unmount, clearing the
+ * ref, lands before this sets it, and the other way when the bar widens again.
+ */
+function OmittedSelectFilter({ filter, open }: { filter: QueryBarSelectFilter; open: () => void }) {
+  const { label, value, options, onChange } = filter;
+  useRemoteUiNode({
+    role: "select",
+    label,
+    actions: {
+      select: (next: unknown) => {
+        const candidate = typeof next === "string" ? next : (next as { value?: string } | null | undefined)?.value;
+        const match = options.find((option) => option.value === candidate);
+        if (match && !match.disabled && match.value !== value) onChange(match.value);
+      },
+    },
+    metadata: { value, options: options.map((option) => ({ value: option.value, label: option.label })), omitted: true },
+  });
+  useImperativeHandle(filter.controlRef, () => ({ open }), [open]);
+  return null;
+}
+
+/** The `+N` standing for the filters a narrow bar leaves out: a click, or its remote `press`, offers them. */
+function OmittedFiltersMarker({ count, label, onOpen }: { count: number; label: string; onOpen: () => void }) {
+  const colors = useThemeColors();
+  useRemoteUiNode({ role: "button", label, actions: { press: onOpen }, metadata: { omittedFilters: count } });
+  return (
+    <Box flexShrink={0} height={1} onMouseDown={onOpen} cursor="pointer" data-gloom-interactive="true" data-gloom-label={label}>
+      <Text fg={colors.textDim}>{`+${count}`}</Text>
+    </Box>
+  );
 }
 
 export interface QueryBarSearchFocus {
@@ -693,10 +729,11 @@ export function QueryBar({ width, search, filters = [], view, meta, asOf: given,
           />
         );
       })}
+      {omitted.map((filter) => filter.kind === "text" || filter.kind === "toggle" || filter.kind === "multi" ? null : (
+        <OmittedSelectFilter key={filter.id} filter={filter} open={() => openFilters([filter.id])} />
+      ))}
       {omitted.length > 0 && (
-        <Box flexShrink={0} height={1} onMouseDown={() => openFilters(omitted.map((filter) => filter.id))} cursor="pointer" data-gloom-interactive="true" data-gloom-label={omittedLabel}>
-          <Text fg={colors.textDim}>{`+${omitted.length}`}</Text>
-        </Box>
+        <OmittedFiltersMarker count={omitted.length} label={omittedLabel} onOpen={() => openFilters(omitted.map((filter) => filter.id))} />
       )}
       {narrowingCount >= 2 && (
         <Box onMouseDown={resetAll} cursor="pointer"><Text fg={colors.textDim}>clear</Text></Box>
