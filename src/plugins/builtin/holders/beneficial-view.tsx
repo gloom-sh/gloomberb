@@ -46,6 +46,7 @@ import {
 } from "./beneficial-model";
 import type { Holder13FMatch } from "./thirteenf-match";
 import type { HolderRow } from "./types";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 /**
  * A table line: a filer's row, or the line beneath it giving the same shares
@@ -246,7 +247,7 @@ export function BeneficialOwnersView({
   useCompanyDataFooter(payload?.companyFrom);
   usePaneFooter("holders-13dg", () => ({
     info: [
-      ...(payload?.asOf ? [{ id: "as-of", parts: [{ text: `as of ${payload.asOf.slice(0, 10)}`, tone: "muted" as const }] }] : []),
+      ...[timestampFooterSegment("as-of", "as of", payload?.asOf?.slice(0, 10))].filter((segment) => segment !== null),
       ...(payload && resource.data?.stale ? [STALE_SEGMENT] : []),
       ...loadingErrorFooterInfo(resource.loading, payload ? error : null),
     ],

@@ -16,6 +16,7 @@ import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { useTickerJumpHints } from "../shared/open-description";
 import { listingCell, missingCell, withoutQuietColumns } from "../shared/research-cells";
 import { attentionRowTicker, sortAttentionRows, type AttentionRow } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 interface HiringCompanyNav { open: string | null; onOpen: (symbol: string | null) => void; render: (symbol: string, width: number, height: number) => ReactNode }
 export interface HiringTabProps { symbol?: string; width: number; height: number; focused: boolean; accessKey: string; company?: HiringCompanyNav }
@@ -147,7 +148,7 @@ export function HiringFeedView<TPayload, TFilter extends string, TView extends s
     registrationId: `${scope}:status`, enabled: !openCompany, loading: resource.loading || paged.loadingMore,
     error: data ? resource.error ?? paged.moreError?.message ?? paged.error?.message : null, stale: resource.data?.stale,
     info: [
-      ...(model?.asOf ? [{ id: "observed", asOf: true, parts: [{ text: `as of ${model.asOf.slice(0, 10)}`, tone: "muted" as const }] }] : []),
+      ...[timestampFooterSegment("observed", "as of", model?.asOf?.slice(0, 10))].flatMap((segment) => segment ? [{ ...segment, asOf: true }] : []),
       ...(model?.preview ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : []),
     ],
     hints,

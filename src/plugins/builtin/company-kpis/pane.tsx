@@ -32,6 +32,7 @@ import { logFailure } from "../../../utils/log-failure";
 import { currentKpiSeries } from "./latest";
 import { taiwanRevenueCode, taiwanUsReadthroughTicker } from "../../../api-client/taiwan-revenue";
 import { TaiwanMonthlyStockView, TaiwanUsReadthroughView } from "./taiwan-monthly-view";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 /** A locked placeholder, or with `note` the line above them saying what free shows and what Pro adds. */
 type Item = { id: string; row: CompanyRow } | { id: string; row: null; note?: string };
@@ -209,7 +210,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
     { id: "price-chart", label: "Price Chart (G)", onSelect: () => createPaneFromTemplate("chart-composer-pane", { arg: symbol }) },
   ] : null, [symbol, createPaneFromTemplate, openDescription]);
   usePaneStatusFooter({ registrationId: "company-kpis", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale,
-    info: data?.asOf ? [{ id: "as-of", parts: [{ text: `as of ${data.asOf.slice(0, 10)}`, tone: "muted" as const }] }] : [], hints });
+    info: [timestampFooterSegment("as-of", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null), hints });
   usePaneNoticeFooter({ registrationId: "company-kpis:notices", focused, notices: [resource.data?.refreshError,
     data?.truncated && data.access === "full" ? "The response reached its stored-record limit. Narrow the metric or date range in a CLI or REST query." : null,
     data?.coverage.conflicts ? "Conflicting disclosures are retained in Evidence and excluded from comparable trends." : null].filter((value): value is string => !!value) });

@@ -20,6 +20,7 @@ import {
 import { spanDigits } from "../../../components/chart-table";
 import { ClippedText } from "../../../components/ui/display";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { footerDate } from "../../../components/layout/pane/footer/freshness";
 import { isPermanentClientError } from "../../../api-client/errors";
 import { getTableWidth, hasMeaningfulTableHorizontalOverflow } from "../../../components/ui/table-layout";
 import type { CompositeAxisDomain } from "../../../components/chart/composite/types";
@@ -192,7 +193,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
         // a series its source has not updated since is a note.
         setSavedAt(saved ? entry.fetchedAt : null);
         setFreshnessWarning(entry.stale && !saved
-          ? `Source not updated since ${new Date(entry.fetchedAt).toISOString().slice(0, 10)}.`
+          ? `Source not updated since ${footerDate(entry.fetchedAt)?.day ?? MISSING_VALUE}.`
           : null);
       })
       .catch((err) => {

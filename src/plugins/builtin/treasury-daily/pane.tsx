@@ -40,6 +40,7 @@ import {
   type TgaRange,
   type TreasuryTab,
 } from "./model";
+import { footerDate, timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const EMPTY_CASH: CashAccount[] = [];
 const EMPTY_DEBT: DebtDay[] = [];
@@ -92,9 +93,10 @@ export function TreasuryDailyPane({ width, height, focused }: PaneProps) {
   const partial = resources.some((section) => section.error) && resources.some((section) => section.data);
   const stale = active.savedAt !== null;
   const info = useMemo(() => [
-    ...(recordDate ? [{ id: "record-date", capture: partial || stale, parts: [{ text: recordDate, tone: "muted" as const }] }] : []),
+    // The statement's date when it is not today's, written as every footer writes a date.
+    ...[timestampFooterSegment("record-date", "", recordDate)].flatMap((segment) => segment ? [{ ...segment, capture: partial || stale }] : []),
     ...(stale ? [{ ...STALE_SEGMENT, capture: true }] : []),
-    ...(historyDate ? [{ id: "history-date", capture: true, parts: [{ text: `History stale · ${historyDate}`, tone: "warning" as const }] }] : []),
+    ...(historyDate ? [{ id: "history-date", capture: true, parts: [{ text: `History stale · ${footerDate(historyDate)?.day ?? historyDate}`, tone: "warning" as const }] }] : []),
     ...(partial ? [{ id: "partial", capture: true, parts: [{ text: "partial", tone: "warning" as const }] }] : []),
   ], [historyDate, partial, recordDate, stale]);
   usePaneStatusFooter({

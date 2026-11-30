@@ -79,6 +79,11 @@ export interface ReportFreshness {
   nominalCount?: number;
   /** ...and what the rest are. */
   feed?: "live" | "delayed";
+  /**
+   * Delayed rows sit beside live ones (an ETF 15 minutes behind beside a coin streamed live), so the line says
+   * both, `live and 15 min delayed`, never the delay alone as if it held for every row.
+   */
+  liveToo?: true;
   basis?: string;
   /** Set when the dates are the start of a period: the status line then reads `Sep 2026 (monthly)`. */
   periodicity?: "monthly" | "quarterly" | "semiannual" | "annual";
@@ -600,6 +605,8 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
   } else {
     status = notAFeed ? "not-a-feed" : feed ?? "unreported";
   }
+  // A board whose rows are some live, some delayed is mixed, which the delay alone would not say.
+  const liveToo = !notAFeed && signals.live && signals.delayed && (status === "delayed" || partial?.feed === "delayed");
   // A partly stale board still says how far its fresh rows are held back.
   if (!notAFeed && (status === "delayed" || partial?.feed === "delayed")) {
     delayMinutes = declared.delayMinutes ?? signals.delayMinutes;
@@ -673,6 +680,7 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
     status,
     ...(delayMinutes != null && delayMinutes > 0 ? { delayMinutes } : {}),
     ...(minDelayMinutes != null && minDelayMinutes > 0 ? { minDelayMinutes } : {}),
+    ...(liveToo ? { liveToo: true as const } : {}),
     ...(status === "stale" && staleAt ? { ageMinutes: Math.max(0, Math.floor((now - staleAt.time) / 60_000)) } : {}),
     ...(partial ?? {}),
     ...(partial && signals.staleSymbol ? { staleSymbol: signals.staleSymbol } : {}),
@@ -877,8 +885,15 @@ function delayLength(minutes: number): string {
   return `${Math.round(whole / 60)} h`;
 }
 
-/** `15 min delayed`, `15-20 min delayed` across venues, or `delayed` when the feed does not say. */
-function delayedText(freshness: Pick<ReportFreshness, "delayMinutes" | "minDelayMinutes">): string {
+/**
+ * `15 min delayed`, `15-20 min delayed` across venues, or `delayed` when the feed does not say; `live and 15 min
+ * delayed` when live rows sit beside the delayed ones.
+ */
+function delayedText(freshness: Pick<ReportFreshness, "delayMinutes" | "minDelayMinutes" | "liveToo">): string {
+  return freshness.liveToo ? `live and ${delayLengthText(freshness)}` : delayLengthText(freshness);
+}
+
+function delayLengthText(freshness: Pick<ReportFreshness, "delayMinutes" | "minDelayMinutes">): string {
   const most = freshness.delayMinutes;
   if (!most) return "delayed";
   const least = freshness.minDelayMinutes;

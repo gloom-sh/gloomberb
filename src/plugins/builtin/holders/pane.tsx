@@ -67,6 +67,7 @@ import type { HolderColumn, HolderColumnId, HolderRow, SortPreference, ViewMode 
 import { loadHolder13FMatches, type Holder13FMatch } from "./thirteenf-match";
 import { indexedHolderUnits, indexHolderTicker, loadIndexedHolderPage, withIndexedHolders } from "./index-holders";
 import { useSampledValue, useTickerQuoteStream } from "../../../state/hooks/live-ticker-financials";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const HOLDER_MARKET_CAP_SAMPLE_MS = 5_000;
 /** Rows past the end of the table that a scroll loads the next page within, as `useTableLoadMore` does. */
@@ -410,7 +411,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         // One date only when every holder's row is of it; the PERIOD column dates each row.
         ...(periodsDiffer
           ? [{ id: "as-of", parts: [{ text: "latest period per holder", tone: "muted" as const }] }]
-          : listData?.asOf ? [{ id: "as-of", parts: [{ text: listData.asOf, tone: "value" as const }] }] : []),
+          : [timestampFooterSegment("as-of", "as of", listData?.asOf)].filter((segment) => segment !== null)),
         // The index's first page replaces the source's list, so it is loading too; a failed one leaves that list.
         ...loadingErrorFooterInfo(loading || (indexPending && !!data), listData ? error : null),
         ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),

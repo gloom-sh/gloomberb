@@ -20,7 +20,8 @@ import { useMembersMenu, type MemberList } from "../shared/members-menu";
 import { cachedChanges, cachedFunds, cachedMembers, cachedStockFunds, loadChanges, loadFunds, loadMembers, loadStockFunds } from "./client";
 import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, indexNotCoveredMessage, isTab,
   type MemberIndex, memberColumns, memberIndex, memberRows, membersFeed, membersTitle, noStockFundsMessage, percent, stockFundAsOf, stockFundAsOfFits, stockFundColumns, stockFundRows, stockListingInput, TABS,
-  type MembersTab } from "./model";
+  type MembersTab, unresolvedText } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 type ViewProps = Pick<PaneProps, "width" | "height" | "focused"> & { fund: string; active: boolean };
 const rowKey = (row: SectionedRow<FundMember>) => row.key;
@@ -92,6 +93,8 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
     stale: !!data && (data.stale || resource.data!.stale || !!resource.error), info });
   usePaneNoticeFooter({ registrationId: "members:notices", focused, notices: [
     ...(resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : []),
+    // A holding no ticker matched has no quote at all, which a missing 1D return does not say; first, as a capture prints the first note.
+    ...(data && unresolvedText(data.members) ? [`${unresolvedText(data.members)}: no ticker matches their identifiers, so they have no quote.`] : []),
     ...(data && data.aggregate.fresh1D < data.aggregate.total ? [`Fresh 1D: ${data.aggregate.fresh1D}/${data.aggregate.total} holdings, ${decimal(data.aggregate.coveredWeight * 100, 1)}% of whole-fund weight. Missing returns are excluded.`] : []),
     ...(data ? holdingsCaveats(data, movers) : []),
   ] });
@@ -139,7 +142,7 @@ function Changes({ fund, width, height, focused, active }: ViewProps) {
   usePaneRefreshKey(() => resource.reload(), { focused, enabled: active });
   useExternalLinkFooter({ registrationId: "members:source", focused, url: selectedRow?.url });
   usePaneStatusFooter({ registrationId: "members:changes", loading: !!data && resource.loading, stale: !!data && (data.stale || resource.data!.stale || !!resource.error),
-    info: data?.asOf ? [{ id: "updated", parts: [{ text: `as of ${data.asOf.slice(0, 10)}`, tone: "muted" }] }] : [] });
+    info: [timestampFooterSegment("updated", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null) });
   usePaneNoticeFooter({ registrationId: "members:changes-notices", focused, notices: resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : [] });
   const renderCell = useCallback((row: FundChange, column: DataTableColumn): DataTableCell => {
     if (column.id === "effectiveDate") return { text: row.effectiveDate ?? MISSING_VALUE };

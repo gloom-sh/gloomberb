@@ -1,4 +1,5 @@
 import { savedCopyFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
+import { footerStamp } from "../../../components/layout/pane/footer/freshness";
 import { savedCopyAt } from "../../../data/saved-copies";
 import { t } from "../../../i18n";
 import { isQuoteStaleForCurrentSession, noPrintsTodaySince } from "../../../market-data/quotes/freshness";
@@ -29,16 +30,16 @@ export function tickerQuoteFooterInfo(
       id: "ticker-research-stale",
       parts: [{ text: quiet ? t("No prints today") : t("Stale quote"), tone: "warning" }],
     };
-    const timestamp = new Date(quote!.lastUpdated);
+    // The quote's time as every footer dates data, when it is not today's: the headline gives today's.
+    const stamp = quote!.lastUpdated > 0 ? footerStamp(quote!.lastUpdated) : null;
     if (navAsOf) {
       status.parts.push({ text: navAsOf, tone: "muted" });
-    } else if (width != null && quote!.lastUpdated > 0 && Number.isFinite(timestamp.getTime())) {
-      const sourceTime = `${quiet ? "since " : ""}${timestamp.toISOString().slice(0, 16).replace("T", " ")}Z`;
+    } else if (width != null && stamp) {
       const accessWidth = access ? displayWidth(access.parts.map((part) => part.text).join(" ")) + 1 : 0;
-      // Keep the warning and the existing entitlement action intact in narrow panes.
-      if (displayWidth(status.parts[0]!.text) + 1 + sourceTime.length + accessWidth <= width - 2) {
-        status.parts.push({ text: sourceTime, tone: "muted" });
-      }
+      // Keep the warning and the existing entitlement action intact in narrow panes: the day alone, or nothing.
+      const sourceTime = [stamp.full, stamp.day].map((text) => `${quiet ? "since " : ""}${text}`)
+        .find((text) => displayWidth(status.parts[0]!.text) + 1 + displayWidth(text) + accessWidth <= width - 2);
+      if (sourceTime) status.parts.push({ text: sourceTime, tone: "muted" });
     }
     info.push(status);
   } else if (navAsOf) {

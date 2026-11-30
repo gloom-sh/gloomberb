@@ -26,6 +26,7 @@ import { PowerPricesView } from "./prices";
 import { blendHex } from "../../../theme/colors";
 import { missingCell, PartsBar, signedColor, toneColor, withoutQuietColumns, type StateTone } from "../shared/research-cells";
 import { POWER_DATE_COLUMNS, powerStampText, COVERAGE_COLUMNS, EXPOSURE_COLUMNS, HISTORY_COLUMNS, GENERATION_COLUMNS, UTILITY_COLUMNS, POWER_TABS, PROJECT_COLUMNS, RATE_COLUMNS, RECORD_COLUMN_DROP_ORDER, UTILITY_COLUMN_DROP_ORDER, COVERAGE_COLUMN_DROP_ORDER, historyDate, historyId, historySeries, otherRows, powerCoverageNote, powerFigures, powerRegion, powerNumber, powerPercent, powerTab, powerTickerEmpty, projectRows, titleCase, UNMAPPED, type PowerRow, type PowerTickerScope } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const rowId = (r: PowerRow) => r.id;
 const isRecord = (r: PowerRow) => !r.section;
@@ -158,7 +159,8 @@ function PowerView({ width, height, focused, scope, canSave, needsVerification }
   usePaneStatusFooter({ registrationId: "power", loading: pages.loading || historyPages.loading,
     error: board ? error : null, stale: pages.pages.some((p) => p.stale) || historyData?.stale,
     info: [...(pages.loadingMore || historyPages.loadingMore ? [{ id: "more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
-      ...(active?.project ? [{ id: "as-of", parts: [{ text: active.project.asOf ? `as of ${active.project.asOf}` : `observed ${active.project.observedAt.slice(0, 10)}`, tone: "muted" as const }] }] : [])], hints });
+      ...[active?.project ? active.project.asOf ? timestampFooterSegment("as-of", "as of", active.project.asOf)
+        : timestampFooterSegment("as-of", "observed", active.project.observedAt.slice(0, 10)) : null].filter((segment) => segment !== null)], hints });
   // Unavailable queues are a coverage gap in plain words; per-source reasons live on the Coverage tab.
   const notices = [pages.moreError?.message, historyPages.moreError?.message, ...pages.pages.map((p) => p.refreshError), historyData?.refreshError,
     board && tab !== "capacity" ? powerCoverageNote(board.coverage) : null].filter((v): v is string => !!v);

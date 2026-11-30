@@ -23,6 +23,7 @@ import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
+import { appCommandPointer } from "../known-gaps";
 import { createMovedSymbolsProvider } from "../../test-support/moved-symbols";
 import type { CliListing } from "../listing-arg";
 import { getHeadlessPaneDefinition } from "./capabilities";
@@ -251,6 +252,23 @@ test("a bank figure typed as a function (NIM, one slip from NI) is pointed at th
   }
   expect((await resolvePaneFunction(withNews, context, parsePaneFunctionArgs(["NIX", "JPM"])).catch((failure: Error) => failure))?.message)
     .toBe('Unknown function or pane "NIX". Did you mean NI (Topic News)?');
+});
+
+test("an app command's code (MCP, one slip from CMP) says where the app opens it and where its setup is, not CMP", async () => {
+  const compare: PaneTemplateDef = { ...template("CMP", "comparison", indices), label: "Comparison Chart" };
+  const withCompare: PaneFunctionCatalog = {
+    ...registry,
+    panes: new Map([...registry.panes, ["comparison", pane("comparison")]]),
+    paneTemplates: new Map([...registry.paneTemplates, ["comparison-pane", compare]]),
+  };
+  const error = await resolvePaneFunction(withCompare, context, parsePaneFunctionArgs(["mcp"]), { command: "shot" })
+    .then(() => null, (failure: unknown) => failure as UnknownPaneFunctionError);
+  expect(error?.message).toBe("MCP opens Connect an AI assistant (MCP) in the app; it is not a function the command line runs.");
+  expect(error?.details.split("\n")).toEqual(["Open it: run gloom and type MCP in the command bar (Ctrl+P).",
+    "Read its setup and the command for each client: gloom fn DOCS MCP"]);
+  expect(appCommandPointer("MCP")).toContain("gloom fn DOCS MCP");
+  expect((await resolvePaneFunction(withCompare, context, parsePaneFunctionArgs(["CPM", "NVDA"])).catch((failure: Error) => failure))?.message)
+    .toBe('Unknown function or pane "CPM". Did you mean CMP (Comparison Chart)?');
 });
 
 test("shot hands CDX, SOVR (or its alias WCDS) and IPO their argument as the params their pane opens on, never as a ticker", async () => {

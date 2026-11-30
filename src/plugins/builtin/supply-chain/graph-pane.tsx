@@ -27,6 +27,7 @@ import { DATE_FIELD_EXAMPLES } from "../../../utils/calendar-date";
 import { MISSING_VALUE, displayWidth } from "../../../utils/format";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { logFailure } from "../../../utils/log-failure";
+import { footerDate, timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const PATH_COLUMNS: DataTableColumn[] = [{ id: "route", label: "Route", width: 40, align: "left" }, { id: "relationships", label: "Relationships", width: 22, align: "left" }, { id: "hops", label: "Hops", width: 6, align: "right" }, { id: "score", label: "Score", width: 9, align: "right" }, { id: "confidence", label: "Confidence", width: 12, align: "right" }, { id: "exposure", label: "Exposure", width: 35, align: "left" }];
 const SOURCE_LABELS = { xbrl: "Structured filing", filing_text: "Filing text", press_release: "Company release", call: "Earnings call", news: "News", web: "Website", import: "Imported record" };
@@ -165,9 +166,10 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused }: { symbo
   const shownLinks = new Set(openPath ? openPath.linkIds : tab === "graph" ? visibleLinks : paths.flatMap(path => path.linkIds));
   const filedThrough = data ? graphDisclosureDates(data.links.filter(link => shownLinks.has(link.id))).latest : null;
   usePaneStatusFooter({ registrationId: "supply-graph", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale, hints,
-    info: [data?.options.asOf ? { id: "known-by", parts: [{ text: `known by ${data.options.asOf}`, tone: "muted" as const }] } : null,
-      filedThrough ? { id: "filed", parts: [{ text: `filed through ${filedThrough}`, tone: "muted" as const }] } : null,
-      data?.asOf ? { id: "graph-through", parts: [{ text: `focus coverage to ${data.asOf}`, tone: "muted" as const }] } : null].filter(entry => entry !== null) });
+    // The point in time asked for, whatever its day; the filings' and the coverage's dates only when they are not today's.
+    info: [data?.options.asOf ? { id: "known-by", parts: [{ text: `known by ${footerDate(data.options.asOf)?.day ?? data.options.asOf}`, tone: "muted" as const }] } : null,
+      timestampFooterSegment("filed", "filed through", filedThrough),
+      timestampFooterSegment("graph-through", "focus coverage to", data?.asOf)].filter(entry => entry !== null) });
   usePaneNoticeFooter({ registrationId: "supply-graph:notices", focused, notices: [...(resource.data?.refreshError ? [resource.data.refreshError] : []),
     ...(data && !data.search.complete ? [`Search limited: ${data.search.reasons.join(", ").replaceAll("_", " ")}. Narrow filters or reduce depth to inspect more routes.`] : []),
     ...(data?.access === "preview" ? [`Pro preview: depth ${data.options.depth}. Upgrade for four hops and the full graph.`] : []),

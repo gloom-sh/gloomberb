@@ -12,7 +12,7 @@ const MCP_ENDPOINT_PATH = "/mcp";
 const MCP_KEY_PLACEHOLDER = "gloom_mcp_...";
 export const MCP_DOCS_URL = "https://gloom.sh/docs/mcp";
 
-export type McpClientId = "claude-code" | "codex" | "json" | "other";
+export type McpClientId = "claude-code" | "codex" | "codex-powershell" | "json" | "other";
 
 export interface McpClient {
   id: McpClientId;
@@ -24,6 +24,8 @@ export interface McpClient {
 export const MCP_CLIENTS: readonly McpClient[] = [
   { id: "claude-code", label: "Claude Code", keyName: "Claude Code" },
   { id: "codex", label: "Codex", keyName: "Codex" },
+  // Windows: PowerShell sets the variable its own way and takes no `\` line continuation.
+  { id: "codex-powershell", label: "Codex (PowerShell)", keyName: "Codex" },
   { id: "json", label: "Cursor / JSON", keyName: "Cursor" },
   { id: "other", label: "Other", keyName: "MCP client" },
 ];
@@ -105,6 +107,13 @@ export function mcpClientSetup(client: McpClientId, endpoint: string, key: strin
       return {
         text: `export GLOOM_MCP_KEY=${token}\ncodex mcp add gloom --url ${endpoint} \\\n  --bearer-token-env-var GLOOM_MCP_KEY`,
         hint: key ? "Run it in a terminal." : "Codex connects with a key. Create one below.",
+        needsKey: !key,
+      };
+    case "codex-powershell":
+      // PowerShell's own form: `$env:` sets the variable, the key is quoted, and the command stays on one line.
+      return {
+        text: `$env:GLOOM_MCP_KEY="${token}"\ncodex mcp add gloom --url ${endpoint} --bearer-token-env-var GLOOM_MCP_KEY`,
+        hint: key ? "Run it in PowerShell." : "Codex connects with a key. Create one below.",
         needsKey: !key,
       };
     case "json": {

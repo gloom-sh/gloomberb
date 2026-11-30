@@ -255,7 +255,7 @@ export async function loadChartPaneModel(
         // A company's reported total (revenue, market cap) reads as 63.33B in the report, as in the legend and the tables.
         ...series.unitGroup.split(":")[0] === "currency-total" ? { textCompact: true } : {},
         derived: !ids.has(series.id),
-        points: series.points.map((point) => ({
+        points: withinLegsWindow(series, spec.studies, chart.series).map((point) => ({
           ...point,
           ...(growth ? { growth: growth.get(point.periodLabel === "Current" ? "Current" : point.observedAt.toISOString().slice(0, 10)) ?? null } : {}),
         })),
@@ -547,6 +547,21 @@ function withLatestQuoteDay(series: HeadlessSeries, quote: Quote | undefined): H
   if (!formingHistoryBar(entry.historyResolution, bar.day, bar.venue, Date.now())) return series;
   const day = quoteTradingDay(quote) ?? (Number.isFinite(quote.lastUpdated) ? new Date(quote.lastUpdated).toISOString().slice(0, 10) : null);
   return day && day >= bar.day ? { ...series, latestDate: day } : series;
+}
+
+/**
+ * A pair or formula's points within its legs' shared window, for the report: drawn as a step, it carries the value
+ * it enters the chart with from before its legs' first observation (a 1Y NVDA/SMH ratio from Fri 28 Nov 2025
+ * beside legs from Mon 1 Dec), which a report would print as a row its legs do not have. The chart keeps it.
+ */
+function withinLegsWindow(series: ResolvedSeries, studies: ChartSpec["studies"], all: readonly ResolvedSeries[]): ResolvedSeries["points"] {
+  if (series.interpolation !== "step-after") return series.points;
+  const study = studies.find((candidate) => series.id === candidate.id || series.id.startsWith(`${candidate.id}:`));
+  const firsts = (study?.inputSeriesIds ?? []).map((id) => all.find((entry) => entry.id === id)?.points
+    .find((point) => point.value != null && Number.isFinite(point.value))?.date.getTime());
+  if (!firsts.length || firsts.some((time) => time === undefined)) return series.points;
+  const start = Math.max(...firsts as number[]);
+  return series.points.filter((point) => point.date.getTime() >= start);
 }
 
 /**

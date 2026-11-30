@@ -807,6 +807,11 @@ export interface HeadlessSeries {
   latestDate?: string;
   /** The latest yield bar's move from the previous session's close. */
   latestChangeBasisPoints?: number;
+  /**
+   * The whole series' latest observation and how many it has, kept when `--limit` or `--tail` cuts its points,
+   * so the text report's Latest and Points say the series, not the rows it prints. JSON does not carry it.
+   */
+  textWhole?: { latest: HeadlessSeriesPoint | null; observations: number };
   /** A formula of futures: its legs as charted (`RB=F`), which name the exported contract columns of its points' `legs`. */
   formulaLegs?: readonly string[];
   /**
