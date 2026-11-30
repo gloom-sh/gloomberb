@@ -6,10 +6,11 @@
  * clips loses it. A scroll box sitting partly below a box that cuts it counts
  * too: the rows of it that would show its end are out of reach.
  *
- * `src/renderers/opentui/scroll-reach.ts` reads the terminal's renderables
- * the same way. The UI audit takes this measure with the window cut to a
- * short height (ui-audit.ts, `--reach-height`), and `bun run check:ui-tokens`
- * fails a view that has any (ui-tokens.ts, measure `reach`).
+ * `terminal-reach-measure.ts` reads the terminal's renderables the same way
+ * (`bun run check:terminal-reach`). The UI audit takes this measure with the
+ * window cut to a short height (ui-audit.ts, `--reach-height`), and
+ * `bun run check:ui-tokens` fails a view that has any (ui-tokens.ts, measure
+ * `reach`).
  */
 export interface ReachEntry {
   /** How far past the cutting box's bottom the content runs, px. */

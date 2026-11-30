@@ -447,7 +447,8 @@ export async function runCommand(
   if (submit) await key(cdp, "Enter", "Enter", 13);
 }
 
-function argument(entry: CatalogEntry): string {
+/** What a function is opened on through the command bar: a company, two, or nothing. */
+export function argument(entry: CatalogEntry): string {
   // A function on one company that also takes several (INS: its placeholder is a ticker) is pictured on one.
   if (entry.argKind === "ticker" || entry.argPlaceholder === "ticker") return "AAPL";
   if (entry.argKind === "tickers" || entry.argKind === "symbol-list") return "AAPL,MSFT";

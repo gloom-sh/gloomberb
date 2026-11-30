@@ -37,6 +37,14 @@ const FIGURE_SHARE = 0.25;
 /** The share of the body figures that wrap rather than cut a date may take, beyond FIGURE_SHARE. */
 const WRAPPED_FIGURE_SHARE = 1 / 3;
 
+/** An empty table's message: a line saying why, with a blank row above and below it. */
+const EMPTY_TABLE_ROWS = 3;
+
+/** The body rows a table needs: its rows, or room for the message an empty one draws. */
+function tableBodyRows(rows: number): number {
+  return rows > 0 ? rows : EMPTY_TABLE_ROWS;
+}
+
 /**
  * The rows a kit table spends outside its body: the header, a hidden-column
  * disclosure, and a horizontal scrollbar when its columns are wider than the pane.
@@ -110,7 +118,8 @@ function fitFigures(figures: readonly StatItem[], width: number, maxRows: number
  * table, at every size:
  *
  * - The table always keeps its header and a few rows (all of them when it has
- *   fewer), so the rows the pane is about never vanish.
+ *   fewer, and the line saying why when it has none), so the rows the pane is
+ *   about never vanish.
  * - The chart takes 40% of what is left, or everything the table does not
  *   need when all its rows fit, so no blank band opens under a short table.
  * - Below a readable chart the band becomes a one-row strip, then nothing.
@@ -128,7 +137,7 @@ export function chartTableLayout(input: ChartTableLayoutInput): ChartTableLayout
   // Without a full chart, rows a short table leaves go back to figures that
   // were dropped, rather than to a blank band under the table.
   if (layout.mode !== "full" && layout.figures.length < (input.figures?.length ?? 0)) {
-    const tableFit = (input.tableChromeRows ?? 1) + Math.max(0, input.tableRows);
+    const tableFit = (input.tableChromeRows ?? 1) + tableBodyRows(input.tableRows);
     const spare = body - layout.figureRows - layout.chartRows - tableFit;
     if (spare > 0) {
       const roomier = layoutWithFigureRows(input, body, layout.figureRows + spare);
@@ -140,7 +149,7 @@ export function chartTableLayout(input: ChartTableLayoutInput): ChartTableLayout
 
 function layoutWithFigureRows(input: ChartTableLayoutInput, body: number, figureCap: number): ChartTableLayout {
   const width = Math.floor(input.width);
-  const tableRows = Math.max(0, input.tableRows);
+  const tableRows = tableBodyRows(input.tableRows);
   const chrome = input.tableChromeRows ?? 1;
   const tableMin = chrome + Math.min(tableRows, TABLE_MIN_BODY_ROWS);
   const tableFit = chrome + tableRows;
