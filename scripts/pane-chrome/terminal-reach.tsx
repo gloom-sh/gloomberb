@@ -27,7 +27,9 @@ import { argument, createReplay, fallbackInstance, readCatalog, serveWebApp, sha
  * installed plugin, each of their functions opened the same way.
  *
  *   bun run check:terminal-reach [--only TOP,CHG] [--shard 0/2] [--replay <dir>] [--record]
- *                                [--registry] [--width 110] [--height 24] [--out <dir>]
+ *                                [--registry] [--width 110] [--height 24] [--out <dir>] [--list]
+ *
+ * `--list` prints the functions it would open (token, pane, plugin) and stops.
  *
  * A view with content out of reach fails the run, unless
  * `src/architecture/ui-tokens-allowlist.json` allows `reach` for the
@@ -160,6 +162,11 @@ const registry = withRegistry && (!only || only.some((token) => !builtInTokens.h
   ? await registryPlugins()
   : { loaded: [] as LoadedPlugin[], entries: [] as SweepEntry[] };
 const catalog = [...builtInCatalog, ...registry.entries].filter(inShard);
+if (args.includes("--list")) {
+  for (const entry of catalog) console.log(`${entry.token}\t${entry.paneId}\t${entry.plugin ?? ""}`);
+  app.stop();
+  process.exit(0);
+}
 
 const realFetch = globalThis.fetch;
 setHttpFetchTransport(async (url, init) => {
