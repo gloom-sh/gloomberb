@@ -9,7 +9,13 @@ import {
   type DataTableColumn,
   type DataTableKeyEvent,
   type PaneFooterSegment,
+  type PaneHint,
 } from "../../../components";
+import { choiceDialog, textPromptDialog } from "../../../components/ui";
+import { useOptionalDialog } from "../../../ui/dialog";
+import { isPlainKey } from "../../../utils/keyboard";
+import { logFailure } from "../../../utils/log-failure";
+import { FX_CURRENCIES } from "../fx-matrix/pairs";
 import type { PaneProps } from "../../../types/plugin";
 import { useAppSelector, usePaneInstance, usePaneTitle, useUpdatePaneSettings } from "../../../state/app/context";
 import { getSharedMarketDataCoordinator, resolveEntryValue } from "../../../market-data/coordinator";
@@ -26,9 +32,9 @@ import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../
 import { MISSING_VALUE, formatCompact, formatLevelPercent, formatNumber, formatPercent, formatPercentRaw, displayWidth } from "../../../utils/format";
 import { parseDisplayDate } from "../../../utils/datetime-format";
 import { convertMarketCapitalization } from "../../../utils/market-capitalization";
-import { useAssetData, usePluginTickerActions } from "../../runtime";
+import { useAssetData, usePluginAppActions, usePluginTickerActions } from "../../runtime";
 import { apiClient } from "../../../api-client";
-import { formatTickerListInput } from "../../../tickers/list";
+import { formatTickerListInput, parseTickerListInput } from "../../../tickers/list";
 import { handleRefreshKey, useClampSelectedIndex } from "../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
@@ -42,7 +48,7 @@ import { fundamentalsBasisParts, fundamentalsThroughText, revenueGrowthHalfTag, 
 import {
   AUTO_PEERS_SETTING, findPeers, PEER_SELECTION_SETTING, PeerPickError, peerSelectionOf, relativeValuationTitle,
 } from "./relative-valuation-peers";
-import { relativeSymbolsFromPane } from "./relative-valuation-settings";
+import { MAX_RELATIVE_VALUATION_TICKERS, relativeSymbolsFromPane } from "./relative-valuation-settings";
 
 type ExtendedColumnId = "preMarket" | "afterHours" | "overnight";
 type RelativeColumnId = "symbol" | "name" | "price" | "changePercent" | ExtendedColumnId | "marketCap" | "trailingPE" | "forwardPE" | "evSales" | "fcfYield" | "revenueGrowth" | "operatingMargin";
@@ -179,6 +185,9 @@ function sortRelativeRowIndices(
 }
 
 const NO_SYMBOLS: string[] = [];
+
+/** The currency choice that hands MCAP back to the default: the peers' own when they share one, else the app's. */
+const DEFAULT_CAP_CURRENCY = "default";
 
 /** Live values keep moving; the row order follows them at most this often. */
 const RELATIVE_ORDER_SAMPLE_MS = 5_000;
@@ -373,6 +382,67 @@ export function RelativeValuationPane({ focused, width, height }: PaneProps) {
 
   useClampSelectedIndex(rows.length, selectedIdx, setSelectedIdx);
 
+  // The mouse edits the comparison as the Tickers setting does: a list changed by hand is compared as listed.
+  const dialog = useOptionalDialog();
+  const { notify } = usePluginAppActions();
+  const selectedRow = sortedRows[selectedIdx] ?? null;
+  const compare = useCallback((next: string[]) => {
+    updateSettings({ symbols: next, symbolsText: formatTickerListInput(next), [PEER_SELECTION_SETTING]: undefined, [AUTO_PEERS_SETTING]: false });
+  }, [updateSettings]);
+  const addTickers = useCallback(async () => {
+    if (!dialog) return;
+    const typed = await textPromptDialog(dialog, {
+      title: "Add Tickers",
+      label: `Tickers separated by commas, up to ${MAX_RELATIVE_VALUATION_TICKERS} in the comparison`,
+      placeholder: "AAPL, MSFT",
+      confirmLabel: "Add",
+      width: 60,
+      logSource: "research.relative-valuation",
+      logMessage: "Open add tickers prompt failed",
+    });
+    if (!typed) return;
+    let next: string[];
+    try {
+      next = parseTickerListInput([...symbols, typed].join(","), MAX_RELATIVE_VALUATION_TICKERS);
+    } catch (error) {
+      notify({ body: error instanceof Error ? error.message : String(error), type: "error" });
+      return;
+    }
+    compare(next);
+  }, [compare, dialog, notify, symbols]);
+  const removeSelected = useCallback(() => {
+    if (!selectedRow || symbols.length < 2) return;
+    compare(symbols.filter((peer) => peer !== selectedRow.symbol));
+  }, [compare, selectedRow, symbols]);
+  // MCAP in any currency the app has rates for, or back to the default the pane picks.
+  const pickCurrency = useCallback(async () => {
+    if (!dialog) return;
+    const own = [...new Set(capCurrenciesKey.split(",").filter(Boolean))];
+    const fallback = relativeCapCurrency(null, capCurrenciesKey.split(","), appBaseCurrency);
+    const picked = await choiceDialog(dialog, {
+      title: "MCAP Currency",
+      selectedChoiceId: capCurrency ?? DEFAULT_CAP_CURRENCY,
+      choices: [
+        { id: DEFAULT_CAP_CURRENCY, label: `Default (${fallback})`, description: "The peers' own currency when they share one, else the app's" },
+        ...[...new Set([...own, appBaseCurrency, ...FX_CURRENCIES])].map((code) => ({
+          id: code,
+          label: code,
+          ...(own.includes(code) ? { description: "A peer's own currency" } : {}),
+        })),
+      ],
+      logSource: "research.relative-valuation",
+      logMessage: "Open MCAP currency choices failed",
+    });
+    if (!picked) return;
+    updateSettings({ capCurrency: picked === DEFAULT_CAP_CURRENCY ? undefined : picked });
+  }, [appBaseCurrency, capCurrenciesKey, capCurrency, dialog, updateSettings]);
+  const hints = useMemo<PaneHint[]>(() => [
+    { id: "add", key: "a", label: "dd", title: "Add tickers", onPress: () => { addTickers().catch(logFailure("research.relative-valuation", "Add tickers failed")); } },
+    ...(selectedRow && symbols.length > 1
+      ? [{ id: "remove", key: "x", label: " remove", title: `Remove ${canonicalTickerKey(selectedRow.symbol)}`, onPress: removeSelected }] : []),
+    { id: "currency", key: "c", label: "urrency", title: "MCAP currency", onPress: () => { pickCurrency().catch(logFailure("research.relative-valuation", "Pick MCAP currency failed")); } },
+  ], [addTickers, pickCurrency, removeSelected, selectedRow, symbols.length]);
+
   const renderCell = useCallback((row: RelativeRow, column: RelativeColumn): DataTableCell => {
     switch (column.id) {
       case "symbol":
@@ -420,8 +490,15 @@ export function RelativeValuationPane({ focused, width, height }: PaneProps) {
   }, []);
 
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => {
+    const hint = hints.find((entry) => isPlainKey(event, entry.key));
+    if (hint) {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      hint.onPress?.();
+      return true;
+    }
     return handleRefreshKey(event, reload, { stopPropagation: true });
-  }, [reload]);
+  }, [hints, reload]);
 
   const handleHeaderClick = useCallback((columnId: string) => {
     setSortPreference((current) => nextHeaderSort(current, columnId as RelativeColumnId, {
@@ -429,7 +506,7 @@ export function RelativeValuationPane({ focused, width, height }: PaneProps) {
     }));
   }, []);
 
-  usePaneStatusFooter({ registrationId: "relative-valuation", loading, error: status, info: footerInfo });
+  usePaneStatusFooter({ registrationId: "relative-valuation", loading, error: status, info: footerInfo, hints });
 
   return (
     <DataTableView<RelativeRow, RelativeColumn>

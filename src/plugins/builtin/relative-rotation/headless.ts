@@ -40,7 +40,7 @@ export const rotationHeadless: HeadlessPaneDefinition<"bundle"> = {
     limitations: [
       "Transparent 13-week strength and 4-week momentum, not proprietary JdK indices.",
       "Same-currency price returns; dividends are not reinvested.",
-      "Completed weeks only.",
+      "Completed weeks only: a market benchmark's end with its last session, a crypto benchmark's (BTC-USD) Sunday 24:00 UTC.",
     ],
   },
   async load(args, ctx) {

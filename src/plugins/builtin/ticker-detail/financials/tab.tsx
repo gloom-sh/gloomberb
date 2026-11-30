@@ -68,6 +68,7 @@ import {
   ratioOpenings,
   ratioPeriodEnd,
   ratioPeriods,
+  todaysRatioPricing,
   resolveFinancialSectionKey,
   visibleRatios,
   type RatioAmount,
@@ -552,11 +553,13 @@ export function ResolvedFinancialsTab({
       return (close === undefined ? null : currencies?.priceInStatementUnits(statement, close, date)) ?? "no-price";
     };
     const expanded = new Set(ratioTab.ratios.map((ratio) => ratio.id).filter((id) => !collapsedGroups.has(id)));
-    return buildRatioTableModel(ratioTab, ratioPeriods(displayStatements, openings, resolvedPeriod, price, { annual: annualStatements, quarterly: quarterlyStatements }), expanded, financials?.profile,
+    const todays = (statement: FinancialTableStatement) =>
+      isValuation && financials && currencies ? todaysRatioPricing(financials, currencies, statement) : undefined;
+    return buildRatioTableModel(ratioTab, ratioPeriods(displayStatements, openings, resolvedPeriod, price, { annual: annualStatements, quarterly: quarterlyStatements }, todays), expanded, financials?.profile,
       runwayPeriodEnd ? { periodEnd: runwayPeriodEnd, filings: runwayFilings } : undefined);
   }, [
     annualStatements, collapsedGroups, currencies, displayStatements, history.data, history.error, history.loading,
-    isValuation, quarterlyStatements, ratioTab, resolvedPeriod, financials?.profile, runwayPeriodEnd, runwayFilings,
+    isValuation, quarterlyStatements, ratioTab, resolvedPeriod, financials, runwayPeriodEnd, runwayFilings,
   ]);
   // The model's periods: a column the tab has nothing for is left out of it (buildRatioTableModel).
   const ratioColumns = useMemo<RatioTableColumn[]>(() => [

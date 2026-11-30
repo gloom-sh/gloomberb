@@ -120,10 +120,12 @@ function halfYearLabel(date: string, yearEndMonth: number | null): string | null
  */
 export function halfYearGrowthPeriod(
   financials: Pick<TickerFinancials, "annualStatements" | "quarterlyStatements">,
+  /** The half the growth is of, when it is not the latest period on file. */
+  period?: string,
 ): string | null {
   // From the periods, never the venue: a quarterly reporter on ASX (ResMed, James Hardie) keeps its quarter.
   if (!periodsAreHalves(financials.quarterlyStatements, financials.annualStatements)) return null;
-  const latest = financials.quarterlyStatements.map(({ date }) => date.slice(0, 10)).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort().at(-1);
+  const latest = period?.slice(0, 10) ?? financials.quarterlyStatements.map(({ date }) => date.slice(0, 10)).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort().at(-1);
   if (!latest) return null;
   const yearEnd = fiscalYearEndMonth(financials.annualStatements);
   const label = halfYearLabel(latest, yearEnd);

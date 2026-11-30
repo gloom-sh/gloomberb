@@ -5,15 +5,24 @@ import type { BacktestHistory } from "./client";
 import { runBacktest, type BacktestOptions, type BacktestResult } from "./engine";
 import { delistingLabel } from "../../../market-data/quotes/delisting";
 import type { BacktestBar, Rule } from "./rules";
-import { formingBarsState, isFormingBar } from "../shared/forming-bars";
+import { formingBarsState, formingBarsStep, isFormingBar } from "../shared/forming-bars";
+import type { DailyBarListing } from "../../../time-series/daily-bar-state";
 import { ROLLS_BACK_ADJUSTED } from "../../../market-data/futures-roll-returns";
 
 /** Which served sessions a run tests. */
 export interface BacktestWindowOptions {
   /** Last session tested (YYYY-MM-DD), so a run can be repeated exactly; null runs through the newest. */
   end?: string | null;
-  /** Keep a session still forming. Left out by default: its close moves until the day ends. */
+  /** Keep a session whose bar is not final (partial or unsettled). Left out by default: its close can still move. */
   includePartial?: boolean;
+  /**
+   * The listing the bars are of, with its quote: what places a bar flagged
+   * partial on its venue's clock, so one whose session has ended is said to
+   * be not final, not today so far (dailyBarState).
+   */
+  listing?: DailyBarListing | null;
+  /** When the run is read. */
+  now?: number;
 }
 
 /** Dates listed in full up to this many; a longer list names its first and last few and counts the rest. */
@@ -42,8 +51,11 @@ export interface HistoryBacktestResult extends BacktestResult {
 /**
  * The bars a run tests, and a warning for every served session it leaves out
  * other than after `end`: closes the curve cannot run through, named by date,
- * and a session still forming, which is left out unless asked for so the
- * newest complete session ends the run and a repeat gives the same answer.
+ * and a session whose bar is not final (today so far, not final once its
+ * session has ended, or not yet settled), which is left out unless asked for
+ * so the newest complete session ends the run and a repeat gives the same
+ * answer. The engine fills at opens, so a US cash close the quote verifies is
+ * left out too, as a close without its bar.
  * An end after the newest complete session is warned too: sessions still to
  * come up to it change the run until it has passed. A listing that no longer
  * trades has none to come: a run that reaches its last session ends there,
@@ -68,13 +80,15 @@ export function backtestWindow(
     warnings.push(`${history.undatedSkipped} price ${history.undatedSkipped === 1 ? "point" : "points"} without a date ${history.undatedSkipped === 1 ? "was" : "were"} left out.`);
   }
   // A future's session that has not settled moves too: its close becomes the settlement.
-  const forming = inWindow.filter(isFormingBar);
-  const bars = forming.length === 0 || options.includePartial ? inWindow : inWindow.filter((bar) => !isFormingBar(bar));
+  const step = formingBarsStep(inWindow, { listing: options.listing, now: options.now });
+  const bars = step.left.length === 0 || options.includePartial ? inWindow : step.bars;
   const through = bars.at(-1)?.date;
-  if (forming.length > 0) {
-    const dates = `${listDates(forming.map((bar) => bar.date))} ${formingBarsState(forming)}`;
+  if (step.left.length > 0) {
+    const dates = `${listDates(step.left.map(({ bar }) => bar.date))} ${formingBarsState(step.left)}`;
     warnings.push(options.includePartial
-      ? `${dates} and kept: the last close is ${forming.every((bar) => bar.partial) ? "the latest price" : "not final"}, so the results move until the session ends.`
+      ? `${dates} and kept: ${step.left.every(({ kind }) => kind === "day-so-far")
+        ? "the last close is the latest price, so the results move until the session ends"
+        : "the last bar is not final, so the results can change until it is"}.`
       : `${dates} and left out${through ? `: the test runs through ${through}, the last complete session` : ""}.`);
   }
   const newestComplete = history.bars.findLast((bar) => !isFormingBar(bar))?.date;

@@ -1155,6 +1155,8 @@ function ThemedCompositeChart({
           onWantedRowsChange={setLegendWantedRows}
           collapsed={legendCollapsed}
           onToggleCollapsed={legendCollapsible && interactive ? withPointerPress(toggleLegendCollapsed) : undefined}
+          pinnedCursor={pinnedCursor}
+          intradayBars={intradayBars}
         />
       ) : null}
       {showToolbar ? (

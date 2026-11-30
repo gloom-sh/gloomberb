@@ -448,6 +448,12 @@ function isPlainRatio(unit: string, unitGroup: string): boolean {
   return unitGroup.toLowerCase() === "ratio" || unit.trim().toLowerCase() === "ratio";
 }
 
+/** A total in a currency, which reads at its scale ($223.4B): a coin's volume, the value it traded, is one too. */
+export function isCurrencyTotal(unit: string, unitGroup: string): boolean {
+  const group = unitGroup.toLowerCase();
+  return group.split(":")[0] === "currency-total" || (group === "volume" && !!unitCurrencyCode(unit.trim()));
+}
+
 export function formatChartLegendValue(
   value: number,
   unit: string,
@@ -472,8 +478,7 @@ export function formatChartLegendValue(
       ...(referencePrice === undefined ? {} : stablePriceOptions("USD", assetCategory, referencePrice)) });
   }
   if (group.startsWith("derived-unit:")) return `${compact} ${trimmed}`;
-  // A total in a currency reads at its scale ($223.4B), as a coin's volume, the value it traded, does too.
-  if (group.split(":")[0] === "currency-total" || (group === "volume" && unitCurrencyCode(trimmed))) {
+  if (isCurrencyTotal(unit, unitGroup)) {
     const scale = ([[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]] as const)
       .find(([divisor]) => Math.abs(value) >= divisor);
     if (scale) {
@@ -562,7 +567,8 @@ export function formatCompositeCursorValue(value: number, domain: CompositeAxisD
   if (isPlainRatio(domain.unit, domain.unitGroup)) return `${formatSignificant(value)}x`;
   const group = domain.unitGroup.toLowerCase();
   if (group.startsWith("derived-unit:")) return compactNumber(value);
-  if (group.split(":")[0] === "currency-total") {
+  // A coin's volume tags at its scale as its legend reads, not as a price to the cent.
+  if (isCurrencyTotal(domain.unit, domain.unitGroup)) {
     return formatChartLegendValue(value, domain.unit, domain.unitGroup);
   }
   const fullPrice = formatAxisPriceValue(value, domain, (category) => (
@@ -866,6 +872,17 @@ export function formatCompositeDatasetDate(date: Date, endTime: number | undefin
   const text = `${date.getUTCDate()} ${MONTH_NAMES[date.getUTCMonth()]}`;
   const endYear = endTime === undefined ? null : new Date(endTime).getUTCFullYear();
   return endYear === null || endYear === date.getUTCFullYear() ? text : `${text} ${date.getUTCFullYear()}`;
+}
+
+/**
+ * The moment a tab's crosshair is pinned at, leading the legend that reads its
+ * values: `1 Dec 2025` (the year when the chart ends in another), and its time
+ * of day for bars shorter than a day.
+ */
+export function formatCompositePinnedStamp(date: Date, endTime: number, timeZone: string | undefined, intradayBars: boolean): string {
+  const { wall, zone } = onClock(date, timeZone);
+  const day = formatCompositeDatasetDate(wall, endTime);
+  return intradayBars ? `${day} ${utcTime(wall)} ${zone}` : day;
 }
 
 /**

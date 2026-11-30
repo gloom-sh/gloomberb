@@ -15,6 +15,7 @@ import {
   ScrollBox,
   Text,
   TextAttributes,
+  useCommandBarShortcut,
   useRendererHost,
   useUiCapabilities,
   type BoxRenderable,
@@ -152,16 +153,24 @@ const MAX_COMPOSER_LINES = 6;
 const LOW_QUOTA = 20;
 /** What unlocks Ask Gloom: a free account with a verified email; a paid plan only changes the model. */
 const ASKG_WALL_HINT = "Free with a verified Gloom account.";
+/** The AI that runs on the reader's own provider key instead: AGENT, from the BYOK AI plugin, which typing AGENT installs. */
+const ASKG_WALL_OWN_KEY = "Or use your own AI provider key: AGENT, from the BYOK AI plugin.";
 
 /**
- * The wall's hint, with the functions the catalog finds for a question asked
- * behind it: "Without one, these functions answer it: WEI World Equity
- * Indices, CMP Comparison Chart." Each is typed by its code in the command bar,
- * with the argument the question names (`GC JGB`, `ECO JP,AU`).
+ * The wall's hint, the routes `fn ASKG`'s note gives (`askgLockNote`): the
+ * account, the AI on the reader's own key, and what answers without AI. For
+ * a question asked behind the wall, the functions the catalog finds for it:
+ * "Without AI, these functions answer it: WEI World Equity Indices, CMP
+ * Comparison Chart." Each is typed by its code in the command bar, with the
+ * argument the question names (`GC JGB`, `ECO JP,AU`). With no question (the
+ * pane opened bare, or on a pane), the command bar, which finds a function
+ * by its topic.
  */
-function askgWallHint(found: readonly FunctionForQuestion[]): string {
-  if (found.length === 0) return ASKG_WALL_HINT;
-  return `${ASKG_WALL_HINT} Without one, these functions answer it: ${found.map((entry) => `${entry.input ?? entry.code} ${entry.label}`).join(", ")}.`;
+function askgWallHint(found: readonly FunctionForQuestion[], commandBarKey: string): string {
+  const withoutAi = found.length > 0
+    ? `Without AI, these functions answer it: ${found.map((entry) => `${entry.input ?? entry.code} ${entry.label}`).join(", ")}.`
+    : `Without AI, type a topic in the command bar${commandBarKey ? ` (${commandBarKey})` : ""} to find its function.`;
+  return `${ASKG_WALL_HINT} ${ASKG_WALL_OWN_KEY} ${withoutAi}`;
 }
 
 /** The functions the catalog finds for a question asked behind the sign-in wall (`functionsForQuestion`); none without one. */
@@ -693,6 +702,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   const queuedQuestionRef = useRef<string | null>(null);
   // A question asked behind the sign-in wall is offered the functions that answer it without an account.
   const wallFunctions = useWallQuestionFunctions(planAccess.emailVerified ? null : queuedQuestion);
+  const commandBarKey = useCommandBarShortcut();
   // The conversation list is a drawer: open only while it has the keyboard or
   // the pointer, so it never takes the left of the pane unasked.
   const [sidebarFocused, setSidebarFocused] = useState(false);
@@ -1771,7 +1781,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         placement="gp-signin"
         action="ask questions about anything on screen"
         needsVerification={planAccess.signedIn}
-        hint={askgWallHint(wallFunctions)}
+        hint={askgWallHint(wallFunctions, commandBarKey)}
       />
     );
   }

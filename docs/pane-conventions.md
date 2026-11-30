@@ -802,6 +802,16 @@ gets the cell as it was. Lists of people, funds, indices and sectors, and
 columns of securities without a company behind them (options, cash), have no
 logo.
 
+**A logo tile's initial.** A tile shows a letter while its logo loads and when
+there is none, and every tile sets that letter the same way, whatever draws
+it: a `LogoMark`, the research pane's header logo (`CompanyLogo`), the company
+picker's tiles. A tile up to one row tall takes `--gloom-type-caption` and a
+taller one `--gloom-type-ui`, bold, centred by its capitals; a tile that is
+not a `LogoMark` gets this from `logoInitialStyle`
+(`components/ui/logo-mark.tsx`). No tile works the letter's size out from its
+own pixels: that lands between the steps of the type scale, where only a run
+that measures before the logo has loaded sees it.
+
 **A ticker column and its name.** A table that lists a company beside its ticker gives the ticker its own fixed column of `TickerBadgeList` chips and lets the name column take the spare width (`flexGrow`), so a name is cut only when the pane is out of room, never beside blank columns. Every row of the ticker column has one look: a chip for each symbol that resolves to a listing the app can look up and open, plain bold text for one it cannot. A number-only listing (`2330`) reads as money, so a source that names the venue passes the listing through `listings` (`{ "2330": "2330:TWSE" }`) and the chip shows the symbol as written and opens the listing; a source that names none passes `null` and gets plain text, never a chip of another look.
 
 **A ticker column's width.** A ticker column written as plain text is set for a US symbol (8 cells) and fitted to its rows by `fitTickerColumn`, or `useTickerColumn` in a pane that sets its columns apart from its rows (`plugins/builtin/shared/column-fit.ts`), so a listing with its venue (`SIE:XETRA`, `0700:HKEX`) shows whole instead of being cut beside a name with cells to spare. One rule for every pane, none of its own: the column grows to its longest ticker in the whole list (not the rows in view), up to `TICKER_COLUMN_MAX` (14 cells), and never narrows under the width the pane set. The cells come first from what the pane has past the set widths, then from the name (the text column that grows, or the one the pane names where it sizes the name itself), down to the floor a fit narrows it to. No price, weight or return gives a cell, the table is no wider than it was, and a pane too narrow for it gives up the same columns in the same order as before with the ticker at its set width. The desktop and the web need this because a fixed column is exactly its set width there; the terminal already fits a column to what it shows. A column already set for venue keys (`PORT`, `RV`), a chip column and a fixed-format code column (a CCASS id, an option contract) keep their own widths.

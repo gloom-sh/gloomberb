@@ -24,7 +24,7 @@ import { cachedCompanyData, loadCompanyData, KPI_UNAVAILABLE, validateCompanyDat
 import { useCompanyEvidence } from "./screenshot-evidence";
 import { allGuidance, allObservations, basisLabel, changeText, changeTone, companyCellDay, companyCellText, companyColumns, companyEmptyState, EVIDENCE_COLUMN_DROP_ORDER, dimensionLabel, directionLabel, directionTone, fitCompanyColumns, guideGroupKey, guidanceSeries, guidanceIssueNote, fiscalLabel,
   isGuidance, exactObservation, kpiPeriodView, kpiPeriodViews, observationValue, observationChange, observationChart, periodOrder, outcomeLabel, QUIET_COLUMNS, rangeText, scopeWords, seriesDetail, seriesLabel, seriesLabels, seriesName,
-  seriesOrder, unitLabel, valueText, companyPreviewNote, type CompanyRow } from "./model";
+  seriesOrder, unitLabel, valueText, companyPreviewNote, kpiPeriodViewSplit, type CompanyRow } from "./model";
 import { PriceSparkline } from "../../../components/price-sparkline/view";
 import type { PricePoint } from "../../../types/financials";
 import { toneColor, withoutQuietColumns } from "../shared/research-cells";
@@ -160,7 +160,9 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   const activeRow = openRow ?? selected;
   const preview = data?.access === "preview" && data.lockedRows > 0;
   const lockedCount = preview ? Math.min(3, data.lockedRows) : 0;
-  const previewNote = preview ? companyPreviewNote(data, mode === "guidance") : null;
+  // The figures Free shows can sit in several Period views: the note says where, so its count matches the table.
+  const viewSplit = preview && tab === "table" ? kpiPeriodViewSplit(eligible.filter((row) => latestIds.has(row.id)), periodView) : null;
+  const previewNote = preview ? `${companyPreviewNote(data, mode === "guidance")}${viewSplit ? ` Of those, ${viewSplit}.` : ""}` : null;
   const items = useMemo<Item[]>(() => [...rows.map((row) => ({ id: row.id, row })),
     ...Array.from({ length: lockedCount }, (_, index) => ({ id: `locked:${index}`, row: null }))], [rows, lockedCount]);
   const issueNotes = guidance?.guidance.flatMap((row) => {

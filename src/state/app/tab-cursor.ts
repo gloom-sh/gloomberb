@@ -149,26 +149,10 @@ export function useTabCursorLink(sourceId: string | null, { viewer = true }: { v
   const tabKey = useOptionalAppSelector<string | null>(selectTabKey, null);
   const app = useContext(AppContext);
   const paneId = useOptionalPaneInstanceId();
-  const link = useMemo<TabCursorLink | undefined>(() => tabKey === null || sourceId === null ? undefined : {
-    subscribe,
-    time: () => {
-      const cursor = cursors.get(tabKey);
-      return cursor && cursor.sourceId !== sourceId ? cursor.time : null;
-    },
-    held: () => cursors.get(tabKey)?.sourceId === sourceId,
-    publish: (time) => {
-      // A pinned cursor stays until it is unpinned: hovering a chart, or leaving it, does not move it.
-      if (cursors.get(tabKey)?.sourceId === PINNED) return;
-      setTabCursorTime(tabKey, sourceId, time !== null && Number.isFinite(time) ? time : null);
-    },
-    clear: () => setTabCursorTime(tabKey, null, null),
-    pinned: () => cursors.get(tabKey)?.sourceId === PINNED,
-    // Null unpins; a time no Date can hold changes nothing.
-    pin: (time) => {
-      if (time === null || isMoment(time)) setTabCursorTime(tabKey, PINNED, time);
-    },
-    pinnedMoment: () => pinnedMomentOf(cursors.get(tabKey)),
-  }, [sourceId, tabKey]);
+  const link = useMemo<TabCursorLink | undefined>(
+    () => tabKey === null || sourceId === null ? undefined : createTabCursorLink(tabKey, sourceId),
+    [sourceId, tabKey],
+  );
   useEffect(() => {
     if (app && "subscribe" in app) watchTabs(app);
   }, [app]);
@@ -205,6 +189,39 @@ export function useTabCursorLink(sourceId: string | null, { viewer = true }: { v
     };
   }, [app, link, paneId, tabKey, viewer]);
   return link;
+}
+
+/**
+ * Chart `sourceId`'s handle on the cursor of layout tab `tabKey`, as
+ * `useTabCursorLink` makes it once per chart. A cursor another chart left
+ * resting before this one opened (where the arrows put it, on a pane the
+ * focus has since left) is not taken up: this chart shows the tab's cursor
+ * from its next move on, and a pin at once. So a pane opened later reads its
+ * latest values, not a moment it never showed.
+ */
+export function createTabCursorLink(tabKey: string, sourceId: string): TabCursorLink {
+  const found = cursors.get(tabKey);
+  const resting = found?.sourceId === PINNED ? undefined : found;
+  return {
+    subscribe,
+    time: () => {
+      const cursor = cursors.get(tabKey);
+      return cursor && cursor !== resting && cursor.sourceId !== sourceId ? cursor.time : null;
+    },
+    held: () => cursors.get(tabKey)?.sourceId === sourceId,
+    publish: (time) => {
+      // A pinned cursor stays until it is unpinned: hovering a chart, or leaving it, does not move it.
+      if (cursors.get(tabKey)?.sourceId === PINNED) return;
+      setTabCursorTime(tabKey, sourceId, time !== null && Number.isFinite(time) ? time : null);
+    },
+    clear: () => setTabCursorTime(tabKey, null, null),
+    pinned: () => cursors.get(tabKey)?.sourceId === PINNED,
+    // Null unpins; a time no Date can hold changes nothing.
+    pin: (time) => {
+      if (time === null || isMoment(time)) setTabCursorTime(tabKey, PINNED, time);
+    },
+    pinnedMoment: () => pinnedMomentOf(cursors.get(tabKey)),
+  };
 }
 
 /** A pinned cursor as the moment a list follows, the same object until the pin moves. */

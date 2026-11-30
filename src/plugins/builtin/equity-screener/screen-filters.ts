@@ -30,7 +30,7 @@ import {
   typedExchangeVenue,
 } from "../../../utils/exchanges";
 import { SCREEN_INDUSTRIES, SCREEN_SECTORS } from "./categories";
-import { DEFAULT_SCREEN, firstScreenSortDirection, isValuationMultiple } from "./model";
+import { DEFAULT_SCREEN, firstScreenSortDirection, isValuationMultiple, SCREEN_FIELD_KEYWORDS } from "./model";
 
 /** Primary trading currency by canonical exchange code for smart currency alignment. */
 const EXCHANGE_HOME_CURRENCY: Readonly<Record<string, string>> = {
@@ -535,6 +535,7 @@ export function groupedFieldOptions(fields: readonly ScreenFieldDefinition[]): S
       value: field.id,
       label: field.access === "pro" ? `${field.label} · Pro` : field.label,
       group: fieldGroupName(field.id),
+      ...(SCREEN_FIELD_KEYWORDS[field.id] ? { keywords: SCREEN_FIELD_KEYWORDS[field.id] } : {}),
     }));
 }
 

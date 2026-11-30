@@ -83,6 +83,7 @@ import {
   MAX_SYMBOL_VALUES,
   gradeRankText,
   metricDate,
+  screenAsOfInformative,
   parseScreenDefinition,
   pickerFields,
   resultFields,
@@ -229,6 +230,7 @@ function ScreenDetail({
   width: number;
   height: number;
 }) {
+  const locked = NUMERIC_FIELDS.filter((field) => row.metrics[field]?.access === "pro");
   return (
     <ScrollBox width={width} height={height} scrollY>
       <Box paddingX={1} flexDirection="column">
@@ -237,7 +239,8 @@ function ScreenDetail({
           value={`${row.symbol}:${row.exchange}`}
           detail={[row.currency, row.sector, row.industry].filter(Boolean).join(" \u00b7 ") || MISSING_VALUE}
         />
-        {NUMERIC_FIELDS.map((field) => {
+        {/* What the caller can read first; the fields Gloom Pro unlocks together at the end, named once. */}
+        {NUMERIC_FIELDS.filter((field) => row.metrics[field]?.access !== "pro").map((field) => {
           const metric = row.metrics[field];
           const stamp = metricDate(metric);
           // A grade's company note (graded on another line of the company) is said once, above the grades.
@@ -279,6 +282,13 @@ function ScreenDetail({
             </Fragment>
           );
         })}
+        {locked.length ? (
+          <WrappedDetailRows
+            label="Gloom Pro"
+            text={`${locked.length} ${locked.length === 1 ? "field needs" : "fields need"} Gloom Pro: ${locked.map((field) => screenLabel(field)).join(", ")}.`}
+            width={width}
+          />
+        ) : null}
       </Box>
     </ScrollBox>
   );
@@ -480,9 +490,8 @@ function EquityScreenView({
     fields.data?.fields.filter((field) => field.kind === "number") ?? [],
     [metric],
   );
-  // AS OF earns its column only when some row's focus metric is stale; the
-  // snapshot decides, so a live quote freshening a row does not reflow the table.
-  const staleFocus = useMemo(() => snapshotRows.some((row) => row.metrics[metric]?.state === "stale"), [metric, snapshotRows]);
+  // AS OF earns its column when it says something on the rows drawn (screenAsOfInformative).
+  const staleFocus = useMemo(() => screenAsOfInformative(rows, metric), [metric, rows]);
   // A pre-market, after-hours or overnight column only while a row has such a print.
   const extendedSessions = useMemo(() => screenExtendedSessions(rows), [rows]);
   // YTD names the close it is measured from, `31 Dec`.
@@ -1049,9 +1058,10 @@ function EquityScreenView({
                 <Box
                   paddingX={1}
                   flexDirection="row"
-                  gap={1}
+                  flexWrap="wrap"
+                  columnGap={1}
+                  rowGap={isDesktopWeb ? 1 : 0}
                   alignItems="center"
-                  style={isDesktopWeb ? { flexWrap: "wrap" } : undefined}
                 >
                   <Button
                     label="+ Add filter"
@@ -1079,6 +1089,8 @@ function EquityScreenView({
                       flexGrow: 1,
                       align: "left",
                     },
+                    // Each criterion's ×, as each Results filter chip has one.
+                    { id: "remove", label: "", width: 1, align: "right" },
                   ]}
                   items={criterionRows}
                   focused={focused && editing === null && !saveForm}
@@ -1092,7 +1104,17 @@ function EquityScreenView({
                     onChange: setSelectedCriterion,
                   }}
                   onActivate={(row) => setEditing(Number(row.id))}
-                  renderCell={(row) => {
+                  renderCell={(row, column) => {
+                    if (column.id === "remove")
+                      return {
+                        text: "×",
+                        color: colors.textDim,
+                        onMouseDown: (event: { stopPropagation?: () => void; preventDefault?: () => void }) => {
+                          event?.stopPropagation?.();
+                          event?.preventDefault?.();
+                          removeCriterionAt(Number(row.id));
+                        },
+                      };
                     // A symbol criterion also says which listed members the screener matched as another line, or not at all.
                     const listed = row.criterion.field === "symbol" && data
                       && screenDefinitionKey(data.definition) === screenDefinitionKey(definition)
@@ -1248,15 +1270,20 @@ function EquityScreenView({
             <Box
               paddingX={1}
               flexDirection="row"
-              gap={1}
+              flexWrap="wrap"
+              columnGap={1}
+              rowGap={isDesktopWeb ? 1 : 0}
               alignItems="center"
-              style={isDesktopWeb ? { flexWrap: "wrap" } : undefined}
             >
-              <Text fg={colors.textDim}>Filters:</Text>
+              {/* Whole words and whole chips: a narrow pane wraps them onto the next line, never cuts them. */}
+              <Box flexShrink={0}>
+                <Text fg={colors.textDim}>Filters:</Text>
+              </Box>
               {extraCriteria.map(({ criterion, index }) => {
                 const label = criterionText(criterion);
                 return (
-                  <Box key={`${index}:${label}`} flexDirection="row" alignItems="center">
+                  // The terminal's compact chip has no inset, so a column keeps its threshold off the ×.
+                  <Box key={`${index}:${label}`} flexDirection="row" alignItems="center" flexShrink={0} columnGap={isDesktopWeb ? 0 : 1}>
                     <Button
                       label={label}
                       variant={resultsEditing === index ? "primary" : "ghost"}
@@ -1379,10 +1406,11 @@ function EquityScreenView({
               const focus = row.metrics[metric];
               if (column.id === "percentile")
                 return { text: rank(focus.percentile.value) };
-              if (column.id === "date")
-                return focus.state === "stale"
-                  ? { text: metricDate(focus).text, color: colors.warning }
-                  : { text: "" };
+              if (column.id === "date") {
+                // Every row's date, a stale one in warning: the column is shown only when the dates differ or one is stale.
+                const date = metricDate(focus);
+                return { text: date.text, color: focus.state === "stale" ? colors.warning : date.text === MISSING_VALUE ? colors.textMuted : colors.textDim };
+              }
               if (column.id === "name") return withCompanyLogo({ text: row.name ?? MISSING_VALUE }, row.name ? row : null, logos);
               return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE) };
             }}
