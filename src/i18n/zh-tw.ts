@@ -1961,7 +1961,7 @@ export const zhTW: Record<string, string> = {
   "partial": "部分",
   "stale": "過期",
   "cached": "已快取",
-  "generated {age}": "產生於 {age}",
+  "generated {date}": "產生於 {date}",
   "No diagnostic available yet.": "尚無診斷。",
   "Open ticker": "開啟股票代號",
   "Current quote unavailable. Other research data is still available.": "目前報價無法使用，其他研究資料仍可查看。",

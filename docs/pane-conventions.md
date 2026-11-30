@@ -358,7 +358,8 @@ line leaves out is never lost; a pane that draws the clock itself
 (`useQuoteDelayFooter`, `DELAYED_SEGMENT`) draws it once. A word for how
 quotes arrive (`polling`, `mixed`) is said only on a real-time list, where
 it means the stream is not delivering. `observationFooterSegment` and
-`timestampFooterSegment` give no segment for today's data. Text reports,
+`timestampFooterSegment` give no segment for today's data. Today is the UTC
+day everywhere in a footer, and a past stamp is given in UTC. Text reports,
 captures' status lines, exports, citations and the `report-freshness`
 metadata keep the full line for their readers.
 
@@ -370,6 +371,12 @@ metadata keep the full line for their readers.
   `o` hint opening the current item's URL), `usePaneNoticeFooter` (warnings).
 - Info is what changes. If a segment reads the same on every render of every
   instance, delete it.
+- A segment that only says work is under way (`loading`, `refreshing`,
+  `loading more`) is marked `progress`. It shows in a row the rest of the
+  footer keeps and never adds one: the desktop and the web draw no row for
+  an empty footer, so a refresh of data already on screen would otherwise
+  add the row and take it away again, moving the body each time.
+  `usePaneStatusFooter` and `loadingErrorFooterInfo` mark theirs.
 - Static pane captures print warning text instead of an icon that opens a
   dialog: the first note in full, wrapped separately from the status line,
   and how many more there are (`+3 more`), which the app opens from the ⚠.

@@ -11,7 +11,8 @@ import { rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { combinePaneFooterRegistrations } from "../components/layout/pane/footer/model";
+import { combinePaneFooterRegistrations, hasPaneFooterContent } from "../components/layout/pane/footer/model";
+import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
 import type { HeadlessPaneFreshness } from "../types/headless";
 import type { Quote } from "../types/financials";
 
@@ -276,6 +277,14 @@ describe("serializeCliResult", () => {
       { id: "source", parts: [] }, { id: "updated", age: true, parts: [{ text: "fetched just now" }] }, { id: "stale", parts: [{ text: "stale" }] },
     ] }]]));
     expect(footer.info.map((segment) => segment.id)).toEqual(["stale"]);
+    // Loading or refreshing alone takes no row, so a refresh of data on screen never adds the desktop's footer row and takes it away again.
+    const loading = { id: "loading", progress: true, parts: [{ text: "refreshing" }] };
+    expect(hasPaneFooterContent(combinePaneFooterRegistrations(new Map([["pane", { info: [loading] }]])))).toBe(false);
+    expect(hasPaneFooterContent(combinePaneFooterRegistrations(new Map([["pane", { info: [loading, ...footer.info] }]])))).toBe(true);
+    // A stamp is today's by the UTC day, as a report's date is, and says the UTC time it compared.
+    const stamp = (at: string) => observationFooterSegment(at, now)?.parts[0]?.text ?? null;
+    expect(stamp("2026-11-12T00:30:00Z")).toBeNull();
+    expect(stamp("2026-11-11T23:30:00Z")).toBe("as of 11 Nov 2026, 23:30 UTC");
 
     // The report the same pane prints keeps citing where its data is from, its feed and what it is.
     const rows = [{ date: "2026-11-12" }];

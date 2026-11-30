@@ -641,7 +641,7 @@ export function* boardQuotes(quotes: BoardQuoteMap): Generator<Quote | null> {
 /** Board footer status: everything here changes as loads succeed or fail. */
 export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegment[] {
   const info: PaneFooterSegment[] = [];
-  if (status.loading > 0) info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+  if (status.loading > 0) info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
   if (status.stale > 0) {
     info.push({ id: "stale", parts: [{ text: `${status.staleSymbol ?? status.stale} stale`, tone: "warning" }] });
   }
@@ -650,8 +650,8 @@ export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegmen
   }
   if (status.savedAt != null) {
     info.push(savedCopyFooterSegment("saved-copy", status.savedAt));
-  } else if (status.latestTs > 0 && new Date(status.latestTs).toDateString() !== new Date().toDateString()) {
-    // The newest quote's day and time when it is not today's (`Nov 27 21:59`): today's board is not dated.
+  } else if (status.latestTs > 0 && new Date(status.latestTs).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)) {
+    // The newest quote's time when it is not from today, the UTC day a report's footer also counts by: today's board is not dated.
     info.push({ id: "fresh", quoteStatus: true, parts: [{ text: footerTimeText(status.latestTs), tone: "muted" }] });
   }
   return info;

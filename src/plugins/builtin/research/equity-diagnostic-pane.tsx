@@ -526,18 +526,21 @@ export function EquityDiagnosticView({ focused, width, height }: {
     { id: "manage-account", label: t("Manage account"), onSelect: openPlan },
   ] : null, [openPlan, openUpgrade, previewShown]);
 
-  const generatedDay = report && new Date(report.generatedAt).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)
-    ? formatShortDate(report.generatedAt, { utc: true, year: false }) : null;
+  // The UTC day the report was written (`27 Nov`, with its year when not this one's), when it is not today's.
+  const generatedAt = report ? Date.parse(report.generatedAt) : Number.NaN;
+  const generatedIso = Number.isFinite(generatedAt) ? new Date(generatedAt).toISOString() : null;
+  const todayIso = new Date().toISOString();
+  const generatedDay = generatedIso && generatedIso.slice(0, 10) !== todayIso.slice(0, 10)
+    ? formatShortDate(generatedAt, { utc: true, year: generatedIso.slice(0, 4) === todayIso.slice(0, 4) ? false : "numeric" }) : null;
   usePaneFooter(FOOTER_ID, () => ({
     info: [
-      ...(loading ? [{ id: "loading", parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: t("scanning"), tone: "muted" as const }] }] : []),
       ...(failure ? [{ id: "error", parts: [{ text: failureText(failure), tone: "warning" as const }] }] : []),
       ...(report?.access === "full" && report.status === "partial"
         ? [{ id: "partial", parts: [{ text: t("partial"), tone: "warning" as const }] }]
         : []),
       ...(report?.stale ? [{ id: "stale", parts: [{ text: t("stale"), tone: "warning" as const }] }] : []),
-      // The day the report was written, when it is not today's.
-      ...(generatedDay ? [{ id: "generated", parts: [{ text: tf("generated {age}", { age: generatedDay }), tone: "muted" as const }] }] : []),
+      ...(generatedDay ? [{ id: "generated", parts: [{ text: tf("generated {date}", { date: generatedDay }), tone: "muted" as const }] }] : []),
     ],
     hints: sources.length > 0
       ? [{ id: "source", key: "o", label: "pen source", title: sources.length > 1 ? "Open Source…" : "Open Source", onPress: openSource }]
