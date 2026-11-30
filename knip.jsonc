@@ -26,6 +26,14 @@
     // variable that names x64 Bun on Windows on Arm.
     "scripts/windows-desktop-check/check.ts",
     "scripts/windows-desktop-check/responsiveness.ts",
+    // Imported by Bun code the Windows checks run, which knip cannot read, so
+    // every export stays: EXTRACTED_PLUGINS by `bun -e` in
+    // scripts/verify-windows-desktop.ps1 and scripts/verify-windows-update.ps1,
+    // installerFolderScript and writePowerShellScript by the script
+    // scripts/verify-windows-installer-folder.test.ps1 writes.
+    "src/plugins/extracted-plugins.ts",
+    "src/renderers/electrobun/bun/desktop/installer-folder.ts",
+    "src/renderers/electrobun/bun/desktop/windows-script.ts",
     "src/renderers/electrobun/bun/index.ts",
     "src/renderers/electrobun/bun/tui-entry.ts",
     "src/renderers/electrobun/view/main.tsx",
@@ -43,10 +51,8 @@
     "src/**/*.{ts,tsx}"
   ],
   // Some tests write a script that imports app modules, then compile and run
-  // it, and the Windows checks in scripts/*.ps1 run Bun code that imports
-  // them (`bun -e`, or a script they write). Knip cannot follow imports inside
-  // those strings, so the exports they use are tagged @knipignore with the
-  // script that needs them.
+  // it. Knip cannot follow imports inside those strings, so the exports they
+  // use are tagged @knipignore with the test that needs them.
   "tags": ["-knipignore"],
   "ignoreDependencies": [
     // Run by path from node_modules to build and embed the Windows app icon.

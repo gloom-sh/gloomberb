@@ -293,7 +293,6 @@ try {
 /**
  * The script that retires the installer's folder `folder` for the app in
  * `app`, with its paths written in. It removes `pending` once it finished.
- * @knipignore Imported by the Bun script in scripts/verify-windows-installer-folder.test.ps1.
  */
 export function installerFolderScript({ folder, app, log, pending }: { folder: string; app: string; log: string; pending: string }): string {
   const header = [

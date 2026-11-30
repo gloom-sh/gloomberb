@@ -21,7 +21,6 @@ const log = debugLog.createLogger("plugin-seed");
  * `codes` are the function codes it answered to while it shipped here, for a
  * profile that does not have it: `gloom fn TV` there names the install rather
  * than an unknown code, where the registry feed does not list the code.
- * @knipignore Also imported with `bun -e` by scripts/verify-windows-desktop.ps1 and scripts/verify-windows-update.ps1.
  */
 export const EXTRACTED_PLUGINS = [
   // TV was a module inside Macro, so a user who turned Macro off was turning
