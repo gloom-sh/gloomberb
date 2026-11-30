@@ -99,7 +99,19 @@ export function findTickerResearchGroup(groups: readonly TickerResearchTabGroup[
  */
 const NOT_REOPENED = new Set(["broker-trade"]);
 
-/** The view a group opens on: the one last chosen in it while it is there, else its first. */
-export function tickerResearchGroupView(group: TickerResearchTabGroup, remembered: string | undefined): string {
-  return remembered && !NOT_REOPENED.has(remembered) && group.views.some((view) => view.id === remembered) ? remembered : group.views[0]!.id;
+/**
+ * Views only a verified account opens: Thesis keeps its theses in the
+ * account, so without one it is a sign-in wall, and Notes opens on its
+ * Notebook, kept on this device, instead.
+ */
+const SIGN_IN_VIEWS = new Set(["thesis"]);
+
+/**
+ * The view a group opens on: the one last chosen in it while it is there,
+ * else its first, or without a verified account (`signedIn` false) its first
+ * that needs none.
+ */
+export function tickerResearchGroupView(group: TickerResearchTabGroup, remembered: string | undefined, signedIn = true): string {
+  if (remembered && !NOT_REOPENED.has(remembered) && group.views.some((view) => view.id === remembered)) return remembered;
+  return (group.views.find((view) => signedIn || !SIGN_IN_VIEWS.has(view.id)) ?? group.views[0]!).id;
 }
