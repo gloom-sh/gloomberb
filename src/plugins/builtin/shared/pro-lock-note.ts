@@ -45,6 +45,13 @@ const ANSWER_TTL_MS = 5 * 60_000;
  */
 const ROUTE_CHECK_WAIT_MS = 3_000;
 
+/**
+ * How many symbols one route keeps an answer for. A pane's wall asks for every
+ * ticker it is opened on, so over a long session the answers are bounded and
+ * one that ran out leaves when the next is kept.
+ */
+const ANSWERS_KEPT = 200;
+
 const answers = new WeakMap<FreeRoute, TtlCache<boolean | null>>();
 
 const answerKey = (symbol: string) => symbol.trim().toUpperCase();
@@ -56,7 +63,7 @@ const answerKey = (symbol: string) => symbol.trim().toUpperCase();
  * rather than hiding the route for minutes over one slow read.
  */
 async function routeAnswers(route: FreeRoute, check: NonNullable<FreeRoute["answers"]>, symbol: string, context: FreeRouteContext, deadline: number): Promise<boolean | null> {
-  const bySymbol = answers.get(route) ?? createTtlCache<boolean | null>({ ttlMs: ANSWER_TTL_MS });
+  const bySymbol = answers.get(route) ?? createTtlCache<boolean | null>({ ttlMs: ANSWER_TTL_MS, maxEntries: ANSWERS_KEPT, dropExpired: true });
   answers.set(route, bySymbol);
   const key = answerKey(symbol);
   const kept = bySymbol.load(key, () => {

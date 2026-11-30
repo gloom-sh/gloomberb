@@ -127,7 +127,7 @@ A promise must be handled: awaited, returned, ended with `.catch(handler)` or `.
 
 ### In-memory caches
 
-A built-in plugin that keeps loaded data in memory for a while uses `createTtlCache` (`src/data/ttl-cache.ts`): one rule for a fresh value, a load already out, a forced reload and a failed load, instead of a `Map` of timestamped entries with its own TTL constant. Data that must survive a restart, or fall back to the saved copy when a refresh fails, uses `createPluginCache`. `src/architecture/ttl-caches.test.ts` fails on a new hand-rolled cache in `src/plugins/builtin/`; a site that is not a cache of loaded data is listed with its reason in `src/architecture/ttl-caches-allowlist.json`.
+A built-in plugin that keeps loaded data in memory for a while uses `createTtlCache` (`src/data/ttl-cache.ts`): one rule for a fresh value, a load already out, a forced reload and a failed load, instead of a `Map` of timestamped entries with its own TTL constant. A cache whose keys are open-ended (one per ticker a reader opens) sets `maxEntries`, and `dropExpired` where its values are never read stale. Data that must survive a restart, or fall back to the saved copy when a refresh fails, uses `createPluginCache`. `src/architecture/ttl-caches.test.ts` fails on a new hand-rolled cache in `src/plugins/builtin/`; a site that is not a cache of loaded data is listed with its reason in `src/architecture/ttl-caches-allowlist.json`.
 
 ### One component for every renderer
 

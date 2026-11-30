@@ -37,6 +37,13 @@ export interface TtlCacheOptions<V> {
   rejectionMs?: number;
   /** The oldest keys go first past this many. Default: unbounded. */
   maxEntries?: number;
+  /**
+   * Forgets a key whose value ran out, when another key is next stored, for a
+   * cache whose keys are open-ended and whose values are never read stale: a
+   * key asked for once then leaves when its TTL does, not when `maxEntries`
+   * pushes it out. Default false: the last good value stays, as above.
+   */
+  dropExpired?: boolean;
   /** The clock, for tests. */
   now?: () => number;
 }
@@ -73,12 +80,19 @@ interface Slot<V> {
 }
 
 export function createTtlCache<V>(options: TtlCacheOptions<V>): TtlCache<V> {
-  const { keep = () => true, rejectionMs = 0, maxEntries = Infinity, now: clock = () => Date.now() } = options;
+  const { keep = () => true, rejectionMs = 0, maxEntries = Infinity, dropExpired = false, now: clock = () => Date.now() } = options;
   const ttlFor = (value: V) => typeof options.ttlMs === "function" ? options.ttlMs(value) : options.ttlMs;
   const shareMs = typeof options.ttlMs === "number" ? options.ttlMs : Infinity;
   const slots = new Map<string, Slot<V>>();
 
   const store = (key: string, slot: Slot<V>) => {
+    if (dropExpired) {
+      const at = clock();
+      for (const [other, kept] of slots) {
+        const live = kept.loading || (kept.held && kept.held.expiresAt > at) || (kept.failed && kept.failed.expiresAt > at);
+        if (other !== key && !live) slots.delete(other);
+      }
+    }
     slots.delete(key);
     slots.set(key, slot);
     while (slots.size > maxEntries) slots.delete(slots.keys().next().value!);

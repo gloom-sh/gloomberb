@@ -1,10 +1,11 @@
-import { getWallSummary, type WallSummary } from "../../../api-client/wall-summary";
+import { readWallSummary, type WallSummary } from "../../../api-client/wall-summary";
 import type { PaneLock } from "../../../types/plugin";
 import { filesForm } from "../shared/free-routes";
 import { resolveHeadlessInstrument } from "../shared/headless-market-data";
 import { proLockNote, type FreeRoute, type ProLock } from "../shared/pro-lock-note";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 
+/** Reads a wall's public summary: null where the service has none for the symbol, rejecting where it could not be read. */
 type ReadSummary = (wall: string, symbol: string, exchange?: string) => Promise<WallSummary | null>;
 
 /**
@@ -28,6 +29,8 @@ function webRoute(readSummary: ReadSummary): FreeRoute {
     wall: (ticker) => `${riskPage(ticker)} has each 10-K's risk factors`,
     answers: async (symbol, context) => {
       const { symbol: ticker, exchange } = await resolveHeadlessInstrument(context, symbol);
+      // A summary that could not be read rejects, and the check fails with it: only one the service answered,
+      // with counts or with none, says whether the page is there.
       const summary = await readSummary("risk-wall", ticker, exchange);
       return summary?.items.some((item) => item.label === "risk_count" && Number(item.value) > 0) ?? false;
     },
@@ -42,7 +45,7 @@ function webRoute(readSummary: ReadSummary): FreeRoute {
  * instead (ASML), whose Item 3.D holds them. A company that files neither
  * (IAG on LSE) has nothing in RISK either, and the note and the wall say so.
  */
-export function riskFactorsLock(readSummary: ReadSummary = getWallSummary): ProLock {
+export function riskFactorsLock(readSummary: ReadSummary = readWallSummary): ProLock {
   return {
     token: "RISK",
     does: "it groups a 10-K's risk factors by theme and shows what was added, dropped or reworded since the year before",

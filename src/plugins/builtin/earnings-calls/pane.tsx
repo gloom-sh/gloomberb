@@ -983,11 +983,17 @@ function CallsListView({
     ],
   );
 
+  // A wall over an open call is about that call's company: its own ticker, with the venue that ticker names.
+  // The pane's venue belongs to the pane's listing alone, and under another company's ticker it names another company.
+  const ownCall = !!selected && selected.ticker.trim().toUpperCase() === (symbol ?? "").trim().toUpperCase();
+  const callListing = selected && !ownCall ? { symbol: selected.ticker, exchange: undefined } : { symbol, exchange };
+
   if (signInRequired || verificationRequired) {
+    const listing = detailOpen ? callListing : { symbol, exchange };
     return (
       <SignInWall
         placement={detailOpen ? "calls-transcript-signin" : "calls-signin"}
-        width={width} height={height} symbol={detailOpen ? selected?.ticker ?? symbol : symbol} exchange={exchange}
+        width={width} height={height} symbol={listing.symbol} exchange={listing.exchange}
         action="browse earnings call transcripts"
         needsVerification={verificationRequired} lock={CALLS_LOCK} pro
       />
@@ -1030,7 +1036,7 @@ function CallsListView({
   const detailContent = transcriptProRequired ? (
     <ProWall
       placement="calls-transcript-wall"
-      width={width} height={height - 1} symbol={selected?.ticker ?? symbol} exchange={exchange}
+      width={width} height={height - 1} symbol={callListing.symbol} exchange={callListing.exchange}
       title="Earnings call transcripts are part of Gloom Cloud Pro."
       message="Full transcripts with speaker attribution, analyst Q&A, guidance and risk extraction, transcribed from the call itself."
     />
