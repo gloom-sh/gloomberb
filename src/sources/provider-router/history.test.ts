@@ -253,6 +253,35 @@ describe("AssetDataRouter chart history", () => {
     persistence.close();
   });
 
+  test("a weekly series with an unadjusted split's cliff is shown but never kept: the next read asks the source again", async () => {
+    // NFE's ALL weekly closes once went 1.17 to 55.50 across its reverse split (47.44x) and the saved copy kept
+    // DES on that cliff; the source's next answer read 58.50 to 55.50.
+    const originalNow = Date.now;
+    Date.now = () => Date.parse("2026-09-10T19:39:09Z");
+    const persistence = new AppPersistence(createTempDbPath("split-cliff-history"));
+    const weeks = (closes: number[]) => closes.map((close, index) => ({ date: new Date(Date.parse("2026-08-17T00:00:00Z") + index * 7 * 86_400_000), close }));
+    const cliff = weeks([1.21, 1.17, 55.5, 56.1]);
+    const adjusted = weeks([60.5, 58.5, 55.5, 56.1]);
+    const answers = [cliff, adjusted];
+    let calls = 0;
+    const provider = {
+      ...fallbackProvider,
+      async getDetailedPriceHistory() { calls++; return answers.shift() ?? adjusted; },
+    };
+    const start = new Date("2026-08-10T00:00:00Z");
+    const end = new Date(Date.now());
+    try {
+      const router = new AssetDataRouter(provider, [], persistence.resources);
+      expect((await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close)).toEqual([1.21, 1.17, 55.5, 56.1]);
+      expect((await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close)).toEqual([60.5, 58.5, 55.5, 56.1]);
+      expect((await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close)).toEqual([60.5, 58.5, 55.5, 56.1]);
+      expect(calls).toBe(2);
+    } finally {
+      persistence.close();
+      Date.now = originalNow;
+    }
+  });
+
   test("ignores the previous chart history cache generation", async () => {
     const dbPath = createTempDbPath("previous-chart-cache-generation");
     const persistence = new AppPersistence(dbPath);

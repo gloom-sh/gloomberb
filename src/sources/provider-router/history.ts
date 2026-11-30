@@ -27,6 +27,7 @@ import { resolvePriceHistoryCurrencyUnit } from "../../utils/currency-units";
 import { calendarHistoryFetchState, calendarHistoryLastBarDate, dropLeadingPlaceholderBars, getPricePointTimestamp, hasUsablePriceHistory, preservePriceHistoryGaps, isPriceHistoryStaleForCurrentWindow, normalizePriceHistory, priceHistoryIntervalMs, type CalendarHistoryFetchState } from "../../utils/price-history";
 import { noProviderError, noteProviderAnswer, noteProviderMiss, shouldLogProviderError, StaleHistoryError, type ProviderMissNote } from "../provider-errors";
 import { HistoryCoverageError } from "../history-coverage";
+import { priceBasisBreaks } from "../../market-data/market/split-price-basis";
 import { markSavedCopy } from "../../data/saved-copies";
 import {
   buildVariantKey,
@@ -293,6 +294,23 @@ function brokersForSession(candidates: BrokerCandidate[], context?: MarketDataRe
     first: candidates.filter((candidate) => candidate.broker.extendedHoursHistory === true),
     last: candidates.filter((candidate) => candidate.broker.extendedHoursHistory !== true),
   };
+}
+
+/**
+ * A daily or longer series whose close jumps past fivefold from one bar to the
+ * next, as a split the source has not adjusted yet leaves it: NFE's weekly
+ * closes once went from 1.17 to 55.50 across its reverse split, where the
+ * adjusted series reads 58.50 to 55.50. Such a copy is neither kept nor
+ * answered from the cache, so the next read asks the source again rather than
+ * showing the cliff for as long as the copy lives.
+ */
+function hasSplitCliff(value: PriceHistoryResult, request: Pick<HistoryRequestDescriptor, "cachePolicyKey">): boolean {
+  if (request.cachePolicyKey !== "priceHistoryDaily") return false;
+  const bars = value.points.flatMap((point) => {
+    const time = getPricePointTimestamp(point);
+    return Number.isFinite(time) ? [{ date: new Date(time).toISOString(), close: point.close }] : [];
+  });
+  return priceBasisBreaks(bars, [], { includeUnrecorded: true }).length > 0;
 }
 
 function isIntradayInterval(interval: string | undefined): boolean {
@@ -630,7 +648,9 @@ export class ProviderRouterHistoryRoutes {
       const value = normalizeHistoryResult(record.value, request.target, request.interval);
       if (!value) return [];
       // Source identity belongs to the selected cache record, not its payload.
-      return [{ ...record, value: normalizeRequestResult({ ...value, sourceKey: record.sourceKey }, request) }];
+      const normalized = normalizeRequestResult({ ...value, sourceKey: record.sourceKey }, request);
+      // A copy saved with a split cliff in it (from before such copies were refused) is asked for again.
+      return hasSplitCliff(normalized, request) ? [] : [{ ...record, value: normalized }];
     }).filter((record) => !request.requestedRange || !!request.interval || request.exactCacheVariantKeys.includes(record.variantKey)
       || hasRangeBarSize(record.value.points, request.requestedRange));
     // A background revalidation cannot correct bars from before a close in
@@ -848,7 +868,9 @@ export class ProviderRouterHistoryRoutes {
       if (hasUsablePriceHistory(value.points) && request.isFetchedValueStale(value)) { recordHistoryOutcome(attempts, sourceKey, "stale"); return null; }
       recordHistoryOutcome(attempts, sourceKey, hasUsablePriceHistory(value.points) ? "success" : value.points.length ? "reported-gaps" : "empty");
       onUnavailable?.(sourceKey, value);
-      this.deps.cacheResource(request.identity.kind, request.identity.entityKey, request.identity.variantKey, sourceKey, value, policy);
+      if (!hasSplitCliff(value, request)) {
+        this.deps.cacheResource(request.identity.kind, request.identity.entityKey, request.identity.variantKey, sourceKey, value, policy);
+      }
       return value;
     } catch (error) { recordHistoryError(attempts, request, sourceKey, error); throw error; }
   }
