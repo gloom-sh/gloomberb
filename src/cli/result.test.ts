@@ -7,6 +7,7 @@ import { captureConsole } from "../test-support/console";
 import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import type { CliGlobalOptions } from "./options";
 import type { ReportFreshness } from "./pane-functions/freshness";
+import { rowsFreshness } from "./freshness";
 
 const baseOptions: CliGlobalOptions = {
   format: "text",
@@ -248,6 +249,29 @@ describe("serializeCliResult", () => {
     expect(csv).toContain("\n# Observation date: 2026-11-24T15:46:33.000Z (the newest symbol's; each row's as_of is its symbol's, not the row's own date)\n");
     expect(csv).not.toContain("is its own");
   });
+});
+
+// `history ^GSPC --range 1W` on Sat 28 Nov 2026: its last hourly row is stamped 18:00 UTC, the early close, with prices from 17:30.
+test("an intraday bar's span is named only where a bar opens: a regular-session row stamped at or after the close names its time", () => {
+  const saturday = Date.parse("2026-11-28T19:24:00Z");
+  const line = (date: string, session: "regular" | "extended" = "regular", minutes = 60) => {
+    const freshness = rowsFreshness([{ date }], {
+      status: "not-a-feed", basis: "intraday bars", observedKey: "date", oldest: null, cadenceExchange: "SNP",
+      barMinutes: minutes, barSession: session, barSessionVenue: "NYSE",
+    }, undefined, saturday)!;
+    const text = serializeCliResult({ data: [{ date }], freshness }, baseOptions).split("\n").at(-1)!.replace(/\u001b\[[0-9;]*m/g, "");
+    return { text, barMinutes: freshness.barMinutes, stamped: freshness.barStampedAfterClose };
+  };
+  expect(line("2026-11-27T18:00:00Z")).toEqual({
+    text: "Source: Gloom Cloud · Fri 27 Nov 2026, last bar stamped 18:00 UTC (regular close 18:00 UTC) · not a live feed (intraday bars)",
+    barMinutes: undefined, stamped: "2026-11-27T18:00:00.000Z",
+  });
+  expect(line("2026-11-27T18:00:00Z", "regular", 5).text).toContain("last bar stamped 18:00 UTC (regular close 18:00 UTC)");
+  // A bar that opens before the close and runs past it ends there; one inside a session keeps its span.
+  expect(line("2026-11-27T17:30:00Z").text).toContain("last bar 17:30–18:00 UTC (ends at regular close)");
+  expect(line("2026-11-25T19:30:00Z").text).toContain("last bar 19:30–20:30 UTC ·");
+  // After-hours bars do open after the close.
+  expect(line("2026-11-27T18:00:00Z", "extended")).toMatchObject({ text: expect.stringContaining("last bar 18:00–19:00 UTC ·"), barMinutes: 60 });
 });
 
 test("plain text keeps every column with a dash in the empty cells, and JSON, CSV and NDJSON are the same bytes plain or not", () => {

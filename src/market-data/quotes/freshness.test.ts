@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Quote } from "../../types/financials";
-import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession, noPrintsTodayText } from "./freshness";
+import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
+  noPrintsTodayText, withVerifiedIndexClose } from "./freshness";
 import { quoteSessionLabel } from "../market/status";
 import { venueSessionNow } from "../market/venue-session";
 import { createDailyNavQuote } from "../../test-support/daily-nav";
@@ -592,5 +593,65 @@ describe("whether a quote's market could have printed while its stream was down"
     // Down from 15:50 New York to after the close: the session's last minutes were missed.
     expect(couldQuoteHavePrintedSince(spx, Date.parse("2026-11-10T20:50:00Z"), Date.parse("2026-11-10T23:00:00Z"))).toBe(true);
     expect(couldQuoteHavePrintedSince(ftse, Date.parse("2026-11-11T08:00:00Z"), Date.parse("2026-11-11T08:20:00Z"))).toBe(true);
+  });
+});
+
+// `quote ^VIX` on Sat 28 Nov 2026: 23.81 at 18:15 UTC was Cboe's 12:15 Chicago early close, but the source kept Friday's
+// session to its full-day 15:15 end, and listed Thanksgiving too, so the service served Friday's close stale.
+describe("an index's verified close", () => {
+  const window = (day: string, start = "08:00", end = "21:15") => ({ start: Date.parse(`${day}T${start}:00Z`), end: Date.parse(`${day}T${end}:00Z`) });
+  const friday = window("2026-11-27");
+  const vix = (overrides: Partial<Quote> = {}, closed: { fetchedAt?: string; asOf?: number } | null = {}) => {
+    const lastUpdated = overrides.lastUpdated ?? Date.parse("2026-11-27T18:15:00Z");
+    return quote({
+      symbol: "^VIX", price: 23.81, currency: "USD", change: -4.48, changePercent: -15.84, previousClose: 28.29, changeSessionDate: "2026-11-27",
+      listingExchangeName: "CBOE INDICES", exchangeName: "CBOE INDICES", instrumentType: "INDEX", marketState: "CLOSED", sessionConfidence: "explicit",
+      stale: true, lastUpdated,
+      indexSession: {
+        timeZone: "America/Chicago", current: friday,
+        regular: ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"].map((day) => window(day)).concat(friday),
+        ...closed ? { closedQuote: { fetchedAt: Date.parse(closed.fetchedAt ?? "2026-11-28T19:17:00Z"), asOf: closed.asOf ?? lastUpdated } } : {},
+      } as Quote["indexSession"],
+      ...overrides,
+    });
+  };
+  const saturday = Date.parse("2026-11-28T19:17:15Z");
+  const verified = (value: Quote, now = saturday) => withVerifiedIndexClose(value, now).stale !== true;
+
+  test("the close of the latest session its calendar required, at the index's own close, confirmed CLOSED, is not stale", () => {
+    const close = withVerifiedIndexClose(vix(), saturday);
+    expect(close.stale).toBeUndefined();
+    expect(isQuoteStaleForCurrentSession(close, saturday)).toBe(false);
+    // Its move, previous close and session are as served: from Wednesday, Thanksgiving closed.
+    expect([close.price, close.previousClose, close.changeSessionDate]).toEqual([23.81, 28.29, "2026-11-27"]);
+    // A report reads Friday's sessions to that close, so the print is the close, not a feed that stopped early.
+    const sessions = indexSessionToVerifiedClose(close, saturday)!;
+    expect([sessions.current.end, sessions.regular.at(-1)!.end]).toEqual([Date.parse("2026-11-27T18:15:00Z"), Date.parse("2026-11-27T18:15:00Z")]);
+    expect(sessions.regular[0]).toEqual(window("2026-11-26"));
+    expect(indexSessionToVerifiedClose(vix({ lastUpdated: Date.parse("2026-11-27T18:05:00Z") }), saturday)!.current).toEqual(friday);
+    // A full session's close is 15:15 Chicago, 15 minutes past the bell.
+    const wednesday = vix({ lastUpdated: Date.parse("2026-11-25T21:15:00Z"), changeSessionDate: "2026-11-25" }, { fetchedAt: "2026-11-25T23:00:00Z" });
+    expect(verified({ ...wednesday, indexSession: { ...wednesday.indexSession!, current: window("2026-11-25"), regular: [window("2026-11-24"), window("2026-11-25")] } },
+      Date.parse("2026-11-25T23:05:00Z"))).toBe(true);
+  });
+
+  test("a print before the index's close, an unconfirmed or old CLOSED answer, a session since and other quotes stay stale", () => {
+    // After the bell but before ^VIX's own close: a stalled feed, not the close.
+    expect(verified(vix({ lastUpdated: Date.parse("2026-11-27T18:05:00Z") }))).toBe(false);
+    expect(verified(vix({ lastUpdated: Date.parse("2026-11-27T17:00:00Z") }))).toBe(false);
+    // No CLOSED answer, one for another print, or one 20 minutes or more old confirms nothing.
+    expect(verified(vix({}, null))).toBe(false);
+    expect(verified(vix({}, { asOf: Date.parse("2026-11-27T18:14:00Z") }))).toBe(false);
+    expect(verified(vix({}, { fetchedAt: "2026-11-28T18:50:00Z" }))).toBe(false);
+    expect(verified(vix({ marketState: "REGULAR" }))).toBe(false);
+    expect(verified(vix({ sessionConfidence: "derived" }))).toBe(false);
+    // Monday: once its sessions run again, by the calendar or the ones the quote carries (overnight hours), Friday's close is old.
+    const monday = (at: string) => vix({}, { fetchedAt: at });
+    expect(verified(monday("2026-11-30T15:00:00Z"), Date.parse("2026-11-30T15:00:00Z"))).toBe(false);
+    const overnight = monday("2026-11-30T09:00:00Z");
+    expect(verified({ ...overnight, indexSession: { ...overnight.indexSession!, current: window("2026-11-30") } }, Date.parse("2026-11-30T09:00:00Z"))).toBe(false);
+    // A yield index keeps the bond market's days, and a share is no index.
+    expect(verified(vix({ symbol: "^TNX" }))).toBe(false);
+    expect(verified(vix({ symbol: "AAPL", instrumentType: "EQUITY", listingExchangeName: "NASDAQ", exchangeName: "NASDAQ" }))).toBe(false);
   });
 });

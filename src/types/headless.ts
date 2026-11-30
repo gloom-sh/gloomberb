@@ -497,6 +497,11 @@ export interface HeadlessPaneFreshness {
   /** Session coverage for a bar that reaches the regular close, if the market has one. */
   barSession?: "regular" | "extended" | "unreported";
   /**
+   * The venue whose calendar places that regular close, when it is not
+   * `cadenceExchange`: an S&P index (SNP) closes when NYSE does.
+   */
+  barSessionVenue?: string;
+  /**
    * Say when the rows were retrieved too, after the newest one's date: a list
    * dated by its newest filing was not read then (`newest filing Tue 27 Oct
    * 2026 · retrieved Wed 28 Oct 2026 19:07 UTC`).

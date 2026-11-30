@@ -824,7 +824,9 @@ test("a company's name typed where any command takes a symbol is read as quote r
     "elbit systems": [line("ESLT", "Elbit Systems Ltd.", "NASDAQ", true), line("ESLT", "Elbit Systems Ltd.", "TASE")],
   };
   answers.elbit = answers["elbit systems"]!;
-  const quoted = new Set(["MTN", "AAPL", "MSFT", "NPN:JSE", "UNH:NYSE", "MTN:JSE", "ESLT:NASDAQ"]);
+  // As on 28 Nov 2026: "yen" and "yen sun" find Yen Sun Technology in Taipei; REAL is The RealReal.
+  answers.yen = answers["yen sun"] = [line("6275", "Yen Sun Technology Corp.", "TWSE", true)];
+  const quoted = new Set(["MTN", "AAPL", "MSFT", "NPN:JSE", "UNH:NYSE", "MTN:JSE", "ESLT:NASDAQ", "REAL", "6275:TWSE"]);
   const searched: string[] = [];
   const dataProvider = createTestDataProvider({
     search: async (query) => {
@@ -845,6 +847,15 @@ test("a company's name typed where any command takes a symbol is read as quote r
   // A real ticker wins over a name; `quote`, which reads names after its own request, can leave words to it.
   expect((await resolveCliListing("MTN", undefined, deps)).key).toBe("MTN");
   expect((await resolveCliListing("Naspers", undefined, deps, { companyWord: false })).key).toBe("NASPERS");
+  // A word nothing trades as that names a currency is that currency, never a company named after it; a ticker still wins,
+  // and a company named in its words is still read.
+  for (const word of ["yen", "Yen"]) {
+    await expect(resolveCliListing(word, undefined, deps, { command: "history" })).rejects.toMatchObject({
+      message: `${word} is a currency (JPY), not a ticker.`, details: "Its rate: gloom fx JPY\nIts pair: gloom history USDJPY=X" });
+  }
+  await expect(resolveCliListing("yen", undefined, deps)).rejects.toMatchObject({ details: "Its rate: gloom fx JPY\nIts pair: gloom quote USDJPY=X" });
+  expect((await resolveCliListing("real", undefined, deps)).key).toBe("REAL");
+  expect((await resolveCliListing("Yen Sun", undefined, deps)).key).toBe("6275:TWSE");
 
   // "MTN Group": Group alone is read as UnitedHealth, so the words are tried together first, and are MTN Group.
   const read = async (words: string[]) => Promise.all(words.map(async (typed) => ({ typed, listing: await resolveCliListing(typed, undefined, deps) })));

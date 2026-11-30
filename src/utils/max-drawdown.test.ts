@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { barCloseSession } from "../market-data/market/bar-period";
 import { closeMoves, maxDrawdown, maxDrawdownText, maxRunUp, maxRunUpText } from "./max-drawdown";
 
 const bar = (date: string, close: number | null) => ({ date, close });
@@ -58,4 +59,22 @@ test("\"not back to the peak by\" is never later than the end asked for, nor ear
   expect(closeMoves(series, "price", text, "2003-12-31").lines[0]).toEndWith("not back to the peak by 2003-12-31");
   // An end before the trough is no end the move can be measured to.
   expect(closeMoves(series, "price", text, "2001-01-01").drawdown!.through).toBe("2002-10-04");
+});
+
+test("a month or week still forming is measured to its last session or FX trading day, never the period's end or the clock's day", () => {
+  // `history EURCHF=X --range ALL` on Sat 28 Nov 2026: November's bar is forming and FX last traded on Fri 27 Nov.
+  const saturday = Date.parse("2026-11-28T19:23:00Z");
+  const monthly = (venue: string, now: number) => [bar("1975-04-01", 3.4574), bar("2026-02-01", 0.909), bar("2026-10-01", 0.9207), bar("2026-11-01", 0.9145)]
+    .map((row) => ({ ...row, date: barCloseSession("1mo", row.date, venue, now) }));
+  const text = { basis: "monthly closes", price: (value: number) => value.toFixed(4) };
+  expect(monthly("CCY", saturday).map((row) => row.date)).toEqual(["1975-04-30", "2026-02-27", "2026-10-30", "2026-11-27"]);
+  expect(closeMoves(monthly("CCY", saturday), "return", text).lines[0]).toEndWith("not back to the peak by 2026-11-27");
+  // Once the FX week reopens (Sun 22:00 UTC) the bar runs through Monday's FX trading day, and November's last evening
+  // (Tue 1 Dec's FX day from 22:00 UTC) is still its Monday; a week runs no further than its Friday.
+  expect(barCloseSession("1mo", "2026-11-01", "CCY", Date.parse("2026-11-29T23:30:00Z"))).toBe("2026-11-30");
+  expect(barCloseSession("1mo", "2026-11-01", "CCY", Date.parse("2026-11-30T22:30:00Z"))).toBe("2026-11-30");
+  expect(barCloseSession("1wk", "2026-11-23", "CCY", Date.parse("2026-11-29T23:30:00Z"))).toBe("2026-11-27");
+  // A coin trades on Saturday; a stock's month runs through its last session, Friday's early close.
+  expect(barCloseSession("1mo", "2026-11-01", "CCC", saturday)).toBe("2026-11-28");
+  expect(barCloseSession("1mo", "2026-11-01", "NYSE", saturday)).toBe("2026-11-27");
 });

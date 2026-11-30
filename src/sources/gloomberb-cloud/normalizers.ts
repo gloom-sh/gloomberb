@@ -28,6 +28,7 @@ import { zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-dat
 import { createProviderMiss } from "../provider-errors";
 import { parseOptionTicker } from "../../utils/options";
 import { reconcileQuoteDayRange } from "../../market-data/quotes/day-range";
+import { withVerifiedIndexClose } from "../../market-data/quotes/freshness";
 import { redactUnavailableFundamentals } from "../../utils/fundamentals";
 import { readWithdrawnObservations } from "../../utils/statement-gaps";
 import { isBankOrInsurerIndustry, withStatementEbitda } from "../../utils/ebitda";
@@ -119,7 +120,8 @@ export function mapQuote(
     const price = normalizePriceValueByDivisor(value, divisor);
     return index && price != null && price <= 0 ? undefined : price;
   };
-  return withoutUndefinedFields(reconcileQuoteDayRange({
+  // A stale flag on an index's verified close (Cboe's early close the service could not place) is dropped.
+  return withVerifiedIndexClose(withoutUndefinedFields(reconcileQuoteDayRange({
     ...quote,
     retrievedAt: serviceRetrievedAt(quote.retrievedAt),
     delisting: parseListingDelisting(quote.delisting),
@@ -215,7 +217,7 @@ export function mapQuote(
           },
         }
       : quote.provenance,
-  }));
+  })));
 }
 
 /** A daily close's session, an exchange-local `YYYY-MM-DD`; anything else is no daily close. */

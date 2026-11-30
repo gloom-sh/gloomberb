@@ -50,6 +50,7 @@ import { isNoProviderMessage, isNoSourceAnswer, isProviderBusy, isRateLimited, i
 import { dashedCoinPair, exchangeLineCoinListing, isSpotCommodityOrCurrencyPair, MAJOR_COIN_NAMES, TOP_COIN_NAMES } from "../utils/crypto-pair";
 import { boardCoinFor, primeBoardCoins } from "./board-coins";
 import { knownGapMessage, unquotedGapMessage } from "./known-gaps";
+import { currencyNameMiss } from "./currency-name-hint";
 import { renamedListingFor, renamedListingHint, renamedListingReadAs, renamedListingSymbol } from "../tickers/renamed-listings";
 import { currencyPairSpelling } from "../utils/currency-pair";
 import { bareFuturesCode, futuresContractByCode, futuresContractByWord, listedFuturesSymbol } from "../market-data/futures-board";
@@ -1716,6 +1717,11 @@ export async function resolveCliListing(
      */
     companyWord?: boolean;
     /**
+     * The command a word read as a company's name would have run, which a word naming a currency is pointed back
+     * at with its pair (`history yen`: `gloom history USDJPY=X`). `quote` when not given.
+     */
+    command?: string;
+    /**
      * Read a bare symbol no source quotes on the listing `quote` reads it on (`readBareListingAbroad`): O8A
      * is O8A:FWB2. On by default; `quote` reads it after its own quote request, and turns it off, as does a
      * lookup that searches for the listing itself (`resolveCliTicker`).
@@ -1801,6 +1807,10 @@ export async function resolveCliListing(
   if (hongKong) parsed = hongKong;
   // A word no source quotes that names a company (`Naspers`) is its listing, for every command, as `quote` reads it.
   const askCompany = !(options.currentSnapshot || options.companyWord === false || pair || named || index || rooted || hongKong || terminal || dotted);
+  // One that names a currency (`yen`) is that currency, never a company named after it (Yen Sun Technology): a ticker
+  // first (`real` is The RealReal), then the currency, and only then a company's name.
+  const currency = askCompany ? await bareCurrencyWord(parsed, typed, deps, ownQuote, options.command ?? "quote") : null;
+  if (currency) throw new ListingArgError(currency.message, currency.details);
   const company = askCompany ? await readBareCompanyName(parsed, typed, deps, ownQuote) : null;
   if (company) parsed = company;
   // A name in kanji alone the service names no company for (中電工; 中電 is CLP in Hong Kong) is a Tokyo company's
@@ -2180,6 +2190,21 @@ async function readBareCompanyName(parsed: ListingArg, typed: string, deps: List
 }
 
 /**
+ * The stop for a word written as a name that names one currency (`yen`,
+ * `euro`), when nothing saved or quoted trades as it: its rate and its pair,
+ * pointed at `command`. Null for a word a listing trades as (`real`), one
+ * with an exchange, and one that names no currency or several (`franc`).
+ */
+async function bareCurrencyWord(parsed: ListingArg, typed: string, deps: ListingDeps, ownQuote: BareQuote, command: string) {
+  const word = typed.trim();
+  if (parsed.exchange || !NAME_WRITTEN_WORD.test(word) || word.toUpperCase() !== parsed.symbol) return null;
+  const stop = currencyNameMiss(word, command);
+  if (!stop) return null;
+  if (await deps.store.loadTicker(parsed.symbol).catch(logFailure("cli.listing-arg", "Read a saved word failed", null))) return null;
+  return await nothingTradesAs(parsed.symbol, ownQuote) ? stop : null;
+}
+
+/**
  * A word written as a name is, not as a ticker: letters, at least one small
  * (`Naspers`, `leumi`), no digit, dot or capitals alone (`UNISWAP`, `RY.TO`),
  * which a command reads as typed, at the cost of no extra quote.
@@ -2510,7 +2535,7 @@ export async function requireCliListing(
   exchangeOption: string | null | undefined,
   deps: ListingDeps,
   ctx: Pick<CliCommandContext, "fail">,
-  options: { ownExchangeWins?: boolean; venueSuffix?: boolean; companyWord?: boolean; listingAbroad?: boolean } = {},
+  options: { ownExchangeWins?: boolean; venueSuffix?: boolean; companyWord?: boolean; listingAbroad?: boolean; command?: string } = {},
 ): Promise<CliListing> {
   try {
     return await resolveCliListing(raw, exchangeOption, deps, options);

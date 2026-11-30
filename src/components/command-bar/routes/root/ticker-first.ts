@@ -1,7 +1,11 @@
 import { readTerminalListingCode } from "../../../../tickers/terminal-codes";
 
-/** A plain ticker, as one word: NFE, BRK.B, 0700, VOD:LSE. */
-const TICKER_WORD = /^\$?[A-Za-z0-9][A-Za-z0-9.\-]{0,11}(?::[A-Za-z0-9]{1,8})?$/;
+/**
+ * A ticker as one word: a plain one (NFE, BRK.B, 0700, VOD:LSE), or one in
+ * the listing syntax of an index (^GSPC), a currency pair (USDJPY=X) or a
+ * future (ES=F), as `DES ^GSPC` takes it.
+ */
+const TICKER_WORD = /^(?:\$?[A-Za-z0-9][A-Za-z0-9.\-]{0,11}|\^[A-Za-z0-9][A-Za-z0-9.\-]{0,11}|[A-Za-z0-9][A-Za-z0-9.\-]{0,11}=[XF])(?::[A-Za-z0-9]{1,8})?$/i;
 
 /**
  * The ticker a query names before a function code: one word, or a terminal

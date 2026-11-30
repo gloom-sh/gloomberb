@@ -1,8 +1,8 @@
 import { logFailure } from "../../../utils/log-failure";
 import type { HeadlessPaneContext, HeadlessPaneFreshness } from "../../../types/headless";
 import type { Quote, QuoteIndexSession } from "../../../types/financials";
-import { isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession } from "../../../market-data/quotes/freshness";
-import { quoteFeedDelayMinutes, readIndexSession } from "../../../market-data/market/freshness";
+import { indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession } from "../../../market-data/quotes/freshness";
+import { quoteFeedDelayMinutes } from "../../../market-data/market/freshness";
 import { quoteHeadlineTime } from "../../../market-data/market/status";
 import { indexLevelMarketState } from "../../../market-data/market/index-level";
 import { isOutsideFuturesProductHours } from "../../../market-data/market/futures-product-hours";
@@ -120,7 +120,7 @@ export function quoteFreshnessFields(
   if (!quote) return {};
   const exchange = quote.listingExchangeName || quote.exchangeName;
   const delayMinutes = quoteFeedDelayMinutes(quote);
-  const sessionCalendar = readIndexSession(quote.indexSession);
+  const sessionCalendar = indexSessionToVerifiedClose(quote, now);
   // A print older than its venue's latest session says nothing of where that market stands now (no "markets open" beside it);
   // a nominal price is that session's, its last trade older.
   const session = !!quote.nominalPrice || !isQuoteBeforeLatestSession(quote, now);
