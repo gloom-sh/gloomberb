@@ -799,6 +799,8 @@ const QUESTION_WORDS = new Set([
   "between", "ago", "past", "so", "far", "any",
   // Words of an opinion asked for, which no function gives: "Is now a good time to buy?" found Time and Sales.
   "good", "bad", "time", "idea", "buy", "sell", "worth", "think", "explain", "mean", "means", "say", "says", "saying", "said",
+  // The word that sets two things side by side names neither: "altcoin rotation vs BTC" found ADR vs Home.
+  "vs", "versus",
 ]);
 
 /** Months and days of the week, and their short forms, which date a question rather than name its topic. */

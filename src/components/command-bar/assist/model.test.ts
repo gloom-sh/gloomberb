@@ -64,6 +64,17 @@ describe("shouldShowAssistRow", () => {
 describe("buildAssistResultItems", () => {
   test("routes signed-out users to sign up instead of the request", () => {
     expect(labels({ status: "idle" }, { enabled: false })).toEqual(["Ask AI — sign up to enable"]);
+    // A question still opens Ask Gloom, whose wall lists the functions that answer it without AI.
+    const asked: string[] = [];
+    const rows = buildAssistResultItems({
+      ...handlers, onAskGloom: (question) => asked.push(question),
+      query: "how did alts perform vs BTC last week", enabled: false, auto: false, state: { status: "idle" },
+    });
+    expect(rows.map((row) => [row.label, row.badge ?? null, row.defaultSelectable ?? true])).toEqual([
+      ["Ask AI — sign up to enable", null, false], ["how did alts perform vs BTC last week · Ask Gloom", "ASKG", false],
+    ]);
+    rows[1]!.action();
+    expect(asked).toEqual(["how did alts perform vs BTC last week"]);
   });
 
   test("renders each state of the request", () => {

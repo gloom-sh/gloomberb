@@ -10,7 +10,7 @@ export const ASKG_QUESTION_FUNCTIONS = 3;
  * provider key instead (`AI` and `AGENT`), and what answers without AI: the
  * functions the catalog finds for the question asked ("what did the DAX do
  * yesterday" finds WEI and CMP), else the command that finds them. The
- * pane's own wall says only the first part, and the functions.
+ * pane's own wall gives the same routes in the app's terms (`askgWallHint`).
  */
 export async function askgLockNote({ verifyEmail, argument, functionsFor }: PaneLock): Promise<string> {
   const account = verifyEmail
