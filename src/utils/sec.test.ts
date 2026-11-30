@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { secAccessionNumber, secFilingLink, secFilingRoute, secPaneSymbol } from "./sec";
+import { secAccessionNumber, secFilingFocusStep, secFilingLink, secFilingRoute, secPaneSymbol } from "./sec";
 
 const ACCESSION = "0001375365-26-000022";
 
@@ -51,6 +51,22 @@ describe("SEC filing links open in the app", () => {
     ] as const) {
       expect({ url, route: secFilingRoute(url, target) }).toEqual({ url, route: null });
     }
+  });
+
+  test("shows a filing the SEC pane was asked for, or gives it to the browser when its list cannot", () => {
+    const pane = { shown: ["a", "b"], hiddenSupplements: [], listed: ["a", "b", "c"], filtered: false, settled: true, link: true };
+    expect(secFilingFocusStep("b", pane)).toBe("show");
+    expect(secFilingFocusStep("s", { ...pane, hiddenSupplements: ["s"] })).toBe("supplements");
+    // A Form or Filer filter hides it: the filters go, not the filing.
+    expect(secFilingFocusStep("c", { ...pane, filtered: true })).toBe("filters");
+    // Another company's filing (an acquirer's S-4 sent to the target's pane), once the list is read: the browser.
+    expect(secFilingFocusStep("x", { ...pane, settled: false })).toBe("wait");
+    expect(secFilingFocusStep("x", pane)).toBe("browser");
+    expect(secFilingFocusStep("x", { ...pane, filtered: true })).toBe("browser");
+    expect(secFilingFocusStep("x", { ...pane, shown: [], listed: [] })).toBe("browser");
+    // A restored filing gone from the list closes; with no list shown yet it waits.
+    expect(secFilingFocusStep("x", { ...pane, link: false })).toBe("drop");
+    expect(secFilingFocusStep("x", { ...pane, shown: [], link: false })).toBe("wait");
   });
 
   test("opens and awaits a filing under the key the SEC pane names its listing by", () => {

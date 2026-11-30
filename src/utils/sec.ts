@@ -347,3 +347,35 @@ export function secFilingRoute(
   const accession = secAccessionNumber(target.accession);
   return accession ? { symbol, accession } : null;
 }
+
+/** What the SEC pane does with a filing it was asked to open. */
+export type SecFilingFocusStep = "show" | "supplements" | "filters" | "wait" | "browser" | "drop";
+
+/**
+ * What the SEC pane does with the filing `id` it was asked to open, by where
+ * its lists hold it: show the row; show the pricing supplements, or drop the
+ * Form and Filer filters, that hide it; wait while the list reads. A filing
+ * the company's list does not hold (an acquirer's own 8-K in a deal, one
+ * past the list) goes to the browser when it came with a link, as it opened
+ * before; a restored one gone from the list closes.
+ */
+export function secFilingFocusStep(id: string, pane: {
+  /** Ids of the rows the pane lists. */
+  shown: readonly string[];
+  /** Pricing supplements the Form and Filer filters keep and the pane hides. */
+  hiddenSupplements: readonly string[];
+  /** Every filing the pane read for the company. */
+  listed: readonly string[];
+  /** Whether a Form or Filer filter is on. */
+  filtered: boolean;
+  /** Whether every list has been read: none loading, none failed. */
+  settled: boolean;
+  /** Whether the filing came with a link the browser can open. */
+  link: boolean;
+}): SecFilingFocusStep {
+  if (pane.shown.includes(id)) return "show";
+  if (pane.hiddenSupplements.includes(id)) return "supplements";
+  if (pane.filtered && pane.listed.includes(id)) return "filters";
+  if (!pane.settled) return "wait";
+  return pane.link ? "browser" : pane.shown.length ? "drop" : "wait";
+}

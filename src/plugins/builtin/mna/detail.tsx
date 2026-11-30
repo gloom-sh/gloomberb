@@ -274,10 +274,11 @@ export function MnaDealDetail({ id, seed, focused, width, height }: {
   }, [colors.positive, colors.text, deal, history, leg, ratioQuote?.currency, targetQuote?.currency]);
 
   const selected = events.find((event) => event.id === selectedEvent) ?? events[0] ?? null;
-  // A deal's filings are listed under the target (its proxy, the tender offer for it): they open in its SEC pane.
+  // A deal's filings are the target's (its proxy, the tender offer for it) or the acquirer's (its S-4, its own 8-K):
+  // each opens in the SEC pane of the company whose list holds it, else in the browser.
   const openSource = useCallback((event: MnaDealEvent | null) => {
-    if (event?.url) openFilingLink(event.url, { symbol: deal?.target.symbol });
-  }, [deal?.target.symbol, openFilingLink]);
+    if (event?.url) openFilingLink(event.url, { listings: [deal?.target.symbol, deal?.acquirer?.symbol] });
+  }, [deal?.acquirer?.symbol, deal?.target.symbol, openFilingLink]);
   const openTarget = useCallback(() => {
     if (deal?.target.symbol) pinTicker(deal.target.symbol, { floating: true });
   }, [deal?.target.symbol, pinTicker]);

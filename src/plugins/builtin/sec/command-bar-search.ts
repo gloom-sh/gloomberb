@@ -91,9 +91,11 @@ function selectLookupFilings(
     .slice(0, limit);
 }
 
-type FocusListener = (accessionNumber: string) => void;
+/** `link`: the page the filing was opened from, for the browser when the pane cannot list the filing. */
+type FocusListener = (accessionNumber: string, link?: string) => void;
 interface FocusRequest {
   accessionNumber: string;
+  link?: string;
   at: number;
   /** Views told when the request was made; they must not take the copy left for the pane being created. */
   told: Set<object>;
@@ -110,23 +112,25 @@ const focusListeners = new Map<string, Map<object, FocusListener>>();
  * being created. Another view on the same symbol (a Ticker Research tab)
  * cannot take it away from that pane.
  */
-function requestSecFilingFocus(symbol: string, accessionNumber: string): void {
+function requestSecFilingFocus(symbol: string, accessionNumber: string, link?: string): void {
   const key = secPaneSymbol(symbol);
   const listeners = focusListeners.get(key) ?? new Map<object, FocusListener>();
-  pendingFocus.set(key, { accessionNumber, at: Date.now(), told: new Set(listeners.keys()) });
-  for (const listener of listeners.values()) listener(accessionNumber);
+  pendingFocus.set(key, { accessionNumber, link, at: Date.now(), told: new Set(listeners.keys()) });
+  for (const listener of listeners.values()) listener(accessionNumber, link);
 }
 
 /**
  * Opens a filing in the SEC pane for `symbol`, reusing an open one, the way a
- * filing row in the command bar does.
+ * filing row in the command bar does. A filing opened from a `link` goes on
+ * to the browser when the pane's list does not hold it.
  */
 export function openSecFilingInPane(
   ctx: Pick<GloomPluginContext, "createPaneFromTemplate">,
   symbol: string,
   accessionNumber: string,
+  link?: string,
 ): void {
-  requestSecFilingFocus(symbol, accessionNumber);
+  requestSecFilingFocus(symbol, accessionNumber, link);
   void ctx.createPaneFromTemplate(SEC_PANE_TEMPLATE_ID, { symbol: secPaneSymbol(symbol) });
 }
 
@@ -141,7 +145,7 @@ export function useSecFilingFocusRequest(symbol: string | null | undefined, onFo
     const pending = pendingFocus.get(key);
     if (pending && !pending.told.has(view)) {
       pendingFocus.delete(key);
-      if (Date.now() - pending.at < PENDING_FOCUS_MS) onFocus(pending.accessionNumber);
+      if (Date.now() - pending.at < PENDING_FOCUS_MS) onFocus(pending.accessionNumber, pending.link);
     }
     return () => {
       listeners.delete(view);
