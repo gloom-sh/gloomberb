@@ -10,7 +10,7 @@ import { usePluginPaneState, usePluginState } from "../../runtime";
 import { EventAlertsPane } from "./events-pane";
 import { AlertStarterButtons } from "./starter-buttons";
 import { AlertHistoryPane } from "./history-pane";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   confirmDialog,
   DataTableStackView,
@@ -63,7 +63,7 @@ import { useQuoteEntries } from "../../../market-data/hooks";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
 import { alertInstrument, streamedAlertQuote, syncAlertQuoteStream } from "./live";
 import { moveQuoteFields, quoteAlertFields } from "./quotes";
-import { clearAlertFocus, getAlertFocus, subscribeAlertFocus } from "./focus";
+import { getAlertFocus, subscribeAlertFocus, useAlertRowSelection } from "./focus";
 import { levelRuleNextLevel } from "./next-level";
 import { openPluginCommandForm } from "../../../ui/context-menu";
 import { alertTarget, alertViewHints, priceRuleSubject, useOpenAlertTarget } from "./targets";
@@ -251,14 +251,8 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     };
   }, [savedMoveChecks, stores]);
 
-  const alertFocus = useSyncExternalStore(subscribeAlertFocus, getAlertFocus, getAlertFocus);
-  useEffect(() => {
-    if (alertFocus?.tab !== "prices") return;
-    // A rule deleted since it fired leaves the selection where it was.
-    const index = rows.findIndex((row) => row.id === alertFocus.id);
-    if (index >= 0) setSelectedIdx(index);
-    clearAlertFocus();
-  }, [alertFocus, rows]);
+  const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  useAlertRowSelection("prices", rowIds, selectedIdx, setSelectedIdx);
 
   // The store keeps the last checked price at a coarse cadence; while a
   // symbol streams the table shows its live price instead.
@@ -418,6 +412,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       ? [{ id: "store-error", parts: [{ text: storeError, tone: "warning" as const }] }]
       : [],
     hints: [
+      // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
+      ...(rows[selectedIdx]?.status === "triggered"
+        ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: rearmSelectedAlert }]
+        : []),
+      ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
       { id: "add", key: "a", label: "dd alert", onPress: startAddAlert },
       ...alertViewHints(selectedTarget, openTarget),
       {
@@ -434,10 +433,6 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         onPress: deleteSelectedAlert,
         disabled: rows.length === 0,
       },
-      ...(rows[selectedIdx]?.status === "triggered"
-        ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: rearmSelectedAlert }]
-        : []),
-      ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
     ],
   }), [
     deleteSelectedAlert,

@@ -1,6 +1,6 @@
 import { CATALYST_POLL_STATUS } from "./catalysts";
 import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   Button,
   confirmDialog,
@@ -45,7 +45,7 @@ import { FIRED_LOG_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
 import { IV_LEVEL_DELIVERY } from "./research-builder";
 import { AlertStarterButtons } from "./starter-buttons";
-import { clearAlertFocus, getAlertFocus, subscribeAlertFocus } from "./focus";
+import { useAlertRowSelection } from "./focus";
 import { eventRuleNextLevel } from "./next-level";
 import { openPluginCommandForm } from "../../../ui/context-menu";
 
@@ -128,14 +128,9 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
       }),
     [rules, sort],
   );
-  // An alert opened from its notification selects its rule; one deleted since leaves the selection where it was.
-  const alertFocus = useSyncExternalStore(subscribeAlertFocus, getAlertFocus, getAlertFocus);
-  useEffect(() => {
-    if (alertFocus?.tab !== "events") return;
-    const index = items.findIndex((rule) => rule.id === alertFocus.id);
-    if (index >= 0) setSelected(index);
-    clearAlertFocus();
-  }, [alertFocus, items]);
+  // An alert opened from its notification selects its rule, and a rule added above the selection leaves it on its rule.
+  const itemIds = useMemo(() => items.map((rule) => rule.id), [items]);
+  useAlertRowSelection("events", itemIds, selected, setSelected);
   const selectedRule = items[Math.min(selected, Math.max(0, items.length - 1))];
   const now = Date.now();
   const selectedFired = !!selectedRule && ruleState(selectedRule, now) === "Alerted";
@@ -230,6 +225,11 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
         { id: "sync", parts: [{ text: status, tone: error || sync.error ? "warning" : "muted" }] },
       ],
       hints: [
+        // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
+        ...(selectedFired
+          ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: () => rearm(selectedRule) }]
+          : []),
+        ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
         { id: "add", key: "a", label: "dd event", onPress: add, disabled: !!error },
         ...alertViewHints(selectedTarget, openTarget),
         {
@@ -247,10 +247,6 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
           onPress: () => void remove(),
           disabled: !selectedRule,
         },
-        ...(selectedFired
-          ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: () => rearm(selectedRule) }]
-          : []),
-        ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
       ],
     }),
     [status, error, selectedRule, selectedFired, selectedTarget, checks, width, add, toggle, rearm, remove, openTarget, nextLevel, setNextLevel],
