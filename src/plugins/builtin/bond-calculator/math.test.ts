@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bondPeriod, days360US, priceBond, solveBondYield, treasurySpread, type BondTerms } from "./math";
+import { bondDraftFromOptions, calculateBond } from "./model";
 
 const terms: BondTerms = { settlement: "2026-09-22", maturity: "2031-09-15", couponPercent: 5, frequency: 2, dayCount: "act-act-icma", endOfMonth: false };
 
@@ -94,4 +95,12 @@ test("Treasury spread interpolates same-date par yields without extrapolating or
   expect(spread.asOf).toBe("2026-09-21");
   expect(treasurySpread(selected, 5, [curve[0]!])).toBeNull();
   expect(treasurySpread(selected, 5, [curve[0]!, { ...curve[1]!, asOf: "2026-09-18" }])).toBeNull();
+});
+
+test("a clean price typed with a decimal comma is the price it says, as its coupon is", () => {
+  // `fn YAS --coupon "8,875" --price "74,893"` refused the price that its coupon's comma had been read past.
+  const draft = bondDraftFromOptions({ coupon: "8,875", price: "74,893", maturity: "2032-07-15", settlement: "2026-11-30" });
+  const bond = calculateBond(draft);
+  expect(bond.analytics.cleanPrice).toBeCloseTo(74.893, 6);
+  expect(bond.analytics.yieldPercent).toBeCloseTo(15.7598, 3);
 });

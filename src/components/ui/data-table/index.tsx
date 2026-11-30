@@ -132,7 +132,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     }), () => propsRef.current.exportName);
   }, [paneId, renderer]);
 
-  useRemoteUiNode({
+  const semanticNodeId = useRemoteUiNode({
     role: "table",
     label: "Data table",
     actions: {
@@ -230,6 +230,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     onShowAllColumns: columnFit.fit.hidden > 0 ? columnFit.fit.showAll : undefined,
     scrollToColumn: columnFit.scrollToColumn,
     reportTextColumns,
+    semanticNodeId,
   };
   if (HostDataTable) {
     return <HostDataTable {...displayProps} />;

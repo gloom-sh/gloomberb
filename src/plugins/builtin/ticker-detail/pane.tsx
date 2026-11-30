@@ -46,7 +46,7 @@ import { ResearchTabKeysProvider, useResearchTabKeysHost } from "./research-tab-
 import { ResearchTabNavigationProvider } from "./research-tab-navigation";
 import { usePluginAppActions } from "../../../public/react";
 import { useUtcDay } from "../../../react/auto-refresh";
-import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { RemoteUiShownScope, useRemoteUiNode } from "../../../remote/semantic-tree";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { ResearchTradeWorkspace } from "../broker-trading/dock";
 import { tickerAlertMenuItems } from "./alert-menu";
@@ -519,7 +519,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                 height={contentHeight}
                 overflow="hidden"
               >
-                <PaneFooterScope active={isActive}>
+                <RemoteUiShownScope shown={isActive}><PaneFooterScope active={isActive}>
                   <NestedPaneTabs>
                     <ResearchTabNavigationProvider value={showTabs ? openResearchTab : null}>
                       <TickerResearchTab
@@ -530,7 +530,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                       />
                     </ResearchTabNavigationProvider>
                   </NestedPaneTabs>
-                </PaneFooterScope>
+                </PaneFooterScope></RemoteUiShownScope>
               </Box>
             );
           })}

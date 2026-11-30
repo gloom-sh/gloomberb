@@ -9,6 +9,7 @@ import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templa
 import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-model";
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
+import { joinPastedLines } from "../../../../utils/pasted-lines";
 
 /** The AI's rows, as the assist model files them. */
 const ASSIST_CATEGORY = "Ask AI";
@@ -606,11 +607,31 @@ describe("a pasted list in the root result model", () => {
     }
   });
 
+  test("a sheet's noise among a pasted column is left out and named, never the reason the list is a search", () => {
+    // Rows of a 300-line paste, as the bar joins them: one cell of its noise, a code with a venue suffix or a ticker
+    // in lower case made the whole list a search for Ask AI.
+    const lines = [
+      "  GT US Equity  ", "OPTU US Equity", "KSS US Equity", "NAVI US Equity", "F US Equity", "0017.HK", "D05.SI", "VOD.L", "005930.KS",
+      "GARAN.IS", "    gt    ", "oPtU ", " kss", "UNIT", "  MPW  ", "SLG", "OP", "OPI", "N/A", "--", "#REF!", "1.234,50", "Subtotal",
+    ];
+    const first = (rootQuery: string) => {
+      const ordered = orderListResults(buildRootResultModel(rootOptions({ rootQuery, assist })).items);
+      return [ordered[0]?.label, ordered[0]?.detail];
+    };
+    expect(first(joinPastedLines(lines.join("\n"), true))).toEqual([
+      "Add 18 symbols to a watchlist",
+      "GT US Equity, OPTU US Equity, KSS US Equity, NAVI US Equity, F US Equity, 0017.HK and 12 more · leaves out N/A -- #REF! 1.234,50 Subtotal",
+    ]);
+    expect(first(joinPastedLines(["  GT US Equity  ", "OPTU US Equity", "UNIT", "  MPW  ", "N/A", "#REF!", "1.234,50", "Subtotal"].join("\n"), "list"))).toEqual([
+      "Add 4 symbols to a watchlist", "GT US Equity, OPTU US Equity, UNIT, MPW · leaves out N/A #REF! 1.234,50 Subtotal",
+    ]);
+  });
+
   test("a sentence with a comma or a name in capitals is no list, and the AI keeps its rows", () => {
     // Review of the first cut: these led with "Add N symbols" and the AI's rows were gone.
     for (const rootQuery of [
       "how did NVDA do today, and why?", "NEW FORTRESS ENERGY INC", "BANK OF AMERICA", "Hello, world",
-      "palo alto networks", "AAPL MSFT", "what is NFE", "NFE US Equity", "SAP SE SIEMENS AG",
+      "palo alto networks", "AAPL MSFT", "what is NFE", "NFE US Equity", "SAP SE SIEMENS AG", "is NVDA up vs AMD and INTC",
     ]) {
       const { items: rows } = buildRootResultModel(rootOptions({ rootQuery, assist }));
       expect(rows.some((item) => item.id.startsWith("pasted-list:")), rootQuery).toBe(false);

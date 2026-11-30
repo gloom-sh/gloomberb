@@ -710,6 +710,11 @@ function listLookupPlan(input: string, exchange: string | undefined, currentSnap
   if (notASymbolError(input)) return { searches: [], changes: null };
   // A terminal's code abroad (`VOD LN`) is its listing as written: it asks only for its quote.
   const code = settledTerminalCode(input);
+  // One on the US composite (`DISH US Equity`) is looked up as its bare symbol is, its venue and any move included:
+  // its searches and change go in the first batches, not one small request each while the list waits its turn.
+  if (code && !code.exchange && /^[A-Z0-9][A-Z0-9.-]{0,11}$/.test(code.symbol)) {
+    return { searches: providerSearchQueries(code.symbol), changes: tickerChangeSymbol(code.symbol, code.exchange), quote: code.symbol };
+  }
   if (code || unreadBloombergCode(input)) return { searches: [], changes: null };
   // A company's name searches what its reading searched (`readNameEntries`), answered by the same batch.
   if (isCompanyNameInput(input)) return { searches: companyNameQueries(input), changes: null };

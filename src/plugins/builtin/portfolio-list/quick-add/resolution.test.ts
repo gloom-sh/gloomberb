@@ -2,13 +2,14 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { getSharedRegistry, setSharedRegistryForTests, type PluginRegistry } from "../../../registry";
 import { createTestDataProvider, createTestQuote } from "../../../../test-support/data-provider";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
+import { AppPersistence } from "../../../../data/app-persistence";
+import { TickerRepository } from "../../../../data/ticker-repository";
+import { joinPastedLines } from "../../../../utils/pasted-lines";
 import {
-  createQuickAddListMemo,
+  checkQuickAddList,
   mayBeQuickAddList,
   normalizeQuickAddQuery,
   QUICK_ADD_REFUSAL,
-  readQuickAddEntries,
-  resolveQuickAddList,
   resolveQuickAddValidation,
 } from "./resolution";
 
@@ -65,25 +66,52 @@ test("an ambiguous Japanese name offers the matching listings without trying to 
   expect(getQuote).not.toHaveBeenCalled();
 });
 
-test.each(["watchlist", "portfolio"] as const)("quick-add reads and memoizes native names in a %s paste", async (collectionKind) => {
-  const memo = createQuickAddListMemo();
-  const resolvePaste = async (value: string) => resolveQuickAddList({
-    ...collection, collectionKind, memo, query: normalizeQuickAddQuery(value), ...await readQuickAddEntries(value, memo),
+test.each(["watchlist", "portfolio"] as const)("a %s paste of a sheet's column is read whole and decided as `watchlist add` decides it", async (collectionKind) => {
+  // Rows of a 300-line paste, as the add row's field joins them. The row read the first 50 of what the field kept,
+  // added JWN and SPR bare from their last quotes, and the CLI left them for a choice.
+  const value = joinPastedLines([
+    "  GT US Equity  ", "OPTU US Equity", "JWN US Equity", "SPR US Equity", "N/A", "--", "#REF!", "1.234,50", "Subtotal",
+  ].join("\n"), "list");
+  const day = 24 * 60 * 60_000;
+  const live = { GT: "Goodyear Tire & Rubber Company", OPTU: "Optimum Communications, Inc." } as Record<string, string>;
+  const ended = { JWN: ["Nordstrom, Inc.", 24.66, "2025-05-20"], SPR: ["Spirit Aerosystems Holdings, Inc.", 39.5, "2025-12-05"] } as Record<string, [string, number, string]>;
+  const row = (symbol: string, name: string) => ({ providerId: "test", symbol, name, exchange: symbol === "GT" || symbol === "OPTU" ? "NASDAQ" : "NYSE", currency: "USD", type: "Common Stock" });
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      const symbol = query.toUpperCase();
+      return live[symbol] ? [row(symbol, live[symbol]!)] : ended[symbol] ? [row(symbol, ended[symbol]![0])] : [];
+    },
+    getQuote: async (symbol) => {
+      if (live[symbol]) return createTestQuote({ symbol, name: live[symbol], listingExchangeName: "NASDAQ", exchangeName: "NASDAQ", lastUpdated: Date.now() });
+      const [name, price, until] = ended[symbol] ?? [];
+      if (!name) throw new Error(`No quote provider available for ${symbol}`);
+      return createTestQuote({ symbol, name, price, changePercent: null as unknown as number, stale: true, lastUpdated: Date.parse(until!) || Date.now() - 270 * day,
+        listingExchangeName: "NYSE", exchangeName: "NYSE" });
+    },
   });
-  const paste = "贵州茅台， 腾讯控股, ＡＡＰＬ";
-  expect(mayBeQuickAddList("贵州茅台，腾讯控股")).toBe(true);
-  const ready = [
-    { status: "ready", symbol: "600519" },
-    { status: "ready", symbol: "0700" },
-    { status: "ready", symbol: "AAPL" },
-  ];
-  expect(await resolvePaste(paste)).toMatchObject({ status: "list", entries: ready });
-  search.mockClear();
-  expect(await resolvePaste(`${paste}, 💥`)).toMatchObject({
-    status: "list",
-    entries: [...ready, { status: "missing", query: "💥", message: QUICK_ADD_REFUSAL }],
-  });
-  expect(search).not.toHaveBeenCalled();
+  const persistence = new AppPersistence(":memory:");
+  const tickerRepository = new TickerRepository(persistence.tickers);
+  try {
+    const checked = await checkQuickAddList({
+      value, collectionId: "hy-300", collectionKind, dataProvider, tickerRepository, getTickers: () => new Map(),
+    });
+    if ("entry" in checked) throw new Error("read as one entry");
+    expect(checked.rows.map((entry) => [entry.input, entry.status])).toEqual([
+      ["GT US Equity", "added"],
+      ["OPTU US Equity", "added"],
+      ["JWN US Equity", "needs_choice"],
+      ["SPR US Equity", "needs_choice"],
+      ["N/A", "not_a_symbol"],
+      ["--", "not_a_symbol"],
+      ["#REF!", "not_a_symbol"],
+      ["Subtotal", "not_found"],
+    ]);
+    expect(checked.list.notes).toEqual([expect.stringContaining("1.234,50")]);
+    // A check saves nothing.
+    expect(await tickerRepository.loadAllTickers()).toEqual([]);
+  } finally {
+    persistence.close();
+  }
 });
 
 test("junk is refused locally, but an unknown name is checked", async () => {

@@ -171,6 +171,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   onShowAllColumns,
   scrollToColumn,
   reportTextColumns,
+  semanticNodeId,
 }: DataTableProps<T, C>) {
   const paneInstanceId = usePaneInstance()?.instanceId ?? null;
   const focusPane = useFocusOwningPane();
@@ -513,7 +514,7 @@ export function WebDataTable<T, C extends DataTableColumn = DataTableColumn>({
   };
 
   return (
-    <div ref={rootElementRef} data-gloom-role="data-table" style={rootStyle}>
+    <div ref={rootElementRef} data-gloom-role="data-table" data-gloom-ui-node={semanticNodeId ?? undefined} style={rootStyle}>
       {hiddenColumns ? <div data-gloom-role="data-table-hidden-columns" style={{ flex: `0 0 ${disclosureHeight}px`, display: "flex",
         lineHeight: `${disclosureHeight}px`, color: CSS_TEXT_DIM, backgroundColor: CSS_PANEL }}>
         {/* What the pane left out for this width comes back with a wider pane only: it is named apart from what More draws. */}

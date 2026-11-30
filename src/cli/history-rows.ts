@@ -1,7 +1,7 @@
 import { INDEX_POINTS_EXPORT_UNIT, INDEX_POINTS_LABEL, isIndexLevel, YIELD_INDEX_EXPORT_UNIT } from "../market-data/market/index-level";
 import { isYieldIndexSymbol } from "../tickers/index-roots";
 import type { PricePoint } from "../types/financials";
-import { formatPriceObservation, marketPriceFractionDigitCeiling, resolveAssetDisplayKind } from "../market-data/market/format";
+import { formatPriceObservation, marketPriceFractionDigitCeiling, resolveAssetDisplayKind, type AssetDisplayContext } from "../market-data/market/format";
 import { TIME_RANGES, type TimeRange } from "../time-series/range";
 import { subtractTimeRange } from "../time-series/date-window";
 import {
@@ -849,11 +849,16 @@ function neededDecimals(value: number, cap: number): number {
  * cents, FX keeps pips, sub-cent coins keep their digits). Cents at least above 1.
  * Prices served in a sub-unit (`priceDivisor` 100, a London line's pence) may
  * keep a tenth of it too: 6.385 for 638.5p. Finer ticks stay in the export.
+ * A listing that trades finer than cents (`listingTickTable`, an HKEX line's
+ * half cents under 10) prints its tick's decimals once any price carries one:
+ * that price is a trade, not a stray value, and rounding it would show a close
+ * the quote does not.
  */
 export function historyPriceDecimals(
   rows: readonly Pick<HistoryRow, typeof PRICE_KEYS[number]>[],
   assetCategory?: string,
   priceDivisor = 1,
+  listingTickTable?: AssetDisplayContext["listingTickTable"],
 ): number {
   const values = rows.flatMap((row) => PRICE_KEYS.flatMap((key) => {
     const value = row[key];
@@ -871,7 +876,11 @@ export function historyPriceDecimals(
     : Math.min(significantCap, marketPriceFractionDigitCeiling(largest, { assetCategory: kind }) + (subUnit ? SUB_UNIT_SHOWN_DECIMALS : 0));
   const needed = values.map((value) => neededDecimals(value, cap)).sort((left, right) => left - right);
   const decimals = needed[Math.floor(0.9 * (needed.length - 1))]!;
-  return largest >= 1 ? Math.max(2, decimals) : decimals;
+  const tick = listingTickTable && !subUnit ? values.reduce((most, value) => {
+    const ceiling = marketPriceFractionDigitCeiling(value, { assetCategory: kind, listingTickTable });
+    return value >= 1 ? Math.max(most, neededDecimals(value, Math.min(significantCap, ceiling))) : most;
+  }, 0) : 0;
+  return largest >= 1 ? Math.max(2, decimals, tick) : decimals;
 }
 
 /** A bar's prices as a table lists them; a bar without a close adds nothing to the decimals. */
@@ -889,11 +898,16 @@ interface BarPrices {
  * asset's display rules (two for gold, three for silver, cents for a US equity,
  * and a London line's pence: 6.385 for 638.5p, with `priceDivisor` 100).
  */
-export function barPriceDecimals(bars: readonly BarPrices[], assetCategory?: string, priceDivisor = 1): number {
+export function barPriceDecimals(
+  bars: readonly BarPrices[],
+  assetCategory?: string,
+  priceDivisor = 1,
+  listingTickTable?: AssetDisplayContext["listingTickTable"],
+): number {
   const clean = (value: number | null | undefined) => value == null ? null : cleanBarPrice(value, priceDivisor);
   return historyPriceDecimals(bars.flatMap((bar) => bar.close == null ? [] : [{
     date: "", open: clean(bar.open), high: clean(bar.high), low: clean(bar.low), close: clean(bar.close)!, volume: null,
-  }]), assetCategory, priceDivisor);
+  }]), assetCategory, priceDivisor, listingTickTable);
 }
 
 /** A price at the table's decimal count (barPriceDecimals), within `maxWidth` when the pane gives one. */

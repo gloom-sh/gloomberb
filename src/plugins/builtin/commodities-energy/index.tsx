@@ -19,6 +19,8 @@ import { JodiPane } from "../jodi/pane";
 import { jodiModule } from "../jodi";
 import type { PluginModule } from "../plugin-module";
 import { COMMODITIES_ENERGY_PANE_ID, COMMODITIES_VIEW_STATE } from "./view-state";
+import { RemoteUiShownScope } from "../../../remote/semantic-tree";
+
 const COMMODITIES_ENERGY_TITLE = "Commodities & Energy";
 const TAB_STATE_KEY = "commodities-energy:tab";
 
@@ -224,11 +226,11 @@ function CommoditiesEnergyPane(props: PaneProps) {
         const active = value === tab;
         return (
           <Box key={value} visible={active} height={bodyHeight} flexGrow={1} flexBasis={0} overflow="hidden">
-            <PaneFooterScope active={active}>
+            <RemoteUiShownScope shown={active}><PaneFooterScope active={active}>
               <NestedPaneTabs>
                 <Surface {...props} height={bodyHeight} focused={props.focused && active} />
               </NestedPaneTabs>
-            </PaneFooterScope>
+            </PaneFooterScope></RemoteUiShownScope>
           </Box>
         );
       })}

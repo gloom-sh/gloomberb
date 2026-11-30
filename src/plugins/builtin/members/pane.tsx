@@ -16,6 +16,7 @@ import { nextHeaderSort, type SortPreference } from "../../../utils/sort-values"
 import { stopSearchFocusNavigation } from "../../../utils/search-focus-navigation";
 import { useSearchFocusUp } from "../../../components/input-search-bar";
 import { fitTickerColumn, tickerCells } from "../shared/column-fit";
+import { RemoteUiShownScope } from "../../../remote/semantic-tree";
 import { useMembersMenu, type MemberList } from "../shared/members-menu";
 import { cachedChanges, cachedFunds, cachedMembers, cachedStockFunds, loadChanges, loadFunds, loadMembers, loadStockFunds } from "./client";
 import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, indexNotCoveredMessage, isTab,
@@ -183,15 +184,15 @@ function FundView({ fund, ...props }: Pick<PaneProps, "width" | "height" | "focu
   const height = Math.max(1, props.height - rows);
   return <Box width={props.width} height={props.height} flexDirection="column">
     {strip}
-    {visited.holdings && <Box visible={holdings} flexGrow={1} flexBasis={0} overflow="hidden"><PaneFooterScope active={holdings}>
+    {visited.holdings && <Box visible={holdings} flexGrow={1} flexBasis={0} overflow="hidden"><RemoteUiShownScope shown={holdings}><PaneFooterScope active={holdings}>
       <Holdings fund={fund} {...props} height={height} tab={tab} active={holdings} focused={props.focused && holdings} />
-    </PaneFooterScope></Box>}
-    {visited.breadth && <Box visible={tab === "breadth"} flexGrow={1} flexBasis={0} overflow="hidden"><PaneFooterScope active={tab === "breadth"}>
+    </PaneFooterScope></RemoteUiShownScope></Box>}
+    {visited.breadth && <Box visible={tab === "breadth"} flexGrow={1} flexBasis={0} overflow="hidden"><RemoteUiShownScope shown={tab === "breadth"}><PaneFooterScope active={tab === "breadth"}>
       <Breadth fund={fund} {...props} height={height} active={tab === "breadth"} focused={props.focused && tab === "breadth"} />
-    </PaneFooterScope></Box>}
-    {visited.changes && <Box visible={tab === "changes"} flexGrow={1} flexBasis={0} overflow="hidden"><PaneFooterScope active={tab === "changes"}>
+    </PaneFooterScope></RemoteUiShownScope></Box>}
+    {visited.changes && <Box visible={tab === "changes"} flexGrow={1} flexBasis={0} overflow="hidden"><RemoteUiShownScope shown={tab === "changes"}><PaneFooterScope active={tab === "changes"}>
       <Changes fund={fund} {...props} height={height} active={tab === "changes"} focused={props.focused && tab === "changes"} />
-    </PaneFooterScope></Box>}
+    </PaneFooterScope></RemoteUiShownScope></Box>}
   </Box>;
 }
 function FundPicker({ width, height, focused, choose }: Pick<PaneProps, "width" | "height" | "focused"> & { choose: (fund: string) => void }) {
