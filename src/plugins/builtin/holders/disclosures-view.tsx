@@ -6,9 +6,8 @@ import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/da
 import { useAsyncResource } from "../../../react/async-resource";
 import { MISSING_VALUE } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
-import { logFailure } from "../../../utils/log-failure";
-import { useRendererHost } from "../../../ui";
 import { SignInWall } from "../cloud/auth-actions";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { disclosureColumns, disclosureEmpty, disclosureWarnings } from "./disclosures";
 
@@ -17,7 +16,7 @@ const keyOf = (row: OwnershipDisclosure) => row.id ?? JSON.stringify([row.url, r
 export function OwnershipDisclosureView({listing, focused, width, onCycle}: {
   listing: string; focused: boolean; width: number; onCycle: () => void;
 }) {
-  const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const session = useResearchCloudSession();
   const load = useCallback(() => apiClient.getOwnershipDisclosures(listing, 1000), [listing, session.requestKey]);
   const {data, error, loading, reload} = useAsyncResource(load, {
@@ -27,9 +26,8 @@ export function OwnershipDisclosureView({listing, focused, width, onCycle}: {
   const rows = payload?.rows ?? [];
   const [selected, setSelected] = useState<string | null>(null);
   const current = rows.find(row => keyOf(row) === selected) ?? rows[0];
-  const open = (row: OwnershipDisclosure) => {
-    void host.openExternal(row.url).catch(logFailure("holders.disclosures", "Open ownership source failed"));
-  };
+  // A 13D or 13G opens in the SEC pane, another venue's disclosure in the browser.
+  const open = (row: OwnershipDisclosure) => openFilingLink(row.url, { symbol: listing });
   const warnings = payload ? disclosureWarnings(payload).join(" ") : "";
   const empty = payload && !rows.length;
   const truncated = payload && rows.length < payload.total ? `Showing ${rows.length} of ${payload.total}` : "";
@@ -39,7 +37,7 @@ export function OwnershipDisclosureView({listing, focused, width, onCycle}: {
       ...loadingErrorFooterInfo(loading, payload ? error : null),
     ],
     hints: current ? [{id: "source", key: "o", label: "pen source", onPress: () => open(current)}] : [],
-  }), [payload, truncated, warnings, current, host, loading, error]);
+  }), [payload, truncated, warnings, current, openFilingLink, listing, loading, error]);
   const columns = disclosureColumns(rows).map(([id,label,width]) => ({id,label,width,align: (["securities", "involved", "change", "pledged", "percent", "direct", "deemed"].includes(id) ? "right" : "left") as "right" | "left"}));
   if (isCloudSessionRequired(error)) {
     return <SignInWall placement="holders-disclosures-signin" action="view ownership disclosures" needsVerification={session.needsVerification} />;

@@ -23,16 +23,16 @@ import {
 } from "../../../components";
 import { useAsyncResource } from "../../../react/async-resource";
 import { colors, priceColor } from "../../../theme/colors";
-import { Box, TextAttributes, useRendererHost, useUiCapabilities } from "../../../ui";
+import { Box, TextAttributes, useUiCapabilities } from "../../../ui";
 import { MISSING_VALUE, displayWidth, formatCurrency, formatDistributionAmount, formatPercentRaw } from "../../../utils/format";
 import { NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
 import { resolveCurrencyUnit } from "../../../utils/currency-units";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { forwardDividendNote, lapseValue, lastPaidNote, UNEVEN_REGULAR_PAYMENTS } from "../../../utils/forward-dividend";
-import { logFailure } from "../../../utils/log-failure";
 import { nextHeaderSort } from "../../../utils/sort-values";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
 import { SignInWall } from "../cloud/auth-actions";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { fetchDividendData, repriceDividendMetrics, statedForwardRate, type DividendData } from "./client";
 import { dividendReferencePrice } from "../../../utils/trailing-dividend";
@@ -173,6 +173,7 @@ function renderCell(
   digits: { amount: DividendAmountDigits; declared: DividendAmountDigits },
   converted = false,
   subUnit?: string,
+  openNotice?: (url: string) => void,
 ): DataTableCell {
   switch (column.id) {
     case "exDate":
@@ -190,7 +191,7 @@ function renderCell(
     case "status":
       return { text: dividendRowStatus(row), color: colors.textDim };
     case "source":
-      return sourceCell(row, column.width);
+      return sourceCell(row, column.width, openNotice);
   }
 }
 
@@ -201,7 +202,7 @@ function renderCell(
  * leaves), the publisher's link stands alone, cut where its room ends, and
  * the schedule opens from the selected row's menu.
  */
-function sourceCell(row: DividendRow, width: number): DataTableCell {
+function sourceCell(row: DividendRow, width: number, openNotice?: (url: string) => void): DataTableCell {
   const text = row.source ?? "";
   if (!row.sourceUrl) return { text, color: colors.textDim };
   const schedule = sourceLinksWidth(row) <= width ? row.sourceScheduleUrl : undefined;
@@ -211,8 +212,8 @@ function sourceCell(row: DividendRow, width: number): DataTableCell {
     contentWidth: sourceLinksWidth(row, !!schedule),
     content: (
       <Box flexDirection="row" gap={1}>
-        <ExternalLinkText url={row.sourceUrl} label={text} width={schedule ? displayWidth(text) : width} />
-        {schedule ? <ExternalLinkText url={schedule} label={SCHEDULE_LINK_LABEL} width={displayWidth(SCHEDULE_LINK_LABEL)} /> : null}
+        <ExternalLinkText url={row.sourceUrl} label={text} width={schedule ? displayWidth(text) : width} onOpen={openNotice} />
+        {schedule ? <ExternalLinkText url={schedule} label={SCHEDULE_LINK_LABEL} width={displayWidth(SCHEDULE_LINK_LABEL)} onOpen={openNotice} /> : null}
       </Box>
     ),
   };
@@ -228,10 +229,9 @@ export function DividendYieldPane(props: DividendPaneProps) {
 
 function DividendTickerPane({ focused, width, height, loadData = fetchDividendData }: DividendPaneProps) {
   const { symbol, ticker, financials } = usePaneTicker();
-  const rendererHost = useRendererHost();
-  const openNotice = useCallback((url: string) => {
-    void rendererHost.openExternal(url).catch(logFailure("dividend-yield.pane", "Open dividend notice failed"));
-  }, [rendererHost]);
+  // A US company's 8-K opens in its SEC pane; an exchange's notice in the browser.
+  const openFilingLink = useOpenFilingLink();
+  const openNotice = useCallback((url: string) => openFilingLink(url, { symbol }), [openFilingLink, symbol]);
   const { nativePaneChrome } = useUiCapabilities();
   // Yields are repriced from the quote on every render, so streaming it is all
   // it takes for them to move with the stock. A yield to two decimals needs
@@ -377,8 +377,8 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     amount: dividendAmountDigits(rows, !!convertedFrom, convertedSubUnit),
     declared: dividendAmountDigits(rows.flatMap((row) => row.declared ? [row.declared] : [])),
   }), [rows, convertedFrom, convertedSubUnit]);
-  const renderRowCell = useCallback((row: DividendRow, column: DividendColumn) => renderCell(row, column, digits, !!convertedFrom, convertedSubUnit),
-    [convertedFrom, convertedSubUnit, digits]);
+  const renderRowCell = useCallback((row: DividendRow, column: DividendColumn) => renderCell(row, column, digits, !!convertedFrom, convertedSubUnit, openNotice),
+    [convertedFrom, convertedSubUnit, digits, openNotice]);
   const fullFigures = metrics ? buildMetricItems(metrics, currency, payments.length > 0, false, data?.declared, bond, convertedFrom, convertedSubUnit) : [];
   const keptFigures = chartTableLayout({
     width, height, figures: fullFigures, tableRows: sortedRows.length, tableChromeRows, chart: chartPoints.length >= 2 ? {} : null,

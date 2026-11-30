@@ -35,7 +35,7 @@ import {
 import { useOpenDescription } from "../shared/open-description";
 import { toneColor } from "../shared/research-cells";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
-import { fundFactsAbroadKey, hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
+import { fundFactsAbroadKey, hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
 import { fundAbroadProfile, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
 import { listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
 import { form4TradeText, isOtherIssuerForm4, pricingSupplementTest } from "../../../utils/sec-filings";
@@ -313,7 +313,13 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   );
   // A filing chosen in the command bar opens here once the pane is on its
   // ticker. The fund filings view (ETF) lists other forms, so it leaves it.
-  useSecFilingFocusRequest(forms ? null : ticker?.metadata.ticker, setOpenItemId);
+  // The link it was opened from goes to the browser if this list cannot show it.
+  const focusLink = useRef<{ id: string; url: string } | null>(null);
+  const focusFiling = useCallback((accessionNumber: string, link?: string) => {
+    focusLink.current = link ? { id: accessionNumber, url: link } : null;
+    setOpenItemId(accessionNumber);
+  }, [setOpenItemId]);
+  useSecFilingFocusRequest(forms ? null : ticker?.metadata.ticker, focusFiling);
   // A form list is the fund filings view (ETF), which US-listed funds open too. An equity listed abroad is looked up by
   // its company, which files with the SEC (Sanofi) or files nothing, as `filings` reads it.
   const eligibleTicker = forms ? mayBeUsEquityOrFundTicker(ticker) : mayBeSecEquityListing(ticker);
@@ -610,21 +616,32 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   }, [ticker?.metadata.ticker, ticker?.metadata.exchange, formsSetting, formGroup, issuerCik, showSupplements]);
   const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing");
   // A restored or shared open filing can sit past the first page, or be gone
-  // from the feed entirely.
+  // from the feed entirely; one opened from another pane can sit behind a
+  // filter, or be another company's.
+  const filtered = formGroup !== ALL_FORMS || issuerCik !== ALL_FORMS;
+  const listSettled = !loading && !localLoading && !archiveFeed.error && filingsEntry?.phase !== "idle";
   useEffect(() => {
-    if (!openItemId || !timeline.length) return;
-    const index = timeline.findIndex(item => item.id === openItemId);
-    if (index < 0) {
-      // A pricing supplement opened from the command bar shows the supplements rather than closing.
-      const supplement = !showSupplements && scopedFilings.some((filing) => filing.accessionNumber === openItemId && isSupplement(filing));
-      if (supplement) setShowSupplements(true);
-      else if (!loading && !localLoading && !archiveFeed.error) setOpenItemId(null);
-      return;
+    if (!openItemId) return;
+    const link = focusLink.current?.id === openItemId ? focusLink.current.url : null;
+    const step = secFilingFocusStep(openItemId, {
+      shown: timeline.map((item) => item.id),
+      hiddenSupplements: showSupplements ? [] : scopedFilings.filter(isSupplement).map((filing) => filing.accessionNumber),
+      listed: formFilings.map((filing) => filing.accessionNumber),
+      filtered,
+      settled: listSettled,
+      link: !!link,
+    });
+    if (step === "supplements") setShowSupplements(true);
+    else if (step === "filters") { setFormGroup(ALL_FORMS); setIssuer(ALL_FORMS); }
+    else if (step === "browser" || step === "drop") {
+      focusLink.current = null;
+      setOpenItemId(null);
+      if (link) host.openExternal(link).catch(logFailure("sec.pane", "Open filing link failed"));
+    } else if (step === "show") {
+      const index = timeline.findIndex(item => item.id === openItemId);
+      if (index >= visibleCount) setVisibleCount(Math.ceil((index + 1) / SEC_FILING_PAGE_SIZE) * SEC_FILING_PAGE_SIZE);
     }
-    if (index >= visibleCount) {
-      setVisibleCount(Math.ceil((index + 1) / SEC_FILING_PAGE_SIZE) * SEC_FILING_PAGE_SIZE);
-    }
-  }, [timeline, isSupplement, loading, localLoading, archiveFeed.error, openItemId, scopedFilings, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
+  }, [timeline, isSupplement, filtered, formFilings, host, listSettled, openItemId, scopedFilings, setFormGroup, setIssuer, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
   const error = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
   // Hosted, the only filings source is Gloom Cloud, which needs an account.
   const authWall = !localLoading && !localRows.length && (!!localKind || formFilings.length === 0) && (isCloudSessionRequired(error) || isCloudSessionRequired(localError));

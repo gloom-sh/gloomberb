@@ -37,6 +37,7 @@ import { Box, Text, type ScrollBoxRenderable } from "../../../ui";
 import { useSearchUpRootKeyDown } from "../../../components/input-search-bar";
 import { SEC_FILING_FETCH_LIMIT } from "../sec/forms";
 import { useOpenDescription } from "../shared/open-description";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { toneColor, type StateTone } from "../shared/research-cells";
 import {
   createCommentLettersLoader,
@@ -163,6 +164,7 @@ export function CommentLettersPane({ width, height, focused }: PaneProps) {
   ], [letters.loadingMore, letters.moreError]);
   // Funds and BDCs file without a ticker; their rows have nothing to open.
   const linkTicker = linkLetter?.tickers[0] ?? null;
+  const openFilingLink = useOpenFilingLink();
   const hints = useMemo<PaneHint[]>(() => [
     ...(openItemId ? [] : [{ id: "search", key: "/", label: "search", onPress: focusSearch }]),
     ...(linkTicker ? [{ id: "description", key: "d", label: "es", title: `Open ${linkTicker}`, onPress: () => openDescription(linkTicker) }] : []),
@@ -177,6 +179,7 @@ export function CommentLettersPane({ width, height, focused }: PaneProps) {
     info,
     hints,
     showOpenHint: !!detailUrl,
+    onOpen: (url) => openFilingLink(url, { symbol: linkTicker, accession: linkLetter?.accessionNumber }),
   });
   usePaneNoticeFooter({
     registrationId: `${COMMENT_LETTERS_PANE_ID}:window`,

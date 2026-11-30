@@ -9,6 +9,8 @@ import { Box, ScrollBox, Text, useRendererHost, useUiCapabilities, type ScrollBo
 import { fetchAward, loadAward } from "./client";
 import { amountWithheld, awardPeriod, awardTypeLabel, money, statementText, WITHHELD_AMOUNT } from "./model";
 import { UpgradeLabel } from "../shared/locked-rows";
+import { useOpenFilingLink } from "../shared/open-filing";
+import { publicTickerKey } from "../../../utils/exchanges";
 
 export function AwardDetail({ row, accessKey, width, height, focused, openAward, openChildren, openUpgrade, attribution: boardAttribution, amountNotice: boardAmountNotice }: {
   row: AwardRow; accessKey: string; width: number; height: number; focused: boolean; openAward: (id: string) => void;
@@ -20,6 +22,7 @@ export function AwardDetail({ row, accessKey, width, height, focused, openAward,
 }) {
   const colors = useThemeColors();
   const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const desktop = !!useUiCapabilities().nativePaneChrome;
   const loader = useMemo(() => {
     const cursors = new Map<number, string>();
@@ -34,6 +37,8 @@ export function AwardDetail({ row, accessKey, width, height, focused, openAward,
   usePaneRefreshKey(resource.reload, { focused });
   const loaded = resource.pages[0], detail = loaded?.payload;
   const current = detail?.row ?? row;
+  // The recipient's own filings (its annual report beside the award) open under its listing.
+  const recipientListing = current.entity ? publicTickerKey(current.entity.ticker, current.entity.exchange ?? undefined) : null;
   // The board's statements, else the ones the award's own read carries.
   const attribution = statementText(boardAttribution) || statementText(detail?.attribution);
   const amountNotice = statementText(boardAmountNotice) || statementText(detail?.amountNotice);
@@ -73,7 +78,7 @@ export function AwardDetail({ row, accessKey, width, height, focused, openAward,
       <KeyValueRow label="Revenue period" value={`${formatDay(current.revenueComparison.periodStart)} / ${formatDay(current.revenueComparison.periodEnd)}`} labelWidth={labelWidth} />
       <KeyValueRow label="Revenue filed" value={current.revenueComparison.filedAt.slice(0, 10)} labelWidth={labelWidth} />
       <KeyValueRow label="Revenue filing" value={current.revenueComparison.sourceUrl} labelWidth={labelWidth} />
-      <ActionRow label="Open annual revenue filing" onPress={() => void host.openExternal(current.revenueComparison!.sourceUrl)} />
+      <ActionRow label="Open annual revenue filing" onPress={() => openFilingLink(current.revenueComparison!.sourceUrl, { symbol: recipientListing })} />
     </Section> : null}
     <Section title="Evidence" width={width - 2}>
       <KeyValueRow label="Observed (UTC)" value={current.observedAt.replace("T", " ").slice(0, 19)} labelWidth={labelWidth} />
@@ -85,7 +90,7 @@ export function AwardDetail({ row, accessKey, width, height, focused, openAward,
       {attribution ? <Text fg={colors.textDim} width={width - 2} wrapMode="word" wrapText>{attribution}</Text> : null}
       {Object.entries(current.fieldSourceUrls ?? {}).map(([field, url]) => <ActionRow key={field} label={`Open ${({ obligatedAmount: "obligation", ceilingAmount: "ceiling", awardAmount: "award value", parentRecipient: "parent relationship" } as Record<string, string>)[field] ?? field.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll("_", " ").toLowerCase()} evidence${current.fieldAsOf?.[field] ? ` · ${current.fieldAsOf[field]!.slice(0, 10)}` : ""}`} onPress={() => void host.openExternal(url)} />)}
       {current.entity ? <KeyValueRow label="Entity evidence" value={current.entity.evidenceUrl} labelWidth={labelWidth} /> : null}
-      {current.entity ? <ActionRow label="Open entity evidence" onPress={() => void host.openExternal(current.entity!.evidenceUrl)} /> : null}
+      {current.entity ? <ActionRow label="Open entity evidence" onPress={() => openFilingLink(current.entity!.evidenceUrl, { symbol: recipientListing })} /> : null}
     </Section>
     <PaneStatusBody loading={resource.loading && !detail} error={!detail ? resource.error?.message : null} subject="award revisions">
       {detail ? <>

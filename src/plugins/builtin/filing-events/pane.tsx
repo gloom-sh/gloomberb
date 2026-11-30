@@ -19,12 +19,12 @@ import {
   Box,
   ScrollBox,
   Text,
-  useRendererHost,
   useUiCapabilities,
   type ScrollBoxRenderable,
 } from "../../../ui";
 import { truncateToDisplayWidth } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
 import { useBoundTicker, useIssuerListing, useTickerRequest } from "../shared/ticker-request";
 import {
@@ -142,7 +142,7 @@ function FilingEventsReader({
   const ticker = symbol ? symbol.toUpperCase() : null;
   const { name } = useIssuerListing(boundTicker);
   const nativePaneChrome = useUiCapabilities().nativePaneChrome === true;
-  const rendererHost = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
 
   const loadFilingEvents = useCallback(
     (key: string, venue: string) => guard(fetchFilingEvents(key, { exchange: venue, name })),
@@ -185,8 +185,8 @@ function FilingEventsReader({
   }, [selected]);
 
   const openFiling = useCallback(() => {
-    if (selected?.docUrl) void rendererHost.openExternal(selected.docUrl);
-  }, [rendererHost, selected]);
+    if (selected?.docUrl) openFilingLink(selected.docUrl, { symbol: ticker });
+  }, [openFilingLink, selected, ticker]);
 
   /** Selects entry `next`; false when the selection stays, so the key can scroll a tall entry instead. */
   const selectEntry = useCallback((next: number): boolean => {
@@ -301,7 +301,7 @@ function FilingEventsReader({
                   nativePaneChrome={nativePaneChrome}
                   onOpen={() => {
                     setSelectedId(entry.id);
-                    void rendererHost.openExternal(entry.docUrl);
+                    openFilingLink(entry.docUrl, { symbol: ticker });
                   }}
                   onSelect={() => setSelectedId(entry.id)}
                   proseWidth={proseWidth}

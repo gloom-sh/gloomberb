@@ -22,7 +22,6 @@ import {
   ScrollBox,
   Text,
   TextAttributes,
-  useRendererHost,
   useUiCapabilities,
 } from "../../../ui";
 import { isPermanentClientError } from "../../../api-client/errors";
@@ -31,6 +30,7 @@ import { useCloudDisplayScope, usePlanAccess } from "../../../api-client/plan-ac
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useFilingYearReader } from "../shared/filing-year-reader";
 import { UpgradeLabel } from "../shared/locked-rows";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
 import { useBoundTicker, useIssuerListing } from "../shared/ticker-request";
 import { SplitBar } from "../../../components/ui/split-bar";
@@ -279,7 +279,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
   guard: ReadGuard;
 }) {
   const nativePaneChrome = useUiCapabilities().nativePaneChrome === true;
-  const rendererHost = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const openUpgrade = useCloudUpgradeAction("exec");
   const [selectedYear, setYear] = usePaneStateValue<number | null>("proxyYear", null);
   const scope = useCloudDisplayScope();
@@ -311,8 +311,8 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
   }, [list.reload, detail.reload, year]);
 
   const openFiling = useCallback(() => {
-    if (statement?.docUrl) void rendererHost.openExternal(statement.docUrl);
-  }, [rendererHost, statement]);
+    if (statement?.docUrl) openFilingLink(statement.docUrl, { symbol: ticker });
+  }, [openFilingLink, statement, ticker]);
   const { scrollRef, yearStrip, yearFilters, yearHint } = useFilingYearReader({
     years,
     year,

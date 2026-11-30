@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Text, useRendererHost, useUiCapabilities } from "../../../ui";
+import { Text, useUiCapabilities } from "../../../ui";
 import {
   usePaneSettingValue,
   usePluginPaneState,
@@ -24,9 +24,9 @@ import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import type { PaneProps, TickerResearchTabProps } from "../../../types/plugin";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { usePaneResource } from "../shared/pane-resource";
-import { logFailure } from "../../../utils/log-failure";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { Blurred, LockedOverlay, UpgradeLabel } from "../shared/locked-rows";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { usePaneStatusLinkFooter } from "../../../components/layout/pane/status-footer";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
@@ -79,7 +79,7 @@ function placeholderLevels(count: number, seed: number): number[] {
 
 function RevenueBreakdownView({ width, height, focused }: { width: number; height: number; focused: boolean }) {
   const colors = useThemeColors();
-  const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const { ticker, symbol: boundSymbol } = usePaneTickerIdentity();
   const session = useResearchCloudSession();
@@ -129,6 +129,8 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
     registrationId: "revenue-breakdown",
     focused,
     url: latest ? filingPageUrl(latest.filing) : null,
+    // An SEC filing opens in the SEC pane; an exchange's report in the browser, at its page.
+    onOpen: (url) => openFilingLink(url, { symbol }),
     showOpenHint: !!latest,
     loading: resource.loading,
     error: payload ? resource.error : null,
@@ -136,8 +138,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
       id: `filing:${period.end}`,
       parts: [{ text: `${periodLabel(period)} filed ${period.filing.filed}`, tone: "value" as const }],
       capture: true,
-      onPress: () => void host.openExternal(filingPageUrl(period.filing))
-        .catch(logFailure("revenue-breakdown", "Open filing link failed")),
+      onPress: () => openFilingLink(filingPageUrl(period.filing), { symbol }),
     })) : payload?.filed ? [{ id: "filed", parts: [{ text: `filed ${payload.filed}`, tone: "muted" as const }] }] : [],
     stale: !!payload && resource.data?.stale,
     hints: preview

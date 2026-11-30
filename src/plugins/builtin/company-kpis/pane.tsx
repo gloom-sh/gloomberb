@@ -7,13 +7,14 @@ import { ChartTableHeader, DataTableStackView, DetailScrollBody, EmptyState, Key
   useChartTableSelection, usePaneMenuItems, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, type DataTableCell, type PaneHint } from "../../../components";
 import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
 import { usePaneResource } from "../shared/pane-resource";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { useThemeColors } from "../../../theme/theme-context";
 import { quoteBlockStyle } from "../../../components/ui/quote";
 import { ClippedText } from "../../../components/ui/display";
 import type { PaneProps } from "../../../types/plugin";
-import { Box, Text, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
+import { Box, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { SignInWall } from "../cloud/auth-actions";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useOpenDescription } from "../shared/open-description";
@@ -87,7 +88,7 @@ export function CompanyGuidancePane(props: PaneProps) {
 }
 function CompanyView({ symbol, exchange, name, mode, width, height, focused }: PaneProps & { symbol: string | null; exchange?: string; name?: string; mode: CompanyMode }) {
   const colors = useThemeColors();
-  const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const desktop = !!useUiCapabilities().nativePaneChrome;
   const { createPaneFromTemplate } = usePluginAppActions();
   const openDescription = useOpenDescription();
@@ -197,7 +198,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   useCompanyEvidence(data ?? null, mode, tab, rows.map((row) => row.id));
   const hints: PaneHint[] = [
     ...(activeRow ? [{ id: "evidence", key: "e", label: "vidence", onPress: () => setOpen(activeRow.id) },
-      { id: "source", key: "o", label: "pen source", onPress: () => void host.openExternal((activeRow.evidence.find((entry) => entry.id === sourceId) ?? activeRow.evidence[0]!).url) }] : []),
+      { id: "source", key: "o", label: "pen source", onPress: () => openFilingLink((activeRow.evidence.find((entry) => entry.id === sourceId) ?? activeRow.evidence[0]!).url, { symbol }) }] : []),
     ...(symbol ? [{ id: "related", key: "c", label: mode === "kpis" ? "ompany guidance" : "ompany KPIs", onPress: () => createPaneFromTemplate(mode === "kpis" ? "company-guidance-pane" : "company-kpis-pane", { symbol }) },
     ] : []),
     ...(preview ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }] : []),

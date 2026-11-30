@@ -1,6 +1,7 @@
 import { dayCell } from "../../../components/ui/day-cell";
 import { useCallback, useMemo, useState } from "react";
-import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities } from "../../../ui";
+import { useOpenFilingLink } from "../shared/open-filing";
 import {
   DataTableView,
   EmptyState,
@@ -96,7 +97,7 @@ export function BeneficialOwnersView({
   onCycleView: () => void;
   onRefreshHolders: () => void;
 }) {
-  const rendererHost = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const { createPaneFromTemplate } = usePluginAppActions();
   const session = useResearchCloudSession();
   const [sortPreference, setSortPreference] = usePluginPaneState<BeneficialSortPreference>(
@@ -139,8 +140,8 @@ export function BeneficialOwnersView({
 
   const openFilingUrl = useCallback(() => {
     const url = selectedRow?.filing.filingUrl;
-    if (url) void rendererHost.openExternal(url);
-  }, [rendererHost, selectedRow]);
+    if (url) openFilingLink(url, { symbol, accession: selectedRow?.filing.accessionNumber });
+  }, [openFilingLink, selectedRow, symbol]);
 
   const refresh = useCallback(() => {
     resource.reload();

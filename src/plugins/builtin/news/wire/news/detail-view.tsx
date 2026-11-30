@@ -8,6 +8,7 @@ import { ActionRow, choiceDialog, ExternalLinkText } from "../../../../../compon
 import { usePaneFooter } from "../../../../../components/layout/pane/footer";
 import { t } from "../../../../../i18n";
 import { useOptionalDialog } from "../../../../../ui/dialog";
+import { useOpenFilingLink } from "../../../shared/open-filing";
 import { useOpenTickerChoice } from "../../../shared/ticker-choice";
 import { collectNewsDisplayTickers } from "../../../../../news/ticker-symbols";
 import { useInlineTickers } from "../../../../../state/hooks/inline-tickers";
@@ -256,11 +257,12 @@ function NewsStoryTimelineItemView({
 function StoryFilingView({ filing, width, nativePaneChrome }: { filing: NewsInsiderFiling; width: number; nativePaneChrome: boolean }) {
   const filed = `filed ${formatShortDate(`${filing.filedOn}T00:00:00Z`, { utc: true })}`;
   const label = `Form ${filing.form} ${filing.accession}`;
+  const openFilingLink = useOpenFilingLink();
   return (
     <Box flexDirection="column" width={nativePaneChrome ? "100%" : width} style={nativePaneChrome ? NATIVE_STRETCH_STYLE : undefined}>
       <Box height={nativePaneChrome ? undefined : 1} flexDirection="row" flexWrap={nativePaneChrome ? "wrap" : undefined} gap={nativePaneChrome ? 1 : undefined}>
         {filing.url
-          ? <ExternalLinkText url={filing.url} label={label} color={colors.textBright} />
+          ? <ExternalLinkText url={filing.url} label={label} color={colors.textBright} onOpen={(url) => openFilingLink(url, { symbol: filing.ticker, accession: filing.accession })} />
           : <Text fg={colors.textBright}>{label}</Text>}
         <Text fg={colors.textDim}>{nativePaneChrome ? filed : `  ${filed}`}</Text>
       </Box>
