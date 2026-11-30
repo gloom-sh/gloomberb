@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore, type Dispatch } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { apiClient } from "../api-client";
@@ -8,6 +8,13 @@ import { createSyncBaselineStore } from "./baseline";
 import { cloudSyncController } from "./controller";
 
 const CLOUD_SYNC_POLL_MS = 15_000;
+/**
+ * How long the launch's first draw waits for a synced workspace that has
+ * already arrived to be merged in. Only this device's own work is left by
+ * then, so it is normally a few milliseconds; past this the layout on this
+ * device is drawn and the synced one follows.
+ */
+const STARTUP_APPLY_BUDGET_MS = 120;
 
 interface CloudSyncRuntimeOptions {
   state: AppState;
@@ -16,9 +23,19 @@ interface CloudSyncRuntimeOptions {
   tickerRepository: AppTickerRepositoryPort;
   pluginRegistry: PluginRegistry;
   initialized: boolean;
+  /**
+   * The app is still loading its state and will sync once it has: the read of
+   * the cloud's copy starts now, ahead of the first sync.
+   */
+  launching?: boolean;
   appActive?: boolean;
 }
 
+/**
+ * Runs Cloud sync for the app. Returns true while the launch's first draw
+ * should wait: the synced workspace arrived while the app was loading and is
+ * being merged in.
+ */
 export function useCloudSyncRuntime({
   state,
   getState,
@@ -26,8 +43,9 @@ export function useCloudSyncRuntime({
   tickerRepository,
   pluginRegistry,
   initialized,
+  launching = false,
   appActive = true,
-}: CloudSyncRuntimeOptions): void {
+}: CloudSyncRuntimeOptions): boolean {
   const baselineStore = useMemo(
     () => createSyncBaselineStore(pluginRegistry.persistence.pluginState),
     [pluginRegistry],
@@ -52,19 +70,64 @@ export function useCloudSyncRuntime({
     });
   }, [baselineStore, dispatch, getState, pluginRegistry, tickerRepository]);
 
+  // After the runtime above is in place. The session is usually restored by
+  // now; in the browser it is confirmed a moment later.
+  useEffect(() => {
+    if (!launching) return;
+    cloudSyncController.prefetchPull();
+    return apiClient.subscribeCurrentUser(() => cloudSyncController.prefetchPull());
+  }, [baselineStore, dispatch, getState, launching, pluginRegistry, tickerRepository]);
+
+  // Decided in the render that first has the app's state, before anything is
+  // drawn from it: with the synced workspace already here, the first draw
+  // waits the moment it takes to merge it, and shows one layout instead of
+  // this device's and then the synced one.
+  const launched = useRef(false);
+  if (launching) launched.current = true;
+  const startupHold = useRef<boolean | null>(null);
+  if (initialized && startupHold.current === null) {
+    startupHold.current = launched.current && cloudSyncController.hasEarlyPullInHand();
+  }
+  const [startupApplied, setStartupApplied] = useState(false);
+  useEffect(() => {
+    if (!initialized || !startupHold.current || startupApplied) return;
+    const settle = () => setStartupApplied(true);
+    if (!cloudSyncController.hasEarlyPullInHand()) {
+      settle();
+      return;
+    }
+    const timer = setTimeout(settle, STARTUP_APPLY_BUDGET_MS);
+    const unsubscribe = cloudSyncController.subscribe(() => {
+      if (!cloudSyncController.hasEarlyPullInHand()) settle();
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [initialized, startupApplied]);
+
+  const startupSyncStarted = useRef(false);
   useEffect(() => {
     if (!initialized) return;
+    startupSyncStarted.current = true;
     cloudSyncController.startSync({ reason: "startup" });
   }, [initialized, pluginRegistry]);
 
   useEffect(() => {
     if (!initialized || !appActive) return;
-    cloudSyncController.startSync({ reason: "foreground" });
+    // An app that opens in front has just started its sync above; one more
+    // here only queued a second read of the same copy behind it.
+    if (!startupSyncStarted.current) cloudSyncController.startSync({ reason: "foreground" });
     const timer = setInterval(() => {
       cloudSyncController.startSync({ reason: "poll" });
     }, CLOUD_SYNC_POLL_MS);
     return () => clearInterval(timer);
   }, [appActive, initialized]);
+
+  // After the two above, every commit: coming back to the front later syncs.
+  useEffect(() => {
+    startupSyncStarted.current = false;
+  });
 
   useEffect(() => subscribeToCloudVerification(apiClient, () => {
     if (!initialized) return;
@@ -78,6 +141,11 @@ export function useCloudSyncRuntime({
     if (!initialized) return;
     cloudSyncController.schedulePush("state-change");
   }, [initialized, state.config, state.tickers]);
+
+  const holding = initialized && startupHold.current === true && !startupApplied;
+  // Once: a workspace that has been drawn is never taken down to wait again.
+  if (startupHold.current !== null && !holding) startupHold.current = false;
+  return holding;
 }
 
 export function useCloudSyncStatus() {
