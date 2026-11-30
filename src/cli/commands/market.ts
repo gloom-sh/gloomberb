@@ -2380,6 +2380,8 @@ async function loadListingHistory(
     : range === "YTD" ? null : historyCoverageWarning(range, loaded);
   // A window before the listing's bars begin says where they do.
   const firstDay = data.length === 0 && window ? await historyFirstBarDay(market.dataProvider, symbol, exchange, context) : null;
+  // One decimal count for the table and its notes; an HKEX line's half cents keep their third decimal, as its quote does.
+  const decimals = historyPriceDecimals(data, listing.saved?.metadata.assetCategory, priceDivisor, quoteFormatOptions(quote).listingTickTable);
   const notes = [
     ...lastTraded ? [`${noQuoteLastTradeNote(listing.symbol, lastTraded)}.`] : [],
     // A window the source has no bar in (a typo, a weekend, a listing that had not started) is said, not an empty table alone.
@@ -2401,7 +2403,7 @@ async function loadListingHistory(
     historyVenueVolumeNote(data) ?? [],
     // NG=F's rows are November's to the 23rd and December's from the 26th: each roll named, and thin bars said.
     historyRollNote(listing.symbol, data, { mostTraded }) ?? [], historyThinNote(data) ?? [],
-    historyDemergerNote(data, demerged.breaks, historyPrice(historyPriceDecimals(data, listing.saved?.metadata.assetCategory, priceDivisor))) ?? [],
+    historyDemergerNote(data, demerged.breaks, historyPrice(decimals)) ?? [],
     splitNote ?? [],
     ...basisBreak ? [`${listing.symbol}: ${basisBreak.kind === "close" ? "close jumps" : "high/low range is"} ${priceBasisFactor(basisBreak.ratio)}× ${basisBreakDate} ${basisBreak.day} near the ${basisBreak.split!.date.slice(0, 10)} split. A consistent split-adjusted price basis cannot be verified; no split rescaling was applied and drawdown is withheld.`] : [],
     historyAdjustmentNote(listing.symbol, adjusted.adjustments) ?? [],
@@ -2410,7 +2412,7 @@ async function loadListingHistory(
   ].flat();
   return {
     listing, identity, unit, data, resolution, interval, intraday, volume, freshness, notes, mostTraded,
-    decimals: historyPriceDecimals(data, listing.saved?.metadata.assetCategory, priceDivisor),
+    decimals,
     ...demerged.breaks.length > 0 ? { demergers: demerged.breaks } : {},
     ...basisBreak ? { unverifiedPriceBasis: true } : {},
   };

@@ -1,6 +1,7 @@
 import type { DividendMetrics, DividendPayment, GrowthPayments } from "./types";
 import { MISSING_VALUE, distributionAmountsDigits, formatDistributionAmount } from "../../../utils/format";
 import { resolveCurrencyUnit } from "../../../utils/currency-units";
+import { formatShortDate } from "../../../utils/datetime-format";
 import type { ProjectedChartPoint } from "../../../components/chart/core/data";
 import { calendarMonthsBefore } from "../../../utils/calendar-date";
 import { NOT_MEANINGFUL, formatPriceEarnings } from "../../../utils/price-earnings";
@@ -117,7 +118,7 @@ export function growthPaymentsText(payments: GrowthPayments): string {
 
 /** A history served stale, dated by its read when the source gave it. */
 export function staleHistoryText(fetchedAt: string | undefined): string {
-  const day = fetchedAt && /^\d{4}-\d{2}-\d{2}/.test(fetchedAt) ? fetchedAt.slice(0, 10) : null;
+  const day = fetchedAt && /^\d{4}-\d{2}-\d{2}/.test(fetchedAt) ? formatShortDate(fetchedAt.slice(0, 10), { utc: true }) : null;
   return `Stale cash history${day ? ` as of ${day}` : ""}; recent distributions may be missing.`;
 }
 

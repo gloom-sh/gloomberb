@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_OPTION_CALC_DRAFT, type OptionCalcDraft } from "./model";
+import { draftFromCalculatorInputs } from "./inputs";
 import { valueOption } from "../shared/volatility";
 import { effectiveBinomialSteps, priceBinomialOption, solveBinomialImpliedVolatility, validateBinomialInputs,
   valueBinomialOption, type BinomialInputs, type CashDividend } from "./binomial";
@@ -262,4 +263,10 @@ describe("binomial Greeks and IV", () => {
     expect(solved.volatility).toBeNull();
     expect(solved.note).toContain("Tree mesh cannot resolve");
   });
+});
+
+test("a spot typed as a European keyboard writes it is the number it says, and a lone thousands-or-decimal comma names both", () => {
+  // `fn OVME --spot "1.234,5"` said the spot must be a finite number while `fx "1.234,5" EUR/USD` read it.
+  expect(draftFromCalculatorInputs({ spot: "1.234,5", strike: "1200", volatility: "25,5" })).toMatchObject({ spot: 1234.5, strike: 1200, volatility: 0.255 });
+  expect(() => draftFromCalculatorInputs({ spot: "1,234" })).toThrow("spot: 1,234 could be 1234 (thousands) or 1.234 (decimal comma)");
 });

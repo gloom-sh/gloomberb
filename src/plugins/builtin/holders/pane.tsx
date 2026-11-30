@@ -67,6 +67,7 @@ import type { HolderColumn, HolderColumnId, HolderRow, SortPreference, ViewMode 
 import { loadHolder13FMatches, type Holder13FMatch } from "./thirteenf-match";
 import { indexedHolderUnits, indexHolderTicker, loadIndexedHolderPage, withIndexedHolders } from "./index-holders";
 import { useSampledValue, useTickerQuoteStream } from "../../../state/hooks/live-ticker-financials";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const HOLDER_MARKET_CAP_SAMPLE_MS = 5_000;
 /** Rows past the end of the table that a scroll loads the next page within, as `useTableLoadMore` does. */
@@ -154,11 +155,13 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
     () => holderTabs({ hasDisclosures: !!localListing, hasCcass: !!ccassTarget }),
     [ccassTarget, localListing],
   );
-  const viewMode =
+  const chosenView =
     (!localListing && preferredView === "disclosures") ||
     (!ccassTarget && preferredView === "ccass")
       ? "table"
       : preferredView;
+  // The ticker a view was picked for: until one is, an HKEX line no 13F filer reports shows its CCASS custody.
+  const [viewPickedFor, setViewPickedFor] = useState<string | null>(null);
   const savedCurrency = ticker?.metadata.currency ?? "";
   const issuerListing = useIssuerListing(ticker);
   const loadHolders = useMemo(() => symbol ? async (forceRefresh: boolean) => {
@@ -175,6 +178,12 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
       : null,
     savedCopy: scope && dataProvider && symbol ? { key: ["holders", scope, dataProvider.id, symbol, exchange] } : null,
   });
+  const noFilers = !!symbol && !!ccassTarget && !data && error === noHoldersText(symbol, exchange, savedCurrency);
+  const viewMode: ViewMode = chosenView === "table" && noFilers && viewPickedFor !== symbol ? "ccass" : chosenView;
+  const pickView = useCallback((value: ViewMode) => {
+    setViewPickedFor(symbol ?? null);
+    setViewMode(value);
+  }, [setViewMode, symbol]);
 
   // A US line's 13F holders are every filer in the SEC holder index, paged
   // as fn 13F pages them and asked beside the source's short list, which
@@ -304,8 +313,8 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   }, [setSortPreference]);
 
   const toggleView = useCallback(() => {
-    setViewMode(nextViewMode(viewMode, tabs));
-  }, [setViewMode, viewMode, tabs]);
+    pickView(nextViewMode(viewMode, tabs));
+  }, [pickView, viewMode, tabs]);
 
   const reloadIndex = index.reload;
   const refresh = useCallback(() => {
@@ -400,17 +409,17 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   }, [currency, currencyCode, everyFund, fundMatches]);
 
   // Holders read from the company's home line say whose; the SEC index's rows are the listing's own.
-  useCompanyDataFooter(indexed ? null : listData?.companyFrom, viewMode !== "13dg" && viewMode !== "disclosures");
-  // The 13D/G tab registers its own footer.
+  useCompanyDataFooter(indexed ? null : listData?.companyFrom, viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass");
+  // The 13D/G, disclosures and CCASS tabs register their own footers.
   usePaneFooter("holders", () => {
-    if (viewMode === "13dg" || viewMode === "disclosures") return null;
+    if (viewMode === "13dg" || viewMode === "disclosures" || viewMode === "ccass") return null;
     return {
       info: [
         ...quarterFallbackFooter(indexed ? index.pages[0] : null),
         // One date only when every holder's row is of it; the PERIOD column dates each row.
         ...(periodsDiffer
           ? [{ id: "as-of", parts: [{ text: "latest period per holder", tone: "muted" as const }] }]
-          : listData?.asOf ? [{ id: "as-of", parts: [{ text: listData.asOf, tone: "value" as const }] }] : []),
+          : [timestampFooterSegment("as-of", "as of", listData?.asOf)].filter((segment) => segment !== null)),
         // The index's first page replaces the source's list, so it is loading too; a failed one leaves that list.
         ...loadingErrorFooterInfo(loading || (indexPending && !!data), listData ? error : null),
         ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
@@ -430,7 +439,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
     };
   }, [capture, data, error, fundMatching, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
 
-  const selectView = useCallback((value: string) => setViewMode(value as ViewMode), [setViewMode]);
+  const selectView = useCallback((value: string) => pickView(value as ViewMode), [pickView]);
   // As a research tab, h/l move between research tabs; `s` switches the view.
   const inResearchTab = useInResearchTab();
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({

@@ -5,6 +5,7 @@ import { createTestDataProvider } from "../../../test-support/data-provider";
 import type { FinancialStatement, TickerFinancials } from "../../../types/financials";
 import type { HeadlessPaneContext } from "../../../types/headless";
 import { loadExtraColumns } from "./relative-valuation-columns";
+import { relativeValuationValues } from "./relative-valuation-model";
 
 function listing(symbol: string, currency: string, price: number, statements: FinancialStatement[], fundamentals: CloudFinancialsPayload["fundamentals"], industry?: string): TickerFinancials {
   // An ADR's statements are in the company's currency, its quote and EV in dollars.
@@ -67,4 +68,21 @@ test("a quarter an earnings release dated with EPS alone leaves RV's gross margi
     expect(undated).toMatchObject({ grossMarginAsOf: "2026-07-26", evEbitdaGap: "no filing date for TTM to 2026-07-26" });
     expect(undated.evEbitda).toBeUndefined();
   } finally { setSystemTime(); }
+});
+
+// CRWD on 30 Nov 2026: the source served 25.8% revenue growth (its quarter to July, 1,470.9M against 1,169.0M) beside
+// statements through October, whose 10-Q filed 1,583.4M against 1,234.2M (28.3%). RV stamped 25.8% on October.
+test("RV's quarter revenue growth and the quarter it names are one quarter's", () => {
+  const quarters: Array<[string, number]> = [["2025-04-30", 1_103_434_000], ["2025-07-31", 1_168_952_000], ["2025-10-31", 1_234_244_000],
+    ["2026-01-31", 1_305_375_000], ["2026-04-30", 1_385_629_000], ["2026-07-31", 1_470_897_000], ["2026-10-31", 1_583_419_000]];
+  const rows = (through: number) => quarters.slice(0, through).map(([date, totalRevenue]): FinancialStatement => ({ date, currency: "USD", totalRevenue }));
+  const values = (statements: FinancialStatement[]) => relativeValuationValues(listing("CRWD", "USD", 217.2, statements, { lastQuarterGrowth: 0.258, marketCap: 223.85e9 }));
+  const filed = values(rows(7));
+  expect(filed.revenueGrowth!).toBeCloseTo(1_583_419_000 / 1_234_244_000 - 1, 6);
+  expect(filed.revenueGrowthQuarter).toBe("2026-10-31");
+  // October's year-ago quarter is not on file: the served rate stands, dated by the filed quarter it is.
+  const served = values(rows(7).filter((row) => row.date !== "2025-10-31"));
+  expect(served).toMatchObject({ revenueGrowth: 0.258, revenueGrowthQuarter: "2026-07-31" });
+  // A served rate no filed quarter gives is shown undated, never under the latest quarter.
+  expect(values(rows(7).filter((row) => row.date !== "2025-10-31" && row.date !== "2025-07-31"))).toMatchObject({ revenueGrowth: 0.258, revenueGrowthQuarter: null });
 });

@@ -1,3 +1,4 @@
+import { createTestRenderer } from "@opentui/core/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
@@ -149,5 +150,24 @@ describe("terminal text", () => {
     expect(plainTextChildren(untouched)).toBe(untouched);
 
     expect(mapTextContent("日本 🚀\ttab\nnext line")).toBe("日本 🚀\ttab\nnext line");
+  });
+});
+
+// Plugins tell the desktop app from the terminal by whether there is a
+// `window`. A stand-in one left by the renderer passes that check, and the
+// plugin's pane then fails on the DOM calls it makes (window.addEventListener).
+describe("terminal globals", () => {
+  test("a renderer leaves no window where there was none", async () => {
+    const global = globalThis as { window?: unknown };
+    const had = "window" in global;
+    const kept = global.window;
+    delete global.window;
+    const { renderer } = await createTestRenderer({ width: 10, height: 2 });
+    try {
+      expect("window" in globalThis).toBe(false);
+    } finally {
+      renderer.destroy();
+      if (had) global.window = kept;
+    }
   });
 });

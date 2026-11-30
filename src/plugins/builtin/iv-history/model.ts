@@ -1,7 +1,8 @@
 import { getPublishedUsEquityCalendarDay } from "../../../market-data/published-us-sessions";
 import type { PricePoint } from "../../../types/financials";
 import { rollingRealizedVolatility } from "../shared/volatility";
-import { isFormingBar } from "../shared/forming-bars";
+import { formingBarsStep } from "../shared/forming-bars";
+import type { DailyBarListing } from "../../../time-series/daily-bar-state";
 import { ivNotCollectedText, type IvCloseBasis, type IvCoverageStatus, type IvHistoryPayload, type IvMethod, type IvPoint, type IvRiskReversalStats,
   type IvScreenRow, type IvStats, type ScreenHv } from "./client";
 
@@ -358,7 +359,11 @@ function skewSeries(series: readonly IvPoint[]): { points: DatedValue[]; note: s
  */
 export function projectIvHistory(
   payload: IvHistoryPayload, prices: readonly PricePoint[],
-  options: { lookback?: IvLookback; hvWindow?: HvWindow; now?: number } = {},
+  options: {
+    lookback?: IvLookback; hvWindow?: HvWindow; now?: number;
+    /** The listing the prices are of, with its quote: a US cash close it verifies at the bell is a close HV reads (formingBarsStep). */
+    listing?: DailyBarListing | null;
+  } = {},
 ): IvHistoryModel {
   const lookback = options.lookback ?? "1Y";
   const window = options.hvWindow ?? 20;
@@ -370,7 +375,9 @@ export function projectIvHistory(
   const latestDate = [payload.latest?.date, tradeIv30.at(-1) && day(tradeIv30.at(-1)!.date)].filter((value): value is string => !!value).sort().at(-1) ?? null;
   const start = latestDate ? lookbackStart(latestDate, lookback) : null;
   const visible = <T extends { date: Date }>(points: T[]) => start ? points.filter((point) => day(point.date) >= start) : points;
-  const rolling = rollingRealizedVolatility(prices.filter((point) => !isFormingBar(point)), { windows: [window] })
+  // HV reads closes alone: a session not final is left out, a US cash close the quote verifies at the bell is kept.
+  const settled = formingBarsStep(prices, { listing: options.listing, now: options.now, closesOnly: true }).bars;
+  const rolling = rollingRealizedVolatility(settled, { windows: [window] })
     .map((point) => ({ date: utc(day(point.date)), value: point.values[window] ?? null }));
   const hvByDay = new Map(rolling.map((point) => [day(point.date), point.value]));
   const spreadAll = tradeIv30.map((point) => {

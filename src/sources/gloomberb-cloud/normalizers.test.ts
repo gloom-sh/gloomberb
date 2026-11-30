@@ -4,7 +4,8 @@ import type { CloudQuotePayload } from "../../api-client";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "../../market-data/quotes/contributions";
 import { resolveCanonicalQuote, resolveTickerFinancialsQuoteState } from "../../market-data/quotes/resolution";
 import { deriveQuarterlyStatements } from "../../time-series/fundamentals";
-import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, quoteFormatOptions } from "../../market-data/market/format";
+import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, liveQuoteFormatOptions, quoteFormatOptions } from "../../market-data/market/format";
+import { barPriceDecimals, formatBarPrice } from "../../cli/history-rows";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
 import type { Quote } from "../../types/financials";
 import { statedYearRange } from "../../market-data/quotes/live-valuation";
@@ -39,6 +40,37 @@ test("daily fund NAV mapping separates its observation kind from monetary price 
   for (const priceBasis of ["NAV", "unknown", 1]) {
     expect(() => mapQuote({ ...raw, priceBasis } as CloudQuotePayload)).toThrow("Unsupported quote price basis");
   }
+});
+
+test("an HKEX stock's half-cent close prints whole in its quote, its move and its bars, so the close less the move is the close before", () => {
+  // 0017:HKEX closed at 1.835 from 1.82: `quote` and DES printed HK$1.84 +0.01, HP 1.83.
+  const quote = mapQuote({
+    symbol: "0017", currency: "HKD", instrumentType: "EQUITY", exchangeName: "HKEX", listingExchangeName: "HKEX",
+    price: 1.835, previousClose: 1.82, open: 1.82, change: 0.015, changePercent: 0.8241758241758,
+    changeSessionDate: "2026-11-27", lastUpdated: Date.parse("2026-11-27T08:08:00Z"),
+    providerId: "gloomberb-cloud", dataSource: "delayed", stale: false, sessionConfidence: "explicit",
+  });
+  const options = quoteFormatOptions(quote);
+  const price = (value: number) => formatMarketPriceWithCurrency(value, "HKD", { ...options, minimumFractionDigits: 2 });
+  expect([price(quote.price), price(quote.previousClose!), formatMarketChangeWithCurrency(quote.change, "HKD", options, quote.price)])
+    .toEqual(["HK$1.835", "HK$1.82", "+HK$0.015"]);
+  const live = liveQuoteFormatOptions(quote, "HKD");
+  expect([formatMarketPriceWithCurrency(quote.price, "HKD", live), formatMarketChangeWithCurrency(quote.change, "HKD", live, quote.price)])
+    .toEqual(["HK$1.835", "+HK$0.015"]);
+  // A move of whole cents, and float residue on a flat day, keep cents.
+  expect([formatMarketChangeWithCurrency(1.83 - 1.82, "HKD", options, 1.83), formatMarketChangeWithCurrency(1e-16, "HKD", options, 1.82)])
+    .toEqual(["+HK$0.01", "HK$0.00"]);
+  // Its 25 to 27 Nov bars, as Gloom Cloud served them: one half cent prints the table to the tick.
+  const bars = [
+    { open: 2, high: 2, low: 1.82, close: 1.83 },
+    { open: 1.855, high: 1.88, low: 1.7, close: 1.82 },
+    { open: 1.82, high: 1.885, low: 1.79, close: 1.835 },
+  ];
+  const decimals = barPriceDecimals(bars, options.assetCategory, 1, options.listingTickTable);
+  expect(bars.map((bar) => formatBarPrice(bar.close, decimals))).toEqual(["1.830", "1.820", "1.835"]);
+  expect(barPriceDecimals(bars.slice(0, 1), options.assetCategory, 1, options.listingTickTable)).toBe(2);
+  // A stock priced in cents keeps them; over 10 its tick is cents.
+  expect([price(5.33), price(25.32)]).toEqual(["HK$5.33", "HK$25.32"]);
 });
 
 test("intraday boundaries use venue time or explicit UTC while daily dates stay UTC calendar dates", () => {

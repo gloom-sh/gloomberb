@@ -53,6 +53,7 @@ import { sectorsHeadless } from "./headless";
 import { membersCache, themesCache } from "../themes/client";
 import { themesHeadless } from "../themes/headless";
 import { ThemesBoard, useOpenTheme } from "../themes/pane";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 
 /** Stable identity: a fresh literal here would refetch the board every render. */
@@ -370,7 +371,8 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
   const quoteDelay = useQuoteDelayFooter(rows.map((row) => (row.loading ? null : { dataSource: row.quoteDataSource })), "sectors-delay");
   usePaneFooter("sectors", () => {
     const info = loadingErrorFooterInfo(loading, savedAt == null ? loadError ?? (refreshFailed ? "Couldn't refresh sectors" : null) : null);
-    if (returnAsOfDate) info.push({ id: "return-as-of", parts: [{ text: `returns as of ${returnAsOfDate}`, tone: "muted" }] });
+    const returnsAsOf = timestampFooterSegment("return-as-of", "returns as of", returnAsOfDate);
+    if (returnsAsOf) info.push(returnsAsOf);
     // Keep the leading current failure readable when the pane is narrow; separate
     // flex children would each shrink it to a few characters beside routine status.
     return { info: [

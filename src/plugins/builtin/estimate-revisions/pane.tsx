@@ -38,6 +38,7 @@ import type {
   EstimateSurprise,
 } from "../../../api-client/estimate-revisions";
 import { staticSeries } from "../../../components/chart/static/series";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { ThemeColors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
@@ -53,6 +54,7 @@ import {
   useResearchCloudSession,
 } from "../shared/research-cloud-session";
 import { cachedEstimates, loadEstimates } from "./client";
+import { estimateRevisionsLock } from "./lock-note";
 import {
   estimateCount as count,
   estimateCurrent,
@@ -449,19 +451,8 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
     loading: resource.loading,
     error: resource.error,
     url: tab === "guidance" ? (data?.guidance?.transcriptURL ?? null) : null,
-    info: data
-      ? [
-          {
-            id: "asof",
-            parts: [
-              {
-                text: `${data.generatedAt.replace("T", " ").slice(0, 16)} UTC`,
-                tone: "muted",
-              },
-            ],
-          },
-        ]
-      : [],
+    // When the estimates are as of, only when it is not today: every footer dates its data so.
+    info: [timestampFooterSegment("asof", "as of", data?.generatedAt)].filter((segment) => segment !== null),
     stale: !!data && resource.data?.stale,
   });
   const signInWall = !data && isCloudSessionRequired(resource.error);
@@ -480,6 +471,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
         placement="estimate-revisions-signin"
         action={tab === "guidance" ? "view company guidance" : "view estimate revisions"}
         needsVerification={session.needsVerification}
+        lock={estimateRevisionsLock(tab === "guidance")} symbol={boundSymbol} exchange={exchange}
       />
     );
   const bodyHeight = Math.max(3, height - tabRows);

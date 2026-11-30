@@ -65,6 +65,30 @@ export function indexNotCoveredMessage(index: MemberIndex, surface: "report" | "
   return { title: `${named} members are not covered.`,
     message: surface === "pane" ? "MEMB with no fund lists the funds and indexes it covers." : "The covered funds and indexes: gloom fn MEMB." };
 }
+/**
+ * A stock holding the server names no listing for: no ticker matched its identifiers, so it has no quote at all,
+ * which is not the same as a quote that is not fresh. A swap, a bond or another position with a `kind` has no
+ * ticker by nature.
+ */
+export const unresolvedHolding = (row: Pick<FundMember, "symbol" | "kind">) => !row.symbol && !row.kind;
+/** "20 holdings unresolved": how many stock holdings have no ticker; null when every one has. */
+export function unresolvedText(members: readonly Pick<FundMember, "symbol" | "kind">[]) {
+  const count = members.filter(unresolvedHolding).length;
+  return count ? `${count} ${count === 1 ? "holding" : "holdings"} unresolved` : null;
+}
+/**
+ * What the report's dashes mean: an unresolved holding has no ticker matched to its identifiers, so no quote; a
+ * dash in 1D beside a ticker is a quote that is not fresh. Neither is counted in the 1D coverage.
+ */
+export function coverageGapsText(data: Pick<FundMembersPayload, "members" | "aggregate">, live: boolean) {
+  const unresolved = unresolvedText(data.members);
+  const unquoted = data.members.length - data.members.filter(unresolvedHolding).length > data.aggregate.fresh1D;
+  const parts = [
+    unresolved ? `${unresolved}: no ticker matches their identifiers, so no quote` : "",
+    unquoted ? `1D -- ${unresolved ? "beside a ticker " : ""}means no fresh ${live ? "" : "delayed "}quote` : "",
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(" | ")}; ${parts.length > 1 ? "neither is" : "those holdings are not"} counted` : "";
+}
 /** "Partial 1D 334/504 · 91.5% wt": how many holdings have a fresh 1D return, and their share of the fund. */
 export function coverageText(aggregate: FundMembersPayload["aggregate"], short = false) {
   const partial = aggregate.fresh1D < aggregate.total;

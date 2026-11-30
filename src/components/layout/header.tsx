@@ -23,9 +23,12 @@ import {
 import { useThemeColors } from "../../theme/theme-context";
 import { NATIVE_COMMAND_SURFACE, nativeCommandSurfaceBorder } from "../command-bar/panel/native-surface";
 import {
+  attachCommandBarPromptInput,
+  takeCommandBarPromptCaret,
   useCommandBarPromptBinding,
   type CommandBarPromptBinding,
 } from "../command-bar/panel/prompt-binding";
+import { placeInputCaret } from "../../ui/host";
 import { useAppDispatch, useAppSelector, type AppState } from "../../state/app/context";
 import { useViewport } from "../../react/input";
 import { canRetryUpdate } from "../../updater";
@@ -41,6 +44,7 @@ import { useWindowFullscreen } from "./window-fullscreen";
 import { WindowControls, WINDOWS_CONTROL_GROUP_WIDTH_PX } from "./window-controls";
 import { Button, terminalButtonColumns } from "../ui/button";
 import { KeyHints, keyHintsText } from "../ui/key-hints";
+import { PASTED_LIST_MAX_LENGTH } from "../../utils/pasted-lines";
 
 const UPDATE_NOTICE_DURATION_MS = 5_000;
 /** Kept clear after the terminal update status, so its last character never touches the Help pill. */
@@ -79,8 +83,6 @@ function resolveHeaderPromptContent(width: number, shortcutLabel: string): {
 }
 
 const PROMPT_CARET = "> ";
-/** Room for a pasted list of a few thousand symbols. */
-const COMMAND_BAR_MAX_LENGTH = 20_000;
 /** Cells kept clear between what the open prompt shows and the keys it names at its end. */
 const PROMPT_HINT_GAP = 2;
 
@@ -172,13 +174,18 @@ function HeaderPromptInput({
   const shownColumns = query ? displayWidth(query) + displayWidth(ghostSuffix ?? "") : displayWidth(placeholder);
   const hintColumns = keyHints ? displayWidth(keyHintsText(keyHints, formatKey)) : 0;
 
+  useLayoutEffect(() => attachCommandBarPromptInput(inputRef), []);
   // The buffer is the source of truth while typing; only an outside change,
-  // such as Ctrl+U or a popped route restoring its query, has to be written back.
+  // such as Ctrl+U or a popped route restoring its query, has to be written
+  // back, with the caret where that change asked for it (Ctrl+W cuts at the
+  // caret and leaves it there), else at the end.
   useLayoutEffect(() => {
     const input = inputRef.current;
-    if (!input || input.editBuffer.getText() === query) return;
-    input.editBuffer.setText?.(query);
-    input.setCursorOffset?.(query.length);
+    if (!input) return;
+    const caret = takeCommandBarPromptCaret(query);
+    if (input.editBuffer.getText() !== query) input.editBuffer.setText?.(query);
+    else if (caret === null) return;
+    placeInputCaret(input, caret ?? query.length);
   }, [query, screenKey]);
 
   const ghostLeft = Math.max(0, Math.min(query.length, width - 1));
@@ -201,7 +208,7 @@ function HeaderPromptInput({
         focused
         // A pasted list of symbols is one line of them, and may run past the field's stock thousand characters.
         joinPastedLines
-        maxLength={COMMAND_BAR_MAX_LENGTH}
+        maxLength={PASTED_LIST_MAX_LENGTH}
         data-gloom-remote-scope="command-bar"
         data-gloom-remote-surface="command-bar"
         width={nativePaneChrome ? "100%" : width}

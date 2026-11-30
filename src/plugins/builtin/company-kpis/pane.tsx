@@ -24,7 +24,7 @@ import { cachedCompanyData, loadCompanyData, KPI_UNAVAILABLE, validateCompanyDat
 import { useCompanyEvidence } from "./screenshot-evidence";
 import { allGuidance, allObservations, basisLabel, changeText, changeTone, companyCellDay, companyCellText, companyColumns, companyEmptyState, EVIDENCE_COLUMN_DROP_ORDER, dimensionLabel, directionLabel, directionTone, fitCompanyColumns, guideGroupKey, guidanceSeries, guidanceIssueNote, fiscalLabel,
   isGuidance, exactObservation, kpiPeriodView, kpiPeriodViews, observationValue, observationChange, observationChart, periodOrder, outcomeLabel, QUIET_COLUMNS, rangeText, scopeWords, seriesDetail, seriesLabel, seriesLabels, seriesName,
-  seriesOrder, unitLabel, valueText, companyPreviewNote, type CompanyRow } from "./model";
+  seriesOrder, unitLabel, valueText, companyPreviewNote, kpiPeriodViewSplit, type CompanyRow } from "./model";
 import { PriceSparkline } from "../../../components/price-sparkline/view";
 import type { PricePoint } from "../../../types/financials";
 import { toneColor, withoutQuietColumns } from "../shared/research-cells";
@@ -32,6 +32,7 @@ import { logFailure } from "../../../utils/log-failure";
 import { currentKpiSeries } from "./latest";
 import { taiwanRevenueCode, taiwanUsReadthroughTicker } from "../../../api-client/taiwan-revenue";
 import { TaiwanMonthlyStockView, TaiwanUsReadthroughView } from "./taiwan-monthly-view";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 /** A locked placeholder, or with `note` the line above them saying what free shows and what Pro adds. */
 type Item = { id: string; row: CompanyRow } | { id: string; row: null; note?: string };
@@ -159,7 +160,9 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
   const activeRow = openRow ?? selected;
   const preview = data?.access === "preview" && data.lockedRows > 0;
   const lockedCount = preview ? Math.min(3, data.lockedRows) : 0;
-  const previewNote = preview ? companyPreviewNote(data, mode === "guidance") : null;
+  // The figures Free shows can sit in several Period views: the note says where, so its count matches the table.
+  const viewSplit = preview && tab === "table" ? kpiPeriodViewSplit(eligible.filter((row) => latestIds.has(row.id)), periodView) : null;
+  const previewNote = preview ? `${companyPreviewNote(data, mode === "guidance")}${viewSplit ? ` Of those, ${viewSplit}.` : ""}` : null;
   const items = useMemo<Item[]>(() => [...rows.map((row) => ({ id: row.id, row })),
     ...Array.from({ length: lockedCount }, (_, index) => ({ id: `locked:${index}`, row: null }))], [rows, lockedCount]);
   const issueNotes = guidance?.guidance.flatMap((row) => {
@@ -209,7 +212,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
     { id: "price-chart", label: "Price Chart (G)", onSelect: () => createPaneFromTemplate("chart-composer-pane", { arg: symbol }) },
   ] : null, [symbol, createPaneFromTemplate, openDescription]);
   usePaneStatusFooter({ registrationId: "company-kpis", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale,
-    info: data?.asOf ? [{ id: "as-of", parts: [{ text: `as of ${data.asOf.slice(0, 10)}`, tone: "muted" as const }] }] : [], hints });
+    info: [timestampFooterSegment("as-of", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null), hints });
   usePaneNoticeFooter({ registrationId: "company-kpis:notices", focused, notices: [resource.data?.refreshError,
     data?.truncated && data.access === "full" ? "The response reached its stored-record limit. Narrow the metric or date range in a CLI or REST query." : null,
     data?.coverage.conflicts ? "Conflicting disclosures are retained in Evidence and excluded from comparable trends." : null].filter((value): value is string => !!value) });

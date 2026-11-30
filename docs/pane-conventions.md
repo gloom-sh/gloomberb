@@ -289,7 +289,8 @@ the browser, which the command bar also lists (Download Desktop App).
 | No ticker, no selection, empty result | Body | `EmptyState` |
 | Refresh failed but last data exists | Keep the data, failure in footer info | `loading={loading && !data}`, `error={!data ? error : null}` |
 | Limitation on content still worth reading | Inline beside that content | `Notice` |
-| Account state blocks the pane (signed out, unverified, plan) | Body | `SignInWall` (`cloud/auth-actions.tsx`) |
+| Account state blocks the pane (signed out, unverified, plan) | Body | `SignInWall`, `ProWall` (`cloud/auth-actions.tsx`) |
+| What a wall's ticker can read without the account or plan | One line on the wall, `Free: ...`, from the lock the pane's `fn` note uses; never a second sentence written in the pane. A ticker no plan reads anything for gets a plain empty state, no wall | the walls' `lock` (`shared/pro-lock-note.ts`) |
 | Plan gating that only degrades the pane (delayed data, upgrade hint) | Footer, shared wording | `useCloudAccessFooter` (`shared/cloud-upgrade.ts`) |
 | Retry (or look again) from an empty or failed state | Inside that state, first, so it answers Enter | `PaneStatusBody`/`EmptyState` `retry` |
 | Upgrade or start button on an empty or failed state | Inside that state | `PaneStatusBody`/`EmptyState` `actions` |
@@ -368,7 +369,11 @@ line leaves out is never lost; a pane that draws the clock itself
 quotes arrive (`polling`, `mixed`) is said only on a real-time list, where
 it means the stream is not delivering. `observationFooterSegment` and
 `timestampFooterSegment` give no segment for today's data. Today is the UTC
-day everywhere in a footer, and a past stamp is given in UTC. Text reports,
+day everywhere in a footer, and a past stamp is given in UTC. A date or
+stamp inside any other footer segment or notice is written the same way,
+never as the raw ISO string: `footerDate` (`27 Nov 2026`, `27 Nov 2026,
+21:59 UTC`) for a date shown whatever its day (`since`, `known by`, a
+range), `footerStamp` for the data's date, none when it is today's. Text reports,
 captures' status lines, exports, citations and the `report-freshness`
 metadata keep the full line for their readers.
 
@@ -796,6 +801,16 @@ tile's room, so no column moves and no row grows. The terminal draws none and
 gets the cell as it was. Lists of people, funds, indices and sectors, and
 columns of securities without a company behind them (options, cash), have no
 logo.
+
+**A logo tile's initial.** A tile shows a letter while its logo loads and when
+there is none, and every tile sets that letter the same way, whatever draws
+it: a `LogoMark`, the research pane's header logo (`CompanyLogo`), the company
+picker's tiles. A tile up to one row tall takes `--gloom-type-caption` and a
+taller one `--gloom-type-ui`, bold, centred by its capitals; a tile that is
+not a `LogoMark` gets this from `logoInitialStyle`
+(`components/ui/logo-mark.tsx`). No tile works the letter's size out from its
+own pixels: that lands between the steps of the type scale, where only a run
+that measures before the logo has loaded sees it.
 
 **A ticker column and its name.** A table that lists a company beside its ticker gives the ticker its own fixed column of `TickerBadgeList` chips and lets the name column take the spare width (`flexGrow`), so a name is cut only when the pane is out of room, never beside blank columns. Every row of the ticker column has one look: a chip for each symbol that resolves to a listing the app can look up and open, plain bold text for one it cannot. A number-only listing (`2330`) reads as money, so a source that names the venue passes the listing through `listings` (`{ "2330": "2330:TWSE" }`) and the chip shows the symbol as written and opens the listing; a source that names none passes `null` and gets plain text, never a chip of another look.
 

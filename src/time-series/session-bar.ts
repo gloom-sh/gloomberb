@@ -58,7 +58,7 @@ export function requestedSessionBarSize(
  */
 const SESSION_SETTLE_MS = 30 * 60_000;
 
-function barTime(point: Pick<PricePoint, "date">): number {
+function barTime(point: { date: Date | string }): number {
   const date = point.date as Date | string | number;
   return (date instanceof Date ? date : new Date(date)).getTime();
 }
@@ -186,7 +186,15 @@ export function withSessionBar(
   return points;
 }
 
-export function verifiedUsDailyClose(last: PricePoint | undefined, quote: Quote | null | undefined, options: SessionBarOptions): { close: number; time: number } | null {
+/**
+ * The close of the day `last` is dated, when the quote verifies it for a US
+ * cash listing: the quote was read at or after that session's bell and carries
+ * its regular close for that day, or its last print is the bell's. Its bell is
+ * the time. Null for anything else.
+ */
+export function verifiedUsDailyClose(
+  last: { date: Date | string; close: number } | undefined, quote: Quote | null | undefined, options: SessionBarOptions,
+): { close: number; time: number } | null {
   const venue = options.venue || quote?.listingExchangeName || quote?.exchangeName;
   if (!last || !quote || !isUsCashListing(venue, quote.instrumentType || options.assetCategory) || quote.symbol.startsWith("^")) return null;
   const time = barTime(last);

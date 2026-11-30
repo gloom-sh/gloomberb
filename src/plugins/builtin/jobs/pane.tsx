@@ -75,9 +75,12 @@ import {
   uncoveredJobsState,
 } from "./model";
 import { ShareBars } from "./share-bars";
+import { JOBS_LOCK } from "./lock-note";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { useTickerColumn } from "../shared/column-fit";
 import { listingIdentity } from "../shared/ticker-request";
+import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
+import { canonicalTickerKey } from "../../../utils/exchanges";
 
 export const JOBS_PANE_ID = "jobs";
 
@@ -90,7 +93,7 @@ type DetailTab = "roles" | "locations" | "seniority" | "salary";
 function HiringProWall({ symbol, exchange, width, height }: { symbol: string | null; exchange?: string; width: number; height: number }) {
   return (
     <ProWall
-      placement="jobs-wall"
+      placement="jobs-wall" lock={JOBS_LOCK}
       symbol={symbol} exchange={exchange} width={width} height={height}
       title="Hiring data is part of Gloom Cloud Pro."
       message={`Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.${symbol ? ` Open ${symbol}'s hiring picture with Pro.` : ""}`}
@@ -307,6 +310,8 @@ function CompanyView({
   const rendererHost = useRendererHost();
   // The footer dates the last read only once it is not today's, so it reads again at UTC midnight.
   const utcDay = useUtcDay();
+  // Roles read under another line of the company (an H share's A share, a receipt's home line) say so, as HIRE does.
+  useCompanyDataFooter(summary.companyFrom);
   const [tab, setTab] = usePluginPaneState<DetailTab>("jobs:tab", "roles");
   const [sort, setSort] = usePluginPaneState<PostingSort>("jobs:sort", DEFAULT_POSTING_SORT);
   // Keyed by posting, not by position, so a reload or a shared layout keeps the row.
@@ -535,6 +540,7 @@ function CompanyView({
  */
 function CompanyPanel({
   symbol,
+  listing = symbol,
   exchange = "US",
   companyName,
   width,
@@ -544,6 +550,8 @@ function CompanyPanel({
   embedded = false,
 }: {
   symbol: string;
+  /** The listing the hiring is asked for, with its venue (600690:SSE): what HIRE asks for too. */
+  listing?: string;
   exchange?: string;
   companyName: string | null;
   width: number;
@@ -553,8 +561,8 @@ function CompanyPanel({
   embedded?: boolean;
 }) {
   const request = useCallback(
-    (force: boolean) => fetchJobs(symbol, { name: companyName, force }),
-    [symbol, companyName],
+    (force: boolean) => fetchJobs(listing, { name: companyName, force }),
+    [listing, companyName],
   );
   const resource = useAsyncResource<JobsCompanyState>(request);
   const { data, status, error, loading, reload, reloadAndWait } = resource;
@@ -571,7 +579,7 @@ function CompanyPanel({
 
   if (data?.kind === "denied") {
     if (data.status === 402) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
-    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification={data.status === 403} pro />;
+    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification={data.status === 403} pro />;
   }
   if ((status === "idle" || status === "loading") && !data) {
     return <PaneStatusBody loading align="center" loadingLabel={`Loading ${symbol} hiring...`} />;
@@ -774,12 +782,14 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   const { ticker, symbol: boundSymbol } = usePaneTickerIdentity();
   const symbol = ticker?.metadata.ticker ?? null;
   const exchange = listingIdentity(boundSymbol, ticker?.metadata.exchange)?.exchange;
+  // Asked with its venue, as HIRE asks: a bare code (600690) names no listing abroad.
+  const listing = symbol ? canonicalTickerKey(symbol, exchange) : null;
   const companyName = ticker?.metadata.name ?? null;
   const access = usePlanAccess();
   const registrationId = JOBS_PANE_ID;
 
-  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" pro />;
-  if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification />;
+  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} pro />;
+  if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification />;
   if (!access.hasProAccess) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
 
   if (!symbol) {
@@ -789,6 +799,7 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   return (
     <CompanyPanel
       symbol={symbol}
+      listing={listing ?? symbol}
       exchange={exchange}
       companyName={companyName}
       width={width}

@@ -10,7 +10,7 @@ import { extendedPrintTime, getExtendedSessionDisplay, getQuoteSessionFields, qu
 import { atRegularSessionPrice, movePriceDerivedFigures, regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
 import { fiscalPeriodLabel, fiscalYearEndMonth } from "../../../utils/fiscal-period";
 import { latestFinancialPeriod, latestReportedPeriod } from "../../../utils/latest-financial-period";
-import { halfYearGrowthPeriod } from "../../../utils/financial-statements";
+import { areNearbyFinancialPeriodEnds, halfYearGrowthPeriod, quarterRows } from "../../../utils/financial-statements";
 import { servedRatesNotMeaningful } from "../../../utils/served-rates";
 import { isNotMeaningful, rateValue, revenueMargin } from "../../../utils/growth";
 import { trailingEpsFiscalYear } from "../../../utils/fundamentals";
@@ -78,6 +78,52 @@ function filedTrailingFreeCashFlow(financials: TickerFinancials): { value: numbe
   return { value: statement.freeCashFlow!, currency: statement.currency ?? financials.financialCurrency, through: statement.date.slice(0, 10) };
 }
 export const RELATIVE_VALUATION_STALE_FUNDAMENTALS_NOTICE = "Fundamentals stale: retained values may be out of date";
+
+/** A source rounds a growth rate it serves to a tenth of a percent: 0.258 for 25.83%. */
+const SERVED_GROWTH_ROUNDING = 0.0006;
+
+/**
+ * Each quarter's revenue against the same quarter a year earlier, newest
+ * first, as FA's quarterly income statement shows both: a period end within a
+ * week of the date a year before, in the same currency. A half the statements
+ * filled from results is no quarter; a half-year reporter's halves compare
+ * with the halves a year before. A base at or below zero gives no rate (N/M,
+ * as servedRatesNotMeaningful says).
+ */
+function filedRevenueGrowths(financials: Pick<TickerFinancials, "quarterlyStatements">): Array<{ value: number; quarter: string }> {
+  const rows = quarterRows(financials.quarterlyStatements).filter((row) => finiteNumber(row.totalRevenue) && isCalendarDate(row.date));
+  return rows.flatMap((row) => {
+    const date = row.date.slice(0, 10);
+    const yearBefore = `${Number(date.slice(0, 4)) - 1}${date.slice(4)}`;
+    const base = rows.find((other) => other !== row && areNearbyFinancialPeriodEnds(other.date.slice(0, 10), yearBefore)
+      && (other.currency ?? null) === (row.currency ?? null));
+    return base && base.totalRevenue! > 0 ? [{ value: row.totalRevenue! / base.totalRevenue! - 1, quarter: date }] : [];
+  }).sort((left, right) => right.quarter.localeCompare(left.quarter));
+}
+
+const isCalendarDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value);
+
+/**
+ * The revenue growth RV shows and the quarter it is of, read from one quarter
+ * so the two never part: the latest quarter the statements compare with a
+ * year earlier, else the served figure dated by the filed quarter it matches
+ * (to the source's rounding), else the served figure with no quarter. CRWD on
+ * 30 Nov 2026 served 25.8%, its quarter to July, beside statements through
+ * October (28.3%): RV showed 25.8% "for" October.
+ */
+function quarterRevenueGrowth(
+  financials: Pick<TickerFinancials, "quarterlyStatements"> | null | undefined,
+  served: number | null | undefined,
+): { value: number; quarter: string | null } | null {
+  const filed = financials ? filedRevenueGrowths(financials) : [];
+  const latest = latestFinancialPeriod(quarterRows(financials?.quarterlyStatements ?? []).filter((row) => finiteNumber(row.totalRevenue)), (row) => row.date.slice(0, 10));
+  // The latest quarter with revenue is the one compared; an older quarter's rate never stands in for it.
+  const current = latest ? filed.find((growth) => growth.quarter === latest.date.slice(0, 10)) : undefined;
+  if (current) return current;
+  if (!finiteNumber(served)) return null;
+  const matched = filed.find((growth) => Math.abs(growth.value - served) <= SERVED_GROWTH_ROUNDING);
+  return { value: served, quarter: matched?.quarter ?? null };
+}
 
 /**
  * The operating margin of the latest fiscal year, for a row whose trailing
@@ -172,7 +218,9 @@ export function relativeValuationValues(snapshot: TickerFinancials | null) {
   // and `ticker` read them (servedRatesNotMeaningful).
   const served = servedRatesNotMeaningful(fundamentals, snapshot ?? financials);
   if (served.revenueGrowth) notMeaningful.revenueGrowth = served.revenueGrowth;
-  const revenueGrowth = served.revenueGrowth ? null : fundamentals?.revenueGrowth ?? fundamentals?.lastQuarterGrowth ?? null;
+  const growth = served.revenueGrowth ? null
+    : quarterRevenueGrowth(snapshot ?? financials, fundamentals?.revenueGrowth ?? fundamentals?.lastQuarterGrowth);
+  const revenueGrowth = growth?.value ?? null;
   const trailingRevenueNotPositive = served.operatingMargin != null;
   const trailingOperatingMargin = trailingRevenueNotPositive ? null : fundamentals?.operatingMargin ?? null;
   const fiscalYearMargin = trailingOperatingMargin == null && !trailingRevenueNotPositive ? fiscalYearOperatingMargin(financials?.annualStatements) : null;
@@ -216,13 +264,17 @@ export function relativeValuationValues(snapshot: TickerFinancials | null) {
       source: fundamentals.source ?? null, retrievedAt: fundamentals.fetchedAt ?? null,
       stale: fundamentals.stale ?? null,
     } : null,
-    /** The newest statement period the trailing figures run through, as `valuation` names it. */
-    fundamentalsThrough: fundamentals && snapshot ? latestReportedPeriod(snapshot) : null,
-    /** The end of the latest quarter, the one revenueGrowth compares with a year earlier. */
-    revenueGrowthQuarter: revenueGrowth != null ? latestFinancialPeriod(snapshot?.quarterlyStatements, (row) => row.date)?.date ?? null : null,
+    /**
+     * The period the trailing figures run through: the one Gloom Cloud dates its trailing block to when it does, else
+     * the newest statement period, as `valuation` names it.
+     */
+    fundamentalsThrough: fundamentals && snapshot
+      ? (isCalendarDate(fundamentals.trailingPeriodEnd) ? fundamentals.trailingPeriodEnd.slice(0, 10) : latestReportedPeriod(snapshot)) : null,
+    /** The end of the quarter revenueGrowth compares with a year earlier; null when no filed quarter is known to be it. */
+    revenueGrowthQuarter: growth?.quarter ?? null,
     /** For a half-year reporter, the halves revenueGrowth compares, "H1 2026 vs H1 2025"; null for a quarter's growth. */
-    revenueGrowthHalf: revenueGrowth != null && snapshot
-      ? halfYearGrowthPeriod(snapshot) : null,
+    revenueGrowthHalf: growth?.quarter && snapshot
+      ? halfYearGrowthPeriod(snapshot, growth.quarter) : null,
     currency: quote?.currency ?? null,
     /** The company the ticker was read as, as its quote names it. */
     name: reported?.name?.trim() || null,

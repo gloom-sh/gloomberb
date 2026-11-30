@@ -63,7 +63,8 @@ export const ivHistoryHeadless: HeadlessPaneDefinition<"bundle"> = {
     const fate = await loadListingFate(instrument, ctx.marketData, { quote, changes });
     if (fate.moved) throw new MovedSymbolError(fate.moved);
     const model = projectIvHistory(payload, prices.history, { lookback: String(args.options.lookback) as IvLookback,
-      hvWindow: (Number(args.options.hvWindow) === 30 ? 30 : 20) as HvWindow });
+      hvWindow: (Number(args.options.hvWindow) === 30 ? 30 : 20) as HvWindow,
+      listing: { symbol: instrument.symbol, exchange: instrument.exchange, quote: await quote }, now: Date.now() });
     const hvByDay = new Map(model.hv.map((point) => [point.date.getTime(), point.value]));
     const iv365ByDay = new Map(model.iv365.map((point) => [point.date.getTime(), point.value]));
     const skewByDay = new Map(model.skew.map((point) => [point.date.getTime(), point.value]));

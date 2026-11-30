@@ -153,7 +153,11 @@ export class AssetDataRouter implements DataProvider {
       getQuote: (ticker, exchange, context) => this.financialRoutes.getQuote(ticker, exchange, context),
       getTickerFinancials: (ticker, exchange, context) => this.financialRoutes.getTickerFinancials(ticker, exchange, context),
     });
-    this.historyRoutes = new ProviderRouterHistoryRoutes({ ...routeDeps, revalidatesInBackground: () => this.revalidateInBackground });
+    this.historyRoutes = new ProviderRouterHistoryRoutes({
+      ...routeDeps,
+      revalidatesInBackground: () => this.revalidateInBackground,
+      recordedSplits: async (ticker, exchange, context) => (await this.getCorporateActions(ticker, exchange, context)).splits ?? [],
+    });
     this.newsRoutes = new ProviderRouterNewsRoutes({
       newsSourcesInPriorityOrder: () => this.newsSourcesInPriorityOrder(),
       logProviderError: (message) => providerLog.error(message),

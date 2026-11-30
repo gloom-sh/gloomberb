@@ -11,9 +11,19 @@ import {
   unprojectCompositeValue,
 } from "./scene";
 import { buildCompositeColumnLayout } from "./column-layout";
-import { compositeAxisTicks, compositeGridRatios, fitCompositeAxisLabel, formatCompositeAxisValue } from "./format";
+import { createTabCursorLink } from "../../../state/app/tab-cursor";
+import {
+  compositeAxisTicks,
+  compositeGridRatios,
+  fitCompositeAxisLabel,
+  formatCompositeAxisValue,
+  formatCompositeCursorValue,
+  formatCompositePinnedStamp,
+} from "./format";
+import { compositeAxisLabelWidth } from "./panel-labels";
 import { renderCompositeAxisText } from "./text-renderer";
 import { COMPOSITE_RIGHT_OFFSET_RATIO } from "./time-scale";
+import { buildCompositeTimeAxisLayout } from "./time-axis";
 import { createTestResolvedSeries as series, createTestSeriesPoint as point } from "../../../test-support/time-series";
 
 test("a constrained percentage axis keeps a nonzero signed value and its unit", () => {
@@ -815,6 +825,48 @@ describe("composite chart scene", () => {
     expect(withCursor.cursorValues[0]?.value).toBe(10);
     expect(applyCompositeChartCursor(withCursor, new Date("2025-01-01T00:00:00.000Z"))).toBe(withCursor);
   });
+});
+
+test("a window to the end of its last day names that day once, under its observation", () => {
+  // `CMP BTC-USD,... --from 2026-11-23 --to 2026-11-29`: BTC-USD's UTC daily closes, the window to 29 Nov 23:59:59.
+  const closes = [61161.91, 61210.984, 59747.766, 60378.2, 60494.71, 59866.37, 59321.42, 59959.484];
+  const btc = series({ id: "btc", points: closes.map((close, day) => point(`2026-11-${22 + day}`, close)) });
+  const scene = buildCompositeChartScene([btc], [{ id: "main" }], {
+    width: 160, height: 20, clipToViewport: true,
+    viewport: { start: new Date("2026-11-22"), end: new Date("2026-11-29T23:59:59.999Z") },
+  })!;
+  const axis = buildCompositeTimeAxisLayout(scene, 160);
+  // Before, `28 29 29 Nov 2026`, the second over the empty margin after the last close.
+  expect(axis.ticks.map((tick) => tick.label)).toEqual(["22 Nov 2026", "23", "24", "25", "26", "27", "28", "29 Nov 2026"]);
+  const end = axis.ticks.at(-1)!;
+  const lastX = scene.panels[0]!.series[0]!.points.at(-1)!.xRatio * 159;
+  expect(end.start).toBeLessThanOrEqual(lastX);
+  expect(end.end).toBeGreaterThanOrEqual(lastX);
+});
+
+test("a chart opened after another's crosshair came to rest reads its latest values, and a pinned moment says its date", () => {
+  // Home's chart left on 1 Dec 2025 by the arrows, then a DES chart opened in the same tab.
+  const rested = Date.UTC(2025, 11, 1);
+  const home = createTabCursorLink("rest-test", "home-chart");
+  home.publish(rested);
+  const des = createTabCursorLink("rest-test", "des-chart");
+  expect(des.time()).toBeNull();
+  // The next move is shown, and a pin at once on a chart opened under it.
+  home.publish(Date.UTC(2025, 11, 2));
+  expect(des.time()).toBe(Date.UTC(2025, 11, 2));
+  home.pin!(rested);
+  expect(createTabCursorLink("rest-test", "later-chart").time()).toBe(rested);
+  expect(formatCompositePinnedStamp(new Date(rested), Date.UTC(2026, 10, 30), undefined, false)).toBe("1 Dec 2025");
+  expect(formatCompositePinnedStamp(new Date(Date.UTC(2026, 10, 26, 14, 30)), Date.UTC(2026, 10, 30), undefined, true)).toBe("26 Nov 14:30 UTC");
+  home.pin!(null);
+  home.publish(null);
+  // BTC-USD's volume that day, the value traded in dollars, tags at its scale as its legend reads.
+  const volume = series({ id: "volume", unit: "USD", unitGroup: "volume", style: "columns", points: [
+    point("2025-11-28", 342_118_220_100), point("2025-12-01", 457_343_640_300), point("2025-12-02", 401_904_552_700),
+  ] });
+  const domain = buildCompositeChartScene([volume], [{ id: "main" }], { width: 80, height: 10 })!.panels[0]!.axes.left!;
+  expect(formatCompositeCursorValue(457_343_640_300, domain)).toBe("$457.34B");
+  expect(compositeAxisLabelWidth(domain, undefined, true)).toBeLessThanOrEqual("$457.34B".length);
 });
 
 test("a missing step observation before the viewport prevents carrying an older known level into it", () => {

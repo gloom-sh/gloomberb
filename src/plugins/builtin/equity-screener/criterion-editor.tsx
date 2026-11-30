@@ -261,6 +261,10 @@ export function CriterionEditor({
   );
 
   const narrowWidth = Math.max(20, width - 4);
+  // A select is as wide as what it says (its name, its value and the button's padding), up to the pane's width:
+  // "Condition: At least (>=)" and "Field: Net revenue retention · Pro" whole.
+  const fitted = (label: string, values: readonly (string | undefined)[], least: number) =>
+    Math.min(narrowWidth, Math.max(least, ...values.map((value) => `${label}: ${value ?? ""}`.length + 2)));
   const controlRowDirection = isDesktopWeb && inline ? "row" : "column";
 
   const renderValueControl = () => {
@@ -282,7 +286,7 @@ export function CriterionEditor({
             }}
           />
           {selectedValues.length > 0 ? (
-            <Box flexDirection="row" gap={1} style={isDesktopWeb ? { flexWrap: "wrap" } : undefined}>
+            <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={isDesktopWeb ? 1 : 0}>
               {selectedValues.slice(0, 8).map((val) => (
                 <Button
                   key={val}
@@ -439,7 +443,7 @@ export function CriterionEditor({
           onSubmit={save}
         />
         {presets.length > 0 ? (
-          <Box flexDirection="row" gap={1} alignItems="center" style={isDesktopWeb ? { flexWrap: "wrap" } : undefined}>
+          <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={isDesktopWeb ? 1 : 0} alignItems="center">
             <Text fg={colors.textDim}>Quick:</Text>
             {presets.map((preset) => (
               <Button
@@ -456,7 +460,7 @@ export function CriterionEditor({
           </Box>
         ) : null}
         {field.id === "symbol" && watchlistNames.length > 0 ? (
-          <Box flexDirection="row" gap={1} alignItems="center" style={isDesktopWeb ? { flexWrap: "wrap" } : undefined}>
+          <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={isDesktopWeb ? 1 : 0} alignItems="center">
             <Text fg={colors.textDim}>Watchlists:</Text>
             {watchlistNames.slice(0, 6).map((list) => (
               <Button
@@ -498,7 +502,7 @@ export function CriterionEditor({
           value={fieldId}
           options={groupedFields}
           variant="field"
-          width={Math.min(34, narrowWidth)}
+          width={fitted("Field", [groupedFields.find((option) => option.value === fieldId)?.label], 34)}
           onFocus={() => setActive("field")}
           controlRef={fieldControl}
           onChange={handleFieldChange}
@@ -513,7 +517,7 @@ export function CriterionEditor({
               label: OPERATOR_LABELS[op],
             }))}
             variant="field"
-            width={Math.min(22, narrowWidth)}
+            width={fitted("Condition", field.operators.map((op) => OPERATOR_LABELS[op]), 22)}
             onChange={handleOperatorChange}
             onFocus={() => setActive("operator")}
             controlRef={operatorControl}

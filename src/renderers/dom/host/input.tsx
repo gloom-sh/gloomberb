@@ -5,6 +5,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useReducer,
   useRef,
   useState,
   type ClipboardEvent,
@@ -110,7 +111,25 @@ function useEditableValue(props: Record<string, unknown>) {
     if (!controlled) setInternalValue(nextValue);
   }, [controlled]);
 
-  return { value, valueRef, setValue };
+  return { value, controlledValue, valueRef, setValue };
+}
+
+/** Text the person typed into a field its owner controls, and the owner's value it was typed over. */
+interface TypedText {
+  text: string;
+  over: string;
+}
+
+/**
+ * What a field the owner controls shows: the owner's value, except while the
+ * text just typed waits for its answer. An owner that hears of the edit a
+ * render late (the command bar's prompt is fed from the bar beside it) renders
+ * the field once more with its old value first, and writing that old text
+ * into the field put the caret at its end: after Ctrl+A or Home, the first
+ * character went in at the start and the rest at the end.
+ */
+function shownFieldValue(owner: string, typed: TypedText | null): string {
+  return typed && typed.over === owner ? typed.text : owner;
 }
 
 function useLatestRef<T>(value: T): RefObject<T> {
@@ -226,8 +245,15 @@ function useWebEditable<T extends HTMLInputElement | HTMLTextAreaElement>(
   const { nativeContextMenu } = useUiCapabilities();
   const elementRef = useRef<T | null>(null);
   const propsRef = useLatestRef(props);
-  const { value, valueRef, setValue } = useEditableValue(props);
+  const { value, controlledValue, valueRef, setValue } = useEditableValue(props);
+  const controlledValueRef = useLatestRef(controlledValue);
   const [cursorOffset, setCursorOffset] = useState(value.length);
+  const typedRef = useRef<TypedText | null>(null);
+  const [, settleTyped] = useReducer((count: number) => count + 1, 0);
+  // The owner answered the edit with a value of its own: that is the field's text now.
+  useLayoutEffect(() => {
+    if (typedRef.current && typedRef.current.over !== controlledValue) typedRef.current = null;
+  }, [controlledValue]);
   const [domFocused, setDomFocused] = useState(false);
   // While an input method composes (pinyin, kana, hangul), the field holds
   // text the person has not chosen yet. Handing it to the owner re-renders the
@@ -250,12 +276,24 @@ function useWebEditable<T extends HTMLInputElement | HTMLTextAreaElement>(
   }, [props.focused]);
 
   const handleValueChange = useCallback((nextValue: string) => {
+    const owner = controlledValueRef.current;
+    const typed = owner == null ? null : { text: nextValue, over: owner };
+    typedRef.current = typed;
     setValue(nextValue);
     setCursorOffset(elementRef.current?.selectionStart ?? nextValue.length);
     callTextHandler(propsRef.current.onInput, nextValue);
     callTextHandler(propsRef.current.onChange, nextValue);
     callTextHandler(propsRef.current.onCursorChange, nextValue);
-  }, [propsRef, setValue]);
+    if (!typed) return;
+    // Once the owner has had the edit, its value counts again: one that kept
+    // its old value refused the edit (a number field drops a letter), and
+    // the field shows what the owner kept.
+    queueMicrotask(() => {
+      if (typedRef.current !== typed) return;
+      typedRef.current = null;
+      settleTyped();
+    });
+  }, [controlledValueRef, propsRef, setValue]);
   const syncElementValue = useCallback(() => {
     if (composingRef.current) return valueRef.current;
     const nextValue = elementRef.current?.value ?? valueRef.current;
@@ -347,7 +385,15 @@ function useWebEditable<T extends HTMLInputElement | HTMLTextAreaElement>(
       getText: () => composingRef.current ? valueRef.current : elementRef.current?.value ?? valueRef.current,
       setText: (nextText: string) => setValue(nextText),
     },
-    cursorOffset,
+    // The caret the person sees, read when asked: a key handled before the
+    // field re-renders (the command bar's Ctrl+W) edits where it is now.
+    get cursorOffset() {
+      const element = elementRef.current;
+      return element && !composingRef.current ? element.selectionStart ?? cursorOffset : cursorOffset;
+    },
+    set cursorOffset(offset: number) {
+      applyCursorOffset(offset);
+    },
     setCursorOffset: applyCursorOffset,
     focus: () => elementRef.current?.focus(),
     blur: () => elementRef.current?.blur(),
@@ -360,7 +406,7 @@ function useWebEditable<T extends HTMLInputElement | HTMLTextAreaElement>(
   const elementProps = {
     ...cleanDomProps(props),
     ref: elementRef,
-    value: composingValue ?? value,
+    value: composingValue ?? (controlledValue == null ? value : shownFieldValue(controlledValue, typedRef.current)),
     autoCorrect: "off",
     autoCapitalize: "off",
     autoComplete: getStringProp(props, "autoComplete") ?? "off",
@@ -425,8 +471,7 @@ export const WebTextarea = forwardRef<TextareaRenderable, Record<string, unknown
       textareaColumnCount(props, elementRef.current),
       props.wrapText === true || props.wrapMode === "word" || props.wrapMode === "char",
     );
-    return {
-      ...field.handle,
+    const textarea = {
       get virtualLineCount() {
         return metrics().virtualLineCount;
       },
@@ -442,6 +487,8 @@ export const WebTextarea = forwardRef<TextareaRenderable, Record<string, unknown
       addHighlight: () => {},
       clearLineHighlights: () => {},
     };
+    // The field's own getters (its caret, its focus) stay live: a spread would keep what they read now.
+    return Object.defineProperties(textarea, Object.getOwnPropertyDescriptors(field.handle)) as typeof textarea & InputRenderable;
   });
 
   return <textarea {...field.elementProps} />;

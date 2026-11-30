@@ -2,6 +2,8 @@ import { apiClient } from "../../../api-client";
 import type {
   DebtBand,
   DebtFact,
+  DebtFreeEvidence,
+  DebtHistoryPoint,
   DebtMaturitiesPayload,
   DebtMetric,
   DebtQuarter,
@@ -22,7 +24,9 @@ export const debtMaturitiesCache = createPluginCache<DebtMaturitiesPayload>({
   source: "gloom-cloud",
   // 2: payloads that can hold a schedule in its filing's own bands, so an
   // answer cached before them (one that left the schedule out) is asked again.
-  schemaVersion: 2,
+  // 3: a debt-free 10-K newer than every schedule answers no debt, so a ladder
+  // cached before it (Dynatrace's, Palantir's) is asked again too.
+  schemaVersion: 3,
   policy: { staleMs: 6 * 60 * 60_000, expireMs: 14 * 24 * 60 * 60_000 },
 });
 const BUCKET_IDS = [
@@ -160,12 +164,44 @@ function validateDebtMaturities(
   data: DebtMaturitiesPayload,
   symbol: string,
 ): DebtMaturitiesPayload {
-  if (data?.version === 2 && typeof data.latest === "object" && data.latest !== null && "sourceBuckets" in data.latest)
+  if ((data?.version === 2 || data?.version === 3) && typeof data.latest === "object" && data.latest !== null && "sourceBuckets" in data.latest)
     return validateBands(data, symbol);
   if (!data || typeof data !== "object" || !("latestQuarter" in data)) return validateSchedule(data, symbol);
   const { latestQuarter, ...schedule } = data;
   const valid = validateSchedule(schedule, symbol);
   return latestQuarter != null && valid.latest && validQuarter(latestQuarter, valid.latest) ? data : valid;
+}
+
+function validDebtFree(evidence: DebtFreeEvidence | null | undefined): evidence is DebtFreeEvidence {
+  return !!evidence &&
+    isCalendarDay(evidence.asOf) &&
+    isCalendarDay(evidence.filed) &&
+    evidence.asOf <= evidence.filed &&
+    accession(evidence.accession) &&
+    ANNUAL_FORM.test(evidence.form) &&
+    sourceUrl(evidence.filingUrl) &&
+    isCurrencyCode(evidence.currency);
+}
+
+const HISTORY_NUMBER_KEYS = [
+  "totalPrincipal", "next12Months", "next3Years", "interestExpense", "next12MonthsShare", "next3YearsShare", "borrowingCostPercent",
+] as const;
+
+/** The schedules a debt-free 10-K superseded: oldest first, one currency, all before it. */
+function validSupersededHistory(history: readonly DebtHistoryPoint[], free: DebtFreeEvidence): boolean {
+  return history.every((point, index) =>
+    !!point &&
+    isCalendarDay(point.asOf) &&
+    isCalendarDay(point.filed) &&
+    point.asOf <= point.filed &&
+    point.asOf < free.asOf &&
+    accession(point.accession) &&
+    isCurrencyCode(point.currency) &&
+    point.currency === history[0]!.currency &&
+    typeof point.complete === "boolean" &&
+    HISTORY_NUMBER_KEYS.every((key) => nullableNumber(point[key])) &&
+    point.complete === (point.totalPrincipal !== null) &&
+    (index === 0 || point.asOf > history[index - 1]!.asOf));
 }
 
 function validateSchedule(
@@ -178,7 +214,7 @@ function validateSchedule(
   // Version 2 answers a schedule in its filing's own bands (validateBands),
   // and a company with none as version 1 does, under any standard and with
   // the report's link, or none.
-  const v2 = data?.version === 2;
+  const v2 = data?.version === 2 || data?.version === 3;
   if (
     !data ||
     (data.version !== 1 && !v2) ||
@@ -204,10 +240,13 @@ function validateSchedule(
     return invalid();
   const latest = data.latest;
   if (latest === null) {
+    // A debt-free 10-K newer than every schedule: version 3 keeps those schedules under history.
+    const free = data.debtFree === true ? data.debtFreeEvidence : null;
     if (
       data.asOf !== null ||
       data.status !== "unavailable" ||
-      data.history.length
+      (data.debtFree === true && !validDebtFree(free)) ||
+      (data.history.length && !(data.version === 3 && free && validSupersededHistory(data.history, free)))
     )
       return invalid();
     return data;

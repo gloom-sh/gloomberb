@@ -11,6 +11,7 @@ import type { OpenInlineConfirm } from "../../routing/confirm";
 import type { CommandBarEnvironment } from "../../surface/environment";
 import { resolveTickerInput, type SharedWorkflowDeps } from "../../workflow/ops";
 import type { CommandBarRoute } from "../../workflow/types";
+import { logFailure } from "../../../../utils/log-failure";
 
 interface UseCommandBarDirectCommandRuntimeOptions {
   env: CommandBarEnvironment;
@@ -35,6 +36,32 @@ interface UseCommandBarDirectCommandRuntimeOptions {
   quitApp: () => void;
   rootThemeBaseIdRef: MutableRefObject<string | null>;
   setRootQuery: (query: string) => void;
+}
+
+/**
+ * DES with a ticker typed (`DES SOL-USD`), once Enter has run it. The bar
+ * closes at once, before the ticker resolves, which can wait seconds on a
+ * search: kept open, it took the keys typed next into its query (`DES
+ * SOL-USDl`) and the pane opened under them, or not at all. The ticker then
+ * opens; one that does not resolve, or fails to, opens its ticker search.
+ */
+export async function openTypedDescription<T>(steps: {
+  resolve: () => Promise<T | null>;
+  close: () => void;
+  open: (ticker: T) => void;
+  search: () => void;
+}): Promise<void> {
+  const resolving = steps.resolve();
+  steps.close();
+  let resolved: T | null;
+  try {
+    resolved = await resolving;
+  } catch (error) {
+    logFailure("command-bar.des", "Resolve a typed DES ticker failed")(error);
+    resolved = null;
+  }
+  if (resolved) steps.open(resolved);
+  else steps.search();
 }
 
 export function useCommandBarDirectCommandRuntime({
@@ -73,29 +100,34 @@ export function useCommandBarDirectCommandRuntime({
       return;
     }
 
-    const resolvedTicker = await resolveTickerInput(
-      trimmed,
-      activeTickerSymbol,
-      activeCollectionId,
-      buildSharedWorkflowDeps(),
-      { preserveListingKey: true },
-    );
-    if (resolvedTicker) {
-      focusTicker(resolvedTicker.symbol, {
+    await openTypedDescription({
+      resolve: () => resolveTickerInput(
+        trimmed,
+        activeTickerSymbol,
+        activeCollectionId,
+        buildSharedWorkflowDeps(),
+        { preserveListingKey: true },
+      ),
+      close: () => closeAll({ revertThemePreview: false }),
+      open: (resolvedTicker) => focusTicker(resolvedTicker.symbol, {
         ...options,
         instrument: resolvedTicker.instrument,
         listing: resolvedTicker.listing,
-      });
-      closeAll({ revertThemePreview: false });
-      return;
-    }
-    openModeRoute("ticker-search", trimmed, SECURITY_DESCRIPTION_SEARCH);
+      }),
+      // The bar has gone, so its ticker search opens it again, unless it was opened since for something else.
+      search: () => {
+        if (getState().commandBarOpen) return;
+        dispatch({ type: "SET_COMMAND_BAR", open: true, query: "", launch: { kind: "ticker-search", query: trimmed, payload: SECURITY_DESCRIPTION_SEARCH } });
+      },
+    });
   }, [
     activeCollectionId,
     activeTickerSymbol,
     buildSharedWorkflowDeps,
     closeAll,
+    dispatch,
     focusTicker,
+    getState,
     openModeRoute,
   ]);
 

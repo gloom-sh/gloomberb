@@ -165,14 +165,19 @@ export function moverExtendedMove(row: MoverQuote, session: ExtendedSession): nu
   return row.extended?.session === session && isFiniteNumber(row.extended.changePercent) ? row.extended.changePercent : null;
 }
 
-/** Flatten a mover quote's extended print fields for CLI and headless tabular rows. */
+/**
+ * Flatten a mover quote's extended print fields for CLI and headless tabular rows, with when the print was
+ * observed (`extendedUpdatedAt`, epoch ms): the row's last price time, as `quote` dates an extended print.
+ */
 export function flattenMoverQuote<T extends MoverQuote>({ extended, closedSession: _closedSession, ...row }: T) {
+  const printedAt = extended && isFiniteNumber(row.lastUpdated) && row.lastUpdated > 0 ? row.lastUpdated : null;
   return {
     ...row,
     extendedSession: extended?.session ?? null,
     extendedPrice: extended?.price ?? null,
     extendedChange: extended?.change ?? null,
     extendedChangePercent: extended?.changePercent ?? null,
+    extendedUpdatedAt: printedAt,
   };
 }
 

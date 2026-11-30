@@ -1,6 +1,7 @@
 import { Box, Input, Span, Text, TextAttributes, useUiCapabilities, useUiHost } from "../../ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type RefObject } from "react";
 import { type InputRenderable } from "../../ui";
+import { placeInputCaret } from "../../ui/host";
 import { useThemeColors } from "../../theme/theme-context";
 import { placeholderText } from "../../theme/colors";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
@@ -388,9 +389,7 @@ export function NumberField({
     const cursor = pendingCursor.current, input = inputRef.current;
     if (cursor === undefined || !input) return;
     pendingCursor.current = undefined;
-    const offset = Math.min(cursor, (props.value ?? "").length);
-    if (input.setCursorOffset) input.setCursorOffset(offset);
-    else input.cursorOffset = offset;
+    placeInputCaret(input, Math.min(cursor, (props.value ?? "").length));
   }, [props.value, inputRef]);
   const change = (value: string) => {
     if (props.disabled) return;

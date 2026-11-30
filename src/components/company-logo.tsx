@@ -5,7 +5,7 @@ import { getCloudApiBaseUrl } from "../api-client/request";
 import { resolveAssetDisplayKind } from "../market-data/market/format";
 import { colors } from "../theme/colors";
 import type { DataTableCell } from "./ui/data-table";
-import { LogoMark, type LogoMarkProps } from "./ui/logo-mark";
+import { LogoMark, logoInitialStyle, type LogoMarkProps } from "./ui/logo-mark";
 import { canonicalExchange, canonicalTickerKey, isUsEquityExchange } from "../utils/exchanges";
 import { tickerHasListingSuffix } from "../sources/listing-symbols";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
@@ -111,13 +111,9 @@ export function CompanyLogo({
         ...style,
       }}
     >
-      {/* Without a logo, or until it loads, the initial fills the same tile, so the header keeps its shape. It is the company's, as LogoMark's is, so a code like 0700 is not a 0. */}
+      {/* Without a logo, or until it loads, the initial fills the same tile, so the header keeps its shape. It is the company's, as LogoMark's is, so a code like 0700 is not a 0, and it is set as LogoMark's is on a tile this tall. */}
       <Box width="100%" height="100%" bg={colors.border} alignItems="center" justifyContent="center">
-        <Text
-          fg={colors.text}
-          attributes={TextAttributes.BOLD}
-          style={{ fontSize: Math.round(cellHeightPx * height * 0.4) }}
-        >
+        <Text fg={colors.text} attributes={TextAttributes.BOLD} style={logoInitialStyle(height)}>
           {(name?.trim() || symbol.trim()).charAt(0).toUpperCase() || "?"}
         </Text>
       </Box>

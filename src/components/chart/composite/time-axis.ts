@@ -349,6 +349,16 @@ function lowerBoundSample(samples: readonly CompositeTimeAxisSample[], timestamp
   return low;
 }
 
+/** The newest date the scene plots at or before its end, if any. */
+function latestSceneDate(scene: CompositeChartScene): number | undefined {
+  let latest: number | undefined;
+  for (const date of scene.dates) {
+    const time = date.getTime();
+    if (validTimestamp(time) && time <= scene.endTime && (latest === undefined || time > latest)) latest = time;
+  }
+  return latest;
+}
+
 function normalizeMarketSamples(scene: CompositeChartScene): CompositeTimeAxisSample[] {
   const samples: CompositeTimeAxisSample[] = [];
   // A scene's dates come in time order, their ratios rising with them.
@@ -520,10 +530,17 @@ function layoutTimeAxis({
   samples,
   timeRatio,
   timeZone,
+  lastObservation,
 }: {
   startTime: number;
   endTime: number;
   width: number;
+  /**
+   * The newest observation in view. A window that runs to the end of its last
+   * day (CMP to 29 Nov: 23:59:59) ends past it; the end label sits under it
+   * when both are the same period, as the day the chart ends on.
+   */
+  lastObservation?: number;
   /** IANA zone the labels read in; UTC when absent. */
   timeZone?: string;
   samples?: readonly CompositeTimeAxisSample[];
@@ -550,7 +567,6 @@ function layoutTimeAxis({
       : (timestamp - startTime) / span;
     return clamp(ratio, 0, 1);
   };
-  const endRatio = ratioAt(endTime);
   const marketSamples = samples?.length ? [...samples] : null;
   const firstTimestamp = startTime;
   const lastTimestamp = endTime;
@@ -560,6 +576,15 @@ function layoutTimeAxis({
     boundary: true,
   }];
   const firstBucket = intervalBucketKey(firstTimestamp, interval, clock);
+  // A date axis's end label names the day the chart ends on, so a boundary on that day would say it twice
+  // ("28 29 29 Nov 2026"), and the label goes under the day's observation, not past it where the window ends.
+  const dateLabels = interval.unit === "day" || interval.unit === "week" || interval.unit === "month" || interval.unit === "year";
+  const dayOf = (instant: number) => Math.floor(clock.wall(instant) / DAY_MS);
+  const endDay = dateLabels ? dayOf(lastTimestamp) : null;
+  const onEndDay = (instant: number) => endDay !== null && dayOf(instant) === endDay;
+  const anchored = lastObservation !== undefined && validTimestamp(lastObservation)
+    && lastObservation >= startTime && lastObservation <= endTime && onEndDay(lastObservation);
+  const endRatio = ratioAt(anchored ? lastObservation : endTime);
 
   for (const boundary of calendarBoundaries(startTime, endTime, interval, clock)) {
     if (marketSamples) {
@@ -567,6 +592,7 @@ function layoutTimeAxis({
       if (
         sample
         && intervalBucketKey(sample.timestamp, interval, clock) !== firstBucket
+        && !onEndDay(sample.timestamp)
         && sample.timestamp < lastTimestamp
         && sample.ratio < 1
       ) {
@@ -575,7 +601,7 @@ function layoutTimeAxis({
       continue;
     }
     const bucket = intervalBucketKey(boundary, interval, clock);
-    if (bucket === firstBucket) continue;
+    if (bucket === firstBucket || onEndDay(boundary)) continue;
     addCandidate(candidates, {
       timestamp: boundary,
       ratio: ratioAt(boundary),
@@ -735,6 +761,7 @@ export function buildCompositeTimeAxisLayout(
       : undefined,
     timeRatio: (timestamp) => projectCompositeTimestamp(scene.timeScale, timestamp)?.ratio ?? Number.NaN,
     timeZone: scene.timeZone,
+    lastObservation: latestSceneDate(scene),
   });
 }
 

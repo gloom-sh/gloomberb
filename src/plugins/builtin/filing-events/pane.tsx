@@ -27,6 +27,7 @@ import { isPlainKey } from "../../../utils/keyboard";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
 import { useBoundTicker, useIssuerListing, useTickerRequest } from "../shared/ticker-request";
+import { EK_LOCK } from "./lock-note";
 import {
   buildFilingEventsFeed,
   resolveFeedScrollTop,
@@ -40,6 +41,7 @@ const EK_WALL: ProFeatureWallCopy = {
   action: "read 8-K filings",
   title: "8-K filings are part of Gloom Cloud Pro.",
   message: "Every 8-K classified by item and read: agreements, executive changes, auditor changes, restructurings, and what each one said.",
+  lock: EK_LOCK,
 };
 
 /** Cells "8-K/A" takes, so the items of every row start in one column. */

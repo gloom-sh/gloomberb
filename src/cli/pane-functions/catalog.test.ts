@@ -141,6 +141,8 @@ test("the morning's European words lead to the index board, a question asked sig
     for (const query of ["dax", "xetra", "stoxx", "germany", "european indices"]) expect(codes(query), query).toContain("WEI");
     expect(codes("germany")).toContain("GC");
     expect(codes("dax")).toContain("CMP");
+    // Time and Sales lists each trade, the one view finer than a minute: "intraday" found the 1-minute bars and the quotes without it.
+    for (const query of ["intraday", "seconds", "tick", "tick data", "prints"]) expect(codes(query), query).toContain("TAS");
     // The question's asking words ("what", "did", "do") name nothing: "do" found DOE and DOCS.
     const found = await functionsForQuestion(registry, "what did the DAX do yesterday?");
     expect(found.map((entry) => entry.code).sort()).toEqual(["CMP", "WEI"]);
@@ -173,6 +175,7 @@ test("the morning's European words lead to the index board, a question asked sig
     // A question no function answers gets none, not the closest noise (ECO, ATS and DOE; Time and Sales).
     expect(await ask("Why did airline stocks fall this week?")).toEqual([]);
     expect(await ask("Is now a good time to buy?")).toEqual([]);
+    expect((await ask("altcoin rotation vs BTC last week")).map(([command]) => command)).toEqual(["gloom fn RRG <symbol-list>"]);
     // A bank, an index or an indicator in capitals took the price functions as a ticker; RSI took the one-ticker functions from NVDA.
     expect(await ask("How has the RBNZ cash rate moved?")).toEqual([["gloom fn CBR", null], ["gloom fn GC --tab world", null], ["gloom fn ECO NZ", "ECO NZ"]]);
     expect(await ask("How did DXY do?")).toEqual([["gloom fn WEI", null]]);
@@ -481,4 +484,11 @@ test("font, text size, zoom and accessibility find the font size, FONT+ and FONT
     const listed = rows.filter((row) => matchesFunctionSearch(query, [...row.badges, row.description, ...row.searchFields ?? []]));
     expect([query, listed.map((row) => row.badges[0])]).toEqual([query, expect.arrayContaining(["FONT+", "FONT-"])]);
   }
+});
+
+test("the command bar's list commands setup names are answered by catalog, never by functions their letters start", () => {
+  // Setup says "Later: Ctrl+P, then AP."; `catalog AP` listed APPS, CATL and DOCS as if AP were nothing.
+  expect(appCommandPointer("AP")).toBe("Add to Portfolio: in the app, run it from the command bar (Ctrl+P, then AP <ticker>); from the shell, gloom portfolio add <portfolio> <ticker>.");
+  expect(appCommandPointer("aw")).toContain("gloom watchlist add <watchlist> <ticker>");
+  expect(appCommandPointer("APPS")).toBeNull();
 });

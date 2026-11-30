@@ -29,6 +29,8 @@ import { DEFAULT_WINDOWS, ESTIMATOR_OPTIONS, selectedWindows } from "./settings"
 import { priceSeriesUnit } from "../../../market-data/market/index-level";
 import { currentIvCoverageNote, fxVolatilityPair } from "../../../market-data/options-alternatives";
 import { fxProxyChain, fxProxyChainLabel, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy } from "./fx-proxy";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
+import { dailyBarQuoteKey } from "../../../time-series/daily-bar-state";
 
 /** In session, while visible, the current ATM IV reference re-reads its expiry this often. */
 const ATM_IV_REFRESH_MS = 60_000;
@@ -140,9 +142,13 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     ? { value: proxyData.iv30.value, date: new Date(`${proxyData.iv30.date}T00:00:00Z`), label: fxProxyLabel(proxyData) } : null;
   const proxySpread = useMemo(() => fxProxyIvLessRv(proxyData, history.data?.history ?? [],
     currencyPairInstrument(instrument?.symbol, instrument?.exchange)), [proxyData, history.data, instrumentKey]);
+  // The quote places a bar flagged partial on its venue's clock and can verify a US cash close at the bell; only
+  // what decides that is a dependency, not every price tick.
+  const barQuoteKey = dailyBarQuoteKey(quote);
   const model = useMemo(() => history.data ? projectRealizedVolatility(history.data.history, {
     symbol: history.data.symbol, exchange: instrument?.exchange, estimator, windows, lookbackYears: Number(lookback) === 2 ? 2 : 1,
-  }) : null, [history.data, estimator, windows, lookback]);
+    quote: quoteRef.current, now: Date.now(),
+  }) : null, [history.data, estimator, windows, lookback, barQuoteKey]);
   const chartInput = useMemo(() => model ? { history: model.history, rolling: model.series, windows: model.windows,
     priceUnit: priceSeriesUnit(quote?.currency ?? "", quote?.instrumentType, quote?.priceBasis), iv: showIv ? iv.data?.reference ?? proxyPoint : null } : null,
   [model, quote?.currency, quote?.instrumentType, quote?.priceBasis, showIv, iv.data, proxyPoint?.value, proxyPoint?.label, proxyPoint?.date.getTime()]);
@@ -170,7 +176,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
       text: model ? `daily closes · ${barsPerYearLabel(model.barsPerYear)}${model.rollNote ? ` · ${model.rollNote}` : ""}` : "daily closes",
       tone: "muted" as const,
     }] }] : []),
-    ...(model?.asOf ? [{ id: "date", parts: [{ text: model.asOf.toISOString().slice(0, 10), tone: "muted" as const }] }] : []),
+    ...[timestampFooterSegment("date", "", model?.asOf?.toISOString().slice(0, 10))].filter((segment) => segment !== null),
     ...(showIv && iv.loading ? [{ id: "iv-loading", progress: true, parts: [{ text: "loading ATM IV", tone: "muted" as const }] }] : []),
     ...(showIv && proxy.loading ? [{ id: "proxy-loading", progress: true, parts: [{ text: "loading FX vol proxy", tone: "muted" as const }] }] : []),
   ], hints: [

@@ -24,7 +24,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { movedListing, movedListingNote } from "../../tickers/listing-fate";
 import { splitSymbolArgs, stripStrayEdges } from "../symbol-args";
 import { readNameEntries } from "../name-entries";
-import { bankFigurePointer, bankWordPointer } from "../known-gaps";
+import { appCommandStop, bankFigurePointer, bankWordPointer } from "../known-gaps";
 import { findCatalogSeries, type SeriesSource } from "../series-search";
 import type { PluginCodeCommands, PluginCodeStop } from "./plugin-code";
 import { readTerminalCodeArg } from "../../tickers/company-name-listing";
@@ -546,6 +546,9 @@ async function unknownPaneFunctionError(
   // NIM is one slip from NI, but a bank figure is in `fundamentals`, not in a function's statement lines.
   const bank = bankFigurePointer(name, arg);
   if (bank) return new UnknownPaneFunctionError(name, bank.details, null, bank.message);
+  // MCP is the app's assistant setup, not a slip from CMP: it says where it opens and where its steps are.
+  const appCommand = appCommandStop(name);
+  if (appCommand) return new UnknownPaneFunctionError(name, appCommand.details, null, appCommand.message);
   const word = /^[\w.:-]+$/.test(name) ? name : JSON.stringify(name);
   const argument = arg.trim() ? ` ${/^[\w.:,=%+@/$^-]+$/.test(arg.trim()) ? arg.trim() : JSON.stringify(arg.trim())}` : "";
   // A plugin's code (HN, SOC) says which plugin and what to do: install it, turn it on, or open it where it runs.

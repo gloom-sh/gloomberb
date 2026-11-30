@@ -4784,8 +4784,20 @@
      "code": "export GLOOM_MCP_KEY=gloom_mcp_...\ncodex mcp add gloom --url https://api.gloom.sh/mcp --bearer-token-env-var GLOOM_MCP_KEY"
     },
     {
+     "type": "paragraph",
+     "text": "In Windows PowerShell:"
+    },
+    {
+     "type": "code",
+     "code": "$env:GLOOM_MCP_KEY=\"gloom_mcp_...\"\ncodex mcp add gloom --url https://api.gloom.sh/mcp --bearer-token-env-var GLOOM_MCP_KEY"
+    },
+    {
      "type": "code",
      "code": "{\n  \"mcpServers\": {\n    \"gloom\": {\n      \"url\": \"https://api.gloom.sh/mcp\",\n      \"headers\": { \"Authorization\": \"Bearer gloom_mcp_...\" }\n    }\n  }\n}"
+    },
+    {
+     "type": "paragraph",
+     "text": "**From the app.** `MCP` in the command bar opens this setup, with the command or config for each client and a button that creates a key. `ACM` > Advanced > Assistants (MCP) opens it too, once you are signed in."
     },
     {
      "type": "heading",

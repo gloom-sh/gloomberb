@@ -2,12 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { printCliResult, serializeCliError, serializeCliResult, type CliResultRenderOptions } from "./result";
 import { windowTextRows } from "./row-window";
 import { printCliError } from "./errors";
+import { reportFailure } from "./pane-functions";
 import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
 import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import type { CliGlobalOptions } from "./options";
 import type { ReportFreshness } from "./pane-functions/freshness";
-import { rowsFreshness } from "./freshness";
+import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
@@ -288,6 +289,9 @@ describe("serializeCliResult", () => {
     const stamp = (at: string) => observationFooterSegment(at, now)?.parts[0]?.text ?? null;
     expect(stamp("2026-11-12T00:30:00Z")).toBeNull();
     expect(stamp("2026-11-11T23:30:00Z")).toBe("as of 11 Nov 2026, 23:30 UTC");
+    // A date alone is a day, with no midnight made up for it; today's is left out too.
+    expect(stamp("2026-11-11")).toBe("as of 11 Nov 2026");
+    expect(stamp("2026-11-12")).toBeNull();
 
     // The report the same pane prints keeps citing where its data is from, its feed and what it is.
     const rows = [{ date: "2026-11-12" }];
@@ -343,6 +347,24 @@ describe("serializeCliResult", () => {
     } finally {
       setDisplayTimeZone(null);
     }
+  });
+
+  test("a board mixing live and delayed quotes says both, and a delayed list says how far behind it is", () => {
+    const now = Date.parse("2026-11-29T19:22:30Z");
+    const line = (freshness: ReportFreshness | undefined) => serializeCliResult({ data: [{ symbol: "SMH" }], freshness }, baseOptions)
+      .replace(/\u001b\[[0-9;]*m/g, "").split("\n").at(-1)!;
+    const etf = createTestQuote({ symbol: "SMH", lastUpdated: Date.parse("2026-11-27T18:00:00Z"), dataSource: "delayed", providerId: "gloomberb-cloud", listingExchangeName: "NASDAQ" });
+    const coin = createTestQuote({ symbol: "BTC-USD", lastUpdated: Date.parse("2026-11-29T19:22:00Z"), dataSource: "live" });
+    // `quote SMH BTC-USD` on a weekend: the coin streams live beside the ETF's delayed close.
+    const mixed = quotesFreshness([etf, coin], undefined, now)!;
+    expect(mixed).toMatchObject({ status: "delayed", delayMinutes: 15, liveToo: true });
+    expect(line(mixed)).toContain(" · live and 15 min delayed · ");
+    expect(line(quotesFreshness([etf], undefined, now))).toContain(" · 15 min delayed · ");
+    expect(line(quotesFreshness([etf], undefined, now))).not.toContain("live");
+    expect(line(quotesFreshness([coin], undefined, now))).toEndWith(" · live");
+    // `movers` without Pro: the delayed list says its delay, not a bare "delayed".
+    expect(line(rowsFreshness([{ symbol: "TMC" }], { status: "delayed", delayMinutes: 15, asOf: "2026-11-27T21:00:00Z" }, undefined, now)))
+      .toEndWith(" · 15 min delayed");
   });
 
   // Tencent's row of `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read "Observation date:" of a New York time.
@@ -518,6 +540,47 @@ test("a warning, an export note and a command's own text print without the termi
   } finally {
     setCliColorEnabledOverride(null);
   }
+});
+
+describe("fn's exit on a report with no data", () => {
+  // `fn RRG ETH-USD,SOL-USD,DOGE-USD --benchmark BTC-USD` before a coin's week was read: every row its name and dashes.
+  const rrg = {
+    empty: false,
+    rowCount: 3,
+    symbols: ["ETH-USD", "SOL-USD", "DOGE-USD"],
+    unavailableSymbols: ["ETH-USD", "SOL-USD", "DOGE-USD"],
+    errors: ["Benchmark market calendar is outside published coverage."],
+  };
+  const table = (rows: (string | number)[][]) => ({
+    footer: [],
+    tables: [{ title: "Versus BTC-USD", columns: ["Symbol", "Name", "Quadrant", "Strength", "Pctl 1Y", "Momentum", "Pctl 1Y"], rows }],
+  });
+
+  test("fails a report whose every symbol is unavailable and whose rows hold names but no figure", () => {
+    const blank = table([
+      ["DOGE-USD", "DOGE-USD", "", "", "", "", ""],
+      ["ETH-USD", "ETH-USD", "", "", "", "", ""],
+      ["SOL-USD", "SOL-USD", "", "", "", "", ""],
+    ]);
+    expect(reportFailure(rrg, "fn RRG ETH-USD,SOL-USD,DOGE-USD", { tables: blank })).toEqual({
+      code: "no_data",
+      message: "fn RRG ETH-USD,SOL-USD,DOGE-USD: Benchmark market calendar is outside published coverage.",
+    });
+  });
+
+  test("a count of nothing is no figure: CORR's 0 shared observations for two symbols it read no bars of", () => {
+    const corr = {
+      footer: [],
+      tables: [{ title: "Correlation", columns: ["Pair", "Correlation", "Shared obs"], rows: [["QQQQX/ZZQZ", "", 0]] }],
+    };
+    const data = { empty: false, rowCount: 1, symbols: ["QQQQX", "ZZQZ"], unavailableSymbols: ["QQQQX", "ZZQZ"] };
+    expect(reportFailure(data, "fn CORR QQQQX,ZZQZ", { tables: corr })?.code).toBe("no_data");
+  });
+
+  test("a report with a figure for a symbol it names unavailable is a result", () => {
+    const read = table([["ETH-USD", "ETH-USD", "Lagging", 92.1, 16, 97.39, 33]]);
+    expect(reportFailure({ ...rrg, rowCount: 1 }, "fn RRG ETH-USD", { tables: read })).toBeNull();
+  });
 });
 
 describe("serializeCliError", () => {

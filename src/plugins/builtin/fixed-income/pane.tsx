@@ -22,6 +22,7 @@ import {
   FIXED_INCOME_VIEW_STATE,
   type FixedIncomeSection,
 } from "./model";
+import { RemoteUiShownScope } from "../../../remote/semantic-tree";
 
 const FixedIncomeCdsPane = withPluginStateNamespace(FIXED_INCOME_VIEW_STATE.cds, CdsPane);
 const FixedIncomeCdxPane = withPluginStateNamespace(FIXED_INCOME_VIEW_STATE.creditBoards, CdxPane);
@@ -111,9 +112,9 @@ function FixedIncomeSectionPane({ section, ...props }: PaneProps & { section: Fi
               overflow="hidden"
               data-gloom-role="nested-pane-content"
             >
-              <PaneFooterScope active={value === view}>
+              <RemoteUiShownScope shown={value === view}><PaneFooterScope active={value === view}>
                 <View {...props} paneType={paneType} height={contentHeight} focused={props.focused && value === view} />
-              </PaneFooterScope>
+              </PaneFooterScope></RemoteUiShownScope>
             </Box>
           ) : null
         ))}
@@ -150,11 +151,11 @@ export function FixedIncomePane(props: PaneProps) {
         {FIXED_INCOME_SECTIONS.map(({ value }) => (
           mounted.has(value) || value === section ? (
             <Box key={value} visible={value === section} height={contentHeight} flexGrow={1} flexBasis={0} overflow="hidden" data-gloom-role="nested-pane-content">
-              <PaneFooterScope active={value === section}>
+              <RemoteUiShownScope shown={value === section}><PaneFooterScope active={value === section}>
                 <NestedPaneTabs>
                   <FixedIncomeSectionPane {...props} section={value} height={contentHeight} focused={props.focused && value === section} />
                 </NestedPaneTabs>
-              </PaneFooterScope>
+              </PaneFooterScope></RemoteUiShownScope>
             </Box>
           ) : null
         ))}

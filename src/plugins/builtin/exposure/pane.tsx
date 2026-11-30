@@ -25,6 +25,7 @@ import { portfolioHoldings, watchlistHoldings } from "./holdings";
 import { analysisNotes, basisLabel, DEFAULT_SCENARIO, exposureCellText, fraction, hopsText, parseCustomScenario, parseHoldings, pathRows, periodText, portfolioRows, rangeText, tableRows, TABS, type ExposureRow } from "./model";
 import { useExposureEvidence } from "./evidence";
 import { driverRows, driverScope, driverUnits, driverValue } from "./drivers";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 function EvidenceItem({ item }: { item: ExposureEvidence }) {
   const colors = useThemeColors();
@@ -189,7 +190,7 @@ export function ExposurePane({ width, height, focused }: PaneProps) {
     ...(data?.access === "preview" ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade }] : []),
   ];
   usePaneStatusFooter({ registrationId: "exposure", loading: resource.loading, error: inputError ?? (data ? resource.error : null), hints,
-    info: data ? [{ id: "asof", parts: [{ text: `analyzed ${data.evaluatedAt.slice(0, 10)}`, tone: "muted" as const }] }] : [] });
+    info: [timestampFooterSegment("asof", "analyzed", data?.evaluatedAt.slice(0, 10))].filter((segment) => segment !== null) });
   // The footer's notes are the analysis's; what one holding's rows could not see is on those rows (gapsNote) and in their detail.
   usePaneNoticeFooter({ registrationId: "exposure:notices", focused, notices: [...(library.error ? [library.error] : []), ...(data ? analysisNotes(data) : [])] });
   const sources = [{ value: "typed", label: "Typed holdings" }, ...config.portfolios.map(p => ({ value: `PORT:${p.id}`, label: `PORT · ${p.name}` })), ...config.watchlists.map(w => ({ value: `WATCH:${w.id}`, label: `Watchlist · ${w.name}` }))];

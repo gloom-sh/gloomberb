@@ -5,7 +5,7 @@ import { TapeClientContext } from "../../../plugins/builtin/time-sales/use-tape"
 import { createSnapshotTapeClient } from "../../../plugins/builtin/time-sales/snapshot-client";
 import { createSnapshotScannerClient, ScannerClientContext } from "../../../plugins/builtin/shared/scanner-capture";
 import type { TapeSnapshot } from "../../../api-client/tape";
-import { AppProvider, useAppDispatch } from "../../../state/app/context";
+import { AppProvider, useAppDispatch, useAppSelector } from "../../../state/app/context";
 import { createCliPaneShotConnectionHealth } from "./cli-pane-shot-health";
 import { changedThePage, createShotStabilityCheck, SHOT_MUTATION_OPTIONS } from "./cli-pane-shot-mutations";
 import { ChartSnapshotContext } from "../../../time-series/hooks";
@@ -43,6 +43,7 @@ import type { RemoteUiNodeSnapshot } from "../../../remote/types";
 import { PaneShotFrame } from "./cli-pane-shot-frame";
 import { PaneContent } from "../../../components/layout/pane/content";
 import { getPaneDisplayTitle } from "../../../components/layout/pane/title";
+import { findPaneInstance } from "../../../types/config";
 import type {
   DataProvider,
   EarningsEvent,
@@ -540,7 +541,12 @@ function ShotPane({ payload, registry }: { payload: DesktopPaneShotPayload; regi
     config: payload.config,
     paneState: payload.paneState,
   } as Pick<AppState, "config" | "paneState">;
-  const title = getPaneDisplayTitle(titleState, instance, pane, registry.panes);
+  // The title the pane gives itself once open (RRG's "RRG vs BTC-USD"), as the app shows it, else the one it opened with.
+  const liveTitle = useAppSelector((state) => {
+    const live = findPaneInstance(state.config.layout, payload.paneId);
+    return live ? getPaneDisplayTitle(state, live, pane, registry.panes) : null;
+  });
+  const title = liveTitle ?? getPaneDisplayTitle(titleState, instance, pane, registry.panes);
   const width = payload.widthCells;
   const [height, setHeight] = useState(payload.heightCells);
   useEffect(() => {

@@ -54,7 +54,7 @@ The desktop app and TUI share the command language and plugin system. The [brows
 | `Alt+A` | Ask Gloom about the focused pane, in a new conversation with the pane attached |
 | `Tab` | Switch panes: the tab a stack shows, never the ones behind it, and no pane a floating window hides |
 | `Ctrl+PageDown` / `Ctrl+PageUp` | Show the next or previous tab of the focused pane's stack. `Ctrl+Tab` / `Ctrl+Shift+Tab` too, where the terminal sends them (kitty keyboard protocol) |
-| `Ctrl+1`-`9` or `Alt+1`-`9` | Switch layout tabs. Only terminals with the kitty keyboard protocol (Ghostty, Kitty, WezTerm) send `Ctrl` with a digit, so the tabs show `Alt+1` everywhere else. On a Mac terminal `Alt` is `Option` once it is set to send Meta (Terminal.app: Use Option as Meta key; iTerm2: Option key as Esc+) |
+| `Ctrl+1`-`9` or `Alt+1`-`9` | Switch layout tabs. Only terminals with the kitty keyboard protocol (Ghostty, Kitty, WezTerm) send `Ctrl` with a digit, so the tabs show `Alt+1` everywhere else. On a Mac terminal `Alt` is `Option` once it is set to send Meta (Terminal.app: Use Option as Meta key; iTerm2: Option key as Esc+). They work while you type in a field, such as chat or a search, and from the open command bar, which closes; only a dialog keeps the layout |
 | `?` | Open Help; `?` or `Esc` again closes it |
 | `j` / `k` | Navigate lists |
 | `Home` / `End`, `PageUp` / `PageDown` | Jump through lists and tables |
@@ -191,7 +191,7 @@ Global shortcuts, pane management keys and shared navigation keys can be moved, 
   gloom config set keybindings.actions.switch-layout-5 'Ctrl+)'
   ```
 
-  The layout tabs display those bindings. Direct layout bindings stay inactive while a text field, dialog or the command bar owns input.
+  The layout tabs display those bindings. Like the number keys, they work while you type in a field or the command bar, except a key the field could use (one with no modifier or with `Alt`), which stays with the field. A dialog keeps the layout.
 
 - The layout-number defaults are `CmdOrCtrl+Digit` and, in the terminal, `Alt+Digit`. To also accept shifted numbers on Bépo, add `CmdOrCtrl+Shift+Digit` or `Alt+Shift+Digit` to `switch-layout`. If your terminal uses `Alt+number` for its own tabs, use the Control variant or move the conflicting shortcut. Gloom cannot receive keys the terminal intercepts.
 - Where the backtick is a dead key, type after `Ctrl+P` to search symbols, or rebind ticker search.
@@ -358,7 +358,7 @@ A company's page has eleven tabs, and a tab with several views shows them as cho
 | Buzz | News, Tweets, Apps |
 | Notes | Thesis, Notebook |
 
-`h` and `l` move between the tabs, `{` and `}` between the views of the one you are on, and a tab opens on the view last chosen in it, except Chart, which always opens on the chart: Trade opens only when you ask for the ticket. The pane menu's **Go to Tab…** lists every view under its tab. A plugin's tab gets a tab of its own after Notes. A view keeps its own id: `--tab risk-factors`, `?tab=risk-factors` and a pane locked to Risks open the same view as before. No view is named like its tab: Statements was Financials, Coverage (analyst ratings and price targets) was Analyst and Notebook was Notes, and the old names still open them (`--tab analyst`). Dividend Yield, once a second Dividends, is `--tab dividend-yield`; `--tab dividends` opens Events > Dividends.
+`h` and `l` move between the tabs, `{` and `}` between the views of the one you are on, and a tab opens on the view last chosen in it, except Chart, which always opens on the chart: Trade opens only when you ask for the ticket. Without a verified Gloom account, Notes opens on Notebook, which needs none, until you choose Thesis. The pane menu's **Go to Tab…** lists every view under its tab. A plugin's tab gets a tab of its own after Notes. A view keeps its own id: `--tab risk-factors`, `?tab=risk-factors` and a pane locked to Risks open the same view as before. No view is named like its tab: Statements was Financials, Coverage (analyst ratings and price targets) was Analyst and Notebook was Notes, and the old names still open them (`--tab analyst`). Dividend Yield, once a second Dividends, is `--tab dividend-yield`; `--tab dividends` opens Events > Dividends.
 
 The pane menu (`.`, Shift+F10 or `...`) also sets alerts on the listing the pane shows, pinned or linked, at the moment you choose. **Add Price Alert…** opens the `SA` form with that listing filled in, venue included: BHP on ASX fills `BHP:ASX`, never BHP's NYSE ADR. For a company's shares on a US exchange, **Add Earnings Alert…** and **Add Filing Alert…** open Add Event Alert with its symbol and exchange filled in. A fund, a coin, a listing abroad or one over the counter gets only the price alert, and a listing that no longer trades gets none. Nothing is set until you send the form, and without the alerts plugin the menu has none of them.
 
@@ -1966,6 +1966,8 @@ The free routes the wall names, only when they have data for the ticker:
 | `fn JOBS NEM` | `fn HIRE NEM`, the free preview of the same hiring data |
 | `fn FLOW [ticker]` | `options <ticker>`, a chain with each contract's volume and open interest |
 
+In the app the same pane's wall says it in one line under its headline, naming the function to open instead (`Free: SEC lists the 8-Ks, each with its items.` on EK, `Free: EVT lists earnings dates with the EPS reported at each.` on CALLS), and RISK names the company's free page (`Free: gloom.sh/stocks/aapl/risk-factors has each 10-K's risk factors.`). EM and GUID, which need only a free sign-in, say `No sign-in needed: ...`. A ticker no plan reads anything for shows no wall: `RISK ALL:ASX`, whose company files no 10-K or 20-F with the SEC, says so in place of the sign-up and upgrade buttons, as `fn RISK ALL:ASX` does.
+
 `gloom config set telemetry.crashReports false` turns off automatic crash reports, `gloom config set telemetry.usage false` turns off anonymous usage counts and the command bar search log, and, with Gloom closed, `gloom config set telemetry.attention false` turns off Attention Counts, the ticker research counts that are on by default (in the app, run Attention Counts in the command bar); see [Crash reports and usage counts](telemetry.md) for what each contains.
 
 On the third day you open the terminal app, after a minute on screen, the status bar asks once to star Gloom on GitHub. `Alt+Enter` opens the repository, `Alt+Backspace` or the × hides the line, and it never comes back either way. `gloom config set starPrompt.enabled false` turns it off before it ever shows.
@@ -2059,7 +2061,7 @@ The line has up to three parts after the source:
   - A statistic dated by the period it covers names the period and, when the source says, the day it was released: `Sep 2026, released Tue 20 Oct` (`ECST`, `fred`, a chart of FRED series), or the time when the publisher states it (`CPI`: `Sep 2026, released Wed 14 Oct 12:30 UTC`; `DOE`: `Fri 16 Oct 2026, released Thu 22 Oct 14:30 UTC`). The report is as of that release; `--json` keeps the period as `referencePeriod` and the release as `asOf`, and an export's `as_of` column is that release. Without a release the period stands alone (`Sep 2026 (monthly)`), never its first day.
   - Daily bars (`CMP`, `G`, `HP`, `history`) are dated by the session's day once it has closed (`Fri 23 Oct 2026`), and by the latest quote while it trades (`Fri 23 Oct 2026 15:42 UTC`). A chart of prices beside a monthly series (`G DHI:price, FRED:PERMIT`) is dated the same way and names the series' newest period as the oldest: `Fri 23 Oct 2026 (oldest Sep 2026)`. The series' newest figure is drawn at its period like the others, not at the day it was released.
   - Data dated by the day it covers (daily closes, filings, a published report) reads as that date even when the source stamps it at midnight UTC: `Fri 23 Oct 2026 · not a live feed (daily closes)`, never `Fri 23 Oct 2026 00:00 UTC`. Quotes and bars shorter than a day keep their time, and `--json` and `--csv` keep the instant as the data carries it. A bar is named by its span (`last bar 19:30–20:30 UTC`) only where one opens: a regular-session bar stamped at or after its venue's close is the session's last observation, so it reads by its stamp (`Fri 27 Nov 2026, last bar stamped 18:00 UTC (regular close 18:00 UTC)`, `freshness.barStampedAfterClose` in `--json`), never as an hour past the bell. A table cell the pane draws as a date (a filing's, an all-day event's, a reference price's), whose instant is exactly 00:00 UTC, reads as the date in `fn` (`CLTR`, `FDA`), while one drawn with a time keeps it.
-  - A bar still forming is no close. `SEAS` runs a running month to its latest settled close and dates it by `month to date, through Fri 23 Oct 2026`, not by the first of the month its bar is stamped with. `GR`, `BETA`, `HRA` and `CORR` call their bars daily bars and say `the newest bar is today so far` (a coin's UTC day or a future's session under way) or `the newest bar is not yet settled` (a future before settlement) when that day is in the analysis: at 08:50 UTC on a Monday, `GR GC=F SI=F` reads `Mon 26 Oct 2026 · not a live feed (daily bars) · the newest bar is not yet settled`, while `GR AAPL MSFT` is dated Fri 23 Oct as daily closes. In `GR` and `CORR`, a bar the source still flags unfinished after its session ended (a Friday coin or currency pair read on Saturday) is `the newest bar is not final`, dated by its day, not today so far. `CORR` is dated by the newest return one of its pairs uses, and only those pairs' bars say what that day is: `CORR SPY BTC-USD` read on a Saturday is dated Friday, SPY's last session.
+  - A bar still forming is no close. `SEAS` runs a running month to its latest settled close and dates it by `month to date, through Fri 23 Oct 2026`, not by the first of the month its bar is stamped with. `GR`, `BETA`, `HRA` and `CORR` call their bars daily bars and say `the newest bar is today so far` (a coin's UTC day or a future's session under way) or `the newest bar is not yet settled` (a future before settlement) when that day is in the analysis: at 08:50 UTC on a Monday, `GR GC=F SI=F` reads `Mon 26 Oct 2026 · not a live feed (daily bars) · the newest bar is not yet settled`, while `GR AAPL MSFT` is dated Fri 23 Oct as daily closes. In `GR` and `CORR`, a bar the source still flags unfinished after its session ended (a Friday coin or currency pair read on Saturday) is `the newest bar is not final`, dated by its day, not today so far. `HVG`, `HVT`, `BT` and `HIVG` read the newest bar the same way before they leave it out (`2026-11-27 is not final (partial) and left out`). `CORR` is dated by the newest return one of its pairs uses, and only those pairs' bars say what that day is: `CORR SPY BTC-USD` read on a Saturday is dated Friday, SPY's last session.
   - The oldest is named when it is more than a day older (`(oldest Thu 8 Oct 2026)`). When nothing in the data is dated the line says when it was retrieved (`events`, `earnings` and `EE` are dated that way).
   - `fundamentals` names the newest statement period (`not a live feed (reported through 2026-06-30)`), and `valuation` adds it after the quote's date (`... markets closed · regular session opens 13:30 UTC, 09:30 ET · reported through 2026-06-30`).
 - **How current.** One of the four states below, with a delay in minutes or hours. A delayed quote says how far its venue's feed runs behind (15 min, 20 min for ASX, KRX, KOSDAQ, TWSE, TPEX, SGX and NZX). News says its 12-hour hold-back after the newest story's time (`newest story Tue 29 Sep 2026 20:17 UTC · 12 h delayed`).
@@ -2440,9 +2442,14 @@ Signing out pauses sync and keeps unsynced edits for your next sign-in to the sa
 
 ## Connect an AI assistant (MCP)
 
-`MCP` opens a short setup for the [Gloom MCP server](https://gloom.sh/docs/mcp) (typing mcp, claude, codex or cursor in the command bar, or `ACM` > Advanced > Assistants (MCP), finds it too). Pick the client and copy its one command or config with `c` or Copy.
+`MCP` opens a short setup for the [Gloom MCP server](https://gloom.sh/docs/mcp) (typing mcp, claude, codex or cursor in the command bar finds it too, and so does `ACM` > Advanced > Assistants (MCP), which needs you signed in). Pick the client and copy its one command or config with `c` or Copy. From the command line, `gloom fn DOCS MCP` prints the same setup.
 
-Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Pro) and fills it into every snippet.
+Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Pro) and fills it into every snippet. On Windows, pick Codex (PowerShell), which sets the key the PowerShell way and keeps the command on one line:
+
+```powershell
+$env:GLOOM_MCP_KEY="gloom_mcp_..."
+codex mcp add gloom --url https://api.gloom.sh/mcp --bearer-token-env-var GLOOM_MCP_KEY
+```
 
 The key is shown once and saved nowhere, so copy it before you close the dialog. Keys made here get Read access (to choose another level or revoke a key, use Cloud settings, Agents on gloom.sh).
 
@@ -2606,6 +2613,8 @@ Unread also keeps the price alerts, catalyst alerts, economic release prints and
 ## Ask Gloom
 
 `ASKG` opens Ask Gloom, and `ASKG <question>` asks straight away. The question field has the keyboard as soon as the pane opens: Enter asks, Shift+Enter starts a new line. An empty pane offers three questions written for what your profile holds (a click, or Up then Enter, asks one).
+
+Ask Gloom needs a free, verified Gloom account. Signed out, the pane offers sign-up and log-in, your own AI provider key instead (`AGENT`, from the BYOK AI plugin), and the functions that answer your question without AI, or with no question how to find one from the command bar. A question typed in the command bar signed out lists Ask Gloom under the sign-up row, and Enter on it opens the pane with the question.
 
 Your question sits on a faint band with a rule down its left edge, and Gloom's answer is the text under it. While Gloom works, a line at the end of the answer says so (`Gloom is thinking…`, then `Gloom is writing…` once the answer starts) with the seconds it has taken; it goes when the answer is done, and the sources, the questions to ask next and the thumbs take its place.
 
@@ -3103,13 +3112,13 @@ Settings also choose the lookback (5 years, 10 years or all history) and the cos
 **Summary** plots the strategy and buy-and-hold as growth multiples on a log scale with the strategy's drawdown below, beside the price return, CAGR, volatility, Sharpe, drawdown, time in market, the share of rolling one-year windows in which the rule beat buy-and-hold, and trade statistics. **Trades** lists each trade. `v` switches views and `r` refreshes history.
 
 - Closes are not adjusted for dividends or fund payouts, so an income fund returns more in total than BT shows. The footer says `price return: distributions not included`, and `fn BT` labels the row `Price return (distributions not included)`.
-- A session still forming, and any session without a positive close (CL=F on 2020-04-20), is left out and named under the pane's data warnings (`!`), which also say when the ticker is a rolled futures continuation such as `CL=F`.
+- A session whose bar is not final (`today so far` while it trades, `not final` once it has ended with its bar still flagged partial, `not yet settled` for a future before its settlement), and any session without a positive close (CL=F on 2020-04-20), is left out and named under the pane's data warnings (`!`), which also say when the ticker is a rolled futures continuation such as `CL=F`.
 - **Export CSV** writes the daily curve, as `--csv --equity` prints it, and says where the file went.
 
 ### From the command line
 
 - `--end YYYY-MM-DD` stops the run at that session, so the same command gives the same curve, trades and statistics later. An end after the newest complete session is warned: the run ends at that session and changes until the end date has passed.
-- `--include-partial` keeps a session still forming, whose close moves until the day ends.
+- `--include-partial` keeps the newest session while its bar is not final, whose close can still move.
 - `--equity` reports the daily curve instead of the summary: each session's close in the listing's currency, the position (1 long, 0 flat), the strategy's and buy-and-hold's growth of 1 on the price alone (the CSV headers say `price return, distributions not included`) and the drawdown in percent, every digit in `--csv` and `--json`.
 - In `--csv` each summary row names its own unit (`%`, `ratio`, `trades`, `sessions`), trade prices are in the listing's currency, and the file closes with the run's warnings and notes.
 - `--entry` and `--exit` without `--preset` test the typed rules (the same as `--preset custom`). Beside another preset they are refused, since the preset tests its own.

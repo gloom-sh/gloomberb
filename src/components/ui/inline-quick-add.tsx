@@ -2,7 +2,7 @@ import { useEffect, useMemo, type ReactNode, type RefObject } from "react";
 import { Box, Input, Text, useUiCapabilities, type InputRenderable } from "../../ui";
 import { colors, placeholderText } from "../../theme/colors";
 import { Icon } from "./icon";
-import type { PastedLines } from "../../utils/pasted-lines";
+import { PASTED_LIST_MAX_LENGTH, type PastedLines } from "../../utils/pasted-lines";
 
 export interface InlineQuickAddRowProps {
   value: string;
@@ -100,6 +100,8 @@ export function InlineQuickAddRow({
       onBlur={onBlur}
       onEscape={onCancel}
       joinPastedLines={joinPastedLines}
+      // A pasted list runs past the field's stock thousand characters.
+      {...joinPastedLines ? { maxLength: PASTED_LIST_MAX_LENGTH } : {}}
     />
   );
 

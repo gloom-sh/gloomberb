@@ -1,6 +1,6 @@
-import type { HeadlessPaneContext } from "../../../types/headless";
 import { filingFormMatches } from "../sec/forms";
-import { resolveHeadlessInstrument, resolveHeadlessIssuerListing } from "./headless-market-data";
+import { readIssuerListing, resolveHeadlessInstrument } from "./headless-market-data";
+import type { FreeRouteContext } from "./pro-lock-note";
 
 /**
  * Whether the SEC lists a filing of the form for the company, as
@@ -9,12 +9,12 @@ import { resolveHeadlessInstrument, resolveHeadlessIssuerListing } from "./headl
  * form, so one filing answers; the form is checked again here, as a server
  * without the filter sends the newest filing of any form.
  */
-export async function filesForm(symbol: string, form: string, context: HeadlessPaneContext): Promise<boolean> {
-  const [{ symbol: ticker }, listing] = await Promise.all([
-    resolveHeadlessInstrument(context, symbol),
-    resolveHeadlessIssuerListing(context, symbol),
-  ]);
-  // A listing abroad whose company is unknown cannot be matched to a registrant, and `filings` says so.
+export async function filesForm(symbol: string, form: string, context: FreeRouteContext): Promise<boolean> {
+  const { symbol: ticker, exchange } = await resolveHeadlessInstrument(context, symbol);
+  // A quote that could not be read says nothing of the company: this rejects and the check fails with it, so it is
+  // neither kept nor taken for an answer that the company files nothing, and the next one reads the quote again.
+  const listing = await readIssuerListing(symbol, exchange, context.marketData);
+  // A listing abroad whose quote names no company cannot be matched to a registrant, and `filings` says so.
   if (listing.exchange && !listing.name) return false;
   const { filings } = await context.apiClient.getCloudSecFilings(
     { ticker, ...listing, forms: [form], limit: 1 },

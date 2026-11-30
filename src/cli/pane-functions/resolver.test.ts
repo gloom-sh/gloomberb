@@ -23,6 +23,7 @@ import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
+import { appCommandPointer } from "../known-gaps";
 import { createMovedSymbolsProvider } from "../../test-support/moved-symbols";
 import type { CliListing } from "../listing-arg";
 import { getHeadlessPaneDefinition } from "./capabilities";
@@ -34,6 +35,8 @@ import { dividendYieldModule } from "../../plugins/builtin/dividend-yield";
 import { portfolioRiskHeadless } from "../../plugins/builtin/analytics/risk-headless";
 import { capabilityPluginState } from "./capabilities";
 import { newsWireModule } from "../../plugins/builtin/news/wire";
+import { holdersHeadless } from "../../plugins/builtin/holders/headless";
+import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import type { SeriesSource } from "../series-search";
 
@@ -251,6 +254,23 @@ test("a bank figure typed as a function (NIM, one slip from NI) is pointed at th
   }
   expect((await resolvePaneFunction(withNews, context, parsePaneFunctionArgs(["NIX", "JPM"])).catch((failure: Error) => failure))?.message)
     .toBe('Unknown function or pane "NIX". Did you mean NI (Topic News)?');
+});
+
+test("an app command's code (MCP, one slip from CMP) says where the app opens it and where its setup is, not CMP", async () => {
+  const compare: PaneTemplateDef = { ...template("CMP", "comparison", indices), label: "Comparison Chart" };
+  const withCompare: PaneFunctionCatalog = {
+    ...registry,
+    panes: new Map([...registry.panes, ["comparison", pane("comparison")]]),
+    paneTemplates: new Map([...registry.paneTemplates, ["comparison-pane", compare]]),
+  };
+  const error = await resolvePaneFunction(withCompare, context, parsePaneFunctionArgs(["mcp"]), { command: "shot" })
+    .then(() => null, (failure: unknown) => failure as UnknownPaneFunctionError);
+  expect(error?.message).toBe("MCP opens Connect an AI assistant (MCP) in the app; it is not a function the command line runs.");
+  expect(error?.details.split("\n")).toEqual(["Open it: run gloom and type MCP in the command bar (Ctrl+P).",
+    "Read its setup and the command for each client: gloom fn DOCS MCP"]);
+  expect(appCommandPointer("MCP")).toContain("gloom fn DOCS MCP");
+  expect((await resolvePaneFunction(withCompare, context, parsePaneFunctionArgs(["CPM", "NVDA"])).catch((failure: Error) => failure))?.message)
+    .toBe('Unknown function or pane "CPM". Did you mean CMP (Comparison Chart)?');
 });
 
 test("shot hands CDX, SOVR (or its alias WCDS) and IPO their argument as the params their pane opens on, never as a ticker", async () => {
@@ -527,4 +547,46 @@ test("a moved ticker whose new symbol cannot be resolved is read by that symbol 
   const renamed = await withRenamedTickers(context, args, { headless: { argument: { kind: "ticker" } } } as never, false);
   expect(renamed).toMatchObject({ arg: "DINO", listingNotes: ["HFC became DINO on 2022-03-15; showing DINO."] });
   expect(renamed).not.toHaveProperty("listing");
+});
+
+test("HDS on an HKEX line no 13F filing reports answers with its CCASS custody, and --view ccass asks for it outright", async () => {
+  // `fn HDS 0017:HKEX` exited 1 on "No holders on record" while `fn CCASS 0017:HKEX` listed 27 Nov's custody.
+  const holding = (partId: string, name: string, bucket: HkCcassStockPayload["holdings"][number]["bucket"], shares: number, pct: number, deltaShares: number, deltaPct: number) => (
+    { partId, ccassId: partId, name, bucket, shares, pct, prevShares: shares - deltaShares, deltaShares, deltaPct, lastChanged: "2026-11-27" });
+  const payload = {
+    code: "0017", symbol: "0017.HK", stockName: "NEW WORLD DEVELOPMENT CO LTD", asOfDate: "2026-11-27", ccassPct: 64.89, totalHoldings: 3,
+    holdings: [
+      holding("C00010", "CITIBANK N.A.", "foreign_custodian", 201_700_000, 8.01, 12_240_000, 0.49),
+      holding("C00019", "THE HONGKONG AND SHANGHAI BANKING", "foreign_custodian", 406_160_000, 16.14, 5_520_000, 0.22),
+      holding("B01451", "GOLDMAN SACHS (ASIA) SECURITIES LTD", "foreign_broker", 108_670_000, 4.32, -931_000, -0.04),
+    ],
+  } as HkCcassStockPayload;
+  const custody = spyOn(apiClient, "getHkCcassStock").mockResolvedValue(payload);
+  try {
+    const dataProvider = createTestDataProvider({
+      getHolders: async () => { throw new Error("NO_DATA"); },
+      getQuote: async () => createTestQuote({ symbol: "0017", currency: "HKD", price: 1.835, exchangeName: "HKEX", listingExchangeName: "HKEX", instrumentType: "EQUITY" }),
+    });
+    const hk = { ...context, dataProvider } as MarketContext;
+    const catalog: PaneFunctionCatalog = { ...registry, panes: new Map([["holders", pane("holders")]]),
+      paneTemplates: new Map([["holders-pane", template("HDS", "holders", holdersHeadless)]]) };
+    const run = async (args: string[]) => buildFunctionReport(
+      await resolvePaneFunction(catalog, hk, parsePaneFunctionArgs(args), { strictHeadlessOptions: true, tableSection: true }), hk, args[1]!);
+    const report = await run(["HDS", "0017:HKEX"]);
+    expect(report.text).toContain("No SEC 13F filing reports 0017:HKEX. Its CCASS custody follows");
+    expect(report.tables.tables[0]!.rows.map((row) => row.slice(0, 4))).toEqual([
+      ["C00019", "THE HONGKONG AND SHANGHAI BANKING", "Custodian", 406_160_000],
+      ["C00010", "CITIBANK N.A.", "Custodian", 201_700_000],
+      ["B01451", "GOLDMAN SACHS (ASIA) SECURITIES LTD", "Global PB", 108_670_000],
+    ]);
+    expect(report.text).toMatch(/C00010 +CITIBANK N\.A\. +Custodian +201\.70M +8\.01% +\+12\.24M +\+0\.49% +27 Nov 2026/);
+    expect(report.unavailableSymbols ?? []).toEqual([]);
+    expect(custody).toHaveBeenCalledWith("0017", expect.objectContaining({ limit: 25 }));
+    const asked = await run(["HDS", "0017:HKEX", "--view", "ccass", "--limit", "1"]);
+    expect(asked.text).not.toContain("No SEC 13F filing");
+    expect(asked.tables.tables[0]!.rows.map((row) => row[0])).toEqual(["C00019"]);
+    await expect(run(["HDS", "AAPL", "--view", "ccass"])).rejects.toThrow("CCASS custody covers HKEX listings");
+  } finally {
+    custody.mockRestore();
+  }
 });

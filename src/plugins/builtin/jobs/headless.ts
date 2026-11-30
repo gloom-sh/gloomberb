@@ -4,6 +4,7 @@ import type {
   HeadlessPaneDefinition,
 } from "../../../types/plugin";
 import { explainRefusal } from "../shared/cloud-denied";
+import { companyDataNotes } from "../../../types/company-from";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../utils/format";
 import { fetchJobs, fetchJobsMovers, type JobsCloudClient, type JobsCompanyState } from "./client";
 import { jobsLockNote } from "./lock-note";
@@ -140,6 +141,7 @@ function companyBundle(symbol: string, state: Exclude<JobsCompanyState, { kind: 
         })),
       },
     ],
+    ...(summary.companyFrom ? { notes: companyDataNotes(summary.companyFrom) } : {}),
     metadata: {
       symbol,
       companyName: summary.companyName,

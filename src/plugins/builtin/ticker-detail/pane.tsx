@@ -46,7 +46,7 @@ import { ResearchTabKeysProvider, useResearchTabKeysHost } from "./research-tab-
 import { ResearchTabNavigationProvider } from "./research-tab-navigation";
 import { usePluginAppActions } from "../../../public/react";
 import { useUtcDay } from "../../../react/auto-refresh";
-import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { RemoteUiShownScope, useRemoteUiNode } from "../../../remote/semantic-tree";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { ResearchTradeWorkspace } from "../broker-trading/dock";
 import { tickerAlertMenuItems } from "./alert-menu";
@@ -363,8 +363,8 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // A group opens on the view last chosen in it, as Fixed Income's sections do.
   const selectResearchGroup = useCallback((groupId: string) => {
     const group = groups.find((entry) => entry.id === groupId);
-    if (group) selectResearchTab(tickerResearchGroupView(group, rememberedView(group.id)));
-  }, [groups, rememberedView, selectResearchTab]);
+    if (group) selectResearchTab(tickerResearchGroupView(group, rememberedView(group.id), access.emailVerified));
+  }, [access.emailVerified, groups, rememberedView, selectResearchTab]);
   const { strip: tabStrip, rows: tabBarHeight } = usePaneTabs(!paneSettings.hideTabs && ticker ? {
     tabs: groupItems,
     activeValue: activeGroup?.id ?? null,
@@ -381,11 +381,11 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // group opens on it again. Landing on a group's own choice writes nothing.
   useEffect(() => {
     if (!showTabs || !activeGroup || activeGroup.views.length < 2) return;
-    if (tickerResearchGroupView(activeGroup, rememberedView(activeGroup.id)) === resolvedTabId) return;
+    if (tickerResearchGroupView(activeGroup, rememberedView(activeGroup.id), access.emailVerified) === resolvedTabId) return;
     // One the group never reopens on (Trade) leaves the remembered view as it was.
     if (tickerResearchGroupView(activeGroup, resolvedTabId) !== resolvedTabId) return;
     setGroupViews((current) => ({ ...(isRecord(current) ? current : {}), [activeGroup.id]: resolvedTabId }));
-  }, [activeGroup, rememberedView, resolvedTabId, setGroupViews, showTabs]);
+  }, [access.emailVerified, activeGroup, rememberedView, resolvedTabId, setGroupViews, showTabs]);
   const companySymbol = ticker && resolveTickerInstrumentKind(ticker, financials) === "equity"
     ? tickerHasListingSuffix(ticker.metadata.ticker) ? ticker.metadata.ticker : publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)
     : null;
@@ -519,7 +519,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                 height={contentHeight}
                 overflow="hidden"
               >
-                <PaneFooterScope active={isActive}>
+                <RemoteUiShownScope shown={isActive}><PaneFooterScope active={isActive}>
                   <NestedPaneTabs>
                     <ResearchTabNavigationProvider value={showTabs ? openResearchTab : null}>
                       <TickerResearchTab
@@ -530,7 +530,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                       />
                     </ResearchTabNavigationProvider>
                   </NestedPaneTabs>
-                </PaneFooterScope>
+                </PaneFooterScope></RemoteUiShownScope>
               </Box>
             );
           })}

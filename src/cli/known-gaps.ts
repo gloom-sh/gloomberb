@@ -511,23 +511,87 @@ export function commandPointerLeads(query: string): boolean {
   return findCommandPointer(query)?.leads === true;
 }
 
-/** The app's Send Feedback command (FB, FEEDBACK, BUG), which no function or CLI command does. */
-const FEEDBACK_NAMES = new Set(["fb", "feedback", "bug", "bugs", "idea", "ideas"]);
-const FEEDBACK_WORDS = new Set(["send", "report", "file", "submit", "give", "suggest", "a", "an"]);
+/**
+ * A command of the app's command bar that no function or CLI command is: Send Feedback (FB) and Connect an AI
+ * assistant (MCP). `catalog` finds one by its words (`catalog report bug`, `catalog codex mcp`); `fn` and `shot`
+ * by its code (`fn MCP`), so neither reads it as a slip from a function's code (CMP). Add a command here when its
+ * code is one people type at the command line.
+ */
+interface AppCommand {
+  /** The codes the command bar opens it with; the first is the one shown. */
+  codes: readonly string[];
+  label: string;
+  /** A catalog query names it with one of these words, and the rest of its words are among `words`. */
+  names: ReadonlySet<string>;
+  words: ReadonlySet<string>;
+  /** What to do without the app, or where its steps are written down. */
+  elsewhere: string;
+}
+
+const APP_COMMANDS: readonly AppCommand[] = [
+  {
+    codes: ["FB", "FEEDBACK", "BUG"],
+    label: "Send Feedback",
+    names: new Set(["fb", "feedback", "bug", "bugs", "idea", "ideas"]),
+    words: new Set(["send", "report", "file", "submit", "give", "suggest", "a", "an"]),
+    elsewhere: "open an issue at https://github.com/gloom-sh/gloomberb/issues",
+  },
+  {
+    codes: ["MCP"],
+    label: "Connect an AI assistant (MCP)",
+    names: new Set(["mcp"]),
+    words: new Set(["connect", "setup", "set", "up", "add", "server", "client", "an", "a", "ai", "assistant", "agent",
+      "claude", "code", "codex", "cursor", "to", "with", "gloom", "key", "for"]),
+    elsewhere: "read its setup and the command for each client: gloom fn DOCS MCP",
+  },
+];
 
 /**
- * The line `catalog` prints for a command of the app's command bar that is no
- * function: `catalog FB`, `catalog feedback` and `catalog report bug` name
- * Send Feedback, which the command bar opens as FB, and `catalog zoom` the
- * font size (FONT+, FONT-). Null for any other query. `search` leaves it out:
- * FB and ZM there are tickers.
+ * The command bar's commands that add a ticker to a list or take one off,
+ * which setup names ("Later: Ctrl+P, then AP"): no function, so `catalog AP`
+ * listed APPS and CATL for its letters.
+ */
+const LIST_COMMANDS: Record<string, { name: string; shell: string }> = {
+  AW: { name: "Add to Watchlist", shell: "watchlist add <watchlist> <ticker>" },
+  AP: { name: "Add to Portfolio", shell: "portfolio add <portfolio> <ticker>" },
+  RW: { name: "Remove from Watchlist", shell: "watchlist remove <watchlist> <ticker>" },
+  RP: { name: "Remove from Portfolio", shell: "portfolio remove <portfolio> <ticker>" },
+};
+
+/**
+ * The line `catalog` prints for a command of the app's command bar that is no function: `catalog FB`,
+ * `catalog report bug` and `catalog MCP` name it, with where the command bar opens it; `catalog AP` the list
+ * commands (`LIST_COMMANDS`) with their shell form; `catalog zoom` the font size (FONT+, FONT-). Null for any
+ * other query. `search` leaves it out: FB and ZM there are tickers.
  */
 export function appCommandPointer(query: string): string | null {
   const asked = words(query);
   // "zoom" is the font size in the catalog alone: `search zoom` is Zoom Communications, with no settings line.
   if (asked.includes("zoom") && asked.every((word) => word === "zoom" || FONT_SIZE_WORDS.has(word))) return FONT_SIZE_POINTER.line;
-  if (!asked.some((word) => FEEDBACK_NAMES.has(word)) || !asked.every((word) => FEEDBACK_NAMES.has(word) || FEEDBACK_WORDS.has(word))) return null;
-  return "Send Feedback: open the app (gloom) and run it from the command bar (Ctrl+P, FB), or open an issue at https://github.com/gloom-sh/gloomberb/issues";
+  const listCommand = asked.length === 1 ? LIST_COMMANDS[asked[0]!.toUpperCase()] : undefined;
+  if (listCommand) {
+    return `${listCommand.name}: in the app, run it from the command bar (Ctrl+P, then ${asked[0]!.toUpperCase()} <ticker>); from the shell, gloom ${listCommand.shell}.`;
+  }
+  const command = APP_COMMANDS.find(({ names, words: other }) => asked.some((word) => names.has(word))
+    && asked.every((word) => names.has(word) || other.has(word)));
+  return command
+    ? `${command.label}: open the app (gloom) and run it from the command bar (Ctrl+P, ${command.codes[0]}), or ${command.elsewhere}`
+    : null;
+}
+
+/**
+ * Why `fn` or `shot` opens nothing for an app command's code (`fn MCP`): what it opens and where, in place of
+ * the function codes it is a slip from. Null for any other name.
+ */
+export function appCommandStop(name: string): { message: string; details: string } | null {
+  const code = name.trim().toUpperCase();
+  const command = APP_COMMANDS.find(({ codes }) => codes.includes(code));
+  if (!command) return null;
+  return {
+    message: `${code} opens ${command.label} in the app; it is not a function the command line runs.`,
+    details: [`Open it: run gloom and type ${command.codes[0]} in the command bar (Ctrl+P).`,
+      `${command.elsewhere.charAt(0).toUpperCase()}${command.elsewhere.slice(1)}`].join("\n"),
+  };
 }
 
 /**

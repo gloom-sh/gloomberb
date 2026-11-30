@@ -5,11 +5,11 @@ import {
   type CloudCdsLevelsResponse,
   type CloudCdsResponse,
 } from "../../../api-client";
+import { debtIssuingEntity } from "../shared/debt-issuers";
 import type { CloudCdsHistoryParams } from "../../../api-client/paths";
 import { createTtlCache } from "../../../data/ttl-cache";
 import type { InstrumentSearchResult } from "../../../types/instrument";
 import {
-  cdsReferenceEntity,
   closestCoveredIssuers,
   coveredIssuerMatch,
   issuerNameOf,
@@ -161,7 +161,7 @@ async function resolveCdsIssuer(
   const ticker = TICKER_LIKE.test(query);
   const oneWord = !/\s/.test(query);
   if (!oneWord && query !== query.toLowerCase()) return { issuer: issuerNameOf(query), unmatched: null };
-  const referenceEntity = oneWord ? cdsReferenceEntity(query) : null;
+  const referenceEntity = oneWord ? debtIssuingEntity(query) : null;
   if (referenceEntity) return { issuer: referenceEntity, unmatched: null };
   const symbol = query.toUpperCase();
   let results: InstrumentSearchResult[] | null = null;

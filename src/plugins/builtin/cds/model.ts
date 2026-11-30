@@ -1,4 +1,5 @@
 import { formatDay, formatDayTime } from "../../../utils/day-format";
+import { debtIssuingEntity } from "../shared/debt-issuers";
 import type { CloudCdsHistoryPointPayload, CloudCdsLevelPayload, CloudCdsTradePayload } from "../../../api-client";
 import type { DataTableColumn, StatItem } from "../../../components";
 import type { TimeSeriesPoint } from "../../../time-series/types";
@@ -97,11 +98,34 @@ const LEGAL_NAME_NOISE = new Set([
  */
 const OBLIGATION_NOISE = new Set([
   "sr", "senior", "sub", "subordinated", "jr", "junior",
-  "nt", "nts", "note", "notes", "bd", "bds", "bond", "bonds",
-  "gtd", "guaranteed", "global", "medium", "term", "mtn", "emtn",
-  "144a", "regs", "s", "call",
+  "nt", "nts", "note", "notes", "bd", "bds", "bond", "bonds", "deb", "debs", "debenture", "debentures",
+  "gtd", "guaranteed", "global", "medium", "short", "long", "term", "mtn", "emtn", "ngn", "prred",
+  "secd", "secured", "unsecd", "unsecured", "non", "pfd", "preferred", "conv", "convertible",
+  "fixed", "fltg", "floating", "var", "rate", "to", "ser", "series", "tranche", "tr", "dtd",
+  "144a", "regs", "reg", "s", "call",
   "eur", "usd", "gbp", "jpy", "chf", "cad", "aud",
 ]);
+
+/**
+ * What only a bond's own description carries: a currency and coupon leading it
+ * (`EUR 1,125 GLENCORE CAPITA (REGS/32) 20-2028`), a coupon written as a
+ * percent (`1,208%16-031128 EMTN`, `ALSTOM 0PCT21 11012029`). The issuer such a
+ * line mentions is the bond's, spelled as its description shortens it, not the
+ * reference entity's name: the row is left to the codes that resolve it.
+ */
+const BOND_DESCRIPTION = /^(?:eur|usd|gbp|jpy|chf|cad|aud|sek|nok|dkk)\s+\d|%|\d+\s*pct\d*/i;
+
+/**
+ * A code where a name goes: an ISIN (`FR0013216926`, `US92332YAB74`), a
+ * nine-character CUSIP or RED pair code, or a six-character RED entity code
+ * (`HK5754`), each with a digit. The tape keys these into the issuer field
+ * when it has no name; shown as an issuer they read as a company that is none.
+ */
+const IDENTIFIER_NAME = /^(?:[A-Z]{2}[A-Z0-9]{9}\d|(?=[A-Z]*\d)[A-Z0-9]{9}|(?=[A-Z]*\d)[A-Z0-9]{6})$/;
+
+function isIdentifierName(name: string): boolean {
+  return IDENTIFIER_NAME.test(name.trim().toUpperCase());
+}
 
 /** Whole-string sentinels the feed sends instead of leaving the field empty. */
 const NAME_PLACEHOLDERS = new Set([
@@ -133,11 +157,14 @@ function identifiesIssuer(name: string): boolean {
     tokens.length === 0
     || NAME_PLACEHOLDERS.has(folded)
     || folded.startsWith("medium term note")
+    || BOND_DESCRIPTION.test(name.trim())
+    || isIdentifierName(name)
   ) return false;
   return tokens.some((token) => (
     !OBLIGATION_NOISE.has(token)
     && !LEGAL_NAME_NOISE.has(token)
-    && !/^\d+$/.test(token)
+    // Numbers, and series and tranche numbers (`SR NT SER 2024B`).
+    && !/^\d+[a-z]?$/.test(token)
   ));
 }
 
@@ -318,14 +345,15 @@ function tapeTime(trade: CloudCdsTradePayload): number | null {
 }
 
 /**
- * A reported issuer name is always trusted, even when the UPI underlier beside
- * it is generic. Otherwise the UPI name is used only when it names a company.
- * There is no third fallback: underlier IDs are opaque instrument codes, so
- * showing one would just be a different kind of fake issuer.
+ * A reported issuer name is trusted, even when the UPI underlier beside it is
+ * generic, unless it is a code keyed where the name goes (`XS2211997239`).
+ * Otherwise the UPI name is used only when it names a company. There is no
+ * third fallback: underlier IDs are opaque instrument codes, so showing one
+ * would just be a different kind of fake issuer.
  */
 function issuerOf(trade: CloudCdsTradePayload): string | null {
   const reported = trade.issuerName?.trim();
-  if (reported) return displayIssuerName(reported);
+  if (reported && !isIdentifierName(reported)) return displayIssuerName(reported);
   const underlier = trade.upiUnderlierName?.trim();
   return underlier && identifiesIssuer(underlier) ? displayIssuerName(underlier) : null;
 }
@@ -495,18 +523,33 @@ export function lastTradeOf(
 }
 
 /**
- * How current a CDS view is, the same at the end of `fn`, in the pane footer
- * and on a shot: dated by its last trade, never by when the tape was fetched,
- * with how many days that trade is behind:
- * `Source: DTCC · last trade 2026-10-09 · lag 2 days`.
+ * What `lastTradeOf` dated the view by: a print (`last trade`), or a day of
+ * the 5Y line after every print, which is a settlement price (`settlement`)
+ * or a level (`5Y level`). Goodyear's line ended on 27 Nov 2026 at the
+ * clearing house's settlement, a day without a print: its footer said
+ * `last trade 2026-11-27` while the last print was on the 25th.
  */
-export function cdsFreshness(lastTrade: number | string | null): HeadlessPaneFreshness {
+export function cdsObservationOf(
+  lastTrade: number | string | null,
+  points: readonly Pick<CloudCdsHistoryPointPayload, "date" | "kind">[] = [],
+): string {
+  if (typeof lastTrade !== "string") return "last trade";
+  return points.at(-1)?.kind === "settlement" ? "settlement" : "5Y level";
+}
+
+/**
+ * How current a CDS view is, the same at the end of `fn`, in the pane footer
+ * and on a shot: dated by its last trade, or the line's later day
+ * (`cdsObservationOf`), never by when the tape was fetched, with how many days
+ * that is behind: `Source: DTCC · last trade 2026-10-09 · lag 2 days`.
+ */
+export function cdsFreshness(lastTrade: number | string | null, observation = "last trade"): HeadlessPaneFreshness {
   return {
     source: "DTCC",
     // Public dissemination of swap trades, held back by rule for some trades.
     status: "delayed",
     dataset: true,
-    observation: "last trade",
+    observation,
     asOf: typeof lastTrade === "number" ? new Date(lastTrade).toISOString() : lastTrade,
     // The rows are a history, whose first entry is not stale data.
     oldest: null,
@@ -539,34 +582,6 @@ export function noTradesMessage({ query, issuer, days, unmatched = null }: {
 }
 
 /**
- * Listed companies whose CDS references another entity than the one their
- * shares trade as, usually the subsidiary or holding company that issues the
- * debt. The tape never names the listed parent, so its name would match no
- * trade. Every name here matches the entity's own spellings on the tape.
- */
-const CDS_REFERENCE_ENTITIES: Readonly<Record<string, string>> = {
-  CHTR: "CCO Holdings, LLC",
-  GNW: "Genworth Holdings, Inc.",
-  HLT: "Hilton Domestic Operating Company Inc.",
-  HRB: "Block Financial LLC",
-  HTZ: "The Hertz Corporation",
-  IHRT: "iHeartCommunications, Inc.",
-  MPW: "MPT Operating Partnership, LP",
-  NCLH: "NCL Corporation Ltd.",
-  NXST: "Nexstar Media Inc.",
-  OMF: "OneMain Finance Corporation",
-  PARA: "Paramount Global",
-  PSKY: "Paramount Global",
-  SIRI: "Sirius XM Radio LLC",
-  TMUS: "T-Mobile USA, Inc.",
-};
-
-/** The reference entity a ticker's CDS trades under, when it is not the listed company. */
-export function cdsReferenceEntity(symbol: string): string | null {
-  return CDS_REFERENCE_ENTITIES[symbol.trim().toUpperCase()] ?? null;
-}
-
-/**
  * What the pane asks for. A tracked ticker already carries its company name; an
  * untracked one, or one whose CDS references another entity, yields the bare
  * symbol, which the loader expands before it reaches the backend.
@@ -576,7 +591,7 @@ export function resolveIssuerQuery(
   ticker: TickerRecord | null,
 ): string | null {
   const bare = symbol?.trim().toUpperCase() || null;
-  if (bare && cdsReferenceEntity(bare)) return bare;
+  if (bare && debtIssuingEntity(bare)) return bare;
   return ticker?.metadata.name?.trim() || bare;
 }
 
@@ -920,6 +935,73 @@ export function spreadSummary(line: CdsSpreadLine): CdsSpreadSummary | null {
   };
 }
 
+/** A level this many days or more before the name's newest print is no longer read as its current level. */
+const STALE_LEVEL_DAYS = 5;
+
+/** The name's newest print, when it is materially newer than its 5Y level. */
+export interface CdsNewerPrint {
+  /** The print's execution time, ms. */
+  at: number;
+  /** Its New York trade date. */
+  date: string;
+  maturity: string | null;
+  /** Its quote in the level's unit, when it is on the 5Y contract and carries one: points upfront, or a spread. */
+  value: number | null;
+  unit: CdsQuoteUnit;
+  /** Days from the level's date to the print's. */
+  days: number;
+}
+
+/** The New York trade date of a print. */
+function newYorkDay(at: number): string {
+  return new Date(at).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+}
+
+/** Whether a print is on the 5Y contract: it matures four and a half to five and a half years after its trade. */
+function onFiveYearContract(trade: Pick<CdsTrade, "eventAt" | "maturity">): boolean {
+  const maturity = trade.maturity ? Date.parse(`${trade.maturity.slice(0, 10)}T00:00:00Z`) : Number.NaN;
+  if (!Number.isFinite(maturity)) return false;
+  const years = (maturity - trade.eventAt) / (365.25 * DAY_MS);
+  return years >= 4.5 && years <= 5.5;
+}
+
+/**
+ * The name's newest print when it is at least `STALE_LEVEL_DAYS` newer than
+ * its 5Y level: the figures then say the level is stale and name the print,
+ * rather than headline an old level as current. CSC Holdings' line stopped at
+ * 39.7 points on 11 Sep 2025 while its 5Y contract printed 83.9 points on
+ * 25 Nov 2026. The newest print on the 5Y contract gives a value in the
+ * level's unit (its points upfront, or its absolute amount over the notional
+ * for a name quoted upfront; its reported spread for one quoted in bp); a
+ * newer print only on other contracts dates the gap without one.
+ */
+export function newerPrintThanLevel(summary: Pick<CdsSpreadSummary, "date" | "unit"> | null, trades: readonly CdsTrade[]): CdsNewerPrint | null {
+  if (!summary) return null;
+  const levelDay = Date.parse(`${summary.date}T00:00:00Z`);
+  if (!Number.isFinite(levelDay)) return null;
+  const gap = (trade: CdsTrade) => Math.round((Date.parse(`${newYorkDay(trade.eventAt)}T00:00:00Z`) - levelDay) / DAY_MS);
+  const newer = trades.filter((trade) => gap(trade) >= STALE_LEVEL_DAYS).sort((a, b) => b.eventAt - a.eventAt);
+  const print = newer.find(onFiveYearContract) ?? newer[0];
+  if (!print) return null;
+  const quoted = !onFiveYearContract(print) ? null : summary.unit === "bp"
+    ? print.spreadBp
+    : print.pointsUpfront ?? (print.upfront != null && print.notional ? (Math.abs(print.upfront) / print.notional) * 100 : null);
+  return {
+    at: print.eventAt,
+    date: newYorkDay(print.eventAt),
+    maturity: print.maturity,
+    value: quoted != null && Number.isFinite(quoted) ? quoted : null,
+    unit: summary.unit,
+    days: gap(print),
+  };
+}
+
+/** `stale: 440 days before the newest print, 83.9 pts on 25 Nov 2026`, for a level `newerPrintThanLevel` found one after. */
+export function staleLevelText(newer: CdsNewerPrint, formatDate: (day: string) => string = formatDay): string {
+  const quote = newer.value == null ? "" : `${formatQuoted(newer.unit, newer.value)} on `;
+  return `stale: ${newer.days} days before the newest print, ${quote}${formatDate(newer.date)}`;
+}
+
 export type CdsNoLevelReason = "upfront-side-unknown";
 
 /**
@@ -939,11 +1021,18 @@ export function formatSpreadRange(unit: CdsQuoteUnit, range: NonNullable<CdsSpre
 }
 
 /** The pane's figures over its 5Y chart, from `spreadSummary`. */
-export function spreadFigures(line: CdsSpreadLine): StatItem[] {
+export function spreadFigures(line: CdsSpreadLine, trades: readonly CdsTrade[] = []): StatItem[] {
   const summary = spreadSummary(line);
   if (!summary) return [];
   const { unit } = summary;
-  const dated = summary.settlement ? `${formatDay(summary.date)} · ${SETTLEMENT_TEXT}` : formatDay(summary.date);
+  // A level well before the name's newest print says so beside its date, in the warning colour.
+  const newer = newerPrintThanLevel(summary, trades);
+  const day = newer ? `${formatDay(summary.date)} · stale` : formatDay(summary.date);
+  const dated = summary.settlement ? `${day} · ${SETTLEMENT_TEXT}` : day;
+  const stale = newer ? {
+    tone: "warning" as const,
+    detailVariants: [`${formatDay(summary.date)} · ${staleLevelText(newer)}`, dated],
+  } : {};
   return [
     unit === "pts"
       ? {
@@ -951,8 +1040,9 @@ export function spreadFigures(line: CdsSpreadLine): StatItem[] {
         label: "5Y upfront",
         value: formatPoints(summary.level),
         detail: summary.couponBp == null ? dated : `${dated} · ${formatBp(summary.couponBp)} coupon`,
+        ...stale,
       }
-      : { id: "spread", label: "5Y spread", value: formatBp(summary.level), detail: dated },
+      : { id: "spread", label: "5Y spread", value: formatBp(summary.level), detail: dated, ...stale },
     ...(summary.change1w != null ? [{ id: "1w", label: "1W", value: formatQuotedMove(unit, summary.change1w) }] : []),
     ...(summary.change1m != null ? [{ id: "1m", label: "1M", value: formatQuotedMove(unit, summary.change1m) }] : []),
     ...(summary.range ? [{

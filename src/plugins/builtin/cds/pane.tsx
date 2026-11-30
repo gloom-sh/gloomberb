@@ -48,6 +48,7 @@ import {
   sharedUpfrontCurrency,
   sharedTradeCoupon,
   cdsFreshness,
+  cdsObservationOf,
   formatBp,
   formatEventStamp,
   formatMaturity,
@@ -275,7 +276,7 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
   const charted = useMemo(() => unit === "pts" ? quotedPoints(line) : points.map((point) => ({ date: point.date, value: point.spreadBp })), [line, points, unit]);
   const shown = loading && !points.length
     ? [{ id: "spread", label: "5Y spread", value: MISSING_VALUE }]
-    : spreadFigures(line);
+    : spreadFigures(line, trades);
   const why = !points.length ? noLevelMessage(line.noLevelReason, null) : null;
   const moves = shown.filter((item) => item.id === "spread" || item.id === "1w" || item.id === "1m");
   // A coupon every print shares leaves the table; an upfront level already names its coupon.
@@ -289,9 +290,12 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
   const series = useMemo(() => [staticSeries(spreadChartPoints(charted), {
     id: "cds-5y", label: unit === "pts" ? "5Y upfront" : "5Y spread", color: colors.positive, calendarSpaced: true,
   })], [charted, unit]);
+  // Until a trade is picked the cursor rests, so the legend reads the line's last level, the one the figures quote:
+  // Goodyear's first trade row put 1021bp on 25 Nov under a 1013bp figure dated 27 Nov.
   const link = useChartTableSelection({
     rows: trades, getId: tradeKey, getDate: tradeDate,
-    selectedId: selectedId && trades.some((trade) => trade.id === selectedId) ? selectedId : trades[0]?.id ?? null,
+    selectedId: selectedId && trades.some((trade) => trade.id === selectedId) ? selectedId : null,
+    defaultId: trades[0]?.id ?? null,
     onSelect, focused,
   });
   return (
@@ -318,9 +322,9 @@ interface CdsPaneProps extends PaneProps {
  * The line `fn CDS` and `shot CDS` end with, from the same declaration:
  * `Source: DTCC · last trade 2026-10-09 · lag 2 days`.
  */
-function cdsStatusSegments(lastTrade: number | string | null): PaneFooterSegment[] {
+function cdsStatusSegments(lastTrade: number | string | null, observation?: string): PaneFooterSegment[] {
   if (lastTrade == null) return [];
-  const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade) });
+  const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade, observation) });
   const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
   return line ? [{ id: "cds-freshness", asOf: true, parts: line, variants: shorter }] : [];
 }
@@ -466,7 +470,8 @@ export function CdsPane({
   const lastTrade = tradesInFront
     ? lastTradeOf(visibleTrades, spreadPoints)
     : activity ? lastTradeOf(trades) : null;
-  const footerInfo = useMemo(() => cdsStatusSegments(lastTrade), [lastTrade]);
+  const observation = tradesInFront ? cdsObservationOf(lastTrade, spreadPoints) : undefined;
+  const footerInfo = useMemo(() => cdsStatusSegments(lastTrade, observation), [lastTrade, observation]);
   usePaneStatusFooter({
     registrationId: paneId,
     loading: status === "loading"

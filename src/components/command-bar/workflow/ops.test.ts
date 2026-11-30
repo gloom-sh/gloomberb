@@ -15,6 +15,7 @@ import { PluginOffError } from "../../../plugins/plugin-off";
 import { holdersModule } from "../../../plugins/builtin/holders";
 import { CCASS_MARKET_PANE_ID, CCASS_MARKET_TEMPLATE_ID } from "../../../plugins/builtin/holders/ccass-market-pane";
 import { insiderModule } from "../../../plugins/builtin/insider";
+import { openTypedDescription } from "../commands/direct/runtime";
 
 type TemplateDeps = Parameters<typeof createPaneTemplateOrThrow>[2];
 
@@ -125,6 +126,28 @@ test("command ticker resolution persists the verified future without switching t
   expect(resolved).toMatchObject({ symbol: "ES=F", source: "provider", created: true });
   expect(created[0]?.metadata).toMatchObject({ ticker: "ES=F", assetCategory: "FUTURE", currency: "USD", exchange: "CME" });
   expect(equity).toEqual(original);
+});
+
+// `DES SOL-USD` and Enter while its search was out (held 6 s): the bar stayed open, took the next key into its query
+// (`DES SOL-USDl`), and the pane opened under it, or not at all.
+test("a typed DES closes the bar before its ticker resolves, then opens it, or its search when none resolves", async () => {
+  const steps: string[] = [];
+  const run = (answer: Promise<string | null>) => openTypedDescription({
+    resolve: () => answer,
+    close: () => steps.push("close"),
+    open: (ticker) => steps.push(`open ${ticker}`),
+    search: () => steps.push("search"),
+  });
+  let settle!: (ticker: string | null) => void;
+  const held = run(new Promise((resolve) => { settle = resolve; }));
+  expect(steps).toEqual(["close"]);
+  settle("SOL-USD");
+  await held;
+  expect(steps).toEqual(["close", "open SOL-USD"]);
+  steps.length = 0;
+  await run(Promise.resolve(null));
+  await run(Promise.reject(new Error("search unreachable")));
+  expect(steps).toEqual(["close", "search", "close", "search"]);
 });
 
 describe("createPaneTemplateOrThrow", () => {

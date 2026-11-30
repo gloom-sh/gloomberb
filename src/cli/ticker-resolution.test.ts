@@ -257,6 +257,42 @@ test("batched answers that leave a symbol out, answer it with nothing, or come b
   expect(alone.quote.sort()).toEqual(["BBB", "CCC"]);
 });
 
+test("a list of US terminal codes asks its searches and changes in the first batches, not a small request per code", async () => {
+  // Rows of a pasted 300-name sheet: each code's search and change went out alone as its lookup reached it, about
+  // fifty change requests of one to four symbols that spent a signed-out caller's list allowance before the list did.
+  const codes = ["GT US Equity", "OPTU US Equity", "DISH US Equity", "PSKY US Equity", "SPR US Equity", "JWN US Equity"];
+  const symbols = codes.map((code) => code.split(" ")[0]!);
+  const row = (symbol: string) => ({ providerId: "test", symbol, name: `${symbol} Inc.`, exchange: "NYSE", currency: "USD", type: "Common Stock" });
+  const quote = (symbol: string) => createTestQuote({ symbol, name: `${symbol} Inc.`, listingExchangeName: "NYSE", exchangeName: "NYSE", lastUpdated: Date.now() });
+  const batches = { search: [] as string[][], changes: [] as string[][] };
+  const alone = { search: [] as string[], changes: [] as string[] };
+  const dataProvider = createTestDataProvider({
+    searchBatch: async (queries) => {
+      batches.search.push([...queries]);
+      return new Map(queries.map((query) => [query.toUpperCase(), symbols.includes(query.toUpperCase()) ? [row(query.toUpperCase())] : []]));
+    },
+    search: async (query) => {
+      alone.search.push(query);
+      return symbols.includes(query.toUpperCase()) ? [row(query.toUpperCase())] : [];
+    },
+    getTickerChangesBatch: async (asked) => {
+      batches.changes.push([...asked]);
+      return new Map(asked.map((symbol) => [symbol, null]));
+    },
+    getTickerChanges: async (symbol) => {
+      alone.changes.push(symbol);
+      return null;
+    },
+    getQuotesBatch: async (targets) => targets.map((target) => ({ target, quote: quote(target.symbol) })),
+    getQuote: async (symbol) => quote(symbol),
+  });
+  const results = await resolveTickersForCli(codes, tickerStore(), dataProvider, undefined, { retryWaitsMs: [] });
+  expect(results.map((result) => result.ticker?.metadata.ticker ?? result.error?.message)).toEqual(symbols);
+  expect(batches.changes).toEqual([symbols]);
+  expect(batches.search[0]).toEqual(expect.arrayContaining(symbols));
+  expect(alone).toEqual({ search: [], changes: [] });
+});
+
 test("a symbol whose company moved says where it trades now, as watchlist and portfolio adds print it; the symbol renamed into prints nothing", async () => {
   const fund = { providerId: "test", symbol: "FB", name: "ProShares S&P 500 Dynamic Daily Buffer ETF", exchange: "BATS", currency: "USD", type: "ETF" };
   const changes: Record<string, TickerChanges> = {
