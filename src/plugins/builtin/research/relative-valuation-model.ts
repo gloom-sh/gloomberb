@@ -111,7 +111,7 @@ const isCalendarDate = (value: unknown): value is string => typeof value === "st
  * 30 Nov 2026 served 25.8%, its quarter to July, beside statements through
  * October (28.3%): RV showed 25.8% "for" October.
  */
-export function quarterRevenueGrowth(
+function quarterRevenueGrowth(
   financials: Pick<TickerFinancials, "quarterlyStatements"> | null | undefined,
   served: number | null | undefined,
 ): { value: number; quarter: string | null } | null {

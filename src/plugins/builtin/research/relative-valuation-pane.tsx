@@ -14,6 +14,7 @@ import {
 import { choiceDialog, textPromptDialog } from "../../../components/ui";
 import { useOptionalDialog } from "../../../ui/dialog";
 import { isPlainKey } from "../../../utils/keyboard";
+import { logFailure } from "../../../utils/log-failure";
 import { FX_CURRENCIES } from "../fx-matrix/pairs";
 import type { PaneProps } from "../../../types/plugin";
 import { useAppSelector, usePaneInstance, usePaneTitle, useUpdatePaneSettings } from "../../../state/app/context";
@@ -436,10 +437,10 @@ export function RelativeValuationPane({ focused, width, height }: PaneProps) {
     updateSettings({ capCurrency: picked === DEFAULT_CAP_CURRENCY ? undefined : picked });
   }, [appBaseCurrency, capCurrenciesKey, capCurrency, dialog, updateSettings]);
   const hints = useMemo<PaneHint[]>(() => [
-    { id: "add", key: "a", label: "dd", title: "Add tickers", onPress: () => void addTickers() },
+    { id: "add", key: "a", label: "dd", title: "Add tickers", onPress: () => { addTickers().catch(logFailure("research.relative-valuation", "Add tickers failed")); } },
     ...(selectedRow && symbols.length > 1
       ? [{ id: "remove", key: "x", label: " remove", title: `Remove ${canonicalTickerKey(selectedRow.symbol)}`, onPress: removeSelected }] : []),
-    { id: "currency", key: "c", label: "urrency", title: "MCAP currency", onPress: () => void pickCurrency() },
+    { id: "currency", key: "c", label: "urrency", title: "MCAP currency", onPress: () => { pickCurrency().catch(logFailure("research.relative-valuation", "Pick MCAP currency failed")); } },
   ], [addTickers, pickCurrency, removeSelected, selectedRow, symbols.length]);
 
   const renderCell = useCallback((row: RelativeRow, column: RelativeColumn): DataTableCell => {
