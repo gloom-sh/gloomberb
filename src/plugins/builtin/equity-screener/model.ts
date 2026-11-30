@@ -845,12 +845,28 @@ const MEMBERSHIP_OPERATORS: ScreenOperator[] = ["eq", "present", "missing"];
 const CATEGORY_OPERATORS: ScreenOperator[] = ["in", "present", "missing"];
 
 /**
- * The screen fields a name that is not one most likely means: the same name
- * in another case or without its unit (`payoutRatio` is payoutRatioPercent),
- * or the start of one (`dividendGrowth` is the 1Y and 3Y fields).
+ * Words a field is looked for by that its label does not say (the glossary's names for the same measures), so typing
+ * `nrr`, `ndr`, `retention`, `fcf`, `rule of 40` or `saas` in the field list finds it.
+ */
+export const SCREEN_FIELD_KEYWORDS: Readonly<Partial<Record<string, readonly string[]>>> = {
+  kpiNrrPercent: ["nrr", "ndr", "net dollar retention", "dollar-based net retention", "retention", "saas"],
+  kpiArr: ["arr", "annual recurring revenue", "saas"],
+  kpiRpo: ["rpo", "backlog", "saas"],
+  kpiCrpo: ["crpo", "saas"],
+  fcfYieldPercent: ["fcf", "free cash flow", "saas"],
+  revenueGrowthPercent: ["rule of 40", "growth", "saas"],
+  operatingMarginPercent: ["rule of 40", "margin", "saas"],
+};
+
+/**
+ * The screen fields a name that is not one most likely means: the fields it names (SCREEN_FIELD_KEYWORDS: `nrr` is
+ * kpiNrrPercent), the same name in another case or without its unit (`payoutRatio` is payoutRatioPercent), or the
+ * start of one (`dividendGrowth` is the 1Y and 3Y fields).
  */
 function nearScreenFields(field: string): string[] {
-  const wanted = field.toLowerCase();
+  const wanted = field.toLowerCase().trim();
+  const named = Object.entries(SCREEN_FIELD_KEYWORDS).filter(([, words]) => words?.includes(wanted)).map(([id]) => id);
+  if (named.length > 0) return named.slice(0, 3);
   if (wanted.length < 4) return [];
   const fields = [...NUMERIC_FIELDS, ...CATEGORY_FIELDS] as readonly string[];
   const same = fields.filter((known) => [known.toLowerCase(), known.toLowerCase().replace(/percent$/, "")].includes(wanted)

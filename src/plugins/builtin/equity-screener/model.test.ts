@@ -111,6 +111,11 @@ test("a field typed without its unit or in part names the screen fields it means
   expect(criterion("payoutRatio")).toThrow('"payoutRatio" is not a screen field (did you mean payoutRatioPercent?)');
   expect(criterion("dividendGrowth")).toThrow("did you mean dividendGrowth1YPercent or dividendGrowth3YPercent or dividendGrowthYears?");
   expect(criterion("bogus")).toThrow('"bogus" is not a screen field: use a numeric field');
+  // The names a SaaS screen is typed with: retention, free cash flow and the Rule of 40's halves.
+  expect(criterion("nrr")).toThrow("did you mean kpiNrrPercent?");
+  expect(criterion("NDR")).toThrow("did you mean kpiNrrPercent?");
+  expect(criterion("fcf")).toThrow("did you mean fcfYieldPercent?");
+  expect(criterion("rule of 40")).toThrow("did you mean revenueGrowthPercent or operatingMarginPercent?");
 });
 
 test("thresholds accept scale suffixes and reject anything else", () => {

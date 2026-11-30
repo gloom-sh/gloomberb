@@ -230,6 +230,7 @@ function ScreenDetail({
   width: number;
   height: number;
 }) {
+  const locked = NUMERIC_FIELDS.filter((field) => row.metrics[field]?.access === "pro");
   return (
     <ScrollBox width={width} height={height} scrollY>
       <Box paddingX={1} flexDirection="column">
@@ -238,7 +239,8 @@ function ScreenDetail({
           value={`${row.symbol}:${row.exchange}`}
           detail={[row.currency, row.sector, row.industry].filter(Boolean).join(" \u00b7 ") || MISSING_VALUE}
         />
-        {NUMERIC_FIELDS.map((field) => {
+        {/* What the caller can read first; the fields Gloom Pro unlocks together at the end, named once. */}
+        {NUMERIC_FIELDS.filter((field) => row.metrics[field]?.access !== "pro").map((field) => {
           const metric = row.metrics[field];
           const stamp = metricDate(metric);
           // A grade's company note (graded on another line of the company) is said once, above the grades.
@@ -280,6 +282,13 @@ function ScreenDetail({
             </Fragment>
           );
         })}
+        {locked.length ? (
+          <WrappedDetailRows
+            label="Gloom Pro"
+            text={`${locked.length} ${locked.length === 1 ? "field needs" : "fields need"} Gloom Pro: ${locked.map((field) => screenLabel(field)).join(", ")}.`}
+            width={width}
+          />
+        ) : null}
       </Box>
     </ScrollBox>
   );
@@ -1080,6 +1089,8 @@ function EquityScreenView({
                       flexGrow: 1,
                       align: "left",
                     },
+                    // Each criterion's ×, as each Results filter chip has one.
+                    { id: "remove", label: "", width: 1, align: "right" },
                   ]}
                   items={criterionRows}
                   focused={focused && editing === null && !saveForm}
@@ -1093,7 +1104,17 @@ function EquityScreenView({
                     onChange: setSelectedCriterion,
                   }}
                   onActivate={(row) => setEditing(Number(row.id))}
-                  renderCell={(row) => {
+                  renderCell={(row, column) => {
+                    if (column.id === "remove")
+                      return {
+                        text: "×",
+                        color: colors.textDim,
+                        onMouseDown: (event: { stopPropagation?: () => void; preventDefault?: () => void }) => {
+                          event?.stopPropagation?.();
+                          event?.preventDefault?.();
+                          removeCriterionAt(Number(row.id));
+                        },
+                      };
                     // A symbol criterion also says which listed members the screener matched as another line, or not at all.
                     const listed = row.criterion.field === "symbol" && data
                       && screenDefinitionKey(data.definition) === screenDefinitionKey(definition)
