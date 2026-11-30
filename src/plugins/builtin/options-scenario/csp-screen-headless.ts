@@ -26,6 +26,10 @@ export type CspScreenReportRow = {
   midYield: number | null; bidYield: number | null; ivRank: number | null;
   earnings: string; earningsBeforeExpiry: boolean | null; earningsDate: string | null; spot: number | null; note: string | null;
   optionQuotesAt?: string | null; underlyingQuoteAt?: string | null;
+  /** What Spot is (`implied by option quotes`, `last price`, `after hours`), and the New York date DTE counts from. */
+  spotBasis: string | null; valuationDate: string | null;
+  /** The currency its prices are in. */
+  currency: string | null;
 };
 
 function quoteTimeFields(times: ScenarioQuoteTimes | undefined) {
@@ -47,6 +51,7 @@ export function cspScreenReportRow(row: CspScreenRow): CspScreenReportRow {
     bidYield: exportPercent(csp?.quote?.bidAnnualizedYield), ivRank: row.ivRank,
     earnings: cspEarningsText(csp), earningsBeforeExpiry: csp ? csp.earnings.beforeExpiry : null, earningsDate: csp?.earnings.date ?? null,
     spot: csp?.spot ?? null, note: row.note, ...quoteTimeFields(row.quoteTimes),
+    spotBasis: csp?.spotBasis ?? null, valuationDate: csp?.valuationDate ?? null, currency: csp?.currency || null,
   };
 }
 
@@ -69,6 +74,18 @@ const COLUMNS: HeadlessPaneColumn[] = [
   { key: "earnings", header: "Earnings", textFormat: (_value, row) => cspEarningsCell(row) },
 ];
 const NOTE: HeadlessPaneColumn = { key: "note", header: "Note", underRow: true };
+/**
+ * What Spot and DTE are measured from, after every column an export had
+ * before them: the spot is the one the option quotes imply when the trade is
+ * seeded at their mids, not the equity's own print, and DTE counts calendar
+ * days from the quote's New York date, not today's.
+ */
+const BASIS_COLUMNS: HeadlessPaneColumn[] = [
+  { key: "spotBasis", header: "Spot basis" },
+  { key: "valuationDate", header: "DTE from" },
+];
+/** Each exported row names its ticker, the currency its prices are in and its own option quotes' time, never another name's. */
+const ROW_IDENTITY = { rowSymbolKey: "symbol", rowUnitKey: "currency", rowAsOfKey: "optionQuotesAt", interval: "snapshot" } as const;
 const EXPORT_ONLY: HeadlessPaneColumn[] = [
   { key: "wide", header: "Wide spread", format: (value) => value === true ? "yes" : value === false ? "no" : "" },
   { key: "earningsBeforeExpiry", header: "Earnings before expiry", format: (value) => value === true ? "yes" : value === false ? "no" : "unknown" },
@@ -113,6 +130,7 @@ export type StrategyScreenReportRow = {
   returnPerYear: number | null; rewardRisk: number | null; ivRank: number | null; spread: number | null; wide: boolean | null;
   earnings: string; earningsBeforeExpiry: boolean | null; earningsDate: string | null; spot: number | null; note: string | null;
   optionQuotesAt?: string | null; farOptionQuotesAt?: string | null; underlyingQuoteAt?: string | null;
+  spotBasis: string | null; valuationDate: string | null; currency: string | null;
 };
 
 export function strategyScreenReportRow(row: StrategyScreenRow): StrategyScreenReportRow {
@@ -128,6 +146,7 @@ export function strategyScreenReportRow(row: StrategyScreenRow): StrategyScreenR
     ivRank: row.ivRank, spread: exportPercent(trade?.quote?.spreadOfMid), wide: trade?.quote ? row.wideSpread : null,
     earnings: cspEarningsText(trade), earningsBeforeExpiry: trade ? trade.earnings.beforeExpiry : null, earningsDate: trade?.earnings.date ?? null,
     spot: trade?.spot ?? null, note: row.note, ...quoteTimeFields(row.quoteTimes),
+    spotBasis: trade?.spotBasis ?? null, valuationDate: trade?.valuationDate ?? null, currency: trade?.position.currency || null,
   };
 }
 
@@ -168,7 +187,8 @@ function strategyScreenColumns(strategy: ScreenFamily): { text: HeadlessPaneColu
   return {
     text: [...lead, ...body, breakEven, ...odds, NOTE],
     exported: [...lead, ...farExpiry, ...body, breakEven, { key: "secondBreakEven", header: "Second break-even", format: priceCell }, ...odds,
-      ...toExpiry, ...EXPORT_ONLY, ...(strategy === "calendar" ? [{ key: "farOptionQuotesAt", header: "Far option quotes (UTC)" }] : []), NOTE],
+      ...toExpiry, ...EXPORT_ONLY, ...(strategy === "calendar" ? [{ key: "farOptionQuotesAt", header: "Far option quotes (UTC)" }] : []), NOTE,
+      ...BASIS_COLUMNS],
   };
 }
 
@@ -236,9 +256,10 @@ export const cspScreenHeadless: HeadlessPaneDefinition<"rows"> = {
     const unavailable = screen.rows.filter((row) => !row.csp);
     return {
       freshness: screen.freshness,
-      columns: [...COLUMNS, ...EXPORT_ONLY, NOTE],
+      columns: [...COLUMNS, ...EXPORT_ONLY, NOTE, ...BASIS_COLUMNS],
       textColumns: [...COLUMNS, NOTE],
       rows: screen.rows.map(cspScreenReportRow),
+      ...ROW_IDENTITY,
       complete: unavailable.length === 0 && !screen.ivRankError,
       unavailableSymbols: unavailable.map((row) => row.symbol),
       errors: screen.ivRankError ? [`IV rank unavailable: ${screen.ivRankError}`] : [],
@@ -265,6 +286,7 @@ async function loadStrategyReport(
     columns: columns.exported,
     textColumns: columns.text,
     rows: screen.rows.map(strategyScreenReportRow),
+    ...ROW_IDENTITY,
     complete: unavailable.length === 0 && !screen.ivRankError,
     unavailableSymbols: unavailable.map((row) => row.symbol),
     errors: screen.ivRankError ? [`IV rank unavailable: ${screen.ivRankError}`] : [],

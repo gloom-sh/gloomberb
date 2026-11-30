@@ -4,6 +4,7 @@ import { createManualFrameDriver, DataFrameScheduler } from "../frame-scheduler"
 import { MarketDataCoordinator, savedCopyEntryAt } from "./index";
 import { ApiRequestError } from "../../api-client/errors";
 import { MemoryResourceStore } from "../../data/memory-resource-store";
+import { CachedQuery } from "../../data/cached-query";
 import { setSavedCopyStore } from "../../data/pane-saved-copies";
 import type { DataProvider, QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { InstrumentSearchResult } from "../../types/instrument";
@@ -253,6 +254,38 @@ describe("MarketDataCoordinator", () => {
     expect(firstOptions.error?.reasonCode).toBe("NO_DATA");
     expect(secondOptions.error?.reasonCode).toBe("NO_DATA");
     expect(optionsCalls).toBe(1);
+  });
+
+  it("a caller that values a chain waits for a stale stored copy's refresh, joining the one the app started", async () => {
+    // The app revalidates in the background: a stored chain past its stale time answers at once while it is read again.
+    const stale = { underlyingSymbol: "AVGO", expirationDates: [1_798_675_200], calls: [], puts: [], asOf: "2026-11-27T18:15:00.000Z" };
+    const fresh = { ...stale, asOf: "2026-11-30T15:00:00.000Z" };
+    let fetches = 0;
+    let release: () => void = () => {};
+    const query = new CachedQuery({
+      read: () => ({ value: stale, fetchedAt: 1, staleAt: 2, expiresAt: Number.MAX_SAFE_INTEGER, source: "test" }),
+      fetch: async () => {
+        fetches += 1;
+        await new Promise<void>((resolve) => { release = resolve; });
+        return { value: fresh, fetchedAt: Date.now(), staleAt: Number.MAX_SAFE_INTEGER, expiresAt: Number.MAX_SAFE_INTEGER, source: "test" };
+      },
+    });
+    const provider = { ...createProvider(), revalidatesInBackground: true, getCachedQuery: () => query } as unknown as DataProvider;
+    const coordinator = new MarketDataCoordinator(provider);
+    const request = { instrument: { symbol: "AVGO", exchange: "NASDAQ" } };
+
+    const shown = await coordinator.loadOptions(request);
+    expect(shown.data?.asOf).toBe(stale.asOf);
+    expect(shown.staleAt).toBe(2);
+    const valued = coordinator.loadOptions(request, { current: true });
+    for (let tick = 0; tick < 50 && fetches === 0; tick += 1) await Promise.resolve();
+    release();
+    const current = await valued;
+    expect(current.data?.asOf).toBe(fresh.asOf);
+    expect(current.staleAt).toBe(Number.MAX_SAFE_INTEGER);
+    // One read: the valued load joined the refresh the shown one started.
+    expect(fetches).toBe(1);
+    coordinator.destroy();
   });
 
   it("force refreshes an options chain for periodic Greeks and IV updates", async () => {

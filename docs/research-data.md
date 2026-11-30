@@ -1281,9 +1281,11 @@ KO's November 20, 2026 85 put at 0.67/0.72, valued on 2026-10-13: cash secured 8
 | Mid yield/yr, Bid yield/yr | the annualised yield at the quote midpoint and at the bid |
 | Spread | (ask - bid) / mid; over `--max-spread` (10%) it is marked `wide` |
 | IVR | the 30-day IV rank against the prior 52 weeks of stored closes, as VCA and HIVG read it; `--` with the reason in the notes when IV history has none |
-| Earnings | `before` or `after` with the date of the calendar's next report, `unknown` without one, `unavailable` when the calendar could not be read |
+| Earnings | the date of the calendar's next report and whether it falls before the expiry or after it (`09 Dec pre-exp`, `09 Dec post-exp` in the pane and the text report; `2026-12-09 before expiry` in exports), `unknown` without one, `unavailable` when the calendar could not be read |
 
-Names are ranked by annualised yield at the bid, highest first: a wide spread costs a seller the difference between the mid and the bid, so a name priced rich only at the mid does not rank first. A wide put is ranked with the rest and flagged; a name with no chain, no quoted put or no rate to value it by is listed after the ranked ones with the reason. Up to 20 names; `--csv` writes the percents as numbers with `wide spread` and `earnings before expiry` as yes/no columns. The screen reads the chains, quotes and rates OSA reads, and its closing line dates it by the underlying quotes.
+Names are ranked by annualised yield at the bid, highest first: a wide spread costs a seller the difference between the mid and the bid, so a name priced rich only at the mid does not rank first. A wide put is ranked with the rest and flagged; a name with no chain, no quoted put or no rate to value it by is listed after the ranked ones with the reason. Up to 20 names; `--csv` writes the percents as numbers with `wide spread` and `earnings before expiry` as yes/no columns, `Spot basis` (the spot the option quotes imply, or the last print and its session) and `DTE from` (the New York date days to expiry count from), and names each row's ticker, currency and own option quotes' time in `symbol_or_series`, `currency_or_unit` and `as_of`. The screen reads the chains, quotes and rates OSA reads, and its closing line dates it by the underlying quotes.
+
+A chain the app holds past its stale time is read again before a name is ranked on it, never ranked as it stands. A name's row then says why it has no put: `no chain` when none is listed or the expiry is past, `retry` when the data service did not answer (its note says when to ask again), and `stale` when the copy the app holds is out of date and reading it again failed.
 
 #### Options strategy screen
 

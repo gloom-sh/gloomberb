@@ -807,14 +807,20 @@ export class MarketDataCoordinator {
     return readsInBatches(this.dataProvider, "getOptionsChain");
   }
 
-  /** `batch`: one of many expiries asked at once, from a source that batches them (`batchesOptions`). */
+  /**
+   * `batch`: one of many expiries asked at once, from a source that batches them (`batchesOptions`).
+   * `current`: the caller ranks or values the chain, so a stored copy past its stale time waits for
+   * the refresh it starts (or joins the one already running) rather than standing in while the app
+   * reads it again in the background. One read either way; a refresh that fails leaves its error on
+   * the entry beside the stored copy.
+   */
   async loadOptions(
     request: OptionsRequest,
-    options: { forceRefresh?: boolean; batch?: boolean } = {},
+    options: { forceRefresh?: boolean; batch?: boolean; current?: boolean } = {},
   ): Promise<QueryEntry<OptionsChain>> {
     const key = buildOptionsKey(request);
     this.rememberReload(key, this.optionsStore, () => this.loadOptions(request, { batch: options.batch }));
-    const loadingKey = options.forceRefresh ? `${key}|refresh` : key;
+    const loadingKey = options.forceRefresh ? `${key}|refresh` : options.current ? `${key}|current` : key;
     const existing = this.optionsLoads.get(loadingKey);
     if (existing) return existing;
     const load = async (): Promise<QueryEntry<OptionsChain>> => {
@@ -845,7 +851,7 @@ export class MarketDataCoordinator {
         }
       }
       const context = { ...toMarketDataContext(request.instrument), ...(options.batch ? { batch: true } : {}) };
-      return this.loadCachedQuery("getOptionsChain", [request.instrument.symbol, request.instrument.exchange, request.expirationDate, context], key, this.optionsStore, options.forceRefresh, (value) => value.expirationDates.length === 0) ?? loadOptionsEntry({
+      return this.loadCachedQuery("getOptionsChain", [request.instrument.symbol, request.instrument.exchange, request.expirationDate, context], key, this.optionsStore, options.forceRefresh, (value) => value.expirationDates.length === 0, options.current) ?? loadOptionsEntry({
         dataProvider: this.dataProvider,
         forceRefresh: options.forceRefresh,
         batch: options.batch,
@@ -938,6 +944,8 @@ export class MarketDataCoordinator {
     store: QueryStore<CachedAssetValue<K>>,
     force = false,
     isEmpty: (value: CachedAssetValue<K>) => boolean = (value) => value == null,
+    /** Wait for a stale copy's refresh even where the provider revalidates in the background (`loadOptions`' `current`). */
+    current = false,
   ): Promise<QueryEntry<CachedAssetValue<K>>> | undefined {
     if (this.destroyed) return Promise.resolve(store.get(key));
     const query = this.dataProvider.getCachedQuery?.(method, args);
@@ -988,7 +996,7 @@ export class MarketDataCoordinator {
     };
     // A CLI report exits before a background refresh lands, so it would
     // print a stale entry (options chains stay stored for two days).
-    return query.load({ force, background: this.dataProvider.revalidatesInBackground ?? true }).then(
+    return query.load({ force, background: !current && (this.dataProvider.revalidatesInBackground ?? true) }).then(
       () => settle(true),
       () => settle(false),
     );

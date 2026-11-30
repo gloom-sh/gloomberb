@@ -48,7 +48,7 @@ const COLUMNS: DataTableColumn[] = [
   { id: "midYield", label: "Mid yield/yr", width: 12, align: "right" },
   { id: "bidYield", label: "Bid yield/yr", width: 12, align: "right" },
   { id: "ivRank", label: "IVR", width: 4, align: "right" },
-  { id: "earnings", label: "Earnings", width: 13, align: "left" },
+  { id: "earnings", label: "Earnings", width: 15, align: "left" },
 ];
 
 /** At a narrow width the put screen keeps the put, its yield and its risks; its expiry and the mid's yield give way first. */
@@ -80,7 +80,7 @@ const tradeColumns = (strategy: ScreenFamily, tradeColumnWidth: number): DataTab
       : { id: "rewardRisk", label: "Reward/risk", width: 9, align: "right", title: "Max gain over max loss" },
     { id: "ivRank", label: "IVR", width: 4, align: "right" },
     { id: "spread", label: "Spread", width: 11, align: "right" },
-    { id: "earnings", label: "Earnings", width: 13, align: "left" },
+    { id: "earnings", label: "Earnings", width: 15, align: "left" },
   ];
 };
 /**
@@ -245,7 +245,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       case "midYield": return { text: percentText(row.midYield, 2), color: colors.textDim };
       case "bidYield": return { text: percentText(row.bidYield, 2), color: colors.positive };
       case "ivRank": return { text: typeof row.ivRank === "number" ? row.ivRank.toFixed(0) : MISSING_VALUE };
-      // The export keeps the flag with the ISO day (`before 2026-11-04`), or the word for none.
+      // The export keeps the ISO day with the flag (`2026-11-04 before expiry`), or the word for none.
       case "earnings": return { text: cspEarningsCell(row), value: String(row.earnings), color: row.earningsBeforeExpiry === true ? colors.warning : colors.textDim };
       default: return { text: "" };
     }
@@ -320,9 +320,10 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
   const firstSymbol = shownRows[0]?.symbol ?? "";
   const selectedSymbol = selected ?? firstSymbol;
   const selection = { kind: "id" as const, selectedId: selectedSymbol, getId: (row: { symbol: string }) => row.symbol, onChange: (id: string) => setSelected(id) };
-  // The selected name's whole reason, under the table: the row has room for its few words only.
+  // The selected name's whole reason, under the table: the row has room for its few words only. Its quote
+  // times name it too, as each name's chain is read at its own time, never one time for the screen.
   const rowNote = (row: ScreenRow | TradeRow) => row.source.note ? `${row.symbol}: ${row.source.note}`
-    : row.source.quoteTimes ? scenarioQuoteTimesLabel(row.source.quoteTimes) : null;
+    : row.source.quoteTimes ? `${row.symbol}: ${scenarioQuoteTimesLabel(row.source.quoteTimes)}` : null;
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {tabStrip}
     <QueryBar width={width} filters={filters} meta={strategy === "csp" ? undefined : STRATEGY_MONEY_UNIT} />
