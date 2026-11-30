@@ -966,7 +966,7 @@ export function spreadSummary(line: CdsSpreadLine): CdsSpreadSummary | null {
 }
 
 /** A level this many days or more before the name's newest print is no longer read as its current level. */
-export const STALE_LEVEL_DAYS = 5;
+const STALE_LEVEL_DAYS = 5;
 
 /** The name's newest print, when it is materially newer than its 5Y level. */
 export interface CdsNewerPrint {

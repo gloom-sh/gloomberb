@@ -257,13 +257,13 @@ const SIGNED_OUT_ALLOWANCE = {
 } as const;
 
 /** The allowances a list's lookups keep to (`SIGNED_OUT_ALLOWANCE`). */
-export interface ListAllowances {
+interface ListAllowances {
   shared: RequestAllowance;
   listLookups: RequestAllowance;
 }
 
 /** Fresh allowances of a signed-out caller, for one command. */
-export function signedOutAllowances(): ListAllowances {
+function signedOutAllowances(): ListAllowances {
   const { shared, listLookups } = SIGNED_OUT_ALLOWANCE;
   return {
     shared: new RequestAllowance(shared.units, shared.windowMs),
@@ -374,7 +374,7 @@ const NO_QUOTE = Symbol("no quote");
  * search, quote and ticker change request waits for its cost to fit them, so
  * a pasted list of hundreds of names is never refused for its rate.
  */
-export function listLookups(dataProvider: DataProvider, { allowances = null }: { allowances?: ListAllowances | null } = {}): DataProvider {
+function listLookups(dataProvider: DataProvider, { allowances = null }: { allowances?: ListAllowances | null } = {}): DataProvider {
   // A command with every symbol saved already looks them up with no source at all.
   if (!dataProvider) return dataProvider;
   const searches = new Map<string, { limit: number; rows: InstrumentSearchResult[] }>();
