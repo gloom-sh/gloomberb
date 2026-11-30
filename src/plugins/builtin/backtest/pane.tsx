@@ -36,6 +36,7 @@ import { BACKTEST_PRESETS, DEFAULT_PRESET, lookbackYears, resolveRules, strategy
 import { backtestPriceUnit, backtestReport } from "./report";
 import { parseRule } from "./rules";
 import { continuationNote, runHistoryBacktest, type HistoryBacktestResult } from "./window";
+import { dailyBarQuoteKey } from "../../../time-series/daily-bar-state";
 
 const TABS = [{ value: "summary", label: "Summary" }, { value: "trades", label: "Trades" }];
 // Growth multiples on a log axis keep a 140x run and a flat decade readable together.
@@ -118,15 +119,21 @@ export function BacktestPane({ width, height, focused }: PaneProps) {
   const costBps = Math.min(100, Math.max(0, Number(costText) || 0));
   const runWindow = useMemo(() => ({ end: typeof endText === "string" ? endText.trim() || null : null, includePartial: includePartial === true }),
     [endText, includePartial]);
+  // The quote places a bar flagged partial on its venue's clock; only what decides that reruns the test, not every tick.
+  const listingQuote = financials?.quote;
+  const listingQuoteRef = useRef(listingQuote);
+  listingQuoteRef.current = listingQuote;
+  const barQuoteKey = dailyBarQuoteKey(listingQuote);
   const run = useMemo((): { result: HistoryBacktestResult | null; error: string | null } => {
     if (!history.data || !rules.entry || !rules.exit) return { result: null, error: null };
     try {
-      const options = { lookbackYears: lookbackYears(lookback), costBps, ...runWindow };
+      const options = { lookbackYears: lookbackYears(lookback), costBps, ...runWindow,
+        listing: instrument ? { symbol: instrument.symbol, exchange: instrument.exchange, quote: listingQuoteRef.current } : null, now: Date.now() };
       return { result: runHistoryBacktest(history.data, rules.entry, rules.exit, options), error: null };
     } catch (error) {
       return { result: null, error: error instanceof Error ? error.message : "Backtest failed" };
     }
-  }, [history.data, rules, lookback, costBps, runWindow]);
+  }, [history.data, rules, lookback, costBps, runWindow, instrumentKey, barQuoteKey]);
   const result = run.result;
   const continuation = instrument ? continuationNote(instrument.symbol, instrument.exchange, history.data?.rollNote) : null;
   const quote = financials?.quote ?? { currency: ticker?.metadata.currency, instrumentType: ticker?.metadata.assetCategory };

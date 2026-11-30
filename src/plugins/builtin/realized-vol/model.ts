@@ -1,11 +1,12 @@
 import { barsPerYear, currencyPairInstrument, type BarsPerYear } from "../../../market-data/bars-per-year";
-import type { PricePoint } from "../../../types/financials";
+import type { PricePoint, Quote } from "../../../types/financials";
 import {
   REALIZED_VOLATILITY_WINDOWS, realizedVolatilityCadenceIssue, realizedVolatilityResult, rollingRealizedVolatility, volatilityCone,
   type RealizedVolatilityEstimator, type RollingRealizedVolatilityPoint, type VolatilityConeStatistics,
 } from "../shared/volatility";
 import type { SurfaceExpiry, SurfaceSnapshot } from "../vol-surface/model";
-import { formingBarsState, isFormingBar } from "../shared/forming-bars";
+import { formingBarsState, formingBarsStep } from "../shared/forming-bars";
+import { VERIFIED_CLOSE_TEXT } from "../../../time-series/daily-bar-state";
 import { rollAdjustedHistory } from "../../../market-data/futures-roll-returns";
 
 export interface RealizedVolatilityModel {
@@ -34,10 +35,19 @@ export interface RealizedVolatilityModel {
   historyNote: string | null;
   /**
    * The newest session left out while it is not final, as BT leaves it out:
-   * "2026-10-30 is still forming (partial) and left out: the estimates run
-   * through 2026-10-29, the last complete session". Null when every bar is final.
+   * "2026-10-30 is today so far (partial) and left out: the estimates run
+   * through 2026-10-29, the last complete session", or for a session that has
+   * ended with its bar still flagged partial "2026-11-27 is not final
+   * (partial) and left out: ...". Null when every bar is final.
    */
   formingNote: string | null;
+  /**
+   * What the newest bar the estimates use is when it is a US cash close the
+   * quote verifies at the bell, which close-to-close reads alone: "regular-
+   * session close price verified (not full daily bars)", as GR and CORR say it.
+   * Null otherwise.
+   */
+  closeNote: string | null;
   /** A continuous future's estimates read within one contract at each roll: "rolls back-adjusted" (rollAdjustedHistory). Null for anything else. */
   rollNote: string | null;
 }
@@ -58,6 +68,13 @@ export interface RealizedVolatilityProjectionOptions {
   windows?: readonly number[];
   /** The cone's rows, and the windows a short history or a failed estimate is said for: every standard window when left out. */
   coneWindows?: readonly number[];
+  /**
+   * The listing's quote, which places a bar flagged partial on its venue's
+   * clock and can verify a US cash close at the bell (dailyBarState).
+   */
+  quote?: Quote | null;
+  /** When the bars are read: what decides whether a partial bar's session still trades. */
+  now?: number;
 }
 
 function lookbackCutoff(date: Date, years: number): number {
@@ -95,14 +112,18 @@ export function projectRealizedVolatility(
     dates.set(date.getTime(), { ...point, date });
   }
   const served = [...dates.entries()].sort(([a], [b]) => a - b).map(([, point]) => point);
-  // A session still trading moves every estimate it is in until it ends: left out, as BT leaves it out, and said.
-  const forming = served.filter(isFormingBar);
-  const history = forming.length ? served.filter((point) => !isFormingBar(point)) : served;
+  // A bar that is not final moves every estimate it is in until it is: left out, as BT leaves it out, and said.
+  // Close-to-close reads closes alone, so a US cash close the quote verifies at the bell stays, as a close only.
+  const step = formingBarsStep(served, { listing: { symbol: options.symbol, exchange: options.exchange, quote: options.quote },
+    now: options.now, closesOnly: estimator === "close-to-close" });
+  const verified = new Set(step.verifiedCloses);
+  const history = step.bars.map((point) => verified.has(point) ? { date: point.date, close: point.close } : point);
   const asOf = history.at(-1)?.date ?? null;
   const day = (date: Date) => date.toISOString().slice(0, 10);
-  const formingNote = forming.length === 0 ? null
-    : `${forming.map((point) => day(point.date)).join(", ")} ${formingBarsState(forming)} and left out`
+  const formingNote = step.left.length === 0 ? null
+    : `${step.left.map(({ bar }) => day(bar.date)).join(", ")} ${formingBarsState(step.left)} and left out`
       + `${asOf ? `: the estimates run through ${day(asOf)}, the last complete session` : ""}`;
+  const closeNote = verified.size > 0 && verified.has(step.bars.at(-1)!) ? VERIFIED_CLOSE_TEXT : null;
   const cutoff = asOf ? lookbackCutoff(asOf, lookbackYears) : 0;
   const cadenceIssue = realizedVolatilityCadenceIssue(history);
   if (cadenceIssue) warnings.push(cadenceIssue);
@@ -135,7 +156,7 @@ export function projectRealizedVolatility(
       : "the long windows' cone covers part of the lookback"}`;
   return { symbol: options.symbol.trim().toUpperCase(), estimator, lookbackYears, windows,
     history: visible, series: visibleSeries, cone, asOf, barsPerYear: barsPerYear(history.map((point) => point.date), instrument),
-    warnings: [...new Set(warnings)], shortWindows, historyNote, formingNote, rollNote: cadenceIssue ? null : returns.note };
+    warnings: [...new Set(warnings)], shortWindows, historyNote, formingNote, closeNote, rollNote: cadenceIssue ? null : returns.note };
 }
 
 interface CurrentAtmIvReference {
