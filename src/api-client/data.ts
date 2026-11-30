@@ -4,8 +4,11 @@ import type { StockConnectReport, StockConnectVenue } from "./stock-connect";
 import type { SfcShortPositions } from "./sfc-short-positions";
 import type { BuybacksPayload } from "./buybacks";
 import type {
+  HkCcassBigChangesOptions,
   HkCcassBigChangesPayload,
   HkCcassConcentrationPayload,
+  HkCcassMovesScope,
+  HkCcassOverviewPayload,
   HkCcassParticipantPortfolioPayload,
   HkCcassSouthboundPayload,
   HkCcassStockPayload,
@@ -600,14 +603,34 @@ export class CloudDataApi {
     );
   }
 
-  /** Market-wide Hong Kong CCASS big changes and pre-placement deposits. */
-  getHkCcassBigChanges(options: { depositsOnly?: boolean; minPct?: number; code?: string; limit?: number; signal?: AbortSignal } = {}) {
+  /** The Hong Kong CCASS market summary, whose big changes name the latest verified session. */
+  getHkCcassOverview(options: { signal?: AbortSignal } = {}) {
+    return this.request<HkCcassOverviewPayload>("/cloud/hk-ccass/overview", signalInit(options.signal));
+  }
+
+  /**
+   * Market-wide Hong Kong CCASS big changes and pre-placement deposits, of one
+   * session or, only when the scope says so, of every session on record.
+   */
+  getHkCcassBigChanges(scope: HkCcassMovesScope, options?: HkCcassBigChangesOptions): Promise<HkCcassBigChangesPayload>;
+  /** @deprecated Name the scope: `getHkCcassBigChanges({ date }, options)`, or `"history"` for every session on record. */
+  getHkCcassBigChanges(options?: Omit<HkCcassBigChangesOptions, "offset">): Promise<HkCcassBigChangesPayload>;
+  getHkCcassBigChanges(
+    scopeOrOptions: HkCcassMovesScope | Omit<HkCcassBigChangesOptions, "offset"> = {},
+    given: HkCcassBigChangesOptions = {},
+  ) {
+    // The old form names no scope, and reads every session as it always did.
+    const named = scopeOrOptions === "history" || "date" in scopeOrOptions;
+    const scope: HkCcassMovesScope = named ? scopeOrOptions : "history";
+    const options: HkCcassBigChangesOptions = named ? given : scopeOrOptions;
     return this.request<HkCcassBigChangesPayload>(
       queryPath("/cloud/hk-ccass/big-changes", {
+        date: scope === "history" ? undefined : scope.date,
         depositsOnly: options.depositsOnly ? "true" : undefined,
         minPct: options.minPct,
         code: options.code || undefined,
         limit: options.limit || undefined,
+        offset: options.offset || undefined,
       }),
       signalInit(options.signal),
     );

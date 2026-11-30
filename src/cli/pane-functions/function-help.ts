@@ -1060,8 +1060,8 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     docs: "HDS",
   },
   CCASSM: {
-    summary: "Hong Kong CCASS market scanner: daily big participant moves, pre-placement physical share deposits, Top-10 concentration rankings, Stock Connect Southbound flows, and reverse broker portfolio lookup by participant ID.",
-    usage: ["CCASSM", "CCASSM deposits", "CCASSM B01955"],
+    summary: "Hong Kong CCASS market scanner: big participant moves and pre-placement physical share deposits, Top-10 concentration rankings, Stock Connect Southbound flows, and reverse broker portfolio lookup by participant ID. Moves and deposits default to the latest session; pick All history (--all-history) for every session on record.",
+    usage: ["CCASSM", "CCASSM deposits", "CCASSM big --all-history", "CCASSM B01955"],
     keys: [TABS, OPEN],
     data: same("Daily HKEX settlement custody; historical archive from 2007"),
   },

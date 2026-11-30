@@ -210,6 +210,49 @@ export interface HkCcassBigChangesPayload {
   latestDate: string | null;
 }
 
+/**
+ * Which sessions a big-changes read covers: one session's moves, or every
+ * session on record. Every read names one, so the whole history is only
+ * ever read when it was asked for.
+ */
+export type HkCcassMovesScope = { date: string } | "history";
+
+/** What a big-changes read narrows to, and which page of it. */
+export interface HkCcassBigChangesOptions {
+  depositsOnly?: boolean;
+  minPct?: number;
+  /** An HK code or a linked ADR. */
+  code?: string;
+  limit?: number;
+  offset?: number;
+  signal?: AbortSignal;
+}
+
+/** The market summary: its verified big changes come newest session first. */
+export interface HkCcassOverviewPayload {
+  latestDate: string | null;
+  topBigChanges: HkCcassBigChangeRow[];
+  topDeposits: HkCcassBigChangeRow[];
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The latest session with verified big changes: the date of the overview's
+ * first one. Null when none is on record yet; an Error when the first one's
+ * date is not a calendar day, which is no session to ask for.
+ */
+export function latestVerifiedCcassSession(overview: Pick<HkCcassOverviewPayload, "topBigChanges">): string | null {
+  const rows = Array.isArray(overview?.topBigChanges) ? overview.topBigChanges : null;
+  if (!rows) throw new Error("The CCASS overview listed no big changes.");
+  const date = rows[0]?.date;
+  if (date === undefined) return null;
+  if (typeof date !== "string" || !ISO_DAY.test(date) || new Date(`${date}T00:00:00Z`).toJSON()?.slice(0, 10) !== date) {
+    throw new Error("The latest CCASS session could not be read.");
+  }
+  return date;
+}
+
 export interface HkCcassConcentrationPayload {
   rows: HkCcassConcentrationRow[];
   total: number;
