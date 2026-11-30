@@ -515,8 +515,15 @@ class GloomApiClient {
     if (changed) this.transport.forgetSharedReads();
     if (confirmSession) {
       this.clearSessionRevalidationTimer();
-      this.verifiedSessionIdentity = user ? {} : null;
-      this.verifiedSessionCredential = this.transport.getSessionToken();
+      const credential = this.transport.getSessionToken();
+      // The same account on the same credential, confirmed again, is the same
+      // session: every launch restores one and then checks it, and a new
+      // identity for that answer retired the first sync while it was reading
+      // the workspace, which was then read a second time before it applied.
+      const sameSession = sameAccount && this.verifiedSessionIdentity !== null && this.verifiedSessionCredential === credential;
+      if (!user) this.verifiedSessionIdentity = null;
+      else if (!sameSession) this.verifiedSessionIdentity = {};
+      this.verifiedSessionCredential = credential;
     } else if (!sameAccount || !user) {
       this.verifiedSessionIdentity = null;
     }
