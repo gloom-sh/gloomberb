@@ -2,6 +2,7 @@ import { getExtendedSessionDisplay, type ExtendedSession } from "../../../market
 import { getPublishedUsEquitySession } from "../../../market-data/published-us-sessions";
 import type { OptionsChain, Quote } from "../../../types/financials";
 import { zonedWallClockToUtcMs } from "../../../utils/zoned-date-time";
+import { localTimeSuffix } from "../../../utils/utc-time";
 import { optionQuoteValuationTime } from "../vol-surface/model";
 
 /**
@@ -77,10 +78,10 @@ export function formatCalendarDay(date: string): string {
   return `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}`;
 }
 
-/** `Mon 12 Oct 20:00 UTC`. */
+/** `Mon 12 Oct 20:00 UTC`, with the reader's clock beside it in CLI text when they set a zone (localTimeSuffix). */
 export function formatSpotTime(time: number): string {
   const date = new Date(time);
-  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.toISOString().slice(11, 16)} UTC`;
+  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.toISOString().slice(11, 16)} UTC${localTimeSuffix(time)}`;
 }
 
 type SpotStampInput = Pick<OptionModelSpot, "basis" | "session" | "observedAt">;

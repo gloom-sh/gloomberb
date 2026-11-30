@@ -313,7 +313,7 @@ export function CompositeLegend({
   // A series read against the right axis while others in its panel read against the left says which is its scale.
   const leftPanels = new Set(allSeries.filter((entry) => entry.axis === "left" && !entry.hidden).map((entry) => entry.panelId));
   let context: string | null = null;
-  const buildEntries = (withFiscalPeriods: boolean, withAxisNotes = true) => series.map((entry) => {
+  const buildEntries = (withFiscalPeriods: boolean, withAxisNotes = true, withChange = true) => series.map((entry) => {
     const cue = lineCues.get(entry.id) ?? null;
     const downColor = !cue && directionDownColor && seriesColorsDirection(entry) ? directionDownColor : null;
     const marker = cue ? `${cellPlot ? cue.glyph : cue.sample} ` : downColor ? DIRECTION_MARKER.text : DOT_MARKER;
@@ -322,10 +322,11 @@ export function CompositeLegend({
     const cursorValue = cursorValueById.get(entry.id);
     // A stacked layer reads its own amount, not the top of the stack it is drawn to.
     const legendValue = entry.stacked ? cursorValue?.point?.rawValue ?? null : cursorValue?.value ?? null;
-    const changeText = !showLatestChangePercent || scene?.cursorDate ? ""
+    const latestChange = !showLatestChangePercent || scene?.cursorDate ? ""
       : entry.latestChangeBasisPoints !== undefined ? ` ${formatBasisPoints(entry.latestChangeBasisPoints / 100, 1)}`
       : typeof entry.latestChangePercent === "number" && Number.isFinite(entry.latestChangePercent)
         ? ` ${formatPercentRaw(entry.latestChangePercent)}` : "";
+    const changeText = withChange ? latestChange : "";
     const ownDate = valueDates.own.get(entry.id);
     // Carried from an earlier observation: another venue's closed session, a coarser series.
     const carried = !!scene?.cursorDate && !!cursorValue?.carried && cursorValue.value != null;
@@ -347,7 +348,9 @@ export function CompositeLegend({
         formatValue,
         scene,
       )}${statedUnit}${valueTail}${axisNote}`;
-    const fullText = [entry.label, valueText].filter(Boolean).join(" ") + (readsRight && !axisNote ? RIGHT_AXIS_NOTE : "");
+    // The tooltip reads a change the row left out, and the axis a series reads against.
+    const fullText = [entry.label, valueText].filter(Boolean).join(" ")
+      + (entry.points.length > 0 && !changeText ? latestChange : "") + (readsRight && !axisNote ? RIGHT_AXIS_NOTE : "");
     const details = formatCompositePointDetails(cursorValue?.point);
     const exactTotal = entry.unitGroup.split(":")[0] === "currency-total"
       && cursorValue?.value != null && Number.isFinite(cursorValue.value)
@@ -377,6 +380,7 @@ export function CompositeLegend({
       valueTail,
       axisNote,
       fiscalPeriod,
+      changeText,
       toggleable,
       tooltip,
       carried,
@@ -454,13 +458,22 @@ export function CompositeLegend({
   // A fiscal period is context beside a value. Where it would push the row past
   // what fits with every name at a fragment, the row reads as it did without
   // them (the tooltip keeps the period's dates) and does not scroll a value away.
+  let withPeriods = true;
   if (entries.some(({ fiscalPeriod }) => fiscalPeriod) && minimumWidthOf(entries) > widthBeforeAccessory) {
+    withPeriods = false;
     entries = buildEntries(false);
+  }
+  // The latest change goes the same way, whole: names lose words before it does, and past that it stays in the
+  // tooltip rather than read cut (`$312.34 +3.82` beside a price reads as a price move, not a percent).
+  let withChange = true;
+  if (entries.some(({ changeText }) => changeText) && minimumWidthOf(entries) > widthBeforeAccessory) {
+    withChange = false;
+    entries = buildEntries(withPeriods, true, false);
   }
   // Which axis a series reads against is what tells two scales apart: names lose words before it goes, and past what
   // fits with every name at its first word it stays in the tooltip.
   if (entries.some(({ axisNote }) => axisNote) && minimumWidthOf(entries) > widthBeforeAccessory) {
-    entries = buildEntries(entries.some(({ fiscalPeriod }) => fiscalPeriod), false);
+    entries = buildEntries(withPeriods, false, withChange);
   }
   if (entries.some((entry) => entry.entry.compactLabel) && measureSeriesWidth() > widthBeforeAccessory) {
     for (const entry of entries) setEntryLabel(entry, entry.compactLabel, displayWidth(entry.compactLabel));

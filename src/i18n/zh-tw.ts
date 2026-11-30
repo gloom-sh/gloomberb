@@ -1873,6 +1873,7 @@ export const zhTW: Record<string, string> = {
   "Resize sidebar": "調整側欄寬度",
   "Open {label}": "開啟 {label}",
   "Clear Filters": "清除篩選",
+  "More filters": "更多篩選",
   "Loading {thing}...": "正在載入{thing}...",
   "{thing} unavailable.": "{thing}無法使用。",
   "Nothing to show yet.": "暫無內容。",

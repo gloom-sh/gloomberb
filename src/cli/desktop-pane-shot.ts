@@ -84,6 +84,12 @@ export interface DesktopPaneShotPayload {
   /** A DES overview report tracks its deferred snapshot explicitly, rather than settling like a screenshot. */
   readTickerReport?: boolean;
   /**
+   * The zone a report's text shows the reader's clock in beside each UTC
+   * time (`config set timezone`), as the CLI's own text does. Absent for a
+   * picture, which keeps UTC alone.
+   */
+  readerTimeZone?: string;
+  /**
    * A report reads every column of a table, the ones past its right edge
    * too: no table leaves a column out for width, as a picture's does
    * (`DataTableProps.columnDropOrder`).

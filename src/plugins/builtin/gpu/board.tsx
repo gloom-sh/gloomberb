@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../utils/format";
+import { MISSING_VALUE, displayWidth } from "../../../utils/format";
 import { useCallback, useMemo } from "react";
 import type { GpuBoardRow, GpuSettle } from "../../../api-client/gpu";
 import { isAccessDenied } from "../../../api-client/errors";
@@ -85,6 +85,11 @@ function boardColumns(width: number, options: { windows: GpuChangeKey[]; trend: 
   ];
 }
 
+/** What a settle row's name says of its price: a correction, a settle, or none for the day. */
+function settleNote(settle: GpuSettle): string {
+  return settle.kind === "correction" ? "corrected" : settle.status === "settled" && settle.pricePerGpuHr != null ? "settled" : "no settle";
+}
+
 export function GpuBoard({ rows, settles, models, asOf, model, setModel, selectedId, select, emptyTitle, width, height, focused, pending = false }: {
   rows: GpuBoardRow[]; settles?: readonly GpuSettle[]; models: readonly string[]; asOf: string | null; model: string; setModel: (value: string) => void; selectedId: string;
   /** Opening a settle row selects it: its history is the GPU pages', not the History tab's. */
@@ -107,6 +112,8 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
   const trend = [...history.values()].some((points) => points.length >= MIN_TREND_POINTS);
   const ladder = useMemo(() => model ? gpuPriceLadder(rows, model) : [], [rows, model]);
   const selectedSettle = settleRows.find((row) => row.id === selectedId) ?? null;
+  // The widest settle row's model and note, so every settle row reads in one form.
+  const settleNameCells = Math.max(0, ...settleRows.map((row) => displayWidth(`${row.settle.gpuModel} ${settleNote(row.settle)}`)));
   const selected = selectedSettle ? null : visible.find((row) => row.id === selectedId) ?? visible[0] ?? null;
   const medium = width >= 100;
   const asOfDay = asOf?.slice(0, 10) ?? null;
@@ -177,11 +184,15 @@ export function GpuBoard({ rows, settles, models, asOf, model, setModel, selecte
     const settled = settle.status === "settled" && settle.pricePerGpuHr != null;
     switch (column.id) {
       case "source": {
-        const name = `Gloom ${settle.gpuModel}`;
-        const note = settle.kind === "correction" ? "corrected" : settled ? "settled" : "no settle";
-        return { text: `${name} ${note}`, content: <Box flexDirection="row" height={1} overflow="hidden">
-          <Text fg={ink ?? colors.textBright} attributes={TextAttributes.BOLD}>{name}</Text>
-          <Text fg={ink ?? colors.textDim}>{` ${note}`}</Text>
+        const full = `Gloom ${settle.gpuModel}`;
+        const note = settleNote(settle);
+        // The model says which settle the price is and never gives way; the section above already names
+        // Gloom, so a narrow column drops that from every settle row first, and the note is cut after the model,
+        // never wrapped under it.
+        const name = "Gloom ".length + settleNameCells <= column.width ? full : settle.gpuModel;
+        return { text: `${full} ${note}`, content: <Box flexDirection="row" height={1} overflow="hidden">
+          <Text fg={ink ?? colors.textBright} attributes={TextAttributes.BOLD} wrapMode="none" flexShrink={0}>{name}</Text>
+          <Text fg={ink ?? colors.textDim} wrapMode="none" truncate flexShrink={1} minWidth={0}>{` ${note}`}</Text>
         </Box> };
       }
       case "variant": return { text: gpuVariant(settle).join(" "), content: <GpuVariantChips row={settle} width={column.width} selected={!!ink} /> };

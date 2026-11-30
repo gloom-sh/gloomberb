@@ -92,6 +92,65 @@ export function useQueryBarKeys({
     narrowingCount,
   ].join("|");
 
+  /**
+   * Opens a filter as its pane menu entry does: a toggle flips, a text field
+   * takes the keyboard, a multi or select opens its choices. The bar's `+N`
+   * opens the controls a narrow row leaves out the same way.
+   */
+  const openFilter = (filterId: string) => {
+    const current = latest.current.filters.find((entry) => entry.id === filterId);
+    if (!current) return;
+    if (current.kind === "toggle") {
+      current.onChange(!current.value);
+    } else if (current.kind === "text") {
+      // The field focuses itself once active; focusing it mid-keypress
+      // would hand it the Enter that chose this item.
+      current.onActiveChange(true);
+    } else if (current.kind === "multi") {
+      if (!dialog) return;
+      void dialog.alert({
+        closeOnClickOutside: true,
+        content: (ctx: AlertContext) => (
+          <MultiSelectDialogContent
+            {...ctx}
+            title={t(current.title ?? current.label)}
+            options={[...current.options]}
+            selectedValues={current.values}
+            emptyLabel={current.emptyLabel}
+            onChange={(values) => {
+              const latestFilter = latest.current.filters.find((entry) => entry.id === filterId);
+              if (latestFilter?.kind === "multi") latestFilter.onChange(values);
+            }}
+          />
+        ),
+      });
+    } else {
+      void choose(
+        t(current.title ?? current.label),
+        current.options,
+        String(current.value),
+        (value) => current.onChange(value),
+        current.chartRange ? latest.current.resetChartView : undefined,
+      );
+    }
+  };
+
+  /** The bar's `+N`: one left-out filter opens at once; more ask which first. */
+  const openFilters = (filterIds: readonly string[]) => {
+    if (filterIds.length === 1) {
+      openFilter(filterIds[0]!);
+      return;
+    }
+    if (!dialog) return;
+    const choices = latest.current.filters.filter((filter) => filterIds.includes(filter.id));
+    void choiceDialog(dialog, {
+      title: t("More filters"),
+      choices: choices.map((filter) => ({ id: filter.id, label: queryBarFilterSummary(filter) })),
+      logSource: "ui.query-bar-keys",
+      logMessage: "Choose a filter left out of the bar failed",
+    }).then((id) => { if (id) openFilter(id); });
+  };
+
   usePaneMenuItems(registrationId, () => {
     const items: ContextMenuItem[] = [];
     if (search) {
@@ -99,70 +158,13 @@ export function useQueryBarKeys({
     }
     for (const filter of filters) {
       const id = `filter:${filter.id}`;
-      const find = () => latest.current.filters.find((entry) => entry.id === filter.id);
+      const onSelect = () => openFilter(filter.id);
       if (filter.kind === "toggle") {
-        items.push({
-          id,
-          label: t(filter.label),
-          checked: filter.value,
-          onSelect: () => {
-            const current = find();
-            if (current?.kind === "toggle") current.onChange(!current.value);
-          },
-        });
-      } else if (filter.kind === "text") {
-        items.push({
-          id,
-          label: `${t(filter.label)}…`,
-          onSelect: () => {
-            const current = find();
-            // The field focuses itself once active; focusing it mid-keypress
-            // would hand it the Enter that chose this item.
-            if (current?.kind === "text") current.onActiveChange(true);
-          },
-        });
-      } else if (filter.kind === "multi") {
-        items.push({
-          id,
-          label: `${t(filter.label)}…`,
-          onSelect: () => {
-            const current = find();
-            if (!dialog || current?.kind !== "multi") return;
-            void dialog.alert({
-              closeOnClickOutside: true,
-              content: (ctx: AlertContext) => (
-                <MultiSelectDialogContent
-                  {...ctx}
-                  title={t(current.title ?? current.label)}
-                  options={[...current.options]}
-                  selectedValues={current.values}
-                  emptyLabel={current.emptyLabel}
-                  onChange={(values) => {
-                    const latestFilter = find();
-                    if (latestFilter?.kind === "multi") latestFilter.onChange(values);
-                  }}
-                />
-              ),
-            });
-          },
-        });
+        items.push({ id, label: t(filter.label), checked: filter.value, onSelect });
+      } else if (filter.kind === "text" || filter.kind === "multi") {
+        items.push({ id, label: `${t(filter.label)}…`, onSelect });
       } else {
-        const currentLabel = filter.options.find((option) => option.value === filter.value)?.label ?? String(filter.value);
-        items.push({
-          id,
-          label: `${t(filter.label)}: ${t(currentLabel)}…`,
-          onSelect: () => {
-            const current = find();
-            if (!current || current.kind === "toggle" || current.kind === "text" || current.kind === "multi") return;
-            void choose(
-              t(current.title ?? current.label),
-              current.options,
-              String(current.value),
-              (value) => current.onChange(value),
-              current.chartRange ? latest.current.resetChartView : undefined,
-            );
-          },
-        });
+        items.push({ id, label: `${queryBarFilterSummary(filter)}…`, onSelect });
       }
     }
     if (view) {
@@ -189,4 +191,13 @@ export function useQueryBarKeys({
     }
     return items;
   }, [dialog, signature]);
+
+  return { openFilters };
+}
+
+/** A filter as its menu entry names it: `Delta: 0.30` for a choice, its label for the rest. */
+export function queryBarFilterSummary(filter: QueryBarFilter): string {
+  if (filter.kind === "toggle" || filter.kind === "text" || filter.kind === "multi") return t(filter.label);
+  const currentLabel = filter.options.find((option) => option.value === filter.value)?.label ?? String(filter.value);
+  return `${t(filter.label)}: ${t(currentLabel)}`;
 }
