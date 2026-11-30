@@ -1,5 +1,5 @@
 import { Box, useShortcutLabel, useUiCapabilities } from "../../../ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { TextAttributes, type ScrollBoxRenderable } from "../../../ui";
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import {
@@ -29,6 +29,7 @@ import { hasNoReleaseTime, hasNoStatedTime, isAllDayEvent, type EconEvent } from
 import { FRED_CATALOG_SERIES } from "./fred-catalog";
 import { ECON_PRINT_NOTIFICATIONS_ENABLED_KEY, retainVisiblePrintRefresh, setupHighImpactPrintNotifications } from "./print-watch";
 import { EconDetailView } from "./detail-view";
+import { clearCalendarReleaseRequest, getCalendarReleaseRequest, subscribeCalendarReleaseRequest } from "./focus";
 import { countryColumnShown, econCalendarColumns } from "./columns";
 import {
   COUNTRY_CYCLE,
@@ -222,7 +223,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // forced reload; it holds until the user scrolls or moves the selection.
   const presentRowIdx = nowRowIdx >= 0 ? Math.max(0, todayRowIdx, nowRowIdx - 3) : -1;
   const [presentRequest, setPresentRequest] = useState(1);
-  const [presentAnchor, setPresentAnchor] = useState<{ index: number; version: number } | null>(null);
+  const [presentAnchor, setPresentAnchor] = useState<{ index: number; version: number; align?: "center" } | null>(null);
   const servedPresentRequest = useRef(0);
   useEffect(() => {
     if (servedPresentRequest.current === presentRequest || filtered.length === 0) return;
@@ -235,6 +236,31 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   }, [filtered.length, presentRequest]);
   const returnToPresent = useCallback(() => setPresentRequest((request) => request + 1), []);
   const leavePresent = useCallback(() => setPresentAnchor(null), []);
+
+  // A release an alert opened the calendar on: its row selected, in the middle of the table, past a filter, a search
+  // or an open release that hid it. It takes the table from the present, and holds the same way. A release the
+  // calendar no longer lists leaves the pane as it was.
+  const requestedRelease = useSyncExternalStore(subscribeCalendarReleaseRequest, getCalendarReleaseRequest, getCalendarReleaseRequest);
+  const releasesShown = useRef(0);
+  useEffect(() => {
+    if (!requestedRelease || events.length === 0) return;
+    const release = events.find((ev) => ev.id === requestedRelease);
+    if (!release) {
+      clearCalendarReleaseRequest();
+      return;
+    }
+    // What hides the row is let go, and the row is in the list on the next render.
+    if (!matchesImpact(release, impactFilter)) setImpactFilter("all");
+    if (!matchesCountry(release, countryFilter)) setCountryFilter("all");
+    if (search.trim() && !matchesEventSearch(release, search)) setSearch("");
+    const index = eventIdxToRowIdx.get(filtered.indexOf(release));
+    if (index == null) return;
+    clearCalendarReleaseRequest();
+    setOpenKey(null);
+    setSelectedKey(release.id);
+    releasesShown.current += 1;
+    setPresentAnchor({ index, version: -releasesShown.current, align: "center" });
+  }, [countryFilter, events, filtered, impactFilter, requestedRelease, search]);
 
   const selectImpactFilter = useCallback((value: ImpactFilter) => {
     setImpactFilter(value);
@@ -526,7 +552,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
         },
       }}
       scrollToIndex={presentAnchor?.index}
-      scrollToIndexAlign={presentAnchor ? "start" : "nearest"}
+      scrollToIndexAlign={presentAnchor ? presentAnchor.align ?? "start" : "nearest"}
       scrollToIndexVersion={presentAnchor?.version ?? 0}
       onBodyScrollActivity={(source) => {
         if (source === "user") leavePresent();

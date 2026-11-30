@@ -2,10 +2,14 @@ import { useCallback } from "react";
 import type { PaneHint } from "../../../components";
 import type { PaneTemplateCreateOptions } from "../../../types/plugin";
 import { usePluginAppActions } from "../../runtime";
+import { usePluginRenderContext } from "../../runtime/context";
 import { RESEARCH_SEARCH_TEMPLATE_ID } from "../research-search/model";
 import { useOpenDescription } from "../shared/open-description";
 import { THIRTEENF_TEMPLATE_ID } from "../thirteenf/model";
+import { ALERTS_PLUGIN_ID } from "./constants";
 import type { EventAlertRule } from "./events";
+import { FIRED_LOG_KEY } from "./fired-log";
+import { firedRuleFromLog, openFiredRule } from "./fired-open";
 import type { AlertHistoryItem } from "./history";
 import { isResearchAlertKind, readResearchRule } from "./research-rules";
 import type { AlertRule } from "./types";
@@ -111,4 +115,20 @@ export function useOpenAlertTarget(): (target: AlertTarget) => void {
     if (target.kind === "description") openDescription(target.symbol, target.exchange);
     else createPaneFromTemplate(target.templateId, target.options);
   }, [createPaneFromTemplate, openDescription]);
+}
+
+/**
+ * Opens a fired alert a missed notice names by its rule's id, where its toast did: read from the log this device
+ * keeps of the alerts it fired, so one whose rule is deleted since still opens its listing.
+ */
+export function useOpenFiredAlert(): (ruleId: string) => void {
+  const openListing = useOpenDescription();
+  const { showPane } = usePluginAppActions();
+  const { runtime } = usePluginRenderContext();
+  return useCallback((ruleId: string) => {
+    openFiredRule(
+      { openListing, showPane },
+      firedRuleFromLog(runtime.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY), ruleId),
+    );
+  }, [openListing, runtime, showPane]);
 }

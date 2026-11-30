@@ -28,7 +28,7 @@ import { Box, Text, TextAttributes, useUiCapabilities } from "../../../ui";
 import { formatFeedTime } from "../../../utils/datetime-format";
 import { displayWidth, truncateToDisplayWidth } from "../../../utils/format";
 import { usePluginAppActions, usePluginPaneState } from "../../runtime";
-import { requestPriceAlertFocus } from "../alerts/focus";
+import { useOpenFiredAlert } from "../alerts/targets";
 import { LIVE_SCAN_TEMPLATE_ID } from "../shared/scanner-capture";
 import { SignInWall } from "../cloud/auth-actions";
 import { openTeamPane } from "../../../team/pane-request";
@@ -197,14 +197,14 @@ export function UnreadInboxPane({
     });
   }, [createPaneFromTemplate, dispatch, inboxInstanceId, stateRef]);
 
-  // A notice opens where its toast did: the price rule on ALRT Prices, the catalyst, ECO, the team card's place.
+  const openFiredAlert = useOpenFiredAlert();
+  // A notice opens where its toast did: the alert's listing with its rule selected in ALRT, the catalyst, ECO, the team card's place.
   const openNotice = useCallback((notice: NotificationLogEntry) => {
     const ref = parseNoticeRef(notice.refId);
     if (!ref) return;
     markNotificationLogRead([notice.id]);
     if (ref.kind === "price") {
-      requestPriceAlertFocus(ref.id);
-      showPane("alerts");
+      openFiredAlert(ref.id);
       return;
     }
     if (ref.kind === "catalyst") {
@@ -225,7 +225,7 @@ export function UnreadInboxPane({
     const action = card ? teamStore.notificationAction(card) : null;
     if (action) action.onClick();
     else openTeamPane(createPaneFromTemplate, card ? { teamId: card.data.team.id } : {});
-  }, [createPaneFromTemplate, dispatch, showPane, stateRef]);
+  }, [createPaneFromTemplate, dispatch, openFiredAlert, showPane, stateRef]);
 
   const openRow = useCallback((row: UnreadListRow) => {
     if (row.kind === "chat") openChatItem(row.item);
