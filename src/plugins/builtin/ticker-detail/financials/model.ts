@@ -472,6 +472,31 @@ export function receiptShareCountLabel(row: Pick<FinancialTableModelRow, "key" |
   return `${row.label} (${unit ? `${unit} ` : ""}ADRs)`;
 }
 
+const DIVISOR_WORDS: Readonly<Record<number, string>> = { 1e3: "k", 1e6: "mn", 1e9: "bn", 1e12: "tn" };
+
+/**
+ * A cell's figure as a rendered-view report's CSV reads it: the number the cell draws, in the unit it draws it in
+ * (2137.1 in `CNY bn`, 10.96 in `%`, 6.75 in `CNY per share`, 19.9 in `bn shares`), so a column of figures is
+ * numbers, not `2,137.1 +13%`. Null for a cell that draws no figure (`N/M`, a dash).
+ */
+export function financialReportFigure(
+  row: FinancialTableRow,
+  statement: FinancialStatement,
+  currency: string | undefined,
+): { value: number | null; unit: string } {
+  const value = row.kind === "metric" && statementMetricNotMeaningful(row, statement) ? undefined : financialCellValue(row, statement);
+  const key = row.kind === "group" ? row.summaryKey : row.key;
+  const scale = DIVISOR_WORDS[row.divisor] ?? "";
+  const unit = row.format === "percent" ? "%"
+    : row.format === "eps" ? [currency, "per share"].filter(Boolean).join(" ")
+      : key && SHARE_COUNT_FIELDS.has(key) ? [scale, "shares"].filter(Boolean).join(" ")
+        : row.moneyUnit != null ? [currency, row.moneyUnit].filter(Boolean).join(" ")
+          : scale;
+  if (value == null) return { value: null, unit };
+  const shown = row.format === "percent" ? value * 100 : row.format === "eps" ? value : value / row.divisor;
+  return { value: Number.isFinite(shown) ? shown : null, unit };
+}
+
 /** Whether a table row shows share counts or per-share earnings. */
 export function isPerShareFinancialRow(row: Pick<FinancialTableModelRow, "key" | "summaryKey">): boolean {
   const key = row.key ?? row.summaryKey;

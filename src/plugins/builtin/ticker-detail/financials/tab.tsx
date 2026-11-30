@@ -38,6 +38,7 @@ import {
   financialPeriodEnd,
   financialPeriodFiling,
   financialPeriodHeaderLabel,
+  financialReportFigure,
   formatFinancialCell,
   formatFinancialCellValue,
   financialStatementCurrency,
@@ -95,6 +96,8 @@ type FinancialView = FinancialPeriod | "exchange";
 type FinancialTableColumn = DataTableColumn & (
   | { id: "metric"; kind: "metric" }
   | { id: string; kind: "statement"; statement: FinancialTableStatement; filingUrl?: string; /** The table's last column. */ last: boolean }
+  /** A period's growth, which a rendered-view report's CSV and JSON carry in a column of its own; never drawn. */
+  | { id: string; kind: "growth"; statement: FinancialTableStatement }
 );
 
 const NO_COLLAPSED_GROUPS: ReadonlySet<string> = new Set();
@@ -430,10 +433,31 @@ export function ResolvedFinancialsTab({
     })),
   ], [annualDates, displayStatements, metricHeader, nativePaneChrome, periodFilings, periodHeaders, periodWidth, resolvedPeriod, width]);
   const periodEnd = latestFinancialPeriodEnd(displayStatements);
+  // A report's CSV reads each period's growth in a column of its own (`Q2 FY27 YoY (%)`), its figures as numbers.
+  const growthColumns = useMemo<FinancialTableColumn[]>(() => displayStatements.map((statement, index) => ({
+    id: `growth:${statement.date}:${index}`,
+    kind: "growth",
+    statement,
+    label: `${periodHeaders[index]!.trim()} ${growthBasis}`,
+    width: FINANCIAL_COL_W,
+    align: "right",
+  })), [displayStatements, growthBasis, periodHeaders]);
+  // `fn DES --tab financials` is dated by the newest period the table shows, as `fn FA` is, not by the quote.
+  useRemoteUiNode(!showExchange && !ratioTab && periodEnd ? {
+    role: "report-freshness",
+    label: "Statement periods",
+    getMetadata: () => ({ asOf: periodEnd, status: "not-a-feed", basis: "financial statements", asOfLabel: "latest period" }),
+  } : null);
   const renderCell = useCallback((
     row: StatementTableRow,
     column: FinancialTableColumn,
   ): DataTableCell => {
+    if (column.kind === "growth") {
+      if (row.kind === "period-end" || (row.kind === "group" && !row.summaryKey)) return { text: "" };
+      const { growth } = financialCellParts(row, column.statement, previousStatementMap.get(column.statement.date), comparisonCurrency);
+      const text = formatFinancialCell("", growth).growthText.trim();
+      return { text, value: typeof growth === "number" && Number.isFinite(growth) ? growth * 100 : null, reportValueUnit: "%" };
+    }
     if (row.kind === "period-end") {
       if (column.kind === "metric") return PERIOD_END_NAME_CELL;
       return periodEndCell(financialPeriodEnd(column.statement), column.width, nativePaneChrome || column.last, column.filingUrl);
@@ -469,9 +493,13 @@ export function ResolvedFinancialsTab({
     const { formattedValue, growth } = financialCellParts(row, column.statement, previousStatementMap.get(column.statement.date), comparisonCurrency);
     const cell = formatFinancialCell(formattedValue, growth, column.width);
     const growthColorValue = semanticGrowthValue(growth, row.growthDirection);
+    // The CSV reads the figure alone, as a number in its unit; its growth is a column of its own (growthColumns).
+    const figure = financialReportFigure(row, column.statement, comparisonCurrency ?? column.statement.currency);
 
     return {
       text: `${cell.valueText}${cell.growthText}`,
+      value: figure.value,
+      ...(figure.unit ? { reportValueUnit: figure.unit } : {}),
       content: (
         <Box flexDirection="row" width={column.width}>
           <Text
@@ -692,6 +720,9 @@ export function ResolvedFinancialsTab({
           }}
           getRowBackgroundColor={financialRowBackground}
           renderCell={renderCell}
+          // A statement is a few dozen lines: a report reads every one, with each period's growth beside them.
+          reportEveryRow
+          reportColumns={growthColumns}
           emptyStateTitle="No financial data"
           getExportMetadata={() => [
             ...(financials.statementScope ? [["Statement basis", financials.statementScope.label]] : []),

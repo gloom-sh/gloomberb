@@ -18,6 +18,8 @@ import { exportTextTable, reportFooterLines, type CliReportTables } from "../rep
 import { declaredReportFreshness, renderedLoadError, renderedReportFailure, renderedReportFreshness, renderedReportNotices, renderedReportObservations } from "./report-notices";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE, DataServiceUnreachableError } from "../../utils/network-failure";
 import { windowRows, type RowWindowOptions } from "../row-window";
+import type { RemoteUiNodeSnapshot } from "../../remote/types";
+import { isRecord } from "../../utils/guards";
 
 const DOM_REPORT_WIDTH = 1280;
 const DOM_REPORT_HEIGHT = 720;
@@ -74,6 +76,26 @@ function proseLines(render: PaneScreenshotResult["render"], title: string): stri
     else body.push(line);
   }
   return body.flatMap((line) => wrapText(line, width));
+}
+
+/** Tickers a heading names; a view of more (a watchlist, a screen) is named by its title alone. */
+const HEADING_SYMBOLS = 3;
+
+/**
+ * A rendered-view report's heading: the view's title, the tickers it shows and the tabs it is open on, as a reader
+ * who cannot see the pane needs them (`Ticker Research · 9988:HKEX · Financials · Balance Sheet`). A tab the title
+ * already names (CCASS's) is not said twice.
+ */
+function renderedReportHeading(title: string, symbols: readonly string[], semanticUi: readonly RemoteUiNodeSnapshot[]): string {
+  const parts = [title, ...symbols.length <= HEADING_SYMBOLS ? symbols : []];
+  for (const node of semanticUi) {
+    if (node.role !== "tabs" || !node.metadata) continue;
+    const { activeValue, tabs } = node.metadata as { activeValue?: unknown; tabs?: unknown };
+    const active = Array.isArray(tabs) ? tabs.find((tab) => isRecord(tab) && tab.value === activeValue) : undefined;
+    const label = isRecord(active) && typeof active.label === "string" ? active.label.trim() : "";
+    if (label && !parts.some((part) => part.toLowerCase().includes(label.toLowerCase()))) parts.push(label);
+  }
+  return parts.join(" · ");
 }
 
 function rowsContainEllipsis(rows: DesktopPaneShotRenderedRow[]): boolean {
@@ -157,7 +179,7 @@ function domTables(byTable: ReadonlyMap<number, DesktopPaneShotRenderedRow[]>, s
         let position = columns.findIndex((column) => column.key === key);
         if (position < 0) {
           position = previous + 1;
-          columns.splice(position, 0, { key, header: cell.columnLabel });
+          columns.splice(position, 0, { key, header: cell.columnLabel.replace(/\s+/g, " ").trim() });
         }
         previous = position;
       }
@@ -219,6 +241,26 @@ function selectedDomRows(tables: ReadonlyMap<number, DesktopPaneShotRenderedRow[
   return new Set([...tables.values()].flatMap((table) => windowRows(table, window).rows));
 }
 
+/**
+ * The unit each row's figures are in, for its `currency_or_unit`: where the table's columns hold figures in units
+ * that differ by row (FA's money, per-share and percent lines), the one the row's figures in them share; where every
+ * figure is in one unit, that unit. Undefined for a row that does not say one.
+ */
+function domRowUnits(table: DomTable): Array<string | undefined> {
+  const unitsOf = (cells: Iterable<DesktopPaneShotRenderedRow["cells"][number] | undefined>) =>
+    new Set([...cells].flatMap((cell) => cell?.unit ? [cell.unit] : []));
+  const mixed = table.columns.filter((column) => unitsOf(table.rows.map((cells) => cells.get(column.key))).size > 1);
+  if (mixed.length === 0) {
+    const units = unitsOf(table.rows.flatMap((cells) => [...cells.values()]));
+    const unit = units.size === 1 ? [...units][0] : undefined;
+    return table.rows.map(() => unit);
+  }
+  return table.rows.map((cells) => {
+    const units = unitsOf(mixed.map((column) => cells.get(column.key)));
+    return units.size === 1 ? [...units][0] : undefined;
+  });
+}
+
 /** The rendered tables as `--csv` writes them, with the instant behind a shortened time. */
 function domReportTables(
   tables: DomTable[],
@@ -234,7 +276,13 @@ function domReportTables(
         table.columns.map((column) => column.header),
         table.rows.map((cells) => table.columns.map((column) => cells.get(column.key))),
       );
-      const exported = table.selected ? { ...full, rows: full.rows.filter((_, index) => table.selected![index]) } : full;
+      const units = domRowUnits(table);
+      const keep = (_: unknown, index: number) => table.selected?.[index] ?? true;
+      const identities = units.some(Boolean) ? units.filter(keep).map((unit) => unit ? { currencyOrUnit: unit } : undefined) : undefined;
+      const exported = {
+        ...table.selected ? { ...full, rows: full.rows.filter(keep) } : full,
+        ...identities ? { rowIdentities: identities } : {},
+      };
       // The group column came after the fixed ones: it closes the row, so no earlier column moves.
       return table.columns.at(-1)?.key === GROUP_KEY ? { ...exported, appendedColumns: 1 } : exported;
     }),
@@ -313,7 +361,7 @@ async function buildDomPaneReportFromRender(
   const rendered = renderedReportNotices(result.render.semanticUi ?? []);
   const notices = [...(resolved.pane.reportNotices?.(resolved.instance.settings ?? {}) ?? []), ...rendered.notices,
     ...windowed ? [`Showing ${rows.length} of ${grouped.length} rendered rows (--${window?.tail != null ? `tail ${window.tail}` : `limit ${window?.limit}`} per table).`] : []];
-  const textLines = [resolved.label, "", ...notices, ...(notices.length > 0 ? [""] : [])];
+  const textLines = [renderedReportHeading(resolved.label, result.symbols, result.render.semanticUi ?? []), "", ...notices, ...(notices.length > 0 ? [""] : [])];
   // A wall in place of the whole pane: nothing was read, so the report says
   // what is locked and how to reach it, and cites no source.
   const gate = !hasStructuredRows ? result.render.accessGate ?? null : null;

@@ -20,7 +20,7 @@ const KEPT = new RegExp([
 ].join("|"), "g");
 
 /** Where in `text` a cut may not fall: each date, time and negation, as [start, end). */
-export function keptSpans(text: string): Array<[number, number]> {
+function keptSpans(text: string): Array<[number, number]> {
   return [...text.matchAll(KEPT)].map((match) => [match.index!, match.index! + match[0].length]);
 }
 

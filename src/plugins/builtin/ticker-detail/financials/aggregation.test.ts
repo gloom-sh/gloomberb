@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { FinancialStatement } from "../../../../types/financials";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
-import { buildFinancialTableModel } from "./model";
+import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit } from "./model";
 
 const dates = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"];
 const filed = ["2025-05-01", "2025-08-01", "2025-11-01", "2026-02-01"];
@@ -71,6 +71,19 @@ test("an uncontradicted reporting currency supports known zero and loss comparis
   expect(netIncome.growthText.trim()).toBe("N/M");
   expect(table.rows.find(({ key }) => key === "basicEps")!.cells[0]).toMatchObject({ value: 0, growth: -1 });
   expect(table.rows.find(({ key }) => key === "eps")!.cells[0]).toMatchObject({ value: 0, growth: -1 });
+});
+
+test("a report reads each statement figure as the number its cell draws, in the unit it draws it in", () => {
+  const statement: FinancialStatement = { date: "2026-03-31", currency: "CNY", totalRevenue: 996.35e9, grossProfit: 400e9, eps: 6.75, basicShares: 19.0e9 };
+  const { rows } = shareFinancialUnit(buildFinancialRows(FINANCIAL_SUB_TABS[0]!.rows, [statement], new Set()));
+  const figure = (key: string) => financialReportFigure(rows.find((row) => (row.kind === "group" ? row.summaryKey : row.key) === key)!, statement, "CNY");
+  expect(figure("totalRevenue")).toEqual({ value: 996.35, unit: "CNY bn" });
+  expect(figure("eps")).toEqual({ value: 6.75, unit: "CNY per share" });
+  expect(figure("basicShares")).toEqual({ value: 19, unit: "bn shares" });
+  // A margin draws a percent of a fraction: 40.1%, read as 40.15 in %.
+  const margin = financialReportFigure(rows.find((row) => row.format === "percent")!, statement, "CNY");
+  expect(margin.unit).toBe("%");
+  expect(margin.value).toBeCloseTo(40.147, 3);
 });
 
 test("TTM share growth survives different currency windows while monetary growth stays unavailable", () => {
