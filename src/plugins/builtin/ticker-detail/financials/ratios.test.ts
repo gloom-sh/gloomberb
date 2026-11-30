@@ -4,6 +4,7 @@ import type { AssetDataProvider } from "../../../../types/data-provider";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { cashRunway } from "../../../../utils/cash-runway";
+import { createValuationCurrencyContext } from "../../../../time-series/valuation-currency";
 import { FINANCIAL_LABEL_W } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
@@ -13,6 +14,7 @@ import {
   ratioPeriodEnd,
   ratioTableForFinancials,
   resolveFinancialSectionKey,
+  todaysRatioPricing,
   type RatioAmount,
   type RatioDef,
   type RatioPeriod,
@@ -119,6 +121,20 @@ describe("financial ratios", () => {
     expect(evaluateRatio(ratio("pe"), period(statement, undefined, { price: "loading" })).value).toBe("loading");
   });
 
+  test("the newest column is priced at today's quote and cap, the ones RV and the screener divide by", () => {
+    // Dynatrace on 1 Dec 2026: 578.732M of trailing free cash flow, 46.675 a share, a 13,363,085,405 cap.
+    const financials = createTestFinancials({ quote: createTestQuote({ price: 46.675, currency: "USD", marketCap: 13_363_085_405 }) });
+    const ttm = { date: "TTM", currency: "USD", freeCashFlow: 578_732_000, eps: 1.3, ordinarySharesNumber: 300_000_000 } as never;
+    const todays = todaysRatioPricing(financials, createValuationCurrencyContext(financials), ttm, "2026-12-01")!;
+    expect(todays).toEqual({ price: 46.675, marketCap: 13_363_085_405 });
+    const priced = period(ttm, undefined, todays);
+    expect(evaluateRatio(ratio("fcf-yield"), priced).value).toBeCloseTo(578_732_000 / 13_363_085_405, 12);
+    expect(evaluateRatio(ratio("pe"), priced).value).toBeCloseTo(46.675 / 1.3, 12);
+    // Without a quote price the newest column keeps its period end's close.
+    const unquoted = createTestFinancials({ quote: undefined });
+    expect(todaysRatioPricing(unquoted, createValuationCurrencyContext(unquoted), ttm)).toBeUndefined();
+  });
+
   test("a missing line reads not reported and a meaningless denominator reads N/M, never zero", () => {
     // Filers such as Apple stopped tagging interest expense after FY2023.
     const untagged = evaluateRatio(ratio("interest-coverage"), period({ date: "2024-09-28", operatingIncome: 123 }));
@@ -219,7 +235,8 @@ describe("financial ratios", () => {
       ebitda: ebitda * B, ordinarySharesNumber: 4.9 * B,
     });
     const annual = (...annualStatements: FinancialStatement[]) => createTestFinancials({
-      quote: createTestQuote({ symbol: "IAG", currency: annualStatements[0]!.currency! }), annualStatements, quarterlyStatements: [],
+      // No quote price: the newest column too is priced at its period end's close (todaysRatioPricing).
+      quote: createTestQuote({ symbol: "IAG", currency: annualStatements[0]!.currency!, price: undefined }), annualStatements, quarterlyStatements: [],
     });
     const iag = annual(year("2023-12-31", 7.115, undefined, 6.806, 6.214), year("2024-12-31", 8.699, 8.646, 9.799, 6.829), year("2025-12-31", 7.272, 6.995, 8.29, 7.951));
     const leverage = RATIO_TABS.find((tab) => tab.key === "leverage")!;
@@ -324,7 +341,8 @@ describe("financial ratios", () => {
       quarter("2025-12-31", 3.0, 30, 105, 10), quarter("2026-03-31", 3.0, 30, 110, 12), quarter("2026-06-30", 3.5, 35, 115, 14),
     ].map((row) => ({ ...row, ...overrides[row.date] }));
     const build = (rows = quarters()) => createTestFinancials({
-      quote: createTestQuote({ symbol: "TEST", currency: "USD" }),
+      // No quote price: the newest column too is priced at its period end's close (todaysRatioPricing).
+      quote: createTestQuote({ symbol: "TEST", currency: "USD", price: undefined }),
       annualStatements: [{ date: "2025-12-31", currency: "USD", eps: 10.2, ebitda: 101, totalRevenue: 392, freeCashFlow: 30, ordinarySharesNumber: 10, totalDebt: 50, cashCashEquivalentsAndShortTermInvestments: 20 }],
       quarterlyStatements: rows,
     });

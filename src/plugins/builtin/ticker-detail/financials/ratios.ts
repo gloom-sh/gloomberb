@@ -2,6 +2,8 @@ import { createValuationCurrencyContext, type ValuationCurrencyContext } from ".
 import type { CompanyProfile, FinancialStatement, PricePoint, TickerFinancials } from "../../../../types/financials";
 import { MISSING_VALUE, formatNumber, pickUnit } from "../../../../utils/format";
 import { pricePointIntegrity } from "../../../../utils/price-history-integrity";
+import { viewMarketCapitalization } from "../../../../utils/market-capitalization";
+import { regularSessionValuationPrice } from "../../../../market-data/quotes/regular-session-valuation";
 import { formatPerShareNumber } from "../../../../utils/reported-money";
 import { normalizeLookupToken } from "../../../../utils/lookup-token";
 import { hasStatementGap } from "../../../../utils/statement-gaps";
@@ -62,8 +64,10 @@ export interface RatioPeriod {
    * neither is on file.
    */
   trailing?: FinancialTableStatement | null;
-  /** The close at the period end in the statement's currency. */
+  /** The close at the period end in the statement's currency; today's quote for the newest column (todaysRatioPricing). */
   price: RatioAmount;
+  /** The newest column's market cap: today's, the one RV and the screener divide by (todaysRatioPricing). */
+  marketCap?: RatioAmount;
   /** The filer reports cash and short-term investments as a total in some period on file (utils/cash-runway). */
   shortTermTotalOnFile?: boolean;
   /** The filer reports receivables in some period on file, so a period without them is a missing line. */
@@ -277,8 +281,12 @@ function dilutedEps({ statement }: RatioPeriod): RatioAmount {
   return reported(finite(statement.eps));
 }
 
-/** Period-end close times period-end shares outstanding, never weighted-average shares. */
+/**
+ * Period-end close times period-end shares outstanding, never weighted-average shares; the newest column's is
+ * today's (todaysRatioPricing).
+ */
 function marketCap(period: RatioPeriod): RatioAmount {
+  if (period.marketCap !== undefined) return period.marketCap;
   const shares = finite(period.statement.ordinarySharesNumber);
   if (shares === undefined) return "not-reported";
   if (isGap(period.price)) return period.price;
@@ -791,18 +799,20 @@ export function ratioPeriods(
   price: (statement: FinancialTableStatement) => RatioAmount,
   /** Every statement on file, not only the columns shown, for quarterly columns' trailing years. */
   onFile: { annual: readonly FinancialStatement[]; quarterly: readonly FinancialStatement[] } = { annual: [], quarterly: [] },
+  /** The newest column's price and cap today (todaysRatioPricing); older columns keep their period-end prices. */
+  todays?: (statement: FinancialTableStatement) => TodaysRatioPricing | undefined,
 ): RatioPeriod[] {
   const shortTermTotalOnFile = reportsShortTermTotal([...onFile.annual, ...onFile.quarterly, ...statements]);
   const receivablesOnFile = [...onFile.annual, ...onFile.quarterly, ...statements].some((row) => receivables(row) !== undefined);
   const leases = leaseBasis([...onFile.annual, ...onFile.quarterly, ...statements]);
-  return statements.map((statement) => {
+  return statements.map((statement, index) => {
     const quarterly = period === "quarterly" && statement.date !== "TTM";
     return {
       statement,
       opening: openings.get(statement.date),
       quarterly,
       ...(quarterly ? { trailing: trailingYear(statement, onFile.annual, onFile.quarterly) } : {}),
-      price: price(statement),
+      ...((index === 0 ? todayPricing(todays?.(statement)) : undefined) ?? { price: price(statement) }),
       shortTermTotalOnFile,
       receivablesOnFile,
       ...(leases ? { leaseBasis: leases } : {}),
@@ -966,6 +976,42 @@ export function oldestRatioPeriodEnd(statements: readonly FinancialTableStatemen
   return oldest ? ratioPeriodEnd(oldest) : undefined;
 }
 
+export interface TodaysRatioPricing {
+  price: RatioAmount;
+  marketCap: RatioAmount;
+}
+
+const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && { price: pricing.price, marketCap: pricing.marketCap };
+
+/**
+ * The newest column's price and market cap (TTM, else the latest year or quarter with its trailing year): today's
+ * quote and the cap RV and the screener's earnings and FCF yields divide by (viewMarketCapitalization), so its P/E,
+ * EV/EBITDA, P/S, P/B and FCF yield read as theirs do: Dynatrace's TTM FCF yield is its 578.7M over today's cap, not
+ * over its 30 Sep close times its 30 Sep shares. Older columns stay priced at their period ends. Undefined without a
+ * quote price, when the newest column keeps its period end's close too.
+ */
+export function todaysRatioPricing(
+  financials: Pick<TickerFinancials, "quote" | "fundamentals">,
+  currencies: ValuationCurrencyContext,
+  statement: FinancialTableStatement,
+  today = new Date().toISOString().slice(0, 10),
+): TodaysRatioPricing | undefined {
+  // RV's price: the regular session's, never an after-hours print, and none from a stale quote.
+  const quote = financials.quote?.stale === true ? undefined : financials.quote;
+  const price = regularSessionValuationPrice(quote);
+  if (price == null) return undefined;
+  const inUnits = (value: number | null | undefined): RatioAmount =>
+    typeof value === "number" && Number.isFinite(value) && value > 0
+      ? currencies.priceInStatementUnits(statement, value, today) ?? "no-price"
+      : "no-price";
+  const cap = viewMarketCapitalization(quote, financials.fundamentals, price);
+  return {
+    price: inUnits(price),
+    // A cap in another unit than the quote's would be scaled as a price is not.
+    marketCap: cap && cap.currency === quote?.currency ? inUnits(cap.value) : "no-price",
+  };
+}
+
 /**
  * A ratio tab for reports: the pane's columns and math, every ratio expanded.
  * Without a price history, valuation ratios read "no price".
@@ -988,7 +1034,8 @@ export function ratioTableForFinancials(
   };
   const openings = ratioOpenings(period, annual, quarterly, statements.find((statement) => statement.date === "TTM"));
   return {
-    ...buildRatioTableModel(tab, ratioPeriods(statements, openings, period, price, { annual, quarterly }), "all", financials.profile, proceeds),
+    ...buildRatioTableModel(tab, ratioPeriods(statements, openings, period, price, { annual, quarterly },
+      (statement) => todaysRatioPricing(financials, currencies, statement)), "all", financials.profile, proceeds),
     sourceStatements: statements,
     notInYet,
     trailingNotInYet,
