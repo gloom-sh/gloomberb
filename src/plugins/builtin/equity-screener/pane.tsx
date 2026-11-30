@@ -1282,7 +1282,8 @@ function EquityScreenView({
               {extraCriteria.map(({ criterion, index }) => {
                 const label = criterionText(criterion);
                 return (
-                  <Box key={`${index}:${label}`} flexDirection="row" alignItems="center" flexShrink={0}>
+                  // The terminal's compact chip has no inset, so a column keeps its threshold off the ×.
+                  <Box key={`${index}:${label}`} flexDirection="row" alignItems="center" flexShrink={0} columnGap={isDesktopWeb ? 0 : 1}>
                     <Button
                       label={label}
                       variant={resultsEditing === index ? "primary" : "ghost"}
