@@ -1,6 +1,6 @@
 import { execFileSync } from "child_process";
-import { existsSync, mkdirSync, rmSync } from "fs";
-import { dirname, join } from "path";
+import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync } from "fs";
+import { dirname, join, resolve } from "path";
 
 import { loadRegistry } from "../src/plugins/marketplace/feed";
 import type { RegistryPlugin } from "../src/plugins/marketplace/model";
@@ -122,15 +122,41 @@ export async function runWithConcurrency<T>(
 export interface RegistryPluginCheckout {
   id: string;
   dir: string;
+  /** The folder `gloom install` puts it in, its repository's name. */
+  installName: string;
+}
+
+/**
+ * The folder a registry plugin is checked out in: its owner and repository
+ * (`owner__repo`), so two owners' plugins of one name never share one. An
+ * owner's name has no underscore, so no two repositories meet in one name.
+ */
+export function registryCheckoutFolder(repo: string): string {
+  const [owner = "", name = ""] = repo.split("/");
+  return `${owner}__${name}`;
+}
+
+/**
+ * Gives each checkout in `dir` the folder name `gloom install` gives it too,
+ * as a link, so a plugin that builds on another (Gateway on IBKR) finds it
+ * there as it does in an install. Of two plugins with one name the first
+ * listed has it, the one the installer brings along as a sibling.
+ */
+export function linkInstallFolders(dir: string, checkouts: readonly RegistryPluginCheckout[]): void {
+  for (const checkout of checkouts) {
+    const link = join(dir, checkout.installName);
+    if (lstatSync(link, { throwIfNoEntry: false })) continue;
+    // A junction on Windows needs no Developer Mode; other platforms ignore the type.
+    symlinkSync(resolve(checkout.dir), link, process.platform === "win32" ? "junction" : "dir");
+  }
 }
 
 /**
  * Clones every plugin the registry lists into `pluginsDir`, one folder each
- * named as the installer names it, so a plugin that builds on another
- * (Gateway on IBKR) finds it the same way. The plugin's own dependencies are
- * installed; the host and sibling plugins, its peers, are not. Returns what
- * was cloned; `listed` is how many plugins the registry lists, 0 when it
- * could not be read.
+ * by owner and repository, each linked under the name the installer gives it
+ * (linkInstallFolders). The plugin's own dependencies are installed; the host
+ * and sibling plugins, its peers, are not. Returns what was cloned; `listed`
+ * is how many plugins the registry lists, 0 when it could not be read.
  */
 export async function cloneRegistryPlugins(
   pluginsDir: string,
@@ -147,14 +173,15 @@ export async function cloneRegistryPlugins(
   const clonedByIndex = new Array<RegistryPluginCheckout | undefined>(listed.length);
 
   await runWithConcurrency(listed.map((plugin, index) => ({ plugin, index })), concurrency, async ({ plugin, index }) => {
-    const dir = join(pluginsDir, plugin.repo!.split("/")[1]!);
+    const dir = join(pluginsDir, registryCheckoutFolder(plugin.repo!));
+    const checkout = { id: plugin.id, dir, installName: plugin.repo!.split("/")[1]! };
     if (options.reuseExisting && existsSync(dir)) {
-      clonedByIndex[index] = { id: plugin.id, dir };
+      clonedByIndex[index] = checkout;
       return;
     }
     try {
       await checkoutRegistryPluginAsync(plugin, `https://github.com/${plugin.repo}.git`, dir);
-      clonedByIndex[index] = { id: plugin.id, dir };
+      clonedByIndex[index] = checkout;
     } catch (error) {
       const at = plugin.commit ?? plugin.ref;
       annotate("warning", `${plugin.id}: could not check out ${plugin.repo}${at ? ` at ${at}` : ""}: ${error}`);
@@ -169,5 +196,6 @@ export async function cloneRegistryPlugins(
   });
 
   const cloned = clonedByIndex.filter((entry): entry is RegistryPluginCheckout => entry !== undefined);
+  linkInstallFolders(pluginsDir, cloned);
   return { cloned, listed: listed.length };
 }

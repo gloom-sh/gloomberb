@@ -29,6 +29,7 @@ function powershellCommand(script: string): string[] {
  * Writes `text` as a script for PowerShell 5.1: with Windows line ends, and
  * with a byte order mark, without which it reads the file in the system code
  * page and garbles a path with an accent in it.
+ * @knipignore Also imported by the Bun script in scripts/verify-windows-installer-folder.test.ps1.
  */
 export async function writePowerShellScript(path: string, text: string): Promise<void> {
   await writeFile(path, `\uFEFF${text.replaceAll(/\r?\n/g, "\r\n")}`, "utf8");

@@ -43,8 +43,10 @@
     "src/**/*.{ts,tsx}"
   ],
   // Some tests write a script that imports app modules, then compile and run
-  // it. Knip cannot follow imports inside those strings, so the exports they
-  // use are tagged @knipignore with the test that needs them.
+  // it, and the Windows checks in scripts/*.ps1 run Bun code that imports
+  // them (`bun -e`, or a script they write). Knip cannot follow imports inside
+  // those strings, so the exports they use are tagged @knipignore with the
+  // script that needs them.
   "tags": ["-knipignore"],
   "ignoreDependencies": [
     // Run by path from node_modules to build and embed the Windows app icon.

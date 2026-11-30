@@ -2,6 +2,7 @@ import { logFailure } from "../utils/log-failure";
 import type { ResolvedPane } from "../layout/pane-manager";
 import type { PluginRegistry } from "../plugins/registry";
 import { panePersonalData } from "../shares/personal-pane";
+import { portablePaneState } from "../shares/portable-layout";
 import { resolveTickerForPane, type AppState } from "../state/app/context";
 import type { LayoutConfig } from "../types/config";
 import type { PaneSharePrivateFields } from "../types/plugin";
@@ -76,8 +77,9 @@ export interface PaneAttachmentSource {
 
 /**
  * What Ask Gloom is told about a pane: its function and arguments as the
- * user set them, and its text as drawn. Fields the pane keeps to itself when
- * shared (`portableShare.private`) stay out of its arguments.
+ * user set them, and its text as drawn. What the pane keeps to itself when
+ * shared stays out of its arguments: fields named in `portableShare.private`
+ * and what its `prepareState` drops.
  */
 export function buildAskGloomPaneAttachment({
   registry,
@@ -90,7 +92,7 @@ export function buildAskGloomPaneAttachment({
 }: PaneAttachmentSource): AskGloomPaneAttachment {
   const { instance } = pane;
   const symbol = resolveTickerForPane(state, instance.instanceId);
-  const paneState = state.paneState[instance.instanceId];
+  const paneState = portablePaneState(pane.def, state.paneState[instance.instanceId]);
   const privateFields = pane.def.portableShare?.private;
   const args: Record<string, string> = {};
   const tabs = activeTabs.map((tab) => tab.trim()).filter(Boolean);

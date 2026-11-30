@@ -508,6 +508,28 @@ describe("apiClient auth cookies", () => {
     expect(apiClient.getWebSocketToken()).toBeNull();
     expect(apiClient.getCurrentUser()).toBeNull();
   });
+  // Sign-up, sign-in and sign-out are serialized so a late answer cannot pair
+  // one account's user with another's cookie. The sub-API methods the client
+  // forwards must not offer a way around that.
+  test("every session-changing auth call runs as a session transition, from the client or its prototype", async () => {
+    apiClient.setCookieSessionMode(true);
+    let answer = Promise.withResolvers<Response>();
+    setCloudApiFetchTransport(mockFetch(() => answer.promise));
+    const proto = Object.getPrototypeOf(apiClient) as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const calls: Array<[string, unknown[]]> = [
+      ["signUp", ["new@example.com", "newbie", "Newbie", "password"]],
+      ["signIn", ["test@example.com", "password"]],
+      ["signInWithGoogle", ["id-token"]],
+    ];
+    for (const [name, args] of calls) {
+      answer = Promise.withResolvers<Response>();
+      const call = proto[name]!.apply(apiClient, args);
+      expect([name, apiClient.isChangingSession()]).toEqual([name, true]);
+      answer.resolve(Response.json({ user: verifiedUser }));
+      await expect(call).resolves.toEqual(verifiedUser);
+      expect([name, apiClient.isChangingSession()]).toEqual([name, false]);
+    }
+  });
 });
 
 describe("apiClient quote socket", () => {

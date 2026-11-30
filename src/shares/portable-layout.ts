@@ -559,6 +559,18 @@ function publishableBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<s
   return symbol ? { kind: "fixed", symbol } : { kind: "none" };
 }
 
+/**
+ * A pane's state as it leaves the device, in a share and in what Ask Gloom is
+ * told about the pane: rewritten by the pane's `prepareState` (ERN's Names
+ * drops one of the person's lists). Private names are dropped after this.
+ */
+export function portablePaneState(
+  def: Pick<PaneDef, "portableShare"> | undefined,
+  state: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  return state && def?.portableShare?.prepareState ? def.portableShare.prepareState(state) : state;
+}
+
 export interface PublishableLayoutContext {
   /** Local ticker records, so panes can pin listings the receiver cannot look up. */
   tickers?: ReadonlyMap<string, TickerRecord>;
@@ -590,11 +602,7 @@ function publishableLayout(
     // publishing from here never drops a teammate's pane.
     const params = sanitizeRecord(instance.params, privacy?.params);
     const settings = sanitizeRecord(instance.settings, privacy?.settings);
-    const sourceState = paneState[sourceInstance.instanceId];
-    const state = sanitizeRecord(
-      sourceState && def?.portableShare?.prepareState ? def.portableShare.prepareState(sourceState) : sourceState,
-      privacy?.state,
-    );
+    const state = sanitizeRecord(portablePaneState(def, paneState[sourceInstance.instanceId]), privacy?.state);
     if (state) projectedState[instanceId] = state as PaneRuntimeState;
     const title = !privacy?.title ? instance.title?.trim() : undefined;
     return {

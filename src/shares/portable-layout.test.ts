@@ -2,8 +2,13 @@ import { describe, expect, test } from "bun:test";
 import type { PaneRuntimeState } from "../core/state/app/types";
 import type { PaneDef } from "../types/plugin";
 import type { DockLayoutNode, LayoutConfig } from "../types/config";
+import { buildAskGloomPaneAttachment } from "../ask-gloom/pane-context";
 import { buildDockStack } from "../layout/pane-manager/dock-stack";
 import { layoutContentFingerprint } from "../layout-marketplace/cloud";
+import { paneWithoutHomeArea } from "../plugins/builtin/world-venue-map/place";
+import type { PluginRegistry } from "../plugins/registry";
+import { createInitialState } from "../state/app/context";
+import { createDefaultConfig, type PaneInstanceConfig } from "../types/config";
 import {
   materializeMarketplaceLayout,
   parseMarketplaceLayoutEntry,
@@ -241,6 +246,72 @@ describe("layout marketplace payloads", () => {
       tickers: new Map([["SHEL", { metadata: { ticker: "SHEL", exchange: "LSE" } } as never]]),
     });
     expect(prepared.layout.instances[0]?.settings).toEqual({ symbol: "SHEL", exchange: "LSE" });
+  });
+
+  // MAP read its home area from the app's settings only later; maps saved
+  // before that keep it as their starting place, which must stay on the device.
+  test("a map shares no home area as its place, in its settings or its title, and keeps a place that was typed", () => {
+    const home = "51.5,-0.1";
+    const mapPanes = new Map<string, PaneDef>([["world-venue-map", {
+      id: "world-venue-map",
+      name: "World Map",
+      component,
+      defaultPosition: "right",
+      portableShare: { prepare: (pane) => paneWithoutHomeArea(pane, home) },
+    }]]);
+    const saved: PaneInstanceConfig = {
+      instanceId: "world-venue-map:1",
+      paneId: "world-venue-map",
+      title: `Map · Ships · ${home}`,
+      settings: { layers: ["ships"], venues: false, place: home },
+    };
+    const payload = publishableMarketplacePane(saved, {}, mapPanes);
+    expect(payload.layout.instances[0]).toEqual({
+      instanceId: "p1",
+      paneId: "world-venue-map",
+      title: "Map · Ships",
+      settings: { layers: ["ships"], venues: false },
+    });
+    expect(JSON.stringify(payload)).not.toContain("51.5");
+    expect(saved.settings?.place).toBe(home);
+
+    expect(paneWithoutHomeArea({ ...saved, title: "Map", settings: { place: " LONDON " } }, "London")).toEqual({ ...saved, title: "Map", settings: {} });
+    const typed = { ...saved, title: "Map · Air · Sydney", settings: { place: "Sydney" } };
+    expect(paneWithoutHomeArea(typed, "London")).toBe(typed);
+    expect(paneWithoutHomeArea(saved, "")).toBe(saved);
+  });
+
+  // Ask Gloom is told a pane's arguments, its state among them; what the pane
+  // keeps on the device when shared stays out of them too.
+  test("a pane attached to Ask Gloom drops from its state what its prepareState drops from a share", () => {
+    const def: PaneDef = {
+      id: "names-board",
+      name: "Names",
+      component,
+      defaultPosition: "right",
+      portableShare: {
+        prepareState: ({ scope, ...rest }) => (typeof scope === "string" && scope.startsWith("list:") ? rest : { scope, ...rest }),
+      },
+    };
+    const instance: PaneInstanceConfig = { instanceId: "names-board:1", paneId: "names-board", binding: { kind: "none" } };
+    const config = createDefaultConfig("/gloom");
+    config.layout = { ...config.layout, instances: [...config.layout.instances, instance] };
+    const initial = createInitialState(config);
+    const registry = {
+      paneTemplates: new Map(),
+      brokers: new Map(),
+      getPanePluginId: () => "names",
+      getBrokerPluginId: () => null,
+    } as unknown as PluginRegistry;
+    const attach = (paneState: Record<string, unknown>) => {
+      const state = { ...initial, paneState: { ...initial.paneState, [instance.instanceId]: paneState } };
+      return buildAskGloomPaneAttachment({ registry, pane: { instance, def }, state, layout: state.config.layout, title: "Names", visibleText: null }).args;
+    };
+
+    expect(attach({ scope: "list:family", window: "week" })).toEqual({ window: "week" });
+    expect(attach({ scope: "sector:energy", window: "week" })).toEqual({ scope: "sector:energy", window: "week" });
+    const shared = publishableMarketplacePane(instance, { scope: "list:family", window: "week" }, new Map([[def.id, def]]));
+    expect(shared.paneState.p1).toEqual({ window: "week" });
   });
 
   test("shares portable pane setup and state while redacting private data", () => {

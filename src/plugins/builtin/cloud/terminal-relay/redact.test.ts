@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { REMOTE_OPERATIONS } from "../../../../remote/schema";
 import { namesSecret } from "../../../../remote/secrets";
+import { operationPolicy, patchPolicy } from "./policy";
+import { APPROVAL_KEYS, CONFIRMATION_KEYS, KEY_GRACE_MS, relayPromptKeyAnswer } from "./prompt-keys";
 import { REDACTED, redactRelayResult } from "./redact";
 
 const field = (id: string, label: string, fieldId: string, value: string) => ({
@@ -121,5 +124,54 @@ describe("credential names", () => {
     });
     expect(["PIN", "Enter your OTP", "JWT", "Bearer token", "Recovery mnemonic", "wallet-seed"].every((name) => namesSecret(name))).toBe(true);
     expect(["pinned", "Spinner", "pinTicker", "seedSymbols", "Seeded", "otpEnabled"].some((name) => namesSecret(name))).toBe(false);
+  });
+});
+
+// A remote assistant reads untrusted text and can be steered by it, so what it
+// may do unasked is one table, and an operation without a row asks.
+describe("the relay's policy table", () => {
+  test("every remote operation has a reviewed row, and none that writes the person's data or reaches outside the app runs unasked", () => {
+    for (const operation of REMOTE_OPERATIONS) {
+      const { policy, reason } = operationPolicy(operation.id);
+      expect([operation.id, reason]).not.toEqual([operation.id, "Not reviewed for remote control yet."]);
+      if (operation.requiresConfirmation || operation.sideEffectLevel.startsWith("external")) {
+        expect([operation.id, policy]).toEqual([operation.id, "confirm"]);
+      }
+    }
+    for (const id of ["capability.invoke", "layout.delete", "watchlist.add", "watchlist.remove", "an.unknown.operation"]) {
+      expect([id, operationPolicy(id).policy]).toEqual([id, "confirm"]);
+    }
+    expect(patchPolicy("app://config").policy).toBe("confirm");
+    expect(operationPolicy("ui.invoke").policy).toBe("local-ui");
+    expect(operationPolicy("commandBar.activateResult").policy).toBe("navigation");
+  });
+});
+
+describe("relay prompt keys", () => {
+  const key = (name: string, extra: Record<string, boolean> = {}) => ({ name, ...extra });
+  const ready = KEY_GRACE_MS;
+
+  test("only y allows a call; a and s act only in the approval prompt", () => {
+    expect(relayPromptKeyAnswer(CONFIRMATION_KEYS, key("y"), ready)).toBe("allow");
+    expect(relayPromptKeyAnswer(CONFIRMATION_KEYS, key("a"), ready)).toBeNull();
+    expect(relayPromptKeyAnswer(CONFIRMATION_KEYS, key("s"), ready)).toBeNull();
+    expect(relayPromptKeyAnswer(APPROVAL_KEYS, key("a"), ready)).toBe("always");
+    expect(relayPromptKeyAnswer(APPROVAL_KEYS, key("s"), ready)).toBe("session");
+    expect(relayPromptKeyAnswer(APPROVAL_KEYS, key("y"), ready)).toBeNull();
+    // With a modifier it is a shortcut, not an answer.
+    expect(relayPromptKeyAnswer(CONFIRMATION_KEYS, key("y", { ctrl: true }), ready)).toBeNull();
+    expect(relayPromptKeyAnswer(APPROVAL_KEYS, key("a", { shift: true }), ready)).toBeNull();
+  });
+
+  test("no key typed before the grace period ends answers yes; Esc, n and d deny at once", () => {
+    for (const [keys, name] of [[CONFIRMATION_KEYS, "y"], [APPROVAL_KEYS, "a"], [APPROVAL_KEYS, "s"]] as const) {
+      expect(relayPromptKeyAnswer(keys, key(name), 0)).toBeNull();
+      expect(relayPromptKeyAnswer(keys, key(name), KEY_GRACE_MS - 1)).toBeNull();
+      expect(relayPromptKeyAnswer(keys, key(name), 50, 0)).not.toBeNull();
+    }
+    for (const name of ["escape", "n", "d"]) {
+      expect(relayPromptKeyAnswer(CONFIRMATION_KEYS, key(name), 0)).toBe("deny");
+      expect(relayPromptKeyAnswer(APPROVAL_KEYS, key(name), 0)).toBe("deny");
+    }
   });
 });

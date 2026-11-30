@@ -6,7 +6,7 @@ import { PluginBundleError, bundleExternalPlugin } from "../src/plugins/bundle";
 import { findMissingHostExport } from "../src/plugins/compat";
 import { linkHostPackages } from "../src/plugins/host-link";
 import { resolvePluginBrowserEntry, resolvePluginEntry } from "../src/plugins/loader";
-import { annotate, cloneRegistryPlugins, runWithConcurrency } from "./registry-plugins";
+import { annotate, cloneRegistryPlugins, linkInstallFolders, runWithConcurrency } from "./registry-plugins";
 
 /**
  * Compiles every plugin the registry lists against this checkout, the way the
@@ -49,12 +49,13 @@ try {
   // When keeping clean checkouts for check-packaged-registry-plugins.ts, copy
   // before linking host packages so the saved folder stays unlinked.
   const cloned = savePluginsDir
-    ? result.cloned.map(({ id, dir }) => {
-      const copyDir = join(workDir, basename(dir));
-      cpSync(dir, copyDir, { recursive: true });
-      return { id, dir: copyDir };
+    ? result.cloned.map((checkout) => {
+      const copyDir = join(workDir, basename(checkout.dir));
+      cpSync(checkout.dir, copyDir, { recursive: true });
+      return { ...checkout, dir: copyDir };
     })
     : result.cloned;
+  if (savePluginsDir) linkInstallFolders(workDir, cloned);
 
   for (const { dir } of cloned) linkHostPackages(dir, undefined, workDir);
 

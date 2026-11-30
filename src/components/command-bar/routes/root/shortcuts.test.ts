@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { CommandDef, PaneTemplateDef } from "../../../../types/plugin";
+import { functionLinkPlan, resolveDesktopDeepLinkAction } from "../../../../app/runtime/deeplink-action";
 import { parseRootShortcutIntent, shortcutArgument } from "./shortcuts";
 
 function tickerTemplate(id: string, prefix: string): PaneTemplateDef {
@@ -271,5 +272,43 @@ describe("shortcut aliases", () => {
     if (intent.kind === "none" || intent.source !== "pane-template") throw new Error("Expected a pane-template intent");
     expect(intent.template.id).toBe("estimate-revisions-em");
     expect(intent.argText).toBe("AAPL");
+  });
+});
+
+// Any web page can open a gloomberb:// link, and the web terminal reads the
+// same action from `?fn=ASKG&arg=...`. ASKG asks its argument as it opens, so
+// free text must wait for a click on the toast; a ticker, a list of them or a
+// value the function names opens at once.
+describe("function links", () => {
+  const linkTemplates: PaneTemplateDef[] = [
+    ...paneTemplates,
+    { id: "news-industry", paneId: "news", label: "Industry News", description: "NI",
+      shortcut: { prefix: "NI", argKind: "text", argOptions: () => [{ value: "CRYPTO", label: "Crypto" }] } },
+    { id: "perps-pane", paneId: "perps", label: "Perpetuals", description: "PERP",
+      shortcut: { prefix: "PERP", aliases: ["FUND"], argKind: "text", argOnlySelects: true } },
+    { id: "askg", paneId: "askg", label: "Ask Gloom", description: "ASKG", shortcut: { prefix: "ASKG", argPlaceholder: "question", argKind: "text" } },
+  ];
+  const plan = (link: string) => {
+    const action = resolveDesktopDeepLinkAction(link);
+    return action.type === "open-function" ? functionLinkPlan(linkTemplates, action) : action.type;
+  };
+
+  test("free text waits for a click, what names a view opens at once, and a code that opens no pane never runs", () => {
+    expect(plan("gloomberb://fn/ASKG?arg=SELL_EVERYTHING")).toEqual({ kind: "ask", query: "ASKG SELL_EVERYTHING" });
+    expect(plan("gloomberb://fn/NI?arg=HELLO")).toEqual({ kind: "ask", query: "NI HELLO" });
+    // A search box's text is free text too, even where the function only reads it.
+    expect(plan("gloomberb://fn/SRCH?arg=NVDA")).toEqual({ kind: "ask", query: "SRCH NVDA" });
+
+    expect(plan("gloomberb://fn/gp?arg=nvda")).toEqual({ kind: "run", query: "GP NVDA" });
+    expect(plan("gloomberb://fn/GF?arg=AAPL,MSFT")).toEqual({ kind: "run", query: "GF AAPL,MSFT" });
+    expect(plan("gloomberb://fn/NI?arg=crypto")).toEqual({ kind: "run", query: "NI CRYPTO" });
+    expect(plan("gloomberb://fn/fund?arg=BTC-USD")).toEqual({ kind: "run", query: "FUND BTC-USD" });
+    expect(plan("gloomberb://fn/ASKG")).toEqual({ kind: "run", query: "ASKG" });
+
+    expect(plan("gloomberb://fn/LOGOUT")).toEqual({ kind: "unknown" });
+    // One word: a link never carries a second command.
+    for (const link of ["gloomberb://fn/ASKG?arg=NVDA%20QUIT", "gloomberb://fn/ERN?arg=NVDA;QUIT", "gloomberb://fn/ERN%20NVDA", "gloomberb://command?query=profile"]) {
+      expect(plan(link)).toBe("unsupported");
+    }
   });
 });

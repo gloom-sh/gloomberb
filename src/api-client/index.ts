@@ -184,6 +184,15 @@ const NOTES_METHOD_MAP = {
   deleteCloudNote: "deleteNote",
 } as const satisfies Record<string, keyof CloudNotesApi>;
 
+/**
+ * Auth methods the client runs itself rather than forwards: each changes or
+ * reads the session (a sign-in goes through withSessionTransition) or the
+ * user it holds. The type below and the forwarder skip the same names.
+ */
+const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signInWithGoogle", "signOut", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
+/** Sent only with a signed-in session, which the client checks first. */
+const TELEMETRY_OWN_METHODS = ["reportCommandSearch"] as const satisfies readonly (keyof CloudTelemetryApi)[];
+
 function parseRetentionOfferBase(body: { offer?: unknown; extendedTrialEndsAt?: unknown } | null): {
   offer: CloudRetentionOffer | null;
   extendedTrialEndsAt: string | null;
@@ -200,7 +209,7 @@ function requireLayoutData<T>(value: T | null, errorMessage: string): T {
 }
 
 interface GloomApiClient
-  extends Omit<SubApiMethods<CloudAuthApi>, "restoreCachedUser" | "signUp" | "signIn" | "signInWithGoogle" | "signOut" | "getSession">,
+  extends Omit<SubApiMethods<CloudAuthApi>, (typeof AUTH_OWN_METHODS)[number]>,
     SubApiMethods<CloudDataApi>,
     SubApiMethods<CloudTeamsApi>,
     SubApiMethods<CloudThesesApi>,
@@ -210,7 +219,7 @@ interface GloomApiClient
     SubApiMethods<CloudRoadmapApi>,
     SubApiMethods<CloudWaitlistApi>,
     SubApiMethods<CloudHeardFromApi>,
-    Omit<SubApiMethods<CloudTelemetryApi>, "reportCommandSearch">,
+    Omit<SubApiMethods<CloudTelemetryApi>, (typeof TELEMETRY_OWN_METHODS)[number]>,
     MappedSubApi<CloudChatApi, typeof CHAT_METHOD_MAP>,
     MappedSubApi<CloudApiSocket, typeof SOCKET_METHOD_MAP>,
     MappedSubApi<CloudNotesApi, typeof NOTES_METHOD_MAP> {}
@@ -575,8 +584,9 @@ class GloomApiClient {
     return user?.emailVerified ? user : null;
   }
 
-  signUp = (email: string, username: string, name: string, password: string) =>
-    this.withSessionTransition((isCurrent) => this.auth.signUp(email, username, name, password, isCurrent));
+  signUp(email: string, username: string, name: string, password: string) {
+    return this.withSessionTransition((isCurrent) => this.auth.signUp(email, username, name, password, isCurrent));
+  }
   signIn(email: string, password: string) {
     return this.withSessionTransition((isCurrent) => this.auth.signIn(email, password, isCurrent));
   }
@@ -1111,6 +1121,12 @@ class GloomApiClient {
     this.transport.dispose();
   }
 
+  /**
+   * The sub-APIs' methods on the client, as the interface above declares
+   * them: every method of a sub-API but the ones the client runs itself
+   * (`own`), and the chat, socket and notes methods by their mapped names. A
+   * name the client defines is never replaced.
+   */
   static {
     const proto = GloomApiClient.prototype as unknown as Record<string, unknown>;
     const bind = (get: (client: GloomApiClient) => object, targetKey: string, sourceKey: string) => {
@@ -1119,16 +1135,21 @@ class GloomApiClient {
         return (get(this ?? apiClient) as Record<string, (...a: unknown[]) => unknown>)[sourceKey]!(...args);
       };
     };
-    const forward = (get: (client: GloomApiClient) => object, ctor: { prototype: object }) => {
+    const forward = <Api extends object>(
+      get: (client: GloomApiClient) => Api,
+      ctor: { prototype: Api },
+      own: readonly (keyof Api)[] = [],
+    ) => {
       const sourceProto = ctor.prototype as Record<string, unknown>;
+      const skipped = new Set<PropertyKey>(own);
       for (const key of Object.getOwnPropertyNames(sourceProto)) {
-        if (key !== "constructor" && typeof sourceProto[key] === "function") bind(get, key, key);
+        if (key !== "constructor" && !skipped.has(key) && typeof sourceProto[key] === "function") bind(get, key, key);
       }
     };
     const forwardMap = (get: (client: GloomApiClient) => object, aliases: Record<string, string>) => {
       for (const [targetKey, sourceKey] of Object.entries(aliases)) bind(get, targetKey, sourceKey);
     };
-    forward((c) => c.auth, CloudAuthApi);
+    forward((c) => c.auth, CloudAuthApi, AUTH_OWN_METHODS);
     forward((c) => c.data, CloudDataApi);
     forward((c) => c.teams, CloudTeamsApi);
     forward((c) => c.theses, CloudThesesApi);
@@ -1138,7 +1159,7 @@ class GloomApiClient {
     forward((c) => c.roadmap, CloudRoadmapApi);
     forward((c) => c.waitlist, CloudWaitlistApi);
     forward((c) => c.heardFrom, CloudHeardFromApi);
-    forward((c) => c.telemetry, CloudTelemetryApi);
+    forward((c) => c.telemetry, CloudTelemetryApi, TELEMETRY_OWN_METHODS);
     forwardMap((c) => c.chat, CHAT_METHOD_MAP);
     forwardMap((c) => c.socket, SOCKET_METHOD_MAP);
     forwardMap((c) => c.notes, NOTES_METHOD_MAP);
