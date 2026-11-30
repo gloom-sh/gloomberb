@@ -136,15 +136,6 @@ function formatAge(posted: string | null, precision: string | null, now = new Da
   return precision === "floor" ? `${text}+` : text;
 }
 
-export function formatCollectedAgo(iso: string | null, now = new Date()): string {
-  if (!iso) return "";
-  const minutes = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
-}
-
 // Postings table ------------------------------------------------------------
 
 export type PostingColumnId = "title" | "function" | "location" | "posted" | "salary";

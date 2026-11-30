@@ -53,7 +53,6 @@ import {
   buildShareBars,
   changeTone,
   formatChange,
-  formatCollectedAgo,
   formatSalaryRange,
   formatShare,
   historyChartPoints,
@@ -363,12 +362,6 @@ function CompanyView({
     if (loading) info.push({ id: "loading", parts: [{ text: "refreshing", tone: "muted" }] });
     if (more.loadingMore) info.push({ id: "loading-more", parts: [{ text: "loading more roles", tone: "muted" }] });
     if (error) info.push({ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" }] });
-    // The careers platform is where the roles were read, not what they are,
-    // so the footer says only when; `c` opens the company's own site.
-    const collected = formatCollectedAgo(summary.coverage.lastCollectedAt);
-    if (collected) {
-      info.push({ id: "source", parts: [{ text: `read ${collected}`, tone: "muted" }] });
-    }
     if (summary.coverage.daysObserved > 1) {
       info.push({ id: "history", parts: [{ text: `${summary.coverage.daysObserved}d of history`, tone: "muted" }] });
     }
