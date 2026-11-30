@@ -118,7 +118,6 @@ export function dailyBarState(listing: DailyBarListing, bar: DailyBarFields, now
   return { kind: "final" };
 }
 
-
 /**
  * What of a quote dailyBarState reads, as one string, so a pane recomputes a
  * study when its newest bar's reading can change (the session closes, the
