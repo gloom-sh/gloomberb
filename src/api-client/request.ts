@@ -98,6 +98,27 @@ export function marketReadLimitMs(pathname: string): number {
 }
 
 /**
+ * The attention panes' reads: JOBS, HIRE, APPS and ATTN. The API cuts off a
+ * request still unanswered at 30 s itself, so one of these with no answer by
+ * then is not slow: it went out on a connection that died (a computer waking
+ * from sleep, a network change), and nothing will come back on it. It fails
+ * at this limit, into the pane's error and its Retry, instead of after the two
+ * minutes a save is given, which left the Hiring list on its spinner.
+ */
+const ATTENTION_READ_ROOTS = ["/cloud/jobs", "/cloud/hiring", "/cloud/app-attention", "/cloud/attention"];
+const ATTENTION_READ_LIMIT_MS = 30_000;
+
+/**
+ * How long a read of `pathname` may take in all, answered or not: a market
+ * read's limit or an attention pane's. Null for anything else, which gets the
+ * service's (DEFAULT_SERVICE_REQUEST_LIMIT_MS).
+ */
+export function readLimitMs(pathname: string): number | null {
+  if (pathname.startsWith("/market/")) return marketReadLimitMs(pathname);
+  return ATTENTION_READ_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`)) ? ATTENTION_READ_LIMIT_MS : null;
+}
+
+/**
  * A read cut off by a server restart is sent once more after a pause in this
  * range (`sendAgainIfCutOff`): the next connection reaches a server that
  * answers. Spread so the requests a restart dropped together are not all sent
@@ -847,19 +868,20 @@ export class CloudApiRequestTransport {
    * by two) is sent once more beside it, on a fresh connection, unless the
    * service is unreachable. An unanswered request checks the service, twice if
    * there's time. With an answer, a market read may take up to 25 seconds in
-   * all; research and requests outside market data get longer.
+   * all and an attention pane's read 30; research and requests outside market
+   * data get longer.
    */
   private deadlineFor(path: string, method: string, limitMs?: number): RequestDeadline {
     this.forgetOtherTransport();
     const pathname = path.split("?")[0]!;
     const market = pathname.startsWith("/market/");
-    const limit = limitMs ?? (!market ? DEFAULT_SERVICE_REQUEST_LIMIT_MS
-      : this.marketReadLimitOverride ?? marketReadLimitMs(pathname));
+    const read = isRepeatableRead(method, path);
+    const limit = limitMs ?? (market ? this.marketReadLimitOverride ?? marketReadLimitMs(pathname)
+      : (read && readLimitMs(pathname)) || DEFAULT_SERVICE_REQUEST_LIMIT_MS);
     let answerMs = pathname === "/market/search"
       ? Math.min(this.marketRequestTimeoutMs, SEARCH_ANSWER_TIMEOUT_MS)
       : this.marketRequestTimeoutMs;
     if (this.unreachable) answerMs = Math.min(answerMs, UNREACHABLE_REQUEST_TIMEOUT_MS);
-    const read = isRepeatableRead(method, path);
     return {
       answerMs,
       limitMs: Math.max(limit, answerMs),
