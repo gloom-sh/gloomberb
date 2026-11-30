@@ -40,8 +40,7 @@ export function moverFreshnessFooter(asOf: number | string | null | undefined, s
   if (shownSession) return shownSession.startsWith(`${today} `) ? [] : [{ id: "as-of", parts: [{ text: shownSession, tone: "muted" as const }] }];
   const at = typeof asOf === "number" ? asOf : typeof asOf === "string" ? Date.parse(asOf) : Number.NaN;
   if (!Number.isFinite(at)) return [{ id: "as-of", parts: [{ text: "observation time unavailable", tone: "muted" as const }] }];
-  if (new Date(at).toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return [];
-  const observation = observationFooterSegment(asOf);
+  const observation = observationFooterSegment(asOf, now);
   return observation ? [observation] : [];
 }
 
