@@ -93,7 +93,7 @@ const RESEARCH_MARKET_PATHS = new Set([
   "/market/heatmap", "/market/earnings-calendar", "/market/search/batch",
 ]);
 
-export function marketReadLimitMs(pathname: string): number {
+function marketReadLimitMs(pathname: string): number {
   return RESEARCH_MARKET_PATHS.has(pathname) ? DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS : DEFAULT_MARKET_READ_LIMIT_MS;
 }
 
