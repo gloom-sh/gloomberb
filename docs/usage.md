@@ -2046,7 +2046,7 @@ A top-level `source` object has `name`, `publisher`, `observationDate`, `publica
 
 Quotes name where each comes from: Gloom Cloud, a connected broker by its name, a plugin's data provider by the name it gives itself, joined with `and` (`Source: Gloom Cloud and Acme Feed · ...`). A quote whose source has no name to give leaves the source out of the line, and `name` is `null` in `--json`, rather than being credited to Gloom Cloud.
 
-A pane footer that dates its data reads the same, except that it never names Gloom Cloud: data Gloom Cloud serves reads as its date and status alone (`12:25 UTC`, `Thu 12 Nov 2026 · not a live feed (daily levels)`), and a broker, an exchange or another publisher is named first, as in the report (`Interactive Brokers · 12:25 UTC`, `DTCC · Thu 12 Nov 2026 · not a live feed`). The `fn` report, the `shot` status line, exports and `--json` still name Gloom Cloud.
+A pane footer says less than this line: only what the reader needs at that spot. It names a broker, an exchange or another publisher, never Gloom Cloud; it gives the data's date only when it is not today's, and a state such as `stale` or a saved copy (`Interactive Brokers`, `DTCC · Mon 9 Nov`, `Fri 27 Nov close`). Data Gloom Cloud serves today leaves that part of the footer empty, while a delay clock (`◷15m`) stays. The `fn` report, the `shot` status line, exports and `--json` keep the full line, Gloom Cloud included.
 
 **In `--csv`,** the source line, `Publisher:`, `Observation date:` (and `Oldest observation:` when relevant), `Publication time:` and `Retrieval time:` (UTC) are retained in every row's `export_notes` and repeated on stderr.
 

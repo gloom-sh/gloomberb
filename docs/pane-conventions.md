@@ -269,7 +269,7 @@ the browser, which the command bar also lists (Download Desktop App).
 | You have | It goes | Use |
 |---|---|---|
 | A pane action (add, edit, open source, sync, save search) | Footer hint | `usePaneFooter({ hints })` |
-| Changing status (loading, error, live/delayed, stale, updated 2m ago, saving) | Footer info | `usePaneStatusFooter`, `loadingErrorFooterInfo` |
+| Changing status (loading, error, stale, saving, the data's date when it is not today's) | Footer info, only what [a footer says](#what-a-footer-says) | `usePaneStatusFooter`, `loadingErrorFooterInfo` |
 | A message about one row of a list (a broker profile, an account, an alert, a plugin, an order, a team member, a name a screen could not price): its state, an action running on it, what that action came to | On that row: a short state in its status cell, the full reason in its detail. Never the footer, never a toast | [Row messages](#row-messages), `useRowNotes`, `RowNote`, a settings action's `setRowNote` |
 | Summary figures for the whole pane or an open detail (VWAP, spread, percentile, range) | Header zone, under the query bar | `StatGrid` |
 | A control that changes what the pane shows (range, window, scope, level) | Query bar, never a cycling footer hint | `QueryBar` |
@@ -310,6 +310,54 @@ the origin of a number. The one count the kit draws is the
 `Label (n)` of a sectioned table header, and that is the kit's, not yours.
 
 ## 3. Footer
+
+### What a footer says
+
+The footer is the pane's most valuable row: everything on it is something
+the reader needs at that spot and cannot see elsewhere on the screen. One
+rule for every pane and plugin, in the terminal, the desktop and the web.
+
+It says:
+
+- a state: loading, saving, an error, `stale`, `partial`, a saved copy, a
+  warning (`⚠`);
+- whose data it is when it is not Gloom Cloud's: an outside publisher
+  (`DTCC`, `... via FRED`, `SEC EDGAR`), a broker, an exchange, another
+  listing's company data;
+- the data's date when it is not today's (`Fri 27 Nov close`, `Mon 9 Nov`,
+  `Sep 2026`), unless the pane already dates it where it shows it (a quote
+  headline, an `AS OF` column);
+- what the figures cannot be read without that the pane says nowhere else
+  (the session an option chain's open interest is from, a currency);
+- the pane's action hints;
+- anything that leads to Pro, exactly as it is: the delay clock (`◷15m`),
+  `Pro preview`, a lock, a limit, the upgrade key.
+
+It never says:
+
+- Gloom Cloud, which is where the data is from unless the footer names
+  someone else;
+- how long ago the data loaded or was checked (`fetched just now`, `updated
+  5m ago`, `checked 14:02`): a date says when it is not today's, `stale`
+  says when it is too old. The footer leaves out a segment marked `age`;
+- that a feed is live or real-time, or its delay in words beside the clock;
+- where the market stands (`markets closed`, `regular session opens ...`):
+  the header says it;
+- today's date or time, or `as of` a moment of today;
+- a full count (`130/130 priced`), a fixed label (`via USD`), what kind of
+  data it is (`not a live feed (daily levels)`), when it is published, or
+  how it is computed: those are the report's (`gloom fn` ends with the full
+  line) and the docs'.
+
+`paneStatusLineVariants` (`cli/pane-functions/freshness.ts`) builds a
+report-dated pane's line by this rule, and `reportFooterSegment`,
+`quoteSourceFooterSegment` and `useShownObservationFooter` draw it; a line
+with nothing to say draws nothing. `observationFooterSegment` and
+`timestampFooterSegment` give no segment for today's data. Text reports,
+captures' status lines, exports, citations and the `report-freshness`
+metadata keep the full line for their readers.
+
+### Registering a footer
 
 - `usePaneFooter(registrationId, factory, deps)` returns `{ order?, info?, hints? }`;
   several registrations in one pane merge by `order`, then id. Wrappers:
@@ -390,7 +438,7 @@ the origin of a number. The one count the kit draws is the
 - Say each thing once. The header names the pane; the body does not. A
   detail's `detailTitle` names the item; the detail body starts with metadata
   or content. If the footer leads with the ticker, its freshness segment
-  (`15m delayed · 14:47 UTC`) does not repeat it.
+  (`Fri 27 Nov close`) does not repeat it.
 - Units, dates and failures stay in context: currency and as-of beside the
   value, a failed input as a footer warning or a chart gap, not a paragraph.
 - No standing explanations; docs are linked from README and Help.
