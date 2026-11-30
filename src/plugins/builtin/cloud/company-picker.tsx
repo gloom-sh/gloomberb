@@ -29,6 +29,7 @@ import { Button } from "../../../components/ui/button";
 import { cardSurfaceStyle } from "../../../components/ui/card";
 import { TextField, fieldFrameStyle } from "../../../components/ui/fields";
 import { ListView, type ListViewItem } from "../../../components/ui/list-view";
+import { logoInitialStyle } from "../../../components/ui/logo-mark";
 import { t, tf } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
 import { useShortcut } from "../../../react/input";
@@ -168,6 +169,7 @@ function selectionHint(picks: readonly CompanyPick[]) {
 /** Logo tile for the desktop card; the first letter stands in until it loads. */
 function LogoTile({ symbol, assetCategory, size }: { symbol: string; assetCategory?: string; size: number }) {
   const colors = useThemeColors();
+  const { cellHeightPx = 18 } = useUiCapabilities();
   const src = resolveCompanyLogoSrc({ symbol, assetCategory });
   const tile = {
     width: size,
@@ -177,9 +179,9 @@ function LogoTile({ symbol, assetCategory, size }: { symbol: string; assetCatego
     overflow: "hidden",
     backgroundColor: "var(--gloom-hover-fill)",
   } as const;
-  // The letter is a stand-in for a picture, fitted to the tile it fills.
+  // The letter is a stand-in for a picture, set as every logo tile's initial is on a tile this tall.
   const letter = (
-    <Text fg={colors.textMuted} attributes={TextAttributes.BOLD} style={{ fontSize: Math.round(size * 0.45) }}>
+    <Text fg={colors.textMuted} attributes={TextAttributes.BOLD} style={logoInitialStyle(size / cellHeightPx)}>
       {symbol.charAt(0)}
     </Text>
   );
