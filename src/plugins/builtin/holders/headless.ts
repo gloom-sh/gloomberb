@@ -62,7 +62,6 @@ const BENEFICIAL_SORT_COLUMNS: Record<string, BeneficialColumnId> = {
 
 interface HolderSnapshot {
   data: HolderData;
-  marketCap?: number;
   /** Today's shares outstanding, which a 13D/13G percent of class is set against. */
   sharesOutstanding?: number | null;
   sharesOutstandingAsOf?: string | null;
@@ -238,7 +237,6 @@ function createHoldersHeadless(
           metadata: { symbol },
         };
       }
-      const { marketCap } = snapshot;
       const indexes = indexHolderTicker(symbol, exchange, snapshot.data) != null;
       const list = index === "unread" ? null : index;
       const indexed = !!list?.rows.length && indexes;
@@ -255,7 +253,7 @@ function createHoldersHeadless(
         columnId: HOLDER_SORT_KEYS[String(args.options.sort)] ?? "value",
         direction: args.options.order === "asc" ? "asc" as const : "desc" as const,
       };
-      const sorted = holderReportRows(data, { marketCap, sort });
+      const sorted = holderReportRows(data, { sort });
       const rows = sorted.slice(0, limit);
       const total = data.summary?.institutionsCount ?? null;
       const { notices, valueBasis, positionsBasis, changeReported } = holderReportNotices({

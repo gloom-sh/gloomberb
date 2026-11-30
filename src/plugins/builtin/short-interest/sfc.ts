@@ -3,6 +3,7 @@ import type { HeadlessPaneColumn, HeadlessPaneLoadArgs, HeadlessRowsResult } fro
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { MISSING_VALUE } from "../../../utils/format";
 import { nonUsSecListingVenue } from "../../../utils/sec";
+import { shortInterestReportWindow } from "./report-window";
 
 export function sfcSymbol(key: string, exchange?: string): string | null {
   const {symbol} = parsePublicTickerKey(key);
@@ -28,11 +29,11 @@ export function sfcEmpty(data: SfcShortPositions, asOf?: string) {
 }
 
 export function sfcReport(data: SfcShortPositions, args: HeadlessPaneLoadArgs, asOf?: string): HeadlessRowsResult {
-  const ordered = args.options.order === "oldest" ? [...data.points].reverse() : data.points;
+  const selected = shortInterestReportWindow(data.points, args.options, (row) => row.day);
   const columns: HeadlessPaneColumn[] = sfcColumns.map(column => ({ ...column, format: sfcValue }));
   return {
-    rows: ordered.slice(0, Number(args.options.limit)).map(row => ({ ...row })), columns,
-    notes: ["Weekly net short positions meeting the SFC reporting thresholds.", ...(asOf ? ["Cutoff uses files observed by the end of the Hong Kong day."] : [])],
+    rows: selected.rows.map((row) => ({ ...row })), columns,
+    notes: [...(selected.notes ?? []), "Weekly net short positions meeting the SFC reporting thresholds.", ...(asOf ? ["Cutoff uses files observed by the end of the Hong Kong day."] : [])],
     empty: sfcEmpty(data, asOf),
     metadata: { symbol: args.symbols[0], source: data.source, page: data.page, reportsReviewed: data.reportsReviewed, newestReport: data.newestReport, ...(asOf ? { asOf } : {}) },
     freshness: { source: data.source, status: "not-a-feed", basis: "weekly reportable positions", observedKey: "day", oldest: null },

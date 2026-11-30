@@ -3,7 +3,7 @@ import { pricePointIntegrity, type PriceHistoryIntegrity } from "../../../../uti
 import type { QueryEntry } from "../../../../market-data/result-types";
 import { colors } from "../../../../theme/colors";
 import type { PricePoint } from "../../../../types/financials";
-import { dailyCloses, correlateDailyCloses, type ChangeBasis, type CorrelationResult, type DailyClose } from "../compute";
+import { dailyCloses, correlateDailyCloses, type ChangeBasis, type DailyClose, type DatedCorrelationResult } from "../compute";
 import { geoSeriesToken } from "../geo";
 import type { CorrelationRangePreset } from "../settings";
 import { clipPriceHistoryToRange } from "../../../../time-series/history-window";
@@ -132,12 +132,12 @@ export function buildCorrelationMatrix(
   symbols: string[],
   seriesBySymbol: Map<string, CorrelationSeries>,
 ): {
-  results: Map<string, CorrelationResult>;
+  results: Map<string, DatedCorrelationResult>;
   sampleMin: number | null;
   sampleMax: number | null;
   hasThinPair: boolean;
 } {
-  const results = new Map<string, CorrelationResult>();
+  const results = new Map<string, DatedCorrelationResult>();
   const sampleSizes: number[] = [];
   let hasThinPair = false;
 
@@ -149,7 +149,7 @@ export function buildCorrelationMatrix(
       const colSeries = seriesBySymbol.get(colSym);
       const result = rowSeries && colSeries
         ? correlateDailyCloses(rowSeries.prices, colSeries.prices, MIN_CORRELATION_OBSERVATIONS, rowSeries.basis, colSeries.basis)
-        : { correlation: null, sampleSize: 0 };
+        : { correlation: null, sampleSize: 0, lastSharedDate: null };
       results.set(pairKey(rowSym, colSym), result);
       if (rowIndex < colIndex) {
         if (result.sampleSize > 0) sampleSizes.push(result.sampleSize);

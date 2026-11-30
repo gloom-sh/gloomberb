@@ -1,6 +1,5 @@
 import type { DataProvider, MarketDataRequestContext } from "../../../types/data-provider";
 import type { HolderData, TickerFinancials } from "../../../types/financials";
-import { holderStakeMarketCap, holderValueCurrency } from "./format";
 import { logFailure } from "../../../utils/log-failure";
 
 export async function loadHolderData(
@@ -42,7 +41,7 @@ export async function loadHolderSnapshot(
   provider: DataProvider,
   symbol: string,
   exchange = "",
-): Promise<{ data: HolderData; marketCap?: number; sharesOutstanding?: number | null; sharesOutstandingAsOf?: string | null; price?: number }> {
+): Promise<{ data: HolderData; sharesOutstanding?: number | null; sharesOutstandingAsOf?: string | null; price?: number }> {
   const [data, financials] = await Promise.all([
     loadHolderData(provider, symbol, exchange),
     provider.getTickerFinancials(symbol, exchange).catch(logFailure("holders.client", "Read holder reference financials failed", null)),
@@ -50,7 +49,6 @@ export async function loadHolderSnapshot(
   const quote = financials?.quote;
   return {
     data,
-    marketCap: holderStakeMarketCap(quote?.marketCap, quote?.currency, holderValueCurrency(data)),
     sharesOutstanding: classSharesToday(financials),
     sharesOutstandingAsOf: classSharesAsOf(financials),
     ...(quote?.price != null ? { price: quote.price } : {}),

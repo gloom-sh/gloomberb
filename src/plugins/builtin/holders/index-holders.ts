@@ -1,5 +1,5 @@
 import { apiClient } from "../../../api-client";
-import type { HolderData, HolderRecord } from "../../../types/financials";
+import type { HolderData, HolderRecord, ShareBasis } from "../../../types/financials";
 import type { TickerHoldings } from "../thirteenf/signals";
 import { logFailure } from "../../../utils/log-failure";
 import { nonUsHolderCaveat } from "./report-header";
@@ -8,8 +8,7 @@ import { nonUsHolderCaveat } from "./report-header";
  * A US listing's 13F holders from the SEC 13F holder index, the list `fn 13F`
  * pages through: every filer that reported the security for the latest
  * quarter, largest first. HDS shows them in the units of the
- * source's own short list (each position at the latest price, the stake as a
- * share of the class that list divides by), and keeps that short list for a
+ * source's own short list (each position at the latest price), and keeps that short list for a
  * listing abroad and whenever the index cannot be read.
  */
 
@@ -177,16 +176,9 @@ export function indexedHoldersPartialNote(list: IndexedHolderList | null | undef
   return `13F holders past the largest ${list.rows.length} could not be read this time.`;
 }
 
-/** How the source's own rows value and divide a position, which the index's rows take on. */
 export interface IndexedHolderUnits {
   /** The price a position's shares are valued at. */
   price?: number;
-  /**
-   * The share count a stake is a share of. The source divides by the class
-   * the line trades (PBR's receipts stand for the common shares alone), not
-   * by every share the company has.
-   */
-  classShares?: number;
 }
 
 function median(values: number[]): number | undefined {
@@ -198,21 +190,13 @@ function median(values: number[]): number | undefined {
 
 /**
  * The units of the source's list: its rows' price (shares times the latest
- * price), else the quote's, and the count its stakes divide by. The stakes
- * are rounded to four places, so the count is taken over all of them, where
- * the largest weigh most.
+ * price), else the quote's.
  */
 export function indexedHolderUnits(data: HolderData | null | undefined, quotePrice?: number | null): IndexedHolderUnits {
   const rows = (data?.holders ?? []).filter((row) => row.ownerType === "institution" && row.shares != null && row.shares > 0);
   const price = median(rows.flatMap((row) => (row.value != null && row.value > 0 ? [row.value / row.shares!] : [])))
     ?? (quotePrice != null && Number.isFinite(quotePrice) && quotePrice > 0 ? quotePrice : undefined);
-  const staked = rows.filter((row) => row.percentHeld != null && row.percentHeld > 0);
-  const held = staked.reduce((sum, row) => sum + row.percentHeld!, 0);
-  const classShares = held > 0 ? staked.reduce((sum, row) => sum + row.shares!, 0) / held : undefined;
-  return {
-    ...(price != null ? { price } : {}),
-    ...(classShares != null && Number.isFinite(classShares) ? { classShares } : {}),
-  };
+  return { ...(price != null ? { price } : {}) };
 }
 
 /** The source's rows of the period by their shares, where only one row has that many. */
@@ -222,23 +206,48 @@ function sourceRowsByShares(source: readonly HolderRecord[], period: string): Ma
   return new Map(source.flatMap((row) => row.reportDate === period && row.shares != null && counts.get(row.shares) === 1 ? [[row.shares, row]] : []));
 }
 
+/** A CIK as its digits without leading zeros (filings pad it to ten); null when it is none. */
+function filerCik(cik: string | undefined): string | null {
+  const digits = cik?.trim().replace(/^0+/, "");
+  return digits && /^\d+$/.test(digits) ? digits : null;
+}
+
+/** The source's rows of the period that name their filer's CIK, by it, where only one row names it. */
+function sourceRowsByFiler(source: readonly HolderRecord[], period: string): Map<string, HolderRecord> {
+  const rows = new Map<string, HolderRecord | null>();
+  for (const row of source) {
+    const cik = row.reportDate === period ? filerCik(row.cik) : null;
+    if (cik) rows.set(cik, rows.has(cik) ? null : row);
+  }
+  return new Map([...rows].flatMap(([cik, row]) => (row ? [[cik, row] as const] : [])));
+}
+
 /**
  * The index's filers as holder rows. A filer whose position is exactly one of
- * the source's rows keeps that row's value and stake, so the largest holders
- * read as they did; the others are valued and divided in the same units.
+ * the source's rows keeps that row's value, so the largest holders read as
+ * they did; the others are valued at the same price. A share count is no
+ * filer: two filers can report the same one, and a name is no CIK. A row
+ * takes the source's dated stake basis only when the source names the same
+ * filer by CIK with the same position in the same security (`security`, the
+ * unit of the listing both lists are of); otherwise its stake is left blank.
  */
 function indexedHolderRecords(
   rows: readonly IndexedHolder[],
   period: string,
   units: IndexedHolderUnits,
   source: readonly HolderRecord[] = [],
+  security: ShareBasis | null = null,
 ): HolderRecord[] {
   const known = sourceRowsByShares(source, period);
+  const filers = security ? sourceRowsByFiler(source, period) : new Map<string, HolderRecord>();
   return rows.map((row) => {
     const change = row.previousShares == null ? undefined : row.shares - row.previousShares;
     const same = known.get(row.shares);
     const value = same?.value ?? (units.price != null ? Math.round(row.shares * units.price) : undefined);
-    const percentHeld = same?.percentHeld ?? (units.classShares != null ? row.shares / units.classShares : undefined);
+    // The same filer's same position, in the listing's unit unless the row says another.
+    const filed = filers.get(filerCik(row.cik) ?? "");
+    const filer = filed && filed.shares === row.shares && (filed.shareBasis ?? security) === security ? filed : undefined;
+    const basis = filer?.percentHeldBasis?.shareBasis === security ? filer.percentHeldBasis : undefined;
     return {
       ownerType: "institution",
       // The source's spelling of the same holder, not the filer's capitals.
@@ -247,7 +256,7 @@ function indexedHolderRecords(
       reportDate: period,
       shares: row.shares,
       ...(value != null ? { value } : {}),
-      ...(percentHeld != null ? { percentHeld } : {}),
+      ...(basis ? { shareBasis: basis.shareBasis, percentHeldBasis: basis } : {}),
       ...(change != null ? { changeShares: change } : {}),
       // A fraction of the prior position, as every holder record carries it; a new one has none.
       ...(change != null && row.previousShares! > 0
@@ -255,6 +264,15 @@ function indexedHolderRecords(
         : {}),
     };
   });
+}
+
+/**
+ * The unit of the security both lists hold, when the source's list is of the
+ * listing the index was read for (not its company's other line) and states
+ * it: the index's rows are positions in that listing's own shares.
+ */
+function indexedSecurity(data: HolderData | null | undefined, symbol: string): ShareBasis | null {
+  return data && !data.companyFrom && indexHolderTicker(data.symbol) === symbol ? data.shareBasis ?? null : null;
 }
 
 /**
@@ -271,7 +289,7 @@ export function withIndexedHolders(
   return {
     ...(data ?? { symbol, currency: "USD" }),
     asOf: list.period,
-    holders: indexedHolderRecords(list.rows, list.period, units, data?.holders),
+    holders: indexedHolderRecords(list.rows, list.period, units, data?.holders, indexedSecurity(data, symbol)),
     summary: { ...data?.summary, institutionsCount: list.holderCount },
     ...(units.price != null ? { valueBasis: "latest_price" as const } : {}),
   };

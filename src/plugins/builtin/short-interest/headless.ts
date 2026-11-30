@@ -10,15 +10,12 @@ import type {
 import { DATE_OPTION_EXAMPLES } from "../../../utils/calendar-date";
 import { MISSING_VALUE, formatCompact } from "../../../utils/format";
 import type { ShortInterestResult } from "./client";
-import {
-  buildRows,
-  sortRows,
-  type SortPreference,
-} from "./model";
+import { buildRows } from "./model";
+import { shortInterestReportWindow } from "./report-window";
 import { shortInterestFreshness, shortInterestPublished } from "./schedule";
 import type { ShortInterestRecord } from "./types";
 import { loadShortInterestWithFloat } from "./watch-client";
-import { dateOption, enumOption, limitOption, REPORT_SORT } from "../shared/headless-options";
+import { dateOption, enumOption, intOption, limitOption, REPORT_ROWS, REPORT_SORT } from "../shared/headless-options";
 import { compactCell, numberCell, numCol } from "../shared/headless-columns";
 
 const SHORT_INTEREST_COLUMNS: HeadlessPaneColumn[] = [
@@ -49,7 +46,7 @@ const defaultDependencies: ShortInterestHeadlessDependencies = {
   }),
 };
 
-function createShortInterestHeadless(
+export function createShortInterestHeadless(
   dependencies: ShortInterestHeadlessDependencies = defaultDependencies,
 ): HeadlessPaneDefinition<"rows"> {
   return {
@@ -72,9 +69,10 @@ function createShortInterestHeadless(
     // FINRA's settlements count OTC securities' shares short too: 0700.HK is offered TCEHY.
     usListingsOtc: true,
     options: [
-      enumOption("order", ["newest", "oldest"], { shot: REPORT_SORT, description: "Settlement date order.", defaultValue: "newest" }),
+      enumOption("order", ["newest", "oldest", "original"], { shot: REPORT_SORT, description: "Settlement date or original source order.", defaultValue: "newest" }),
       dateOption("asOf", { flagName: "as-of", description: `Only FINRA settlements published or exchange reports observed by this date, as ${DATE_OPTION_EXAMPLES}.` }),
-      limitOption({ aliases: ["count", "rows"], description: "Maximum settlement rows.", defaultValue: 24, maximum: 100 }),
+      limitOption({ aliases: ["count", "rows"], description: "Maximum rows in display order (default 24).", maximum: 100 }),
+      intOption("tail", { description: "Newest eligible rows, displayed in the requested order.", minimum: 1, shot: REPORT_ROWS }),
     ],
     columns: SHORT_INTEREST_COLUMNS,
     describe: (args) => `Short Interest | ${args.symbols[0]}`,
@@ -94,17 +92,10 @@ function createShortInterestHeadless(
         ? { records: loaded, source: undefined, cloudSessionRequired: false }
         : loaded;
       const latestSettlements = source === "gloom" && records.length > 0;
-      const preference: SortPreference = {
-        columnId: "settlementDate",
-        direction: args.options.order === "oldest" ? "asc" : "desc",
-      };
-      const limit = Number(args.options.limit);
-      const asOf = typeof args.options.asOf === "string" && args.options.asOf ? args.options.asOf : null;
-      // A settlement published after the date was not known on it.
-      const published = asOf ? buildRows(records).filter((row) => row.publishedDate !== MISSING_VALUE && row.publishedDate <= asOf) : buildRows(records);
-      const rows = sortRows(published, preference)
-        .slice(0, limit)
-        .map((row) => ({
+      const candidates = buildRows(records);
+      const published = cutoff ? candidates.filter((row) => row.publishedDate !== MISSING_VALUE && row.publishedDate <= cutoff) : candidates;
+      const selected = shortInterestReportWindow(published, args.options, (row) => row.settlementDate);
+      const rows = selected.rows.map((row) => ({
           settlementDate: row.settlementDate,
           publishedDate: row.publishedDate === MISSING_VALUE ? null : row.publishedDate,
           sharesShort: row.record.sharesShort,
@@ -113,14 +104,19 @@ function createShortInterestHeadless(
           shortPercentFloat: row.record.shortPercentFloat,
           floatAsOf: row.record.shortPercentFloat != null ? row.record.floatAsOf || null : null,
         }));
-      const schedule = shortInterestFreshness(rows.map((row) => row.settlementDate).sort().at(-1));
-      // A cut at a past date is as current as that date allowed, not stale by today's clock.
-      const freshness = schedule && asOf ? { ...schedule, maxAgeMinutes: Number.POSITIVE_INFINITY } : schedule;
+      const newestShown = rows.map((row) => row.settlementDate).sort().at(-1);
+      const newestEligible = published.map((row) => row.settlementDate).sort().at(-1);
+      const schedule = shortInterestFreshness(newestShown, newestShown === newestEligible);
+      const freshness = {
+        ...schedule,
+        ...(schedule ? { schedule: `latest shown settlement ${schedule.schedule}` } : {}),
+        ...(cutoff ? { maxAgeMinutes: Number.POSITIVE_INFINITY } : {}),
+      };
       // A date before the history held: say where it starts rather than show nothing.
       const first = records.map((record) => record.settlementDate.toISOString().slice(0, 10)).sort()[0];
       const errors = [
-        ...(asOf && first && rows.length === 0
-          ? [`No ${symbol} settlement held was published by ${asOf}: the history starts ${first}, published ${shortInterestPublished(first) ?? "later"}.`]
+        ...(cutoff && first && rows.length === 0
+          ? [`No ${symbol} settlement in this history is known to have been published by ${cutoff}. The history starts ${first}; its publication date is ${shortInterestPublished(first) ?? "unknown"}.`]
           : []),
         ...(latestSettlements ? [cloudSessionRequired
           ? "Full history needs a Gloom Cloud sign-in; showing the latest two settlements."
@@ -128,10 +124,13 @@ function createShortInterestHeadless(
       ];
       return {
         rows,
-        ...(freshness ? { freshness } : {}),
+        rowAsOfKey: "settlementDate",
+        ...(schedule && rows.length > 1 ? { rowNote: () => "Report publication time and schedule describe the newest settlement shown." } : {}),
+        ...(selected.notes ? { notes: selected.notes } : {}),
+        freshness,
         ...(latestSettlements ? { complete: false } : {}),
         ...(errors.length ? { errors } : {}),
-        metadata: { symbol, order: args.options.order, ...(asOf ? { asOf } : {}), ...(source ? { source } : {}) },
+        metadata: { symbol, order: args.options.order, ...(cutoff ? { asOf: cutoff } : {}), ...(source ? { source } : {}) },
       };
     },
   };

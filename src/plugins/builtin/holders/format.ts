@@ -28,26 +28,12 @@ export function holderValueCurrency(
   return data?.valueCurrency?.trim() || data?.currency?.trim() || fallback;
 }
 
-/**
- * The market cap a holding's value can be divided by: only one in the
- * values' own currency. A cap whose currency, or values whose currency, is
- * not known is taken as it was before currencies were stated.
- */
-export function holderStakeMarketCap(
-  marketCap: number | undefined,
-  marketCapCurrency: string | null | undefined,
-  valueCurrency: string | null | undefined,
-): number | undefined {
-  if (marketCap == null) return undefined;
-  if (marketCapCurrency && valueCurrency && marketCapCurrency !== valueCurrency) return undefined;
-  return marketCap;
-}
-
-/** The reported stake, else the value over a market cap `holderStakeMarketCap` allowed. */
-export function resolveHolderOwnershipPercent(row: Pick<HolderRecord, "percentHeld" | "value">, marketCap: number | undefined): number | undefined {
-  if (row.percentHeld != null) return row.percentHeld;
-  if (row.value == null || row.value < 0 || marketCap == null || marketCap <= 0) return undefined;
-  return row.value / marketCap;
+export function resolveHolderOwnershipPercent(row: HolderRecord): number | undefined {
+  const { shares, percentHeldBasis: basis } = row;
+  if (!basis || !basis.filingUrl || basis.asOf !== row.reportDate || basis.shareBasis !== row.shareBasis
+    || shares == null || !Number.isSafeInteger(shares) || shares <= 0
+    || !Number.isSafeInteger(basis.sharesOutstanding) || basis.sharesOutstanding < shares) return undefined;
+  return shares / basis.sharesOutstanding;
 }
 
 /**
@@ -89,8 +75,8 @@ export function formatHolderOwnershipPercent(value: number | undefined): string 
   return formatPercentHeld(holderPercent(value));
 }
 
-export function formatHolderOwnershipLine(row: HolderRow, marketCap: number | undefined): string | null {
-  const ownership = resolveHolderOwnershipPercent(row, marketCap);
+export function formatHolderOwnershipLine(row: HolderRow): string | null {
+  const ownership = resolveHolderOwnershipPercent(row);
   return ownership == null ? null : `${formatHolderOwnershipPercent(ownership)} held`;
 }
 

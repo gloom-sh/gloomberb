@@ -1,5 +1,5 @@
 import type { HeadlessPaneColumn } from "../../../types/plugin";
-import type { HolderData, ShareBasis } from "../../../types/financials";
+import type { HolderData, HolderPercentBasis, ShareBasis } from "../../../types/financials";
 import { formatCompact, MISSING_VALUE } from "../../../utils/format";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import {
@@ -43,6 +43,7 @@ export interface HolderReportRow {
   changeShares: number | null;
   changePercent: number | null;
   percentHeld: number | null;
+  percentHeldBasis: HolderPercentBasis | null;
   reportDate: string | null;
   currency: string;
   shareBasis: ShareBasis | null;
@@ -130,26 +131,35 @@ export const HOLDER_SORT_KEYS: Record<string, HolderColumnId> = {
 export function holderReportRows(
   data: HolderData,
   {
-    marketCap,
     sort = DEFAULT_SORT,
     ownerTypes,
-  }: { marketCap?: number; sort?: SortPreference; ownerTypes?: ReadonlySet<string> } = {},
+  }: { sort?: SortPreference; ownerTypes?: ReadonlySet<string> } = {},
 ): HolderReportRow[] {
   const holders = ownerTypes ? data.holders.filter((holder) => ownerTypes.has(holder.ownerType)) : data.holders;
   // The values' own currency: dollars from the 13F filings on a London line.
   const currency = holderValueCurrency(data, "USD")!;
-  return sortRows(buildRows({ ...data, holders }), sort, marketCap).map((row) => ({
-    name: row.name,
-    ownerType: row.ownerType,
-    value: row.value ?? null,
-    shares: row.shares ?? null,
-    changeShares: row.changeShares ?? null,
-    changePercent: holderPercent(row.changePercent),
-    percentHeld: holderPercent(resolveHolderOwnershipPercent(row, marketCap)),
-    reportDate: row.reportDate ?? null,
-    currency,
-    shareBasis: row.shareBasis ?? null,
-  }));
+  return sortRows(buildRows({ ...data, holders }), sort).map((row) => {
+    const percentHeld = holderPercent(resolveHolderOwnershipPercent(row));
+    return {
+      name: row.name,
+      ownerType: row.ownerType,
+      value: row.value ?? null,
+      shares: row.shares ?? null,
+      changeShares: row.changeShares ?? null,
+      changePercent: holderPercent(row.changePercent),
+      percentHeld,
+      percentHeldBasis: percentHeld == null ? null : row.percentHeldBasis ?? null,
+      reportDate: row.reportDate ?? null,
+      currency,
+      shareBasis: row.shareBasis ?? null,
+    };
+  });
+}
+
+export function holderPercentBasisNotes(rows: readonly HolderReportRow[]): string[] {
+  return [...new Set(rows.flatMap(({ percentHeldBasis: basis }) => basis
+    ? [`Held uses ${basis.sharesOutstanding.toLocaleString("en-US")} ${basis.shareBasis === "ordinary" ? "common shares" : "receipts"} outstanding on ${basis.asOf}, as filed.`]
+    : []))];
 }
 
 /** The report dates of the rows, newest first: one when the list is of one quarter. */
@@ -237,7 +247,7 @@ export function holderReportNotices({
       ? `The source lists its ${reported} largest holders; fn 13F ${requested} lists all ${total.toLocaleString("en-US")}.`
       : null;
   return {
-    notices: [header, basis, cut, positionsBasis, holderShareBasisNote(data, shown), unvaluedHoldersNote(shown, sort),
+    notices: [header, basis, cut, positionsBasis, holderShareBasisNote(data, shown), ...holderPercentBasisNotes(shown), unvaluedHoldersNote(shown, sort),
       // The SEC index's rows are the listing's own; the source's, its company's home line's when it says so.
       ...(indexed ? [] : companyDataNotes(data.companyFrom))]
       .filter((line): line is string => !!line),
