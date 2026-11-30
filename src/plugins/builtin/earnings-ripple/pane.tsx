@@ -7,13 +7,14 @@ import { getTableWidth, markHiddenTableColumns } from "../../../components/ui/ta
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState, useTickers } from "../../../public/react";
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
-import { isUsListingExchange } from "../../../utils/exchanges";
+import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { MISSING_VALUE, displayWidth } from "../../../utils/format";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { fitTickerColumn, tickerCells, useTickerColumn } from "../shared/column-fit";
 import { UpgradeLabel } from "../shared/locked-rows";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { cachedRippleSources, loadRipple, rippleRouteSettings } from "./client";
-import { hopLabel, revenueOwner, rippleEmptyText, type RippleRow, type SecondHopRow } from "./model";
+import { hopLabel, RIPPLE_LINK_LABELS, rippleEmptyText, rippleListing, type RippleRow, type SecondHopRow } from "./model";
 
 /** Calls per refresh stay bounded: one disclosure request per holding, plus one graph request per holding on the second hop. */
 const RIPPLE_HOLDINGS_LIMIT = 60;
@@ -102,9 +103,10 @@ function renderCell(row: RippleRow, column: DataTableColumn): DataTableCell {
     case "date": return dayCell(row.date);
     case "timing": return { text: row.timing?.toUpperCase() ?? MISSING_VALUE };
     case "company": return { text: `${row.company} ${row.companyName}` };
-    case "link": return { text: row.link === "customer" ? "customer of" : "supplier to" };
+    case "link": return { text: RIPPLE_LINK_LABELS[row.link] };
     case "holding": return { text: row.holding };
-    case "pct": return { text: `${row.pctOfRevenue}%${row.pctScope ? "*" : ""} of ${revenueOwner(row)}`, value: row.pctOfRevenue };
+    case "pct": return row.pctOfRevenue == null ? { text: MISSING_VALUE, value: null }
+      : { text: `${row.pctOfRevenue}%${row.pctScope ? "*" : ""} of ${row.revenueOf}`, value: row.pctOfRevenue };
     case "move": return move(row);
     default: return { text: row.holdingDate ?? MISSING_VALUE };
   }
@@ -135,13 +137,13 @@ export function EarningsRipplePane({ width, height, focused }: PaneProps) {
   const [selectedSecondId, setSelectedSecondId] = usePluginPaneState<string | null>("selectedSecondHop", null);
   const session = useResearchCloudSession();
   const { accessKey } = session;
-  // Named tickers, or every US listing in the user's portfolios and watchlists, positions first.
+  // Named tickers, or every stock in the user's portfolios and watchlists on any exchange (0700:HKEX, 2330:TWSE), positions first.
   const scope = useMemo(() => {
     const named = symbolsText.split(/[\s,]+/).map((symbol) => symbol.trim().toUpperCase()).filter(Boolean);
     const all = named.length ? [...new Set(named)] : [...new Set([...tickers.values()]
-      .filter((ticker) => ticker.metadata.portfolios.length + ticker.metadata.watchlists.length > 0 && isUsListingExchange(ticker.metadata.exchange))
+      .filter((ticker) => ticker.metadata.portfolios.length + ticker.metadata.watchlists.length > 0 && resolveTickerInstrumentKind(ticker) === "equity")
       .sort((a, b) => Number(b.metadata.portfolios.length > 0) - Number(a.metadata.portfolios.length > 0) || a.metadata.ticker.localeCompare(b.metadata.ticker))
-      .map((ticker) => ticker.metadata.ticker.toUpperCase()))];
+      .flatMap((ticker) => rippleListing(ticker.metadata.ticker, ticker.metadata.exchange) ?? []))];
     return { holdings: all.slice(0, RIPPLE_HOLDINGS_LIMIT), total: all.length, named: named.length > 0 };
   }, [symbolsText, tickers]);
   const holdings = scope.holdings;
@@ -197,7 +199,13 @@ export function EarningsRipplePane({ width, height, focused }: PaneProps) {
     ], hints };
   }, [ripple.loading, ripple.data?.stale, current, selected, selectedSecond, secondHop, graphHop, locked, openSupply, openRoute, createPaneFromTemplate, truncated.length, openUpgrade]);
 
-  const secondLayout = useMemo(() => secondHopLayout(width, secondRows), [width, secondRows]);
+  // A holding listed abroad (600519:SSE) shows whole where the pane has the room.
+  const columns = useTickerColumn(COLUMNS, rows, (row) => row.holding, width, "holding");
+  const secondLayout = useMemo(() => {
+    const layout = secondHopLayout(width, secondRows);
+    // The layout keeps a cell for the scrollbar; so does the holding's fit.
+    return { ...layout, columns: fitTickerColumn(layout.columns, tickerCells(secondRows.map((row) => row.holding)), width - 1, "holding") };
+  }, [width, secondRows]);
   const firstHopWidth = secondLayout.firstHopWidth;
   const renderSecondCell = useCallback((row: SecondHopRow, column: DataTableColumn) => renderSecondHopCell(row, column, firstHopWidth), [firstHopWidth]);
   const windowMeta = () => [["window", `${ripple.data?.from} to ${ripple.data?.to}`]];
@@ -210,7 +218,7 @@ export function EarningsRipplePane({ width, height, focused }: PaneProps) {
       : <PaneStatusBody subject={secondHop ? "two-hop supply chains" : "earnings ripple"} loading={ripple.loading && (!ripple.data || (secondHop && !second))}
         error={!ripple.data ? ripple.error : null}
         empty={secondHop ? !!second && !secondRows.length : !!ripple.data && !rows.length}
-        emptyTitle={ripple.data ? rippleEmptyText({ holdings, checked: ripple.data.checked, from: ripple.data.from, to: ripple.data.to, preview: truncated.length > 0, secondHop }) : undefined}>
+        emptyTitle={ripple.data ? rippleEmptyText({ holdings, checked: ripple.data.checked, secondHop }) : undefined}>
         {secondHop
           ? <DataTableView<SecondHopRow> focused={focused} columns={secondLayout.columns} items={secondRows} rootWidth={width} rootHeight={bodyHeight}
             getItemKey={(row) => row.id} emptyStateTitle="No reports." sortColumnId={null} sortDirection="asc"
@@ -218,11 +226,11 @@ export function EarningsRipplePane({ width, height, focused }: PaneProps) {
             onActivate={openRoute}
             getExportMetadata={() => [...windowMeta(), ["share per hop", "percent of the reporting company's revenue unless another basis is named, holding to via, then via to the company"]]}
             renderCell={renderSecondCell} />
-          : <DataTableView<RippleRow> focused={focused} columns={COLUMNS} items={rows} rootWidth={width} rootHeight={bodyHeight}
+          : <DataTableView<RippleRow> focused={focused} columns={columns} items={rows} rootWidth={width} rootHeight={bodyHeight}
             getItemKey={(row) => row.id} emptyStateTitle="No reports." sortColumnId={null} sortDirection="asc"
             selection={{ kind: "id", selectedId: selected?.id ?? null, getId: (row) => row.id, onChange: setSelectedId }}
             onActivate={openSupply}
-            getExportMetadata={() => [...windowMeta(), ["revenue share", "percent of the seller's revenue, as its filing discloses"]]}
+            getExportMetadata={() => [...windowMeta(), ["revenue share", "percent of the named company's revenue, as its filing discloses"]]}
             renderCell={renderCell} />}
       </PaneStatusBody>}
   </Box>;

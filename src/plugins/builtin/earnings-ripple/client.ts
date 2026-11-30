@@ -6,7 +6,7 @@ import { addDays, newYorkToday } from "../earnings/board-model";
 import { loadEarningsBoard } from "../earnings/client";
 import { loadSupplyChain, loadSupplyChainsAhead } from "../supply-chain/client";
 import { cachedGraph, loadGraph, loadGraphsAhead } from "../supply-chain/graph-client";
-import { projectRipple, projectSecondHop, rippleCompanyTickers, RIPPLE_DAYS, secondHopLinks, type RippleRow, type SecondHopRow } from "./model";
+import { projectRipple, projectSecondHop, rippleCompanyListings, rippleListing, RIPPLE_DAYS, secondHopLinks, type RippleRow, type SecondHopRow } from "./model";
 
 export interface RippleSources {
   supplyChain(symbol: string): Promise<SupplyChainPayload>;
@@ -46,7 +46,7 @@ export interface RippleSnapshot {
   failures: Failure[];
   /** Holdings whose disclosures the free preview cut short, so a missing link may only be hidden. */
   truncated: string[];
-  /** Disclosed customers and suppliers whose report dates were looked up, one hop away. */
+  /** Listed customers, suppliers and partners whose report dates were looked up, one hop away. */
   checked: number;
   /**
    * Companies two hops away, when asked for. `locked`: the account sees one hop
@@ -140,13 +140,15 @@ export async function loadRipple(holdings: readonly string[], sources: RippleSou
   });
   const second = !secondHop ? null : sources.graph ? await loadGraphs(symbols, sources.graph, sources.graphsAhead) : locked();
   const graphs = second?.graphs ?? new Map<string, GraphPayload>();
-  const direct = rippleCompanyTickers(chains);
-  const companies = [...direct, ...secondHopLinks(chains, graphs).map((link) => link.company.ticker!.toUpperCase())];
+  const direct = rippleCompanyListings(chains);
+  const companies = [...direct, ...secondHopLinks(chains, graphs).map((link) => link.listing)];
   const reports: EarningsCalendarPayload["reports"] = [];
   if (companies.length) {
-    const calendarSymbols = [...new Set([...companies, ...symbols])].sort();
+    const calendarSymbols = [...new Set([...companies, ...symbols.flatMap((symbol) => rippleListing(symbol) ?? [])])].sort();
     for (let offset = 0; offset < calendarSymbols.length; offset += 200) {
-      const payload = await sources.calendar({ from, to, perDay: 0, symbols: calendarSymbols.slice(offset, offset + 200) });
+      const batch = calendarSymbols.slice(offset, offset + 200);
+      // A listing abroad (0700:HKEX) is dated only on the calendar that covers markets outside the US.
+      const payload = await sources.calendar({ from, to, perDay: 0, symbols: batch, ...(batch.some((symbol) => symbol.includes(":")) ? { markets: "all" as const } : {}) });
       reports.push(...payload.reports);
     }
   }

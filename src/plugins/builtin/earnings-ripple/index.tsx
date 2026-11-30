@@ -26,8 +26,8 @@ export const earningsRippleModule: PluginModule = {
   }],
   paneTemplates: [{
     id: "earnings-ripple-pane", paneId: "earnings-ripple", label: "Earnings Ripple",
-    description: "Customers and suppliers of your holdings that report soon, with the disclosed revenue share, and with Pro the companies two hops away.",
-    keywords: ["ripl", "ripple", "earnings", "customers", "supply chain", "exposure", "read-through", "suppliers", "two hop", "second order"],
+    description: "Customers, suppliers and partners of your holdings that report soon, with the revenue share where disclosed, and with Pro the companies two hops away.",
+    keywords: ["ripl", "ripple", "earnings", "customers", "supply chain", "exposure", "read-through", "suppliers", "partners", "two hop", "second order"],
     shortcut: { prefix: "RIPL", argPlaceholder: "tickers", argKind: "ticker-list", argOptional: true, openWithoutArg: true },
     headless: earningsRippleHeadless,
     canCreate: () => true,
