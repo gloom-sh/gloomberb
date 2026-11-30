@@ -310,7 +310,7 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
     const delay = paneFooterDelay(freshness);
     return [
       ...(line ? [{ id: "updated", asOf: true, parts: [{ text: line, tone: "muted" as const }] }] : []),
-      ...(delay ? [delayedFooterSegment({ id: "delay", ...delay })] : []),
+      ...(delay ? [delayedFooterSegment({ id: "delay", quoteStatus: true, ...delay })] : []),
     ];
   }, [now, observations, venueShown]);
 
@@ -368,12 +368,12 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
   });
   usePaneFooter("crypto-board", () => ({
     info: defi ? [
-      ...(defiResource.loading && !defiPayload ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+      ...(defiResource.loading && !defiPayload ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
       ...(defiPayload && defiResource.error ? [{ id: "refresh", parts: [{ text: "refresh failed", tone: "warning" as const }] }] : []),
       ...(defiResource.data?.stale ? [{ id: "cached", parts: [{ text: "cached", tone: "warning" as const }] }] : []),
     ] : [
       // Background refreshes run every 15s; only the first load is worth a label.
-      ...(resource.loading && !data ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+      ...(resource.loading && !data ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
       ...(data && resource.error ? [{ id: "refresh", parts: [{ text: "refresh failed", tone: "warning" as const }] }] : []),
       ...statusInfo,
       ...(resource.data?.stale ? [{ id: "cached", parts: [{ text: "cached", tone: "warning" as const }] }] : []),

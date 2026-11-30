@@ -23,7 +23,9 @@ function sourceFooterSegment(freshness: ReportFreshness, { id = "source" }: { id
  * The footer for a pane's data read as its report reads it (the definition's
  * freshness over `result`): {@link sourceFooterSegment}'s line, then the
  * footer's clock (`◷15m`) when the report reads the data as delayed, which
- * the line never says in words (paneFooterDelay).
+ * the line never says in words (paneFooterDelay). The clock is a quote
+ * status, so a `gloom shot` whose status line spells out the delay does not
+ * draw it again.
  */
 export function reportFooterInfo(
   definition: Pick<HeadlessPaneDefinition, "shape" | "freshness">,
@@ -32,7 +34,7 @@ export function reportFooterInfo(
 ): PaneFooterSegment[] {
   const freshness = deriveHeadlessFreshness(definition, result, now);
   const delay = paneFooterDelay(freshness);
-  return [sourceFooterSegment(freshness, { id }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, ...delay })] : [])];
+  return [sourceFooterSegment(freshness, { id }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, quoteStatus: true, ...delay })] : [])];
 }
 
 const registeredBrokerName: BrokerNameOf = (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;
