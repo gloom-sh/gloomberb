@@ -36,7 +36,9 @@ import type { CloudFredSeriesPayload } from "../../api-client";
 import { savedCopyMark } from "../../data/saved-copies";
 import { ratesMacroPluginMeta } from "../../plugins/builtin/builtin-plugin-meta";
 import { createCommandPluginPersistence } from "../saved-copy-persistence";
-import { EXTENDED_SESSION_LABELS, getQuoteSessionFields, type ExtendedSession } from "../../market-data/market/status";
+import { EXTENDED_SESSION_LABELS, extendedPrintTime, getQuoteSessionFields, type ExtendedSession } from "../../market-data/market/status";
+import { CLOUD_QUOTE_DELAY_MINUTES } from "../../api-client/plan-rules";
+import { withExtendedPrintTime } from "../../plugins/builtin/shared/extended-print";
 import {
   COUNTRY_CYCLE,
   COUNTRY_FILTER_HINT,
@@ -141,8 +143,9 @@ function extendedColumn(session: ExtendedSession) {
     header: EXTENDED_SESSION_LABELS[session],
     align: "right" as const,
     value: (row: Record<string, unknown>) => row.extendedSession === session ? row.extendedPrice : null,
+    // The print says when it was observed (`$2.14 +1.42% 13:05 UTC`), as `quote` dates it beside a close.
     format: (value: unknown, row: Record<string, unknown>) => typeof value === "number"
-      ? [formatRowPrice(value, row), formatChangePercentCell(row.extendedChangePercent)].join(" ").trim()
+      ? withExtendedPrintTime([formatRowPrice(value, row), formatChangePercentCell(row.extendedChangePercent)].join(" ").trim(), row)
       : "",
   };
 }
@@ -231,6 +234,7 @@ function quoteRows(results: Awaited<ReturnType<NonNullable<import("../../types/d
       extendedPrice: session.extendedPrice,
       extendedChange: session.extendedChange,
       extendedChangePercent: roundedPercent(session.extendedChangePercent),
+      extendedUpdatedAt: extendedPrintTime(quote),
       currency: quote?.currency ?? "",
       providerId: quote?.providerId ?? "",
       marketCap: quote?.marketCap ?? null,
@@ -323,7 +327,8 @@ async function runMoverCommand(rawArgs: string[], ctx: Parameters<CliCommandDef[
     metadata: { category, rankedBy, ...(minFloat != null ? { minFloat } : {}) },
     ...(fellBack ? { warnings: ["No pre-market or after-hours prints now, so the list is ranked by the regular-session move."] } : {}),
     // Dated by the list's own time, not a row's (a Most Active row can be dated midnight).
-    freshness: rowsFreshness(rows, { status: movers.source === "cloud" ? "live" : "delayed", ...(movers.asOf != null ? { asOf: movers.asOf } : {}) },
+    freshness: rowsFreshness(rows, { ...(movers.source === "cloud" ? { status: "live" as const } : { status: "delayed" as const, delayMinutes: CLOUD_QUOTE_DELAY_MINUTES }),
+      ...(movers.asOf != null ? { asOf: movers.asOf } : {}) },
       { stale: movers.stale }),
   }, {
     heading: `Ranked by ${MOVER_RANKING_LABELS[rankedBy]}`,

@@ -7,7 +7,7 @@ import { captureConsole } from "../test-support/console";
 import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import type { CliGlobalOptions } from "./options";
 import type { ReportFreshness } from "./pane-functions/freshness";
-import { rowsFreshness } from "./freshness";
+import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
@@ -291,6 +291,24 @@ describe("serializeCliResult", () => {
     const freshness = rowsFreshness(rows, declared(), undefined, now)!;
     const text = serializeCliResult({ data: rows, freshness }, baseOptions).replace(/\u001b\[[0-9;]*m/g, "");
     expect(text.split("\n").at(-1)).toBe("Source: Gloom Cloud · Thu 12 Nov 2026 · not a live feed (daily levels)");
+  });
+
+  test("a board mixing live and delayed quotes says both, and a delayed list says how far behind it is", () => {
+    const now = Date.parse("2026-11-29T19:22:30Z");
+    const line = (freshness: ReportFreshness | undefined) => serializeCliResult({ data: [{ symbol: "SMH" }], freshness }, baseOptions)
+      .replace(/\u001b\[[0-9;]*m/g, "").split("\n").at(-1)!;
+    const etf = createTestQuote({ symbol: "SMH", lastUpdated: Date.parse("2026-11-27T18:00:00Z"), dataSource: "delayed", providerId: "gloomberb-cloud", listingExchangeName: "NASDAQ" });
+    const coin = createTestQuote({ symbol: "BTC-USD", lastUpdated: Date.parse("2026-11-29T19:22:00Z"), dataSource: "live" });
+    // `quote SMH BTC-USD` on a weekend: the coin streams live beside the ETF's delayed close.
+    const mixed = quotesFreshness([etf, coin], undefined, now)!;
+    expect(mixed).toMatchObject({ status: "delayed", delayMinutes: 15, liveToo: true });
+    expect(line(mixed)).toContain(" · live and 15 min delayed · ");
+    expect(line(quotesFreshness([etf], undefined, now))).toContain(" · 15 min delayed · ");
+    expect(line(quotesFreshness([etf], undefined, now))).not.toContain("live");
+    expect(line(quotesFreshness([coin], undefined, now))).toEndWith(" · live");
+    // `movers` without Pro: the delayed list says its delay, not a bare "delayed".
+    expect(line(rowsFreshness([{ symbol: "TMC" }], { status: "delayed", delayMinutes: 15, asOf: "2026-11-27T21:00:00Z" }, undefined, now)))
+      .toEndWith(" · 15 min delayed");
   });
 
   // Tencent's row of `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read "Observation date:" of a New York time.
