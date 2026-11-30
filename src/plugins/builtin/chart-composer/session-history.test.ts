@@ -101,3 +101,47 @@ test("latest completed dated GIP keeps native minute OHLCV when the CLOSED quote
     setSystemTime();
   }
 });
+
+test("G's summary reads each series' latest observation under --limit and --tail, and a ratio spans its legs' window", async () => {
+  // Weekday closes from Thu 20 Nov 2025 through Fri 27 Nov 2026, read on Sun 29 Nov 2026 as a 1Y chart.
+  const days: Date[] = [];
+  for (let time = Date.parse("2025-11-20T00:00:00Z"); time <= Date.parse("2026-11-27T00:00:00Z"); time += 86_400_000) {
+    const date = new Date(time);
+    if (date.getUTCDay() !== 0 && date.getUTCDay() !== 6) days.push(date);
+  }
+  const bars = (base: number): PricePoint[] => days.map((date, index) => {
+    const close = base + index / 10;
+    return { date, open: close, high: close, low: close, close, volume: 1_000 };
+  });
+  const history = { AAA: bars(100), BBB: bars(400) } as Record<string, PricePoint[]>;
+  const provider = createTestDataProvider({
+    getQuote: async (symbol) => createTestQuote({ symbol, instrumentType: "EQUITY", listingExchangeName: "NASDAQ", marketState: "CLOSED",
+      price: history[symbol]!.at(-1)!.close!, lastUpdated: Date.parse("2026-11-27T21:00:00Z") }),
+    getPriceHistory: async (symbol) => history[symbol] ?? [],
+    getDetailedPriceHistoryWithMetadata: async (symbol) => ({ resolution: "1d", points: history[symbol] ?? [] }),
+    getPriceHistoryForResolutionWithMetadata: async (symbol) => ({ resolution: "1d", points: history[symbol] ?? [] }),
+  });
+  const market = { config: createDefaultConfig("."), dataProvider: provider, store: { loadTicker: async () => null } } as unknown as MarketContext;
+  const raw = "AAA/BBB";
+  setSystemTime(new Date("2026-11-29T19:21:00Z"));
+  try {
+    for (const window of [["--limit", "3"], ["--tail", "3"]]) {
+      const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(["G", raw, "--rangePreset", "1Y", ...window]),
+        { command: "fn", rowWindow: true });
+      const text = (await buildFunctionReport(resolved, market, raw, catalog)).text.replace(/\u001b\[[0-9;]*m/g, "");
+      const summary = text.split("\n").filter((line) => /^(?:AAA|BBB)\S* /.test(line) && !line.includes("("));
+      // Latest is the series' last observation, never the last row the cut printed; Points counts the whole series.
+      expect(summary).toHaveLength(3);
+      for (const line of summary) expect(line).toContain(" 27 Nov 2026 ");
+      const points = summary.map((line) => Number(line.trim().split(/\s+/).at(-1)));
+      expect(points[0]).toBeGreaterThan(250);
+      expect(new Set(points).size).toBe(1);
+      // The ratio's printed rows start where its legs' do: no carried row from before the window.
+      const firstRows = text.split("\n\n").filter((block) => /^(?:AAA|BBB).*\(/.test(block)).map((block) => block.split("\n")[2]?.slice(0, 11));
+      expect(firstRows).toHaveLength(3);
+      expect(new Set(firstRows).size).toBe(1);
+    }
+  } finally {
+    setSystemTime();
+  }
+});

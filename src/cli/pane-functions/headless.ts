@@ -400,7 +400,7 @@ export function serializeHeadlessPaneResult(
     case "series": {
       const series = result as HeadlessSeriesResult;
       // `textDecimals` and `textCompact` only shape the text report; JSON keeps every digit and does not carry them.
-      return { ...common, series: series.series.map(({ textDecimals: _decimals, textCompact: _compact, ...kept }) => (
+      return { ...common, series: series.series.map(({ textDecimals: _decimals, textCompact: _compact, textWhole: _whole, ...kept }) => (
         kept.unit ? { ...kept, unit: currencyRateUnitText(kept.unit) } : kept
       )), ...(series.stats ? { stats: series.stats } : {}) };
     }
@@ -663,8 +663,13 @@ function renderBundle(
 }
 
 /** A series' observations: its points with a value. A gap kept to break the line is not one. */
-function observationCount(series: HeadlessSeries): number {
+function observationCount(series: Pick<HeadlessSeries, "points">): number {
   return series.points.filter((point) => point.value != null || point.close != null).length;
+}
+
+/** A series' newest point with a value. */
+function latestObservation(series: Pick<HeadlessSeries, "points">): HeadlessSeriesPoint | undefined {
+  return [...series.points].reverse().find((point) => point.value != null || point.close != null);
 }
 
 /** The averages, and the change with what it is against: the year-ago mean and the days it is of. */
@@ -695,9 +700,8 @@ function renderSeries(result: HeadlessSeriesResult, showPoints: boolean): string
   const barSizes = result.series.map((series) => (chartBarSizeParts(series.interval?.trim()) ? series.interval!.trim() : null));
   const mixedBars = new Set(barSizes.filter(Boolean)).size > 1;
   const rows = result.series.map((series, index) => {
-    const latest = [...series.points].reverse().find((point) => (
-      point.value != null || point.close != null
-    ));
+    // A series `--limit` cut still reads as its latest observation, never the last of the rows printed.
+    const latest = series.textWhole ? series.textWhole.latest ?? undefined : latestObservation(series);
     // N/M stands for the period the series would end on, not an older value before it.
     return {
       series: series.label,
@@ -709,7 +713,7 @@ function renderSeries(result: HeadlessSeriesResult, showPoints: boolean): string
       native: latest?.nativeAmount ? `${seriesValue(series, latest.nativeAmount.value)} ${latest.nativeAmount.currency}` : null,
       ...trailingCells(series.trailing),
       ...(mixedBars ? { bars: barSizes[index] ?? MISSING_VALUE } : {}),
-      points: observationCount(series),
+      points: series.textWhole?.observations ?? observationCount(series),
     };
   });
   const trailing = result.series.some((series) => series.trailing);
@@ -1260,9 +1264,11 @@ function windowHeadlessResult(definition: HeadlessPaneDefinition, result: Headle
     }
     case "series": {
       const series = result as HeadlessSeriesResult;
-      windowed = { ...series, series: series.series.map((entry) => ({
-        ...entry, points: cut(entry.points, series.series.length > 1 ? entry.label : undefined, (point) => point.date),
-      })) };
+      windowed = { ...series, series: series.series.map((entry) => {
+        const points = cut(entry.points, series.series.length > 1 ? entry.label : undefined, (point) => point.date);
+        return points.length === entry.points.length ? entry
+          : { ...entry, points, textWhole: { latest: latestObservation(entry) ?? null, observations: observationCount(entry) } };
+      }) };
       break;
     }
     case "snapshot": {
