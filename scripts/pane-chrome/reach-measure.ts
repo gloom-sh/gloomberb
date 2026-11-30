@@ -6,6 +6,11 @@
  * clips loses it. A scroll box sitting partly below a box that cuts it counts
  * too: the rows of it that would show its end are out of reach.
  *
+ * Two cuts are a pane's own choice and do not count: a one-line row that
+ * wraps, so what does not fit beside the first item goes to a line it hides
+ * (a card's ticker beside a long name), and a drawing's own edge, as a map
+ * draws places outside what it shows until it is panned there.
+ *
  * `terminal-reach-measure.ts` reads the terminal's renderables the same way
  * (`bun run check:terminal-reach`). The UI audit takes this measure with the
  * window cut to a short height (ui-audit.ts, `--reach-height`), and
@@ -52,11 +57,13 @@ export const REACH_MEASURE = (paneId: string) => `(() => {
   const clips = (s) => s.overflowY === "hidden" || s.overflowY === "clip";
 
   // The lowest bottom edge among the boxes that clip an element, up to the
-  // nearest one that scrolls (null: scrolling reaches it), or the window.
+  // nearest one that scrolls (null: scrolling reaches it), or the window;
+  // and where a one-line row that wraps starts hiding its lines (dropsFrom).
   const cuts = new Map();
   const cutOf = (el) => {
     if (cuts.has(el)) return cuts.get(el);
     let cut = { bottom: innerHeight, box: null };
+    let dropsFrom = null;
     for (let e = el.parentElement; e && e !== document.documentElement; e = e.parentElement) {
       const s = css(e);
       if (scrolls(s)) { cut = null; break; }
@@ -66,12 +73,15 @@ export const REACH_MEASURE = (paneId: string) => `(() => {
       if (clips(s)) {
         const r = e.getBoundingClientRect();
         const bottom = r.bottom - (parseFloat(s.borderBottomWidth) || 0);
+        if (s.flexWrap === "wrap" && r.height < cellH * 1.5) { if (dropsFrom === null) dropsFrom = bottom; continue; }
         if (bottom < cut.bottom) cut = { bottom, box: e };
       }
     }
+    if (cut) cut = { ...cut, dropsFrom };
     cuts.set(el, cut);
     return cut;
   };
+  const dropped = (cut, top) => cut.dropsFrom !== null && top >= cut.dropsFrom - 1;
 
   const fiberKey = (el) => { for (const k in el) if (k.startsWith("__reactFiber$")) return k; return null; };
   const PRIMITIVE = /^(Web[A-Z]\\w*|Text|Box|ScrollBox|Span|TextLines|Fragment|Suspense|StrictMode|AsciiText|ThemeProvider|.*Provider|.*Context|.*Boundary|PaneRenderTrace|PluginSlot)$/;
@@ -119,7 +129,7 @@ export const REACH_MEASURE = (paneId: string) => `(() => {
     const text = node.textContent || "";
     if (!text.trim()) continue;
     const el = node.parentElement;
-    if (!el || !visible(el)) continue;
+    if (!el || el.closest("svg") || !visible(el)) continue;
     const cut = cutOf(el);
     if (!cut) continue;
     const range = document.createRange();
@@ -127,7 +137,7 @@ export const REACH_MEASURE = (paneId: string) => `(() => {
     // A line counts once most of it is out of view: a few pixels short is the layout checks' (clipped).
     let worst = 0;
     for (const q of range.getClientRects()) {
-      if (q.height <= 0 || q.width <= 0) continue;
+      if (q.height <= 0 || q.width <= 0 || dropped(cut, q.top)) continue;
       const hidden = q.bottom - Math.max(q.top, cut.bottom);
       if (hidden >= q.height / 2) worst = Math.max(worst, q.bottom - cut.bottom);
     }
@@ -138,7 +148,7 @@ export const REACH_MEASURE = (paneId: string) => `(() => {
     const r = el.getBoundingClientRect();
     if (r.height <= 0 || r.width <= 0) continue;
     const cut = cutOf(el);
-    if (!cut) continue;
+    if (!cut || dropped(cut, r.top)) continue;
     const hidden = r.bottom - Math.max(r.top, cut.bottom);
     if (hidden >= cellH / 2) note(el, cut, hidden, el.tagName.toLowerCase());
   }
@@ -149,7 +159,7 @@ export const REACH_MEASURE = (paneId: string) => `(() => {
     const r = el.getBoundingClientRect();
     if (r.height <= 0 || r.width <= 0) continue;
     const cut = cutOf(el);
-    if (!cut) continue;
+    if (!cut || dropped(cut, r.top)) continue;
     const needed = Math.min(r.bottom, r.top + el.scrollHeight);
     const hidden = needed - Math.max(r.top, cut.bottom);
     if (hidden >= cellH / 2) note(el, cut, needed - cut.bottom, "scroll box");

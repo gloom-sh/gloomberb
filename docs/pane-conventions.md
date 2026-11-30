@@ -808,7 +808,9 @@ write it to lead with what names the item. Rules:
   not a row cut in half, and the whole list reads in a body below that
   scrolls (Hiring's band and its Seniority tab).
   The UI tokens check holds this on the web and in the terminal (Holding the
-  line).
+  line). It leaves two cuts alone: a one-line row that wraps, so a ticker that
+  does not fit beside a long name drops, and a map's places outside the part
+  it shows, which a pan brings in.
 - A detail the user reads and comes back from is the stack, not a dialog or
   a floating pane. A new pane (`pinTicker`, `createPaneFromTemplate`) is for
   something kept beside the list.
