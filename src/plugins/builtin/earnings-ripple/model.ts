@@ -6,6 +6,7 @@ import { hongKongListingCode, listingSuffixVenue } from "../../../sources/listin
 import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey } from "../../../utils/exchanges";
 import { MIN_AVERAGE_REPORTS } from "../earnings/board-model";
 import { exposureLabel } from "../supply-chain/graph-model";
+import { knownSupplyPeriod } from "../supply-chain/model";
 
 /** Days ahead the calendar is read. */
 export const RIPPLE_DAYS = 30;
@@ -31,7 +32,7 @@ export interface RippleRow {
   /** Whose revenue the share is of: the company whose filing disclosed it. */
   revenueOf: string | null;
   pctScope: string | null;
-  /** The filing period of the share. */
+  /** The filing period of the share, as SPLC prints it: a call's quarter whose year was never recorded is `Q4`, never `null-Q4`. */
   period: string | null;
   /** The holding's own next report in the window, when it has one. */
   holdingDate: string | null;
@@ -78,8 +79,13 @@ interface RippleCounterparty {
   share: SupplyRow | null;
 }
 
-const betterShare = (row: SupplyRow, current: SupplyRow | null) =>
-  !current || row.period > current.period || (row.period === current.period && row.pctOfRevenue! > current.pctOfRevenue!);
+/** A period as shares are ordered by it: by its date or year, and one with no year (`null-Q4`, `ongoing`) before any that has one. */
+const periodOrder = (period: string) => /^[1-9]\d{3}\b/.test(period) ? period : "";
+const betterShare = (row: SupplyRow, current: SupplyRow | null) => {
+  if (!current) return true;
+  const next = periodOrder(row.period), held = periodOrder(current.period);
+  return next > held || (next === held && row.pctOfRevenue! > current.pctOfRevenue!);
+};
 
 /**
  * Merges rows that name one company into one, by the listing they resolve to:
@@ -168,7 +174,7 @@ export function projectRipple(chains: ReadonlyMap<string, SupplyChainPayload>, r
       rows.push({ id: `${holding}:${company}`, company, companyName: report.name ?? entity.name, link, date: report.date, timing: report.timing,
         averageMove: report.averageReports >= MIN_AVERAGE_REPORTS ? report.averageMove : null, holding,
         pctOfRevenue: share?.pctOfRevenue ?? null, revenueOf: share ? rippleListing(share.reportingEntity.ticker, share.reportingEntity.exchange) ?? share.reportingEntity.name : null,
-        pctScope: share?.pctScope ?? null, period: share?.period ?? null, holdingDate: holdingReport?.date ?? null });
+        pctScope: share?.pctScope ?? null, period: share ? knownSupplyPeriod(share.period) : null, holdingDate: holdingReport?.date ?? null });
     }
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date) || byShare(a, b) || LINK_ORDER[a.link] - LINK_ORDER[b.link]

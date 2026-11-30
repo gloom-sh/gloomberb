@@ -86,6 +86,15 @@ describe("earnings ripple direct links", () => {
     ]);
   });
 
+  test("a share whose year was never recorded is older than any dated one and reads as its quarter alone", () => {
+    const MU = entity("9", "MU", "NASDAQ");
+    const call = row(MU, "supplier", 12, { period: "null-Q4", sourceKind: "call", reportingEntity: MU });
+    const shares = (rows: SupplyRow[]) => projectRipple(new Map([["NVDA", chain(NVDA, rows)]]), [report("MU", "2026-12-17")])
+      .map((entry) => [entry.pctOfRevenue, entry.period]);
+    expect(shares([call, row(MU, "supplier", 8, { period: "2026-08-28", reportingEntity: MU })])).toEqual([[8, "2026-08-28"]]);
+    expect(shares([call])).toEqual([[12, "Q4"]]);
+  });
+
   test("two hops leave out every company one hop away, by listing and by its company's report", () => {
     const nodes = [NVDA, entity("6908", "TSM", "NYSE"), entity("57", "KLAC", "NASDAQ"), entity("6", "META", "NASDAQ"), entity("41", "601939", "SSE")];
     const link = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, relationship: "commerce", primaryEvidenceId: "e", confidence: 0.9, weight: 0.5,
