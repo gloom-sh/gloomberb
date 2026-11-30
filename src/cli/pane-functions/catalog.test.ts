@@ -12,6 +12,7 @@ import {
   paneFunctionCode, renderPaneCatalogReport, suggestedFunctionCodes, type PaneFunctionCatalog,
 } from "./catalog";
 import { GLOSSARY, lookupGlossary } from "../glossary";
+import { appCommandPointer } from "../known-gaps";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../components/command-bar/pane-templates/items";
 import type { PluginRegistry } from "../../plugins/registry";
 import { fuzzyFilter } from "../../utils/fuzzy-search";
@@ -448,4 +449,11 @@ test("a risk term a function shows reaches it from catalog, fn's hint and the co
     channels.mockRestore();
     geo.mockRestore();
   }
+});
+
+test("the command bar's list commands setup names are answered by catalog, never by functions their letters start", () => {
+  // Setup says "Later: Ctrl+P, then AP."; `catalog AP` listed APPS, CATL and DOCS as if AP were nothing.
+  expect(appCommandPointer("AP")).toBe("Add to Portfolio: in the app, run it from the command bar (Ctrl+P, then AP <ticker>); from the shell, gloom portfolio add <portfolio> <ticker>.");
+  expect(appCommandPointer("aw")).toContain("gloom watchlist add <watchlist> <ticker>");
+  expect(appCommandPointer("APPS")).toBeNull();
 });

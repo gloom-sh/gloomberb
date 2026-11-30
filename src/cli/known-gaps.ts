@@ -530,12 +530,29 @@ const APP_COMMANDS: readonly AppCommand[] = [
 ];
 
 /**
+ * The command bar's commands that add a ticker to a list or take one off,
+ * which setup names ("Later: Ctrl+P, then AP"): no function, so `catalog AP`
+ * listed APPS and CATL for its letters.
+ */
+const LIST_COMMANDS: Record<string, { name: string; shell: string }> = {
+  AW: { name: "Add to Watchlist", shell: "watchlist add <watchlist> <ticker>" },
+  AP: { name: "Add to Portfolio", shell: "portfolio add <portfolio> <ticker>" },
+  RW: { name: "Remove from Watchlist", shell: "watchlist remove <watchlist> <ticker>" },
+  RP: { name: "Remove from Portfolio", shell: "portfolio remove <portfolio> <ticker>" },
+};
+
+/**
  * The line `catalog` prints for a command of the app's command bar that is no function: `catalog FB`,
- * `catalog report bug` and `catalog MCP` name it, with where the command bar opens it. Null for any other
- * query. `search` leaves it out: FB there is a ticker.
+ * `catalog report bug` and `catalog MCP` name it, with where the command bar opens it, and `catalog AP` the
+ * list commands (`LIST_COMMANDS`) with their shell form. Null for any other query. `search` leaves it out:
+ * FB there is a ticker.
  */
 export function appCommandPointer(query: string): string | null {
   const asked = words(query);
+  const listCommand = asked.length === 1 ? LIST_COMMANDS[asked[0]!.toUpperCase()] : undefined;
+  if (listCommand) {
+    return `${listCommand.name}: in the app, run it from the command bar (Ctrl+P, then ${asked[0]!.toUpperCase()} <ticker>); from the shell, gloom ${listCommand.shell}.`;
+  }
   const command = APP_COMMANDS.find(({ names, words: other }) => asked.some((word) => names.has(word))
     && asked.every((word) => names.has(word) || other.has(word)));
   return command
