@@ -9,6 +9,11 @@
  * way, in a surface that still shows something without them, such as the
  * chat composer of a saved login or an unverified account.
  * `ProWall` is the signed-in counterpart for a pane body that needs Pro.
+ *
+ * Both take the pane's `lock`, the description its `fn` lock note is written
+ * from. The wall then says what that note knows, in one line: the free route
+ * that has data for the pane's ticker. For a ticker no plan reads anything
+ * for, it gives way to a plain empty state with no ask at all.
  */
 import { useId } from "react";
 import { Box, Text, useUiCapabilities } from "../../../ui";
@@ -21,6 +26,8 @@ import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgra
 import { requestAuthDialog, requestEmailConfirmation } from "../../../account/auth-dialog";
 import type { AccountMode } from "../../../account/auth-model";
 import { recordWallCtaClicked } from "../../../api-client/research-activity";
+import { useLockWall } from "../shared/lock-wall";
+import type { ProLock } from "../shared/pro-lock-note";
 import { WallTeaser } from "../shared/wall-teaser";
 
 function openAuth(
@@ -116,6 +123,15 @@ export function InlineAuthActions({ showSignup = true, needsVerification = false
   );
 }
 
+/**
+ * What stands in for a wall while its lock asks its routes, and for good when
+ * no plan reads anything for the ticker: the pane's loading state, then the
+ * one sentence, with nothing to sign up for or buy.
+ */
+function LockState({ none }: { none?: string }) {
+  return none ? <PaneStatusBody empty emptyTitle={none} /> : <PaneStatusBody loading align="center" />;
+}
+
 export interface SignInWallProps {
   /** A fixed, content-free id for this wall, ending in -signin. */
   placement: string;
@@ -133,12 +149,17 @@ export interface SignInWallProps {
   pro?: boolean;
   /** One line for anything the pane still has to explain; most panes need none. */
   hint?: string;
+  /** The pane's lock, as its `fn` note has it: the wall names its free route for `symbol` after the hint. */
+  lock?: ProLock;
 }
 
 /** The account wall for a pane body that cannot render until the account is right. */
-export function SignInWall({ placement, action, needsVerification = false, pro = false, hint, width = 0, height = 0, symbol, exchange }: SignInWallProps) {
+export function SignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, width = 0, height = 0, symbol, exchange }: SignInWallProps) {
   const { openCommandBar } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
+  const offer = useLockWall(lock, symbol, exchange);
+  if (offer.pending || offer.none) return <LockState none={offer.none} />;
+  const hint = [paneHint, offer.free].filter(Boolean).join(" ") || undefined;
   const title = needsVerification
     ? tf("Verify your email to {action}.", { action: t(action) })
     : pro ? tf("Gloom Cloud Pro: Sign in to {action}.", { action: t(action) })
@@ -181,12 +202,17 @@ export interface ProWallProps {
   title: string;
   /** What Pro unlocks here. */
   message: string;
+  /** The pane's lock, as its `fn` note has it: the wall names its free route for `symbol` after the message. */
+  lock?: ProLock;
 }
 
 /** The upgrade wall for a pane body that needs Pro; Manage account covers a plan the account already has. */
-export function ProWall({ placement, title, message, width, height, symbol, exchange }: ProWallProps) {
+export function ProWall({ placement, title, message: unlocks, lock, width, height, symbol, exchange }: ProWallProps) {
   const openUpgrade = useCloudUpgradeAction(placement);
   const openPlan = useCloudPlanAction();
+  const offer = useLockWall(lock, symbol, exchange);
+  if (offer.pending || offer.none) return <LockState none={offer.none} />;
+  const message = offer.free ? `${unlocks} ${offer.free}` : unlocks;
   // The status body carries the pane inset that a bare EmptyState lacks.
   return (
     <WallTeaser placement={placement} title={title} message={message} width={width} height={height} symbol={symbol} exchange={exchange}>

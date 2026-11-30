@@ -1,5 +1,6 @@
 import { ProWall, SignInWall } from "../cloud/auth-actions";
-import { FLOW_FREE, FLOW_PRO_NOTE } from "../shared/options-pro-copy";
+import { FLOW_PRO_NOTE } from "../shared/options-pro-copy";
+import { FLOW_LOCK } from "./lock-note";
 
 /**
  * Options flow is the one scanner with no delayed tier to fall back to, so a
@@ -18,7 +19,7 @@ export function ScannerDeniedState({ scanner, reason, placement, width, height }
   if (reason === "auth_required") {
     return <SignInWall placement={`${placement.replace(/-wall$/, "")}-signin`} width={width} height={height}
       action={flow ? "stream options flow with Gloom Cloud Pro" : "stream the market scanners"}
-      hint={flow ? FLOW_PRO_NOTE : undefined} />;
+      hint={flow ? FLOW_PRO_NOTE : undefined} lock={flow ? FLOW_LOCK : undefined} />;
   }
 
   return (
@@ -26,7 +27,8 @@ export function ScannerDeniedState({ scanner, reason, placement, width, height }
       placement={placement}
       width={width} height={height}
       title="Options flow is part of Gloom Cloud Pro."
-      message={`Real-time sweeps, blocks and large premium prints across US options exchanges.${flow ? ` ${FLOW_FREE}` : ""}`}
+      message="Real-time sweeps, blocks and large premium prints across US options exchanges."
+      lock={flow ? FLOW_LOCK : undefined}
     />
   );
 }

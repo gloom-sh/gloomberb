@@ -55,6 +55,7 @@ import { isPermanentClientError } from "../../../api-client/errors";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { callLengthMayBeBlank, callPeriod, callPeriodMayBeBlank, callTitle, eventLabelOf, formatCallDate, formatDuration, formatSentiment, noCallsText, searchingCallsTitle } from "./format";
+import { CALLS_LOCK } from "./lock-note";
 import { findCallForQuarter, findInLines, MIN_FIND_LENGTH, originalIsMachineTranscript, translatedFrom, turnParagraphs } from "./model";
 import { READER_TABS, TranscriptView, type ReaderTab, type TranscriptPlayback } from "./transcript-view";
 import { PLAYBACK_RATES, SEEK_STEP_SECONDS, useCallPlayback } from "./use-call-playback";
@@ -988,7 +989,7 @@ function CallsListView({
         placement={detailOpen ? "calls-transcript-signin" : "calls-signin"}
         width={width} height={height} symbol={detailOpen ? selected?.ticker ?? symbol : symbol} exchange={exchange}
         action="browse earnings call transcripts"
-        needsVerification={verificationRequired} pro
+        needsVerification={verificationRequired} lock={CALLS_LOCK} pro
       />
     );
   }
@@ -996,7 +997,7 @@ function CallsListView({
   if (proRequired) {
     return (
       <ProWall
-        placement="calls-wall"
+        placement="calls-wall" lock={CALLS_LOCK}
         width={width} height={height} symbol={symbol} exchange={exchange}
         title="Earnings call transcripts are part of Gloom Cloud Pro."
         message="Full transcripts of each earnings call with speaker attribution, analyst Q&A, and extracted guidance, risks and tone."

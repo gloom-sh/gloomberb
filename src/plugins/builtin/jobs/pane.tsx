@@ -75,6 +75,7 @@ import {
   uncoveredJobsState,
 } from "./model";
 import { ShareBars } from "./share-bars";
+import { JOBS_LOCK } from "./lock-note";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { useTickerColumn } from "../shared/column-fit";
 import { listingIdentity } from "../shared/ticker-request";
@@ -92,7 +93,7 @@ type DetailTab = "roles" | "locations" | "seniority" | "salary";
 function HiringProWall({ symbol, exchange, width, height }: { symbol: string | null; exchange?: string; width: number; height: number }) {
   return (
     <ProWall
-      placement="jobs-wall"
+      placement="jobs-wall" lock={JOBS_LOCK}
       symbol={symbol} exchange={exchange} width={width} height={height}
       title="Hiring data is part of Gloom Cloud Pro."
       message={`Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.${symbol ? ` Open ${symbol}'s hiring picture with Pro.` : ""}`}
@@ -578,7 +579,7 @@ function CompanyPanel({
 
   if (data?.kind === "denied") {
     if (data.status === 402) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
-    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification={data.status === 403} pro />;
+    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification={data.status === 403} pro />;
   }
   if ((status === "idle" || status === "loading") && !data) {
     return <PaneStatusBody loading align="center" loadingLabel={`Loading ${symbol} hiring...`} />;
@@ -787,8 +788,8 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   const access = usePlanAccess();
   const registrationId = JOBS_PANE_ID;
 
-  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" pro />;
-  if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification />;
+  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} pro />;
+  if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification />;
   if (!access.hasProAccess) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
 
   if (!symbol) {

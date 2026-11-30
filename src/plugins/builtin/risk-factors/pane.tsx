@@ -27,6 +27,7 @@ import { useOpenFilingLink } from "../shared/open-filing";
 import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
 import { useBoundTicker, useIssuerListing } from "../shared/ticker-request";
 import { getSavedRiskReport, getSavedRiskReports, loadRiskReport, loadRiskReports, noRiskFactorsTitle } from "./data";
+import { RISK_LOCK } from "./lock-note";
 
 export const RISK_FACTORS_PANE_ID = "risk-factors";
 
@@ -88,6 +89,7 @@ const RISK_WALL: ProFeatureWallCopy = {
   action: "read risk factors",
   title: "Risk factors are part of Gloom Cloud Pro.",
   message: "Every 10-K's risk factors grouped by theme, with what was added, dropped or rewritten since the year before.",
+  lock: RISK_LOCK,
 };
 
 interface RiskFactorsPaneProps {

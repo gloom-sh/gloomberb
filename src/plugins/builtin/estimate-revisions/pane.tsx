@@ -53,6 +53,7 @@ import {
   useResearchCloudSession,
 } from "../shared/research-cloud-session";
 import { cachedEstimates, loadEstimates } from "./client";
+import { estimateRevisionsLock } from "./lock-note";
 import {
   estimateCount as count,
   estimateCurrent,
@@ -480,6 +481,7 @@ export function EstimateRevisionsPane({ width, height, focused }: PaneProps) {
         placement="estimate-revisions-signin"
         action={tab === "guidance" ? "view company guidance" : "view estimate revisions"}
         needsVerification={session.needsVerification}
+        lock={estimateRevisionsLock(tab === "guidance")} symbol={boundSymbol} exchange={exchange}
       />
     );
   const bodyHeight = Math.max(3, height - tabRows);
