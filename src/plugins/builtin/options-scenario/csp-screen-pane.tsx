@@ -202,7 +202,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
   usePaneNoticeFooter({ registrationId: "csp-screen-notices", notices, focused });
   // The bar names the delta and the expiry; the footer says only what changes.
   usePaneFooter("csp-screen", () => ({ info: [
-    ...(resource.loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+    ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
   ] }), [resource.loading]);
   const now = Date.now();
   // The expiry reads day first in the pane; the report's heading keeps the ISO day `--expiration` takes.

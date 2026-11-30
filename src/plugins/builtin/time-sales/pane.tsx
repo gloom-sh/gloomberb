@@ -15,7 +15,7 @@ import { isCloudSessionRequired, useResearchCloudSession } from "../shared/resea
 import { newestFirst, quoteKey, quoteSpread, stickyTapePriceDigits, tapeClockNewYork, tapeConditionWords, tapePrice, tapeQuantity, tapeStampNewYork, tapeStatistics, tapeTicks, tapeTime, tapeAfterMoment, tapeMoment, tapeTimeOrder, tapeVenue, tradeKey, type TapeDigits } from "./model";
 import { usePinnedList } from "../../../components/use-pinned-moment";
 import { useTape } from "./use-tape";
-import { lastSessionNote } from "./window";
+import { lastSessionDay } from "./window";
 
 const TABS = [{ value: "trades", label: "Trades" }, { value: "quotes", label: "NBBO" }];
 const TRADES: DataTableColumn[] = [
@@ -124,11 +124,10 @@ function TimeSalesView({ width, height, focused, symbol, exchange }: PaneProps &
   usePaneNoticeFooter({ registrationId: "time-sales:notices", focused, notices: [...(data?.gaps ?? []), ...(resource.transport ? [resource.transport] : []),
     ...(pinnedBeforeTape ? [`The pinned moment is before this tape's first ${tab === "quotes" ? "quote" : "print"}, ${tapeStampNewYork(rowTime(rows.at(-1)!))}.`] : [])] });
   usePaneStatusFooter({ registrationId: "time-sales:status", loading: resource.loading, error: resource.error,
-    info: data ? [...splitDelayedStatus({ id: "feed", quoteStatus: true, parts: [{
-      text: resource.savedAt != null ? `as of ${tapeStampNewYork(data.asOf)}` : `${data.feed === "sip" ? "real-time" : "15m delayed"} · ${tapeStampNewYork(data.asOf)}`,
-      tone: "muted",
-    }] }),
-      ...(lastSessionNote(data) ? [{ id: "last-session", parts: [{ text: lastSessionNote(data)!, tone: "muted" as const }] }] : []),
+    // The delay clock for a delayed tape and the session a tape from before today is of; the rows time today's prints.
+    info: data ? [...resource.savedAt != null ? [{ id: "feed", quoteStatus: true, parts: [{ text: `as of ${tapeStampNewYork(data.asOf)}`, tone: "muted" as const }] }]
+      : data.feed === "sip" ? [] : splitDelayedStatus({ id: "feed", quoteStatus: true, parts: [{ text: "15m delayed", tone: "muted" }] }),
+      ...(lastSessionDay(data) ? [{ id: "last-session", parts: [{ text: `last session ${lastSessionDay(data)}`, tone: "muted" as const }] }] : []),
       ...(frozen ? [{ id: "paused", parts: [{ text: "paused", tone: "warning" as const }] }] : []),
       ...(!data.connected || resource.snapshotOnly ? [{ id: "snapshot", parts: [{ text: "snapshot", tone: "warning" as const }] }] : [])] : [] });
   const quoteColumns = useMemo(() => dropColumnsToFit(QUOTES, width - 1, QUOTE_DROP_ORDER), [width]);

@@ -2,7 +2,7 @@ import { errorMessage } from "../../../utils/errors";
 import { logFailure } from "../../../utils/log-failure";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DataTableCell, DataTableVisibleRange, PaneFooterSegment } from "../../../components";
-import { savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
+import { footerTimeText, savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
 import { oldestSavedCopyAt } from "../../../data/saved-copies";
 import { useQuoteEntries } from "../../../market-data/hooks";
 import { getRegularSessionDisplay, quoteDotMarketState, quoteHeadlineTime, quoteSessionColor, quoteSessionLabel } from "../../../market-data/market/status";
@@ -15,7 +15,6 @@ import { colors, priceColor } from "../../../theme/colors";
 import type { MarketDataRequestContext, QuoteBatchResult, QuoteSubscriptionTarget } from "../../../types/data-provider";
 import type { MarketState, Quote } from "../../../types/financials";
 import { MISSING_VALUE, formatPercentRaw } from "../../../utils/format";
-import { formatClockTime } from "../../../utils/datetime-format";
 import { useAssetData } from "../../runtime";
 
 export interface BoardQuoteState {
@@ -642,7 +641,7 @@ export function* boardQuotes(quotes: BoardQuoteMap): Generator<Quote | null> {
 /** Board footer status: everything here changes as loads succeed or fail. */
 export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegment[] {
   const info: PaneFooterSegment[] = [];
-  if (status.loading > 0) info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+  if (status.loading > 0) info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
   if (status.stale > 0) {
     info.push({ id: "stale", parts: [{ text: `${status.staleSymbol ?? status.stale} stale`, tone: "warning" }] });
   }
@@ -651,15 +650,9 @@ export function quoteBoardFooterInfo(status: QuoteBoardStatus): PaneFooterSegmen
   }
   if (status.savedAt != null) {
     info.push(savedCopyFooterSegment("saved-copy", status.savedAt));
-  } else if (status.latestTs > 0) {
-    info.push({
-      id: "fresh",
-      quoteStatus: true,
-      parts: [{
-        text: formatClockTime(status.latestTs),
-        tone: "muted",
-      }],
-    });
+  } else if (status.latestTs > 0 && new Date(status.latestTs).toISOString().slice(0, 10) !== new Date().toISOString().slice(0, 10)) {
+    // The newest quote's time when it is not from today, the UTC day a report's footer also counts by: today's board is not dated.
+    info.push({ id: "fresh", quoteStatus: true, parts: [{ text: footerTimeText(status.latestTs), tone: "muted" }] });
   }
   return info;
 }

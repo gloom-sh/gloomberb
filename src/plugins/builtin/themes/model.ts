@@ -89,16 +89,15 @@ export function closeLabel(date: string): string {
 
 /**
  * How current the board is, for its footer. Outside the regular session the
- * close its figures describe and how old the snapshot is, `Fri 9 Oct close ·
- * snapshot 12m ago`; while a session trades, or from a server that does not
- * name the close, whether its prices are live (a Pro account's) or delayed,
- * and the snapshot's age, which the longer returns start from. `age` is the
- * relative age (`12m ago`).
+ * close its figures describe, when it is not today's (`Fri 9 Oct close`);
+ * while a session trades, `15m delayed` for a board whose prices are delayed,
+ * which the footer draws as its delay clock. Nothing for a live board (a Pro
+ * account's) or today's close: the header says where the market stands.
  */
-export function snapshotFooterText(payload: { regularSessionDate?: unknown; regularSessionClosedAt?: unknown; access?: unknown }, age: string): string {
+export function snapshotFooterText(payload: { regularSessionDate?: unknown; regularSessionClosedAt?: unknown; access?: unknown }, now = Date.now()): string {
   const close = boardClose(payload);
-  if (close) return `${closeLabel(close.date)} · snapshot ${age}`;
-  return `${isLiveBoard(payload) ? "live" : "15m delayed"} · snapshot ${age}`;
+  if (close) return close.date === new Date(now).toISOString().slice(0, 10) ? "" : closeLabel(close.date);
+  return isLiveBoard(payload) ? "" : "15m delayed";
 }
 
 /** Whether a board's prices are real-time: a Pro account's, priced from the server's live read. */

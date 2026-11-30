@@ -116,12 +116,8 @@ export function useScannerStatusFooter(
     const status = closed ? "closed" : state.payload?.status;
     // The feed connects in the background; nothing to report until it answers.
     if (!status || status === "starting" || state.savedAt != null && !closed) return [];
-    if (status === "live") {
-      return delayed ? [] : [{ id: "scanner-status", parts: [{ text: "live", tone: "positive" as const }] }];
-    }
-    if (status === "closed") {
-      return [{ id: "scanner-status", parts: [{ text: "market closed", tone: "muted" as const }] }];
-    }
+    // A live feed needs no word, and the header says when the market is closed.
+    if (status === "live" || status === "closed") return [];
     return [{ id: "scanner-status", parts: [{ text: "degraded", tone: "warning" as const }] }];
   }, [closed, delayed, state.denied, state.deniedReason, state.payload?.status, state.savedAt]);
 

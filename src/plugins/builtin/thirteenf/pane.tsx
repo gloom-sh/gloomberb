@@ -215,7 +215,7 @@ function ThirteenFBrowserPane({ focused, width, height, onDetailChange }: PanePr
   const prefetchDetail = useCallback((row: FundBrowserRow) => prefetcher.prefetch(row.cik), [prefetcher]);
 
   const browserStatusInfo = useMemo<PaneFooterSegment[]>(() => [
-        ...(loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+        ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
         ...(warning ? [{ id: "warning", parts: [{ text: warning, tone: "warning" as const }] }] : []),
         ...savedInfo,
   ], [loadingMore, warning, savedInfo]);

@@ -20,6 +20,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { fetchScreenCheck } from "./client";
 import { screenNotices } from "./footer";
 import { checkRows, screenCheckSummary } from "./screen-check";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 interface ScreenTickerCheckProps {
   definition: ScreenDefinition;
@@ -68,11 +69,9 @@ export function ScreenTickerCheck({
   };
   usePaneFooter("equity-screener:check", () => ({
     info: [
-      ...(loading ? [{ id: "loading", parts: [{ text: "checking ticker", tone: "muted" as const }] }] : []),
-      ...(data ? [{
-        id: "snapshot",
-        parts: [{ text: `snapshot ${data.snapshot.assembledAt.slice(0, 16).replace("T", " ")} UTC`, tone: "muted" as const }],
-      }] : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "checking ticker", tone: "muted" as const }] }] : []),
+      // The snapshot's time when it is not today's.
+      ...[timestampFooterSegment("snapshot", "snapshot", data?.snapshot.assembledAt)].filter((segment) => segment !== null),
     ],
     hints: [{
       id: "check",

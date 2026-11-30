@@ -164,15 +164,15 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     if (showIv) (fxPair ? proxy : iv).reload();
   }, { focused });
   usePaneFooter("realized-vol", () => ({ info: [
-    ...(history.loading ? [{ id: "loading", parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
+    ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
     ...(history.data?.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
     ...(history.data ? [{ id: "cadence", parts: [{
       text: model ? `daily closes · ${barsPerYearLabel(model.barsPerYear)}${model.rollNote ? ` · ${model.rollNote}` : ""}` : "daily closes",
       tone: "muted" as const,
     }] }] : []),
     ...(model?.asOf ? [{ id: "date", parts: [{ text: model.asOf.toISOString().slice(0, 10), tone: "muted" as const }] }] : []),
-    ...(showIv && iv.loading ? [{ id: "iv-loading", parts: [{ text: "loading ATM IV", tone: "muted" as const }] }] : []),
-    ...(showIv && proxy.loading ? [{ id: "proxy-loading", parts: [{ text: "loading FX vol proxy", tone: "muted" as const }] }] : []),
+    ...(showIv && iv.loading ? [{ id: "iv-loading", progress: true, parts: [{ text: "loading ATM IV", tone: "muted" as const }] }] : []),
+    ...(showIv && proxy.loading ? [{ id: "proxy-loading", progress: true, parts: [{ text: "loading FX vol proxy", tone: "muted" as const }] }] : []),
   ], hints: [
     { id: "view", key: "v", label: "iew", onPress: cycleView },
     { id: "iv", key: "i", label: showIv ? "v off" : "v on", onPress: () => setShowIv(!showIv) },

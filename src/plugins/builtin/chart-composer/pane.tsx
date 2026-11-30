@@ -1230,7 +1230,7 @@ function ChartComposerSurface({
       ...(delistingKey ? [{ id: "delisted", parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
       ...savedCopyFooterInfo([savedAt]),
       ...(loading
-        ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }]
+        ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }]
         : pickingAnchor
           ? [{ id: "anchor", parts: [{ text: "pick a bar to anchor VWAP", tone: "muted" as const }] }]
           : newestBeyondView

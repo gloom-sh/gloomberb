@@ -13,12 +13,12 @@ import type { optionSnapshotFreshness } from "../shared/volatility/option-snapsh
 
 /**
  * Stream coverage the pane reports once the account is entitled to real-time
- * options. Delayed quotes, all or some, are the footer's clock, its detail on
- * hover.
+ * options. Real-time quotes need no word; delayed quotes, all or some, are the
+ * footer's clock, its detail on hover.
  */
 function optionsCoverageSegment(status: OptionQuoteCoverageStatus, delayLabel?: string): PaneFooterSegment | null {
   const id = "options-access";
-  if (status === "live") return { id, parts: [{ text: t("real-time options"), tone: "positive" }] };
+  if (status === "live") return null;
   if (status === "mixed") return delayedFooterSegment({ id, detail: t("mixed real-time and delayed options") });
   // The stream connects in the background; nothing to report until it answers.
   if (status === "connecting") return null;
@@ -140,11 +140,9 @@ export function useOptionsAccessFooter({
       const title = stale ? `Stale options snapshot${stamp ? ` · ${stamp}` : ""}` : snapshot.note;
       const snapshotStatus: PaneFooterSegment = { ...segment, id: "options-snapshot", title,
         parts: [{ text: stale ? "stale snapshot" : "undated snapshot", tone: "warning" }] };
-      if (quoteCoverage.status === "live" || quoteCoverage.status === "mixed") {
-        const quotes: PaneFooterSegment = quoteCoverage.status === "live"
-          ? { id: "options-access", parts: [{ text: "live bids/asks", tone: "positive" }] }
-          : { id: "options-access", title: "Real-time bids/asks mixed with snapshot quotes", parts: [{ text: "mixed option quotes", tone: "warning" }] };
-        return [quotes, snapshotStatus];
+      // Live bids and asks need no word; mixed with the snapshot's, they are said.
+      if (quoteCoverage.status === "mixed") {
+        return [{ id: "options-access", title: "Real-time bids/asks mixed with snapshot quotes", parts: [{ text: "mixed option quotes", tone: "warning" }] }, snapshotStatus];
       }
       return [snapshotStatus];
     }

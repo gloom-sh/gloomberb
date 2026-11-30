@@ -391,8 +391,8 @@ export function LayeredMapView({ focused, width, height, layers, tokens, plain =
   usePaneFooter(WORLD_VENUE_MAP_PANE_ID, () => ({
     info: [
       ...(loadingLayers.length || (pages.loading && !rows.length) || (detailOpen && detail.loading && !detail.data)
-        ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      ...(pages.loadingMore ? [{ id: "more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+        ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+      ...(pages.loadingMore ? [{ id: "more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
       ...(freshness ? [{ id: "fresh", parts: [{ text: freshness.text, tone: freshness.tone }] }] : []),
       ...(zoomLayers.length ? [{ id: "zoom", parts: [{ text: `zoom in for ${zoomLayers.map((state) => state.layer.name).join(", ")}`, tone: "muted" as const }] }] : []),
       ...(pages.error && rows.length ? [{ id: "error", parts: [{ text: pages.error.message, tone: "warning" as const }] }] : []),

@@ -99,7 +99,7 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   const footerText = [sinceText, model?.oneYearNote, model?.asOf].filter(Boolean).join(" ");
   const since = sinceText && footerText.length + FOOTER_RESERVE > width ? `since ${model!.since}` : sinceText;
   usePaneFooter("iv-history", () => ({ info: [
-    ...(resource.loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+    ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
     ...(since ? [{ id: "since", parts: [{ text: since, tone: "muted" as const }] }] : []),
     ...(model?.oneYearNote ? [{ id: "one-year", parts: [{ text: model.oneYearNote, tone: "muted" as const }] }] : []),
     ...(model?.asOf ? [{ id: "date", parts: [{ text: model.asOf, tone: "muted" as const }] }] : []),

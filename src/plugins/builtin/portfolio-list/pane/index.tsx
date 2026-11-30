@@ -907,9 +907,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       ...offlineBrokerFooter.asOf,
       ...summaryFooterInfo,
       ...offlineBrokerFooter.status,
-      // The delay clock beside the quotes' source and time; the FX note after it gives way first on a narrow row.
+      // The delay clock beside the quotes' source and date. Rates with nothing wrong are not said: a gap is a warning.
       ...(quoteDelay ? [quoteDelay] : []),
-      ...(fxStatusText && !fxWarning ? [{ id: "fx", parts: [{ text: `FX ${fxStatusText}`, tone: "muted" as const }] }] : []),
       ...(showsPerpetuals && perpetuals.stale ? [{ id: "perpetuals", parts: [{ text: "perpetuals stale", tone: "warning" as const }] }] : []),
     ],
     hints: [

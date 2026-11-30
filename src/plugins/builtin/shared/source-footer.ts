@@ -1,74 +1,62 @@
-import { formatWeekdayDay } from "../../../utils/datetime-format";
-import type { PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { deriveHeadlessFreshness, paneSourceLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
+import { delayedFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
+import { deriveHeadlessFreshness, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
 import { quotesFreshness } from "../../../cli/freshness";
 import type { BrokerNameOf } from "../../../market-data/quotes/export-identity";
-import { quoteHeadlineTime } from "../../../market-data/market/status";
 import type { Quote } from "../../../types/financials";
 import type { HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessPaneResult } from "../../../types/headless";
 import { getSharedRegistry } from "../../registry";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 
 /**
- * The footer's one form for where a pane's data comes from and how current it
- * is, the line its `fn` report ends with (paneSourceLineVariants): `DTCC · Thu
- * 12 Nov 2026 · not a live feed (daily levels of public trades)`. A narrow row
- * shortens it to the source and the date, then the date alone. `feed: false`
- * leaves out the delay a pane's clock already shows.
+ * The footer's one form for a pane's data, the line paneFooterLineVariants
+ * builds: whose it is when it is not Gloom Cloud's, its date when it is not
+ * today's and what is wrong with it (`DTCC · Mon 9 Nov`, `Fri 27 Nov close`).
+ * A narrow row shortens it to the date and the state. Today's Gloom Cloud
+ * data has no line, and the segment draws nothing.
  */
-function sourceFooterSegment(
-  freshness: ReportFreshness,
-  { id = "source", feed = true, time }: {
-    id?: string;
-    feed?: boolean;
-    /** The data's time in its fewest cells (`12:25 UTC`), for a row too narrow for the line's own date: after the sourced lines and last. */
-    time?: string;
-  } = {},
-): PaneFooterSegment {
-  const lines = paneSourceLineVariants(freshness, { feed });
-  const sourced = freshness.source ? lines.filter((line) => line.startsWith(`${freshness.source} · `)) : [];
-  const ordered = time
-    ? [...sourced, ...freshness.source ? [`${freshness.source} · ${time}`] : [], ...lines.filter((line) => !sourced.includes(line)), time]
-    : lines;
-  const [line, ...shorter] = [...new Set(ordered)].map((text) => [{ text, tone: "muted" as const }]);
-  return { id, asOf: true, parts: line!, ...(shorter.length ? { variants: shorter } : {}) };
+function sourceFooterSegment(freshness: ReportFreshness, { id = "source" }: { id?: string } = {}): PaneFooterSegment {
+  const [line, ...shorter] = paneFooterLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
+  return { id, asOf: true, parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
 }
 
-/** `12:25 UTC` on the day it is read, `Thu 12 Nov 12:25 UTC` before. */
-function compactTime(time: number, now: number): string {
-  const at = new Date(time);
-  const clock = `${at.toISOString().slice(11, 16)} UTC`;
-  if (at.toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return clock;
-  return `${formatWeekdayDay(at, { timeZone: "UTC" })} ${clock}`;
-}
-
-/** {@link sourceFooterSegment} for a pane's data read as its report reads it: the definition's freshness over `result`. */
-export function reportFooterSegment(
+/**
+ * The footer for a pane's data read as its report reads it (the definition's
+ * freshness over `result`): {@link sourceFooterSegment}'s line, then the
+ * footer's clock (`◷15m`) when the report reads the data as delayed, which
+ * the line never says in words (paneFooterDelay). The clock is a quote
+ * status, so a `gloom shot` whose status line spells out the delay does not
+ * draw it again.
+ */
+export function reportFooterInfo(
   definition: Pick<HeadlessPaneDefinition, "shape" | "freshness">,
   result: HeadlessPaneResult,
-  options: { id?: string; feed?: boolean; now?: number } = {},
-): PaneFooterSegment {
-  return sourceFooterSegment(deriveHeadlessFreshness(definition, result, options.now), options);
+  { id = "source", now }: { id?: string; now?: number } = {},
+): PaneFooterSegment[] {
+  const freshness = deriveHeadlessFreshness(definition, result, now);
+  const delay = paneFooterDelay(freshness);
+  return [sourceFooterSegment(freshness, { id }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, quoteStatus: true, ...delay })] : [])];
 }
 
 const registeredBrokerName: BrokerNameOf = (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;
 
 /**
- * {@link sourceFooterSegment} for the quotes a pane shows, as `quote` ends: where they are from (Gloom Cloud, a
- * broker by its name) and the newest's session or time, `Gloom Cloud · EGX trading day Thu 12 Nov 2026 close`,
- * down to `Gloom Cloud · 12:25 UTC` and the time alone in a narrow pane. Its delay is left to the pane's clock.
- * A quote whose source has no name to give leaves the source out rather than calling it Gloom Cloud. Null with
- * no quote.
+ * {@link sourceFooterSegment} for the quotes a pane shows: the broker or
+ * exchange they are from when they are not Gloom Cloud's, and the newest's
+ * session when it is not today's (`Interactive Brokers · Fri 27 Nov close`).
+ * Their delay is left to the pane's clock. `dated: false` leaves the session
+ * out too, for a pane whose body already dates the quote (a quote headline).
+ * Null with no quote.
  */
 export function quoteSourceFooterSegment(
   quotes: Iterable<Quote | null | undefined>,
-  { id = "source", now = Date.now(), brokerName = registeredBrokerName }: { id?: string; now?: number; brokerName?: BrokerNameOf } = {},
+  { id = "source", now = Date.now(), brokerName = registeredBrokerName, dated = true }: {
+    id?: string; now?: number; brokerName?: BrokerNameOf; dated?: boolean;
+  } = {},
 ): PaneFooterSegment | null {
   const shown = [...quotes].filter((quote): quote is Quote => quote != null && quote.lastUpdated > 0);
   const freshness = quotesFreshness(shown, undefined, now, brokerName);
   if (!freshness) return null;
-  const newest = Math.max(...shown.map((quote) => quoteHeadlineTime(quote)));
-  return sourceFooterSegment(freshness, { id, feed: false, ...Number.isFinite(newest) && newest > 0 ? { time: compactTime(newest, now) } : {} });
+  return sourceFooterSegment(dated ? freshness : { ...freshness, asOf: null }, { id });
 }
 
 /**
@@ -87,5 +75,5 @@ export function useShownObservationFooter(
 ): PaneFooterSegment | null {
   useRemoteUiNode(shown ? { role: "report-freshness", label: "Shown observation", getMetadata: () => ({ ...shown.freshness }) } : null);
   useRemoteUiNode(shown?.options ? { role: "report-options", label: "Shown view", getMetadata: () => ({ options: { ...shown.options } }) } : null);
-  return shown ? reportFooterSegment({ shape: "bundle", freshness: shown.freshness }, { sections: [] }, { id }) : null;
+  return shown ? sourceFooterSegment(deriveHeadlessFreshness({ shape: "bundle", freshness: shown.freshness }, { sections: [] }), { id }) : null;
 }

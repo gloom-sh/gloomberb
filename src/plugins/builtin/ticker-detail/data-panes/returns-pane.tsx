@@ -43,6 +43,7 @@ import {
   availableReturnResolutions,
   buildReturnRows,
   closedMarketNote,
+  lastSessionText,
   effectiveReturnResolution,
   isTodayReturnRow,
   returnBaseCloseDay,
@@ -241,15 +242,14 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
     const day = data && returnRows.length ? returnBaseCloseDay(data.points, data.visibleFrom, data.resolution, data.venue || undefined, Date.now()) : null;
     return day ? periodBaseText(day) : null;
   }, [data, returnRows.length]);
-  // A shut market's window ends at its last session, which the footer names.
+  // A shut market's window ends at its last session, which the footer names; the header says the market is shut.
+  const lastSession = data?.lastSession ? lastSessionText(data.lastSession, data.visibleTo) : null;
   const marketInfo = useMemo<PaneFooterSegment[]>(() => [
     ...baseText ? [{ id: "base", parts: [{ text: baseText, tone: "muted" as const }] }] : [],
-    ...data?.lastSession
-      ? [{ id: "market", parts: [{ text: closedMarketNote(data.lastSession, data.visibleTo), tone: "muted" as const }] }]
-      : [],
+    ...lastSession ? [{ id: "market", parts: [{ text: lastSession, tone: "muted" as const }] }] : [],
     ...forming && newestDate ? [{ id: "forming", parts: [{ text: formingHistoryBarText(forming, newestDate), tone: "muted" as const }] }] : [],
     ...dayToDate ? [{ id: "forming", parts: [{ text: DAY_SO_FAR_TEXT, tone: "muted" as const }] }] : [],
-  ], [baseText, data, dayToDate, forming, newestDate]);
+  ], [baseText, dayToDate, forming, lastSession, newestDate]);
   usePaneStatusFooter({ registrationId: "returns", loading, error, hints, info: marketInfo });
 
   const integrityNotice = priceHistoryIntegrityNotice(returnRows.filter((row) => row.inconsistent).length);

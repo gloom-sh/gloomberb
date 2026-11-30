@@ -196,7 +196,7 @@ export function BuildoutCompanyPane({ focused, width, height }: PaneProps) {
   }, [free, upgrade]);
   usePaneFooter(BUILDOUT_COMPANY_PANE_ID, () => {
     const info: PaneFooterSegment[] = [];
-    if (profile.loading && company) info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+    if (profile.loading && company) info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     if (profile.error && company) info.push({ id: "error", parts: [{ text: "refresh failed", tone: "warning" }] });
     if (free && tab === "signals") info.push(delayedFooterSegment({ id: "access", detail: "72h delayed", delay: "72h", onPress: upgrade }));
     return { info, hints: footerHints };

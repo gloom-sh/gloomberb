@@ -859,17 +859,17 @@ function CallsListView({
     () => {
       const info: PaneFooterSegment[] = [];
       if (listStatus === "loading") {
-        info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+        info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
       } else if (loadingMore) {
-        info.push({ id: "loading-more", parts: [{ text: "loading more calls", tone: "muted" }] });
+        info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more calls", tone: "muted" }] });
       }
       if (producing) {
         info.push({ id: "producing", parts: [{ text: "producing transcript", tone: "muted" }] });
       } else if (transcriptLoading) {
-        info.push({ id: "transcribing", parts: [{ text: "loading transcript", tone: "muted" }] });
+        info.push({ id: "transcribing", progress: true, parts: [{ text: "loading transcript", tone: "muted" }] });
       }
       if (readerOpen && playback.status === "loading" && !playback.audio) {
-        info.push({ id: "audio-loading", parts: [{ text: "loading audio", tone: "muted" }] });
+        info.push({ id: "audio-loading", progress: true, parts: [{ text: "loading audio", tone: "muted" }] });
       }
       if (readerOpen && playback.error) {
         info.push({ id: "audio-error", parts: [{ text: "audio unavailable", tone: "warning" }], title: playback.error });
@@ -893,11 +893,11 @@ function CallsListView({
           : { id: "find", parts: [{ text: "no matches", tone: "warning" }] });
       }
       if (listPending) {
-        info.push({ id: "searching", parts: [{ text: "searching for calls", tone: "muted" }] });
+        info.push({ id: "searching", progress: true, parts: [{ text: "searching for calls", tone: "muted" }] });
       }
       if (lookupTicker && lookupState) {
         if (lookupState === "loading" || lookupState === "pending") {
-          info.push({ id: "lookup", parts: [{ text: `looking up ${lookupTicker}`, tone: "muted" }] });
+          info.push({ id: "lookup", progress: true, parts: [{ text: `looking up ${lookupTicker}`, tone: "muted" }] });
         } else if (lookupState === "unknown") {
           info.push({ id: "lookup", parts: [{ text: `${lookupTicker} not found`, tone: "warning" }] });
         } else if (lookupState === "none") {

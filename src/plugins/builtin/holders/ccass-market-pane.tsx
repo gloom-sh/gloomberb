@@ -187,7 +187,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
         }],
       },
       ...loadingErrorFooterInfo(footerLoading, footerError),
-      ...(loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+      ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
       // The rows loaded stay; scrolling to the end asks for the page again.
       ...(moreFailed ? [{ id: "more-error", parts: [{ text: "More moves did not load", tone: "warning" as const }] }] : []),
     ],

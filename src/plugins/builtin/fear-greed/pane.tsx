@@ -13,14 +13,14 @@ import {
   usePaneStatusFooter,
   type StatItem,
 } from "../../../components";
-import { ageFooterSegment, savedCopyFooterSegment } from "../../../components/layout/pane/footer";
+import { savedCopyFooterSegment } from "../../../components/layout/pane/footer";
 import { isTransientFailure } from "../../../api-client/errors";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../react/async-resource";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, useUiHost } from "../../../ui";
-import { useAutoRefresh, useUpdatedAgo, useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { useAutoRefresh, useUtcDay } from "../../../react/auto-refresh";
+import { reportFooterInfo } from "../shared/source-footer";
 import { fearGreedHeadless, fearGreedReport } from "./headless";
 import { getCachedFearGreedData, loadFearGreed, type FearGreedLoadResult } from "./cache";
 import { IndexHistoryChart, IndicatorChart } from "./charts";
@@ -68,7 +68,6 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
   const error = resource.error ?? (savedAt == null ? resource.data?.refreshError : null) ?? null;
   const lastRefreshed = resource.data?.fetchedAt ?? null;
 
-  const updatedAgo = useUpdatedAgo(lastRefreshed);
   useAutoRefresh(stale ? null : lastRefreshed, refresh);
 
   usePaneRefreshKey(refresh, { focused });
@@ -85,11 +84,10 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
     // Its source and when CNN published the reading, as `fn FNG` ends, a stale one with its warning beside it;
     // a saved copy says when it was saved instead.
     ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : [
-      ...(loaded?.data ? [reportFooterSegment(fearGreedHeadless, fearGreedReport({ ...loaded, stale: false }))] : []),
+      ...(loaded?.data ? reportFooterInfo(fearGreedHeadless, fearGreedReport({ ...loaded, stale: false })) : []),
       ...(stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
     ]),
-    ...(updatedAgo ? [ageFooterSegment(updatedAgo, { id: "age", verb: "updated", tone: "value" })] : []),
-  ], [data, loaded, savedAt, stale, updatedAgo, utcDay, palette]);
+  ], [data, loaded, savedAt, stale, utcDay, palette]);
   usePaneStatusFooter({ registrationId: paneId, loading, error, info: footerInfo });
 
   const previousScores = useMemo(() => (data ? previousScoreItems(data, palette) : []), [data, palette]);

@@ -709,6 +709,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
           ? [
               {
                 id: "loading",
+                progress: true,
                 parts: [
                   { text: "loading history", tone: "muted" as const },
                 ],

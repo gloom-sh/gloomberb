@@ -170,7 +170,7 @@ function RiskFactorsReader({
   usePaneFooter(RISK_FACTORS_PANE_ID, () => {
     const info: PaneFooterSegment[] = [];
     if (list.loading || detail.loading)
-      info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+      info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     if (listError) info.push({ id: "list-error", parts: [{ text: `Report list: ${listError}`, tone: "warning" }] });
     if (reportError) info.push({ id: "report-error", parts: [{ text: `${year} report: ${reportError}`, tone: "warning" }] });
     info.push(...savedCopyFooterInfo([list.data?.savedAt, report?.savedAt]));
