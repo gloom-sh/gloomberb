@@ -27,7 +27,7 @@ import { resolvePriceHistoryCurrencyUnit } from "../../utils/currency-units";
 import { calendarHistoryFetchState, calendarHistoryLastBarDate, dropLeadingPlaceholderBars, getPricePointTimestamp, hasUsablePriceHistory, preservePriceHistoryGaps, isPriceHistoryStaleForCurrentWindow, normalizePriceHistory, priceHistoryIntervalMs, type CalendarHistoryFetchState } from "../../utils/price-history";
 import { noProviderError, noteProviderAnswer, noteProviderMiss, shouldLogProviderError, StaleHistoryError, type ProviderMissNote } from "../provider-errors";
 import { HistoryCoverageError } from "../history-coverage";
-import { priceBasisBreaks } from "../../market-data/market/split-price-basis";
+import { priceBasisBreaks, type PriceBasisBreak } from "../../market-data/market/split-price-basis";
 import { markSavedCopy } from "../../data/saved-copies";
 import { settleWithin } from "../../utils/async-deadline";
 import {
@@ -299,22 +299,42 @@ function brokersForSession(candidates: BrokerCandidate[], context?: MarketDataRe
 
 /** How long a history waits on its listing's recorded splits before it is kept as a move. */
 const RECORDED_SPLITS_WAIT_MS = 3_000;
+/** How far a jump may stray from a split's price factor and still be that split: the market moves across the seam too. */
+const SPLIT_FACTOR_TOLERANCE = 1.5;
+/** Days a split's recorded date may trail the bar its jump shows in. */
+const SPLIT_DATE_SLACK_DAYS = 10;
 
-/**
- * The jumps past fivefold between two closes of a daily or longer series:
- * every one with no `splits` given, else only those across one of them.
- */
-function closeCliffs(value: PriceHistoryResult, request: Pick<HistoryRequestDescriptor, "cachePolicyKey" | "interval" | "target">,
-  splits?: readonly SplitAction[]): number {
-  if (request.cachePolicyKey !== "priceHistoryDaily") return 0;
+/** The jumps past fivefold between two closes of a daily or longer series. */
+function closeCliffs(value: PriceHistoryResult, request: Pick<HistoryRequestDescriptor, "cachePolicyKey">): PriceBasisBreak[] {
+  if (request.cachePolicyKey !== "priceHistoryDaily") return [];
   const bars = value.points.flatMap((point) => {
     const time = getPricePointTimestamp(point);
     return Number.isFinite(time) ? [{ date: new Date(time).toISOString(), close: point.close }] : [];
   });
-  const venue = parsePublicTickerKey(request.target.symbol).exchange || request.target.exchange;
-  return (splits
-    ? priceBasisBreaks(bars, splits, { interval: value.resolution ?? request.interval, venue })
-    : priceBasisBreaks(bars, [], { includeUnrecorded: true })).length;
+  return priceBasisBreaks(bars, [], { includeUnrecorded: true }).filter((cliff) => cliff.kind === "close");
+}
+
+/** What a split multiplies the price by (a 1-for-50 reverse split, 50), or null for one no share count states. */
+function splitPriceFactor(split: SplitAction): number | null {
+  const { fromFactor: from, toFactor: to } = split;
+  if (Number.isInteger(from) && Number.isInteger(to) && from! > 0 && to! > 0 && from !== to) return from! / to!;
+  return split.ratio && Number.isFinite(split.ratio) && split.ratio > 0 ? 1 / split.ratio : null;
+}
+
+/**
+ * A jump is a split left unadjusted when it is the split's own price factor,
+ * in the split's direction, in a bar no later than the split: the closes
+ * before it are on the old share count. It need not be the split's bar: a
+ * source that kept closes from before a split and added adjusted ones after
+ * shows the split where its two stretches meet, NFE's weeks before its 1:50
+ * reverse split of 14 Sep 2026 going from 1.17 to 55.50 in December 2025.
+ */
+function isUnadjustedSplit(cliff: PriceBasisBreak, splits: readonly SplitAction[]): boolean {
+  return splits.some((split) => {
+    const factor = splitPriceFactor(split);
+    const latest = new Date(Date.parse(split.date.slice(0, 10)) + SPLIT_DATE_SLACK_DAYS * DAY_MS).toISOString().slice(0, 10);
+    return factor !== null && Math.abs(Math.log(cliff.ratio / factor)) <= Math.log(SPLIT_FACTOR_TOLERANCE) && cliff.day <= latest;
+  });
 }
 
 function isIntradayInterval(interval: string | undefined): boolean {
@@ -391,22 +411,23 @@ export class ProviderRouterHistoryRoutes {
   private readonly calendarRecheckAt = new Map<string, number>();
 
   /**
-   * A daily or longer series whose close jumps past fivefold across a split
-   * its listing has on record: the source served the closes before it
-   * unadjusted. NFE's weekly closes once went from 1.17 to 55.50 across its
-   * 1:50 reverse split, where the adjusted series reads 58.50 to 55.50. Such a
-   * series is not kept, and a saved one answers only when no source does. A
-   * jump with no split on record is a move (an 85% crash in a day, a coin's
-   * sixfold week), kept like any other series, and so is one whose splits do
-   * not come back in time. Only a series with such a jump reads the splits.
+   * A daily or longer series whose close jumps past fivefold by a split its
+   * listing has on record (`isUnadjustedSplit`): the source served the closes
+   * before it unadjusted. NFE's weekly closes once went from 1.17 to 55.50,
+   * where the adjusted series reads 58.50 to 55.50. Such a series is not kept,
+   * and a saved one answers only when no source does. A jump that is no split
+   * on record is a move (an 85% crash in a day, a coin's sixfold week), kept
+   * like any other series, and so is one whose splits do not come back in
+   * time. Only a series with such a jump reads the splits.
    */
   private async unadjustedAcrossSplit(value: PriceHistoryResult, request: HistoryRequestDescriptor): Promise<boolean> {
-    if (!this.deps.recordedSplits || !closeCliffs(value, request)) return false;
+    const cliffs = closeCliffs(value, request);
+    if (!this.deps.recordedSplits || cliffs.length === 0) return false;
     const target = parsePublicTickerKey(request.target.symbol);
     if (isRoundTheClockCoin(target.symbol, target.exchange || request.target.exchange)) return false;
     const { cacheMode: _cacheMode, historyRecovery: _recovery, ...context }: MarketDataRequestContext = request.context ?? {};
     const splits = await settleWithin(this.deps.recordedSplits(request.target.symbol, request.target.exchange, context), RECORDED_SPLITS_WAIT_MS);
-    return !!splits?.length && closeCliffs(value, request, splits) > 0;
+    return !!splits?.length && cliffs.some((cliff) => isUnadjustedSplit(cliff, splits));
   }
 
   /** The latest calendar re-check of this request, kept with the cache so it binds every process. */

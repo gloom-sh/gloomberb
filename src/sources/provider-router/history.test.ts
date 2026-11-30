@@ -254,14 +254,16 @@ describe("AssetDataRouter chart history", () => {
   });
 
   test("a weekly series unadjusted across its recorded split is shown but never kept, and a saved one answers only when no source does", async () => {
-    // NFE's ALL weekly closes once went 1.17 to 55.50 across its 1:50 reverse split (47.44x) and the saved copy kept
-    // DES on that cliff; the source's next answer read 58.50 to 55.50.
+    // NFE's ALL weekly closes once went 1.17 to 55.50 (47.44x) nine months before its 1:50 reverse split, where the
+    // source's stretch of unadjusted closes met its adjusted ones, and the saved copy kept DES on that cliff; the
+    // source's next answer read 58.50 to 55.50. Here the stretches meet ten weeks before the split.
     const originalNow = Date.now;
     Date.now = () => Date.parse("2026-09-10T19:39:09Z");
     const persistence = new AppPersistence(createTempDbPath("split-cliff-history"));
-    const weeks = (closes: number[]) => closes.map((close, index) => ({ date: new Date(Date.parse("2026-08-17T00:00:00Z") + index * 7 * 86_400_000), close }));
-    const cliff = weeks([1.21, 1.17, 55.5, 56.1]);
-    const adjusted = weeks([60.5, 58.5, 55.5, 56.1]);
+    const weeks = (closes: number[]) => closes.map((close, index) => ({ date: new Date(Date.parse("2026-06-22T00:00:00Z") + index * 7 * 86_400_000), close }));
+    const tail = [56.1, 54.2, 57, 55.8, 53.9, 55, 52.4, 51.8, 50.9];
+    const cliff = weeks([1.21, 1.17, 55.5, ...tail]);
+    const adjusted = weeks([60.5, 58.5, 55.5, ...tail]);
     const answers: Array<typeof cliff | Error> = [cliff, new Error("source down"), cliff, adjusted];
     let calls = 0;
     const provider = {
@@ -273,23 +275,23 @@ describe("AssetDataRouter chart history", () => {
         return answer;
       },
     };
-    const start = new Date("2026-08-10T00:00:00Z");
+    const start = new Date("2026-06-15T00:00:00Z");
     const end = new Date(Date.now());
-    const closes = async (router: AssetDataRouter) => (await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close);
+    const closes = async (router: AssetDataRouter) => (await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close).slice(0, 3);
     try {
       // Before its split is on record the cliff reads as a move, and is kept.
-      expect(await closes(new AssetDataRouter(provider, [], persistence.resources))).toEqual([1.21, 1.17, 55.5, 56.1]);
+      expect(await closes(new AssetDataRouter(provider, [], persistence.resources))).toEqual([1.21, 1.17, 55.5]);
       const router = new AssetDataRouter({
         ...provider,
-        async getCorporateActions() { return { symbol: "NFE", dividends: [], earnings: [], splits: [{ date: "2026-08-31", fromFactor: 50, toFactor: 1 }] }; },
+        async getCorporateActions() { return { symbol: "NFE", dividends: [], earnings: [], splits: [{ date: "2026-09-14", fromFactor: 50, toFactor: 1 }] }; },
       }, [], persistence.resources);
       // With the split on record the saved copy does not answer while a source can; with the source down it does.
-      expect(await closes(router)).toEqual([1.21, 1.17, 55.5, 56.1]);
+      expect(await closes(router)).toEqual([1.21, 1.17, 55.5]);
       expect(calls).toBe(2);
       // The source's own unadjusted answer is shown, not kept: the next read asks again and keeps the adjusted one.
-      expect(await closes(router)).toEqual([1.21, 1.17, 55.5, 56.1]);
-      expect(await closes(router)).toEqual([60.5, 58.5, 55.5, 56.1]);
-      expect(await closes(router)).toEqual([60.5, 58.5, 55.5, 56.1]);
+      expect(await closes(router)).toEqual([1.21, 1.17, 55.5]);
+      expect(await closes(router)).toEqual([60.5, 58.5, 55.5]);
+      expect(await closes(router)).toEqual([60.5, 58.5, 55.5]);
       expect(calls).toBe(4);
     } finally {
       persistence.close();
@@ -319,7 +321,7 @@ describe("AssetDataRouter chart history", () => {
       },
       async getCorporateActions(ticker) {
         actionReads.push(ticker);
-        return { symbol: ticker, dividends: [], earnings: [], splits: [{ date: "2019-06-03", fromFactor: 1, toFactor: 10 }] };
+        return { symbol: ticker, dividends: [], earnings: [], splits: [{ date: "2019-06-03", fromFactor: 10, toFactor: 1 }] };
       },
     }, [], persistence.resources);
     const start = new Date("2026-08-10T00:00:00Z");
