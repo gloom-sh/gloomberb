@@ -1365,6 +1365,18 @@ function paneFooterFreshness(freshness: ReportFreshness): ReportFreshness {
   return source === freshness.source ? freshness : { ...freshness, source };
 }
 
+/**
+ * How late a pane's data is, for the footer's clock (delayedFooterSegment): in words for its tooltip (`15 min
+ * delayed`) and in its fewest cells for the terminal (`15m`, `12h`). Null unless the data, or a part of it, comes
+ * late. The footer's line never says a delay ({@link paneStatusLineVariants}); the clock does, on every pane.
+ */
+export function paneFooterDelay(freshness: ReportFreshness): { detail: string; delay?: string } | null {
+  if (freshness.status !== "delayed" && freshness.feed !== "delayed") return null;
+  const most = freshness.delayMinutes;
+  if (!most) return { detail: delayedText(freshness) };
+  return { detail: delayedText(freshness), delay: most >= 60 && most % 60 === 0 ? `${most / 60}h` : `${most}m` };
+}
+
 /** The line a pane's footer shows for its data, longest first ({@link paneStatusLineVariants}); empty when it has nothing to say. */
 export function paneStatusLine(freshness: ReportFreshness): string {
   return paneStatusLineVariants(freshness)[0] ?? "";

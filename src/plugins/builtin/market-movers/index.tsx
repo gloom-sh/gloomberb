@@ -279,8 +279,9 @@ function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQu
       ...(quoteDelay ? [quoteDelay] : []),
       ...(data ? moverFreshnessFooter(data.asOf, shownListSession(data.asOf, freshnessNow), freshnessNow) : []),
       ...(loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      // Live quotes need no word; a list mixing live and other quotes says so.
-      ...(feedStatus && feedStatus !== "live" ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
+      // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
+      // streamed and polled quotes, or only polling, says so.
+      ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
       ...(stale ? [STALE_SEGMENT] : []),
       // The FLOAT column shows while a minimum is set; a float the source does not date says so once.
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),

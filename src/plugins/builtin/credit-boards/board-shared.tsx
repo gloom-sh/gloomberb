@@ -33,9 +33,9 @@ export function CreditHistoryChart({ target, width, height, focused }: { target:
     navigable={false} showTimeAxis formatAxisValue={target.formatAxisValue} remoteKind={target.remoteKind} />;
 }
 
-export function creditFooterInfo(sourceLine: PaneFooterSegment | null, hasPayload: boolean, stale: boolean | undefined, extra: readonly PaneFooterSegment[] = []): PaneFooterSegment[] {
+export function creditFooterInfo(source: readonly PaneFooterSegment[], hasPayload: boolean, stale: boolean | undefined, extra: readonly PaneFooterSegment[] = []): PaneFooterSegment[] {
   return [
-    ...(sourceLine ? [sourceLine] : []),
+    ...source,
     ...(hasPayload ? [DELAYED_SEGMENT] : []),
     ...(stale ? [{ id: "stale", parts: [{ text: "STALE", tone: "warning" as const }] }] : []),
     ...extra,

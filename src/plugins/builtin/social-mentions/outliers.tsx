@@ -12,7 +12,7 @@ import {
 import { usePaneResource } from "../shared/pane-resource";
 import { retrievedAtOf, stampRetrievedAt, withSavedCopyMarkOf } from "../../../data/saved-copies";
 import { useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { socialMentionsHeadless } from "./headless";
 import { useMarketData, usePluginPaneState } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
@@ -148,9 +148,9 @@ export function SocialOutliersView({ width, height, focused, renderTicker }: {
   }, [setOpenName, setOpenSymbol]);
 
   const utcDay = useUtcDay();
-  // Its source and when the posts were counted, as `fn BUZZ` ends; how long ago it loaded goes first on a narrow row.
+  // When the posts were counted when it is not today, as `fn BUZZ` ends.
   const footerInfo = useMemo(() => data ? [
-    reportFooterSegment(socialMentionsHeadless, { sections: [], metadata: { asOf: data.asOf } }),
+    ...reportFooterInfo(socialMentionsHeadless, { sections: [], metadata: { asOf: data.asOf } }),
   ] : [], [data, utcDay]);
   usePaneStatusFooter({
     registrationId: "social-mentions:outliers",

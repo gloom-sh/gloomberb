@@ -350,9 +350,14 @@ It never says:
   line) and the docs'.
 
 `paneStatusLineVariants` (`cli/pane-functions/freshness.ts`) builds a
-report-dated pane's line by this rule, and `reportFooterSegment`,
+report-dated pane's line by this rule, and `reportFooterInfo`,
 `quoteSourceFooterSegment` and `useShownObservationFooter` draw it; a line
-with nothing to say draws nothing. `observationFooterSegment` and
+with nothing to say draws nothing. `reportFooterInfo` adds the clock when
+the report reads its data as delayed (`paneFooterDelay`), so a delay the
+line leaves out is never lost; a pane that draws the clock itself
+(`useQuoteDelayFooter`, `DELAYED_SEGMENT`) draws it once. A word for how
+quotes arrive (`polling`, `mixed`) is said only on a real-time list, where
+it means the stream is not delivering. `observationFooterSegment` and
 `timestampFooterSegment` give no segment for today's data. Text reports,
 captures' status lines, exports, citations and the `report-freshness`
 metadata keep the full line for their readers.

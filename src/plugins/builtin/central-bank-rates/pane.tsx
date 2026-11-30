@@ -14,7 +14,7 @@ import { usePaneResource } from "../shared/pane-resource";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { getCachedCentralBankRates, loadCentralBankRates } from "./client";
 import { centralBankRatesHeadless } from "./headless";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import {
   hasNoPolicyRate, policyBoardRow, policyChange, policyChangeDate, policyHistory, policyLevel, policyObservations, policyRate, policyRowNote,
   policySource,
@@ -72,7 +72,7 @@ export function CentralBankRatesPane({ width, height, focused }: PaneProps) {
   usePaneStatusLinkFooter({ registrationId: "central-bank-rates", focused, loading: resource.loading, error: resource.error,
     url: selected?.observation.sourceUrl ?? null, showOpenHint: true,
     // Its sources, the rows' date when it is not today's and how many are stale.
-    info: data ? [reportFooterSegment(centralBankRatesHeadless, { sections: [], freshness: { observations: policyObservations(data) } })] : [],
+    info: data ? reportFooterInfo(centralBankRatesHeadless, { sections: [], freshness: { observations: policyObservations(data) } }) : [],
     stale: !!data && resource.data?.stale,
   });
   return <Box width={width} height={height} flexDirection="column">

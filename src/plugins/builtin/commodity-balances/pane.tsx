@@ -21,7 +21,7 @@ import { nextHeaderSort } from "../../../utils/sort-values";
 import { usePluginPaneState } from "../../runtime";
 import { fetchCommodityBalances } from "./client";
 import { commodityBalancesHeadless } from "./headless";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import {
   BALANCE_SORT,
   PRICE_SORT,
@@ -96,12 +96,12 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
     queryBarWidth: width,
   });
   const utcDay = useUtcDay();
-  // Its source and the estimates' month, as `fn PSD` ends; how long ago it loaded goes first on a narrow row.
+  // Its source and the estimates' month, as `fn PSD` ends.
   const info = useMemo<PaneFooterSegment[]>(() => {
     if (!data) return [];
     const year = data.marketYear;
     return [
-      reportFooterSegment(commodityBalancesHeadless, { sections: [], ...(data.month ? { metadata: { asOf: `${data.month}-01` } } : {}) }),
+      ...reportFooterInfo(commodityBalancesHeadless, { sections: [], ...(data.month ? { metadata: { asOf: `${data.month}-01` } } : {}) }),
       ...(year ? [{ id: "year", parts: [{ text: year, tone: "muted" as const }] }] : []),
     ];
   }, [data, utcDay]);

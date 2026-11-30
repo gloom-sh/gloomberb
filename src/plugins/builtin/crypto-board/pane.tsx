@@ -5,6 +5,7 @@ import { withCompanyLogo } from "../../../components/company-logo";
 import {
   ChartTableHeader,
   DataTableView,
+  delayedFooterSegment,
   PaneStatusBody,
   QueryBar,
   stackedSeries,
@@ -13,6 +14,7 @@ import {
   usePaneTabs,
   type DataTableCell,
   type DataTableKeyEvent,
+  type PaneFooterSegment,
   type StatItem,
 } from "../../../components";
 import { formatCompactAxis } from "../../../components/chart-table";
@@ -23,7 +25,7 @@ import { isAccessDenied } from "../../../api-client/errors";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useAgeClock, useAutoRefresh } from "../../../react/auto-refresh";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
-import { deriveHeadlessFreshness, paneStatusLine } from "../../../cli/pane-functions/freshness";
+import { deriveHeadlessFreshness, paneFooterDelay, paneStatusLine } from "../../../cli/pane-functions/freshness";
 import { usePaneVisible } from "../../../state/app/activity";
 import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
 import { colors, priceColor } from "../../../theme/colors";
@@ -296,14 +298,21 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
   const hasSupply = !!supplyRows && supplyRows.size > 0;
   const columns = useMemo(() => buildCryptoColumns(width, assetKind, hasSupply), [assetKind, hasSupply, width]);
   // A row held back says so in its own VENUE cell, and the footer then dates the board without claiming a delay for
-  // all of it. Too narrow for that column, the footer says the delay as it did.
+  // all of it. Too narrow for that column, the footer's clock says the delay.
   const venueShown = columns.some((column) => column.id === "priceVenueText");
-  const statusLine = useMemo(() => observations.length
-    ? paneStatusLine(deriveHeadlessFreshness({ shape: "rows" }, {
+  const statusInfo = useMemo<PaneFooterSegment[]>(() => {
+    if (!observations.length) return [];
+    const freshness = deriveHeadlessFreshness({ shape: "rows" }, {
       rows: venueShown ? observations.map((row) => row.dataSource === "delayed" ? { quoteTime: row.quoteTime } : row) : observations,
       freshness: CRYPTO_BOARD_FRESHNESS,
-    }, now))
-    : null, [now, observations, venueShown]);
+    }, now);
+    const line = paneStatusLine(freshness);
+    const delay = paneFooterDelay(freshness);
+    return [
+      ...(line ? [{ id: "updated", asOf: true, parts: [{ text: line, tone: "muted" as const }] }] : []),
+      ...(delay ? [delayedFooterSegment({ id: "delay", ...delay })] : []),
+    ];
+  }, [now, observations, venueShown]);
 
   // Other is muted against the theme it is drawn on; the coins take the shared series palette, which the chart themes.
   const otherColor = useThemeColors().textMuted;
@@ -366,10 +375,10 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
       // Background refreshes run every 15s; only the first load is worth a label.
       ...(resource.loading && !data ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
       ...(data && resource.error ? [{ id: "refresh", parts: [{ text: "refresh failed", tone: "warning" as const }] }] : []),
-      ...(statusLine ? [{ id: "updated", asOf: true, parts: [{ text: statusLine, tone: "muted" as const }] }] : []),
+      ...statusInfo,
       ...(resource.data?.stale ? [{ id: "cached", parts: [{ text: "cached", tone: "warning" as const }] }] : []),
     ],
-  }), [data, defi, defiPayload, defiResource.data?.stale, defiResource.error, defiResource.loading, statusLine, resource.data?.stale, resource.error, resource.loading]);
+  }), [data, defi, defiPayload, defiResource.data?.stale, defiResource.error, defiResource.loading, statusInfo, resource.data?.stale, resource.error, resource.loading]);
 
   const reloadSupply = supplyResource.reload;
   const logos = useUiCapabilities().nativePaneChrome === true;

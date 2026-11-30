@@ -9,7 +9,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { usePluginPaneState } from "../../runtime";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
 import { useCommandValue } from "../shared/command-tab";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { CreditBoardView, CreditHistoryChart, creditFooterInfo, type CreditHistoryTarget } from "./board-shared";
 import { getCachedCdxBoard, loadCdxBoard } from "./client";
 import { cdxHeadless } from "./headless";
@@ -79,8 +79,8 @@ export function CdxPane({ focused, width, height }: PaneProps) {
 
   // Its source and the newest day the rows carry, not when the response was put together, as `fn CDX` ends.
   const sourceLine = useMemo(() => payload
-    ? reportFooterSegment(cdxHeadless, { sections: [{ title: "", columns: [], rows: payload.indexes.map((index) => ({ date: index.date })) }] })
-    : null, [payload]);
+    ? reportFooterInfo(cdxHeadless, { sections: [{ title: "", columns: [], rows: payload.indexes.map((index) => ({ date: index.date })) }] })
+    : [], [payload]);
   // PCTL 1Y ranks spreads; the rows quoted in price (HY, EM) rank their spread equivalent, which a picture keeps.
   const spreadEqRanked = useMemo(() => rows.filter((row) => row.rank.basis === "spread-eq")
     .map((row) => row.index.name.replace(/^CDX\s+/i, "")).join(", "), [rows]);

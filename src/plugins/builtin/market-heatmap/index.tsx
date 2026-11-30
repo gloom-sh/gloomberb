@@ -680,8 +680,9 @@ function MarketHeatmapPane({ focused, width, height }: PaneProps) {
     const failed: PaneFooterSegment[] = !portfolioTab && loadError && hasBoard
       ? [{ id: "error", parts: [{ text: "refresh failed", tone: "warning" as const }] }]
       : [];
-    // A live feed needs no word; a board mixing live and other quotes says so.
-    const feed: PaneFooterSegment[] = feedStatus && feedStatus !== "live"
+    // A live feed needs no word, nor a delayed board, which never streams (its clock says it); a real-time board
+    // mixing streamed and polled quotes, or only polling, says so.
+    const feed: PaneFooterSegment[] = feedStatus && feedStatus !== "live" && !quoteDelay
       ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }]
       : [];
     const loadingSegment: PaneFooterSegment[] = !portfolioTab && loading

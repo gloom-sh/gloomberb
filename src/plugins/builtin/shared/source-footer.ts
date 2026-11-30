@@ -1,5 +1,5 @@
-import type { PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { deriveHeadlessFreshness, paneStatusLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
+import { delayedFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
+import { deriveHeadlessFreshness, paneFooterDelay, paneStatusLineVariants, type ReportFreshness } from "../../../cli/pane-functions/freshness";
 import { quotesFreshness } from "../../../cli/freshness";
 import type { BrokerNameOf } from "../../../market-data/quotes/export-identity";
 import type { Quote } from "../../../types/financials";
@@ -19,13 +19,20 @@ function sourceFooterSegment(freshness: ReportFreshness, { id = "source" }: { id
   return { id, asOf: true, parts: line ?? [], ...(shorter.length ? { variants: shorter } : {}) };
 }
 
-/** {@link sourceFooterSegment} for a pane's data read as its report reads it: the definition's freshness over `result`. */
-export function reportFooterSegment(
+/**
+ * The footer for a pane's data read as its report reads it (the definition's
+ * freshness over `result`): {@link sourceFooterSegment}'s line, then the
+ * footer's clock (`◷15m`) when the report reads the data as delayed, which
+ * the line never says in words (paneFooterDelay).
+ */
+export function reportFooterInfo(
   definition: Pick<HeadlessPaneDefinition, "shape" | "freshness">,
   result: HeadlessPaneResult,
-  options: { id?: string; now?: number } = {},
-): PaneFooterSegment {
-  return sourceFooterSegment(deriveHeadlessFreshness(definition, result, options.now), options);
+  { id = "source", now }: { id?: string; now?: number } = {},
+): PaneFooterSegment[] {
+  const freshness = deriveHeadlessFreshness(definition, result, now);
+  const delay = paneFooterDelay(freshness);
+  return [sourceFooterSegment(freshness, { id }), ...(delay ? [delayedFooterSegment({ id: `${id}-delay`, ...delay })] : [])];
 }
 
 const registeredBrokerName: BrokerNameOf = (providerId) => getSharedRegistry()?.getBrokerAdapter(providerId)?.name;
@@ -66,5 +73,5 @@ export function useShownObservationFooter(
 ): PaneFooterSegment | null {
   useRemoteUiNode(shown ? { role: "report-freshness", label: "Shown observation", getMetadata: () => ({ ...shown.freshness }) } : null);
   useRemoteUiNode(shown?.options ? { role: "report-options", label: "Shown view", getMetadata: () => ({ options: { ...shown.options } }) } : null);
-  return shown ? reportFooterSegment({ shape: "bundle", freshness: shown.freshness }, { sections: [] }, { id }) : null;
+  return shown ? sourceFooterSegment(deriveHeadlessFreshness({ shape: "bundle", freshness: shown.freshness }, { sections: [] }), { id }) : null;
 }

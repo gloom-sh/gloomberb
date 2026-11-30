@@ -20,7 +20,7 @@ import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { useAsyncResource, useAutoRefresh, usePluginPaneState } from "../../../public/react";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { withSavedCopyMarkOf } from "../../../data/saved-copies";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { earningsBoardHeadless } from "./headless";
 import type { EarningsEvent } from "../../../types/data-provider";
 import { getSharedRegistry } from "../../registry/shared";
@@ -375,7 +375,7 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
 
   useAutoRefresh(resource.updatedAt, resource.load);
   const utcDay = useUtcDay();
-  // Its source and when the calendar was read, as `fn EVTS` ends; how long ago it loaded goes first on a narrow row.
+  // When the calendar was read when it is not today, as `fn EVTS` ends.
   const highlightMissing = market && highlight && !resource.loading && !highlightedReport.loading && !data?.reports.some((report) => boardRowOf(report, highlight));
   const footerInfo = useMemo(() => [
     ...(highlightMissing ? [{ id: "highlight", capture: true, parts: [{
@@ -384,7 +384,7 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
           : `No report date for ${highlight}.`,
       tone: "warning" as const,
     }] }] : []),
-    ...(data ? [reportFooterSegment(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } })] : []),
+    ...(data ? reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }) : []),
   ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, utcDay]);
   usePaneStatusFooter({
     registrationId: "earnings-board",

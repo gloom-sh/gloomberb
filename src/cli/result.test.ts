@@ -8,7 +8,7 @@ import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } 
 import type { CliGlobalOptions } from "./options";
 import type { ReportFreshness } from "./pane-functions/freshness";
 import { rowsFreshness } from "./freshness";
-import { quoteSourceFooterSegment, reportFooterSegment } from "../plugins/builtin/shared/source-footer";
+import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations } from "../components/layout/pane/footer/model";
@@ -231,7 +231,7 @@ describe("serializeCliResult", () => {
   test("a pane footer says only whose data it is when not Gloom Cloud's and its date when not today's, while the report line says it all", () => {
     const now = Date.parse("2026-11-12T12:30:00Z");
     // Each form of the footer's line, longest first, as a narrower row steps down to the next; none when it says nothing.
-    const lines = (segment: PaneFooterSegment | null) => (segment ? [segment.parts, ...segment.variants ?? []] : [])
+    const lines = (segment: PaneFooterSegment | null | undefined) => (segment ? [segment.parts, ...segment.variants ?? []] : [])
       .map((parts) => parts.map((part) => part.text).join(" ")).filter(Boolean);
     const quote = createTestQuote({ lastUpdated: Date.parse("2026-11-12T12:25:00Z"), dataSource: "delayed" });
     const brokerName = (id: string) => (id === "ibkr" ? "Interactive Brokers" : null);
@@ -247,7 +247,7 @@ describe("serializeCliResult", () => {
     expect(quoted([{ ...tuesday, providerId: "ibkr" }], false)).toEqual(["Interactive Brokers"]);
 
     const declared = (source?: string): HeadlessPaneFreshness => ({ ...source ? { source } : {}, status: "not-a-feed", basis: "daily levels", observedKey: "date" });
-    const report = (source: string | undefined, date: string) => lines(reportFooterSegment({ shape: "rows", freshness: declared(source) }, { rows: [{ date }] }, { now }));
+    const report = (source: string | undefined, date: string) => lines(reportFooterInfo({ shape: "rows", freshness: declared(source) }, { rows: [{ date }] }, { now })[0]);
     expect(report(undefined, "2026-11-12")).toEqual([]);
     expect(report("Gloom Cloud", "2026-11-12")).toEqual([]);
     expect(report("Gloom Cloud", "2026-11-10")).toEqual(["Tue 10 Nov"]);
@@ -256,13 +256,20 @@ describe("serializeCliResult", () => {
     expect(report("SEC EDGAR and Gloom Cloud", "2026-11-10")[0]).toBe("SEC EDGAR · Tue 10 Nov");
     expect(report(undefined, "2025-12-31")).toEqual(["Wed 31 Dec 2025"]);
     // A dataset names an outside source, ours not at all, and its date without the lag.
-    const dataset = (source?: string) => lines(reportFooterSegment(
+    const dataset = (source?: string) => lines(reportFooterInfo(
       { shape: "rows", freshness: { ...declared(source), dataset: true } }, { rows: [{ date: "2026-11-09" }] }, { now },
-    ));
+    )[0]);
     expect(dataset("DTCC")).toEqual(["DTCC · Mon 9 Nov", "Mon 9 Nov"]);
     expect(dataset()).toEqual(["Mon 9 Nov"]);
     const all = [...quoted([quote]), ...quoted([tuesday]), ...report(undefined, "2026-11-10"), ...report("DTCC", "2026-11-10"), ...dataset()];
     for (const line of all) expect(line).not.toMatch(/Gloom|^ ?· | · $|live|delayed|market|session opens|not a live feed|lag|ago/);
+    // A delay the line leaves out is the footer's clock, which leads to Pro: a report read as delayed draws it, and only then.
+    const fixings = (delayMinutes?: number) => reportFooterInfo(
+      { shape: "rows", freshness: { status: delayMinutes ? "delayed" : "live", ...delayMinutes ? { delayMinutes } : {} } },
+      { rows: [{ quoteTime: "2026-11-12T12:25:00Z" }] }, { now },
+    ).slice(1).map((segment) => [segment.icon, segment.parts[0]?.text, segment.title]);
+    expect(fixings(15)).toEqual([["clock", "◷15m", "15 min delayed"]]);
+    expect(fixings()).toEqual([]);
 
     // The footer leaves out a line with nothing to say and how long ago the data loaded, so no separator stands alone.
     const footer = combinePaneFooterRegistrations(new Map([["pane", { info: [

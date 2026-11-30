@@ -43,7 +43,7 @@ import {
 } from "../shared/research-cloud-session";
 import { cachedDebtMaturities, loadDebtMaturities } from "./client";
 import { debtMaturitiesHeadless, debtReportFreshness } from "./headless";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { useUtcDay } from "../../../react/auto-refresh";
 import {
   HISTORY_COLUMNS,
@@ -607,9 +607,9 @@ export function DebtMaturitiesPane({ width, height, focused }: PaneProps) {
     };
   }, [bars]);
   const utcDay = useUtcDay();
-  // Its source and which filing dates it, as `fn DDIS` ends, then how long ago it loaded: the age goes first in a narrow footer.
+  // Its source and which filing dates it, as `fn DDIS` ends.
   const filingFooter = useMemo(() => data ? [
-    reportFooterSegment(debtMaturitiesHeadless, { sections: [], freshness: debtReportFreshness(data) }),
+    ...reportFooterInfo(debtMaturitiesHeadless, { sections: [], freshness: debtReportFreshness(data) }),
   ] : [], [data, utcDay]);
   usePaneNoticeFooter({
     registrationId: "debt-maturities:notices",

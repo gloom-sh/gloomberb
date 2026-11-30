@@ -12,7 +12,7 @@ import { staticSeries } from "../../../components/chart/static/series";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { useAsyncResource, useAutoRefresh, usePluginPaneState } from "../../../public/react";
 import { useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { earningsCalendarHeadless } from "./headless";
 import { colors } from "../../../theme/colors";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
@@ -115,11 +115,11 @@ export function EarningsHistoryView({ symbol, width, height, focused, registrati
   // A coin's history fails (it is no US ticker), which says nothing once its type has answered.
   const historyError = noEarnings.loading || noEarnings.data ? null : resource.error;
   const utcDay = useUtcDay();
-  // Its source and when the history was read, as `fn ERN` ends; how long ago it loaded goes first on a narrow row.
+  // When the history was read when it is not today, as `fn ERN` ends.
   const footerInfo = useMemo(() => abroad
     ? [{ id: "us-listings", parts: [{ text: "past reports: US, Hong Kong, Singapore and China A listings only", tone: "muted" as const }] }]
     : payload ? [
-      reportFooterSegment(earningsCalendarHeadless, { rows: [], metadata: { asOf: payload.asOf } }),
+      ...reportFooterInfo(earningsCalendarHeadless, { rows: [], metadata: { asOf: payload.asOf } }),
     ] : [], [abroad, payload, utcDay]);
   useAutoRefresh(resource.updatedAt, resource.load);
   usePaneRefreshKey(() => { resource.reload(); upcoming.reload(); }, { focused });

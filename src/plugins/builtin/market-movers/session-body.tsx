@@ -182,8 +182,9 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
       ...(payload ? moverFreshnessFooter(payload.asOf, shownSession, freshnessNow) : []),
       ...(sessionLabel ? [{ id: "session", parts: [{ text: sessionLabel, tone: "muted" as const }] }] : []),
       ...(loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      // Live quotes need no word; a list mixing live and other quotes says so.
-      ...(feedStatus && feedStatus !== "live" ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
+      // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
+      // streamed and polled quotes, or only polling, says so.
+      ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
       ...(payload?.stale && savedAt == null ? [STALE_SEGMENT] : []),
       // A float the source does not date says so once, while the FLOAT column shows.
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),

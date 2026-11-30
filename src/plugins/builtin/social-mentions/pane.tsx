@@ -5,7 +5,7 @@ import { Box, ScrollBox, Text, useUiCapabilities } from "../../../ui";
 import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginPaneState, useShortcut } from "../../../public/react";
 import { CompositeChart, DataTableStackView, EmptyState, PaneStatusBody, usePaneNoticeFooter, usePaneStatusLinkFooter, type DataTableCell, StatGrid } from "../../../components";
 import { useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { socialMentionsHeadless } from "./headless";
 import { colors } from "../../../theme/colors";
 import type { SocialMentionPost, SocialMentionsRange } from "../../../api-client/social-mentions";
@@ -134,9 +134,9 @@ function SocialMentionsTickerView({ width, height, focused, listingKey, onDetail
   const signInWall = !data && isCloudSessionRequired(resource.error);
   usePaneStatusLinkFooter({ registrationId: "social-mentions", focused, loading: resource.loading || pending, error: signInWall ? null : resource.error,
     url: selected?.topPost?.url ?? (symbol ? `https://x.com/search?q=%24${symbol}` : null), showOpenHint: true,
-    // Its source and when the posts were counted, as `fn BUZZ` ends; how long ago it loaded goes first on a narrow row.
+    // When the posts were counted when it is not today, as `fn BUZZ` ends.
     info: data ? [
-      reportFooterSegment(socialMentionsHeadless, { sections: [], metadata: { asOf: data.asOf } }),
+      ...reportFooterInfo(socialMentionsHeadless, { sections: [], metadata: { asOf: data.asOf } }),
       ...(resource.data?.stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
     ] : [],
   });

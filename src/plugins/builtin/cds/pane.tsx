@@ -322,7 +322,7 @@ function cdsStatusSegments(lastTrade: number | string | null): PaneFooterSegment
   if (lastTrade == null) return [];
   const freshness = deriveHeadlessFreshness({ shape: "rows" }, { rows: [], freshness: cdsFreshness(lastTrade) });
   const [line, ...shorter] = paneStatusLineVariants(freshness).map((text) => [{ text, tone: "muted" as const }]);
-  return [{ id: "cds-freshness", asOf: true, parts: line!, variants: shorter }];
+  return line ? [{ id: "cds-freshness", asOf: true, parts: line, variants: shorter }] : [];
 }
 
 export function CdsPane({

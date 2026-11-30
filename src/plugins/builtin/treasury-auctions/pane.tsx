@@ -17,7 +17,7 @@ import { formatShortDate } from "../../../utils/datetime-format";
 import { cycleSortPreference, nextHeaderSort } from "../../../utils/sort-values";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { useCommandValue } from "../shared/command-tab";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
@@ -415,7 +415,7 @@ function UsAuctionsView({
     else if (stale) info.push(STALE_SEGMENT);
     // Its source and the newest auction listed when it is not today's, as `fn AUCT` ends.
     if (fetchedAt && savedAt == null && rows.length) {
-      info.push(reportFooterSegment(treasuryAuctionsHeadless, { rows: rows.map((auction) => ({ auctionDate: auction.auctionDate })) }));
+      info.push(...reportFooterInfo(treasuryAuctionsHeadless, { rows: rows.map((auction) => ({ auctionDate: auction.auctionDate })) }));
     }
     return {
       info,

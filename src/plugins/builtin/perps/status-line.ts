@@ -29,6 +29,6 @@ export function useFreshnessStatusLine(declare: ((now: number) => HeadlessPaneFr
     const tone = stale ? "warning" as const : "muted" as const;
     // A footer too narrow beside its keys gives up the note before any venue's time.
     const [line, ...shorter] = variants.map((text) => [{ text, tone }]);
-    return [{ id: "perp-freshness", asOf: true, parts: line!, variants: shorter }];
+    return line ? [{ id: "perp-freshness", asOf: true, parts: line, variants: shorter }] : [];
   }, [declared, now]);
 }

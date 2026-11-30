@@ -20,7 +20,7 @@ import { useAsyncResource } from "../../../react/async-resource";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, useUiHost } from "../../../ui";
 import { useAutoRefresh, useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { fearGreedHeadless, fearGreedReport } from "./headless";
 import { getCachedFearGreedData, loadFearGreed, type FearGreedLoadResult } from "./cache";
 import { IndexHistoryChart, IndicatorChart } from "./charts";
@@ -84,7 +84,7 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
     // Its source and when CNN published the reading, as `fn FNG` ends, a stale one with its warning beside it;
     // a saved copy says when it was saved instead.
     ...(savedAt != null ? [savedCopyFooterSegment("saved-copy", savedAt)] : [
-      ...(loaded?.data ? [reportFooterSegment(fearGreedHeadless, fearGreedReport({ ...loaded, stale: false }))] : []),
+      ...(loaded?.data ? reportFooterInfo(fearGreedHeadless, fearGreedReport({ ...loaded, stale: false })) : []),
       ...(stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
     ]),
   ], [data, loaded, savedAt, stale, utcDay, palette]);

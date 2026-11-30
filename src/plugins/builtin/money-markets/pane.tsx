@@ -16,7 +16,7 @@ import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { getCachedHongKongMoneyMarkets, getCachedMoneyMarkets, loadHongKongMoneyMarkets, loadMoneyMarkets } from "./client";
 import { moneyMarketReport, moneyMarketsHeadless } from "./headless";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { isHongKongTab, MONEY_MARKET_TABS, moneyMarketAxis, moneyMarketChange, moneyMarketBoardNotices, moneyMarketCurves, moneyMarketObservations, moneyMarketRateChange, moneyMarketRowNote, moneyMarketRows, moneyMarketValue } from "./model";
 
 const TABS = MONEY_MARKET_TABS.map(({ value, label }) => ({ value, label }));
@@ -138,9 +138,9 @@ export function MoneyMarketsPane({ width, height, focused }: PaneProps) {
   // The footer dates the rates once they are not today's, so the line is read again when the UTC day turns.
   const utcDay = useUtcDay();
   const sourceLine = useMemo(() => {
-    if (!shown) return null;
+    if (!shown) return [];
     const report = moneyMarketReport(hongKong ? hongKongData?.rows ?? [] : data ? moneyMarketRows(data, tab) : [], hongKong);
-    return reportFooterSegment(moneyMarketsHeadless, { ...report.freshness ? { freshness: report.freshness } : {},
+    return reportFooterInfo(moneyMarketsHeadless, { ...report.freshness ? { freshness: report.freshness } : {},
       sections: [{ title: "", columns: [], rows: report.rows }] });
   }, [data, hongKong, hongKongData, shown, tab, utcDay]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
@@ -154,7 +154,7 @@ export function MoneyMarketsPane({ width, height, focused }: PaneProps) {
   usePaneStatusLinkFooter({ registrationId: "money-markets", focused, loading: active.loading, error: active.error,
     url: selected?.observation.sourceUrl ?? null, showOpenHint: true,
     // Its source, the rows' date when it is not today's and how many are stale.
-    info: shown ? [sourceLine!] : [],
+    info: sourceLine,
     stale: !!shown && active.data?.stale,
   });
   return <Box width={width} height={height} flexDirection="column">
