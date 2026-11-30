@@ -593,7 +593,7 @@ export const es: Record<string, string> = {
   "Run the selected result or its secondary action.": "Ejecutar el resultado seleccionado o su acción secundaria.",
   "Accept a suggested command argument when one is available.": "Aceptar el argumento sugerido cuando esté disponible.",
   "Close the command bar.": "Cerrar la barra de comandos.",
-  "Clear command text.": "Borrar el texto del comando.",
+  "Delete the command text before the caret.": "Borrar el texto del comando antes del cursor.",
   "Delete the previous word in command text.": "Borrar la palabra anterior del texto del comando.",
   "Go back from a nested command screen when the query is empty.": "Volver de una pantalla de comando anidada cuando la consulta está vacía.",
   "Reorder ordered multi-select choices.": "Reordenar opciones de selección múltiple ordenadas.",

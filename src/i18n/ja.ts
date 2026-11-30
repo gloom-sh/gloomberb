@@ -594,7 +594,7 @@ export const ja: Record<string, string> = {
   "Run the selected result or its secondary action.": "選択した結果またはその二次アクションを実行します。",
   "Accept a suggested command argument when one is available.": "提案されたコマンド引数が使用可能な場合は、それを受け入れます。",
   "Close the command bar.": "コマンド バーを閉じます。",
-  "Clear command text.": "コマンドテキストをクリアします。",
+  "Delete the command text before the caret.": "カーソルより前のコマンドテキストを削除します。",
   "Delete the previous word in command text.": "コマンド テキスト内の前の単語を削除します。",
   "Go back from a nested command screen when the query is empty.": "クエリが空の場合、ネストされたコマンド画面から戻ります。",
   "Reorder ordered multi-select choices.": "順序付けされた複数選択の選択肢を並べ替えます。",
