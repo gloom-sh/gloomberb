@@ -6,6 +6,7 @@ import { PaneFooterProvider, datesPaneData, hasPaneFooterContent, type PaneFoote
 import { noteLineParts } from "../../../components/layout/pane/footer/model";
 import { resolvePaneBodyFrame } from "../../../components/layout/pane/sizing";
 import { Prose } from "../../../components/ui/prose";
+import { statusLineCuts } from "../../../utils/status-line-fit";
 import { useThemeColors } from "../../../theme/theme-context";
 
 /** What a capture's status line dates (`CaptureStatusLine`): the pane's own data, the quotes on screen, or neither. */
@@ -39,45 +40,16 @@ function nextFrames(count: number): Promise<void> {
   });
 }
 
-/** What a cut line's ends do not start or end on beside the ellipsis: a separator or a space. */
-const LOOSE_END = /^[\s·,;:]+|[\s·,;:]+$/gu;
-
-/**
- * Keeps the start and the end of a line that does not fit, `keep` characters
- * in all, in whole words ("US trading day Mon … 15 min delayed"), never a
- * word cut ("Mon 1…ose"); by characters only where not a word fits either end.
- */
-function middleEllipsis(text: string, keep: number): string {
-  if (keep >= text.length) return text;
-  const headRoom = Math.ceil(keep / 2);
-  const tailRoom = Math.max(0, keep - headRoom);
-  const words = text.split(" ");
-  let head = "";
-  for (const word of words) {
-    const next = head ? `${head} ${word}` : word;
-    if (next.length > headRoom) break;
-    head = next;
-  }
-  let tail = "";
-  for (const word of [...words].reverse()) {
-    const next = tail ? `${word} ${tail}` : word;
-    if (next.length > tailRoom) break;
-    tail = next;
-  }
-  head = head.replace(LOOSE_END, "");
-  tail = tail.replace(LOOSE_END, "");
-  if (head && tail) return `${head} … ${tail}`;
-  if (head) return `${head}…`;
-  return `${text.slice(0, headRoom).trimEnd()}…${tailRoom > 0 ? text.slice(text.length - tailRoom).trimStart() : ""}`;
-}
-
 /**
  * The first variant that fits; else, when the footer can make room (the
- * pane's own `as of` gives way), the first that fits then; else the last one
- * cut in the middle, between words, as little as it must be. A note line
- * keeps its share of the row (fitPaneFooterInfo): its first words say more
- * than the rest of a status line. `show` puts a text on screen and resolves
- * once it is drawn.
+ * pane's own `as of` gives way), the first that fits then; else the first of
+ * the last variant's shorter forms that fits (statusLineCuts): what names the
+ * date and the segments that state no date go first, and a date, a time or a
+ * negation (`not a live feed`) is never cut, so the line never reads `Mon …
+ * close` or `… feed`. The shortest of them is shown where none fits. A note
+ * line keeps its share of the row (fitPaneFooterInfo): its first words say
+ * more than the rest of a status line. `show` puts a text on screen and
+ * resolves once it is drawn.
  */
 async function fitStatusLine(
   variants: readonly string[],
@@ -85,32 +57,22 @@ async function fitStatusLine(
   overflows: () => boolean,
   makeRoom: () => Promise<boolean> = async () => false,
 ): Promise<string> {
-  const firstFit = async () => {
-    for (const variant of variants) {
-      await show(variant);
-      if (!overflows()) return variant;
+  const firstFit = async (lines: readonly string[]) => {
+    for (const line of lines) {
+      await show(line);
+      if (!overflows()) return line;
     }
     return null;
   };
-  const fit = await firstFit() ?? (await makeRoom() ? await firstFit() : null);
+  const fit = await firstFit(variants) ?? (await makeRoom() ? await firstFit(variants) : null);
   if (fit != null) return fit;
   const last = variants.at(-1) ?? "";
-  let low = 1;
-  let high = last.length - 1;
-  let best = middleEllipsis(last, 1);
-  while (low <= high) {
-    const keep = Math.floor((low + high) / 2);
-    const text = middleEllipsis(last, keep);
-    await show(text);
-    if (overflows()) {
-      high = keep - 1;
-    } else {
-      best = text;
-      low = keep + 1;
-    }
-  }
-  await show(best);
-  return best;
+  const cuts = statusLineCuts(last);
+  const cut = await firstFit(cuts);
+  if (cut != null) return cut;
+  const shortest = cuts.at(-1) ?? last;
+  await show(shortest);
+  return shortest;
 }
 
 function footerOverflows(): boolean {
