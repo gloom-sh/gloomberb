@@ -300,7 +300,7 @@ When Gloom Cloud is too busy to search, the list says `Search is busy` rather th
 | `HVG <ticker>` | Realized volatility by estimator and window, price, and current ATM IV |
 | `HVT <ticker>` | Volatility cone, current estimates and historical percentiles |
 | `SEAS <ticker>` | Seasonality: monthly returns by year, average and hit rate, year overlays, weekday and turn-of-month returns |
-| `RIPL [tickers]` | Earnings Ripple: customers and suppliers of your holdings (or the named tickers) reporting in the next 30 days, with the disclosed revenue share. Pro adds companies two hops away |
+| `RIPL [tickers]` | Earnings Ripple: customers, suppliers and partners of your holdings (or the named tickers) reporting in the next 30 days, with the revenue share where disclosed. Pro adds companies two hops away |
 | `ADR <ticker>` | A depositary receipt beside its home listing (GGAL and GGAL.BA, TSM and 2330.TW): the ratio, both prices with their times, the implied dollar rate (home × ratio / ADR, the CCL rate for an Argentine pair), spot and the premium or discount. A line of an A+H company (1088:HKEX, 601088:SSE) adds its other line and the H price over the A price at spot. Opens DES on ADR vs Home, under Financials, which shows for listings with a known pair |
 | `RDCF <ticker>` | Reverse DCF: the ten-year free cash flow growth the enterprise value prices in, against past growth, by discount rate |
 | `PEB <ticker>` | P/E band: weekly price against round multiples of trailing EPS, today's P/E and its percentile |

@@ -3,6 +3,7 @@ import { MISSING_VALUE } from "../../../utils/format";
 import type { ExposureBasis, ExposureComponent, ExposureExtensionObservation, ExposureHolding, ExposurePayload, ExposureRange, ExposureScenario } from "../../../api-client/exposure";
 import { quarterLabel } from "../shared/earnings-report";
 import { humanLabel } from "../shared/research-cells";
+import { knownSupplyPeriod } from "../supply-chain/model";
 
 export const TABS = [{ value: "table", label: "Table" }, { value: "drivers", label: "Drivers" }, { value: "paths", label: "Paths" }, { value: "portfolio", label: "Portfolio" }];
 export const DEFAULT_SCENARIO: ExposureScenario = { id: "taiwan-disruption", label: "Taiwan disruption", shocks: [{ id: "taiwan", kind: "country", target: "TW", changePct: -100 }] };
@@ -22,11 +23,11 @@ export const hopsText = (count: number) => `${count} hop${count === 1 ? "" : "s"
 /**
  * A reporting period as the tables word it. The server keys a quarter by its end date (`quarter:2026-07-31`), which
  * reads as the month it ends in, Jul 2026, as the earnings events label a quarter; a date or a source's own words
- * stay as they are.
+ * stay as they are, and a relationship's quarter stored with no year (`null-Q4`) reads `Q4`, as SPLC prints it.
  */
 export function periodText(period: string): string {
   const quarter = /^quarter:(\d{4}-\d{2}(?:-\d{2})?)$/.exec(period);
-  return quarter ? quarterLabel(quarter[1]) : /^\d{4}-\d{2}-\d{2}$/.test(period) ? formatDay(period) : period;
+  return quarter ? quarterLabel(quarter[1]) : /^\d{4}-\d{2}-\d{2}$/.test(period) ? formatDay(period) : knownSupplyPeriod(period);
 }
 
 /** A weighted list is entirely explicit. Never silently fill missing weights or normalize shorts. */
