@@ -877,6 +877,7 @@ export function Shell({
       height={nativePaneChrome ? undefined : contentHeight}
       position={nativePaneChrome ? "relative" : undefined}
       overflow="hidden"
+      data-gloom-role="workspace"
       {...(!nativePaneChrome
         ? {
           onMouseDown: handleMouse,
