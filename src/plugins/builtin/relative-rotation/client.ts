@@ -20,7 +20,8 @@ import {
 export const rotationCache = createPluginCache<RotationPayload>({
   kind: "relative-rotation",
   source: "gloom-cloud",
-  schemaVersion: 3,
+  // 4: a crypto benchmark's weeks end on Sunday; copies from before read none of them.
+  schemaVersion: 4,
   policy: { staleMs: 30 * 60_000, expireMs: 7 * 86_400_000 },
 });
 type RotationClient = Pick<

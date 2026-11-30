@@ -362,8 +362,14 @@ function tablesHold(tables: CliReportTables, match: (cell: unknown) => boolean):
     return table.rows.some((row) => row.some((cell, index) => !skipped.has(index) && match(cell)));
   });
 }
-const tablesHoldValues = (tables: CliReportTables) => tablesHold(tables, (cell) => cell !== "" && cell != null);
-const tablesHoldFigures = (tables: CliReportTables) => tablesHold(tables, (cell) => /\d/.test(String(cell ?? "")));
+/**
+ * Whether a table holds a figure: a digit in a cell past its first column,
+ * other than a zero. A name or a dash is no figure, so RRG's rows of names and
+ * dashes for symbols it has nothing for hold none; nor is a count of nothing,
+ * CORR's 0 shared observations for a pair it read no bars of.
+ */
+const tablesHoldFigures = (tables: CliReportTables) =>
+  tablesHold(tables, (cell) => /\d/.test(String(cell ?? "")) && !/^[-+]?0*\.?0*$/.test(String(cell).trim()));
 
 /**
  * Whether a report holds nothing because its reads failed: empty with a
@@ -403,14 +409,15 @@ function reportFailedUnreached(data: Parameters<typeof reportHasNoData>[0], tabl
  * not be reached: that is no answer rather than no data, and fails as
  * retryable `service_unreachable`, whatever else it shows.
  */
-function reportFailure(
+export function reportFailure(
   data: { empty: boolean; rowCount: number; symbols: readonly string[]; unavailableSymbols: readonly string[]; errors?: readonly string[]; reason?: unknown },
   asked: string,
   { failsWithoutData = false, tables }: { failsWithoutData?: boolean; tables?: CliReportTables } = {},
 ): CliErrorObject | null {
   const missing = missingListings(data.symbols, data.unavailableSymbols);
   const noListing = data.symbols.length > 0 && data.symbols.every((symbol) => missing.has(listingKey(symbol)));
-  const noValues = tables ? !tablesHoldValues(tables) : false;
+  // As reportHasNoData reads it: a row of names and dashes is no value (RRG's against a benchmark it cannot read).
+  const noValues = tables ? !tablesHoldFigures(tables) : false;
   const reasons = [...data.errors ?? [], ...typeof data.reason === "string" ? [data.reason] : []];
   const unreached = reasons.filter((reason) => reason.includes(DATA_SERVICE_UNREACHABLE_MESSAGE));
   if (unreached.length > 0 && (data.empty || data.unavailableSymbols.length > 0)) {
