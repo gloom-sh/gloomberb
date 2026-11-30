@@ -22,6 +22,7 @@ import {
   formatScreenValue,
   gradeRankText,
   metricDate,
+  screenAsOfInformative,
   parseCriterion,
   parseThreshold,
   screenListings,
@@ -143,6 +144,16 @@ test("undated provider values show their collection date, never an invented sour
   expect(metricDate({ ...base, asOf: "2026-08-31", observedAt: "2026-09-22T12:00:00Z" })).toEqual({ text: "2026-08-31", collected: false });
   expect(metricDate({ ...base, value: 10, asOf: null, observedAt: "2026-09-22T12:00:00Z" })).toEqual({ text: "2026-09-22", collected: true });
   expect(metricDate({ ...base, value: null, asOf: null, observedAt: null })).toEqual({ text: MISSING_VALUE, collected: false });
+});
+
+test("AS OF is shown only when the rows drawn have a stale figure or figures of different days", () => {
+  const base = payload().rows[0]!.metrics.trailingPE;
+  const rows = (...metrics: Array<Partial<typeof base>>) => metrics.map((metric) => ({ metrics: { marketCap: { ...base, ...metric } } }) as never);
+  // Every market cap freshened by a live quote, all of one day: nothing to say.
+  expect(screenAsOfInformative(rows({ state: "available", asOf: "2026-12-01T15:00:00Z" }, { state: "available", asOf: "2026-12-01T15:01:00Z" }), "marketCap")).toBe(false);
+  expect(screenAsOfInformative(rows({ state: "available", asOf: "2026-12-01" }, { state: "stale", asOf: "2026-11-20" }), "marketCap")).toBe(true);
+  // Fiscal years ending in different months.
+  expect(screenAsOfInformative(rows({ state: "available", asOf: "2026-01-31" }, { state: "available", asOf: "2026-03-31" }), "marketCap")).toBe(true);
 });
 
 test("a dividend yield names its own row's basis, and none the server did not state", () => {

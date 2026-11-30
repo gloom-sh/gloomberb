@@ -331,6 +331,23 @@ export function metricDate(metric: ScreenMetric): { text: string; collected: boo
   return { text: MISSING_VALUE, collected: false };
 }
 
+/**
+ * Whether the results' AS OF column says something about `metric` on the rows drawn: some row's figure is stale, or
+ * the rows' figures are of different days (fundamentals of fiscal years ending in different months). Read from the
+ * rows the cells are, so a live quote that freshens every row's market cap never leaves an empty column.
+ */
+export function screenAsOfInformative(rows: readonly Pick<ScreenRow, "metrics">[], metric: NumericField): boolean {
+  const days = new Set<string>();
+  for (const row of rows) {
+    const observation = row.metrics[metric];
+    if (!observation) continue;
+    if (observation.state === "stale") return true;
+    const date = metricDate(observation);
+    if (date.text !== MISSING_VALUE) days.add(date.text);
+  }
+  return days.size > 1;
+}
+
 const isNumeric = (field: string): field is NumericField => (NUMERIC_FIELDS as readonly string[]).includes(field);
 
 /**
