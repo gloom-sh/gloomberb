@@ -134,7 +134,9 @@ Drag the line between two panes in the layout to resize both, or a floating pane
 
 A new floating pane opens where there is room: clear of the other floating panes and of the pane you are working in, or one step down and to the right of the frontmost window when the screen is full. It never opens exactly on top of another window.
 
-While you move or resize a floating pane, its edges stick to the edges of other panes and of the window when they come close (8 px on the desktop, one cell in the terminal), and let go when you pull a little further. Hold `Alt` (`Option` on macOS) to place it freely. The magnets only line windows up: they never put a pane in the layout.
+On the desktop and web, while you move or resize a floating pane, its edges stick to the edges of other panes and of the window when they come within 8 px, and let go when you pull a little further. Hold `Alt` (`Option` on macOS) to place it freely. The magnets only line windows up: they never put a pane in the layout.
+
+In the terminal a floating pane moves and resizes a cell at a time, from the first cell the pointer travels, and nothing holds it back: every cell is a place it can sit, and an edge that reaches another pane's is exactly on it.
 
 A pane you move, from the layout or floating, lands where the target under the pointer says, and nowhere else. The targets show while you drag, the same on the desktop, the web and in the terminal:
 

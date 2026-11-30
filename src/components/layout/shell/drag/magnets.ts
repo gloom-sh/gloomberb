@@ -1,11 +1,17 @@
 import type { FloatingRect, LayoutBounds } from "../../../../layout/pane-manager";
 
 /**
- * Magnets: while a floating pane moves or resizes, an edge that comes within
- * `catch` of another pane's edge (floating or docked), or of the edge of the
- * area, jumps to it, and stays there until it is pulled more than `release`
- * away. Distances are in cells per axis (the desktop's 8px and 12px, one and
- * two cells in the terminal).
+ * Magnets: while a floating pane moves or resizes on the desktop, an edge
+ * that comes within `catch` of another pane's edge (floating or docked), or
+ * of the edge of the area, jumps to it, and stays there until it is pulled
+ * more than `release` away. Distances are in cells per axis (8px and 12px
+ * over the cell's size).
+ *
+ * The terminal has none. Its panes sit on whole cells, so an edge is either
+ * on another or a cell or more off it, and a cell is the least the pointer
+ * moves a pane: a magnet a cell deep lines nothing up that the next cell does
+ * not, and to do it holds the pane still over two cells of travel and then
+ * moves it three.
  */
 export interface MagnetDistances {
   catchX: number;
@@ -30,24 +36,21 @@ export interface MagnetLatch {
 
 export const NO_LATCH: MagnetLatch = { x: null, y: null };
 
-/** Desktop magnets, in px: an edge this close jumps to a line, and lets go this far from it. */
+/** The magnets, in px: an edge this close jumps to a line, and lets go this far from it. */
 const MAGNET_CATCH_PX = 8;
 const MAGNET_RELEASE_PX = 12;
-/** Terminal magnets, in cells: the next cell catches, two let go. */
-const TERMINAL_MAGNETS: MagnetDistances = { catchX: 1, catchY: 1, releaseX: 2, releaseY: 2 };
 
 /**
- * Past this pointer speed, in catch distances a second (300 px/s on the
- * desktop, 37.5 cells in the terminal), a release lands the pane where the
- * pointer puts it, its magnets left out.
+ * Past this pointer speed, in catch distances a second (300 px/s), a release
+ * lands the pane where the pointer puts it, its magnets left out.
  */
 const MAGNET_TRAVEL_SPEED = 300 / MAGNET_CATCH_PX;
 /**
  * Below this pointer speed (60 px/s, about a px a frame) the pointer is
  * placing the pane, and it is drawn where its magnets hold it; faster, it is
  * drawn under the pointer. Drawing the magnets at a hand's usual speed held
- * the pane on each line it crossed, then jumped it up to 18 px (three cells
- * in the terminal), which read as a drag that lags and stutters.
+ * the pane on each line it crossed, then jumped it up to 18 px, which read as
+ * a drag that lags and stutters.
  */
 const MAGNET_PLACE_SPEED = 60 / MAGNET_CATCH_PX;
 /**
@@ -60,12 +63,6 @@ const GLIDE_RATE = 35;
 const SPEED_WINDOW_MS = 64;
 /** How long the pointer rests before the magnets catch where it stopped, ms. */
 const MAGNET_REST_MS = 80;
-/**
- * The same in the terminal, which hears from the pointer only as it enters
- * another cell: a hand placing a window there crosses five or so a second, so
- * a pause shorter than that is still a drag.
- */
-export const TERMINAL_MAGNET_REST_MS = 200;
 
 /** Where the pointer was during a move, in cells, and when (ms). */
 interface PointerSample {
@@ -97,12 +94,6 @@ export interface MagnetPace {
   travelling(sample: PointerSample, distances: MagnetDistances, rest?: () => void): boolean;
   /** Whether the pointer, as of `now`, moves slowly enough to be placing the pane: its magnets are drawn. */
   placing(now: number, distances: MagnetDistances): boolean;
-  /**
-   * Runs `onRest` once the pointer has stopped for `ms`, unless another event
-   * of the drag comes first: the terminal, which draws only when an event
-   * comes, draws the magnets that catch where it stopped.
-   */
-  rest(onRest: () => void, ms: number): void;
   /** Drops the rest check: another event of the drag came first. */
   cancel(): void;
   /** Forgets the pointer's path, for a new drag. */
@@ -119,7 +110,7 @@ export function createMagnetPace(): MagnetPace {
     rest = null;
     frame = null;
   };
-  const restThen = (onRest: () => void, ms = MAGNET_REST_MS) => {
+  const restThen = (onRest: () => void) => {
     cancel();
     rest = setTimeout(() => {
       rest = null;
@@ -128,7 +119,7 @@ export function createMagnetPace(): MagnetPace {
         frame = null;
         onRest();
       });
-    }, ms);
+    }, MAGNET_REST_MS);
   };
   return {
     travelling(sample, distances, onRest) {
@@ -141,7 +132,6 @@ export function createMagnetPace(): MagnetPace {
       return true;
     },
     placing: (now, distances) => pointerSpeed(track, now, distances) < MAGNET_PLACE_SPEED,
-    rest: restThen,
     cancel,
     reset() {
       cancel();
@@ -268,13 +258,13 @@ export function createMagnetGlide(): MagnetGlide {
 }
 
 /**
- * The magnets in cells: the desktop's px over its cell size (`cell`), or the
- * terminal's whole cells, also for a cell size not measured yet (zero), which
- * would otherwise catch at any distance.
+ * The magnets in cells, for cells of `cell` px. None (null) in the terminal,
+ * which passes no cell size, and for a cell size not measured yet (zero),
+ * which would otherwise catch at any distance.
  */
-export function magnetDistancesFor(cell: { width: number; height: number } | null): MagnetDistances {
+export function magnetDistancesFor(cell: { width: number; height: number } | null): MagnetDistances | null {
   if (!cell || !(cell.width > 0) || !(cell.height > 0) || !Number.isFinite(cell.width) || !Number.isFinite(cell.height)) {
-    return TERMINAL_MAGNETS;
+    return null;
   }
   return {
     catchX: MAGNET_CATCH_PX / cell.width,

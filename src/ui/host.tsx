@@ -331,6 +331,12 @@ export interface NativeRendererHost {
   write?(data: string | Uint8Array): boolean;
   captureMouseRenderable?(renderable: unknown): void;
   /**
+   * Terminal renderers only: something on screen follows the pointer until
+   * the returned function is called, so each frame is drawn as soon as the
+   * fastest displays could show it rather than at the usual pace.
+   */
+  followPointer?(): () => void;
+  /**
    * Terminal renderers only: whether kitty graphics can be drawn, `null` until
    * the terminal answers. A host without it never draws kitty graphics.
    */

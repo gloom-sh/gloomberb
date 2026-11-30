@@ -852,6 +852,7 @@ export function Shell({
     selectWindowModePane,
     setHoveredMenuItemId,
     setMenuState,
+    shellRef,
     transientFocusActive,
     updateWindowModePreviewLayout,
     visibleFloatingPanes: screenFloatingPanes,
