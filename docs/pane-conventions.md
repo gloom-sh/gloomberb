@@ -325,8 +325,8 @@ It says:
   (`DTCC`, `... via FRED`, `SEC EDGAR`), a broker, an exchange, another
   listing's company data;
 - the data's date when it is not today's (`Fri 27 Nov close`, `Mon 9 Nov`,
-  `Sep 2026`), unless the pane already dates it where it shows it (a quote
-  headline, an `AS OF` column);
+  `Sep 2026`), unless the pane always dates it where it shows it (DES's
+  quote headline); a column a narrow pane can hide does not count;
 - what the figures cannot be read without that the pane says nowhere else
   (the session an option chain's open interest is from, a currency);
 - the pane's action hints;
