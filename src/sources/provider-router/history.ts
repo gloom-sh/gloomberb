@@ -8,7 +8,7 @@ import type { BrokerHistoryOptions } from "../../types/broker";
 import type { DataProvider, MarketDataRequestContext } from "../../types/data-provider";
 import type { PriceHistoryResult } from "../../types/price-history";
 import { fetchHistoryResult, historyResolutionForInterval, InvalidHistoryResultError, normalizeHistoryResult } from "../history-result";
-import type { PricePoint } from "../../types/financials";
+import type { PricePoint, SplitAction } from "../../types/financials";
 import { TIME_RANGES, type TimeRange } from "../../time-series/range";
 import {
   isIntradayResolution,
@@ -29,6 +29,7 @@ import { noProviderError, noteProviderAnswer, noteProviderMiss, shouldLogProvide
 import { HistoryCoverageError } from "../history-coverage";
 import { priceBasisBreaks } from "../../market-data/market/split-price-basis";
 import { markSavedCopy } from "../../data/saved-copies";
+import { settleWithin } from "../../utils/async-deadline";
 import {
   buildVariantKey,
   compactDate,
@@ -296,21 +297,24 @@ function brokersForSession(candidates: BrokerCandidate[], context?: MarketDataRe
   };
 }
 
+/** How long a history waits on its listing's recorded splits before it is kept as a move. */
+const RECORDED_SPLITS_WAIT_MS = 3_000;
+
 /**
- * A daily or longer series whose close jumps past fivefold from one bar to the
- * next, as a split the source has not adjusted yet leaves it: NFE's weekly
- * closes once went from 1.17 to 55.50 across its reverse split, where the
- * adjusted series reads 58.50 to 55.50. Such a copy is neither kept nor
- * answered from the cache, so the next read asks the source again rather than
- * showing the cliff for as long as the copy lives.
+ * The jumps past fivefold between two closes of a daily or longer series:
+ * every one with no `splits` given, else only those across one of them.
  */
-function hasSplitCliff(value: PriceHistoryResult, request: Pick<HistoryRequestDescriptor, "cachePolicyKey">): boolean {
-  if (request.cachePolicyKey !== "priceHistoryDaily") return false;
+function closeCliffs(value: PriceHistoryResult, request: Pick<HistoryRequestDescriptor, "cachePolicyKey" | "interval" | "target">,
+  splits?: readonly SplitAction[]): number {
+  if (request.cachePolicyKey !== "priceHistoryDaily") return 0;
   const bars = value.points.flatMap((point) => {
     const time = getPricePointTimestamp(point);
     return Number.isFinite(time) ? [{ date: new Date(time).toISOString(), close: point.close }] : [];
   });
-  return priceBasisBreaks(bars, [], { includeUnrecorded: true }).length > 0;
+  const venue = parsePublicTickerKey(request.target.symbol).exchange || request.target.exchange;
+  return (splits
+    ? priceBasisBreaks(bars, splits, { interval: value.resolution ?? request.interval, venue })
+    : priceBasisBreaks(bars, [], { includeUnrecorded: true })).length;
 }
 
 function isIntradayInterval(interval: string | undefined): boolean {
@@ -377,12 +381,33 @@ function calendarRecheckMarkerKey(request: HistoryRequestDescriptor) {
 interface HistoryRouteDeps extends ProviderRouterCoreDeps {
   /** False in a short-lived process that must await refreshes of stale copies. */
   revalidatesInBackground?(): boolean;
+  /** The listing's share splits on record, read only for a series that jumps past fivefold. */
+  recordedSplits?(ticker: string, exchange: string, context?: MarketDataRequestContext): Promise<SplitAction[]>;
 }
 
 export class ProviderRouterHistoryRoutes {
   constructor(private readonly deps: HistoryRouteDeps) {}
   private readonly historyRefreshInFlight = new Map<string, Promise<unknown>>();
   private readonly calendarRecheckAt = new Map<string, number>();
+
+  /**
+   * A daily or longer series whose close jumps past fivefold across a split
+   * its listing has on record: the source served the closes before it
+   * unadjusted. NFE's weekly closes once went from 1.17 to 55.50 across its
+   * 1:50 reverse split, where the adjusted series reads 58.50 to 55.50. Such a
+   * series is not kept, and a saved one answers only when no source does. A
+   * jump with no split on record is a move (an 85% crash in a day, a coin's
+   * sixfold week), kept like any other series, and so is one whose splits do
+   * not come back in time. Only a series with such a jump reads the splits.
+   */
+  private async unadjustedAcrossSplit(value: PriceHistoryResult, request: HistoryRequestDescriptor): Promise<boolean> {
+    if (!this.deps.recordedSplits || !closeCliffs(value, request)) return false;
+    const target = parsePublicTickerKey(request.target.symbol);
+    if (isRoundTheClockCoin(target.symbol, target.exchange || request.target.exchange)) return false;
+    const { cacheMode: _cacheMode, historyRecovery: _recovery, ...context }: MarketDataRequestContext = request.context ?? {};
+    const splits = await settleWithin(this.deps.recordedSplits(request.target.symbol, request.target.exchange, context), RECORDED_SPLITS_WAIT_MS);
+    return !!splits?.length && closeCliffs(value, request, splits) > 0;
+  }
 
   /** The latest calendar re-check of this request, kept with the cache so it binds every process. */
   private calendarCheckedAt(request: HistoryRequestDescriptor): number | undefined {
@@ -649,8 +674,7 @@ export class ProviderRouterHistoryRoutes {
       if (!value) return [];
       // Source identity belongs to the selected cache record, not its payload.
       const normalized = normalizeRequestResult({ ...value, sourceKey: record.sourceKey }, request);
-      // A copy saved with a split cliff in it (from before such copies were refused) is asked for again.
-      return hasSplitCliff(normalized, request) ? [] : [{ ...record, value: normalized }];
+      return [{ ...record, value: normalized }];
     }).filter((record) => !request.requestedRange || !!request.interval || request.exactCacheVariantKeys.includes(record.variantKey)
       || hasRangeBarSize(record.value.points, request.requestedRange));
     // A background revalidation cannot correct bars from before a close in
@@ -688,7 +712,13 @@ export class ProviderRouterHistoryRoutes {
     // own copy, then the latest fetch, rather than to row order.
     ranked.sort((a, b) => a.tier - b.tier || (a.tier === 0 ? 0 : b.lastBar.localeCompare(a.lastBar)
       || Number(b.exact) - Number(a.exact) || b.record.fetchedAt - a.record.fetchedAt));
-    const cached = ranked[0]?.record ?? cachedRecords[0] ?? null;
+    // A copy saved unadjusted across a recorded split (before its splits were
+    // read, or by an older build) does not answer while a source can: it is
+    // asked again. It stays the last fallback, which beats an empty chart.
+    const unadjusted = new Set<(typeof cachedRecords)[number]>();
+    for (const { record } of ranked) if (await this.unadjustedAcrossSplit(record.value, request)) unadjusted.add(record);
+    const cached = ranked.find((entry) => !unadjusted.has(entry.record))?.record
+      ?? cachedRecords.find((record) => !hasUsablePriceHistory(record.value.points)) ?? null;
     const cachedValue: PriceHistoryResult = cached?.value ?? { points: [], resolution: historyResolutionForInterval(request.interval) };
     const reportedGaps = cachedRecords.map((record) => record.value)
       .filter((value) => !hasUsablePriceHistory(value.points));
@@ -759,7 +789,8 @@ export class ProviderRouterHistoryRoutes {
     // empty chart. Intraday copies expire two days after they are saved. A
     // coin never closes, so its old copy is not shown: the miss says why.
     const coin = isRoundTheClockCoin(target.symbol, target.exchange || request.target.exchange);
-    const fallbackEntries = ranked.filter((entry) => !supersededCacheSources.has(entry.record.sourceKey));
+    const fallbackEntries = ranked.filter((entry) => !supersededCacheSources.has(entry.record.sourceKey))
+      .sort((a, b) => Number(unadjusted.has(a.record)) - Number(unadjusted.has(b.record)));
     const fallbackRecords = fallbackEntries.map((entry) => entry.record);
     const fallbackRecord = fallbackRecords.find((record) => !request.isCachedValueStale(record.value, record.fetchedAt))
       ?? (coin ? undefined : fallbackRecords[0]);
@@ -868,7 +899,7 @@ export class ProviderRouterHistoryRoutes {
       if (hasUsablePriceHistory(value.points) && request.isFetchedValueStale(value)) { recordHistoryOutcome(attempts, sourceKey, "stale"); return null; }
       recordHistoryOutcome(attempts, sourceKey, hasUsablePriceHistory(value.points) ? "success" : value.points.length ? "reported-gaps" : "empty");
       onUnavailable?.(sourceKey, value);
-      if (!hasSplitCliff(value, request)) {
+      if (!(await this.unadjustedAcrossSplit(value, request))) {
         this.deps.cacheResource(request.identity.kind, request.identity.entityKey, request.identity.variantKey, sourceKey, value, policy);
       }
       return value;

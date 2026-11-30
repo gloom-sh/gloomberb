@@ -253,8 +253,8 @@ describe("AssetDataRouter chart history", () => {
     persistence.close();
   });
 
-  test("a weekly series with an unadjusted split's cliff is shown but never kept: the next read asks the source again", async () => {
-    // NFE's ALL weekly closes once went 1.17 to 55.50 across its reverse split (47.44x) and the saved copy kept
+  test("a weekly series unadjusted across its recorded split is shown but never kept, and a saved one answers only when no source does", async () => {
+    // NFE's ALL weekly closes once went 1.17 to 55.50 across its 1:50 reverse split (47.44x) and the saved copy kept
     // DES on that cliff; the source's next answer read 58.50 to 55.50.
     const originalNow = Date.now;
     Date.now = () => Date.parse("2026-09-10T19:39:09Z");
@@ -262,20 +262,77 @@ describe("AssetDataRouter chart history", () => {
     const weeks = (closes: number[]) => closes.map((close, index) => ({ date: new Date(Date.parse("2026-08-17T00:00:00Z") + index * 7 * 86_400_000), close }));
     const cliff = weeks([1.21, 1.17, 55.5, 56.1]);
     const adjusted = weeks([60.5, 58.5, 55.5, 56.1]);
-    const answers = [cliff, adjusted];
+    const answers: Array<typeof cliff | Error> = [cliff, new Error("source down"), cliff, adjusted];
     let calls = 0;
     const provider = {
       ...fallbackProvider,
-      async getDetailedPriceHistory() { calls++; return answers.shift() ?? adjusted; },
+      async getDetailedPriceHistory() {
+        calls++;
+        const answer = answers.shift() ?? adjusted;
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
     };
     const start = new Date("2026-08-10T00:00:00Z");
     const end = new Date(Date.now());
+    const closes = async (router: AssetDataRouter) => (await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close);
     try {
-      const router = new AssetDataRouter(provider, [], persistence.resources);
-      expect((await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close)).toEqual([1.21, 1.17, 55.5, 56.1]);
-      expect((await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close)).toEqual([60.5, 58.5, 55.5, 56.1]);
-      expect((await router.getDetailedPriceHistory("NFE", "NASDAQ", start, end, "1wk")).map((point) => point.close)).toEqual([60.5, 58.5, 55.5, 56.1]);
+      // Before its split is on record the cliff reads as a move, and is kept.
+      expect(await closes(new AssetDataRouter(provider, [], persistence.resources))).toEqual([1.21, 1.17, 55.5, 56.1]);
+      const router = new AssetDataRouter({
+        ...provider,
+        async getCorporateActions() { return { symbol: "NFE", dividends: [], earnings: [], splits: [{ date: "2026-08-31", fromFactor: 50, toFactor: 1 }] }; },
+      }, [], persistence.resources);
+      // With the split on record the saved copy does not answer while a source can; with the source down it does.
+      expect(await closes(router)).toEqual([1.21, 1.17, 55.5, 56.1]);
       expect(calls).toBe(2);
+      // The source's own unadjusted answer is shown, not kept: the next read asks again and keeps the adjusted one.
+      expect(await closes(router)).toEqual([1.21, 1.17, 55.5, 56.1]);
+      expect(await closes(router)).toEqual([60.5, 58.5, 55.5, 56.1]);
+      expect(await closes(router)).toEqual([60.5, 58.5, 55.5, 56.1]);
+      expect(calls).toBe(4);
+    } finally {
+      persistence.close();
+      Date.now = originalNow;
+    }
+  });
+
+  test("a real fivefold move, a crash in a day or a coin's week, is kept and answers when the source fails", async () => {
+    const originalNow = Date.now;
+    Date.now = () => Date.parse("2026-09-10T19:39:09Z");
+    const persistence = new AppPersistence(createTempDbPath("real-move-history"));
+    const days = ["2026-09-04", "2026-09-08", "2026-09-09", "2026-09-10"];
+    // An 85% fall in one session, as a bankruptcy filing leaves a share; a coin up sixfold in a week.
+    const crash = days.map((day, index) => ({ date: new Date(`${day}T00:00:00Z`), close: [10, 10.2, 1.53, 1.4][index]! }));
+    const coinWeeks = [0.05, 0.051, 0.31, 0.3].map((close, index) => ({ date: new Date(Date.parse("2026-08-17T00:00:00Z") + index * 7 * 86_400_000), close }));
+    let down = false;
+    const actionReads: string[] = [];
+    const router = new AssetDataRouter({
+      ...fallbackProvider,
+      async getPriceHistory() {
+        if (down) throw new Error("source down");
+        return crash;
+      },
+      async getDetailedPriceHistory() {
+        if (down) throw new Error("source down");
+        return coinWeeks;
+      },
+      async getCorporateActions(ticker) {
+        actionReads.push(ticker);
+        return { symbol: ticker, dividends: [], earnings: [], splits: [{ date: "2019-06-03", fromFactor: 1, toFactor: 10 }] };
+      },
+    }, [], persistence.resources);
+    const start = new Date("2026-08-10T00:00:00Z");
+    const end = new Date(Date.now());
+    try {
+      expect((await router.getPriceHistory("CRSH", "NASDAQ", "1Y")).map((point) => point.close)).toEqual([10, 10.2, 1.53, 1.4]);
+      expect((await router.getDetailedPriceHistory("DOGE-USD", "CCC", start, end, "1wk")).map((point) => point.close)).toEqual([0.05, 0.051, 0.31, 0.3]);
+      down = true;
+      const refresh = { cacheMode: "refresh" as const };
+      expect((await router.getPriceHistory("CRSH", "NASDAQ", "1Y", refresh)).map((point) => point.close)).toEqual([10, 10.2, 1.53, 1.4]);
+      expect((await router.getDetailedPriceHistory("DOGE-USD", "CCC", start, end, "1wk", refresh)).map((point) => point.close)).toEqual([0.05, 0.051, 0.31, 0.3]);
+      // Only the share's jump asked for its splits; a coin has none.
+      expect(new Set(actionReads)).toEqual(new Set(["CRSH"]));
     } finally {
       persistence.close();
       Date.now = originalNow;
