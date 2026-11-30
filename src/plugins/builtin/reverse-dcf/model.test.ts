@@ -152,6 +152,26 @@ describe("an EV the source withdrew", () => {
       cashCashEquivalentsAndShortTermInvestments: 14_000 })).missing[0]?.needs).toBe("total debt on the 30 Jun 2026 balance sheet");
   });
 
+  test("a home line of a US GAAP filer bridges as its receipt does: newest sheet, operating leases out, cash with investments", () => {
+    // 9988 on HKEX: rows stating BABA's standard, a lease line only on the older sheet, as Alibaba's interims have none.
+    const homeLine = (sheet: Partial<FinancialStatement>, standard?: "us-gaap") => {
+      const data = halfYears(sheet);
+      const stamp = (rows: FinancialStatement[]) => rows.map((row) => ({ ...row, ...standard ? { accountingStandard: standard } : {} }));
+      data.quarterlyStatements = stamp([{ date: "2025-06-30", currency: "CNY", capitalLeaseObligations: 3_700, totalDebt: 0,
+        cashCashEquivalentsAndShortTermInvestments: 12_000 } as FinancialStatement, { date: "2026-06-30", currency: "CNY", ...sheet } as FinancialStatement]);
+      data.annualStatements = stamp(data.annualStatements);
+      return data;
+    };
+    const sheet = { totalDebt: 1_000, cashCashEquivalentsAndShortTermInvestments: 14_000 };
+    // 195,000 + (1,000 - 14,000) x 1.2 = 179,400: no leases on a US GAAP filer's sheet, whichever listing.
+    expect(listingEnterpriseValue(homeLine(sheet, "us-gaap"))).toMatchObject({ kind: "value", value: 179_400, bridge: { leases: 0, sheetDate: "2026-06-30" } });
+    // Rows stating no standard read as IFRS, and the newest sheet without its lease line is no bridge.
+    expect(listingEnterpriseValue(homeLine(sheet))).toEqual({ kind: "unavailable", needs: "lease liabilities on the 30 Jun 2026 balance sheet" });
+    // Cash alone where an earlier sheet reports cash with investments is a missing line, never the cash total.
+    expect(listingEnterpriseValue(homeLine({ totalDebt: 1_000, cashAndCashEquivalents: 9_000 }, "us-gaap")))
+      .toEqual({ kind: "unavailable", needs: "cash on the 30 Jun 2026 balance sheet" });
+  });
+
   test("refuses a sheet without our close on its date, one that states no currency, and one older than 550 days, saying why", () => {
     const sheet = { totalDebt: 0, cashCashEquivalentsAndShortTermInvestments: 14_000 };
     const needs = (data: TickerFinancials) => run(data).missing.map((item) => item.needs);
