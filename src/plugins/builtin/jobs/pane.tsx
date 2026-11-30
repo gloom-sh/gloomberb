@@ -78,6 +78,8 @@ import { ShareBars } from "./share-bars";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { useTickerColumn } from "../shared/column-fit";
 import { listingIdentity } from "../shared/ticker-request";
+import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
+import { canonicalTickerKey } from "../../../utils/exchanges";
 
 export const JOBS_PANE_ID = "jobs";
 
@@ -307,6 +309,8 @@ function CompanyView({
   const rendererHost = useRendererHost();
   // The footer dates the last read only once it is not today's, so it reads again at UTC midnight.
   const utcDay = useUtcDay();
+  // Roles read under another line of the company (an H share's A share, a receipt's home line) say so, as HIRE does.
+  useCompanyDataFooter(summary.companyFrom);
   const [tab, setTab] = usePluginPaneState<DetailTab>("jobs:tab", "roles");
   const [sort, setSort] = usePluginPaneState<PostingSort>("jobs:sort", DEFAULT_POSTING_SORT);
   // Keyed by posting, not by position, so a reload or a shared layout keeps the row.
@@ -535,6 +539,7 @@ function CompanyView({
  */
 function CompanyPanel({
   symbol,
+  listing = symbol,
   exchange = "US",
   companyName,
   width,
@@ -544,6 +549,8 @@ function CompanyPanel({
   embedded = false,
 }: {
   symbol: string;
+  /** The listing the hiring is asked for, with its venue (600690:SSE): what HIRE asks for too. */
+  listing?: string;
   exchange?: string;
   companyName: string | null;
   width: number;
@@ -553,8 +560,8 @@ function CompanyPanel({
   embedded?: boolean;
 }) {
   const request = useCallback(
-    (force: boolean) => fetchJobs(symbol, { name: companyName, force }),
-    [symbol, companyName],
+    (force: boolean) => fetchJobs(listing, { name: companyName, force }),
+    [listing, companyName],
   );
   const resource = useAsyncResource<JobsCompanyState>(request);
   const { data, status, error, loading, reload, reloadAndWait } = resource;
@@ -774,6 +781,8 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   const { ticker, symbol: boundSymbol } = usePaneTickerIdentity();
   const symbol = ticker?.metadata.ticker ?? null;
   const exchange = listingIdentity(boundSymbol, ticker?.metadata.exchange)?.exchange;
+  // Asked with its venue, as HIRE asks: a bare code (600690) names no listing abroad.
+  const listing = symbol ? canonicalTickerKey(symbol, exchange) : null;
   const companyName = ticker?.metadata.name ?? null;
   const access = usePlanAccess();
   const registrationId = JOBS_PANE_ID;
@@ -789,6 +798,7 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   return (
     <CompanyPanel
       symbol={symbol}
+      listing={listing ?? symbol}
       exchange={exchange}
       companyName={companyName}
       width={width}
