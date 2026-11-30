@@ -31,20 +31,42 @@ export async function resolveIssuerListing(
   const venue = nonUsSecListingVenue(key, exchange);
   if (!venue) return {};
   try {
-    const quote = await marketData.getQuote(parsePublicTickerKey(key).symbol, venue);
-    const quoteVenue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
-    // A quote that prices another venue names another listing's company.
-    const name = !quoteVenue || quoteVenue === venue ? quote.name?.trim() : undefined;
-    return name ? { exchange: venue, name } : { exchange: venue };
+    return await readIssuerListing(key, exchange, marketData);
   } catch {
     return { exchange: venue };
   }
+}
+
+/**
+ * `resolveIssuerListing` for a caller that decides on the company's name: a
+ * quote that could not be read rejects, where the lenient one names the venue
+ * alone, as it does for a quote that names no company. A listing abroad with
+ * no name here is one whose quote answered without it.
+ */
+export async function readIssuerListing(
+  key: string,
+  exchange: string | undefined,
+  marketData: Pick<DataProvider, "getQuote">,
+): Promise<IssuerListingParams> {
+  const venue = nonUsSecListingVenue(key, exchange);
+  if (!venue) return {};
+  const quote = await marketData.getQuote(parsePublicTickerKey(key).symbol, venue);
+  const quoteVenue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
+  // A quote that prices another venue names another listing's company.
+  const name = !quoteVenue || quoteVenue === venue ? quote.name?.trim() : undefined;
+  return name ? { exchange: venue, name } : { exchange: venue };
 }
 
 /** `resolveIssuerListing` for a report's ticker, with the venue of the saved listing when the key has none. */
 export async function resolveHeadlessIssuerListing(ctx: Pick<HeadlessPaneContext, "marketData" | "resolveInstrument">, key: string): Promise<IssuerListingParams> {
   const { exchange } = await resolveHeadlessInstrument(ctx, key);
   return resolveIssuerListing(key, exchange, ctx.marketData);
+}
+
+/** `readIssuerListing` for a report's ticker: rejects where the listing's quote could not be read. */
+export async function readHeadlessIssuerListing(ctx: Pick<HeadlessPaneContext, "marketData" | "resolveInstrument">, key: string): Promise<IssuerListingParams> {
+  const { exchange } = await resolveHeadlessInstrument(ctx, key);
+  return readIssuerListing(key, exchange, ctx.marketData);
 }
 
 export async function loadHeadlessFinancials(ctx: Pick<HeadlessPaneContext, "marketData" | "resolveInstrument">, key: string) {

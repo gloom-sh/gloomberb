@@ -252,6 +252,25 @@ test("past maxEntries the oldest keys go first, and delete and clear forget", as
   expect(cache.peek("b")).toBeUndefined();
   cache.clear();
   expect(cache.peek("c")).toBeUndefined();
+
+  // With dropExpired a key asked for once leaves when its value ran out and another key is stored, while a
+  // fresh value and a load still out stay; without it the last good value is kept to be read stale.
+  for (const dropExpired of [true, false]) {
+    const time = clock();
+    const open = createTtlCache<number>({ ttlMs: 1_000, dropExpired, now: time.now });
+    await open.load("old", async () => 1);
+    time.advance(600);
+    await open.load("fresh", async () => 2);
+    const out = deferred<number>();
+    const loading = open.load("out", () => out.promise);
+    time.advance(600);
+    await open.load("next", async () => 3);
+    expect(open.peek("old", { stale: true }), String(dropExpired)).toBe(dropExpired ? undefined : 1);
+    expect([open.peek("fresh"), open.peek("next")]).toEqual([2, 3]);
+    out.resolve(4);
+    expect(await loading).toBe(4);
+    expect(open.peek("out")).toBe(4);
+  }
 });
 
 test("a caller that gives up on a load drops that load only, never a newer one", async () => {

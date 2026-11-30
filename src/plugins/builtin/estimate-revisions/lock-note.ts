@@ -1,7 +1,7 @@
 import type { PaneLock } from "../../../types/plugin";
 import { fetchCompanyData } from "../company-kpis/client";
 import { filesForm } from "../shared/free-routes";
-import { resolveHeadlessIssuerListing } from "../shared/headless-market-data";
+import { readHeadlessIssuerListing } from "../shared/headless-market-data";
 import { proLockNote, type FreeRoute, type ProLock } from "../shared/pro-lock-note";
 
 /** GUIDE's free preview, where it holds guidance for the company: Apple issues none, so GUIDE has no AAPL rows. */
@@ -9,7 +9,8 @@ const GUIDE_ROUTE: FreeRoute = {
   text: (ticker, company) => `gloom fn GUIDE ${ticker} lists ${company}'s latest guidance ranges, with the date each was issued.`,
   wall: () => "GUIDE lists the latest guidance ranges",
   answers: async (symbol, context) => {
-    const data = await fetchCompanyData("guidance", symbol, {}, context.apiClient, await resolveHeadlessIssuerListing(context, symbol), context.signal);
+    // A listing abroad whose quote could not be read fails the check: asked without its company, GUIDE could answer "none" for one it covers.
+    const data = await fetchCompanyData("guidance", symbol, {}, context.apiClient, await readHeadlessIssuerListing(context, symbol), context.signal);
     return "guidance" in data && data.guidance.length + data.history.length > 0;
   },
 };

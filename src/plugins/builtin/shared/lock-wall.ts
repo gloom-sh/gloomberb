@@ -17,17 +17,32 @@ const NOTHING: LockOffer = { free: null, uncovered: false };
 const NEVER = new AbortController().signal;
 
 /**
- * How often one wall asks its routes. An answer cut short (a read that failed
- * or outran the deadline) is asked for again behind the wall it left, so a
- * slow first read of a listing abroad still ends in what the lock offers.
+ * How often in a row one wall asks its routes without a whole answer. An
+ * answer cut short (a read that failed or outran the deadline) is asked for
+ * again behind the wall it left, so a slow first read of a listing abroad
+ * still ends in what the lock offers; a service that stays down is let be.
  */
 const MAX_ASKS = 3;
 
+/** What a wall last showed for one lock and listing, and how its asking stands. */
+interface Shown {
+  lock: ProLock;
+  key: string;
+  offer: LockOffer;
+  /** Every check behind `offer` answered: an ask cut short later never replaces it. */
+  whole: boolean;
+  /** The asks in a row that were cut short. */
+  misses: number;
+}
+
+const sameOffer = (a: LockOffer, b: LockOffer) => a.free === b.free && a.uncovered === b.uncovered;
+
 export interface LockWall extends LockWallCopy {
   /**
-   * The lock's routes are being asked for the first time. The wall waits for
-   * them, a few seconds at most, so it seldom shows an ask it then takes back
-   * and its buttons seldom move under the pointer.
+   * The lock's routes are being asked for the first time for this listing. The
+   * wall waits for them, a few seconds at most, so it seldom shows an ask it
+   * then takes back and its buttons seldom move under the pointer. A wall that
+   * has shown something for the listing never waits again.
    */
   pending: boolean;
 }
@@ -39,25 +54,44 @@ export interface LockWall extends LockWallCopy {
  * sign-in wall or the upgrade wall. The routes are asked once the pane is on
  * screen, and an answer is kept a while, so a wall drawn again says the same
  * at once.
+ *
+ * A wall only waits before it has shown anything for the listing. Once it
+ * has, whatever is asked next (a kept answer that ran out, market data that
+ * came after the first draw, an ask that was cut short) is asked behind what
+ * the wall shows, which stays until a whole answer replaces it.
  */
 export function useLockWall(lock: ProLock | undefined, gate: PaneLock["gate"], symbol: string | null | undefined, exchange = ""): LockWall {
   const marketData = useAssetData();
   const visible = usePaneVisible();
   const argument = symbol?.trim() || null;
   const key = `${argument ?? ""}\n${exchange}`;
-  const [asked, setAsked] = useState<{ lock: ProLock; key: string; offer: LockOffer; asks: number } | null>(null);
-  const mine = asked && asked.lock === lock && asked.key === key ? asked : null;
-  const asks = mine?.asks ?? 0;
-  // Every check it rests on answered: nothing more to ask.
-  const known = lock && marketData ? knownLockOffer(lock, argument) : NOTHING;
-  const offer = known ?? mine?.offer ?? null;
-  const ask = !known && asks < MAX_ASKS;
+  const [shown, setShown] = useState<Shown | null>(null);
+  const mine = shown && shown.lock === lock && shown.key === key ? shown : null;
+  // Every check it rests on answered and is still kept: nothing to ask.
+  const known = lock ? knownLockOffer(lock, argument) : null;
+  // Without market data nothing can be asked, and the wall stands as it is until some arrives.
+  const offer = known ?? mine?.offer ?? (lock && marketData ? null : NOTHING);
+  const misses = mine?.misses ?? 0;
+  const ask = !!lock && !!marketData && !known && misses < MAX_ASKS;
+
+  // What is on screen is remembered, so that an answer running out later is asked for again behind it.
+  const remember = !!lock && !!offer && (!mine || !sameOffer(mine.offer, offer) || (!!known && (!mine.whole || mine.misses > 0)));
+  useEffect(() => {
+    if (lock && offer && remember) setShown({ lock, key, offer, whole: !!known, misses: known ? 0 : misses });
+  });
 
   useEffect(() => {
     if (!lock || !marketData || !ask || !visible) return;
     let current = true;
     const settle = (answer: LockOffer) => {
-      if (current) setAsked({ lock, key, offer: answer, asks: asks + 1 });
+      if (!current) return;
+      // Whole when every check behind the answer was kept; cut short, it counts against this wall's asks.
+      const whole = knownLockOffer(lock, argument) !== null;
+      setShown((was) => {
+        const before = was && was.lock === lock && was.key === key ? was : null;
+        if (whole) return { lock, key, offer: answer, whole: true, misses: 0 };
+        return { lock, key, offer: before?.whole ? before.offer : answer, whole: before?.whole ?? false, misses: (before?.misses ?? 0) + 1 };
+      });
     };
     lockOffer(lock, argument, {
       marketData,
@@ -73,7 +107,7 @@ export function useLockWall(lock: ProLock | undefined, gate: PaneLock["gate"], s
       settle(NOTHING);
     });
     return () => { current = false; };
-  }, [lock, marketData, ask, asks, visible, argument, key, exchange]);
+  }, [lock, marketData, ask, misses, visible, argument, key, exchange]);
 
   if (!offer) return { pending: true };
   return { pending: false, ...(lock ? lockWallCopy(lock, offer, argument ? displayTickerKey(argument) : null, gate) : {}) };
