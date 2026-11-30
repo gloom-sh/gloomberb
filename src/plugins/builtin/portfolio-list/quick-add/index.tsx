@@ -409,21 +409,23 @@ export function QuickAddTickerInput({
     const lookups = listLookups();
     if (!registry || !lookups) throw new Error("Ticker lookup unavailable.");
     const before = new Map(tickersRef.current);
-    const { rows, saved } = await addSymbolList({
+    const { rows } = await addSymbolList({
       list: list.list,
       collection: { kind: collectionKind, id: collectionId },
       dataProvider: await lookups,
       tickerRepository: registry.tickerRepository,
       getTickers: () => tickersRef.current,
+      onSaved: (saved) => {
+        dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(getState().tickers, saved) });
+        for (const ticker of saved) {
+          const previous = before.get(ticker.metadata.ticker);
+          if (!previous) registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
+          if (collectionKind === "watchlist" && ticker.metadata.watchlists.includes(collectionId) && !previous?.metadata.watchlists.includes(collectionId)) {
+            recordAttention(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), "watchlist_add");
+          }
+        }
+      },
     });
-    if (saved.length > 0) dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(getState().tickers, saved) });
-    for (const ticker of saved) {
-      const previous = before.get(ticker.metadata.ticker);
-      if (!previous) registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
-      if (collectionKind === "watchlist" && ticker.metadata.watchlists.includes(collectionId) && !previous?.metadata.watchlists.includes(collectionId)) {
-        recordAttention(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), "watchlist_add");
-      }
-    }
     const added = rows.filter((row) => row.status === "added");
     if (added.length > 0) onAdded(added[added.length - 1]!.symbol ?? symbolInputKey(added[added.length - 1]!.input));
     const report = describeListAdd(rows, { kind: collectionKind, name: collectionName }, list.list.repeated, list.list.notes);

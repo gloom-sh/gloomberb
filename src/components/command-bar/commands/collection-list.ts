@@ -312,8 +312,9 @@ export function withSavedTickers(tickers: ReadonlyMap<string, TickerRecord>, sav
  * looked up the same way, in batches, and one the CLI leaves for a choice (its company moved or merged away, its line
  * stopped trading, the match is abroad while the symbol names a US listing) left out here too, never stored bare. A
  * symbol several listings carry is left out and named, for the single add to ask which. With `dryRun`, nothing is
- * saved: the rows say what the add would do. `saved` holds each record written, as written, for the caller to put
- * into the app's state in one update (`withSavedTickers`).
+ * saved: the rows say what the add would do. `onSaved` gets each record written, as written, once the add ends,
+ * however it ends, for the caller to put into the app's state in one update (`withSavedTickers`): an add that fails
+ * partway has still saved the records before it.
  */
 export async function addSymbolList({
   list,
@@ -323,6 +324,7 @@ export async function addSymbolList({
   getTickers,
   onRetry,
   onProgress,
+  onSaved,
   dryRun = false,
 }: {
   list: PastedListRead;
@@ -333,8 +335,9 @@ export async function addSymbolList({
   getTickers: () => ReadonlyMap<string, TickerRecord>;
   onRetry?: (count: number, waitMs: number) => void;
   onProgress?: (looked: number, total: number) => void;
+  onSaved?: (saved: readonly TickerRecord[]) => void;
   dryRun?: boolean;
-}): Promise<{ rows: SymbolRow[]; saved: TickerRecord[] }> {
+}): Promise<{ rows: SymbolRow[] }> {
   const { kind, id } = collection;
   const saved: TickerRecord[] = [];
   // The command's changes are written once at the end, each as the single add writes it.
@@ -346,21 +349,25 @@ export async function addSymbolList({
       saved.push(ticker);
     },
   };
-  const rows = await addSymbols({
-    symbols: list.symbols,
-    exchange: undefined,
-    store,
-    dataProvider,
-    askWhenAmbiguous: true,
-    failure: ambiguityFailure,
-    onRetry,
-    onProgress,
-    dryRun,
-    // A saved alias of a holding is the holding's own record, as for the single add.
-    add: (ticker) => withCollectionMembership(resolveCollectionTicker(ticker, getTickers(), kind, id), kind, "add", id),
-    member: (ticker) => (kind === "watchlist" ? ticker.metadata.watchlists : ticker.metadata.portfolios).includes(id),
-  });
-  return { rows, saved };
+  try {
+    const rows = await addSymbols({
+      symbols: list.symbols,
+      exchange: undefined,
+      store,
+      dataProvider,
+      askWhenAmbiguous: true,
+      failure: ambiguityFailure,
+      onRetry,
+      onProgress,
+      dryRun,
+      // A saved alias of a holding is the holding's own record, as for the single add.
+      add: (ticker) => withCollectionMembership(resolveCollectionTicker(ticker, getTickers(), kind, id), kind, "add", id),
+      member: (ticker) => (kind === "watchlist" ? ticker.metadata.watchlists : ticker.metadata.portfolios).includes(id),
+    });
+    return { rows };
+  } finally {
+    if (saved.length > 0) onSaved?.(saved);
+  }
 }
 
 /**
@@ -449,7 +456,7 @@ export async function addPastedListToWatchlist(options: {
 
   const recordAttention = captureAttentionAction();
   const before = new Map(deps.getState().tickers);
-  const { rows, saved } = await addSymbolList({
+  const { rows } = await addSymbolList({
     list: read,
     collection: { kind: "watchlist", id: targetId },
     dataProvider: deps.dataProvider,
@@ -459,16 +466,18 @@ export async function addPastedListToWatchlist(options: {
       `Gloom Cloud refused some requests; looking ${count} symbol${count === 1 ? "" : "s"} up again in ${Math.round(waitMs / 1000)} s.`,
       { type: "info" },
     ),
+    onSaved: (saved) => {
+      deps.dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(deps.getState().tickers, saved) });
+      for (const ticker of saved) {
+        const previous = before.get(ticker.metadata.ticker);
+        if (!previous) deps.pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
+        if (ticker.metadata.watchlists.includes(targetId) && !previous?.metadata.watchlists.includes(targetId)) {
+          recordAttention(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), "watchlist_add");
+        }
+      }
+    },
   });
 
-  if (saved.length > 0) deps.dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(deps.getState().tickers, saved) });
-  for (const ticker of saved) {
-    const previous = before.get(ticker.metadata.ticker);
-    if (!previous) deps.pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
-    if (ticker.metadata.watchlists.includes(targetId) && !previous?.metadata.watchlists.includes(targetId)) {
-      recordAttention(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), "watchlist_add");
-    }
-  }
   const report = describeListAdd(rows, { kind: "watchlist", name: watchlistName }, repeated, read.notes);
   notify(report.body, { type: report.type, duration: report.duration });
   options.closeAll({ revertThemePreview: false });
