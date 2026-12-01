@@ -232,6 +232,11 @@ export function cloudCdsHistoryPath(params: CloudCdsHistoryParams): string {
   return queryPath("/cloud/credit/cds/history", { issuer: params.issuer.trim(), days: params.days, upfrontDays: 1 });
 }
 
+/** Every issuer's latest 5Y level, each the last day its history reads, a day only points read included. */
+export function cloudCdsLevelsPath(): string {
+  return queryPath("/cloud/credit/cds/levels", { upfrontDays: 1 });
+}
+
 /** `/cloud/credit/cdx` or `/cloud/credit/sovr`. */
 export function cloudCreditBoardPath(board: "cdx" | "sovr", params: { days?: number } = {}): string {
   return queryPath(`/cloud/credit/${board}`, { days: params.days });

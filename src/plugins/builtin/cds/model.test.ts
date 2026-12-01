@@ -28,7 +28,7 @@ import {
 } from "./model";
 import { debtIssuingEntity } from "../shared/debt-issuers";
 import { loadCdsSpreadHistory } from "./client";
-import { cloudCdsHistoryPath } from "../../../api-client/paths";
+import { cloudCdsHistoryPath, cloudCdsLevelsPath } from "../../../api-client/paths";
 import { fetchBondTape, issuerFallbackText } from "../trace-bonds/client";
 import { setHttpFetchTransport } from "../../../utils/http-transport";
 
@@ -540,6 +540,8 @@ describe("5Y spread chart", () => {
       ],
     };
     expect(cloudCdsHistoryPath({ issuer: "CSC Holdings LLC", days: 730 })).toBe("/cloud/credit/cds/history?issuer=CSC+Holdings+LLC&days=730&upfrontDays=1");
+    // The board asks for the same days, so it lists CSC on the day its line ends.
+    expect(cloudCdsLevelsPath()).toBe("/cloud/credit/cds/levels?upfrontDays=1");
     const line = await loadCdsSpreadHistory("CSC Holdings LLC", async () => answer);
     expect(line.points.map((point) => point.date)).toEqual(["2025-09-11", "2026-05-04", "2026-11-20", "2026-11-25"]);
     expect(spreadSummary(line)).toMatchObject({
