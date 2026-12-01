@@ -625,6 +625,8 @@ export interface HolderData extends DepositaryReceiptFacts {
   asOf?: string;
   summary?: HolderSummary;
   holders: HolderRecord[];
+  /** By 13F quarter end, the issuer's filed share count a stake that quarter is read on. */
+  percentHeldBases?: Record<string, HolderPercentBasis>;
   /** The company's home line the data is read from, when not the listing asked (a receipt, a foreign line). */
   companyFrom?: CompanyFrom;
 }
