@@ -59,14 +59,36 @@ function signInWallText(visibleText: string, signInGate: "verify-email" | "pro" 
 
 const LIST_MARKER = /^\s*[\u2022\u25E6\u25AA\u00B7\u2013-]\s*$/;
 
+/** The width a rendered-view report wraps its words at: the terminal's or `--width`, 100 at most and where it has none. */
+function proseWidth(): number {
+  return Math.min(cliTerminalWidth() ?? 100, 100);
+}
+
 /**
- * The words of a pane that is prose, not a table, a line to each block it draws
- * and wrapped to the terminal's width (100 where it has none): the pane's own title,
- * which the report's heading says already, is left off its top.
+ * The tabs a view offers, a line to each tab row, the open one marked: `Tabs: Overview (open), Chart, Financials`.
+ * Nodes register inner first, so the outer row (a research pane's tabs) reads before a tab's own (a statement's).
+ */
+function tabLines(semanticUi: readonly RemoteUiNodeSnapshot[]): string[] {
+  return semanticUi.filter((node) => node.role === "tabs").reverse().flatMap((node) => {
+    const { activeValue, tabs } = (node.metadata ?? {}) as { activeValue?: unknown; tabs?: unknown };
+    const labels = Array.isArray(tabs) ? tabs.flatMap((tab) => isRecord(tab) && typeof tab.label === "string" && tab.label.trim()
+      ? [tab.value === activeValue ? `${tab.label.trim()} (open)` : tab.label.trim()] : []) : [];
+    return labels.length > 1 ? [`Tabs: ${labels.join(", ")}`] : [];
+  });
+}
+
+/**
+ * The words of a pane that is prose, not a table, a line to each line it draws
+ * and wrapped to the terminal's width (100 where it has none). Read as a
+ * reader takes them where the capture read them so (readReaderLines): the
+ * tabs it offers first, the open one marked, then its words without its
+ * chrome. The pane's own title, which the report's heading says already, is
+ * left off its top.
  */
 function proseLines(render: PaneScreenshotResult["render"], title: string): string[] {
-  const lines = render.visibleLines?.length ? render.visibleLines : [render.visibleText];
-  const width = Math.min(cliTerminalWidth() ?? 100, 100);
+  const reader = render.readerLines?.length ? [...tabLines(render.semanticUi ?? []), ...render.readerLines] : null;
+  const lines = reader ?? (render.visibleLines?.length ? render.visibleLines : [render.visibleText]);
+  const width = proseWidth();
   const titled = lines[0]?.trim() === title ? lines.slice(1) : lines;
   const body: string[] = [];
   // A stack's detail opens under its Back button, a control and not part of the page.
@@ -417,7 +439,7 @@ async function buildDomPaneReportFromRender(
     textLines.push(...lockNoteLines(lockNote));
   } else if (gate !== "sign-in" && result.render.emptyStateText?.length) {
     // A pane with nothing but its empty state says that, not its filters' labels (`No trials match ZZQX.`).
-    textLines.push(...result.render.emptyStateText.flatMap((line) => wrapText(line, Math.min(cliTerminalWidth() ?? 100, 100))));
+    textLines.push(...result.render.emptyStateText.flatMap((line) => wrapText(line, proseWidth())));
   } else if (result.render.visibleText) {
     textLines.push(...(gate === "sign-in" ? [signInWallText(result.render.visibleText, result.render.signInGate)] : proseLines(result.render, resolved.label)));
   } else {
@@ -481,11 +503,14 @@ export function appendDomReportFooter(
   view: DomReportView,
   freshness: ReportFreshness | undefined,
 ): string {
+  // Fitted to a narrow terminal or `--width`, as the words above it are.
+  const width = cliTerminalWidth();
+  const fit = (line: string) => (width ? wrapText(line, width) : [line]);
   return [
     text,
     "",
-    domReportNote(view),
-    ...(freshness ? [cliStyles.muted(formatFreshnessLine(freshness))] : []),
+    ...fit(domReportNote(view)),
+    ...(freshness ? fit(formatFreshnessLine(freshness)).map((line) => cliStyles.muted(line)) : []),
   ].join("\n");
 }
 
