@@ -244,6 +244,10 @@ test("a function with no code is listed by its name when the command line runs i
     expect(paneFunctionCode(registry.paneTemplates.get("news-story-pane"), registry.panes.get("news-story")!, withTwin)).toBe("story");
     const listed = await buildPaneCatalogEntries(withTwin, context);
     expect(listed.filter((entry) => entry.paneId === "news-story").map((entry) => entry.token)).toEqual(["story", "story-twin"]);
+    // The whole list names a function under each code it answers to: DES among the D's, as well as T.
+    const full = renderPaneCatalogReport(await buildPaneCatalogEntries(registry, context), parsePaneCatalogArgs(["--all"])).replace(/\x1b\[[0-9;]*m/g, "");
+    expect(full).toMatch(/^DES +Ticker Research .*Same as T: /m);
+    expect(full).toMatch(/^T +Ticker Research /m);
   } finally {
     registry.destroy();
     channels.mockRestore();
