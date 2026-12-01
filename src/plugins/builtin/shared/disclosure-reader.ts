@@ -32,9 +32,9 @@ export interface DisclosureReaderDocumentState {
  * 3. Full extracted document body (paragraphs, lists and headings preserved, up to 40k chars)
  * 4. Original non-English title when translated
  *
- * The issuer's own words (the document, its translation, its title) open no
- * link, and their headings read as bold lines, so they cannot pass for a
- * section of the reader.
+ * The issuer's own words (the document, its title, and the summary and
+ * translation written from them) open no link, and their headings read as
+ * bold lines, so they cannot pass for a section of the reader.
  */
 export function formatDisclosureReaderMarkdown(input: {
   title: string;
@@ -51,11 +51,12 @@ export function formatDisclosureReaderMarkdown(input: {
   if (summary.loading) {
     sections.push("## Summary\n\n_Generating English summary and key takeaways..._");
   } else if (summary.summaryEn?.trim()) {
+    // Written from the issuer's words in markdown: its own marks stay, its links and headings do not.
     const bullets = summary.summaryPoints.length
       ? "\n\n### Key Takeaways\n\n" +
-        summary.summaryPoints.map((point) => `- ${point}`).join("\n")
+        summary.summaryPoints.map((point) => `- ${escapeMarkdown(point, { styles: true })}`).join("\n")
       : "";
-    sections.push(`## Summary\n\n${summary.summaryEn.trim()}${bullets}`);
+    sections.push(`## Summary\n\n${escapeMarkdown(summary.summaryEn.trim(), { styles: true })}${bullets}`);
   } else if (summary.error) {
     if (
       isCloudSessionRequired(summary.error) ||
