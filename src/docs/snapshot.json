@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-11-30",
+ "updatedAt": "2026-12-01",
  "categories": [
   {
    "id": "research",
@@ -1379,6 +1379,15 @@
    "arg": "AAPL",
    "shot": "https://gloom.sh/screenshots/fn/SEC.png",
    "lesson": "/academy/compare-screen-follow-money/filings-and-attention/sec-filings"
+  },
+  {
+   "code": "DISC",
+   "name": "Asia exchange disclosures",
+   "description": "Live company announcements across Asia",
+   "detail": "Announcements from 15 Asian markets as they are released, with English headlines; All markets adds US SEC filings. Filter by market, category or your lists; Enter reads the filing with a summary and translation. FIL opens it too.",
+   "category": "ownership",
+   "arg": "0700.HK, 7203.T",
+   "shot": "https://gloom.sh/screenshots/fn/DISC.png"
   },
   {
    "code": "HDS",
@@ -3971,6 +3980,75 @@
     {
      "type": "paragraph",
      "text": "On the web: [Hong Kong custody](/ccass), [Tencent custody](/ccass/0700), [participant B01955](/ccass/brokers/B01955). In the Academy: [Custody versus ownership](/academy/compare-screen-follow-money/who-owns-it/hong-kong-custody)."
+    }
+   ]
+  },
+  {
+   "slug": "disclosures",
+   "title": "Asia exchange disclosures (DISC)",
+   "lead": "Follow company announcements across 15 Asian markets as they are released, with English headlines and each filing readable in the app.",
+   "category": "Understand the data",
+   "tags": [
+    "DISC",
+    "FIL",
+    "disclosures",
+    "announcements",
+    "filings",
+    "Asia"
+   ],
+   "updatedAt": "2026-12-01",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "Run `DISC` to follow company announcements across Asia as they are released, in one list with English headlines. `FIL` opens the same pane."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Open it"
+    },
+    {
+     "type": "list",
+     "items": [
+      "`DISC`: every Asian market, newest first",
+      "`DISC JP`: one market by country code, or by exchange: `DISC HKEX`",
+      "`DISC 0700.HK, 7203.T`: just these tickers",
+      "`DISC watched`: your watchlists and holdings. A watchlist or portfolio name opens just that list."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "The markets are Hong Kong, Japan, mainland China, Singapore, South Korea, Taiwan, Indonesia, Vietnam, the Philippines, Thailand, Malaysia, Mongolia, Uzbekistan, Sri Lanka and Kazakhstan. Set **Market** to **All markets** to add US SEC filings."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "What you see"
+    },
+    {
+     "type": "list",
+     "items": [
+      "**Local Time:** the release time in the exchange's own time zone, such as `14:03 HKT`.",
+      "**Ticker · Exchange:** the listing, colored by category.",
+      "**Disclosure:** the company and its headline, in English when translated. ★ marks a price-sensitive announcement."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Filter by **Scope**, **Market** and **Category** (results, guidance, dividends and buybacks, capital raising, M&A, ownership, investor Q&A, corporate), or type to search tickers, companies and headlines. Routine administrative filings stay hidden until you turn on **Show routine**. New announcements arrive at the top while the pane is open; `r` refreshes."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Read a filing"
+    },
+    {
+     "type": "paragraph",
+     "text": "Press Enter on a row to read it in the app: a summary with key takeaways, an English translation of a short notice when one is available, then the full document and the original-language title. `n` and `p` read the next and previous filing, `o` opens the original filing (a US one opens in [SEC](/docs/functions#sec)) and `d` opens the company in [DES](/docs/functions#des)."
+    },
+    {
+     "type": "paragraph",
+     "text": "The list and full documents need no account. Summaries and translations need a signed-in Gloom account with a verified email."
     }
    ]
   },
