@@ -52,6 +52,11 @@ export interface TabsProps {
   activeValue: string | null;
   onSelect: (value: string) => void;
   compact?: boolean;
+  /**
+   * A tighter strip on the desktop and the web. The terminal spaces its tabs
+   * as a regular strip does, so its active tab's brackets never move the
+   * others; only its add button sits closer.
+   */
   dense?: boolean;
   /** `header` is the desktop title-bar strip drawn by the pane chrome (see usePaneHeaderTabs). */
   variant?: "underline" | "pill" | "bare" | "header";
@@ -307,22 +312,22 @@ function resolveTabValue(input: unknown, tabs: TabItem[]): string | null {
  * A terminal tab's text: its label between blanks, the active one between
  * brackets, so the strip says which tab is open in its words as well as its
  * weight and colour (a screen reader or a plain copy of the screen has only
- * the words). A dense tab has no blank before its label, so its brackets take
- * two more cells.
+ * the words). The brackets take the blanks' cells, so a tab is as wide open as
+ * not and a switch moves no label. A dense strip draws the same: a bracket
+ * needs a cell either side of its label, so a narrower dense tab could only
+ * make room for one by pushing the tabs after it along.
  */
-function terminalTabText(label: string, active: boolean, dense: boolean): string {
-  if (active) return dense ? `[${label}] ` : `[${label}]`;
-  return dense ? `${label} ` : ` ${label} `;
+function terminalTabText(label: string, active: boolean): string {
+  return active ? `[${label}]` : ` ${label} `;
 }
 
 function tabWidth(
   tab: TabItem,
   active: boolean,
   closeMode: TabsProps["closeMode"],
-  dense = false,
 ): number {
   const showClose = !!tab.onClose && (closeMode === "always" || active);
-  return displayWidth(terminalTabText(tab.label, active, dense)) + (showClose ? 2 : 0);
+  return displayWidth(terminalTabText(tab.label, active)) + (showClose ? 2 : 0);
 }
 
 function OpenTuiTabs({
@@ -365,8 +370,8 @@ function OpenTuiTabs({
   const tabRefs = useRef(new Map<string, BoxRenderable>());
   const dragSourceValueRef = useRef<string | null>(null);
   const tabWidths = useMemo(
-    () => tabs.map((tab) => tabWidth(tab, tab.value === activeValue, closeMode, dense)),
-    [activeValue, closeMode, dense, tabs],
+    () => tabs.map((tab) => tabWidth(tab, tab.value === activeValue, closeMode)),
+    [activeValue, closeMode, tabs],
   );
   const addWidth = onAdd ? addLabel.length + (dense ? 1 : 2) : 0;
   const totalWidth = tabWidths.reduce((sum, width) => sum + width, 0) + addWidth;
@@ -431,12 +436,11 @@ function OpenTuiTabs({
   // the viewport several times a second. Only a change of the active tab or of
   // the strip geometry is allowed to move it.
   const revealKey = `${activeValue ?? ""}|${tabs.map((tab, index) => `${tab.value}:${tabWidths[index]}`).join(",")}`;
-  const revealRef = useRef({ tabWidths, totalWidth, activeIndex: -1, dense });
+  const revealRef = useRef({ tabWidths, totalWidth, activeIndex: -1 });
   revealRef.current = {
     tabWidths,
     totalWidth,
     activeIndex: tabs.findIndex((tab) => tab.value === activeValue),
-    dense,
   };
   // Which edges of an overflowing strip hide tabs: each shows a marker, so a cut strip says there is more.
   const [edges, setEdges] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
@@ -462,7 +466,7 @@ function OpenTuiTabs({
   const revealedRef = useRef<{ geometry: string; pendingLeft: number | null }>({ geometry: "", pendingLeft: null });
   const revealActiveTab = useCallback(() => {
     const scrollBox = scrollRef.current;
-    const { tabWidths: widths, totalWidth: stripWidth, activeIndex, dense: denseStrip } = revealRef.current;
+    const { tabWidths: widths, totalWidth: stripWidth, activeIndex } = revealRef.current;
     const viewportWidth = scrollBox?.viewport?.width || scrollBox?.width || 0;
     if (!scrollBox || activeIndex < 0 || viewportWidth <= 0) return;
     const geometry = `${activeIndex}|${viewportWidth}|${stripWidth}|${widths.join(",")}`;
@@ -480,10 +484,8 @@ function OpenTuiTabs({
     }
     revealedRef.current = { geometry, pendingLeft: null };
 
-    // A dense tab has no blank cell before its label: a strip scrolled to it starts on the blank after the tab before,
-    // which the edge marker covers, never on the label's first letter.
-    const edge = (start: number) => (denseStrip && start > 0 ? start - 1 : start);
-    const activeLeft = edge(widths.slice(0, activeIndex).reduce((sum, width) => sum + width, 0));
+    // A strip scrolled to a tab starts on the blank (or bracket) before its label, which the edge marker covers.
+    const activeLeft = widths.slice(0, activeIndex).reduce((sum, width) => sum + width, 0);
     const activeRight = widths.slice(0, activeIndex + 1).reduce((sum, width) => sum + width, 0);
     const currentLeft = scrollBox.scrollLeft ?? 0;
     const currentRight = currentLeft + viewportWidth;
@@ -497,7 +499,7 @@ function OpenTuiTabs({
       setRevealPad(pad);
     };
     // Where each tab starts: a strip scrolled to between two of them shows the end of a label.
-    const starts = widths.map((_, index) => edge(widths.slice(0, index).reduce((sum, width) => sum + width, 0)));
+    const starts = widths.map((_, index) => widths.slice(0, index).reduce((sum, width) => sum + width, 0));
     const cutAtStart = currentLeft > 0 && !starts.includes(currentLeft);
 
     if (stripWidth <= viewportWidth) {
@@ -532,8 +534,7 @@ function OpenTuiTabs({
     const scrollBox = scrollRef.current;
     const viewportWidth = scrollBox?.viewport?.width || scrollBox?.width || 0;
     if (!scrollBox || viewportWidth <= 0) return;
-    const starts = tabWidths.map((_, index) => tabWidths.slice(0, index).reduce((sum, width) => sum + width, 0))
-      .map((start) => (dense && start > 0 ? start - 1 : start));
+    const starts = tabWidths.map((_, index) => tabWidths.slice(0, index).reduce((sum, width) => sum + width, 0));
     const current = scrollBox.scrollLeft ?? 0;
     const maxLeft = Math.max(0, totalWidth + revealPadRef.current - viewportWidth);
     // Right: the first tab cut at the right edge starts the strip. Left: the strip ends where it started.
@@ -587,7 +588,7 @@ function OpenTuiTabs({
         const active = tab.value === activeValue;
         const hovered = (hoveredValue === tab.value || dragTargetValue === tab.value) && !tab.disabled;
         const focusedActive = focused && active;
-        const tabWidth = tabWidths[index] ?? displayWidth(terminalTabText(tab.label, active, dense));
+        const tabWidth = tabWidths[index] ?? displayWidth(terminalTabText(tab.label, active));
         const showClose = !!tab.onClose && (closeMode === "always" || active);
         const attributes = (active ? TextAttributes.BOLD : 0)
           | (
@@ -646,7 +647,7 @@ function OpenTuiTabs({
               onMouseDown={selectTab}
               selectable={onReorder ? false : undefined}
             >
-              {terminalTabText(tab.label, active, dense)}
+              {terminalTabText(tab.label, active)}
             </Text>
             {showClose && (
               <Text
