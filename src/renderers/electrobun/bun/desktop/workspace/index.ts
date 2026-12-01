@@ -437,6 +437,8 @@ export function createDesktopWorkspace(
       if (paneId) {
         if (paneMoveBlock(next, paneId, windowId)) return null;
         next = movePaneToWindow(next, paneId, windowId);
+        // Moved by the person into a window of its own, a popped-out pane goes where it was put.
+        busyPopOuts.delete(paneId);
       }
       change(next);
       layoutChanged = true;
