@@ -1,3 +1,5 @@
+import { isDesktopDeepLinkHost } from "../../../../app/runtime/deeplink-hosts";
+
 /** How many links wait for the main window at most; the oldest goes first. */
 export const MAX_PENDING_DEEP_LINKS = 20;
 
@@ -12,10 +14,16 @@ function isGloomberbDeepLink(rawUrl: unknown): rawUrl is string {
   }
 }
 
-/** What a log line may say about a link: its kind, never its path or query. */
+/**
+ * What a log line may say about a link: a kind the app opens, never its path
+ * or query. Any other host is only the scheme, since a host the app does not
+ * know can be anything.
+ */
 function describeLink(url: string): string {
-  const { host } = new URL(url);
-  return host ? `gloomberb://${host}` : "gloomberb:";
+  const { hostname, pathname } = new URL(url);
+  // gloomberb:ticker/AAPL names its kind in the path.
+  const host = (hostname || pathname.split("/").find(Boolean) || "").trim().toLowerCase();
+  return isDesktopDeepLinkHost(host) ? `gloomberb://${host}` : "gloomberb:";
 }
 
 function describeRejected(rawUrl: unknown): string {

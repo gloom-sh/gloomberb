@@ -73,7 +73,7 @@ export const commands: Command[] = [
     description: "Report a bug or suggest an idea",
     category: "Navigation",
   },
-  // Listed only in the web app on a Mac or a Windows PC, signed in, with a ticker on screen.
+  // Listed only in the web app on a Mac, signed in, with a ticker on screen.
   {
     id: "open-in-desktop-app",
     prefix: "",

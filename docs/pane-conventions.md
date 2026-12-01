@@ -244,7 +244,7 @@ Feedback. Sign-in and the upgrade never take a chip each. The version and the
 changelog are in Help's Basics tab (About), and so is the desktop download in
 the browser, which the command bar also lists (Download Desktop App).
 Continuing in the desktop app is a command too (Open in Desktop App, listed
-signed in on a Mac or a Windows PC with a ticker on screen), never a chip or a
+signed in on a Mac with a ticker on screen), never a chip or a
 banner.
 
 **Pane chrome**, one per instance:

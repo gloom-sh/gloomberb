@@ -39,18 +39,18 @@ export function detectPlatform(hint?: string): DesktopPlatform {
 const HANDHELD = /android|iphone|ipad|ipod|mobile|tablet|silk|kindle|windows phone/i;
 
 /**
- * The OS of a computer the desktop app installs on, as the browser on it
- * says: a Mac or a Windows PC. Null on a phone or a tablet, on Linux and
- * ChromeOS, and where the browser names no OS. An iPad asks for desktop sites
- * as a Mac, and an iPhone can; its touch screen tells it from one, since no
- * Mac has any.
+ * Whether the browser runs on a computer whose desktop app opens a
+ * `gloomberb://` link, as the browser says: a Mac. The Windows app registers
+ * no handler for the scheme, so a link there reaches no app; there is no app
+ * for Linux or ChromeOS; and a phone or a tablet has none. An iPad asks for
+ * desktop sites as a Mac, and an iPhone can; its touch screen tells it from
+ * one, since no Mac has any.
  */
-export function desktopAppPlatform(
+export function desktopAppOpensLinks(
   navigatorLike: NavigatorLike | undefined = (globalThis as { navigator?: NavigatorLike }).navigator,
-): "darwin" | "win32" | null {
-  if (!navigatorLike) return null;
-  if (navigatorLike.userAgentData?.mobile === true || HANDHELD.test(navigatorLike.userAgent ?? "")) return null;
-  const platform = classifyPlatform(navigatorPlatform(navigatorLike));
-  if (platform === "darwin") return (navigatorLike.maxTouchPoints ?? 0) > 1 ? null : "darwin";
-  return platform === "win32" ? "win32" : null;
+): boolean {
+  if (!navigatorLike) return false;
+  if (navigatorLike.userAgentData?.mobile === true || HANDHELD.test(navigatorLike.userAgent ?? "")) return false;
+  if (classifyPlatform(navigatorPlatform(navigatorLike)) !== "darwin") return false;
+  return (navigatorLike.maxTouchPoints ?? 0) <= 1;
 }

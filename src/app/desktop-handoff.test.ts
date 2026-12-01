@@ -3,7 +3,7 @@ import { createInitialState, type AppState } from "../core/state/app/state";
 import { createTestTicker } from "../test-support/ticker";
 import { createDefaultConfig, TICKER_RESEARCH_PANE_ID, type PaneInstanceConfig } from "../types/config";
 import type { TickerRecord } from "../types/ticker";
-import { desktopAppPlatform } from "../utils/platform";
+import { desktopAppOpensLinks } from "../utils/platform";
 import { desktopHandoff } from "./desktop-handoff";
 import { resolveDesktopDeepLinkAction } from "./runtime/deeplink-action";
 
@@ -11,31 +11,31 @@ const CHROME = "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/5
 const SAFARI = "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15";
 
 describe("where the web app offers the desktop app", () => {
-  test("a Mac or a Windows PC, never a phone, a tablet, Linux or ChromeOS", () => {
-    const platform = (userAgent: string, platform: string, extra: { maxTouchPoints?: number; mobile?: boolean } = {}) => desktopAppPlatform({
+  test("a Mac only: never Windows, whose app takes no links, a phone, a tablet, Linux or ChromeOS", () => {
+    const opensLinks = (userAgent: string, platform: string, extra: { maxTouchPoints?: number; mobile?: boolean } = {}) => desktopAppOpensLinks({
       userAgent,
       platform,
       maxTouchPoints: extra.maxTouchPoints ?? 0,
       ...(extra.mobile === undefined ? {} : { userAgentData: { mobile: extra.mobile } }),
     });
-    expect(platform(`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${CHROME}`, "MacIntel")).toBe("darwin");
-    expect(platform(`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${SAFARI}`, "MacIntel")).toBe("darwin");
-    expect(platform("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:143.0) Gecko/20100101 Firefox/143.0", "MacIntel")).toBe("darwin");
-    expect(platform(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME} Edg/141.0.0.0`, "Win32")).toBe("win32");
-    // A Windows laptop with a touch screen is still a PC.
-    expect(platform(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME}`, "Win32", { maxTouchPoints: 10 })).toBe("win32");
+    expect(opensLinks(`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${CHROME}`, "MacIntel")).toBe(true);
+    expect(opensLinks(`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${SAFARI}`, "MacIntel")).toBe(true);
+    expect(opensLinks("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:143.0) Gecko/20100101 Firefox/143.0", "MacIntel")).toBe(true);
+    // The Windows app registers no gloomberb: handler, so a link there would open nothing.
+    expect(opensLinks(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME} Edg/141.0.0.0`, "Win32")).toBe(false);
+    expect(opensLinks(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) ${CHROME}`, "Win32", { maxTouchPoints: 10 })).toBe(false);
 
-    expect(platform("Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", "iPhone", { maxTouchPoints: 5 })).toBeNull();
-    expect(platform("Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", "iPad", { maxTouchPoints: 5 })).toBeNull();
+    expect(opensLinks("Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", "iPhone", { maxTouchPoints: 5 })).toBe(false);
+    expect(opensLinks("Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1", "iPad", { maxTouchPoints: 5 })).toBe(false);
     // An iPad asks for desktop sites as a Mac; only its touch screen says otherwise.
-    expect(platform(`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${SAFARI}`, "MacIntel", { maxTouchPoints: 5 })).toBeNull();
-    expect(platform(`Mozilla/5.0 (Linux; Android 15; Pixel 9) ${CHROME.replace("Safari", "Mobile Safari")}`, "Linux armv81", { maxTouchPoints: 5, mobile: true })).toBeNull();
-    expect(platform(`Mozilla/5.0 (Linux; Android 15; SM-X910) ${CHROME}`, "Linux armv81", { maxTouchPoints: 5, mobile: false })).toBeNull();
+    expect(opensLinks(`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${SAFARI}`, "MacIntel", { maxTouchPoints: 5 })).toBe(false);
+    expect(opensLinks(`Mozilla/5.0 (Linux; Android 15; Pixel 9) ${CHROME.replace("Safari", "Mobile Safari")}`, "Linux armv81", { maxTouchPoints: 5, mobile: true })).toBe(false);
+    expect(opensLinks(`Mozilla/5.0 (Linux; Android 15; SM-X910) ${CHROME}`, "Linux armv81", { maxTouchPoints: 5, mobile: false })).toBe(false);
     // An Android phone asking for desktop sites calls itself Linux.
-    expect(platform(`Mozilla/5.0 (X11; Linux x86_64) ${CHROME}`, "Linux armv81", { maxTouchPoints: 5, mobile: true })).toBeNull();
-    expect(platform(`Mozilla/5.0 (X11; Linux x86_64) ${CHROME}`, "Linux x86_64")).toBeNull();
-    expect(platform(`Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) ${CHROME}`, "Linux x86_64")).toBeNull();
-    expect(desktopAppPlatform({})).toBeNull();
+    expect(opensLinks(`Mozilla/5.0 (X11; Linux x86_64) ${CHROME}`, "Linux armv81", { maxTouchPoints: 5, mobile: true })).toBe(false);
+    expect(opensLinks(`Mozilla/5.0 (X11; Linux x86_64) ${CHROME}`, "Linux x86_64")).toBe(false);
+    expect(opensLinks(`Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) ${CHROME}`, "Linux x86_64")).toBe(false);
+    expect(desktopAppOpensLinks({})).toBe(false);
   });
 });
 

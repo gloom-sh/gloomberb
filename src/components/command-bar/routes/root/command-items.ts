@@ -249,7 +249,7 @@ export function createRootCommandItemBuilder({
       case "toggle-since-last-visit":
         return "settings return strip what changed moves since away recap welcome back";
       case "open-in-desktop-app":
-        return "desktop app continue hand off handoff native installed mac macos windows";
+        return "desktop app continue hand off handoff native installed mac macos";
       case "quit":
         return "quit exit";
       default:
