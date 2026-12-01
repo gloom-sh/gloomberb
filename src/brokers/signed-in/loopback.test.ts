@@ -104,12 +104,15 @@ describe("the listener on this device", () => {
     expect((await browser).status).toBe(200);
   });
 
-  test("an answer that came before the state was known is matched when it is", async () => {
+  test("refuses every answer until Gloom names the state it waits for, this sign-in's own too", async () => {
     const { listener } = listen();
-    const stale = redirect(listener.port, "code=c1&state=an-older-link");
-    await Bun.sleep(20);
+    expect((await redirect(listener.port, "code=c1&state=an-older-link")).status).toBe(400);
+    expect((await redirect(listener.port, `code=c1&state=${STATE}`)).status).toBe(400);
     expect(await listener.take(STATE, 0)).toBeNull();
-    expect((await stale).status).toBe(400);
+    const browser = redirect(listener.port, `code=c2&state=${STATE}`);
+    expect(await listener.take(STATE, 2_000)).toEqual({ state: STATE, code: "c2" });
+    listener.release(null);
+    expect((await browser).status).toBe(200);
   });
 
   /** A `serve` whose `::1` side fails as `ipv6Error` says on each try; every server it made, stopped or not. */
