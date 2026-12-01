@@ -29,6 +29,9 @@ test("a stat cell never cuts a figure short: its value stays whole and its detai
   expect(statCellLine(shares, 30, { labels: 13, widestValue: 6 }).detail).toBe("16.48B");
   expect(statCellLine(shares, 21, { labels: 13, widestValue: 6 }).detail).toBe("");
   expect(statCellLine(shares, 21, { labels: 13, widestValue: 6, nativePaneChrome: true }).detail).toBe("");
+  // The desktop counts its room in its characters, narrower than its cells: CCASS's Top 10 keeps its Top 5 at 1280px.
+  expect(statCellLine({ label: "Top 10", value: "74.96%", detail: "Top 5 66.81%" }, 30, { labels: 13, widestValue: 6, nativePaneChrome: true }).detail)
+    .toBe("Top 5 66.81%");
 
   // A value wider than the label column leaves takes room from the label, which is cut, not the figure.
   const wide = statCellLine({ label: "Enterprise value", value: "12.34B HKD" }, 14, { labels: 16, widestValue: 10 });

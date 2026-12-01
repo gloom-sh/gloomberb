@@ -92,7 +92,7 @@ test("a report reads each statement figure as the number its cell draws, in the 
   const lines = [...rows.filter((row) => ["totalRevenue", "eps", "basicShares"].includes((row.kind === "group" ? row.summaryKey : row.key) ?? "")),
     rows.find((row) => row.format === "percent")!];
   const csv = createDataTableCsv<FinancialTableRow, Column>({
-    columns: [{ id: "line", label: "Income Statement", width: 20, kind: "line" }, { id: "period", label: "Q4 FY26", width: 12, align: "right", kind: "period" }],
+    columns: [{ id: "line", label: "Income Statement", width: 20, align: "left", kind: "line" }, { id: "period", label: "Q4 FY26", width: 12, align: "right", kind: "period" }],
     reportColumns: [{ id: "growth", label: "Q4 FY26 YoY", width: 8, align: "right", kind: "growth" }],
     items: lines,
     renderCell: (row, column) => {
