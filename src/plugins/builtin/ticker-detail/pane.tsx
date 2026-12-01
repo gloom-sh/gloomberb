@@ -25,7 +25,7 @@ import { choiceDialog } from "../../../components/ui";
 import { useTickerPaneOpening } from "../../../state/opening-ticker-panes";
 import { useOptionalDialog } from "../../../ui/dialog";
 import { useThrottledCommitValue } from "../../../react/use-throttled-commit-value";
-import { resolveOptionsTarget } from "../../../utils/options";
+import { isIndexWithoutOptions, resolveOptionsTarget } from "../../../utils/options";
 import {
   buildVisibleTickerResearchTabs,
   getTickerResearchPaneSettings,
@@ -210,7 +210,9 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   }, [focused, financials?.quote?.price]);
   const [mountedTabIds, setMountedTabIds] = useState<Set<string>>(() => new Set());
   const paneSettings = getTickerResearchPaneSettings(paneInstance?.settings);
-  const hasOptionsChain = !!resolveOptionsTarget(ticker)?.effectiveTicker;
+  // An index with no chain here (^DJI, ^STI) offers no Options tab to fail in; ^GSPC reads SPX's.
+  const optionsTarget = resolveOptionsTarget(ticker);
+  const hasOptionsChain = !!optionsTarget?.effectiveTicker && !isIndexWithoutOptions(optionsTarget.effectiveTicker);
   const crossListing = useCrossListingTabPresence(
     ticker?.metadata.ticker ?? symbol,
     ticker?.metadata.exchange || financials?.quote?.listingExchangeName,

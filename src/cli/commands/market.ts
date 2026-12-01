@@ -3,6 +3,7 @@ import {
   adjustedForText, adjustmentsAfter, demergerSuccessor, priceAdjustment, priceAdjustments, publishedDividend, publishedEps, withPriceAdjustmentKinds,
 } from "../../market-data/price-adjustments";
 import { logFailure } from "../../utils/log-failure";
+import { optionsChainSymbol } from "../../utils/options";
 import { isTransientFailure } from "../../api-client/errors";
 import { normalizeTickerSymbol } from "../../tickers/search/ranking";
 import type { CliCommandDef } from "../../types/plugin";
@@ -4421,7 +4422,8 @@ async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
   if (leapsOptions.given.length > 0) {
     ctx.fail(`${leapsOptions.given.join(", ")} only ${leapsOptions.given.length > 1 ? "apply" : "applies"} with --leaps.`, `Usage: gloom ${LEAPS_USAGE}`);
   }
-  const raw = requireOneArg(args, OPTIONS_USAGE, "symbol", ctx);
+  // ^GSPC's options are SPX's: its chain is read as the index's own.
+  const raw = optionsChainSymbol(requireOneArg(args, OPTIONS_USAGE, "symbol", ctx));
   let expirationDate: number | undefined;
   if (expirationOption.given) {
     const parsed = expiration == null ? null : parseOptionExpiration(expiration);

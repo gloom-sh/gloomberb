@@ -124,8 +124,10 @@ export function exchangeName(value?: string): string {
   return EXCHANGE_NAMES[code] ?? code;
 }
 
-/** "Euronext Paris (EPA)" for a venue with a name, the canonical code otherwise. */
+/** "Euronext Paris (EPA)" for a venue with a name, the canonical code otherwise; `US` for a US index's feed code (SNP). */
 export function exchangeLabel(value?: string): string {
+  const market = usIndexPublisherMarket(value);
+  if (market) return market;
   const code = canonicalExchange(value);
   const name = EXCHANGE_NAMES[code];
   return name ? `${name} (${code})` : code;
