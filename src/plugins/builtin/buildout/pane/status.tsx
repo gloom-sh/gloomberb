@@ -49,7 +49,7 @@ export function updateBuildoutFooterInfo(
   if (activeTab === "themes" || activeTab === "companies") {
     info.push({
       id: "undated", capture: true, holdsPlace: true, title: BUILDOUT_UNDATED_FIGURES,
-      parts: [{ text: "cap, growth and 1Y undated", tone: "muted" }],
+      parts: [{ text: "Mkt cap, growth, 1Y undated", tone: "muted" }],
       variants: [[{ text: "figures undated", tone: "muted" }]],
     });
   }

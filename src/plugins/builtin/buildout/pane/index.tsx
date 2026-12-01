@@ -372,6 +372,19 @@ export function BuildoutPane({ focused, width, height }: PaneProps) {
     getMetadata: () => ({ text: BUILDOUT_UNDATED_FIGURES, key: "undatedFigures", value: ["marketCap", "growth", "return1y"] }),
   } : null);
 
+  // A report names the theme or list its companies are of, which the pane shows in its theme strip or detail title:
+  // `fn TBO` printed 18 companies with no word of the theme they were.
+  const reportedList = state.status !== "ready" ? null : activeTab === "themes" ? themeList : activeTab === "companies" ? selectedList : null;
+  useRemoteUiNode(reportedList ? {
+    role: "report-notice",
+    label: activeTab === "themes" ? "Theme" : "List",
+    getMetadata: () => ({
+      text: `${activeTab === "themes" ? "Theme" : "List"}: ${reportedList.name}.`,
+      key: activeTab === "themes" ? "theme" : "list",
+      value: { slug: reportedList.slug, name: reportedList.name },
+    }),
+  } : null);
+
   usePaneFooter("buildout", () => ({
     info: updateBuildoutFooterInfo(state, activeTab, currentList, {
       upgradeMessage,

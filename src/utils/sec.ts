@@ -2,6 +2,7 @@ import type { TickerRecord } from "../types/ticker";
 import { tickerHasListingSuffix } from "../sources/listing-symbols";
 import { canonicalExchange, canonicalTickerKey, exchangeLabel, isUsEquityExchange, isUsListingExchange, parsePublicTickerKey, publicTickerKey, resolveExchangeTimeZone } from "./exchanges";
 import { shortListingTitle } from "../tickers/company-name";
+import { classifyInstrumentType } from "../tickers/instrument-kind";
 
 /** Order-routing destinations, not listings. */
 const ROUTING_EXCHANGES = new Set(["SMART"]);
@@ -10,10 +11,14 @@ function normalize(value?: string): string {
   return (value ?? "").trim().toUpperCase();
 }
 
+/**
+ * A type not filled in yet, or one that names a company's shares: common
+ * stock, a depositary receipt, a REIT (EQIX, PLD, O as search types them), a
+ * limited partnership or a preferred. Each is a company that files with the
+ * SEC, its filings and insiders read as any US equity's.
+ */
 function isEquityType(value?: string): boolean {
-  const normalized = normalize(value).replace(/[\s_-]/g, "");
-  return normalized.length === 0
-    || ["STK", "EQUITY", "ADR", "AMERICANDEPOSITARYRECEIPT", "COMMONSTOCK", "DEPOSITARYRECEIPT"].includes(normalized);
+  return normalize(value).length === 0 || classifyInstrumentType(value) === "equity";
 }
 
 const FUND_TYPES = new Set(["ETF", "ETP", "FUND", "MUTUALFUND", "CEF", "CLOSEDEND", "CLOSEDENDFUND"]);

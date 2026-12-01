@@ -11,10 +11,14 @@ import { captureStatusLine, type ReportFreshness } from "./pane-functions/freshn
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
-import { createTestQuote } from "../test-support/data-provider";
+import { econStatisticsHeadless } from "../plugins/builtin/econ-statistics/headless";
+import { statValueText } from "../plugins/builtin/econ-statistics/defs";
+import { STATS } from "../plugins/builtin/econ-statistics/stats";
+import type { HeadlessPaneContext } from "../types/plugin";
+import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
-import { displayTimeZone, setDisplayTimeZone, setReaderClockZone } from "../utils/utc-time";
+import { displayTimeZone, setDisplayTimeZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/news/wire/news/row";
 import type { MarketNewsItem } from "../types/news-source";
 import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
@@ -345,9 +349,54 @@ describe("serializeCliResult", () => {
       setReaderClockZone("America/Los_Angeles");
       expect(displayTimeZone()).toBeNull();
       expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 11:01", "Sat 04:00", "PT"]);
+      // A Hong Kong host's TUI headed Top News "TIME HKT" for a reader who set Istanbul: an open list hears the
+      // setting change (the app applies it, and `config set timezone` run beside it), once for each new zone.
+      let heard = 0;
+      const stop = subscribeReaderClockZone(() => { heard += 1; });
+      setReaderClockZone("Europe/Istanbul");
+      setReaderClockZone("europe/istanbul");
+      stop();
+      setReaderClockZone("Asia/Tokyo");
+      expect(heard).toBe(1);
+      setReaderClockZone("Europe/Istanbul");
+      expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 22:01", "Sat 15:00", "Istanbul"]);
     } finally {
       setDisplayTimeZone(null);
     }
+  });
+
+  test("ECST's board names its publishers, marks each row it counts stale, and reads a spread in bp in the pane as in the report", async () => {
+    const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+    // CPI through February 2026, long stale; 2s10s through yesterday, the Treasury's own print ahead of FRED.
+    const months = Array.from({ length: 26 }, (_, index) => ({ date: `${2024 + Math.floor(index / 12)}-${String(index % 12 + 1).padStart(2, "0")}-01`, value: 300 + index }));
+    const series: Record<string, Array<{ date: string; value: number; publisher?: string; publishedAt?: string }>> = {
+      CPIAUCNS: months,
+      T10Y2Y: [{ date: day(3), value: 0.25 }, { date: day(2), value: 0.22 }, { date: day(1), value: 0.19, publisher: "U.S. Treasury", publishedAt: day(1) }],
+    };
+    const apiClient = {
+      getCloudFredSeries: async (id: string) => {
+        if (!series[id]) throw new Error("not in this test");
+        return { observations: [...series[id]!].reverse() };
+      },
+    } as unknown as HeadlessPaneContext["apiClient"];
+    const report = await econStatisticsHeadless.load({ rawArgument: "", argument: null, symbols: [], options: { range: "ALL" } }, {
+      signal: new AbortController().signal, config: {} as HeadlessPaneContext["config"], marketData: createTestDataProvider(), apiClient,
+    });
+    // Not the selected CPI's "Bureau of Labor Statistics via FRED" over every row.
+    expect(report.freshness?.source).toBe("2 publishers via FRED and U.S. Treasury");
+    const rows = report.sections!.flatMap((section) => (section.rows ?? []).map((row) => ({ row, section })));
+    const period = (id: string) => {
+      const { row, section } = rows.find(({ row }) => row.id === id)!;
+      const column = section.textColumns!.find((entry) => entry.key === "asOf")!;
+      return column.format!(row.asOf, row);
+    };
+    // The status line's "1 of 2 stale" is the row that says it.
+    expect(period("cpi-yoy")).toBe("Feb 2026 stale");
+    expect(period("curve-spread")).not.toContain("stale");
+    // The pane's cells and chart read the figure the report prints: +19bp, never 0.19%.
+    const spread = STATS.find((stat) => stat.id === "curve-spread")!;
+    expect(rows.find(({ row }) => row.id === "curve-spread")!.row.formattedLatest).toBe("+19bp");
+    expect(statValueText(spread)(0.19)).toBe("+19bp");
   });
 
   test("a narrow status line gives up what names its date before the date, and never cuts a date or a negation", async () => {

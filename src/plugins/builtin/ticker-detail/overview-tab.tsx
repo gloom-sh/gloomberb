@@ -575,24 +575,28 @@ function ResolvedOverviewTab({
   const gridFields = beta ? [...stats, beta] : stats;
   // The rate a base-currency figure was converted at is said where the grid has room to show one.
   const showsConverted = fundamentalsGridShowsConverted(gridFields, contentWidth, nativePaneChrome === true);
+  const shownRateNote = capRateNote && showsConverted ? capRateNote : null;
+  const overviewNotices = [
+    ...(changeNote ? [changeNote] : []),
+    ...(noQuoteNote ? [noQuoteNote] : []),
+    ...(offering ? [offering] : []),
+    // A bar with contradictory prices is said only where it leaves a shown return blank: on a chart of years one
+    // bar's gap is a hairline that changes no figure, and a return reads only the bars at its ends.
+    ...(returnIntegrityNotice ? [returnIntegrityNotice] : []),
+    ...(hiddenOnLog > 0 ? [logScaleHiddenWarning(priceSeries.label, hiddenOnLog)] : []),
+    ...(enterpriseValueNote ? [enterpriseValueNote] : []),
+    ...(ttmNote ? [ttmNote] : []),
+    ...(shownRateNote ? [shownRateNote] : []),
+    ...(capBasisNote ? [capBasisNote] : []),
+    ...(capitalization?.provenance.kind === "fundamentals"
+      ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
+    ...(floatNote ? [floatNote] : []),
+  ];
   usePaneNoticeFooter({
     registrationId: "overview-notices",
-    notices: [
-      ...(changeNote ? [changeNote] : []),
-      ...(noQuoteNote ? [noQuoteNote] : []),
-      ...(offering ? [offering] : []),
-      // A bar with contradictory prices is said only where it leaves a shown return blank: on a chart of years one
-      // bar's gap is a hairline that changes no figure, and a return reads only the bars at its ends.
-      ...(returnIntegrityNotice ? [returnIntegrityNotice] : []),
-      ...(hiddenOnLog > 0 ? [logScaleHiddenWarning(priceSeries.label, hiddenOnLog)] : []),
-      ...(enterpriseValueNote ? [enterpriseValueNote] : []),
-      ...(ttmNote ? [ttmNote] : []),
-      ...(capRateNote && showsConverted ? [capRateNote] : []),
-      ...(capBasisNote ? [capBasisNote] : []),
-      ...(capitalization?.provenance.kind === "fundamentals"
-        ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
-      ...(floatNote ? [floatNote] : []),
-    ],
+    notices: overviewNotices,
+    // A picture, where no one can open "+1 more", leads its note line with the rate its base-currency figures are at.
+    captureNotes: shownRateNote ? [shownRateNote, ...overviewNotices.filter((note) => note !== shownRateNote)] : undefined,
     focused,
   });
   const profileFields = buildProfileFields({

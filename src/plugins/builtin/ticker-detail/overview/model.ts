@@ -222,9 +222,8 @@ function overviewTrailingIncome(statements: OverviewStatements, fundamentals: Ti
   if (summaryEnd && summaryEnd !== end) {
     return { difference: ["Different period from Financials", "Different period"] };
   }
-  if (!summaryEnd && statements.quarterlyStatements.some((quarter) => quarter.date > end)) {
-    return { difference: ["Overview period unverified", "Period unverified"] };
-  }
+  // An undated summary is Financials' TTM, dated, even with a newer quarter on file that is not in yet: NVDA's
+  // undated 361.81B revenue sat beside Financials' 303.0B TTM to Q2 FY27, Q3 FY27 then only its EPS.
   const reportingCurrency = financialStatementCurrency(statements, [trailing])?.trim();
   if (!currency || !reportingCurrency || currency !== reportingCurrency || fundamentals?.ttmConversion) {
     return { difference: ["Different currency basis from Financials", "Currency basis differs"] };
@@ -462,7 +461,9 @@ export function buildOverviewStats({
     const revenue = money(revenueValue);
     const through = end && ISO_DATE.test(end) && !revenue.detail ? [formatDay(end), formatDay(end, "no-year")] : null;
     stats.push({ label: "Revenue", ...revenue, ...(through ? { detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] }
-      : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] } : {}) });
+      : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] }
+        // A figure Financials' TTM does not back says why, as the net income under it does.
+        : !revenue.detail && difference ? { detail: difference } : {}) });
   }
   if (netIncome != null) {
     const net = money(netIncome);
@@ -508,15 +509,23 @@ export function buildOverviewStats({
     const minority = (check?.minorityAndPreferred ?? 0) > 0 ? " + minority" : "";
     const leases = enterpriseValue.bridge?.leases ?? check?.leases ?? 0;
     const computedDetail = leases > 0 ? "computed" : [`cap + debt - cash${minority}`, "computed"];
-    // An insurer's: its investment book is not netted as cash. How it was reached comes before the base figure.
+    // An insurer's: its investment book is not netted as cash.
     const reached = enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
       ? computedDetail
       : check?.investmentsKept ? ["investments in", "inv. in"] : undefined;
-    const converted = reached ? undefined : inBase(enterpriseValue.value, enterpriseValue.currency);
+    const converted = inBase(enterpriseValue.value, enterpriseValue.currency);
+    // The base currency's figure first, as Market Cap's beside it, then how it was reached: GOOGL for a EUR reader
+    // read "3.51T USD computed" with no EUR figure. Every form keeps the figure, so the rate note stays with it, and
+    // "calc." keeps both in a 1280 px report's column.
+    const reachedForms = typeof reached === "string" ? [reached] : reached ?? [];
+    const besideBase = reachedForms.at(-1) === "computed" ? [...reachedForms, "calc."] : reachedForms;
+    const detail = converted && besideBase.length
+      ? [...besideBase.map((form) => `${converted}${form.includes(" ") ? " ·" : ""} ${form}`), converted]
+      : converted ?? reached;
     stats.push({
       label: "EV",
       value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency),
-      detail: reached ?? converted,
+      detail,
       ...(converted ? { convertedDetail: true } : {}),
     });
   } else if (fundamentals?.unavailableFields?.includes("enterpriseValue")) {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { formatCompositeSeriesValue } from "../components/chart/composite/format";
-import type { FxCloses } from "../market-data/fx-closes";
-import { currencySeries } from "./currency-conversion";
+import { fxCloseOnOrBefore, loadDailyFxCloses, type FxCloses, type FxHistoryClient } from "../market-data/fx-closes";
+import { currencySeries, loadDailyFxCloses as loadTimeSeriesFxCloses } from "./currency-conversion";
 import type { ResolvedSeries, TimeSeriesPoint } from "./types";
 
 const closes = (currency: string, byDay: Record<string, number>): FxCloses => {
@@ -61,4 +61,38 @@ test("an HKEX fund converted into dollars prints at the dollar's decimals, not i
   expect(close).toBeCloseTo(25.5 / 7.78, 12);
   // The listing's tick would print $3.278.
   expect(formatCompositeSeriesValue(close, dollars)).toBe("$3.28");
+});
+
+test("an ALL-range history since 1986 reads its FX closes a window at a time, never past the service's 10000-bar limit", async () => {
+  // EUR/USD weekday closes from the euro's first day; the service refuses a bigger outputsize, as it does.
+  const served = new Map<string, number>();
+  for (let day = Date.parse("1999-01-04T00:00:00Z"); day < Date.parse("2026-12-01T00:00:00Z"); day += 86_400_000) {
+    const weekday = new Date(day).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) served.set(new Date(day).toISOString().slice(0, 10), 1 + (day % 7) / 100);
+  }
+  const asked: { startDate?: string; endDate?: string; outputsize?: number }[] = [];
+  const client: FxHistoryClient = {
+    getCloudHistory: async (_symbol, _exchange, params) => {
+      asked.push({ startDate: params.startDate, endDate: params.endDate, outputsize: params.outputsize });
+      if (!params.outputsize || params.outputsize > 10_000) throw new Error("outputsize must be a whole number from 1 to 10000");
+      const data = [...served].filter(([day]) => day >= params.startDate! && day <= params.endDate!)
+        .map(([day, close]) => ({ date: `${day}T00:00:00.000Z`, close })).slice(-params.outputsize);
+      return data.length ? { status: "success", data } : { status: "empty", data: null, reasonCode: "NO_DATA" };
+    },
+  } as FxHistoryClient;
+  const now = new Date("2026-12-01T12:00:00Z");
+  for (const load of [loadDailyFxCloses, loadTimeSeriesFxCloses]) {
+    asked.length = 0;
+    const euro = await load("EUR", "1986-03-13", client, now);
+    expect(asked.every((ask) => ask.outputsize! <= 10_000)).toBe(true);
+    // Two windows reach back to the pair's first close; nothing is asked before it.
+    expect(asked).toHaveLength(2);
+    expect(asked[1]!.endDate! < asked[0]!.startDate!).toBe(true);
+    expect(euro.first).toBe("1999-01-04");
+    expect(euro.asOf).toBe("2026-11-30");
+    expect(euro.closes.size).toBe(served.size);
+    // A bar of 2001 converts at its own day's close; one of 1990, before the euro, finds none.
+    expect(fxCloseOnOrBefore(euro, "2001-06-15")).toEqual({ date: "2001-06-15", rate: served.get("2001-06-15")! });
+    expect(fxCloseOnOrBefore(euro, "1990-06-15")).toBeNull();
+  }
 });

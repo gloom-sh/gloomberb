@@ -24,14 +24,12 @@ import { numCol } from "../shared/headless-columns";
 import { formatMoveRank } from "../shared/move-rank";
 import type { StatPoint } from "../shared/stat-transform";
 import { formatSigma } from "../shared/trend";
-import { STAT_CATEGORIES } from "./defs";
+import { STAT_CATEGORIES, statValueText } from "./defs";
 import { DEFAULT_STAT_ID, readStatArg, STATS } from "./stats";
-import { selectStatViews, type StatRangeId, type StatViewModel } from "./view";
+import { boardAttribution, selectStatViews, STALE_WORD, statViewStale, type StatRangeId, type StatViewModel } from "./view";
 
-/** How a report reads a statistic: a spread in basis points, everything else as the pane does. */
-function reportFormat(stat: StatDef): (value: number) => string {
-  return stat.basisPoints ? (value) => formatBasisPoints(value) : stat.formatValue;
-}
+/** How a report reads a statistic: as the pane does, a spread in basis points. */
+const reportFormat = statValueText;
 
 function exportUnit(stat: StatDef): string {
   if (stat.basisPoints || stat.id === "mortgage-spread") return "bp";
@@ -161,8 +159,10 @@ function projectStatsHeadlessBundle(
       ...(!text && views.some((view) => view.stat.seriesId === "GDPNOW") ? [{ key: "previousReleased", header: "previous_released", literalHeader: true }] : []),
       numCol("percentile", "%ile", (value) => formatNumber(Number(value), 0)),
       // `period` and `released` are the names every dated export gives these (`econ`, `fred`).
+      // A row the status line counts stale says so beside its period, as the pane's DATE does.
       { key: "asOf", header: "period", literalHeader: true, textHeader: "Period",
-        format: (_value: unknown, row: Record<string, unknown>) => text ? formatDaysInText(String(row.reading)) : String(row.reading) },
+        format: (_value: unknown, row: Record<string, unknown>) => text
+          ? `${formatDaysInText(String(row.reading))}${row.stale ? ` ${STALE_WORD}` : ""}` : String(row.reading) },
       { key: "releasedOn", header: "released", literalHeader: true, textHeader: "Released",
         format: (_value: unknown, row: Record<string, unknown>) => typeof row.released === "string" ? row.released.replace(/^released /, "") : "" },
       ...text ? [] : [
@@ -214,7 +214,7 @@ function projectStatsHeadlessBundle(
         ...(view.periodicity ? { periodicity: view.periodicity } : {}),
         reading: view.reading,
         released: view.released,
-        stale: view.observationStale || view.cacheStale,
+        stale: statViewStale(view),
         fetchedAt: view.fetchedAt,
         cacheStale: view.cacheStale,
         cacheSource: view.cacheSource,
@@ -229,8 +229,10 @@ function projectStatsHeadlessBundle(
   const cutoffs = new Set(views.map((view) => view.stat.cutoff));
   const cutoff = cutoffs.size === 1 ? [...cutoffs][0] : undefined;
   return {
+    // The board's rows come from many publishers, each named in its row's export: the status line says so,
+    // never the selected statistic's one publisher for all 37.
     freshness: { ...ECST_FRESHNESS, ...(cutoff ? { schedule: cutoff } : {}),
-      ...selected?.attribution },
+      ...boardAttribution(views) },
     sections: [
       ...sections,
       ...(selected ? [{

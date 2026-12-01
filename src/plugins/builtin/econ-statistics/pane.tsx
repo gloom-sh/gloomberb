@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { daysInTextCell } from "../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../utils/day-format";
 import {
@@ -17,10 +17,10 @@ import { usePaneStatusFooter } from "../../../components/layout/pane/status-foot
 import { savedCopyFooterSegment } from "../../../components/layout/pane/footer";
 import { SeriesListDetail, useSeriesList } from "../shared/series-list-detail";
 import { getCachedStatsBundle, getGdpNowPrevious, loadStatsBundle, unansweredErrors } from "./client";
-import { categoryLabel, changeColor, type StatCategoryId } from "./defs";
+import { categoryLabel, changeColor, statValueText, type StatCategoryId } from "./defs";
 import { StatDetail } from "./detail";
 import { DEFAULT_STAT_ID } from "./stats";
-import { selectStatViews, type StatRangeId, type StatViewModel } from "./view";
+import { selectStatViews, STALE_WORD, statViewStale, type StatRangeId, type StatViewModel } from "./view";
 import { laggingSeriesNote } from "../../../cli/commands/fred-series";
 import { paneSourceName } from "../../../cli/pane-functions/freshness";
 
@@ -73,28 +73,35 @@ function matchesQuery(view: StatViewModel, query: string): boolean {
   return query.split(/\s+/).every((token) => haystack.includes(token));
 }
 
-function buildColumns(width: number, stacked: boolean): Column[] {
+/** The DATE column with room for `stale` after a date, which the name column gives way to first. */
+const STALE_PERIOD_WIDTH = PERIOD_WIDTH + 1 + STALE_WORD.length;
+
+function buildColumns(width: number, stacked: boolean, anyStale = false): Column[] {
   const withPercentile = !stacked || width >= 100;
-  const trailing = 19 + (withPercentile ? 6 : 0);
+  // The figures are at most six cells (7.523M); with a `stale` date to fit they keep two cells before them, not four.
+  const latestWidth = anyStale ? 8 : 10;
+  const previousWidth = anyStale ? 8 : 9;
+  const trailing = latestWidth + previousWidth + (withPercentile ? 6 : 0);
   // Rows print at different cadences, so each value keeps its own period
   // whenever the name column can spare the room.
-  const withPeriod = width - trailing - 6 - (PERIOD_WIDTH + 1) >= NAME_MIN_WIDTH;
+  const periodWidth = anyStale ? STALE_PERIOD_WIDTH : PERIOD_WIDTH;
+  const withPeriod = width - trailing - 6 - (periodWidth + 1) >= NAME_MIN_WIDTH;
   return [
     { id: "name", label: "INDICATOR", width: NAME_MIN_WIDTH, flexGrow: 1, align: "left" },
-    { id: "latest", label: "LATEST", width: 10, align: "right" },
-    { id: "previous", label: "PREV", width: 9, align: "right" },
+    { id: "latest", label: "LATEST", width: latestWidth, align: "right" },
+    { id: "previous", label: "PREV", width: previousWidth, align: "right" },
     ...(withPercentile
       ? [{ id: "percentile" as const, label: "%ILE", title: "Percentile of the latest reading in the range", width: 6, align: "right" as const }]
       : []),
     ...(withPeriod
-      ? [{ id: "period" as const, label: "DATE", width: PERIOD_WIDTH, align: "right" as const }]
+      ? [{ id: "period" as const, label: "DATE", width: periodWidth, align: "right" as const }]
       : []),
   ];
 }
 
 /** A link to the pane names the statistic its chart shows, with its latest print. */
 function statShareItem(view: StatViewModel) {
-  return { title: view.stat.label, excerpt: [view.stat.formatValue(view.latest.value), view.period].filter(Boolean).join(" · ") };
+  return { title: view.stat.label, excerpt: [statValueText(view.stat)(view.latest.value), view.period].filter(Boolean).join(" · ") };
 }
 
 /**
@@ -102,18 +109,24 @@ function statShareItem(view: StatViewModel) {
  * change, like payrolls, a delta would be a second derivative and mean very little.
  */
 function cellsFor(view: StatViewModel): Record<ColumnId, DataTableCell> {
+  // A spread in basis points (2s10s +19bp), as the report reads it.
+  const format = statValueText(view.stat);
+  const period = daysInTextCell(view.period);
   return {
     name: { text: view.stat.shortLabel, color: colors.textBright },
     latest: {
-      text: view.stat.formatValue(view.latest.value),
+      text: format(view.latest.value),
       color: changeColor(view.stat.direction, view.changeOnPrevious),
     },
     previous: {
-      text: view.previous ? view.stat.formatValue(view.previous.value) : MISSING_VALUE,
+      text: view.previous ? format(view.previous.value) : MISSING_VALUE,
       color: colors.textMuted,
     },
     // A daily or weekly print's day reads day first and exports as its ISO day; a month or quarter stays as named.
-    period: { ...daysInTextCell(view.period), color: colors.textMuted },
+    // A row the status line counts stale says so in a word after it, in the warning colour, never by colour alone.
+    period: statViewStale(view)
+      ? { ...period, text: `${period.text} ${STALE_WORD}`, keepEnd: ` ${STALE_WORD}`, color: colors.warning }
+      : { ...period, color: colors.textMuted },
     percentile: { text: formatNumber(view.percentile, 0), color: colors.textMuted },
   };
 }
@@ -139,7 +152,8 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
   const { data: bundle, load: refresh, reload, updatedAt: lastUpdated } = resource;
   useAutoRefresh(lastUpdated, refresh);
 
-  const nowcast = statId === "gdpnow" ? bundle?.builds.find(({ stat }) => stat.id === statId) : undefined;
+  // GDPNow's previous update is its PREV cell, read whether or not it is selected, as `fn ECST` reads it.
+  const nowcast = bundle?.builds.find(({ stat }) => stat.id === "gdpnow");
   const loadPrevious = useMemo(() => nowcast ? () => getGdpNowPrevious(nowcast) : null, [nowcast]);
   const { data: previousUpdate } = useAsyncResource(loadPrevious);
   const views = useMemo(() => {
@@ -162,6 +176,8 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
   });
   const { selected, searchFocused } = list;
   const rows = useMemo(() => withCategoryHeaders(list.visible), [list.visible]);
+  const anyStale = useMemo(() => list.visible.some(statViewStale), [list.visible]);
+  const columns = useCallback((columnWidth: number, stacked: boolean) => buildColumns(columnWidth, stacked, anyStale), [anyStale]);
 
   const error = resource.error ?? (bundle ? unansweredErrors(bundle)[0] : null) ?? null;
   const footerInfo = useMemo<PaneFooterSegment[]>(() => {
@@ -232,7 +248,7 @@ export function EconStatisticsPane({ focused, width, height }: PaneProps) {
       focused={focused}
       listWidth={LIST_WIDTH}
       searchPlaceholder="filter statistics"
-      columns={buildColumns}
+      columns={columns}
       rows={rows}
       getRowId={rowKey}
       renderCell={renderRowCell}

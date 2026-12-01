@@ -8,7 +8,7 @@ import { formatBasisPoints } from "../../../utils/basis-points";
 import { historySpanStat } from "../shared/history-span";
 import { formatMoveRank } from "../shared/move-rank";
 import { scalarLine, SeriesDetailChart, type SeriesAxis } from "../shared/series-detail-chart";
-import type { StatDef } from "./defs";
+import { statValueText, type StatDef } from "./defs";
 import type { StatViewModel } from "./view";
 
 const SOURCE_ROWS = 1;
@@ -39,10 +39,12 @@ export function StatDetail({
 }) {
   const stat = view.stat;
   const visible = view.visible;
+  // A spread in basis points, as its row and the report read it.
+  const format = statValueText(stat);
   const stats = useMemo<StatItem[]>(() => [
-    { id: "year-ago", label: "1Y ago", value: view.yearAgo ? stat.formatValue(view.yearAgo.value) : MISSING_VALUE },
-    { id: "high", label: "High", value: stat.formatValue(view.high.value), detail: view.highPeriod },
-    { id: "low", label: "Low", value: stat.formatValue(view.low.value), detail: view.lowPeriod },
+    { id: "year-ago", label: "1Y ago", value: view.yearAgo ? format(view.yearAgo.value) : MISSING_VALUE },
+    { id: "high", label: "High", value: format(view.high.value), detail: view.highPeriod },
+    { id: "low", label: "Low", value: format(view.low.value), detail: view.lowPeriod },
     // A range longer than the history shows all of it, from where it starts.
     ...[historySpanStat(view.span)].filter((item): item is StatItem => item !== null),
     // A daily rate's last moves, in bp, and how big each was against every one since the series began.
@@ -50,7 +52,7 @@ export function StatDetail({
       id: `move-${move.horizon}`, label: move.horizon, value: formatBasisPoints(move.change),
       ...(formatMoveRank(move) ? { detail: formatMoveRank(move)! } : {}),
     })),
-  ], [stat, view.high, view.low, view.moves, view.span, view.yearAgo]);
+  ], [format, view.high, view.low, view.moves, view.span, view.yearAgo]);
   const lines = useMemo(
     () => [scalarLine(statAxis(stat), stat.id, stat.shortLabel, colors.textBright, visible)],
     [stat, visible],
@@ -68,8 +70,8 @@ export function StatDetail({
       mean={view.mean}
       reference={stat.reference}
       resetKey={`${stat.id}:${view.range}`}
-      formatValue={stat.formatValue}
-      formatAxisValue={stat.formatValue}
+      formatValue={format}
+      formatAxisValue={format}
       // The source line under the chart; the chart takes every other row.
       belowChartRows={SOURCE_ROWS}
       belowChart={(

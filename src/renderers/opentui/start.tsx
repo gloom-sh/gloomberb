@@ -5,6 +5,7 @@ import { makePrivateDirSync } from "../../utils/private-files";
 import { App } from "../../app";
 import { getDataDir, initDataDir, loadConfig, setConfigStoreHost } from "../../data/config/store";
 import { applyLanguageFromConfig } from "../../i18n";
+import { setReaderClockZone } from "../../utils/utc-time";
 import * as nodeConfigStoreHost from "../../data/config/store/node";
 import type { LoadedExternalPlugin } from "../../plugins/loader";
 import { pluginAutoUpdateEnabled } from "../../plugins/auto-update";
@@ -125,6 +126,8 @@ export async function startOpenTuiApp({ externalPlugins, cliLaunchRequest }: Sta
 
     const config = await measurePerfAsync("startup.opentui.init-data-dir", () => initDataDir(dataDir));
     applyLanguageFromConfig(config);
+    // News times and a footer's saved time read on the zone `config set timezone` names, from the first frame.
+    setReaderClockZone(config.timezone);
     installCrashReporter(createNodeCrashReporterHost({
       surface: "terminal",
       getConfig: () => ({ dataDir: config.dataDir, telemetry: currentTelemetryConfig(config)?.telemetry }),

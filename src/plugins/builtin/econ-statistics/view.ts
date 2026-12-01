@@ -4,6 +4,7 @@ import { periodsPerYear, type StatPoint } from "../shared/stat-transform";
 import { sigmaVsTrend } from "../shared/trend";
 import { periodReleasedText, periodStartPeriodicity, releasedText } from "../../../utils/release-date";
 import { formatDay } from "../../../utils/day-format";
+import { joinEnglishList } from "../../../utils/format";
 import type { FredProvenance } from "../../../sources/gloomberb-cloud/fred-attribution";
 import { fredCitation, fredPublisher } from "../../../sources/gloomberb-cloud/fred-publisher";
 import type { StatBuild } from "./client";
@@ -194,6 +195,36 @@ function projectStat(
     cacheSource: build.cache?.source ?? null,
     refreshError: build.cache?.refreshError ?? null,
   };
+}
+
+/** The word a row too old to be current says beside its date, in the pane and in the report. */
+export const STALE_WORD = "stale";
+
+/** Whether a row is stale, as the status line counts it: its newest print too old, or the copy it came from. */
+export function statViewStale(view: Pick<StatViewModel, "observationStale" | "cacheStale">): boolean {
+  return view.observationStale || view.cacheStale === true;
+}
+
+/**
+ * Where a board of statistics comes from, for its status line: one publisher's
+ * attribution when every row is theirs (`fn ECST CPI`), else how many publish
+ * them and through whom, each row naming its own: "13 publishers via FRED and
+ * U.S. Treasury" where Treasury yields came from Treasury ahead of FRED.
+ */
+export function boardAttribution(views: readonly StatViewModel[]): FredProvenance | null {
+  const sources = new Set(views.map((view) => view.attribution.source));
+  if (sources.size <= 1) return views[0]?.attribution ?? null;
+  const viaFred = (view: StatViewModel) => view.attribution.source.endsWith(" via FRED");
+  const names = (view: StatViewModel) => (view.attribution.publisher ?? view.attribution.source.replace(/ via FRED$/, ""))
+    .split(" and ").map((name) => name.trim()).filter(Boolean);
+  const publishers = new Set(views.flatMap(names));
+  // The publishers read directly, not through FRED: named while few, else counted.
+  const direct = [...new Set(views.filter((view) => !viaFred(view)).flatMap(names))];
+  const channels = [
+    ...views.some(viaFred) ? ["FRED"] : [],
+    ...direct.length <= 2 ? direct : [`${direct.length} publishers directly`],
+  ];
+  return { source: `${publishers.size} publishers via ${joinEnglishList(channels)}` };
 }
 
 export function selectStatViews(

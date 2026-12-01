@@ -7,7 +7,7 @@ import type {
   CloudDisclosureSummaryPayload,
 } from "../../../api-client/disclosures";
 import { useAsyncResource } from "../../../public/react";
-import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT } from "./exchange-filings";
+import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT, showsAllFilings } from "./exchange-filings";
 import { useNoQuoteEnding, useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
 import { noQuoteLastTradeNote } from "../../../tickers/listing-fate";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
@@ -36,7 +36,7 @@ import {
 import { useOpenDescription } from "../shared/open-description";
 import { toneColor } from "../shared/research-cells";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
-import { hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
+import { hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
 import { fundAbroadProfile, fundFactsKey, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
 import { listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
 import { form4TradeText, isOtherIssuerForm4, pricingSupplementTest } from "../../../utils/sec-filings";
@@ -1050,10 +1050,8 @@ export const secModule: PluginModule = {
       order: 45,
       component: SecView,
       instruments: ["equity"],
-      // Visible for US equities and every non-US listing whose exchange filings Gloom covers.
-      isVisible: ({ ticker }) =>
-        mayBeUsEquityTicker(ticker) ||
-        Boolean(ticker && localFilingListing(ticker.metadata.ticker, ticker.metadata.exchange)),
+      // US equities, equities abroad (Sanofi files 6-Ks), and every listing whose exchange filings Gloom covers.
+      isVisible: ({ ticker }) => showsAllFilings(ticker),
     });
   },
   dispose() {

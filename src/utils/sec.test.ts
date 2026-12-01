@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { secAccessionNumber, secFilingFocusStep, secFilingLink, secFilingRoute, secPaneSymbol } from "./sec";
+import { showsAllFilings } from "../plugins/builtin/sec/exchange-filings";
+import type { TickerRecord } from "../types/ticker";
+import { isKnownNonUsEquityTicker, mayBeUsEquityTicker, secAccessionNumber, secFilingFocusStep, secFilingLink, secFilingRoute, secPaneSymbol } from "./sec";
 
 const ACCESSION = "0001375365-26-000022";
 
@@ -74,5 +76,29 @@ describe("SEC filing links open in the app", () => {
     expect(secPaneSymbol("BRK.B:XNYS")).toBe("BRK.B");
     expect(secPaneSymbol("SAN:XPAR")).toBe(secPaneSymbol("SAN:EPA"));
     expect(secPaneSymbol("SAN:XPAR")).not.toBe("SAN");
+  });
+});
+
+describe("which listings the SEC views cover", () => {
+  const listing = (ticker: string, exchange: string, currency: string, assetCategory: string) => ({
+    metadata: { ticker, exchange, currency, name: ticker, assetCategory, portfolios: [], watchlists: [], positions: [], custom: {}, tags: [] },
+  }) as unknown as TickerRecord;
+
+  test("a REIT as search types it is a US equity: All Filings, Insider and short interest, as any share has", () => {
+    for (const reit of [listing("EQIX", "NASDAQ", "USD", "REIT"), listing("PLD", "NYSE", "USD", "REIT"), listing("O", "NYSE", "USD", "REIT")]) {
+      expect(mayBeUsEquityTicker(reit)).toBe(true);
+      expect(isKnownNonUsEquityTicker(reit)).toBe(false);
+      expect(showsAllFilings(reit)).toBe(true);
+    }
+    // A limited partnership files a 10-K too; a US fund is not an equity view.
+    expect(mayBeUsEquityTicker(listing("EPD", "NYSE", "USD", "Limited Partnership"))).toBe(true);
+    expect(mayBeUsEquityTicker(listing("SPY", "NYSEARCA", "USD", "ETF"))).toBe(false);
+  });
+
+  test("an equity listed abroad has All Filings, read by its company: Sanofi's 6-Ks under SAN:EPA", () => {
+    const sanofi = listing("SAN:EPA", "EPA", "EUR", "Common Stock");
+    expect(mayBeUsEquityTicker(sanofi)).toBe(false);
+    expect(showsAllFilings(sanofi)).toBe(true);
+    expect(showsAllFilings(listing("3042.HK", "HKEX", "HKD", "ETF"))).toBe(true);
   });
 });

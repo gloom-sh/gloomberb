@@ -117,12 +117,18 @@ export function historyFailureRow(symbol: string, status: string): HistoryListRo
 /**
  * A symbol's failure in one line, for its status cell and warning: the
  * message, and the listings its details offer to choose between, as `quote`
- * says it (`Choose an exchange for FP. Listings: FP:NEO, FP:TSXV.`).
+ * says it (`Choose an exchange for FP. Listings: FP:NEO, FP:TSXV.`), or the
+ * one-line reason its details give.
  */
 export function oneLineFailure(message: string, details: unknown): string {
   if (typeof details !== "string") return message;
   const lines = details.split("\n");
   const heading = lines.findIndex((line) => /^\S.*:$/.test(line));
+  // A one-line reason (the service's own refusal) is why, kept with the message; a usage line is not.
+  const reason = details.trim();
+  if (heading < 0 && lines.length === 1 && reason && !/^usage:/i.test(reason)) {
+    return `${message.replace(/[.\s]+$/, "")}: ${reason}${/[.!?]$/.test(reason) ? "" : "."}`;
+  }
   if (heading < 0) return message;
   const listings = lines.slice(heading + 1).flatMap((line) => /^\s+([^\s(]+)\s/.exec(line)?.[1] ?? []);
   return listings.length > 0 ? `${message} ${lines[heading]} ${listings.join(", ")}.` : message;
