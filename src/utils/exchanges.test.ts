@@ -5,6 +5,7 @@ import {
   CANONICAL_EXCHANGE_ALIASES,
   displayListingKeys,
   EXCHANGE_TIME_ZONES,
+  exchangeLabel,
   parsePublicTickerKey,
   publicTickerKey,
   resolveExchangeTimeZone,
@@ -36,6 +37,11 @@ describe("exchange metadata", () => {
     expect(resolveExchangeTimeZone("LSEETF")).toBe("Europe/London");
     expect(resolveExchangeTimeZone("TSE")).toBe("America/Toronto");
     expect(resolveExchangeTimeZone("AEB")).toBe("Europe/Amsterdam");
+  });
+
+  test("a US index's feed code is labelled by its market, never shown as a venue", () => {
+    for (const feed of ["SNP", "snp", "DJI", "NASDAQ GIDS", "CHICAGO OPTIONS", "CXI"]) expect(exchangeLabel(feed), feed).toBe("US");
+    expect(exchangeLabel("SGX")).toBe("Singapore Exchange (SGX)");
   });
 
   test("round-trips public exchange-qualified ticker keys", () => {
