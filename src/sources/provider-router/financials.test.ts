@@ -13,6 +13,7 @@ import { isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshnes
 import { mapCloudFinancials } from "../gloomberb-cloud/normalizers";
 import { withFiledTrailingEps } from "../../time-series/filed-trailing-eps";
 import { createValuationCurrencyContext } from "../../time-series/valuation-currency";
+import { statementTradingBasisNote, withStatementsOnTradingBasis } from "../../market-data/statement-split-basis";
 
 test("a filed predecessor series survives cloud normalization and cache merges without becoming the listed share's earnings", () => {
   const statementScope = { registrant: "0002128626", basis: "predecessor" as const, label: "Corteva consolidated (accounting predecessor)" };
@@ -453,4 +454,28 @@ test("a receipt's cap on the company's ordinary shares is withheld as it is read
   // A receipt known to be one share keeps it, and so does a cap on the receipts (6.51bn / 25).
   expect(served({ adrRatio: 1 }).fundamentals?.marketCap).toBe(24_002_263_364_547);
   expect(served({ marketCap: 960_090_000_000 }).fundamentals?.marketCap).toBe(960_090_000_000);
+});
+
+// Sandisk's 8-for-1 of 20 Nov 2026 went ex after its 10-Q of 30 Oct: prices and the served count are on the new basis,
+// the filings on the old one.
+test("statement EPS and share counts move onto a split no filing reflects yet, and are withheld where the counts cannot place them", () => {
+  const split = { date: "2026-11-20", fromFactor: 1, toFactor: 8 };
+  const sandisk = (sharesOutstanding: number) => createTestFinancials({
+    fundamentals: { sharesOutstanding },
+    annualStatements: [{ date: "2026-07-03", eps: 73.76, dilutedShares: 146e6, availableAt: "2026-08-21" }],
+    quarterlyStatements: [{ date: "2026-10-02", eps: 5.91, basicShares: 146.5e6, availableAt: "2026-10-30" }],
+  });
+  const moved = withStatementsOnTradingBasis(sandisk(1_172e6), [split], "2026-12-01");
+  expect(moved.annualStatements[0]).toMatchObject({ eps: 9.22, dilutedShares: 1_168e6 });
+  expect(moved.quarterlyStatements[0]!.eps).toBeCloseTo(5.91 / 8, 10);
+  expect(statementTradingBasisNote(moved.annualStatements))
+    .toBe("EPS and share counts are moved onto the basis of the 8-for-1 split of 2026-11-20, which no filing on file reflects yet.");
+  // Counts that already sit on the served basis beside filings from before the ex-date: the EPS cannot be on it, so none.
+  const unplaced = withStatementsOnTradingBasis(sandisk(146e6), [split], "2026-12-01");
+  expect(unplaced.annualStatements[0]!.eps).toBeUndefined();
+  expect(unplaced.annualStatements[0]!.unavailableEarnings).toContain("eps");
+  // A split not yet ex, or one the filings already restate, moves nothing; with no split history, 8x apart is withheld.
+  expect(withStatementsOnTradingBasis(sandisk(1_172e6), [split], "2026-11-19").annualStatements[0]!.eps).toBe(73.76);
+  expect(withStatementsOnTradingBasis(sandisk(1_172e6), [{ ...split, date: "2026-10-01" }], "2026-12-01").annualStatements[0]!.eps).toBe(73.76);
+  expect(withStatementsOnTradingBasis(sandisk(1_172e6), null, "2026-12-01").annualStatements[0]!.eps).toBeUndefined();
 });

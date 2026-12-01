@@ -78,6 +78,18 @@ test("an insurer's or a bank's EV is n/m for it, with no growth rate priced; a c
   expect(adviser.implied).not.toBeNull();
 });
 
+test("a served EV moves by the market cap the views show in place of the one it was measured on, never to zero or below", () => {
+  // HF Sinclair: a 14,300 EV on a 14,700 cap, beside the 171.37 shares shown x 92.35 = 15,826.
+  const quote = { ...sessionQuotes("DINO", { listingExchangeName: "NYSE" }).regular, price: 92.35, currency: "USD" };
+  const served = (enterpriseValue: number): TickerFinancials => ({ ...financials({ enterpriseValue, marketCap: 14_700, sharesOutstanding: 171.37,
+    marketCapCurrency: "USD", financialCurrency: "USD" }), quote });
+  const read = listingEnterpriseValue(served(14_300));
+  expect(read).toMatchObject({ kind: "value", basis: "served", currency: "USD" });
+  expect(read.kind === "value" ? read.value : NaN).toBeCloseTo(14_300 + 15_826 - 14_700, 0);
+  // Net cash: a 300 EV on that 14,700 cap is below zero at 80, where 171.37 shares are 13,710, so it is not priced.
+  expect(listingEnterpriseValue({ ...served(300), quote: { ...quote, price: 80 } })).toEqual({ kind: "unavailable" });
+});
+
 describe("an EV the source withdrew", () => {
   const withdrawn = { enterpriseValue: undefined, unavailableFields: ["enterpriseValue" as const], marketCap: 195_000, freeCashFlow: 5_000,
     financialCurrency: "HKD", marketCapCurrency: "HKD" };
