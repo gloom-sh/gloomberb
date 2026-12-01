@@ -158,7 +158,8 @@ function ChartToolButton({
   const color = active ? themeColors.text : themeColors.textDim;
   return (
     <ChartIconButton label={label} active={active} pressed={active} isDesktopWeb={isDesktopWeb} onPress={onPress} onHover={onHover}>
-      {isDesktopWeb ? <MaskIcon icon={tool.icon} color={color} /> : <Text fg={color}>{tool.glyph}</Text>}
+      {/* The terminal writes the tool in hand between brackets in the button's three cells, as a chosen tab is. */}
+      {isDesktopWeb ? <MaskIcon icon={tool.icon} color={color} /> : <Text fg={color}>{active ? `[${tool.glyph}]` : tool.glyph}</Text>}
     </ChartIconButton>
   );
 }
