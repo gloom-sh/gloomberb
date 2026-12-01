@@ -1083,7 +1083,9 @@ const EMPTY_STATE_PATTERNS = [
   /\bNothing to show yet\b/gi,
   /\bNo transcribed calls(?: for [^.]+)? yet\b/gi,
   /\bNo short interest (?:data|found)\b/gi,
-  /\bNo (?:House PTR |insider )?(?:trades|members|transactions|filings)\b/gi,
+  /\bNo (?:House PTR |insider )?(?:members|transactions|filings)\b/gi,
+  // Not the quote's NO TRADES state (a fund counter priced at its nominal close), which heads a full pane.
+  /\b[Nn]o (?:House PTR |[Ii]nsider )?[Tt]rades\b/g,
   // OMON on an expiry the chain does not list, with the dates nearest it.
   /\bNo (?:option contracts returned for )?expiry \d{4}-\d{2}-\d{2}(?:; (?:available|nearest others): \d{4}-\d{2}-\d{2}(?:, \d{4}-\d{2}-\d{2})*(?: \(\+\d+ more\))?|; the chain lists no expiries)?/gi,
 ];
