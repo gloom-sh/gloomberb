@@ -201,8 +201,8 @@ export function hitsBesideNearCommand<T extends Pick<CatalogCommandHit, "label">
 }
 
 export interface UnknownCommandPointers {
-  /** The word is a function's code: the command that runs it. */
-  fn: { code: string; command: string } | null;
+  /** The word is a function's code: the command that runs it, or for one with no report (CAT), what `fn` says instead. */
+  fn: { code: string; command: string; message?: string } | null;
   /** The word is a slip from one function's code (RCDF for RDCF), read only when it is no code, no command is close to it and the catalog finds nothing for it. */
   nearFn: { code: string; label: string; command: string } | null;
   /**
@@ -232,7 +232,7 @@ export function unknownCommandReply(
   pointers: UnknownCommandPointers,
   suggestion: string | null,
 ): { message: string; details?: string } {
-  if (pointers.fn) return { message: `${pointers.fn.code} is a function: ${pointers.fn.command}` };
+  if (pointers.fn) return { message: pointers.fn.message ?? `${pointers.fn.code} is a function: ${pointers.fn.command}` };
   // A bank figure's name (`nim JPM`, `deposits WFC`) is where it is: the Bank section of fundamentals, NIM in EQS.
   const bank = bankFigurePointer(token, pointers.args[0] ?? "");
   if (bank) return { message: `Unknown command "${token}": a bank's figures are in the Bank section of fundamentals.`, details: bank.details };

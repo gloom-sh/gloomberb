@@ -46,11 +46,11 @@ test("a function's code or alias is found in any case, with what it takes; a key
     paneTemplates: new Map(templates.map((entry) => [entry.id, entry])),
     destroy() {},
   } as never;
-  expect(findFunctionCode(registry, "OVDV")).toEqual({ argument: "<ticker>" });
-  expect(findFunctionCode(registry, "ovdv")).toEqual({ argument: "<ticker>" });
-  expect(findFunctionCode(registry, "eeo")).toEqual({ argument: "<ticker>" });
-  expect(findFunctionCode(registry, "ern")).toEqual({ argument: "<tickers>" });
-  expect(findFunctionCode(registry, "FLOW")).toEqual({ argument: "" });
+  expect(findFunctionCode(registry, "OVDV")).toMatchObject({ argument: "<ticker>" });
+  expect(findFunctionCode(registry, "ovdv")).toMatchObject({ argument: "<ticker>" });
+  expect(findFunctionCode(registry, "eeo")).toMatchObject({ argument: "<ticker>" });
+  expect(findFunctionCode(registry, "ern")).toMatchObject({ argument: "<tickers>" });
+  expect(findFunctionCode(registry, "FLOW")).toMatchObject({ argument: "" });
   expect(findFunctionCode(registry, "volatility")).toBeNull();
   expect(findFunctionCode(registry, "OVDX")).toBeNull();
   expect(findFunctionCode(registry, "")).toBeNull();

@@ -14,6 +14,7 @@ import {
   getHeadlessPaneDefinition,
   getPaneFunctionCapability,
   MAX_INLINE_CHOICES,
+  noReportPointer,
   optionChoices,
   optionFlag,
   optionFlags,
@@ -192,6 +193,8 @@ function argumentHint({ argKind, argPlaceholder }: Pick<PaneCatalogEntry, "argKi
 /** A command-line token that is the code or an alias of a function, with what the function takes. */
 export interface FunctionCode {
   argument: string;
+  /** What `fn` says of a function with no report, and the command that works instead (noReportPointer). */
+  noReport: (token: string, rawArg: string) => ReturnType<typeof noReportPointer>;
 }
 
 /**
@@ -213,7 +216,11 @@ export function findFunctionCode(registry: PaneFunctionCatalog, token: string): 
   ];
   if (!codes.some((code) => code && normalizeLookupToken(code) === wanted)) return null;
   const argument = pane ? paneFunctionArgument(found, pane) : { kind: found.shortcut?.argKind, placeholder: found.shortcut?.argPlaceholder };
-  return { argument: argumentHint({ argKind: argument.kind, argPlaceholder: argument.placeholder }) };
+  const capability = pane ? getPaneFunctionCapability(found, pane) : null;
+  return {
+    argument: argumentHint({ argKind: argument.kind, argPlaceholder: argument.placeholder }),
+    noReport: (code, rawArg) => capability && pane ? noReportPointer(pane.id, capability, code, rawArg) : null,
+  };
 }
 
 /** A function code a typed one is a slip away from: what to type, and the function's name. */
