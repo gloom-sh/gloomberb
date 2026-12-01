@@ -7,7 +7,8 @@ import { usePaneSettingValue } from "../../../state/app/context";
 import { useAssetData, usePluginTickerActions } from "../../runtime";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { nextHeaderSort } from "../../../utils/sort-values";
-import { useQuoteBoard, useVisibleBoardSymbols } from "../shared/use-quote-board";
+import { useQuoteBoard, useVisibleBoardSymbols, type BoardQuoteMap } from "../shared/use-quote-board";
+import { isQuoteStaleForCurrentSession } from "../../../market-data/quotes/freshness";
 import { WORLD_INDICES, REGION_LABELS, getIndicesByRegion, resolveIndexEntries } from "./indices";
 import { useWorldIndicesFooter } from "./footer";
 import { DOLLAR_INDEX_SYMBOL, dollarIndexQuoteStatus } from "./dollar-index";
@@ -66,10 +67,19 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
   );
   const visibleSymbols = useVisibleBoardSymbols(windowSymbols, liveSort ? null : visibleRange);
   const { quotes: boardQuotes, refresh } = useQuoteBoard(symbols, { liveStreaming, visibleSymbols, selectedSymbol });
-  const indexQuote = boardQuotes.get(DOLLAR_INDEX_SYMBOL);
-  const indexStale = dollarIndexQuoteStatus(DOLLAR_INDEX_SYMBOL, indexQuote?.quote)?.stale;
-  const quotes = useMemo(() => indexStale && indexQuote && !indexQuote.stale
-    ? new Map(boardQuotes).set(DOLLAR_INDEX_SYMBOL, { ...indexQuote, stale: true }) : boardQuotes, [boardQuotes, indexQuote, indexStale]);
+  // A row is stale as `fn WEI` counts it: a quote behind its session (the Nikkei's last level from yesterday once
+  // JPX is open), or the dollar index's outside its publication hours, as well as one the board kept after a failed read.
+  const quotes = useMemo(() => {
+    let marked: BoardQuoteMap | null = null;
+    for (const [symbol, state] of boardQuotes) {
+      if (state.stale || state.loading || !state.quote) continue;
+      const stale = symbol === DOLLAR_INDEX_SYMBOL
+        ? dollarIndexQuoteStatus(symbol, state.quote)?.stale === true
+        : isQuoteStaleForCurrentSession(state.quote);
+      if (stale) (marked ??= new Map(boardQuotes)).set(symbol, { ...state, stale: true });
+    }
+    return marked ?? boardQuotes;
+  }, [boardQuotes]);
 
   const flatRows = useMemo(
     () => buildFlatRows(indicesByRegion, sortPreference, quotes),

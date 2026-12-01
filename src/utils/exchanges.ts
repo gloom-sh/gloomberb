@@ -194,6 +194,22 @@ export function isUsListingExchange(value?: string): boolean {
 }
 
 /**
+ * The feeds a US index's quote names in place of a venue: its publisher's
+ * (S&P's SNP, Dow Jones's DJI, Nasdaq's NIM and NASDAQ GIDS, FTSE Russell's
+ * WCB) or Cboe's. They are codes, not markets: a reader is told the market
+ * they follow, `US` (usIndexPublisherMarket).
+ */
+const US_INDEX_PUBLISHERS: ReadonlySet<string> = new Set([
+  "SNP", "DJI", "NIM", "NASDAQ GIDS", "WCB", "CXI", "CBOE INDICES", "CHICAGO OPTIONS",
+]);
+
+/** `US` for a US index's publisher feed code (SNP, DJI, NASDAQ GIDS); null for anything else. */
+export function usIndexPublisherMarket(value?: string): "US" | null {
+  const code = (value ?? "").trim().toUpperCase();
+  return code && (US_INDEX_PUBLISHERS.has(code) || US_INDEX_PUBLISHERS.has(canonicalExchange(code))) ? "US" : null;
+}
+
+/**
  * A US share class's spellings, the dotted one first: BRK.B, BRK-B and BRK/B
  * are one listing, and so one row. Null for any other symbol, and for one on
  * a venue abroad (RCI-B on TSX is that venue's own code).

@@ -1,7 +1,7 @@
 import type { MarketState, Quote } from "../../types/financials";
 import { blendHex, colors, priceColor, type ThemeColors } from "../../theme/colors";
 import { isFiniteNumber } from "../../utils/guards";
-import { canonicalExchange, isKnownExchangeCode, isUsListingExchange, resolveExchangeTimeZone } from "../../utils/exchanges";
+import { canonicalExchange, isKnownExchangeCode, isUsListingExchange, resolveExchangeTimeZone, usIndexPublisherMarket } from "../../utils/exchanges";
 import { quoteTradingDay } from "../quotes/day-range";
 import { awaitingFirstDelayedPrint, isQuoteBeforeLatestSession } from "../quotes/freshness";
 import { delistingLabel, delistingStateLabel } from "../quotes/delisting";
@@ -272,6 +272,9 @@ export function marketChangeColor(change: number | undefined, state?: MarketStat
  */
 export function exchangeShortName(exchangeName?: string, fullExchangeName?: string): string {
   const name = exchangeName || fullExchangeName || "";
+  // An index quoted under its publisher's feed (S&P 500 under SNP) names the market it follows.
+  const market = usIndexPublisherMarket(name);
+  if (market) return market;
   return isKnownExchangeCode(name) ? canonicalExchange(name) : name;
 }
 
