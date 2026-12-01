@@ -37,8 +37,11 @@ export interface CloudCdsResponse {
 /** One New York trade date of an issuer's on-the-run 5Y spread. */
 export interface CloudCdsHistoryPointPayload {
   date: string;
-  /** Median of the day's prints in basis points. */
-  spreadBp: number;
+  /**
+   * Median of the day's prints in basis points. Null on a day of a line quoted upfront that only points read: prints
+   * past what any spread prices, or with the coupon blank (a distressed name at 83 points).
+   */
+  spreadBp: number | null;
   prints: number;
   /** Prints that reported the spread; the rest were converted from their upfront. */
   reported: number;

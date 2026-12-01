@@ -558,3 +558,26 @@ test("a list's word the service marks as a company's name is that company, befor
   expect(results.map((result) => result.ticker ? `${result.ticker.metadata.ticker}:${result.ticker.metadata.exchange}` : result.error?.message)).toEqual(["V:NYSE"]);
   expect(results[0]?.readAs).toBe('Read "VISA" as V:NYSE (Visa Inc.).');
 });
+
+test("a code its venue renamed is the line the service sends with the code as its alias there, saying so", async () => {
+  // The service's search for ROG:SWX once SIX renamed Roche's line ROP (17 Mar 2026), first rows: the old code on
+  // SWX lists nothing, so ROG.SW was "not found" though NESN.SW resolved.
+  const answer = [
+    { providerId: "gloomberb-cloud", symbol: "ROP", name: "Roche Holding AG", exchange: "SWX", type: "Common Stock", currency: "CHF",
+      primaryExchange: "SWX", homeListing: true, companyId: "isin:CH0012032113", searchAliases: ["ROG"] },
+    { providerId: "gloomberb-cloud", symbol: "ROG", name: "Rogers Corporation", exchange: "NYSE", type: "Common Stock", currency: "USD",
+      primaryExchange: "NYSE", companyId: "cik:84748" },
+  ];
+  const dataProvider = createTestDataProvider({
+    search: async (query) => /^ROG\b/i.test(query) ? answer : [],
+    getQuote: async (symbol, exchange) => {
+      if (symbol.startsWith("ROP")) return createTestQuote({ symbol: "ROP", name: "Roche Holding AG", currency: "CHF", listingExchangeName: "SWX", exchangeName: "SWX" });
+      throw createProviderMiss(`No quote provider available for ${symbol}:${exchange}`);
+    },
+  });
+  resetBoardCoins([]);
+  const results = await resolveTickersForCli(["ROG.SW", "ROG:SWX"], tickerStore(), dataProvider, undefined, { retryWaitsMs: [] }).finally(() => resetBoardCoins());
+  expect(results.map((result) => result.ticker ? `${result.ticker.metadata.ticker}:${result.ticker.metadata.exchange}` : result.error?.message))
+    .toEqual(["ROP:SWX", "ROP:SWX"]);
+  expect(results.map((result) => result.readAs)).toEqual(["Read ROG.SW as ROP:SWX (Roche Holding AG).", "Read ROG:SWX as ROP:SWX (Roche Holding AG)."]);
+});

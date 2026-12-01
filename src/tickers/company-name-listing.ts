@@ -479,6 +479,22 @@ export async function serviceMarkedListing(dataProvider: Partial<Pick<DataProvid
   return marked ? { symbol: marked.symbol.toUpperCase(), exchange: listedExchange(marked), name: marked.name } : null;
 }
 
+/**
+ * The line a code its venue renamed trades as now there: the row of another
+ * symbol on `exchange` that search for `code:exchange` marks with the code
+ * (ROP on SWX for ROG, Roche's since SIX renamed it). Null when search marks
+ * none, cannot search or is too busy to say.
+ */
+export async function serviceRenamedLine(dataProvider: Partial<Pick<DataProvider, "search">>, code: string,
+  exchange: string): Promise<{ symbol: string; exchange: string; name: string } | null> {
+  if (typeof dataProvider.search !== "function") return null;
+  const venue = canonicalExchange(exchange);
+  const answer = await searchListings(dataProvider as Pick<DataProvider, "search">, `${code.trim()}:${venue}`);
+  const line = Array.isArray(answer) ? answer.find((result) => result.symbol.toUpperCase() !== code.trim().toUpperCase()
+    && listedExchange(result) === venue && !parsePublicTickerKey(result.symbol).exchange && namedByService(code, result)) : undefined;
+  return line ? { symbol: line.symbol.toUpperCase(), exchange: venue, name: line.name } : null;
+}
+
 function searchListings(dataProvider: Pick<DataProvider, "search">, query: string): Promise<InstrumentSearchResult[] | ProviderBusyError> {
   return dataProvider.search(query, { limit: LISTING_SEARCH_LIMIT })
     .catch((error: unknown): InstrumentSearchResult[] | ProviderBusyError => {

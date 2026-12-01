@@ -14,6 +14,7 @@ export const SINGLE_NAME_CDS_SERIES: readonly SeriesDefinition[] = [{
   load: async ({ ticker }) => {
     const issuer = await resolveIssuerName(ticker!, (query, limit) => apiClient.searchInstruments(query, limit));
     const history = await loadCdsSpreadHistory(issuer);
-    return history.points.map((point) => ({ date: point.date, value: point.spreadBp }));
+    // A day only points upfront read has no spread to chart.
+    return history.points.flatMap((point) => point.spreadBp == null ? [] : [{ date: point.date, value: point.spreadBp }]);
   },
 }];

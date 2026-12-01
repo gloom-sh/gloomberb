@@ -433,7 +433,7 @@ export async function resolveCliTicker(
     ?? (listing.exchange ? null : await ownLineEnded(listing, saved.exchange, dataProvider));
   // Search listed it, so something trades there; its quote says whether that is the issuer that left.
   const current = named.quote ? tradingListing(named.quote) : { name: named.ticker.metadata.name };
-  return withChange({
+  const found = await withChange({
     ticker: named.ticker,
     notes: [...read, venueNote, ended].filter((note): note is string => !!note),
     ended,
@@ -441,6 +441,13 @@ export async function resolveCliTicker(
     otherVenues: bareNote ? bareVenues : others,
     ...uncheckedIf(listing, named, ended),
   }, current);
+  // A code its venue renamed, found as the line search sent with the code as an alias there, says what it was read
+  // as: ROG.SW is Roche's ROP:SWX since SIX renamed it.
+  const renamed = !!listing.exchange && normalizeTickerSymbol(result.symbol) !== listing.symbol
+    && !!result.searchAliases?.some((alias) => normalizeTickerSymbol(alias) === listing.symbol);
+  if (!renamed || found.readAs) return found;
+  const readAs = `Read ${exchange ? listing.key : symbol.trim().toUpperCase()} as ${saved.label}.`;
+  return { ...found, readAs, notes: [readAs, ...found.notes] };
 }
 
 /**

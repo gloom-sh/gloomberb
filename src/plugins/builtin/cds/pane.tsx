@@ -67,6 +67,7 @@ import {
   sortTrades,
   quotedLevel,
   quotedPoints,
+  spreadPoints,
   spreadChartPoints,
   spreadFigures,
   summarizeIssuers,
@@ -273,7 +274,7 @@ function IssuerHeader({ issuer, line, trades, width, height, focused, loading, s
   const { points } = line;
   // A name quoted upfront charts in points, as its figures read.
   const unit: CdsQuoteUnit = line.quote === "upfront" && line.upfrontPts != null ? "pts" : "bp";
-  const charted = useMemo(() => unit === "pts" ? quotedPoints(line) : points.map((point) => ({ date: point.date, value: point.spreadBp })), [line, points, unit]);
+  const charted = useMemo(() => unit === "pts" ? quotedPoints(line) : spreadPoints(points), [line, points, unit]);
   const shown = loading && !points.length
     ? [{ id: "spread", label: "5Y spread", value: MISSING_VALUE }]
     : spreadFigures(line, trades);
