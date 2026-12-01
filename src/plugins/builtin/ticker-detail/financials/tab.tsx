@@ -484,7 +484,7 @@ export function ResolvedFinancialsTab({
       choices,
       logSource: "ticker-detail.financials",
       logMessage: "Open a figure's source failed",
-    }).then((id) => open(id ? urls.get(id) : undefined));
+    }).then((id) => open(id ? urls.get(id) : undefined)).catch(logFailure("ticker-detail.financials", "Open a figure's source failed"));
   }, [comparisonCurrency, dialog, rendererHost]);
   const filedEntries = useCallback((row: StatementTableRow, statements: readonly FinancialTableStatement[]): FiledFigureEntry[] => (
     statements.flatMap((statement) => {

@@ -35,7 +35,7 @@ export interface FiledOperand {
   location: FiledLocation | null;
 }
 
-export interface FiledFiling {
+interface FiledFiling {
   /** What it is: "quarterly results", "interim report", "ASX key statistics". */
   name: string;
   /** Its own title; null for the exchange's page. */
@@ -209,7 +209,7 @@ export function filedFigureText(value: number, field: string): string {
 }
 
 /** "quarterly results published 2026-10-29, page 12": what a filing is, when it came out and where in it. */
-export function filedFilingText(operand: Pick<FiledOperand, "filing" | "location">, day: (iso: string) => string = (iso) => iso): string {
+function filedFilingText(operand: Pick<FiledOperand, "filing" | "location">, day: (iso: string) => string = (iso) => iso): string {
   const { filing } = operand;
   const where = filedLocationText(operand.location);
   if (!filing) return where;
