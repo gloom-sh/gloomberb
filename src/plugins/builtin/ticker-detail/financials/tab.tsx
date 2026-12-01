@@ -37,6 +37,7 @@ import {
   collectGroupIds,
   financialCellParts,
   financialColumnName,
+  financialColumnMonths,
   financialColumnPeriod,
   financialGrowthNotice,
   financialPeriodEnd,
@@ -101,7 +102,7 @@ type FinancialView = FinancialPeriod | "exchange";
 
 type FinancialTableColumn = DataTableColumn & (
   | { id: "metric"; kind: "metric" }
-  | { id: string; kind: "statement"; statement: FinancialTableStatement; filingUrl?: string; /** The table's last column. */ last: boolean }
+  | { id: string; kind: "statement"; statement: FinancialTableStatement; /** Its place among the periods. */ index: number; filingUrl?: string; /** The table's last column. */ last: boolean }
   /** A period's growth, which a rendered-view report's CSV and JSON carry in a column of its own; never drawn. */
   | { id: string; kind: "growth"; statement: FinancialTableStatement }
 );
@@ -439,6 +440,7 @@ export function ResolvedFinancialsTab({
       id: `statement:${statement.date}:${index}`,
       kind: "statement",
       statement,
+      index,
       filingUrl: financialPeriodFiling(periodFilings, statement, financialColumnPeriod(statement, resolvedPeriod, annualDates))?.url,
       last: index === displayStatements.length - 1,
       label: financialPeriodHeaderLabel(periodHeaders[index]!, periodWidth),
@@ -469,7 +471,7 @@ export function ResolvedFinancialsTab({
   const figureSource = useCallback((row: StatementTableRow, statement: FinancialTableStatement) => {
     const field = row.kind === "metric" ? row.key : row.kind === "group" ? row.summaryKey : undefined;
     if (!field) return null;
-    return filedFigureSource(statement, field, financialColumnPeriod(statement, resolvedPeriod, annualDates) === "annual" ? 12 : 3);
+    return filedFigureSource(statement, field, financialColumnMonths(statement, financialColumnPeriod(statement, resolvedPeriod, annualDates)));
   }, [annualDates, resolvedPeriod]);
   const openFigureSources = useCallback((row: StatementTableRow, entries: readonly FiledFigureEntry[]) => {
     const { choices, urls } = filedSourceChoices(entries);
@@ -487,16 +489,16 @@ export function ResolvedFinancialsTab({
       logMessage: "Open a figure's source failed",
     }).then((id) => open(id ? urls.get(id) : undefined)).catch(logFailure("ticker-detail.financials", "Open a figure's source failed"));
   }, [comparisonCurrency, dialog, rendererHost]);
-  const filedEntries = useCallback((row: StatementTableRow, statements: readonly FinancialTableStatement[]): FiledFigureEntry[] => (
-    statements.flatMap((statement) => {
+  const filedEntries = useCallback((row: StatementTableRow, columns: readonly { statement: FinancialTableStatement; index: number }[]): FiledFigureEntry[] => (
+    columns.flatMap(({ statement, index }) => {
       const source = figureSource(row, statement);
-      return source ? [{ period: financialColumnName(statement, financialColumnPeriod(statement, resolvedPeriod, annualDates), yearEndMonth), source }] : [];
+      return source ? [{ column: index, period: financialColumnName(statement, financialColumnPeriod(statement, resolvedPeriod, annualDates), yearEndMonth), source }] : [];
     })
   ), [annualDates, figureSource, resolvedPeriod, yearEndMonth]);
   // The line under the cursor's filed figures, newest first, which `o` opens.
   const selectedLine = ratioTab || showExchange ? undefined : rows.find((row) => row.id === selectedRowId);
   const selectedSources = useMemo(
-    () => (selectedLine ? filedEntries(selectedLine, displayStatements) : []),
+    () => (selectedLine ? filedEntries(selectedLine, displayStatements.map((statement, index) => ({ statement, index }))) : []),
     [displayStatements, filedEntries, selectedLine],
   );
   const openSelectedSources = useCallback(() => {
@@ -505,7 +507,7 @@ export function ResolvedFinancialsTab({
   openSelectedSourcesRef.current = selectedSources.length ? openSelectedSources : null;
   usePaneFooter("financials-source", () => selectedSources.length ? {
     info: [],
-    hints: [{ id: "source", key: "o", label: "pen source", title: "Open Source…", onPress: openSelectedSources }],
+    hints: [{ id: "filing", key: "o", label: "pen filing", title: "Open Filing…", onPress: openSelectedSources }],
   } : null, [openSelectedSources, selectedSources.length]);
 
   const renderCell = useCallback((
@@ -556,7 +558,7 @@ export function ResolvedFinancialsTab({
     // The CSV reads the figure alone, as a number in its unit; its growth is a column of its own (growthColumns).
     const figure = financialReportFigure(row, column.statement, comparisonCurrency ?? column.statement.currency);
     // Pressing a figure read from the company's filings opens its source, as `o` does the line's.
-    const filed = filedEntries(row, [column.statement]);
+    const filed = filedEntries(row, [column]);
 
     return {
       text: `${cell.valueText}${cell.growthText}`,

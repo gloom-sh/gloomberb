@@ -3,6 +3,8 @@ import {
   coalesceFinancialPeriodAliases, fillDate, fillDateText, filledPeriodPublications, filledPeriodsNote, halfYearGrowthPeriod, mergeFinancialStatementRows, reportsHalfYearly, stalePeriodNote, statementHistoryNotes,
 } from "./financial-statements";
 import { computeTTM } from "../plugins/builtin/ticker-detail/financials/aggregation";
+import { filedSourceChoices } from "../plugins/builtin/ticker-detail/financials/filed-sources";
+import { financialColumnMonths } from "../plugins/builtin/ticker-detail/financials/model";
 import { exchangeResultsNotes, matchExchangeResults } from "./exchange-results";
 import { filedFigureSource, filedFigureSourceText } from "./filed-figure-source";
 import type { FinancialStatement } from "../types/financials";
@@ -544,5 +546,28 @@ describe("a filed figure's source", () => {
       filledFrom: { source: "asx", page: "https://www.asx.com.au/markets/company/EVN", retrievedAt: "2026-10-22T01:00:00.000Z", fields: ["totalRevenue"] } };
     expect(filedFigureSource(asx, "totalRevenue", 12)?.operands[0]).toMatchObject({ months: 12, value: 4.35e9,
       filing: { name: "ASX key statistics", date: "2026-10-22", dateLabel: "read", url: "https://www.asx.com.au/markets/company/EVN" } });
+  });
+
+  test("a blank or withheld line opens nothing, and a filed figure runs for its own row's months or its column's", () => {
+    const served = quarter({ document: 0, page: 12, value: 3_215_590_000, subtract: { document: 1, page: 83, value: 7_391_463_000 } });
+    expect(filedFigureSource({ ...served, totalAssets: undefined }, "totalAssets", 3)).toBeNull();
+    expect(filedFigureSource({ ...served, withheld: { totalAssets: { reason: "below-zero" } } } as FinancialStatement, "totalAssets", 3)).toBeNull();
+    // A half filled into the quarterly list says so (periodMonths); a row that does not runs for its column's header.
+    const half: FinancialStatement = { date: "2026-06-30", currency: "CNY", operatingCashFlow: 7_391_463_000,
+      filledFrom: { source: "results", fields: ["operatingCashFlow"], documents: [interim], lines: { operatingCashFlow: { document: 0, page: 83 } }, periodMonths: 6 } };
+    expect(financialColumnMonths(half, "quarterly")).toBe(6);
+    expect(filedFigureSource(half, "operatingCashFlow", 3)?.operands[0]?.months).toBe(6);
+    const { periodMonths: _, ...year } = half.filledFrom as Extract<FinancialStatement["filledFrom"], { source: "results" }>;
+    const annual = { ...half, filledFrom: year };
+    expect([financialColumnMonths(annual, "quarterly"), financialColumnMonths(annual, "annual")]).toEqual([3, 12]);
+    expect(filedFigureSource(annual, "operatingCashFlow", financialColumnMonths(annual, "annual"))?.operands[0]?.months).toBe(12);
+  });
+
+  test("each Open Filing choice is its column's, even beside another column ending the same day", () => {
+    // A filled half and the statements source's quarter both end 2026-06-30.
+    const source = filedFigureSource(quarter({ document: 0, page: 12, subtractDocument: 1 }), "operatingCashFlow", 3)!;
+    const { choices, urls } = filedSourceChoices([{ column: 0, period: "Q2 FY26", source }, { column: 1, period: "H1 FY26", source }]);
+    expect(new Set(choices.map(({ id }) => id)).size).toBe(4);
+    expect(urls.get(choices[2]!.id)).toBe(`${q3Report.url}#page=12`);
   });
 });

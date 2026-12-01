@@ -412,6 +412,16 @@ function financialFiscalHeader(statement: FinancialTableStatement, kind: Financi
   return end && !name.endsWith(end) ? `${name} ${end}` : name;
 }
 
+/**
+ * The months a column's own header covers: 12 for a year or a TTM, the row's
+ * own length for a longer period in the quarterly list (`H1 FY26` is 6), else
+ * 3. `kind` is the column's (financialColumnPeriod), not the list's.
+ */
+export function financialColumnMonths(statement: FinancialTableStatement, kind: FinancialPeriod): number {
+  if (kind === "annual" || statement.date === "TTM") return 12;
+  return statementPeriodMonths(statement) ?? 3;
+}
+
 /** An annual balance sheet can lead with a newer interim position. */
 export function financialColumnPeriod(statement: FinancialTableStatement, period: FinancialPeriod, annualDates: ReadonlySet<string>): FinancialPeriod {
   return period === "annual" && (statement.date === "TTM" || annualDates.has(statement.date)) ? "annual" : "quarterly";

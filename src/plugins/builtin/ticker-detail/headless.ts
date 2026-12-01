@@ -21,7 +21,7 @@ import {
 } from "../../../utils/price-history-integrity";
 import { indexBarVolume } from "../../../market-data/market/index-level";
 import {
-  buildFinancialTableModel, financialColumnLabel, financialColumnPeriod, financialGrowthNotice, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
+  buildFinancialTableModel, financialColumnLabel, financialColumnMonths, financialColumnPeriod, financialGrowthNotice, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
   financialReportHeader, financialStatementPeriods, financialSubTabFields, formatFinancialAmount, isPerShareFinancialRow, notInYetNote, receiptShareCountLabel, trailingNotInYetNote,
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
@@ -433,12 +433,14 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     };
   }) ?? [];
   const asOf = newestPeriodEnd(dates);
-  // A figure read from the company's own filings carries where: the filing at its page, or a quarter's two years to date.
-  const figureSources: string[] = [];
+  // A figure read from the company's own filings carries where: the filing at its page, or a quarter's two years
+  // to date. JSON has it on the cell (`cells[].source`) and CSV in the row's export_notes; the text report leaves
+  // it out, its results line already naming the announcements.
+  const rowSources = new Map<string, string[]>();
   const sourceOf = (field: string | undefined, index: number) => {
     const statement = table?.statements[index];
     if (!field || !statement) return null;
-    return filedFigureSource(statement, field, financialColumnPeriod(statement, requestedPeriod, annualDates) === "annual" ? 12 : 3);
+    return filedFigureSource(statement, field, financialColumnMonths(statement, financialColumnPeriod(statement, requestedPeriod, annualDates)));
   };
   const rows = table?.rows.map((row) => {
     const figure = statementFigure(row);
@@ -451,7 +453,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
         const source = sourceOf(field, index);
         if (source && dates[index]) {
           const line = (FILL_FIELDS as Record<string, string>)[source.field] ?? row.label.toLowerCase();
-          figureSources.push(filedFigureSourceText(source, dates[index]!.period, line, dates[index]!.currency));
+          rowSources.set(row.id, [...rowSources.get(row.id) ?? [], filedFigureSourceText(source, dates[index]!.period, line, dates[index]!.currency)]);
         }
         return {
           date: dates[index]?.date ?? "", value: cell.value ?? null,
@@ -490,12 +492,13 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   return {
     rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
-    ...(basisNote ? { rowNote: () => basisNote, textNotices: [...notices, basisNote] } : {}),
+    ...(basisNote || rowSources.size > 0 ? { rowNote: (row) => [basisNote, ...rowSources.get(String(row.id)) ?? []].filter(Boolean).join(" ") || undefined } : {}),
+    ...(basisNote ? { textNotices: [...notices, basisNote] } : {}),
     // Each exported row names its unit, the statements' period and the newest period end it runs to.
     rowUnitKey: "unit", rowAsOfKey: "periodEnd", interval: requestedPeriod,
     // The report closes with how old its latest period is, how far back its periods go, and how to read further.
     notes: [...notInYet ? [notInYet] : [], ...newerRelease ? [newerRelease] : [], ...announced, ...stale ? [stale] : [], ...filled ? [filled] : [],
-      ...new Set(figureSources), ...offering ? [offering] : [],
+      ...offering ? [offering] : [],
       ...statementHistoryNotes(requestedPeriod, periodDates, symbol, await reportOlderStatements(ctx, symbol, requestedPeriod, periodDates)),
       ...table?.subTab.key === "cashflow" ? [CASH_FLOW_NOTE] : [], ...dateSourceNotes(dates)],
     metadata: {
