@@ -174,6 +174,13 @@ function isPromptNode(node: RemoteUiNodeSnapshot | undefined): boolean {
 
 const PROMPT_OPEN = "A Gloom confirmation is open; the assistant cannot act on it.";
 const TARGET_CHANGED = "What the call pointed at changed while the person decided, so it did not run. Read the state again and retry.";
+/**
+ * A node id `ui://tree` does not list: unknown, gone, or in a tab behind the
+ * one shown. One answer for all of them, so what is behind a tab cannot be
+ * found by trying ids.
+ */
+const NOT_ON_SCREEN = "That control is not on screen.";
+const NO_MATCH_ON_SCREEN = "No control on screen matches.";
 
 /** A UI call the policy refuses outright, before anything is asked. */
 export class UiCallRefusal extends Error {
@@ -251,10 +258,11 @@ async function readUiTree(read: ReadResource): Promise<RemoteUiNodeSnapshot[]> {
 /**
  * Whether a UI action runs something rather than only moving, selecting or
  * typing. A plain menu's `select` runs the item it picks (a pane's action
- * menu); a select field's menu only picks a value.
+ * menu); a select field's menu only picks a value. A control the screen does
+ * not show could be either, so it counts as one that runs something.
  */
 function actionRunsSomething(node: RemoteUiNodeSnapshot | undefined, action: string): boolean {
-  if (!LOCAL_UI_ACTIONS.has(action)) return true;
+  if (!node || !LOCAL_UI_ACTIONS.has(action)) return true;
   return action === "select" && node?.role === "menu" && (node.metadata?.selection ?? "none") === "none";
 }
 
@@ -368,19 +376,12 @@ interface TargetDescription {
  * fields the assistant set beside it (fieldsSet).
  */
 async function describeTarget(
-  node: RemoteUiNodeSnapshot | undefined,
+  node: RemoteUiNodeSnapshot,
   action: string,
   input: unknown,
   { read, nodes, edits }: { read: ReadResource; nodes: RemoteUiNodeSnapshot[]; edits?: FieldEdits },
 ): Promise<TargetDescription> {
   const inputLine = input !== undefined ? [{ label: "Input", value: shortValue(input) }] : [];
-  if (!node) {
-    return {
-      title: action === "press" ? "Press a control" : `Run "${shortValue(action)}" on a control`,
-      lines: [{ label: "Control", value: "none visible yet" }, ...inputLine],
-      fingerprint: "",
-    };
-  }
   const detail = await readNodeDetail(node.id, read);
   const paneTitle = typeof detail?.paneTitle === "string" && detail.paneTitle.trim() ? shortValue(detail.paneTitle) : null;
   const metadata = isRecord(detail?.metadata) ? detail.metadata : node.metadata;
@@ -406,7 +407,8 @@ async function describeTarget(
  * (`local-ui`, `navigation`), for every assistant that drives the app: the
  * terminal relay and Ask Gloom. Null for any other policy, which the caller
  * applies as the table says. Throws UiCallRefusal for a call that may not run
- * at all: one aimed at a confirmation prompt, or any while one is open.
+ * at all: one aimed at a confirmation prompt or at a control not on screen, or
+ * any while a prompt is open.
  */
 export async function planUiCall(
   operation: string,
@@ -435,13 +437,15 @@ async function planLocalUiCall(
   const find = async () => (await look()).target;
   const { nodes, target } = await look();
   if (promptOpen || isPromptNode(target)) throw new UiCallRefusal("not_allowed", PROMPT_OPEN);
-  if (action === "setValue" && target && EDITABLE_FIELD_ROLES.has(target.role)) edits?.note(target.id, input.input);
+  // Only what is on screen can be described to the person, or set for a press to send.
+  if (!target) throw new UiCallRefusal("invalid_input", operation === "ui.invoke" ? NOT_ON_SCREEN : NO_MATCH_ON_SCREEN);
+  if (action === "setValue" && EDITABLE_FIELD_ROLES.has(target.role)) edits?.note(target.id, input.input);
   if (!actionRunsSomething(target, action)) {
     return {
       confirm: null,
       // Nothing was asked, so it runs only if it still runs nothing: the
-      // control may have appeared, or a select field's menu given way to a
-      // plain one, since the screen was read.
+      // control may have gone, or a select field's menu given way to a plain
+      // one, since the screen was read.
       recheck: async (open) => {
         const now = await find();
         if (open || isPromptNode(now)) return PROMPT_OPEN;
@@ -455,6 +459,7 @@ async function planLocalUiCall(
     recheck: async (open) => {
       const screen = await look();
       if (open || isPromptNode(screen.target)) return PROMPT_OPEN;
+      if (!screen.target) return TARGET_CHANGED;
       const current = await describeTarget(screen.target, action, input.input, { read, nodes: screen.nodes, edits });
       return current.fingerprint === asked.fingerprint ? null : TARGET_CHANGED;
     },
