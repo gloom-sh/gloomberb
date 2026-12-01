@@ -13,8 +13,8 @@ const depth: PerpDepthPayload = { ...envelope, history: [], sources: [],
   rows: [book("binance", "BTCUSDT", "2026-12-01T20:15:00.000Z", 0.012), book("hyperliquid", "BTC", "2026-12-01T20:21:00.000Z", 0.05)] };
 const liquidations: PerpLiquidationsPayload = { ...envelope, from: "2026-11-24T20:21:00.000Z", collectingSince: "2026-10-01T00:00:00.000Z", hourly: [], streams: [],
   totals: { long24h: 2e6, short24h: 1e6, long7d: 9e6, short7d: 5e6, count24h: 30, count7d: 140 },
-  markets: [{ marketId: "okx:BTC-USDT-SWAP", venue: "okx", symbol: "BTC-USDT-SWAP", long24h: 2e6, short24h: 1e6, long7d: 9e6, short7d: 5e6, count24h: 30, count7d: 140, lastEventAt: "2026-12-01T19:58:00.000Z" }],
-  largest: [{ marketId: "binance:BTCUSDT", venue: "binance", symbol: "BTCUSDT", side: "long", priceKind: "fill", price: 85_900, quantity: 3, notionalUsd: 257_700, eventAt: "2026-12-01T18:02:00.000Z", receivedAt: "2026-12-01T18:02:01.000Z" }],
+  markets: [{ marketId: "okx:BTC-USDT-SWAP", venue: "okx", symbol: "BTC-USDT-SWAP", dex: "", quoteCurrency: "USDT", long24h: 2e6, short24h: 1e6, long7d: 9e6, short7d: 5e6, count24h: 30, count7d: 140, lastEventAt: "2026-12-01T19:58:00.000Z" }],
+  largest: [{ marketId: "binance:BTCUSDT", venue: "binance", symbol: "BTCUSDT", dex: "", side: "long", priceKind: "fill", price: 85_900, quantity: 3, notionalUsd: 257_700, eventAt: "2026-12-01T18:02:00.000Z", receivedAt: "2026-12-01T18:02:01.000Z" }],
 } as PerpLiquidationsPayload;
 
 const load = (tab: string) => perpsHeadless.load({ rawArgument: "BTC", argument: "BTC", symbols: [], options: { tab } }, {
