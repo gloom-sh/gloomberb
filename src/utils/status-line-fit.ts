@@ -18,13 +18,16 @@ const CLAUSE = "[^·()]*[^·()\\s]";
 
 /**
  * What a line says its data is not, or what is wrong with it: a negation to the end of its clause (`not a live feed`),
- * a delay (`15 min delayed`, `15-20 min delayed`, `up to 2 h delayed`, `live and 15 min delayed`), stale rows (`stale`,
+ * a delay (`15 min delayed`, `15-20 min delayed`, `up to 2 h delayed`, `live and 15 min delayed`, a dataset's `lag 2
+ * days`), stale rows (`stale`,
  * `2 of 16 stale`, `2 stale`, `SMH stale`), nominal prices (`1 of 3 nominal`) and a saved copy shown in place of a
  * refresh (`couldn't refresh; saved copy from 21:49 UTC`, `saved copy`).
  */
 const QUALIFIER = [
   `\\b(?:not|never)\\b${CLAUSE}`,
   `(?:\\blive and )?(?:\\b(?:up to )?\\d+(?:[–-]\\d+)? (?:min|h|days?) )?\\bdelayed\\b`,
+  // How far a dataset's newest observation lags the reading (`lag 2 days`, `lag 6d`): a delay too.
+  `\\blag \\d+(?:d\\b| days?\\b)`,
   `(?:${COUNT}|\\b[A-Z0-9][A-Z0-9.:=^/-]* )?\\bstale\\b`,
   // Only at a clause's end: `nominal` that names a series (`nominal GDP`, `(nominal)`) qualifies nothing.
   `(?:${COUNT})?\\bnominal\\b(?=$|\\s*[·,;])`,
@@ -55,7 +58,7 @@ function cutsKeptSpan(text: string, index: number): boolean {
 }
 
 /** Whether `text` states a date, a time or a qualifier: a status, which shortens by statusLineShortenings. */
-export function statesStatus(text: string): boolean {
+function statesStatus(text: string): boolean {
   return keptSpans(text).length > 0;
 }
 
@@ -151,11 +154,12 @@ export function wordCuts(text: string, keepSpans = false): string[] {
 /**
  * Every shorter form of a status line, longest first: its cuts (statusLineCuts), then the shortest of them cut after a
  * whole word (`30 Nov 2026…`), so even a row too narrow for the date beside its qualifier still shows the date, not
- * the words before it (`Source: IMF PortWatch…`).
+ * the words before it (`Source: IMF PortWatch…`). Each still states a date, a time or a qualifier: a cut before the
+ * only one (`3…` of `3 not shown`) is no shorter form of a status, and a line with none has no shorter forms.
  */
 export function statusLineShortenings(text: string): string[] {
   const cuts = statusLineCuts(text);
-  return [...cuts, ...wordCuts(cuts.at(-1) ?? text, true)];
+  return [...cuts, ...wordCuts(cuts.at(-1) ?? text, true)].filter(statesStatus);
 }
 
 /**

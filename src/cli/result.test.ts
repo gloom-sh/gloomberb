@@ -343,7 +343,9 @@ describe("serializeCliResult", () => {
       .toEqual(["Sun 22 Nov 2026 · couldn't refresh; saved copy from 21:49 UTC · regular session opens Mon 13:30 UTC",
         "22 Nov 2026 · couldn't refresh; saved copy from 21:49 UTC · regular session opens Mon 13:30 UTC",
         "22 Nov 2026 · couldn't refresh; saved copy from 21:49 UTC"]);
-    expect(statusLineCuts("Sun 22 Nov 2026 · lag 2 days · stale")).toEqual(["Sun 22 Nov 2026 · stale", "22 Nov 2026 · stale"]);
+    // A dataset's lag is a delay: it stays beside the date with what else qualifies it.
+    expect(statusLineCuts("Sun 22 Nov 2026 · lag 2 days · stale")).toEqual(["22 Nov 2026 · lag 2 days · stale"]);
+    expect(statusLineCuts("Source: DTCC · observed Sun 4 Oct · lag 6d · markets closed").at(-1)).toBe("4 Oct · lag 6d");
     // An aside goes only where it says what the data is: a delay or a negation in one stays.
     expect(statusLineCuts("Sun 22 Nov 2026 close (15 min delayed) · markets closed").at(-1)).toBe("22 Nov 2026 close (15 min delayed)");
     expect(statusLineCuts("Retrieved Sun 22 Nov 2026 · quotes (not live) · prices (daily data)"))
@@ -378,6 +380,11 @@ describe("serializeCliResult", () => {
     expect(text(staleBoard)).toBe("16 names 9 Nov · 2 of 16 stale");
     expect(text(fitPaneFooterInfo([{ id: "count", parts: [{ text: "429 names" }] }, { id: "hint", parts: [{ text: "sorted by market value" }] }], 30)))
       .toBe("429 names sorted by market…");
+    // A hint whose only kept words are a negation (`3 not shown`) is no status: no `3…` stub, it shows half or goes.
+    const hidden = (width: number) => text(fitPaneFooterInfo([{ id: "count", parts: [{ text: "429 names" }] }, { id: "hidden", parts: [{ text: "3 not shown" }] }], width));
+    expect(hidden(17)).toBe("429 names");
+    expect(hidden(24)).toBe("429 names 3 not shown");
+    expect(statusLineWithin(["3 not shown"], 4)).toBe("3 not shown");
   });
 
   test("a board mixing live and delayed quotes says both, and a delayed list says how far behind it is", () => {
