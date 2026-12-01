@@ -821,7 +821,11 @@ function HeaderMarketSummary({ nativePaneChrome, width }: { nativePaneChrome: bo
   const colors = useThemeColors();
   const dispatch = useAppDispatch();
   const summary = useMarketSummary();
-  const fit = resolveMarketSummaryFit({ available: width, ...marketSummaryWidths(summary), marketOpen: summary.marketOpen });
+  // The terminal keeps a shut market's state over the quote's move. The desktop keeps the move first, as it keeps its
+  // market slot (chrome.ts): it draws the state bold, wider than the cells counted here.
+  const fit = resolveMarketSummaryFit({
+    available: width, ...marketSummaryWidths(summary), stateOverMove: !nativePaneChrome && !summary.marketOpen,
+  });
   const openPicker = useCallback(() => {
     dispatch({ type: "SET_COMMAND_BAR", open: true, query: "", launch: { kind: "ticker-search", query: "", payload: HEADER_MARKET_SEARCH } });
   }, [dispatch]);
