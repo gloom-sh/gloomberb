@@ -228,7 +228,8 @@ export function cloudCdsPath(params: CloudCdsParams = {}): string {
 }
 
 export function cloudCdsHistoryPath(params: CloudCdsHistoryParams): string {
-  return queryPath("/cloud/credit/cds/history", { issuer: params.issuer.trim(), days: params.days });
+  // `upfrontDays`: the days of a line quoted upfront that only points read, with no spread, are sent too.
+  return queryPath("/cloud/credit/cds/history", { issuer: params.issuer.trim(), days: params.days, upfrontDays: 1 });
 }
 
 /** `/cloud/credit/cdx` or `/cloud/credit/sovr`. */

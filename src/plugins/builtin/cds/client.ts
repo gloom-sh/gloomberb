@@ -250,17 +250,20 @@ export async function loadCdsSpreadHistory(
   fetchHistory: CdsHistoryFetch = (params) => apiClient.getCloudCdsHistory(params),
 ): Promise<CdsSpreadHistory> {
   const response = await fetchHistory({ issuer, days: CDS_SPREAD_HISTORY_DAYS });
-  const points = (response.points ?? [])
-    .filter((point) => /^\d{4}-\d{2}-\d{2}$/.test(point.date) && Number.isFinite(point.spreadBp))
-    .toSorted((left, right) => left.date.localeCompare(right.date));
   const upfrontPts = finiteOrNull(response.upfrontPts);
+  const upfront = response.quote === "upfront" && upfrontPts != null;
+  // A day of a line quoted upfront that only points read has no spread, and is kept by its points.
+  const points = (response.points ?? [])
+    .filter((point) => /^\d{4}-\d{2}-\d{2}$/.test(point.date)
+      && (Number.isFinite(point.spreadBp) || (upfront && point.spreadBp === null && Number.isFinite(point.upfrontPts))))
+    .toSorted((left, right) => left.date.localeCompare(right.date));
   return {
     issuer: response.issuer,
     points,
     change1W: finiteOrNull(response.change1W),
     change1M: finiteOrNull(response.change1M),
     // A server before points upfront, or a level it could not convert, stays in bp.
-    ...(response.quote === "upfront" && upfrontPts != null ? {
+    ...(upfront ? {
       quote: "upfront" as const,
       couponBp: finiteOrNull(response.couponBp),
       upfrontPts,
