@@ -8,7 +8,8 @@ import type {
 } from "../../../api-client/disclosures";
 import { useAsyncResource } from "../../../public/react";
 import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT } from "./exchange-filings";
-import { useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
+import { useNoQuoteEnding, useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
+import { noQuoteLastTradeNote } from "../../../tickers/listing-fate";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { useShortcut } from "../../../react/input";
 import { isPlainKey } from "../../../utils/keyboard";
@@ -614,7 +615,12 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   useEffect(() => {
     setVisibleCount(SEC_FILING_PAGE_SIZE);
   }, [ticker?.metadata.ticker, ticker?.metadata.exchange, formsSetting, formGroup, issuerCik, showSupplements]);
-  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing");
+  const feedFailure = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
+  // A listing that stopped trading with no quote (STPP, a retired note) is one the SEC's ticker list no longer has:
+  // its failed read is no filings on record for it, said with when it last traded, as `quote` says it.
+  const { ended, pending: endedPending } = useNoQuoteEnding(ticker, !!feedFailure && issuerFilings.length === 0);
+  const endedNote = ended && ticker ? `${noQuoteLastTradeNote(parsePublicTickerKey(ticker.metadata.ticker).symbol, ended)}.` : null;
+  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing" || (!!feedFailure && endedPending));
   // A restored or shared open filing can sit past the first page, or be gone
   // from the feed entirely; one opened from another pane can sit behind a
   // filter, or be another company's.
@@ -642,7 +648,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       if (index >= visibleCount) setVisibleCount(Math.ceil((index + 1) / SEC_FILING_PAGE_SIZE) * SEC_FILING_PAGE_SIZE);
     }
   }, [timeline, isSupplement, filtered, formFilings, host, listSettled, openItemId, scopedFilings, setFormGroup, setIssuer, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
-  const error = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
+  const error = endedNote ? null : feedFailure;
   // Hosted, the only filings source is Gloom Cloud, which needs an account.
   const authWall = !localLoading && !localRows.length && (!!localKind || formFilings.length === 0) && (isCloudSessionRequired(error) || isCloudSessionRequired(localError));
 
@@ -871,6 +877,9 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   // The fund view keeps its facts and query bar over an empty or failed filings list, which says why in the table.
   const feedError = localError ?? error;
   if (!forms && !hasLocalForms && feedError && formFilings.length === 0 && !localRows.length) return <EmptyState title="Filings unavailable." message={feedError} />;
+  if (endedNote && formFilings.length === 0 && !localRows.length) {
+    return withFacts(<EmptyState title={tf("No SEC filings on record for {symbol}.", { symbol: displayTickerKey(ticker.metadata.ticker) })} message={endedNote} />);
+  }
   if (!forms && !hasLocalForms && formFilings.length === 0 && !localRows.length) {
     // A company from abroad that files nothing with the SEC says so and links its exchange's announcements, as `filings` does.
     if (equityAbroad) {

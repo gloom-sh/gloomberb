@@ -27,7 +27,7 @@ import { resolveTickerFinancialsQuoteState } from "../quotes/resolution";
 import { couldQuoteHavePrintedSince } from "../quotes/freshness";
 import { measurePerf } from "../../utils/perf-marks";
 import { startTickerChangeLookup, type TickerChangeLookup } from "../../tickers/ticker-changes";
-import { fateListing, loadListingFate, NO_FATE, type ListingFate } from "../../tickers/listing-fate";
+import { fateListing, loadListingFate, loadNoQuoteLastTraded, NO_FATE, type ListingFate, type NoQuoteLastTrade } from "../../tickers/listing-fate";
 import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
 import { hasUsablePriceHistory, normalizePriceHistory } from "../../utils/price-history";
 import { fxFreshUntil } from "../../utils/fx-market-hours";
@@ -199,6 +199,8 @@ export class MarketDataCoordinator {
    * (`reloadAfterOutage`).
    */
   private readonly reloads = new Map<string, RememberedReload>();
+  /** `loadNoQuoteEnding` answers, one per listing. */
+  private readonly noQuoteEndings = new Map<string, Promise<NoQuoteLastTrade | null>>();
   private reloadsPruneAt = REMEMBERED_RELOADS_PRUNE_AT;
   /** When the last sweep after an outage ran, and the one waiting out OUTAGE_RELOAD_MIN_INTERVAL_MS. */
   private lastOutageSweepAt = Number.NEGATIVE_INFINITY;
@@ -526,6 +528,26 @@ export class MarketDataCoordinator {
     if (!listing) return NO_FATE;
     const quote = this.loadQuote(instrument).then(resolveEntryData, logFailure("market-data.coordinator.index", "Loading a listing fate quote failed", null));
     return loadListingFate(listing, this.dataProvider, { quote, changes: this.lookupTickerChanges(instrument) });
+  }
+
+  /**
+   * When a listing with no quote last traded (`loadNoQuoteLastTraded`), as
+   * `quote`, `ticker` and `history` say it ("STPP last traded 2020-07-16; no
+   * longer listed"): null for one that has a quote, traded within the month,
+   * or is a broker's contract. Read once per listing for every pane that asks.
+   */
+  loadNoQuoteEnding(instrument: InstrumentRef): Promise<NoQuoteLastTrade | null> {
+    const listing = fateListing(instrument);
+    if (!listing) return Promise.resolve(null);
+    const key = `${listing.symbol}\u001f${listing.exchange}`;
+    let pending = this.noQuoteEndings.get(key);
+    if (!pending) {
+      pending = this.loadQuote(instrument)
+        .then(resolveEntryData, logFailure("market-data.coordinator.index", "Loading a stopped listing's quote failed", null))
+        .then((quote) => quote ? null : loadNoQuoteLastTraded(listing, this.dataProvider));
+      this.noQuoteEndings.set(key, pending);
+    }
+    return pending;
   }
 
   /**
