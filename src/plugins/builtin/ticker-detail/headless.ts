@@ -77,7 +77,7 @@ import { periodBaseText } from "../../../market-data/market/period-return";
 import { loadReturnSeries } from "./data-panes/returns-history";
 import { CLOSING_PRINT_PENDING_TEXT } from "../../../time-series/official-close";
 import { statementTradingBasisNote } from "../../../market-data/statement-split-basis";
-import { regularSessionValuationStamp, valuationPriceText } from "../../../market-data/quotes/regular-session-valuation";
+import { regularSessionValuationStamp, valuationColumnsPriceNote, valuationPriceFooter } from "../../../market-data/quotes/regular-session-valuation";
 import {
   closedHistoryBarDay, formingHistoryBar, HISTORY_DEFAULT_RANGE, historyBarDate, historyBarSize, historyBarSizeWord, historyDateHeader, isDailyOrLongerBar,
   type HistoryBarSize,
@@ -697,9 +697,7 @@ async function loadRatioReport(
   const tradingBasisNotice = tab.key === "valuation" && table ? statementTradingBasisNote(table.periods.map(({ statement }) => statement)) : null;
   // The newest column is priced today, not at its period end: when, and on what feed, apart from the period it divides.
   const priceStamp = tab.key === "valuation" && table?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials.quote) : null;
-  const priceNote = priceStamp
-    ? `The first column is priced at ${valuationPriceText(priceStamp)}; the others at the close on or before each period end.`
-    : null;
+  const priceNote = priceStamp ? valuationColumnsPriceNote(priceStamp) : null;
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : []] : [];
   return {
     rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
@@ -711,7 +709,7 @@ async function loadRatioReport(
     ...(tab.key === "valuation" && hasRequestedStatements && !history?.length ? { complete: false } : {}),
     // Each exported row names its unit, the statements' period and the newest period end it runs to.
     rowUnitKey: "unit", rowAsOfKey: "periodEnd", interval: period,
-    ...priceStamp ? { freshness: { note: `price ${priceStamp.close ? "close " : ""}${priceStamp.at}${priceStamp.feed ? `, ${priceStamp.feed}` : ""}` } } : {},
+    ...priceStamp ? { freshness: { note: valuationPriceFooter(priceStamp) } } : {},
     notes: [
       ...priceNote ? [priceNote] : [],
       ...[table ? notInYetNote(table.notInYet ?? [], FINANCIAL_SUB_TABS[0]!, period, yearEndMonth)

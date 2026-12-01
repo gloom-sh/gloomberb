@@ -47,6 +47,7 @@ import { nearParCoinPriceDigits } from "../../../market-data/market/format";
 import { parseChartSpec } from "./chart-spec";
 import { paneSchemas } from "./headless-schema";
 import { barHistoryFreshness, DAILY_CLOSES, quoteObservation, REPORTED_DATA } from "../shared/report-freshness";
+import { regularSessionValuationStamp, valuationPriceFooter } from "../../../market-data/quotes/regular-session-valuation";
 import type { BarPeriodToDate } from "../../../market-data/market/bar-period";
 import { closedHistoryBarDay, formingHistoryBar } from "../ticker-detail/data-panes/history-bars";
 import { quoteTradingDay } from "../../../market-data/quotes/day-range";
@@ -383,6 +384,32 @@ function seriesAttribution(series: readonly HeadlessSeries[]): Pick<HeadlessPane
  * capability series alone (CHOKE's vessel transits) is a dataset, dated by its
  * newest observation and how far behind that is.
  */
+/**
+ * When a valuation series' newest point is priced: a multiple of reported figures runs to today at the listing's
+ * quote, not at a period end or a daily close, so the footer names that price's time and feed apart from the
+ * periods (`price 2026-12-01 14:48 UTC, 15 min delayed`). Several listings priced at different times name the
+ * span (`prices 2026-12-01 14:48 to 14:50 UTC, 15 min delayed`). Null when no series ends at its quote.
+ */
+function valuationQuoteNote(series: readonly HeadlessSeries[], spec: ChartSpec, quotes: ReadonlyMap<string, Quote>): string | null {
+  const stamps = series.flatMap((entry) => {
+    const source = spec.series.find((candidate) => candidate.id === entry.id)?.source;
+    const quote = quotes.get(entry.id);
+    const last = entry.points.at(-1);
+    if (source?.kind !== "security" || !source.fieldId.startsWith("valuation.") || !quote || !last) return [];
+    if (new Date(last.date).getTime() !== quote.lastUpdated) return [];
+    const stamp = regularSessionValuationStamp(quote);
+    return stamp ? [{ stamp, time: quote.lastUpdated }] : [];
+  }).sort((a, b) => a.time - b.time);
+  if (!stamps.length) return null;
+  const first = stamps[0]!, last = stamps.at(-1)!;
+  if (first.stamp.at === last.stamp.at || stamps.length === 1) return valuationPriceFooter(first.stamp);
+  const feeds = [...new Set(stamps.map(({ stamp }) => stamp.feed ?? ""))];
+  const sameDay = first.stamp.at.slice(0, 10) === last.stamp.at.slice(0, 10);
+  const end = sameDay ? last.stamp.at.slice(11) : last.stamp.at;
+  const kind = stamps.every(({ stamp }) => stamp.close) ? "closes" : "prices";
+  return `${kind} ${first.stamp.at.replace(/ UTC.*$/, "")} to ${end}${feeds.length === 1 && feeds[0] ? `, ${feeds[0]}` : ""}`;
+}
+
 /** What a chart of one past session's intraday bars is, said after its date. */
 const PAST_SESSION_TEXT = "intraday bars of a past session";
 
@@ -408,7 +435,9 @@ function chartFreshness(
   const dataset = isDatasetChart(spec);
   if (!series.length || resolutions.some((resolution) => !resolution)) {
     const dates = resolutions.some(Boolean) ? mixedChartDates(series, spec, quoteTimes) : periodChartDates(series, spec);
-    return { ...REPORTED_DATA, basis: "reported and published data", ...(dataset ? { dataset } : {}), ...dates, ...seriesAttribution(series) };
+    const priced = valuationQuoteNote(series, spec, quotes);
+    return { ...REPORTED_DATA, basis: "reported and published data", ...(dataset ? { dataset } : {}), ...dates, ...seriesAttribution(series),
+      ...(priced ? { note: priced } : {}) };
   }
   const coarsest = resolutions.reduce((worst, resolution) => (
     order.indexOf(resolution!) > order.indexOf(worst!) ? resolution : worst

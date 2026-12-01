@@ -82,6 +82,16 @@ export function valuationPriceText(stamp: ValuationPriceStamp): string {
   return stamp.close ? `the ${stamp.at} close` : `the ${stamp.at} price${stamp.feed ? ` (${stamp.feed})` : ""}`;
 }
 
+/** "price 2026-12-01 19:45 UTC, 15 min delayed", "price close 2026-11-30 21:00 UTC": a report footer's word on it. */
+export function valuationPriceFooter(stamp: ValuationPriceStamp): string {
+  return `price ${stamp.close ? "close " : ""}${stamp.at}${stamp.feed ? `, ${stamp.feed}` : ""}`;
+}
+
+/** What a table of period multiples whose newest column is priced today says of its prices. */
+export function valuationColumnsPriceNote(stamp: ValuationPriceStamp): string {
+  return `The first column is priced at ${valuationPriceText(stamp)}; the others at the close on or before each period end.`;
+}
+
 function scaled(value: number | undefined, ratio: number): number | undefined {
   return value != null && Number.isFinite(value) ? value * ratio : value;
 }
