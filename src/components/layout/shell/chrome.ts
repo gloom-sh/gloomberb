@@ -22,16 +22,18 @@ const COMMAND_SURFACE_MIN_WIDTH = { native: 46, terminal: 42 };
  *   42  the exchange's state and the market ("NYSE closed  S&P 500 6,843 +0.20%")
  *   31  a short state and the market
  *   24  the bare state and a wide name's level ("closed  Hang Seng 24,533"),
- *       for which the prompt gives up to 3 columns of its comfort width: a
- *       level with no state beside it reads as live while the market is shut
- *       (80 columns showed `Hang Seng 22,902` with HKEX closed)
+ *       for which the terminal's prompt gives up to 3 columns of its comfort
+ *       width: a level with no state beside it reads as live while the market
+ *       is shut (80 columns showed `Hang Seng 22,902` with HKEX closed). Not
+ *       on the desktop, whose bold state runs wider than its cells and cut
+ *       the update status beside Windows' caption buttons at 640 px.
  *   21  the market alone, a wide name or level (`Hang Seng 24,533`) without its move
  *
  * Steps rather than a share of the window: a reserve of, say, 18 columns is
  * too narrow for anything and would waste all 18.
  */
-const HEADER_MARKET_TIERS: ReadonlyArray<{ columns: number; promptComfort?: number }> = [
-  { columns: 42 }, { columns: 31 }, { columns: 24, promptComfort: 45 }, { columns: 21 },
+const HEADER_MARKET_TIERS: ReadonlyArray<{ columns: number; promptComfort?: number; terminalOnly?: boolean }> = [
+  { columns: 42 }, { columns: 31 }, { columns: 24, promptComfort: 45, terminalOnly: true }, { columns: 21 },
 ];
 /**
  * The most the cluster takes from room the prompt and the update status leave
@@ -53,9 +55,10 @@ function headerPromptUpdateColumns(termWidth: number): number {
  * Columns the market cluster gets, from the terminal width alone: a reserve
  * that tracked the quote would resize the prompt every time SPY ticked.
  */
-function headerMarketColumns(termWidth: number, left: number, updateColumns: number): number {
+function headerMarketColumns(termWidth: number, left: number, updateColumns: number, nativePaneChrome?: boolean): number {
   const spare = (comfort: number) => termWidth - left - updateColumns - comfort;
-  return HEADER_MARKET_TIERS.find((tier) => tier.columns <= spare(tier.promptComfort ?? HEADER_PROMPT_COMFORT_WIDTH))?.columns ?? 0;
+  return HEADER_MARKET_TIERS.find((tier) => !(tier.terminalOnly && nativePaneChrome)
+    && tier.columns <= spare(tier.promptComfort ?? HEADER_PROMPT_COMFORT_WIDTH))?.columns ?? 0;
 }
 
 export function resolveAppHeaderHeightCells(options: { titleBarOverlay?: boolean; cellHeightPx?: number }): number {
@@ -114,7 +117,7 @@ export function resolveHeaderPromptGeometry(options: {
     : 0;
   const left = leadingInset + 1;
   const updateReserve = headerPromptUpdateColumns(termWidth);
-  const marketReserve = headerMarketColumns(termWidth, left, updateReserve);
+  const marketReserve = headerMarketColumns(termWidth, left, updateReserve, nativePaneChrome);
   const width = Math.max(
     HEADER_PROMPT_MIN_WIDTH,
     Math.min(
