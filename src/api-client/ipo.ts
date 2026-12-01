@@ -112,7 +112,8 @@ export interface IpoCalendarPayload {
  */
 export interface IpoCalendarParams {
   region?: IpoRegion;
-  status?: IpoStatus;
+  /** One stage, or several (sent comma-separated). */
+  status?: IpoStatus | readonly IpoStatus[];
   /** Company (in either script) or symbol the deals' names contain. */
   q?: string;
   /** First listing date, YYYY-MM-DD. */

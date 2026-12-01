@@ -604,12 +604,11 @@ export function formatIpoReturn(returnPct: number | null | undefined): string {
   return `${returnPct > 0 ? "+" : ""}${fixed}%`;
 }
 
-const MS_PER_DAY = 86_400_000;
-
 /**
- * "23 Oct" for dates near today, which is nearly every row on a calendar;
- * "7 May 2026" for anything more than half a year off, where the year
- * matters. Always the day: a listing or a lock-up is dated to it.
+ * "23 Oct" for a date in this year, which is nearly every row on a calendar;
+ * "6 Jan 2027" for any other year, so a list that runs past New Year (or a
+ * recent listing from last December) never reads as this year's. Always the
+ * day: a listing or a lock-up is dated to it.
  */
 export function formatIpoDate(value: string | null, now = new Date()): string {
   if (!value) return MISSING;
@@ -617,7 +616,7 @@ export function formatIpoDate(value: string | null, now = new Date()): string {
   if (!Number.isFinite(date.getTime())) return MISSING;
   const month = date.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
   const day = `${date.getUTCDate()} ${month}`;
-  return Math.abs(date.getTime() - now.getTime()) <= 183 * MS_PER_DAY ? day : `${day} ${date.getUTCFullYear()}`;
+  return date.getUTCFullYear() === now.getUTCFullYear() ? day : `${day} ${date.getUTCFullYear()}`;
 }
 
 /** "~2026-11-02": when a deal's lock-up is estimated to end; "—" without an estimate. */
