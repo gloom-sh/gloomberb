@@ -154,6 +154,8 @@ export function mapQuote(
     rangeWidened: quote.rangeWidened === true ? true : undefined,
     // No live quote: the close of the latest daily bar of this session.
     dailyClose: readDailyClose(quote.dailyClose),
+    // Nothing traded: the price is the venue's nominal close of this session.
+    nominalPrice: readNominalPrice(quote.nominalPrice),
     bid: normalizePriceValueByDivisor(quote.bid, divisor),
     ask: normalizePriceValueByDivisor(quote.ask, divisor),
     // The book's own stamp, only beside a book: never borrowed from the trade.
@@ -224,6 +226,19 @@ export function mapQuote(
 function readDailyClose(value: unknown): Quote["dailyClose"] {
   const session = value && typeof value === "object" ? (value as { session?: unknown }).session : undefined;
   return typeof session === "string" && /^\d{4}-\d{2}-\d{2}$/.test(session) ? { session } : undefined;
+}
+
+/**
+ * A nominal price's session and the last session traded in, exchange-local
+ * `YYYY-MM-DD` dates (`lastTraded` null when the bars reach back to none);
+ * anything else is no nominal price.
+ */
+function readNominalPrice(value: unknown): Quote["nominalPrice"] {
+  if (!value || typeof value !== "object") return undefined;
+  const { session, lastTraded } = value as { session?: unknown; lastTraded?: unknown };
+  const day = (text: unknown): text is string => typeof text === "string" && /^\d{4}-\d{2}-\d{2}$/.test(text);
+  if (!day(session) || !(lastTraded === null || day(lastTraded))) return undefined;
+  return { session, lastTraded };
 }
 
 /**

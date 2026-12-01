@@ -493,6 +493,8 @@ export function resolveCanonicalQuote(
     ...(rangeProvider?.rangeWidened ? { rangeWidened: true } : {}),
     // Said of the price, so it comes with it.
     dailyClose: priceProvider?.dailyClose,
+    // So is a price nothing traded at being the venue's nominal close of its session.
+    nominalPrice: priceProvider?.nominalPrice,
     marketCap: resolved.marketCap as Quote["marketCap"],
     volume: resolved.volume as Quote["volume"],
     name: resolved.name as Quote["name"],
