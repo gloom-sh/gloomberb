@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import type { RendererHost, UiHost } from "../../ui/host";
 import { safeExternalUrl } from "../../utils/external-url";
-import { desktopAppPlatform } from "../../utils/platform";
+import { desktopAppOpensLinks } from "../../utils/platform";
 import { createDomUiHost } from "../dom/dom-ui-host";
 import { subscribeBrowserAppActivity } from "./activity";
 import { browserNotifications } from "./notifications";
@@ -50,7 +50,7 @@ export const browserRendererHost: RendererHost = {
     const opened = window.open(url, "_blank", "noopener,noreferrer");
     if (opened) opened.opener = null;
   },
-  ...(desktopAppPlatform() ? { openInDesktopApp } : {}),
+  ...(desktopAppOpensLinks() ? { openInDesktopApp } : {}),
   async copyText(text) {
     await navigator.clipboard.writeText(text);
   },
