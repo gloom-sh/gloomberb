@@ -2397,7 +2397,7 @@ Press `a` in the **Brokers** pane (`BR`), or run **Add Broker Account**, to conn
 
 - **SnapTrade** opens a browser sign-in page for your SnapTrade account, so link your brokerages there first (it is free, at [dashboard.snaptrade.com](https://dashboard.snaptrade.com)). Gloom asks you to sign in to your Gloom account first when you are signed out. It reads the accounts, balances, positions and orders of every brokerage you linked, and places stock and ETF orders from the order ticket (market, limit, stop and stop limit, Day or GTC) where the brokerage allows trading: see [Trading](trading.md). It runs in the terminal and the desktop app, not the browser version.
 - **Interactive Brokers** opens a browser sign-in page through Gloom and ends that sign-in seven days after you approve it, however often it syncs. A day before, the profile's status in `BR` shows when it ends. `c` signs in again and the seven days start over.
-- **Robinhood** opens a browser sign-in page and uses only the read-only account and equity-position tools of the Robinhood Trading MCP server.
+- **Robinhood** opens a browser sign-in page and uses only the read-only account and equity-position tools of the Robinhood Trading MCP server. After you allow Gloom, Robinhood sends the browser back to Gloom on the same computer, which finishes connecting. When the browser is on another computer (Gloom over SSH, say) or its last page does not load, press `p` in the connect step and paste the address the browser ended on.
 - **Public** needs an API secret from Public API settings, and only the account and portfolio endpoints are used.
 - **SimpleFIN** needs a one-time setup token from SimpleFIN Bridge and imports only accounts that contain holdings.
 

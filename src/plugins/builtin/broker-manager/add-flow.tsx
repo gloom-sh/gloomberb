@@ -639,7 +639,7 @@ function ConnectAttempt({
   onOutcome: (outcome: "connected" | "signed-out") => void;
   cancel: ReactNode;
 }) {
-  const { snapshot, restart, finish } = useBrokerSignInAttempt(broker, write, onOutcome);
+  const { snapshot, restart, finish, submitAddress } = useBrokerSignInAttempt(broker, write, onOutcome);
   const connected = snapshot.phase === "connected";
   useShortcut((event: KeyEventLike) => {
     if (!connected || !isPlainKey(event, "enter", "return")) return;
@@ -653,7 +653,14 @@ function ConnectAttempt({
     <Box flexDirection="column" flexGrow={1} paddingX={1}>
       {/* A row under the header, then the spacer and Cancel take the last two rows. */}
       <Box height={1} />
-      <BrokerConnectView broker={broker} snapshot={snapshot} height={Math.max(4, height - 3)} width={width} browserKey={focused} />
+      <BrokerConnectView
+        broker={broker}
+        snapshot={snapshot}
+        height={Math.max(4, height - 3)}
+        width={width}
+        browserKey={focused}
+        onPasteAddress={submitAddress}
+      />
       <Box height={1} />
       {cancel}
     </Box>
