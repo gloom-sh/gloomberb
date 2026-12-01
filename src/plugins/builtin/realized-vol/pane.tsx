@@ -27,6 +27,7 @@ import { coneWindowDate } from "./chart-model";
 import type { RealizedVolEvidenceStatus } from "./evidence";
 import { DEFAULT_WINDOWS, ESTIMATOR_OPTIONS, selectedWindows } from "./settings";
 import { priceSeriesUnit } from "../../../market-data/market/index-level";
+import { quoteFormatOptions } from "../../../market-data/market/format";
 import { currentIvCoverageNote, fxVolatilityPair } from "../../../market-data/options-alternatives";
 import { fxProxyChain, fxProxyChainLabel, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy } from "./fx-proxy";
 import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
@@ -149,9 +150,11 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     symbol: history.data.symbol, exchange: instrument?.exchange, estimator, windows, lookbackYears: Number(lookback) === 2 ? 2 : 1,
     quote: quoteRef.current, now: Date.now(),
   }) : null, [history.data, estimator, windows, lookback, barQuoteKey]);
+  const priceListingTickTable = quoteFormatOptions(quote).listingTickTable;
   const chartInput = useMemo(() => model ? { history: model.history, rolling: model.series, windows: model.windows,
-    priceUnit: priceSeriesUnit(quote?.currency ?? "", quote?.instrumentType, quote?.priceBasis), iv: showIv ? iv.data?.reference ?? proxyPoint : null } : null,
-  [model, quote?.currency, quote?.instrumentType, quote?.priceBasis, showIv, iv.data, proxyPoint?.value, proxyPoint?.label, proxyPoint?.date.getTime()]);
+    priceUnit: priceSeriesUnit(quote?.currency ?? "", quote?.instrumentType, quote?.priceBasis), priceListingTickTable,
+    iv: showIv ? iv.data?.reference ?? proxyPoint : null } : null,
+  [model, quote?.currency, quote?.instrumentType, quote?.priceBasis, priceListingTickTable, showIv, iv.data, proxyPoint?.value, proxyPoint?.label, proxyPoint?.date.getTime()]);
   const notices = [identityError, history.error, history.data?.error, ivCoverage, iv.error, ivRefresh.error, iv.data?.error,
     ...(model?.warnings ?? []), model?.historyNote, model?.formingNote, ...(showIv ? iv.data?.warnings ?? [] : []),
     ...(showIv && symbol && !spotAvailable && !fxPair && !ivCoverage ? ["Current ATM IV unavailable: underlying quote is missing or stale"] : []),

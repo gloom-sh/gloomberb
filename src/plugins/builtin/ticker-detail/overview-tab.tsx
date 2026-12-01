@@ -16,7 +16,7 @@ import { PriceReturnStrip } from "../../../components/price-performance";
 import { t } from "../../../i18n";
 import { useChartQueries, useFxRateObservations, useNoQuoteEnding, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../market-data/hooks";
 import { noQuoteLastTradeNote } from "../../../tickers/listing-fate";
-import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
+import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions, quoteFormatOptions } from "../../../market-data/market/format";
 import { priceSeriesUnit } from "../../../market-data/market/index-level";
 import {
   exchangeShortName,
@@ -331,6 +331,8 @@ function ResolvedOverviewTab({
     axis: "right",
     panelId: "price",
     timeBasis: chartTimeZone ? { kind: "market", timeZone: chartTimeZone } : undefined,
+    // Its labels keep the listing's tick, as the quote above does (HK$3.978 for an HKEX fund).
+    ...(yieldIndex || unknownHistoryBasis ? {} : { priceListingTickTable: quoteFormatOptions(quote).listingTickTable }),
   });
   // Each horizon runs from the daily close on its start date to the headline's close, as CMP and `history` measure
   // it; the chart's weekly bars stand in until the daily ones are in. Bars and the quote are dated on the listing's clock.

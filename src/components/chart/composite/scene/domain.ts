@@ -98,6 +98,15 @@ function signBounded(rawMin: number, rawMax: number, padded: { min: number; max:
   };
 }
 
+function axisListingTickTables(axisSeries: ResolvedSeries[]): NonNullable<CompositeAxisDomain["priceListingTickTables"]> | undefined {
+  const tables: NonNullable<CompositeAxisDomain["priceListingTickTables"]> = {};
+  for (const entry of axisSeries) {
+    const key = entry.priceAssetCategory ?? "";
+    if (!(key in tables) && entry.priceListingTickTable) tables[key] = entry.priceListingTickTable;
+  }
+  return Object.keys(tables).length ? tables : undefined;
+}
+
 function axisPriceReferences(axisSeries: ResolvedSeries[]): Record<string, number> {
   const references: Record<string, number> = {};
   for (const entry of axisSeries) {
@@ -151,6 +160,7 @@ export function buildAxisDomain(
     : null;
   const { min, max } = manual ?? fitted;
   const first = axisSeries[0]!;
+  const tickTables = axisListingTickTables(axisSeries);
   return {
     side,
     min,
@@ -160,6 +170,7 @@ export function buildAxisDomain(
     unitGroup: first.unitGroup,
     priceAssetCategories: [...new Set(axisSeries.flatMap((entry) => entry.priceAssetCategory ? [entry.priceAssetCategory] : []))],
     priceReferences: axisPriceReferences(axisSeries),
+    ...(tickTables ? { priceListingTickTables: tickTables } : {}),
     seriesIds: axisSeries.map((entry) => entry.id),
     maxTicks: compositeAxisMaxTicks(rows),
     tickRows: rows,

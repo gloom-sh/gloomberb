@@ -35,6 +35,8 @@ export interface CompositeAxisDomain {
    * category (keyed by category, "" for none). It sets the decimals of the
    * cursor and last-price labels, so they do not follow the live value. */
   priceReferences?: Record<string, number>;
+  /** The tick table of the axis's first market series of each price category that names one (keyed as `priceReferences`). */
+  priceListingTickTables?: Record<string, "hkex-reduced" | "hkex">;
   seriesIds: string[];
   /** Most labeled ticks the axis shows, sized to the panel height. */
   maxTicks?: number;

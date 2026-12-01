@@ -77,18 +77,30 @@ export function seriesPriceReference(series: ResolvedSeries): number | undefined
   return pointPriceValue(series.points.at(-1));
 }
 
+type ListingTickTable = ResolvedSeries["priceListingTickTable"];
+
 /** A price label that moves with live data (the last price, the cursor, a
  * legend value) keeps one decimal count for its asset, read from a reference
- * price rather than the value itself: $150.10 does not become $150.1. */
-function stablePriceOptions(unit: string, assetCategory: string | undefined, referencePrice: number | undefined): MarketFormatOptions {
-  if (referencePrice === undefined) return {};
+ * price rather than the value itself: $150.10 does not become $150.1. A
+ * listing that trades on a finer tick than its currency's keeps the tick's
+ * decimals (HK$3.978 for an HKEX fund, not HK$3.98), as its quote does. */
+function stablePriceOptions(
+  unit: string,
+  assetCategory: string | undefined,
+  referencePrice: number | undefined,
+  listingTickTable?: ListingTickTable,
+): MarketFormatOptions {
+  const tick = listingTickTable ? { listingTickTable } : {};
+  if (referencePrice === undefined) return tick;
   return {
+    ...tick,
     referencePrice,
     fixedFractionDigits: stablePriceFractionDigits({
       assetCategory,
       currency: unitCurrencyCode(unit) ?? undefined,
       referencePrice,
       sessionPrices: [referencePrice],
+      ...tick,
     }),
   };
 }
@@ -438,10 +450,10 @@ export function formatCompositeSeriesValue(
     return formatMarketPrice(value, {
       assetCategory: series.priceAssetCategory,
       ...(currency ? { currency } : {}),
-      ...stablePriceOptions(series.unit, series.priceAssetCategory, referencePrice),
+      ...stablePriceOptions(series.unit, series.priceAssetCategory, referencePrice, series.priceListingTickTable),
     });
   }
-  return formatChartLegendValue(value, series.unit, series.unitGroup, series.priceAssetCategory, referencePrice);
+  return formatChartLegendValue(value, series.unit, series.unitGroup, series.priceAssetCategory, referencePrice, series.priceListingTickTable);
 }
 
 function isPlainRatio(unit: string, unitGroup: string): boolean {
@@ -461,6 +473,8 @@ export function formatChartLegendValue(
   assetCategory?: string,
   /** Set for a live series: its price keeps the decimals this reference calls for. */
   referencePrice?: number,
+  /** The tick table the price's listing trades on (`ResolvedSeries.priceListingTickTable`). */
+  listingTickTable?: ListingTickTable,
 ): string {
   const trimmed = unit.trim();
   const group = unitGroup.toLowerCase();
@@ -487,12 +501,7 @@ export function formatChartLegendValue(
       return prefix ? `${value < 0 ? "-" : ""}${prefix}${amount}` : `${amount} ${trimmed}`.trim();
     }
   }
-  const fullPrice = formatFullCurrencyValue(
-    value,
-    trimmed,
-    assetCategory,
-    referencePrice === undefined ? {} : stablePriceOptions(trimmed, assetCategory, referencePrice),
-  );
+  const fullPrice = formatFullCurrencyValue(value, trimmed, assetCategory, stablePriceOptions(trimmed, assetCategory, referencePrice, listingTickTable));
   if (fullPrice) return fullPrice;
   return trimmed && trimmed.length <= 6 ? `${compact}${trimmed.startsWith("/") ? "" : " "}${trimmed}` : compact;
 }
@@ -572,7 +581,7 @@ export function formatCompositeCursorValue(value: number, domain: CompositeAxisD
     return formatChartLegendValue(value, domain.unit, domain.unitGroup);
   }
   const fullPrice = formatAxisPriceValue(value, domain, (category) => (
-    stablePriceOptions(domain.unit, category, domain.priceReferences?.[category ?? ""])
+    stablePriceOptions(domain.unit, category, domain.priceReferences?.[category ?? ""], domain.priceListingTickTables?.[category ?? ""])
   ));
   if (fullPrice) return fullPrice;
   return formatCompositeAxisValue(value, domain);
