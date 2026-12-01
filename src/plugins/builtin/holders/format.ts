@@ -28,12 +28,45 @@ export function holderValueCurrency(
   return data?.valueCurrency?.trim() || data?.currency?.trim() || fallback;
 }
 
+/**
+ * How far from a holding's report date its stake's share count may be
+ * dated: half a quarter. The count is the issuer's own filed one nearest the
+ * 13F date, which for a fiscal quarter ending days before it (Apple's ends
+ * late September) is not of the date itself.
+ */
+const HOLDER_BASIS_WINDOW_DAYS = 45;
+
+const dayNumber = (date: string | undefined) =>
+  date && /^\d{4}-\d{2}-\d{2}$/.test(date.slice(0, 10)) ? Date.parse(`${date.slice(0, 10)}T00:00:00Z`) / 86_400_000 : Number.NaN;
+
+/** A stake only on a dated, filed count of the same security, counted near the holding's date. */
 export function resolveHolderOwnershipPercent(row: HolderRecord): number | undefined {
   const { shares, percentHeldBasis: basis } = row;
-  if (!basis || !basis.filingUrl || basis.asOf !== row.reportDate || basis.shareBasis !== row.shareBasis
+  if (!basis || !basis.filingUrl || !(Math.abs(dayNumber(basis.asOf) - dayNumber(row.reportDate)) <= HOLDER_BASIS_WINDOW_DAYS)
+    || basis.shareBasis !== row.shareBasis
     || shares == null || !Number.isSafeInteger(shares) || shares <= 0
     || !Number.isSafeInteger(basis.sharesOutstanding) || basis.sharesOutstanding < shares) return undefined;
   return shares / basis.sharesOutstanding;
+}
+
+/** Whether any row has a stake to show; with none, HELD is left out rather than drawn as dashes. */
+export function holderStakesShown(rows: readonly HolderRecord[]): boolean {
+  return rows.some((row) => resolveHolderOwnershipPercent(row) != null);
+}
+
+/**
+ * What the pane says of HELD, once: why it is left out when no row has a
+ * stake, and the count's date when a stake's count is not of its holding's
+ * date. Nothing when every stake's count is of its holding's own date.
+ */
+export function holderStakeFooterText(rows: readonly HolderRecord[]): string | null {
+  if (rows.length === 0) return null;
+  const staked = rows.filter((row) => resolveHolderOwnershipPercent(row) != null);
+  if (staked.length === 0) return "no HELD: no filed share count near the period";
+  const moved = staked.filter((row) => row.percentHeldBasis!.asOf !== row.reportDate?.slice(0, 10));
+  const dates = new Set(moved.map((row) => row.percentHeldBasis!.asOf));
+  if (dates.size === 0) return null;
+  return dates.size === 1 ? `HELD on shares out ${[...dates][0]}` : "HELD on shares out near each period";
 }
 
 /**

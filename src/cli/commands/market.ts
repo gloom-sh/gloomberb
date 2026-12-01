@@ -396,6 +396,7 @@ import {
   holderReportDates,
   holderReportNotices,
   holderPercentBasisNotes,
+  holderStakesReported,
   holderReportRows,
   holderReportUnits,
   unvaluedHoldersNote,
@@ -4197,12 +4198,13 @@ async function runHolders(
           align: "right",
           value: (row) => row.value == null ? "" : formatCompact(Number(row.value)),
         },
-        {
+        // No stake on any row: the column is left out and the notes say why.
+        ...(holderStakesReported(shownRows) ? [{
           key: "percentHeld",
           header: "% Held",
-          align: "right",
-          format: (value) => isFiniteNumber(value) ? formatPercentHeld(value) : "",
-        },
+          align: "right" as const,
+          format: (value: unknown) => isFiniteNumber(value) ? formatPercentHeld(value) : "",
+        }] : []),
       ],
       // CSV and NDJSON are the HDS report's table and closing lines.
       tables: {

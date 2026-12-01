@@ -1,5 +1,5 @@
 import { apiClient } from "../../../api-client";
-import type { HolderData, HolderRecord, ShareBasis } from "../../../types/financials";
+import type { HolderData, HolderPercentBasis, HolderRecord, ShareBasis } from "../../../types/financials";
 import type { TickerHoldings } from "../thirteenf/signals";
 import { logFailure } from "../../../utils/log-failure";
 import { nonUsHolderCaveat } from "./report-header";
@@ -206,30 +206,26 @@ function sourceRowsByShares(source: readonly HolderRecord[], period: string): Ma
   return new Map(source.flatMap((row) => row.reportDate === period && row.shares != null && counts.get(row.shares) === 1 ? [[row.shares, row]] : []));
 }
 
-/** A CIK as its digits without leading zeros (filings pad it to ten); null when it is none. */
-function filerCik(cik: string | undefined): string | null {
-  const digits = cik?.trim().replace(/^0+/, "");
-  return digits && /^\d+$/.test(digits) ? digits : null;
-}
-
-/** The source's rows of the period that name their filer's CIK, by it, where only one row names it. */
-function sourceRowsByFiler(source: readonly HolderRecord[], period: string): Map<string, HolderRecord> {
-  const rows = new Map<string, HolderRecord | null>();
-  for (const row of source) {
-    const cik = row.reportDate === period ? filerCik(row.cik) : null;
-    if (cik) rows.set(cik, rows.has(cik) ? null : row);
-  }
-  return new Map([...rows].flatMap(([cik, row]) => (row ? [[cik, row] as const] : [])));
+/**
+ * The stake basis the source's rows of the period give the listing's own
+ * security (`security`): the issuer's filed share count for that quarter,
+ * the same for every filer of it. None when the rows give two.
+ */
+function periodStakeBasis(source: readonly HolderRecord[], period: string, security: ShareBasis | null): HolderPercentBasis | undefined {
+  const bases = new Map(source.flatMap(({ reportDate, shareBasis, percentHeldBasis: basis }) =>
+    security && basis && reportDate === period && basis.shareBasis === security && (shareBasis ?? security) === security
+      ? [[`${basis.asOf}:${basis.sharesOutstanding}:${basis.filingUrl}`, basis] as const] : []));
+  return bases.size === 1 ? [...bases.values()][0] : undefined;
 }
 
 /**
  * The index's filers as holder rows. A filer whose position is exactly one of
  * the source's rows keeps that row's value, so the largest holders read as
  * they did; the others are valued at the same price. A share count is no
- * filer: two filers can report the same one, and a name is no CIK. A row
- * takes the source's dated stake basis only when the source names the same
- * filer by CIK with the same position in the same security (`security`, the
- * unit of the listing both lists are of); otherwise its stake is left blank.
+ * filer: two filers can report the same one, and a name is no CIK. Every
+ * row takes the period's stake basis for the listing's own security
+ * (`security`, the unit of the listing both lists are of) when the source
+ * states one; otherwise its stake is left blank.
  */
 function indexedHolderRecords(
   rows: readonly IndexedHolder[],
@@ -239,15 +235,11 @@ function indexedHolderRecords(
   security: ShareBasis | null = null,
 ): HolderRecord[] {
   const known = sourceRowsByShares(source, period);
-  const filers = security ? sourceRowsByFiler(source, period) : new Map<string, HolderRecord>();
+  const basis = periodStakeBasis(source, period, security);
   return rows.map((row) => {
     const change = row.previousShares == null ? undefined : row.shares - row.previousShares;
     const same = known.get(row.shares);
     const value = same?.value ?? (units.price != null ? Math.round(row.shares * units.price) : undefined);
-    // The same filer's same position, in the listing's unit unless the row says another.
-    const filed = filers.get(filerCik(row.cik) ?? "");
-    const filer = filed && filed.shares === row.shares && (filed.shareBasis ?? security) === security ? filed : undefined;
-    const basis = filer?.percentHeldBasis?.shareBasis === security ? filer.percentHeldBasis : undefined;
     return {
       ownerType: "institution",
       // The source's spelling of the same holder, not the filer's capitals.
