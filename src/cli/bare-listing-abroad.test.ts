@@ -171,3 +171,36 @@ test("the command bar and a $O8A link open the code on the listing search finds 
     expect(target?.ticker.metadata).toMatchObject({ ticker: "O8A", exchange: "FWB2", name: "Pelican Aqua Holding Plc" });
   }
 });
+
+// `quote AAPL aapl --json` printed one row, and D05.SI's repeat of D05:SGX could drop out of an export: every entry
+// keeps its row, a repeat naming the entry it repeats, in JSON and in CSV.
+test("quote exports a row for every repeated entry, naming the entry each repeats", async () => {
+  const D05 = createTestQuote({ symbol: "D05", name: "DBS Group Holdings Ltd", price: 41.2, currency: "SGD", listingExchangeName: "SGX", exchangeName: "SGX" });
+  const asked: string[] = [];
+  const { dataProvider } = frankfurtOnly({
+    getQuotesBatch: async (targets) => targets.map((target) => {
+      asked.push(`${target.symbol} ${target.exchange ?? ""}`.trim());
+      return { target, quote: target.symbol === "AAPL" ? AAPL : D05 };
+    }),
+  });
+  const quote = marketDataCliCommands.find((command) => command.name === "quote")!;
+  const run = async (format: "json" | "csv", args: string[]) => {
+    const cli = createTestCliContext({ dataProvider }, { format });
+    await quote.execute(args, cli.context);
+    return cli.printed[0]!;
+  };
+  const json = await run("json", ["AAPL", "aapl"]);
+  expect(json.result.data.map((row: { input?: string; duplicateOf?: string; quote: { price: number } | null }) => [row.input, row.duplicateOf ?? null, row.quote?.price]))
+    .toEqual([["AAPL", null, AAPL.price], ["aapl", "AAPL", AAPL.price]]);
+
+  const csv = await run("csv", ["D05:SGX", "D05.SI", "AAPL"]);
+  expect(asked.slice(1)).toEqual(["D05:SGX SGX", "AAPL"]);
+  const [header, ...lines] = serializeCliResult(csv.result, { ...DEFAULT_CLI_OPTIONS, format: "csv", color: false }, csv.options).trim().split("\n");
+  const cells = header!.split(",");
+  const column = (name: string) => cells.indexOf(name);
+  expect(column("input")).toBeGreaterThan(-1);
+  expect(column("duplicate_of")).toBeGreaterThan(-1);
+  const rows = lines.filter((line) => /^[A-Z"]/.test(line)).map((line) => line.split(","));
+  expect(rows.map((row) => [row[column("input")], row[column("duplicate_of")]]))
+    .toEqual([["D05:SGX", ""], ["D05.SI", "D05:SGX"], ["AAPL", ""]]);
+});
