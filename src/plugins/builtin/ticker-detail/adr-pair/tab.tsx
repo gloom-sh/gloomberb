@@ -13,7 +13,10 @@ import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { MISSING_VALUE } from "../../../../utils/format";
 import { fitTickerColumn, tickerCells } from "../../shared/column-fit";
 import { useOpenDescription } from "../../shared/open-description";
-import { adrPairComparison, adrPairFigures, adrPairInputRows, adrPairLegs, adrPairQuotes, ahPairFigures, ahPairInputRows, type AdrPairInputRow } from "./model";
+import {
+  adrPairComparison, adrPairFigures, adrPairInputRows, adrPairLegs, adrPairQuotes,
+  ahPairFigures, ahPairInputRows, dShareFigures, dShareInputRows, type AdrPairInputRow,
+} from "./model";
 import { useAhPair } from "./ah";
 
 // The price and its time first: a narrow pane keeps them and drops the role.
@@ -30,13 +33,9 @@ function renderCell(row: AdrPairInputRow, column: DataTableColumn): DataTableCel
 }
 
 /**
- * DES "ADR vs home": a receipt beside its home line, for a listing Gloom
- * Cloud pairs with one. The ratio, both prices, the dollar rate they imply
- * (home × ratio / ADR), spot, and the receipt's premium or discount at spot,
- * each price dated, and a note when the two were not set together. A line of
- * an A+H company adds its other line: the H price over the A price at spot,
- * the A price in Hong Kong dollars and the yuan's rate, each price in its own
- * currency and dated (`useAhPair`).
+ * DES "Cross-Listings": a depositary receipt beside its home line, and/or a
+ * Chinese issuer's onshore and offshore share classes (A, H, and Frankfurt
+ * CEINEX D shares) compared at FX spot.
  */
 export function AdrPairResearchTab({ width, height, focused }: TickerResearchTabProps) {
   const { symbol, ticker, financials } = usePaneTicker();
@@ -58,26 +57,42 @@ export function AdrPairResearchTab({ width, height, focused }: TickerResearchTab
   const ah = useAhPair(ticker?.metadata.ticker ?? symbol, ticker?.metadata.exchange || financials?.quote?.listingExchangeName,
     resolveEntryData(ownEntry) ?? financials?.quote);
   const ahComparison = ah?.comparison ?? null;
+  const dComparison = ah?.dComparison ?? null;
   const openDescription = useOpenDescription();
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   const adrRows = comparison ? adrPairInputRows(comparison, { receipt: receiptQuote, home: homeQuote }) : [];
-  const stats: StatItem[] = [...comparison ? adrPairFigures(comparison) : [], ...ahComparison && ah ? ahPairFigures(ahComparison, ah.quotes.h) : []];
-  const rows = [...adrRows, ...ahComparison && ah ? ahPairInputRows(ahComparison, ah.quotes, adrRows.map((row) => row.listing)) : []];
+  const ahStats = ahComparison && ah ? ahPairFigures(ahComparison, ah.quotes.h) : [];
+  const dStats = dComparison && ah ? dShareFigures(dComparison, ah.quotes) : [];
+  const shareStats = ah?.side === "d" ? [...dStats, ...ahStats] : [...ahStats, ...dStats];
+  const stats: StatItem[] = [...comparison ? adrPairFigures(comparison) : [], ...shareStats];
 
-  if (!legs && !ah) return <EmptyState title="No ADR pair for this listing." />;
+  let rows: AdrPairInputRow[] = [...adrRows];
+  if (ah?.side === "d") {
+    if (dComparison && ah) rows = [...rows, ...dShareInputRows(dComparison, ah.quotes, rows.map((row) => row.listing))];
+    if (ahComparison && ah) rows = [...rows, ...ahPairInputRows(ahComparison, ah.quotes, rows.map((row) => row.listing))];
+  } else {
+    if (ahComparison && ah) rows = [...rows, ...ahPairInputRows(ahComparison, ah.quotes, rows.map((row) => row.listing))];
+    if (dComparison && ah) rows = [...rows, ...dShareInputRows(dComparison, ah.quotes, rows.map((row) => row.listing))];
+  }
+
+  if (!legs && !ah) return <EmptyState title="No cross-listing pair for this listing." />;
   const pending = (entry: typeof receiptEntry) => !entry || entry.phase === "loading" || entry.phase === "idle";
+  const hasShareClassComparison = !!ahComparison || !!dComparison;
   // A leg with a quote is not waiting on its read.
   const loading = legs
     ? !comparison && ((!receiptQuote && pending(receiptEntry)) || (!homeQuote && pending(homeEntry)))
-    : !ahComparison && !!ah?.loading;
+    : !hasShareClassComparison && !!ah?.loading;
+  const missingShare = ah
+    ? (!ah.quotes.a ? ah.pair.a : ah.pair.h && !ah.quotes.h ? ah.pair.h : ah.pair.d ?? ah.pair.a)
+    : "";
   const error = rows.length === 0 && !loading
-    ? `Prices unavailable for ${legs ? !receiptQuote ? legs.receiptKey : legs.homeKey : ah!.side === "h" ? ah!.pair.a : ah!.pair.h}.`
+    ? `Prices unavailable for ${legs ? !receiptQuote ? legs.receiptKey : legs.homeKey : missingShare}.`
     : null;
-  const notes = [comparison?.timingNote, ahComparison?.timingNote].filter((note): note is string => !!note);
+  const notes = [...new Set([comparison?.timingNote, ahComparison?.timingNote, dComparison?.timingNote].filter((note): note is string => !!note))];
   const figures = comparison ? adrPairFigures(comparison).filter((figure) => figure.value !== MISSING_VALUE) : [];
   useRemoteUiNode(comparison ? {
-    role: "report-notice", label: "ADR comparison",
+    role: "report-notice", label: "Cross-listing comparison",
     getMetadata: () => ({
       text: [...figures.map(({ label, value, detail }) => `${label}: ${value}${detail ? ` (${detail})` : ""}`), ...notes].join(" · "),
       key: "adrComparison",
@@ -89,7 +104,7 @@ export function AdrPairResearchTab({ width, height, focused }: TickerResearchTab
   const tableHeight = Math.max(3, height - statGridRows(stats, width) - noteRows);
 
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
-    <PaneStatusBody subject={legs ? "ADR pair" : "A+H pair"} loading={loading} error={error} width={width} height={height}>
+    <PaneStatusBody subject={legs ? "ADR pair" : "cross-listing pair"} loading={loading} error={error} width={width} height={height}>
       {rows.length > 0 ? <>
         <StatGrid items={stats} width={width} />
         {notes.map((note) => <Box key={note} paddingX={1} flexShrink={0}><Notice>{note}</Notice></Box>)}

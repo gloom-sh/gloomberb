@@ -55,6 +55,7 @@ export const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
   "analyst-research": ["Analyst"],
   notes: ["Notes"],
   sec: ["SEC"],
+  [ADR_PAIR_TAB_ID]: ["ADR vs Home"],
 };
 
 /** One top tab: a group with the views this ticker has, or a view of its own. */
