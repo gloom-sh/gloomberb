@@ -108,6 +108,12 @@ export interface DesktopPaneShotPayload {
   maxHeightCells?: number;
   /** The `data-gloom-role`s of the scrolling boxes the capture grows to fit; the tables' bodies when absent. */
   fitRoles?: string[];
+  /**
+   * The tallest the capture may grow, in cells, to show a chart the bottom
+   * edge of a scrolling body cuts (growToShowCutCharts); absent keeps the
+   * requested height.
+   */
+  fitChartsHeightCells?: number;
   tickers: TickerRecord[];
   /** Broker accounts as last synced, by profile, so a broker portfolio shows its equity and cash. */
   brokerAccounts?: Record<string, BrokerAccount[]>;
@@ -383,6 +389,7 @@ export async function renderDesktopPaneScreenshot(
             roles: payload.fitRoles ?? ["data-table-body-scroll"],
           },
         } : {}),
+        ...(payload.fitChartsHeightCells ? { fitCharts: { heightCells: payload.heightCells, maxHeightCells: payload.fitChartsHeightCells } } : {}),
       });
     } finally {
       server.stop();
@@ -814,6 +821,7 @@ async function capturePageScreenshot({
   readTickerReport = false,
   statusLine,
   fitRows,
+  fitCharts,
 }: {
   url: string;
   widthPx: number;
@@ -824,6 +832,7 @@ async function capturePageScreenshot({
   readTickerReport?: boolean;
   statusLine?: ShotStatusLine;
   fitRows?: { heightCells: number; maxHeightCells: number; roles: readonly string[] };
+  fitCharts?: { heightCells: number; maxHeightCells: number };
 }): Promise<DesktopPaneShotRenderResult & { image?: Uint8Array }> {
   const browser = await openShotPage({ widthPx, heightPx, userDataDir });
   const session = browser.page;
@@ -840,7 +849,14 @@ async function capturePageScreenshot({
     });
     await browser.open(url);
     await waitForShotReady(session, readTickerReport ? 20 : 100);
-    if (fitRows) await growToFitRows(session, { widthPx, heightPx, deviceScaleFactor, ...fitRows });
+    const grownCells = fitRows ? await growToFitRows(session, { widthPx, heightPx, deviceScaleFactor, ...fitRows }) : undefined;
+    if (captureImage && fitCharts) {
+      // From the rows a growth to fit the tables left.
+      await growToShowCutCharts(session, {
+        widthPx, deviceScaleFactor, cellPx: heightPx / fitCharts.heightCells,
+        heightCells: grownCells ?? fitCharts.heightCells, maxHeightCells: fitCharts.maxHeightCells,
+      });
+    }
     if (captureImage) await hideCutRows(session);
     let rendered = await readRenderedPaneState(session);
     if (captureImage && statusLine) {
@@ -882,7 +898,7 @@ async function growToFitRows(session: CdpPage, size: {
   heightCells: number;
   maxHeightCells: number;
   roles: readonly string[];
-}): Promise<void> {
+}): Promise<number> {
   const selector = size.roles.map((role) => `[data-gloom-role="${role}"]`).join(", ");
   const result = await session.send("Runtime.evaluate", {
     expression: `Math.max(0, ...[...document.querySelectorAll(${JSON.stringify(selector)})]
@@ -891,10 +907,53 @@ async function growToFitRows(session: CdpPage, size: {
   }) as { result?: { value?: unknown } };
   const overflowPx = Number(result.result?.value);
   // One pixel is subpixel layout, not a hidden row.
-  if (!Number.isFinite(overflowPx) || overflowPx <= 1) return;
+  if (!Number.isFinite(overflowPx) || overflowPx <= 1) return size.heightCells;
   const cellPx = size.heightPx / size.heightCells;
   const heightCells = Math.min(size.maxHeightCells, size.heightCells + Math.ceil(overflowPx / cellPx));
-  if (heightCells <= size.heightCells) return;
+  if (heightCells <= size.heightCells) return size.heightCells;
+  await resizeCapture(session, size, cellPx, heightCells);
+  return heightCells;
+}
+
+/**
+ * Grows the viewport and the pane by the rows a chart that the bottom edge of
+ * a scrolling body cuts needs to show whole, when that stays within
+ * `maxHeightCells`. A capture draws a chart whole or not at all
+ * (bottomEdgeCuts), so without this a pane whose chart starts near the bottom
+ * (DES at a large text scale) showed a blank band where the chart stood.
+ */
+async function growToShowCutCharts(session: CdpPage, size: {
+  widthPx: number;
+  deviceScaleFactor: number;
+  cellPx: number;
+  heightCells: number;
+  maxHeightCells: number;
+}): Promise<void> {
+  const result = await session.send("Runtime.evaluate", {
+    expression: `(() => {
+      const root = document.getElementById("root") || document.body;
+      const cutsOf = (${bottomEdgeCuts.toString()});
+      return Math.max(0, ...cutsOf(root)
+        .filter(({ element, keep }) => keep === 0 && element.matches('[data-gloom-role="composite-chart"]'))
+        .map(({ over }) => over));
+    })()`,
+    returnByValue: true,
+  }) as { result?: { value?: unknown } };
+  const overflowPx = Number(result.result?.value);
+  if (!Number.isFinite(overflowPx) || overflowPx <= 1) return;
+  const heightCells = size.heightCells + Math.ceil(overflowPx / size.cellPx);
+  // Short of the rows it needs the chart stays cut, so the capture keeps its height.
+  if (heightCells > size.maxHeightCells) return;
+  await resizeCapture(session, size, size.cellPx, heightCells);
+}
+
+/** Sets the capture's viewport and its pane to `heightCells` rows and waits for the pane to settle. */
+async function resizeCapture(
+  session: CdpPage,
+  size: { widthPx: number; deviceScaleFactor: number },
+  cellPx: number,
+  heightCells: number,
+): Promise<void> {
   await session.send("Emulation.setDeviceMetricsOverride", {
     width: size.widthPx,
     height: Math.round(heightCells * cellPx),

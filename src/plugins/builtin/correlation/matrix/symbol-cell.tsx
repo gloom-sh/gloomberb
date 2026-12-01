@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import { Box, Text, TextAttributes } from "../../../../ui";
 import { colors, hoverBg } from "../../../../theme/colors";
-import { displaySymbol } from "./model";
 
 function handleSymbolMouseDown(event: {
   preventDefault?: () => void;
@@ -14,6 +13,7 @@ function handleSymbolMouseDown(event: {
 
 export function SymbolLabelCell({
   symbol,
+  label,
   width,
   color,
   align = "flex-start",
@@ -23,6 +23,8 @@ export function SymbolLabelCell({
   onOpen,
 }: {
   symbol: string;
+  /** What the cell shows of the symbol (matrixSymbolLabels). */
+  label: string;
   width: number;
   color: string;
   align?: "flex-start" | "flex-end";
@@ -50,7 +52,7 @@ export function SymbolLabelCell({
         fg={hovered ? colors.textBright : color}
         attributes={TextAttributes.BOLD | TextAttributes.UNDERLINE}
       >
-        {displaySymbol(symbol)}
+        {label}
       </Text>
     </Box>
   );

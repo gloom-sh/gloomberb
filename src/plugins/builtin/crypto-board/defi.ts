@@ -1,6 +1,6 @@
 import type { DefiTvlChain, DefiTvlPayload, DefiTvlProtocol } from "../../../api-client/crypto-markets";
 import type { DataTableColumn } from "../../../components";
-import { getTableWidth } from "../../../components/ui/table-layout";
+import { getTableWidth, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../utils/format";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
 import { formatUtcTime } from "../../../utils/utc-time";
@@ -278,7 +278,7 @@ export function defiHasIncome(payload: DefiTvlPayload | null | undefined): boole
  * fees and revenue first, in pairs (7D, 24H, then 30D), then dollar changes before
  * percents as on the stablecoin list (the chain count and the day's move, the
  * 30D then 7D dollar change, the category, the 30D percent); the name takes
- * what width is left.
+ * what width is left. The table names the columns left out above its header.
  */
 export function buildDefiColumns(width: number, list: DefiList, income = false): DefiColumn[] {
   const specs = list === "chain" ? CHAIN_COLUMNS : income ? PROTOCOL_COLUMNS : PROTOCOL_COLUMNS.filter((column) => !INCOME_COLUMNS.has(column.id));
@@ -291,6 +291,7 @@ export function buildDefiColumns(width: number, list: DefiList, income = false):
   }
   const columns = visible();
   const spare = Math.max(0, width - getTableWidth(columns));
-  return columns.map(({ optional: _optional, ...column }) =>
-    column.id === "name" ? { ...column, width: Math.min(MAX_NAME_WIDTH, column.width + spare) } : column);
+  const column = ({ optional: _optional, ...rest }: DefiColumnSpec): DefiColumn => rest;
+  return markHiddenTableColumns(specs.map(column), columns.map(column).map((entry) =>
+    entry.id === "name" ? { ...entry, width: Math.min(MAX_NAME_WIDTH, entry.width + spare) } : entry));
 }
