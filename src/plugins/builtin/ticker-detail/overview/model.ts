@@ -1,6 +1,6 @@
 import { forwardFiscalYear, forwardPEAsked, formatPriceEarnings, NOT_MEANINGFUL } from "../../../../utils/price-earnings";
 import { formatDay } from "../../../../utils/day-format";
-import { convertMarketCapitalization } from "../../../../utils/market-capitalization";
+import { convertMarketCapitalization, withheldMarketCap } from "../../../../utils/market-capitalization";
 import { priceColor } from "../../../../theme/colors";
 import { notMeaningfulColor } from "../../../../components/ui/not-meaningful";
 import type { CryptoMarketAsset } from "../../../../api-client/crypto-markets";
@@ -343,6 +343,10 @@ export function buildOverviewStats({
       detail,
       ...(detail ? { convertedDetail: true } : {}),
     });
+  } else {
+    // A cap Gloom Cloud withheld says why where it would be: a receipt priced as the company's ordinary shares.
+    const withheld = withheldMarketCap(fundamentals);
+    if (withheld) stats.push({ label: "Market Cap", value: "—", detail: withheld.gap });
   }
   if (coin?.circulatingSupply != null) stats.push({ label: "Circ Supply", value: formatCompact(coin.circulatingSupply) });
   if (coin?.maxSupply != null) stats.push({ label: "Max Supply", value: formatCompact(coin.maxSupply) });
@@ -353,7 +357,10 @@ export function buildOverviewStats({
     stats.push({
       label: "Shares Out",
       value: formatCompact(fundamentals.sharesOutstanding),
-      ...(depositaryReceipt ? { detail: ["ADR equivalent", "in ADRs"] } : counted(fundamentals.sharesOutstandingAsOf)),
+      // A receipt's count is in receipts, unless its cap was withheld for being on the company's ordinary shares.
+      ...(depositaryReceipt
+        ? { detail: fundamentals.marketCapUnavailable === "receipt-priced-as-ordinary" ? ["ordinary shares", "ordinaries"] : ["ADR equivalent", "in ADRs"] }
+        : counted(fundamentals.sharesOutstandingAsOf)),
     });
   }
   // A float on another count than the shares outstanding is left out, and Short Float with it (implausibleFloatNote).

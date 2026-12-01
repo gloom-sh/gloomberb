@@ -428,3 +428,29 @@ test("a withheld market cap stays withheld over an older cached one, until a fre
   expect(priced?.unavailableFields).not.toContain("marketCap");
   expect(priced?.marketCapUnavailable).toBeUndefined();
 });
+
+// SMSN on the LSE on 2026-12-01, served before the service checked statements with no income averages: 3,685.90 USD
+// x Samsung's 6.51bn ordinaries, 24T.
+test("a receipt's cap on the company's ordinary shares is withheld as it is read, whichever record it is on", () => {
+  const served = (overrides: { adrRatio?: number; marketCap?: number }) => mapCloudFinancials({
+    quote: { symbol: "SMSN", price: 3685.9, currency: "USD", isDepositaryReceipt: true, marketCap: overrides.marketCap ?? 24_002_263_364_547,
+      ...overrides.adrRatio ? { adrRatio: overrides.adrRatio } : {} },
+    fundamentals: { marketCap: overrides.marketCap ?? 24_002_263_364_547, marketCapCurrency: "USD", sharesOutstanding: 6_511_922_712,
+      enterpriseValue: 23_863_099_058_030, isDepositaryReceipt: true },
+    annualStatements: [],
+    quarterlyStatements: [{ date: "2026-09-30", ordinarySharesNumber: 6_511_922_712 }],
+    priceHistory: [],
+  } as never);
+  const withheld = served({});
+  expect(withheld.quote?.marketCap).toBeUndefined();
+  expect(withheld.fundamentals?.marketCap).toBeUndefined();
+  expect(withheld.fundamentals?.enterpriseValue).toBeUndefined();
+  expect(withheld.fundamentals).toMatchObject({
+    marketCapUnavailable: "receipt-priced-as-ordinary",
+    unavailableFields: expect.arrayContaining(["marketCap", "enterpriseValue"]),
+    sharesOutstanding: 6_511_922_712,
+  });
+  // A receipt known to be one share keeps it, and so does a cap on the receipts (6.51bn / 25).
+  expect(served({ adrRatio: 1 }).fundamentals?.marketCap).toBe(24_002_263_364_547);
+  expect(served({ marketCap: 960_090_000_000 }).fundamentals?.marketCap).toBe(960_090_000_000);
+});

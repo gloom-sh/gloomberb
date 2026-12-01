@@ -29,7 +29,7 @@ import { createProviderMiss } from "../provider-errors";
 import { parseOptionTicker } from "../../utils/options";
 import { reconcileQuoteDayRange } from "../../market-data/quotes/day-range";
 import { withVerifiedIndexClose } from "../../market-data/quotes/freshness";
-import { redactUnavailableFundamentals } from "../../utils/fundamentals";
+import { redactUnavailableFundamentals, withReceiptCapGuarded } from "../../utils/fundamentals";
 import { readWithdrawnObservations } from "../../utils/statement-gaps";
 import { isBankOrInsurerIndustry, withStatementEbitda } from "../../utils/ebitda";
 import { parseListingDelisting } from "../../market-data/quotes/delisting";
@@ -402,7 +402,7 @@ export function mapCloudFinancials(
   const exchange = rawQuote?.listingExchangeName ?? rawQuote?.exchangeName ?? "";
   const coin = isRoundTheClockCoin(rawQuote?.symbol, exchange);
   const derive = !isBankOrInsurerIndustry(financials.profile?.industry);
-  return captureScopedEarnings({
+  return withReceiptCapGuarded(captureScopedEarnings({
     quote,
     quoteMetadata: financials.quoteMetadata,
     quoteContributions: financials.quoteContributions,
@@ -427,7 +427,7 @@ export function mapCloudFinancials(
         : mapPricePoint(point as unknown as CloudPricePointPayload, divisor, exchange, coin),
     ),
     ...(financials.epsEstimates ? { epsEstimates: financials.epsEstimates } : {}),
-  });
+  }));
 }
 
 /**
