@@ -100,8 +100,8 @@ function buildDiscoveryContext({
     registerBroker: (broker) => { brokers.set(broker.id, broker); },
     getBrokerAdapter: (brokerType) => brokers.get(brokerType) ?? null,
     registerCapability: () => {},
-    // Kept by id and name only, so `--tab` is checked before a pane opens (knownResearchTabs).
-    registerTickerResearchTab: (tab) => { researchTabs.set(tab.id, { id: tab.id, name: tab.name }); },
+    // Kept by id and names only, so `--tab` is checked before a pane opens (knownResearchTabs).
+    registerTickerResearchTab: (tab) => { researchTabs.set(tab.id, { id: tab.id, name: tab.name, otherNames: Object.values(tab.instrumentNames ?? {}) }); },
     registerShortcut: () => {},
     registerTickerAction: () => {},
     registerContextMenuProvider: () => {},

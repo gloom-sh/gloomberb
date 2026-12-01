@@ -35,4 +35,7 @@ test("--tab is checked against every view, group and former name, in any languag
   }
   expect(researchTabNames("analyst-research", "Coverage")).toEqual(expect.arrayContaining(["Coverage", "Cobertura", "カバレッジ", "机构评级", "Analyst"]));
   expect(matchOptionChoice(choices, "__list__")).toBeUndefined();
+  // A fund's Events view is named Corporate Actions; the name it has for a company still opens it.
+  const fund = researchTabChoices([{ id: "corporate-actions", name: "Corporate Actions", otherNames: ["Earnings"] }]);
+  expect(["Corporate Actions", "earnings"].map((typed) => matchOptionChoice(fund, typed)?.value)).toEqual(["corporate-actions", "corporate-actions"]);
 });

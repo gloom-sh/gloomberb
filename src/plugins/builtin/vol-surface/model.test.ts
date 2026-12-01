@@ -9,6 +9,7 @@ import {
   type SurfaceExpiry, type SurfacePoint, type SurfaceSnapshot,
 } from "./model";
 import { skewGap, surfaceSkewRow } from "./tables";
+import { surfaceFeedFreshness } from "./live";
 
 const now = Date.UTC(2026, 8, 22, 14);
 const expiration = Date.UTC(2026, 11, 18) / 1000;
@@ -415,4 +416,12 @@ test("each calendar arbitrage warning names its two expiries and the moneyness w
     expiry(Date.UTC(2026, 11, 18), 0.3, 0.3)]))
     .toEqual(["Calendar arbitrage 2026-11-19 to 2026-11-20 at 80%, 90%, 95%, 100%, 105%, 110% and 120% of the forward"]);
   expect(surfaceCalendarWarnings([expiry(Date.UTC(2026, 10, 19), 0.1, 0.3), expiry(Date.UTC(2026, 11, 18), 0.3, 0.3)])).toEqual([]);
+});
+
+// fn OVDV IBIT dated the surface by its newest expiry (18:51) while its capture dated the oldest (18:23).
+test("every route dates a live surface by its oldest loaded expiry, and a smile by the one expiry it shows", () => {
+  const expiry = (asOf: string, state = "ready") => ({ state, asOf, dataSource: "delayed", delayMinutes: 15, stale: false }) as unknown as SurfaceExpiry;
+  const expiries = [expiry("2026-12-01T18:51:00.000Z"), expiry("2026-12-01T18:23:19.000Z"), expiry("2026-12-01T17:00:00.000Z", "loading")];
+  expect(surfaceFeedFreshness({ expiries }, 15)).toEqual({ asOf: "2026-12-01T18:23:19.000Z", status: "delayed", delayMinutes: 15 });
+  expect(surfaceFeedFreshness({ expiries: [expiries[0]!] }, 15)).toEqual({ asOf: "2026-12-01T18:51:00.000Z", status: "delayed", delayMinutes: 15 });
 });

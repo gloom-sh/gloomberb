@@ -3,7 +3,7 @@ import type { CurvePalette, CurveSeries } from "../../../components/chart/curve/
 import { spanDigits } from "../../../components/chart-table";
 import { compositeAxisTicks } from "../../../components/chart/composite/format";
 import type { CompositeAxisDomain } from "../../../components/chart/composite/types";
-import { CME_CRYPTO_FUTURES, FUTURES_CONTRACTS, futuresBoardContractForTicker, futuresContractByCode, tickDecimals } from "../../../market-data/futures-board";
+import { CME_CRYPTO_FUTURES, FUTURES_CONTRACTS, futuresBoardContractForTicker, futuresContractByCode, futuresRootVenue, tickDecimals } from "../../../market-data/futures-board";
 import { futuresContractCode } from "../../../market-data/futures-contract";
 import { contractMonthLabel } from "../../../utils/contract-month";
 import { MISSING_VALUE, formatPercentileRank } from "../../../utils/format";
@@ -832,7 +832,7 @@ export function curveSessionNote(
   const showing = `showing ${day(served)}.`;
   const weekday = new Date(`${requested}T00:00:00Z`).getUTCDay();
   if (weekday === 0 || weekday === 6) return `No settle for ${day(requested)}; ${showing}`;
-  const venue = root ? futuresContractByCode(root)?.venue : null;
+  const venue = root ? futuresRootVenue(root) : null;
   if (venue && isPublishedFuturesClosure(venue, requested)) return `No settle for ${day(requested)}, a holiday; ${showing}`;
   const clock = zonedDateTimeParts(now.getTime(), ARCHIVE_ZONE);
   if (requested === zonedDateKey(now.getTime(), ARCHIVE_ZONE) && clock.hour * 60 + clock.minute < ARCHIVED_MINUTES) {
@@ -963,6 +963,39 @@ export function withSettleChanges(data: FuturesCurvePayload): FuturesCurvePayloa
       ? row.price - row.settlement : null;
     return change === (row.change ?? null) ? row : { ...row, change };
   }) };
+}
+
+/** The trade date before `session` on the root's exchange: the weekday before it that is no published holiday. */
+function tradeDateBefore(session: string, venue: string | null | undefined): string {
+  let time = Date.parse(`${session}T00:00:00Z`);
+  for (let step = 0; step < 10; step += 1) {
+    time -= DAY_MS;
+    const date = new Date(time).toISOString().slice(0, 10);
+    const weekday = new Date(time).getUTCDay();
+    if (weekday !== 0 && weekday !== 6 && !(venue && isPublishedFuturesClosure(venue, date))) return date;
+  }
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+/**
+ * The settlement session a live curve's Settle and Change read from when it is
+ * older than the session before its newest trade's: the settlements since are
+ * missing, so a Change is no one session's move and is dated by the session it
+ * runs from. Null when the Settle is the last session's, and on a Cboe curve,
+ * whose prices are the settlements.
+ */
+export function curveSettleBehind(
+  data: Pick<FuturesCurvePayload, "root" | "source" | "settlementDate"> & { contracts: readonly Pick<FuturesContract, "asOf">[] },
+): string | null {
+  const session = data.settlementDate;
+  const newest = newestQuote(data.contracts);
+  if (data.source === "cboe" || !session || !newest || newest.length === 10) return null;
+  return session < tradeDateBefore(curveSessionDate(newest), futuresRootVenue(data.root)) ? session : null;
+}
+
+/** What a Change from an earlier settlement (curveSettleBehind) runs from, in the words of the curve's notes. */
+export function settleBehindNote(session: string): string {
+  return `Settle is the ${session} session's; later settlements are missing, so Change runs from ${session}.`;
 }
 
 /**

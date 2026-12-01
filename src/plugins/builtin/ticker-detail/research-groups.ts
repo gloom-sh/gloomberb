@@ -7,6 +7,8 @@ export interface TickerResearchTabSummary {
   id: string;
   name: string;
   order: number;
+  /** The tab's names for other kinds of instrument (`instrumentNames`), which open it too. */
+  otherNames?: readonly string[];
 }
 
 interface TickerResearchGroupDef {
@@ -65,8 +67,8 @@ const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
  * labels it in any of them (`Resumen` is Overview), and the view's former
  * names. The pane and the check before it opens read the same list.
  */
-export function researchTabNames(id: string, name: string): string[] {
-  return [...everyTranslation(name), ...FORMER_VIEW_NAMES[id] ?? []];
+export function researchTabNames(id: string, name: string, otherNames: readonly string[] = []): string[] {
+  return [...everyTranslation(name), ...otherNames.flatMap((other) => everyTranslation(other)), ...FORMER_VIEW_NAMES[id] ?? []];
 }
 
 /**
@@ -76,9 +78,9 @@ export function researchTabNames(id: string, name: string): string[] {
  * pane opens, so one no ticker has fails at once; which of them a ticker
  * shows, the pane says.
  */
-export function researchTabChoices(tabs: readonly { id: string; name: string }[]): Array<{ value: string; label: string; aliases?: readonly string[] }> {
+export function researchTabChoices(tabs: readonly { id: string; name: string; otherNames?: readonly string[] }[]): Array<{ value: string; label: string; aliases?: readonly string[] }> {
   return [
-    ...tabs.map((tab) => ({ value: tab.id, label: tab.name, aliases: researchTabNames(tab.id, tab.name) })),
+    ...tabs.map((tab) => ({ value: tab.id, label: tab.name, aliases: researchTabNames(tab.id, tab.name, tab.otherNames) })),
     ...TICKER_RESEARCH_GROUPS.filter((group) => !tabs.some((tab) => tab.id === group.id))
       .map((group) => ({ value: group.id, label: group.name, aliases: researchTabNames(group.id, group.name) })),
     ...(tabs.some((tab) => tab.name === "Dividends") ? [] : [{ value: "Dividends", label: "Dividends", aliases: researchTabNames("Dividends", "Dividends") }]),

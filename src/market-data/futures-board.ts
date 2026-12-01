@@ -282,6 +282,12 @@ const CME_MICRO_CRYPTO_ROOTS: ReadonlySet<string> = new Set(["MBT", "MET", "MSL"
 /** A root, a month letter and a two-digit year: CLZ26, ETHX26, 6EH27. */
 const LISTED_CONTRACT_CODE = /^([A-Z0-9]{1,4})([FGHJKMNQUVXZ])(\d{2})$/;
 
+/** The venue a root's contracts list on (CME, NYM): the board's, or CME for its crypto roots, micros included. Null for another root. */
+export function futuresRootVenue(root: string): string | null {
+  return BY_CODE.get(root)?.venue
+    ?? (CME_CRYPTO_FUTURES.some((row) => row.code === root) || CME_MICRO_CRYPTO_ROOTS.has(root) ? "CME" : null);
+}
+
 /**
  * A listed contract's code as CTM prints it (ETHX26, CLZ26), as the symbol
  * its quote has (ETHX26.CME, CLZ26.NYM): the code with its root's venue.
@@ -291,9 +297,7 @@ const LISTED_CONTRACT_CODE = /^([A-Z0-9]{1,4})([FGHJKMNQUVXZ])(\d{2})$/;
 export function listedFuturesSymbol(code: unknown): string | null {
   const match = LISTED_CONTRACT_CODE.exec(typed(code));
   if (!match) return null;
-  const root = match[1]!;
-  const venue = BY_CODE.get(root)?.venue
-    ?? (CME_CRYPTO_FUTURES.some((row) => row.code === root) || CME_MICRO_CRYPTO_ROOTS.has(root) ? "CME" : null);
+  const venue = futuresRootVenue(match[1]!);
   return venue ? `${match[0]}.${venue}` : null;
 }
 

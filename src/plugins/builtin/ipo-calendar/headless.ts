@@ -148,6 +148,9 @@ function byLockupEnd(deals: readonly IpoDeal[], now: Date): IpoDeal[] {
 /** The most rows `--limit` lists. */
 const MAX_ROWS = 500;
 
+/** The stages the calendar's default window leaves out when a deal has no date. */
+const PARKED_STATUSES: readonly IpoStatus[] = ["filed", "postponed", "withdrawn"];
+
 const SPAC_NOTE = "A SPAC's merger with its target (de-SPAC) is no IPO, so the calendar lists the SPACs' own IPOs.";
 
 function projectIpoCalendarHeadless(
@@ -165,8 +168,10 @@ function projectIpoCalendarHeadless(
   const found = filterIpoDeals(payload.deals, region, query, now, list ?? undefined).filter((deal) => atStatus(deal, status, now));
   const matching = keyword === "lockup" ? byLockupEnd(found, now) : sortIpoDeals(found, DEFAULT_IPO_SORT, now, query);
   const rows = matching.slice(0, limit).map((deal) => toRow(deal, now));
-  // A search that found deals speaks for their markets alone: HAWK's report says nothing of London's.
+  // A search that found deals speaks for their markets alone: HAWK's report says nothing of London's. One that found
+  // none is no failure of a market behind: that a market's deals may be missing is a note.
   const behind = marketsBehindText(marketsBehind(payload.sources, region, payload.deals, query && matching.length ? matching : undefined));
+  const missed = !!query && matching.length === 0;
   const single = matching.length === 1 && query && !keyword ? matching[0]! : null;
   const notes = [
     ...rows.length < matching.length
@@ -174,11 +179,12 @@ function projectIpoCalendarHeadless(
       : [],
     ...single ? ipoDetailSentences(single, detail?.price ?? null, detail?.news ?? [], now) : [],
     ...keyword === "spac" || keyword === "de-spac" ? [SPAC_NOTE] : [],
+    ...behind && missed ? [`${behind}; a deal there may be missing.`] : [],
   ];
   return {
     columns: listColumns(list, matching.slice(0, limit), now),
     rows,
-    ...(behind ? { errors: [behind] } : {}),
+    ...(behind && !missed ? { errors: [behind] } : {}),
     ...(notes.length ? { notes } : {}),
     metadata: {
       asOf: payload.asOf,
@@ -244,10 +250,21 @@ export const ipoCalendarHeadless: HeadlessPaneDefinition<"rows"> = {
     const from = typeof args.options.from === "string" && args.options.from ? args.options.from : undefined;
     // A delayed deal is one the server still calls upcoming.
     const params = { ...(status === "all" ? {} : { status: status === "delayed" ? "upcoming" as const : status }), ...(from ? { from } : {}) };
-    const payload = await fetchIpoCalendar(ctx.apiClient, ctx.signal, params);
-    const projected = projectIpoCalendarHeadless(payload, args);
-    // One deal found: its price now and its lock-up news, which never fail the report.
+    let payload = await fetchIpoCalendar(ctx.apiClient, ctx.signal, params);
+    let projected = projectIpoCalendarHeadless(payload, args);
     const query = typeof args.argument === "string" ? args.argument.trim() : "";
+    // The default window leaves out deals with no date that are not live: a filing, a postponed or withdrawn deal. A
+    // name or ticker it misses is looked for among them too, so `fn IPO 6157` finds the postponed deal.
+    if (status === "all" && query && !ipoKeyword(query) && projected.rows.length === 0) {
+      const parked = await fetchIpoCalendar(ctx.apiClient, ctx.signal, { status: PARKED_STATUSES, ...(from ? { from } : {}) })
+        .catch(logFailure("plugins.ipo-calendar", "Load the filed, postponed and withdrawn IPOs failed", null));
+      if (parked) {
+        const known = new Set(payload.deals.map((deal) => deal.id));
+        payload = { ...payload, deals: [...payload.deals, ...parked.deals.filter((deal) => !known.has(deal.id))] };
+        projected = projectIpoCalendarHeadless(payload, args);
+      }
+    }
+    // One deal found: its price now and its lock-up news, which never fail the report.
     const matched = projected.rows.length === 1 && query && !ipoKeyword(query)
       ? payload.deals.find((deal) => deal.id === projected.rows[0]!.id) : undefined;
     if (!matched?.symbol) return projected;
