@@ -179,6 +179,14 @@ const isFloor = (row: Pick<PerpDepthSnapshot, "bidReach" | "askReach">, id: `${"
   bandFraction(id) > (id.startsWith("bid") ? row.bidReach : row.askReach) + 1e-9;
 /** How far the shorter side of the returned book reaches from mid. */
 const bookReach = (row: Pick<PerpDepthSnapshot, "bidReach" | "askReach">) => Math.min(row.bidReach, row.askReach);
+/**
+ * The bands of a book that hold at least what they show (≥), named as their columns are (`Bid 0.5% USD`): an export
+ * keeps each band a number and says beside it which are floors. Empty when the book reaches past every band.
+ */
+export function depthFloorBands(row: Pick<PerpDepthSnapshot, "bidReach" | "askReach">): string[] {
+  return DEPTH_BANDS.flatMap((band) => (["bid", "ask"] as const).filter((side) => isFloor(row, `${side}${band.key}`))
+    .map((side) => DEPTH_COLUMNS[`${side}${band.key}`].label));
+}
 export function depthCellText(row: PerpDepthRow, id: DepthColumnId): string {
   if (id === "venue") return venueName(row.venue);
   if (id === "symbol") return row.symbol;
