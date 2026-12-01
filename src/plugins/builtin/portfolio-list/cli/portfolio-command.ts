@@ -875,6 +875,13 @@ function parseImportOptions(args: string[], ctx: CliCommandContext): ThirteenFIm
 /** `portfolio import <file>`: the file, the portfolio to fill and how; a 13F's options are refused. */
 function parsePositionsImportOptions(args: string[], ctx: CliCommandContext): PositionsImportOptions {
   const name = takeImportValue(args, "--name", ctx);
+  // --listing IE00B4L5Y983=IWDA:AMS, as often as there are positions to choose for.
+  const listings = new Map<string, string>();
+  for (let listing = takeImportValue(args, "--listing", ctx); listing; listing = takeImportValue(args, "--listing", ctx)) {
+    const match = /^([^=\s]+)=(\S+)$/.exec(listing);
+    if (!match) ctx.fail(`--listing needs an ISIN or symbol and the listing to use, as in --listing IE00B4L5Y983=IWDA:AMS; got ${listing}.`, POSITIONS_IMPORT_USAGE);
+    listings.set(match![1]!.toUpperCase(), match![2]!.toUpperCase());
+  }
   const merge = takeFlag(args, "--merge");
   const replace = takeFlag(args, "--replace");
   if (merge && replace) ctx.fail("Give --merge or --replace, not both.", POSITIONS_IMPORT_USAGE);
@@ -886,7 +893,7 @@ function parsePositionsImportOptions(args: string[], ctx: CliCommandContext): Po
   if (args.length > 1) {
     ctx.fail(`portfolio import reads one file; got ${args.join(" ")}.`, `Quote a path with spaces, and name the portfolio with --name.\n${POSITIONS_IMPORT_USAGE}`);
   }
-  return { path: args[0]!, name: name || undefined, mode: merge ? "merge" : replace ? "replace" : null };
+  return { path: args[0]!, name: name || undefined, mode: merge ? "merge" : replace ? "replace" : null, ...listings.size > 0 ? { listings } : {} };
 }
 
 /**
@@ -1097,7 +1104,7 @@ export const portfolioCliCommand: CliCommandDef = {
       "portfolio target set <portfolio> <symbol|CASH> <weight%>",
       "portfolio target clear <portfolio> [symbol|CASH]",
       "portfolio target show <portfolio>",
-      "portfolio import <file> [--name <portfolio>] [--merge | --replace] [--dry-run]",
+      "portfolio import <file> [--name <portfolio>] [--merge | --replace] [--listing <ISIN>=<listing>] [--dry-run]",
       "portfolio import --13f <CIK|fund name> [--top N] [--name <portfolio>] [--notional <amount>] [--replace]",
     ],
     options: [
@@ -1115,6 +1122,7 @@ export const portfolioCliCommand: CliCommandDef = {
       { flags: "--name <portfolio>", description: "portfolio import: the portfolio to create or fill (default: the broker's name for a file, the manager's name and 13F for --13f)" },
       { flags: "--notional <amount>", description: "portfolio import: the USD total the shares add up to at the filing's prices (default 100,000)" },
       { flags: "--merge", description: "portfolio import <file>: update a portfolio that holds tickers with the file's positions, keeping the rest" },
+      { flags: "--listing <ISIN=listing>", description: "portfolio import <file>: the listing to use for a position the file names by that ISIN or symbol, or by the key the output gives it (IE00B4L5Y983=IWDA:AMS); repeat it for each" },
       { flags: "--replace", description: "portfolio import: replace the positions of an existing portfolio of that name (a file's: remove holdings it does not list)" },
       { flags: "--currency <code>", description: "portfolio create: the currency the portfolio totals in, whatever the base currency (a name's last word in capitals, such as THB, is read as one too)" },
       { flags: "--date <purchase date>", description: `position set: the day it was bought, as ${DATE_OPTION_EXAMPLES}; a holding in another currency converts its cost at that day's FX close` },
@@ -1145,6 +1153,7 @@ export const portfolioCliCommand: CliCommandDef = {
       "portfolio show Research --from 2026-10-26 --to 2026-10-30",
       "portfolio import Portfolio_Positions.csv --dry-run",
       "portfolio import ~/Downloads/positions.csv --name Research --merge",
+      "portfolio import Portfolio.csv --listing IE00B4L5Y983=IWDA:AMS",
       "portfolio import --13f 0001067983 --top 10",
     ],
     sections: [VALUE_HELP, POSITION_HELP, INCOME_HELP, AMOUNTS_HELP, SYMBOL_LIST_HELP, POSITIONS_IMPORT_HELP],

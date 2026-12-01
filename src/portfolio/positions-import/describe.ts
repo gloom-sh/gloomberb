@@ -17,6 +17,11 @@ const LAYOUT_PORTFOLIO_NAMES: Readonly<Record<Exclude<PositionsLayoutId, "generi
   vanguard: "Vanguard",
   etrade: "E*TRADE",
   merrill: "Merrill",
+  degiro: "DEGIRO",
+  boursobank: "BoursoBank",
+  comdirect: "comdirect",
+  consorsbank: "Consorsbank",
+  ing: "ING",
 };
 
 /** The file's name without its folder; null for standard input. */

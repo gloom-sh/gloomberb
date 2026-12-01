@@ -1,18 +1,18 @@
 import { createElement, useCallback, useRef, type ReactNode } from "react";
-import { textPromptDialog } from "../../../../components/ui";
+import { choiceDialog, textPromptDialog } from "../../../../components/ui";
 import { ConfirmDialog } from "../../../../components/ui/confirm-dialog";
 import { t, tf } from "../../../../i18n";
 import { findNamedCollection } from "../../../../portfolio/collection-name";
 import { createManualPortfolio, isManualPortfolio } from "../../../../portfolio/mutations";
 import { defaultImportPortfolioName, positionsImportSource } from "../../../../portfolio/positions-import/describe";
 import {
-  decodePositionsFile,
   MAX_POSITIONS_FILE_BYTES,
-  parsePositionsFile,
+  parsePositionsBytes,
   POSITIONS_EXPORT_BROKERS,
   PositionsFileError,
 } from "../../../../portfolio/positions-import/parse";
-import { applyPositionsImportPlan, type PositionsImportPlan } from "../../../../portfolio/positions-import/plan";
+import { applyPositionsImportPlan, type PositionsImportChoice, type PositionsImportPlan } from "../../../../portfolio/positions-import/plan";
+import { displayTickerKey } from "../../../../utils/exchanges";
 import { syncConfigActiveLayoutState, useAppDispatch, useAppStateRef } from "../../../../state/app/context";
 import { scheduleConfigSave } from "../../../../state/config-save-scheduler";
 import type { AppConfig } from "../../../../types/config";
@@ -29,13 +29,13 @@ import {
   type PositionsImportPreview,
   type PositionsImportTarget,
 } from "./dialog";
-import { lookUpPositionSymbols, type PositionSymbolLookup } from "./lookup";
+import { lookUpFilePositions, type PositionSymbolLookup } from "./lookup";
 import { readPositionsFilePath } from "./read-file";
 
 /** The terminal dialog's border and padding, around the preview's columns. */
 const TERMINAL_DIALOG_INSET = 6;
 /** What the system file dialog offers: the formats brokers export positions in. */
-const POSITIONS_FILE_TYPES = ".csv,.tsv,.txt,text/csv,text/tab-separated-values,text/plain";
+const POSITIONS_FILE_TYPES = ".csv,.tsv,.txt,.xlsx,text/csv,text/tab-separated-values,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 interface FileInputLike {
   click(): void;
@@ -84,7 +84,7 @@ export function usePositionsImport({
   const onImportedRef = useRef(onImported);
   onImportedRef.current = onImported;
 
-  const preview = useCallback(async (text: string, fileName: string) => {
+  const preview = useCallback(async (bytes: Uint8Array, fileName: string) => {
     const registry = getSharedRegistry();
     if (!registry) {
       notify({ type: "error", body: t("Ticker lookup unavailable.") });
@@ -92,7 +92,7 @@ export function usePositionsImport({
     }
     let file;
     try {
-      file = parsePositionsFile(text);
+      file = parsePositionsBytes(bytes);
     } catch (error) {
       if (!(error instanceof PositionsFileError)) throw error;
       notify({ type: "error", body: `${fileName}: ${error.message}` });
@@ -117,12 +117,35 @@ export function usePositionsImport({
       initialTarget,
       baseCurrency: config.baseCurrency,
     };
-    const symbols = file.positions.map((position) => position.lookupSymbol);
-    const lookUp = () => lookUpPositionSymbols(symbols, {
+    const positions = file.positions;
+    const lookUp = () => lookUpFilePositions(positions, {
       tickers: stateRef.current.tickers,
       store: registry.tickerRepository,
       dataProvider: registry.marketData,
     });
+
+    // The listing of a position whose ISIN trades in several places: one of them, null to skip it, undefined to leave it.
+    const pickListing = async (choice: PositionsImportChoice) => {
+      const pickedIndex = choice.picked ? choice.options.findIndex((option) => option.ticker === choice.picked) : -1;
+      const id = await choiceDialog(dialog, {
+        closeOnClickOutside: false,
+        title: tf("Listing of {label}", { label: choice.label }),
+        choices: [
+          ...choice.options.map((option, index) => ({
+            id: String(index),
+            label: displayTickerKey(option.ticker.metadata.ticker),
+            detail: option.detail,
+            description: option.ticker.metadata.name ?? undefined,
+          })),
+          { id: "skip", label: t("Skip it"), description: t("Leave this position out of the import") },
+        ],
+        selectedChoiceId: choice.picked === null ? "skip" : pickedIndex >= 0 ? String(pickedIndex) : undefined,
+        logSource: "portfolio-list.positions-import",
+        logMessage: "Open listing choice failed",
+      });
+      if (id === undefined) return undefined;
+      return id === "skip" ? null : choice.options[Number(id)]?.ticker;
+    };
 
     const confirm = async (request: PositionsImportConfirmation) => await dialog.prompt<boolean>({
       closeOnClickOutside: false,
@@ -190,7 +213,9 @@ export function usePositionsImport({
     await dialog.prompt<boolean>({
       closeOnClickOutside: false,
       style: { width: POSITIONS_IMPORT_DIALOG_COLUMNS + TERMINAL_DIALOG_INSET },
-      content: (context) => <PositionsImportDialog {...context} preview={importPreview} lookUp={lookUp} confirm={confirm} commit={commit} />,
+      content: (context) => (
+        <PositionsImportDialog {...context} preview={importPreview} lookUp={lookUp} confirm={confirm} commit={commit} pickListing={pickListing} />
+      ),
     });
   }, [dialog, dispatch, notify, stateRef]);
 
@@ -203,7 +228,7 @@ export function usePositionsImport({
     const path = await textPromptDialog(dialog, {
       size: "large",
       title: "Import Positions",
-      body: [tf("A positions or holdings CSV from {brokers}, or any table with Symbol and Quantity columns.", {
+      body: [tf("A positions or holdings CSV or Excel file from {brokers}, or any table with Symbol (or ISIN) and Quantity columns.", {
         brokers: POSITIONS_EXPORT_BROKERS.join(", "),
       })],
       label: "File",
@@ -215,7 +240,7 @@ export function usePositionsImport({
     });
     if (!path) return;
     const read = await readPositionsFilePath(path);
-    await preview(read.text, read.name);
+    await preview(read.bytes, read.name);
   }, [dialog, preview]);
 
   const start = useCallback(() => {
@@ -244,7 +269,7 @@ export function usePositionsImport({
         notify({ type: "error", body: tf("{name} is too large to be a positions export.", { name: picked.name }) });
         return;
       }
-      picked.arrayBuffer().then((buffer) => preview(decodePositionsFile(new Uint8Array(buffer)), picked.name)).catch(fail);
+      picked.arrayBuffer().then((buffer) => preview(new Uint8Array(buffer), picked.name)).catch(fail);
     },
   }) : null;
 
