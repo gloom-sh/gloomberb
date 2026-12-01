@@ -20,6 +20,7 @@ import { DATA_SERVICE_UNREACHABLE_MESSAGE, DataServiceUnreachableError } from ".
 import { windowRows, type RowWindowOptions } from "../row-window";
 import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import { isRecord } from "../../utils/guards";
+import { labelWithUnit, rowAndColumnUnits } from "../../utils/display-number";
 
 const DOM_REPORT_WIDTH = 1280;
 const DOM_REPORT_HEIGHT = 720;
@@ -261,21 +262,24 @@ function selectedDomRows(tables: ReadonlyMap<number, DesktopPaneShotRenderedRow[
 /**
  * The unit each row's figures are in, for its `currency_or_unit`: where the table's columns hold figures in units
  * that differ by row (FA's money, per-share and percent lines), the one the row's figures in them share; where every
- * figure is in one unit, that unit. Undefined for a row that does not say one.
+ * figure is in one unit, that unit. Undefined for a row that does not say one. Where each of those columns is in a
+ * currency of its own (FA with a currency per column), the column's header names it (`columns`, by column key) and
+ * the row's unit is the rest (rowAndColumnUnits), as the pane's own Export CSV writes them.
  */
-function domRowUnits(table: DomTable): Array<string | undefined> {
+function domRowUnits(table: DomTable): { rows: Array<string | undefined>; columns: ReadonlyMap<string, string> } {
   const unitsOf = (cells: Iterable<DesktopPaneShotRenderedRow["cells"][number] | undefined>) =>
     new Set([...cells].flatMap((cell) => cell?.unit ? [cell.unit] : []));
   const mixed = table.columns.filter((column) => unitsOf(table.rows.map((cells) => cells.get(column.key))).size > 1);
   if (mixed.length === 0) {
     const units = unitsOf(table.rows.flatMap((cells) => [...cells.values()]));
     const unit = units.size === 1 ? [...units][0] : undefined;
-    return table.rows.map(() => unit);
+    return { rows: table.rows.map(() => unit), columns: new Map() };
   }
-  return table.rows.map((cells) => {
-    const units = unitsOf(mixed.map((column) => cells.get(column.key)));
-    return units.size === 1 ? [...units][0] : undefined;
-  });
+  const split = rowAndColumnUnits(table.rows.map((cells) => mixed.map((column) => cells.get(column.key)?.unit)));
+  return {
+    rows: split.rows,
+    columns: new Map(mixed.flatMap((column, at) => split.columns[at] ? [[column.key, split.columns[at]!] as const] : [])),
+  };
 }
 
 /** The rendered tables as `--csv` writes them, with the instant behind a shortened time. */
@@ -288,14 +292,18 @@ function domReportTables(
 ): CliReportTables {
   return {
     tables: tables.map((table) => {
+      const units = domRowUnits(table);
       const full = exportTextTable(
         tables.length > 1 ? domTableTitle(table) : title,
-        table.columns.map((column) => column.header),
+        table.columns.map((column) => {
+          const currency = units.columns.get(column.key);
+          return currency ? labelWithUnit(column.header, currency) : column.header;
+        }),
         table.rows.map((cells) => table.columns.map((column) => cells.get(column.key))),
       );
-      const units = domRowUnits(table);
       const keep = (_: unknown, index: number) => table.selected?.[index] ?? true;
-      const identities = units.some(Boolean) ? units.filter(keep).map((unit) => unit ? { currencyOrUnit: unit } : undefined) : undefined;
+      const identities = units.rows.some(Boolean)
+        ? units.rows.filter(keep).map((unit) => unit ? { currencyOrUnit: unit } : undefined) : undefined;
       const exported = {
         ...table.selected ? { ...full, rows: full.rows.filter(keep) } : full,
         ...identities ? { rowIdentities: identities } : {},

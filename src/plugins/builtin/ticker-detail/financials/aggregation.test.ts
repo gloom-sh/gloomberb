@@ -112,6 +112,24 @@ test("a report reads each statement figure as the number its cell draws, in the 
   expect(byUnit.get("bn shares")!.slice(1)).toEqual(["19", "13", "bn shares"]);
   expect(Number(byUnit.get("%")![1])).toBeCloseTo(40.147, 3);
   expect(byUnit.get("%")!.slice(2)).toEqual(["13", "%"]);
+
+  // A currency per column (a filer that moved its reporting to USD): each period's header names its currency and the
+  // row its unit without it, so a money row still says it is in billions.
+  const earlier: FinancialStatement = { ...statement, date: "2025-03-31", currency: "USD", totalRevenue: 130e9, eps: 0.9 };
+  const perColumn = createDataTableCsv<FinancialTableRow, Column>({
+    columns: [{ id: "line", label: "Income Statement", width: 20, align: "left", kind: "line" },
+      { id: "earlier", label: "Q4 FY25", width: 12, align: "right", kind: "period" }, { id: "period", label: "Q4 FY26", width: 12, align: "right", kind: "period" }],
+    items: lines,
+    renderCell: (row, column) => {
+      if (column.kind === "line") return { text: row.label };
+      const { value, unit } = column.id === "earlier" ? financialReportFigure(row, earlier, "USD") : financialReportFigure(row, statement, "CNY");
+      return { text: String(value), value, reportValueUnit: unit };
+    },
+  });
+  const [perColumnHeader, ...perColumnRows] = perColumn.replace(/^\uFEFF/, "").split("\n").map((line) => line.split(","));
+  expect(perColumnHeader).toEqual(["Income Statement", "Q4 FY25 (USD)", "Q4 FY26 (CNY)", "currency_or_unit"]);
+  // CNY bn and USD bn are bn, CNY and USD per share per share; bn shares and % as they were.
+  expect(perColumnRows.map((row) => row.at(-1))).toEqual(lines.map((row) => financialReportFigure(row, statement, "CNY").unit.replace(/^CNY /, "")));
 });
 
 test("TTM share growth survives different currency windows while monetary growth stays unavailable", () => {

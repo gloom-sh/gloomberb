@@ -410,7 +410,11 @@ metadata keep the full line for their readers.
   and an icon (`⚠`, `◷15m`) with one column, so two segments never read as one
   sentence. A pane neither adds its own `·` between segments nor starts one
   with it; what reads as one fact (`close 2026-09-25`) is one segment. A row
-  too narrow cuts from its end.
+  too narrow cuts from its end. A status it cuts keeps its date and what
+  qualifies the data (a delay, `not a live feed`, `2 stale`, `saved copy from
+  14:37`) whole and gives up the words before them first (`Sun 22 Nov`, never
+  `IMF PortWatch…`): `statusLineCuts` in `src/utils/status-line-fit.ts`, the
+  same cuts a capture's status line takes.
 - A short status (up to 24 cells, as much as a warning keeps) is never cut
   against the hints: the hints that no longer fit go under More first. A
   longer one gives way to the hints. This is the footer's own layout

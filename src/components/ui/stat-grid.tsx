@@ -368,10 +368,13 @@ export function statGridWithin(items: StatItem[], width: number, maxLines: numbe
 }
 
 const WRAPPED_HEAD_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
-/** A desktop detail that shrinks to its cell and ends in a `…` should its room be measured long (a text box keeps its width by default). */
-const DETAIL_STYLE = { flexShrink: 1, minWidth: 0 } as const;
-/** A desktop label column that shrinks, cut behind a `…`, so the value beside it stays whole. */
-const LABEL_YIELDS_STYLE = { flexShrink: 1, minWidth: 0 } as const;
+/**
+ * A desktop detail that shrinks to its cell and ends in a `…` should its room be measured long (a text box keeps its
+ * width by default): the native clip (NATIVE_CLIP_STYLE) draws the ellipsis, on one line.
+ */
+const DETAIL_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
+/** A desktop label column that shrinks, cut behind a `…` (NATIVE_CLIP_STYLE), so the value beside it stays whole. */
+const LABEL_YIELDS_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 const WRAPPED_END_STYLE = { flex: "0 0 auto", whiteSpace: "pre" } as const;
 
 /**
