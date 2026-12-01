@@ -97,14 +97,18 @@ const finite = (value: number | undefined): value is number => value != null && 
 
 /**
  * A float on another count than the shares outstanding beside it: above them by more than a count read a few days
- * apart explains, or under 1% of them, where a dual-class issuer's float is one class's count (BRK.B's 1.23M class A
- * float beside 2.13B class B-equivalent shares). A free float that small is a listing almost nobody can trade; the
- * gap is a basis, not a fact.
+ * apart explains, or under 1% of them, where a dual-class issuer's float can be one class's count (BRK.B's 1.23M
+ * class A float beside 2.13B class B-equivalent shares). Under 1% may also be a free float that small: the two
+ * figures cannot tell which, so neither Float nor Short Float, a percent of it, is shown.
  */
 const FLOAT_ABOVE_SHARES = 1.05;
 const FLOAT_BELOW_SHARES = 0.01;
 
-/** Why a float is withheld beside its shares outstanding, or null when the two agree (`FLOAT_ABOVE_SHARES`). */
+/**
+ * Why Float and Short Float are left out beside the shares outstanding, or null when the two counts agree
+ * (`FLOAT_ABOVE_SHARES`). Above them, the float is on another basis; under 1% of them, it may be one share class's
+ * count or a free float that small, and the note says no more than that.
+ */
 export function implausibleFloatNote(
   fundamentals: { floatShares?: number; sharesOutstanding?: number } | null | undefined,
 ): string | null {
@@ -112,8 +116,10 @@ export function implausibleFloatNote(
   const shares = fundamentals?.sharesOutstanding;
   if (!finite(float) || float <= 0 || !finite(shares) || shares <= 0) return null;
   if (float <= shares * FLOAT_ABOVE_SHARES && float >= shares * FLOAT_BELOW_SHARES) return null;
-  const relation = float > shares ? "more than" : "under 1% of";
-  return `Float withheld: ${formatCompact(float)} is ${relation} the ${formatCompact(shares)} shares outstanding, a count of another share class or basis.`;
+  const lead = `Float and Short Float not shown: the ${formatCompact(float)} float is`;
+  return float > shares
+    ? `${lead} more than the ${formatCompact(shares)} shares outstanding, so the two counts are on different bases.`
+    : `${lead} under 1% of the ${formatCompact(shares)} shares outstanding and may count one share class only.`;
 }
 
 /** Whole calendar days from `today` to `date`, both YYYY-MM-DD. */
@@ -351,7 +357,9 @@ export function buildOverviewStats({
       ...(depositaryReceipt ? { detail: ["ADR equivalent", "in ADRs"] } : counted(fundamentals.sharesOutstandingAsOf)),
     });
   }
-  if (finite(fundamentals?.floatShares) && fundamentals.floatShares > 0 && !implausibleFloatNote(fundamentals)) {
+  // A float on another count than the shares outstanding is left out, and Short Float with it (implausibleFloatNote).
+  const floatShown = !implausibleFloatNote(fundamentals);
+  if (finite(fundamentals?.floatShares) && fundamentals.floatShares > 0 && floatShown) {
     stats.push({ label: "Float", value: formatCompact(fundamentals.floatShares), ...counted(fundamentals.floatSharesAsOf) });
   }
   // The shares one lot trades in, which an order on the venue is sized by.
@@ -514,7 +522,7 @@ export function buildOverviewStats({
   } else if (fundamentals?.unavailableFields?.includes("enterpriseValue")) {
     stats.push({ label: "EV", value: MISSING_VALUE });
   }
-  if (finite(fundamentals?.shortPercentOfFloat)) {
+  if (finite(fundamentals?.shortPercentOfFloat) && floatShown) {
     stats.push({
       label: "Short Float",
       value: formatLevelPercent(fundamentals.shortPercentOfFloat),

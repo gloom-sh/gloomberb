@@ -1,8 +1,11 @@
+import type { OptionsChain } from "../types/financials";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
 import { currencyPairCode, isCurrencyCode } from "../utils/currency-pair";
 import { canonicalExchange, displayTickerKey, parsePublicTickerKey } from "../utils/exchanges";
 import { parseFuturesGeneric } from "../utils/futures-generic";
+import type { OptionsChainAnswer } from "../utils/options";
 import { listingAbroadVenue, usListingsOnlyNote } from "../utils/sec";
+import type { QueryEntry } from "./result-types";
 
 /** A US-listed fund whose options track an instrument that has none of its own. */
 export interface ListedOptionsAlternative {
@@ -142,6 +145,24 @@ export function optionsUnavailableHint(symbol: string, exchange?: string | null)
 export function isOptionsUnavailableError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   return /\boptions provider available for\b/i.test(message);
+}
+
+/**
+ * What the options path answered for an instrument's chain, from its first
+ * read (`defaultOptionsChainRequest`): `listed`, with expiries; `none`, where
+ * no source lists options on it or the answer holds no expiry; `pending`
+ * before it answers; `unknown` where it could not answer (offline, a
+ * timeout, a busy source) or nothing asked, which says nothing of the chain.
+ */
+export function optionsChainAnswer(
+  entry: Pick<QueryEntry<OptionsChain>, "phase" | "data" | "lastGoodData" | "error" | "attempts"> | null | undefined,
+): OptionsChainAnswer {
+  if (!entry) return "unknown";
+  if ((entry.data ?? entry.lastGoodData)?.expirationDates.length) return "listed";
+  if (entry.phase === "idle" || entry.phase === "loading") return "pending";
+  if (entry.attempts.at(-1)?.status === "retryable_error") return "unknown";
+  if (entry.error?.reasonCode === "NO_DATA" || isOptionsUnavailableError(entry.error?.message)) return "none";
+  return "unknown";
 }
 
 /**

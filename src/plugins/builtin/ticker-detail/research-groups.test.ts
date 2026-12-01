@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { groupTickerResearchTabs, researchTabChoices, tickerResearchGroupView } from "./research-groups";
+import { groupTickerResearchTabs, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
 import { matchOptionChoice } from "../../../utils/option-choice";
 
 const tab = (id: string, name: string, order: number) => ({ id, name, order });
@@ -22,11 +22,17 @@ test("a group opens on its remembered view, Chart never on Trade, and Notes on i
   expect(tickerResearchGroupView(notes!, "thesis", false)).toBe("thesis");
 });
 
-// `fn DES D05:SGX --tab zz` opened a browser for 5 s before saying no tab had that name.
-test("--tab is checked against every view, group and former name before a pane opens", () => {
+// `fn DES D05:SGX --tab zz` opened a browser for 5 s before saying no tab had that name; the check then refused
+// `--tab Resumen`, the Overview a Spanish app labels and opens.
+test("--tab is checked against every view, group and former name, in any language the pane takes, before a pane opens", () => {
   const choices = researchTabChoices([tab("overview", "Overview", 0), tab("analyst-research", "Coverage", 20), tab("risk-factors", "Risks", 50)]);
   for (const typed of ["overview", "Coverage", "analyst", "risk factors", "Risks", "Ownership", "dividends"]) {
     expect(matchOptionChoice(choices, typed)).toBeDefined();
   }
+  // Each translated label the pane shows (t(name)) opens the same view: Spanish, Japanese, Chinese.
+  for (const [typed, value] of [["Resumen", "overview"], ["概要", "overview"], ["Cobertura", "analyst-research"], ["持股", "ownership"]]) {
+    expect(matchOptionChoice(choices, typed!)?.value, typed).toBe(value!);
+  }
+  expect(researchTabNames("analyst-research", "Coverage")).toEqual(expect.arrayContaining(["Coverage", "Cobertura", "カバレッジ", "机构评级", "Analyst"]));
   expect(matchOptionChoice(choices, "__list__")).toBeUndefined();
 });

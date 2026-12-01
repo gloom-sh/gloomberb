@@ -4,6 +4,7 @@ import { holderStakeFooterText } from "./format";
 import { indexedHolderUnits, withIndexedHolders } from "./index-holders";
 import { holderPercentBasisNotes, holderReportColumns, holderReportRows } from "./report-rows";
 import { buildColumns } from "./table-model";
+import { buildOverviewStats, implausibleFloatNote } from "../ticker-detail/overview/model";
 
 const legacy: HolderRecord = {
   name: "BERKSHIRE HATHAWAY INC", ownerType: "institution", reportDate: "2026-06-30",
@@ -94,4 +95,22 @@ test("the index's filers read the stated count of the index's own quarter, not t
     expect(holderReportRows(data).map(({ percentHeld }) => percentHeld)).toEqual([null]);
     expect(holderStakeFooterText(data.holders)).toBe("no HELD: no filed share count near the period");
   }
+});
+
+// DES showed BRK.B's 1.23M class A float beside its 2.13B class B-equivalent shares, then left out the float and kept
+// the Short Float that is a percent of it.
+test("DES leaves out a float on another count than the shares outstanding, and the Short Float that is a percent of it", () => {
+  const shown = (floatShares: number) => buildOverviewStats({
+    quote: undefined, quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value,
+    fundamentals: { sharesOutstanding: 2_130_000_000, floatShares, shortPercentOfFloat: 0.0127, shortRatio: 2.4 },
+  }).flatMap(({ label }) => label === "Float" || label === "Short Float" ? [label] : []);
+  // Within 5% above the count (a float read a few days apart) and down to 1% of it, both stand.
+  for (const float of [2_130_000_000 * 1.05, 2_000_000_000, 2_130_000_000 * 0.01]) expect(shown(float), String(float)).toEqual(["Float", "Short Float"]);
+  for (const float of [2_130_000_000 * 1.06, 1_230_000, 2_130_000_000 * 0.009]) expect(shown(float), String(float)).toEqual([]);
+  // The note says what the two counts are, not that a figure is missing: a float under 1% may be a free float that small.
+  expect(implausibleFloatNote({ sharesOutstanding: 2_130_000_000, floatShares: 1_230_000 })).toBe(
+    "Float and Short Float not shown: the 1.23M float is under 1% of the 2.13B shares outstanding and may count one share class only.");
+  expect(implausibleFloatNote({ sharesOutstanding: 2_130_000_000, floatShares: 2_500_000_000 })).toBe(
+    "Float and Short Float not shown: the 2.5B float is more than the 2.13B shares outstanding, so the two counts are on different bases.");
+  expect(implausibleFloatNote({ sharesOutstanding: 2_130_000_000 })).toBeNull();
 });

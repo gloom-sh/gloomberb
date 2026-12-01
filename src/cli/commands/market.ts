@@ -1409,8 +1409,17 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
     const quoted = await Promise.all(results.map((result, index) => answering.get(result) ?? answer(result, index)));
     progress?.(symbols.length, symbols.length);
     // "MTN Group" typed apart is MTN Group, one row, where "Group" alone would read as UnitedHealth Group.
-    const { answers, asked } = listed ? { answers: quoted, asked: results.map(listingOf) }
-      : await withJoinedCompanyNames(quoted, results.map(listingOf), market, request, ctx.cliOptions.refresh, true);
+    const quotedListings = results.map(listingOf);
+    const joined = listed ? { answers: quoted, asked: quotedListings }
+      : await withJoinedCompanyNames(quoted, quotedListings, market, request, ctx.cliOptions.refresh, true);
+    // A repeat of an entry the words beside it then made a company's name (MTN in `MTN Group`) repeats no row: it
+    // keeps a row of its own, with the quote its listing was asked for under that entry. No repeat is ever dropped.
+    const ownRows = [...repeatedListings].filter(([, first]) => !joined.asked.includes(first.listing));
+    for (const [entry] of ownRows) repeatedListings.delete(entry);
+    const { answers, asked } = ownRows.length === 0 ? joined : {
+      answers: [...joined.answers, ...ownRows.map(([entry, first]) => ({ ...quoted[quotedListings.indexOf(first.listing)]!, listing: entry.listing! }))],
+      asked: [...joined.asked, ...ownRows.map(([entry]) => entry.listing!)],
+    };
     const now = Date.now();
     const symbolChanges = await Promise.all(answers.map(async ({ result }, index) => {
       const listing = asked[index]!;
@@ -1576,11 +1585,9 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
       ...listInputs ? LIST_INPUT_EXPORT_COLUMNS : [], ...EXTENDED_TIME_EXPORT_COLUMNS, ...commandName === "compare" ? [VOLUME_UNIT_EXPORT_COLUMN] : []];
     // An export of a list read from a file or standard input has a row for every line, in its order: one no listing was
     // read for says why in its status, as its line on stderr does. The table keeps a row per listing.
-    // A listing typed in a second notation has its row too, the first one's figures under its own input.
-    const repeatRows = [...repeatedListings].flatMap(([entry, first]) => {
-      const at = asked.indexOf(first.listing);
-      return at >= 0 ? [{ ...data[at]!, input: entry.symbol }] : [];
-    });
+    // A listing typed in a second notation has its row too, the first one's figures under its own input: every
+    // repeat left names a listing a row was asked for (a repeat of none has its own row above).
+    const repeatRows = [...repeatedListings].map(([entry, first]) => ({ ...data[asked.indexOf(first.listing)]!, input: entry.symbol }));
     const rows = listInputs && ctx.cliOptions.format !== "text"
       ? listRows([...data, ...repeatRows, ...unread.map(unreadRow), ...list?.byLine ? refused.map((error) => unlistedQuoteRow(error.input)) : []],
         symbols, listed ? list?.typedForms ?? [] : typedEntries.map((typed): TypedForm => ({ typed, key: symbolInputKey(typed) })), unlistedQuoteRow)

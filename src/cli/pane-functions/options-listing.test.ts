@@ -11,7 +11,11 @@ import { createTestTicker } from "../../test-support/ticker";
 import { createDefaultConfig } from "../../types/config";
 import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../types/headless";
 import { ListingArgError } from "../listing-arg";
-import { isIndexWithoutOptions, resolveOptionsTarget } from "../../utils/options";
+import { asksIndexChain, defaultOptionsChainRequest, optionsListingAbroad, optionsTabOffer, resolveOptionsTarget } from "../../utils/options";
+import { MarketDataCoordinator } from "../../market-data/coordinator";
+import { optionsChainAnswer } from "../../market-data/options-alternatives";
+import { noProviderError } from "../../sources/provider-errors";
+import { ApiRequestError } from "../../api-client/errors";
 
 const headlessArgs = (overrides: Partial<HeadlessPaneLoadArgs> = {}): HeadlessPaneLoadArgs => ({
   rawArgument: "", argument: null, symbols: [], options: {}, ...overrides,
@@ -83,12 +87,48 @@ test("OMON receives the same foreign routing in both spellings without rekeying 
   expect((await apply("OMON", "AAPL:NASDAQ")).arg).toBe("AAPL:NASDAQ");
 });
 
-test("^GSPC reads SPX's chain, and an index with no chain here offers no options", () => {
+// DES offered an Options tab on every index, failing inside it on ^DJI; a fixed list of indices then took it from
+// ^XAU and ^SOX alike. The tab follows the options path's own answer, asked once through the read OMON opens on.
+test("an index keeps its Options tab where the options path lists a chain and loses it where it lists none", async () => {
   expect(resolveOptionsTarget(createTestTicker("^GSPC", "S&P 500", { exchange: "SNP" }))).toMatchObject({ effectiveTicker: "^SPX", effectiveExchange: "" });
-  expect(resolveOptionsTarget(createTestTicker("AAPL"))).toMatchObject({ effectiveTicker: "AAPL", effectiveExchange: "NASDAQ" });
-  expect(["^GSPC", "^SPX", "^NDX", "^RUT", "^VIX", "AAPL"].filter(isIndexWithoutOptions)).toEqual([]);
-  // The Dow's options (DJX) are on a hundredth of it, so ^DJI is not DJX's.
-  expect(["^DJI", "^IXIC", "^STI", "^HSI"].every(isIndexWithoutOptions)).toBe(true);
+  const index = (symbol: string, exchange = "NASDAQ GIDS") => resolveOptionsTarget(createTestTicker(symbol, symbol, { exchange }))!;
+  // A share and the index chains served for certain are offered without asking (^DJI is not DJX, a hundredth of it).
+  for (const symbol of ["AAPL", "^GSPC", "^SPX", "^NDX", "^RUT", "^VIX"]) {
+    expect(asksIndexChain(index(symbol).effectiveTicker), symbol).toBe(false);
+    expect(optionsTabOffer(index(symbol), { abroad: false, answer: "unknown" }), symbol).toBe(true);
+  }
+  const asked: string[] = [];
+  const coordinator = new MarketDataCoordinator(createTestDataProvider({
+    getOptionsChain: async (symbol) => {
+      asked.push(symbol);
+      if (symbol === "^XAU") return { underlyingSymbol: "^XAU", expirationDates: [1_797_552_000], calls: [], puts: [] };
+      if (symbol === "^OSX") return { underlyingSymbol: "^OSX", expirationDates: [], calls: [], puts: [] };
+      // The router's answer when no source lists options on it, and when the one that might did not answer.
+      throw noProviderError(`No options provider available for ${symbol}`,
+        symbol === "^MXEF" ? { failure: new ApiRequestError("Service unavailable", 503) } : undefined, symbol);
+    },
+  }));
+  const offer = async (symbol: string) => {
+    const target = index(symbol, symbol === "^DJI" ? "DJI" : "NASDAQ GIDS");
+    expect(asksIndexChain(target.effectiveTicker), symbol).toBe(true);
+    expect(optionsListingAbroad(target, null), symbol).toBeNull();
+    const request = defaultOptionsChainRequest(target);
+    const pending = optionsChainAnswer(coordinator.getOptionsEntry(request));
+    await coordinator.loadOptions(request);
+    return [pending, optionsTabOffer(target, { abroad: false, answer: optionsChainAnswer(coordinator.getOptionsEntry(request)) })];
+  };
+  expect(await offer("^XAU")).toEqual(["pending", true]);
+  expect(await offer("^SOX")).toEqual(["pending", false]);
+  expect(await offer("^DJI")).toEqual(["pending", false]);
+  expect(await offer("^OSX")).toEqual(["pending", false]);
+  // A source that could not answer says nothing of the chain: the tab stays, and says so when opened.
+  expect(await offer("^MXEF")).toEqual(["pending", true]);
+  expect(optionsTabOffer(index("^XAU"), { abroad: false, answer: "pending" })).toBe("pending");
+  // An index abroad is asked nothing: Gloom serves chains on US listings.
+  const sti = index("^STI", "SGX");
+  expect(optionsListingAbroad(sti, null)).toBe("SGX");
+  expect(optionsTabOffer(sti, { abroad: true, answer: "unknown" })).toBe(false);
+  expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "^MXEF"]);
 });
 
 test.each(["HVT", "HVG"])("%s still shows foreign HV and only skips the IV request", async (code) => {
