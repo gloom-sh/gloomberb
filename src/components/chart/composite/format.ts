@@ -1,4 +1,4 @@
-import { formatMarketPrice, formatMarketPriceWithCurrency, stablePriceFractionDigits, type MarketFormatOptions } from "../../../market-data/market/format";
+import { formatMarketPrice, formatMarketPriceWithCurrency, getCurrencySymbol, stablePriceFractionDigits, type MarketFormatOptions } from "../../../market-data/market/format";
 import { INDEX_POINTS_UNIT } from "../../../market-data/market/index-level";
 import type { ResolvedSeries, TimeSeriesPoint } from "../../../time-series/types";
 import type { CompositeAxisDomain, CompositePanelScene } from "./types";
@@ -37,9 +37,17 @@ function unitCurrencyCode(unit: string): string | null {
   return CURRENCY_CODES.has(currency) ? currency : null;
 }
 
+/**
+ * The sign an axis label or a compact total leads with: $, €, HK$, A$. A
+ * second scale beside a dollar one (3046:HKEX's beside ETH-USD's) then says
+ * its currency on every label, not only on its price tag. A currency whose
+ * sign is its code (CHF) has none, as "CHF12" would read as one word.
+ */
 function currencyPrefix(unit: string): string {
   const currency = unitCurrencyCode(unit);
-  return currency ? CURRENCY_SYMBOLS[currency] ?? "" : "";
+  if (!currency) return "";
+  const sign = CURRENCY_SYMBOLS[currency] ?? getCurrencySymbol(currency);
+  return sign === currency ? "" : sign;
 }
 
 /** A price in full, as the crosshair tag and a live label read it: $343.46 in a currency, 7,805.45 in index points. */

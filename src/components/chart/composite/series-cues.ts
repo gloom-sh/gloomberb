@@ -41,15 +41,16 @@ function isLineCueStyle(style: SeriesStyle): boolean {
 }
 
 /**
- * A cue for each line of a chart that draws two or more. Lines are counted in
- * legend order, hidden ones included, so hiding one does not restyle the
- * others; the first keeps the plain solid line. A chart with one line gets
- * none and looks as it always has.
+ * A cue for each line of a chart that draws two or more, or one beside bars
+ * (candles, OHLC): its legend entry then shows a line, not the dot the bars'
+ * entry has. Lines are counted in legend order, hidden ones included, so
+ * hiding one does not restyle the others; the first keeps the plain solid
+ * line. A chart with one line and no bars gets none and looks as it always has.
  */
 export function assignSeriesLineCues(series: readonly ResolvedSeries[]): ReadonlyMap<string, SeriesLineCue> {
   const lines = series.filter((entry) => isLineCueStyle(entry.style) && !entry.profile);
   const cues = new Map<string, SeriesLineCue>();
-  if (lines.length < 2) return cues;
+  if (lines.length < 2 && !(lines.length === 1 && series.some(seriesColorsDirection))) return cues;
   for (const entry of lines) {
     if (!cues.has(entry.id)) cues.set(entry.id, LINE_CUES[cues.size % LINE_CUES.length]!);
   }

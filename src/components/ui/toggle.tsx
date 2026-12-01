@@ -128,7 +128,8 @@ export function SegmentedControl({
               fg={option.disabled ? colors.textMuted : active && option.tone ? colors.bg : option.tone ? colors[option.tone] : active ? (focused ? colors.bg : colors.selectedText) : colors.textDim}
               attributes={active ? TextAttributes.BOLD : 0}
             >
-              {` ${option.label} `}
+              {/* The chosen option between brackets, in the cells of its blanks: a screen reader or a plain copy of the screen has no fill. */}
+              {active ? `[${option.label}]` : ` ${option.label} `}
             </Text>
           </Box>
         );
