@@ -331,6 +331,26 @@ export function metricDate(metric: ScreenMetric): { text: string; collected: boo
   return { text: MISSING_VALUE, collected: false };
 }
 
+/** What makes a screen figure stale, said once wherever stale figures are shown: the report's State legend, the pane's notices. */
+export const STALE_FIGURE_RULE =
+  "older than its field allows, such as a price from before its exchange's latest session, a quote over 4 days old or fundamentals collected over 7 days ago";
+
+/** The pane's word on its amber cells, there only while a drawn cell is stale. */
+export const STALE_FIGURE_NOTICE = `A figure in amber is stale: ${STALE_FIGURE_RULE}. Its AS OF date says how old.`;
+
+/**
+ * Whether a cell the results draw in amber is there: a stale figure in a metric column, or the AS OF date of a stale
+ * figure of the sorted metric (`dated`, while that column is shown).
+ */
+export function screenShowsStale(
+  rows: readonly Pick<ScreenRow, "metrics">[],
+  fields: readonly NumericField[],
+  dated: NumericField | null,
+): boolean {
+  const shown = dated ? [...fields, dated] : fields;
+  return rows.some((row) => shown.some((field) => row.metrics[field]?.state === "stale"));
+}
+
 /**
  * Whether the results' AS OF column says something about `metric` on the rows drawn: some row's figure is stale, or
  * the rows' figures are of different days (fundamentals of fiscal years ending in different months). Read from the

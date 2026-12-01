@@ -20,6 +20,7 @@ import { fetchSavedScreens, fetchScreen, fetchScreenCheck } from "./client";
 import { ideaMetricSetting, SCREEN_IDEAS, screenIdea, type ScreenIdea } from "./ideas";
 import { checkRows, screenCheckSummary, screenCheckTicker } from "./screen-check";
 import { overlayScreenQuotes, screenExtendedSessions, sortLiveScreenRows } from "./live";
+import { quoteFeedDelayMinutes } from "../../../market-data/market/freshness";
 import {
   CATEGORY_NAMES_POINTER,
   SCREEN_INDUSTRIES,
@@ -47,6 +48,7 @@ import {
   screenListings,
   listingReadNotes,
   screenYtdBase,
+  STALE_FIGURE_RULE,
   withheldMetricNote,
 } from "./model";
 import type { ScreenDefinition } from "../../../api-client/equity-screener";
@@ -183,7 +185,7 @@ function extraMetricCell(field: NumericField, metric: ScreenMetric | undefined):
 /** What the State columns' words mean, said once under a report where a shown metric has them. */
 const STATE_LEGEND: ReadonlyArray<{ state: ScreenMetric["state"]; text: string }> = [
   { state: "partial", text: "A partial State means the source gives no date for the figure, so As of is when it was collected, or that it covers part of what it measures." },
-  { state: "stale", text: "A stale State means the figure is older than its field allows, such as a price from before its exchange's latest session, a quote over 4 days old or fundamentals collected over 7 days ago." },
+  { state: "stale", text: `A stale State means the figure is ${STALE_FIGURE_RULE}.` },
 ];
 
 /** A date as a report cell prints it: a day as it is, an instant to the minute in UTC. */
@@ -415,7 +417,18 @@ export const equityScreenerHeadless: HeadlessPaneDefinition<"bundle"> = {
     // Last, Chg% and market cap are the regular session, as `quote` and the
     // pane read each row's quote; an extended print is a column of its own.
     // A sort on one of them is redone on those figures.
-    const rows = sortLiveScreenRows(overlayScreenQuotes(data.rows, await loadRowQuotes(data.rows, ctx)), data.definition.sort);
+    const quotes = await loadRowQuotes(data.rows, ctx);
+    const rows = sortLiveScreenRows(overlayScreenQuotes(data.rows, quotes), data.definition.sort);
+    // The quotes laid over the snapshot reprice Last, Chg%, market cap and the P/Es: their feed's delay, as the
+    // pane's footer clock says it.
+    const delays = [...quotes.values()].flatMap((quote) => {
+      const minutes = quoteFeedDelayMinutes(quote);
+      return minutes != null && minutes > 0 ? [minutes] : [];
+    });
+    // Feeds held back by different delays say the longest: `quotes up to 20 min delayed`.
+    const quoteDelay = delays.length
+      ? `${Math.min(...delays) === Math.max(...delays) ? "" : "up to "}${Math.max(...delays)}`
+      : null;
     const extendedSessions = screenExtendedSessions(rows);
     // A Pro metric the server held back from Free says so once, as KPIS says it; a KPI
     // with gaps says what a gap is, as KPIS does.
@@ -495,7 +508,7 @@ export const equityScreenerHeadless: HeadlessPaneDefinition<"bundle"> = {
     // Payload status also counts ordinary per-field sparsity; only generation
     // warnings are failures, and more pages are not an error.
     return {
-      freshness: { asOf: newestInput(data.snapshot) },
+      freshness: { asOf: newestInput(data.snapshot), ...quoteDelay ? { note: `quotes ${quoteDelay} min delayed` } : {} },
       complete: !data.nextCursor && errors.length === 0,
       errors,
       ...(notes.length ? { notes } : {}),
