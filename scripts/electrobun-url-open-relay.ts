@@ -8,7 +8,7 @@
 import { existsSync } from "fs";
 import { join, resolve } from "path";
 
-export const URL_OPEN_RELAY_LIBRARY = "liburl-open-relay.dylib";
+const URL_OPEN_RELAY_LIBRARY = "liburl-open-relay.dylib";
 
 const SOURCE = resolve(import.meta.dir, "..", "src", "renderers", "electrobun", "native", "url-open-relay.c");
 /** The oldest macOS Electrobun's own native libraries run on. */
