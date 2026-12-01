@@ -223,6 +223,9 @@ export function createRootCommandItemBuilder({
         return state.config.telemetry?.attention === false ? "off" : "on";
       case "toggle-since-last-visit":
         return state.config.sinceLastVisit === false ? "off" : "on";
+      // Its code stays beside its state: the detail saying it is cut first on a narrow bar.
+      case "toggle-value-flashing":
+        return `${command.prefix} ${state.config.valueFlashingEnabled ? "on" : "off"}`;
       case "release-channel":
         return resolveUpdateChannel(state.config);
       default:

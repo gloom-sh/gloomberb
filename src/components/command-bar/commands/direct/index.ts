@@ -368,12 +368,15 @@ export function runDirectCommandAction(options: {
       openModeRoute("ticker-search", arg, HEADER_MARKET_SEARCH);
       return;
     case "toggle-value-flashing": {
+      const enabled = !state.config.valueFlashingEnabled;
       const nextConfig = {
         ...state.config,
-        valueFlashingEnabled: !state.config.valueFlashingEnabled,
+        valueFlashingEnabled: enabled,
       };
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       persistConfig(nextConfig);
+      // Nothing on screen changes until a quote ticks, so the new state is said.
+      notify(`${t("Value Flashing")}: ${t(enabled ? "on" : "off")}`, { type: "success" });
       closeAll({ revertThemePreview: false });
       return;
     }

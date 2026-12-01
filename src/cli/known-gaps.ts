@@ -509,6 +509,8 @@ interface AppCommand {
   words: ReadonlySet<string>;
   /** What to do without the app, or where its steps are written down. */
   elsewhere: string;
+  /** What the code does in the app, for one that acts at once rather than opening a view: `turns value flashing on or off`. */
+  does?: string;
 }
 
 const APP_COMMANDS: readonly AppCommand[] = [
@@ -526,6 +528,14 @@ const APP_COMMANDS: readonly AppCommand[] = [
     words: new Set(["connect", "setup", "set", "up", "add", "server", "client", "an", "a", "ai", "assistant", "agent",
       "claude", "code", "codex", "cursor", "to", "with", "gloom", "key", "for"]),
     elsewhere: "read its setup and the command for each client: gloom fn DOCS MCP",
+  },
+  {
+    codes: ["VF"],
+    label: "Toggle Value Flashing",
+    names: new Set(["vf", "flashing"]),
+    words: new Set(["value", "values", "flash", "toggle", "turn", "on", "off", "quote", "quotes"]),
+    elsewhere: "set it from the shell: gloom config set valueFlashingEnabled off (or on)",
+    does: "turns quote flashing on or off",
   },
 ];
 
@@ -569,8 +579,8 @@ export function appCommandStop(name: string): { message: string; details: string
   const command = APP_COMMANDS.find(({ codes }) => codes.includes(code));
   if (!command) return null;
   return {
-    message: `${code} opens ${command.label} in the app; it is not a function the command line runs.`,
-    details: [`Open it: run gloom and type ${command.codes[0]} in the command bar (Ctrl+P).`,
+    message: `${code} ${command.does ?? `opens ${command.label}`} in the app; it is not a function the command line runs.`,
+    details: [`${command.does ? "In the app" : "Open it"}: run gloom and type ${command.codes[0]} in the command bar (Ctrl+P).`,
       `${command.elsewhere.charAt(0).toUpperCase()}${command.elsewhere.slice(1)}`].join("\n"),
   };
 }
