@@ -243,6 +243,7 @@ const PASTE_ROWS = 2;
  */
 function promptSignInAddress(dialog: DialogApi, broker: SignedInBroker): Promise<string | undefined> {
   return textPromptDialog(dialog, {
+    size: "large",
     title: tf("Finish the {broker} sign-in", { broker: broker.name }),
     body: [
       tf("After you allow Gloom, {broker} sends your browser back to Gloom on this device.", { broker: broker.name }),
