@@ -21,7 +21,7 @@ import {
 } from "../../../utils/price-history-integrity";
 import { indexBarVolume } from "../../../market-data/market/index-level";
 import {
-  buildFinancialTableModel, financialColumnLabel, financialColumnMonths, financialColumnPeriod, financialGrowthNotice, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
+  FILED_STATEMENTS_PENDING_NOTE, buildFinancialTableModel, financialColumnLabel, financialColumnMonths, financialColumnPeriod, financialGrowthNotice, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
   financialReportHeader, financialStatementPeriods, financialSubTabFields, formatFinancialAmount, isPerShareFinancialRow, notInYetNote, receiptShareCountLabel, trailingNotInYetNote,
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
@@ -492,10 +492,13 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   const basis = financialReportBasis(financials, rows.length);
   const basisNote = financialReportNote(basis);
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, financialGrowthNotice(requestedPeriod, table?.statements ?? []),
-    ...(shareBasisNotice ? [shareBasisNotice] : []), ...(tradingBasisNotice ? [tradingBasisNotice] : [])] : [];
+    ...(shareBasisNotice ? [shareBasisNotice] : []), ...(tradingBasisNotice ? [tradingBasisNotice] : []),
+    ...(financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [])] : [];
   return {
     rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
+    // Another source's rows stood in for the filed ones: a repeat can differ, so the report is not the whole answer.
+    ...(rows.length && financials.filedStatementsPending ? { complete: false, incompleteDetail: "filed statements not read yet" } : {}),
     ...(basisNote || rowSources.size > 0 ? { rowNote: (row) => [basisNote, ...rowSources.get(String(row.id)) ?? []].filter(Boolean).join(" ") || undefined } : {}),
     ...(basisNote ? { textNotices: [...notices, basisNote] } : {}),
     // Each exported row names its unit, the statements' period and the newest period end it runs to.
@@ -698,10 +701,12 @@ async function loadRatioReport(
   // The newest column is priced today, not at its period end: when, and on what feed, apart from the period it divides.
   const priceStamp = tab.key === "valuation" && table?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials.quote) : null;
   const priceNote = priceStamp ? valuationColumnsPriceNote(priceStamp) : null;
-  const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : []] : [];
+  const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : [],
+    ...financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : []] : [];
   return {
     rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
+    ...(rows.length && financials.filedStatementsPending ? { complete: false, incompleteDetail: "filed statements not read yet" } : {}),
     ...(basisNote ? {
       rowNote: (row) => tab.key === "valuation" && row.kind === "input" && row.label === "Price" ? undefined : basisNote,
       textNotices: [...notices, basisNote],

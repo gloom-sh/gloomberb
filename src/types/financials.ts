@@ -1466,6 +1466,12 @@ export interface TickerFinancials {
   /** Reported earnings-release events retained with daily valuation snapshots. */
   earningsReleases?: EarningsAction[];
   statementHistory?: StatementHistoryAttempt;
+  /**
+   * Gloom Cloud reads this listing's statements from its SEC filings, which did not answer in time: the rows are
+   * its other source's, on that source's definitions (a total debt with or without finance leases), and a read
+   * minutes later serves the filed ones.
+   */
+  filedStatementsPending?: true;
   /** @deprecated No longer populated. */
   operatingHistoryRetryAt?: number;
   /** @deprecated No longer populated. */

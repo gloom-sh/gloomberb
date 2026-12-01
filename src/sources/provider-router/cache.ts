@@ -238,6 +238,8 @@ export function listCachedResources<T>(
     // Require the metric's own provenance before reusing a cloud yield; retain
     // valid quotes and other issuer data.
     const value = record.value as TickerFinancials;
+    // Statements another source stood in with while the SEC filings were read: the next read asks again.
+    if (value.filedStatementsPending) return { ...record, stale: true };
     const statistics = value.fundamentals;
     const hasDividendProvenance = ["forward", "trailing"].includes(statistics?.dividendYieldBasis ?? "")
       && statistics?.dividendYieldSource === "gloom";

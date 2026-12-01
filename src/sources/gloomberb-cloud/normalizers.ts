@@ -411,6 +411,7 @@ export function mapCloudFinancials(
     fundamentals: mapCloudFundamentals(financials.fundamentals),
     financialCurrency: financials.financialCurrency,
     statementHistory: financials.statementHistory,
+    ...(financials.filedStatementsPending === true ? { filedStatementsPending: true as const } : {}),
     ...(financials.statementScope ? { statementScope: financials.statementScope } : {}),
     ...(financials.statementReview ? { statementReview: financials.statementReview } : {}),
     annualStatements: (financials.annualStatements ?? []).map((row) => mapCloudStatement(row, derive)),
