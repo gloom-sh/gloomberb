@@ -347,7 +347,7 @@ import { isSubMinuteInterval, knownGapMessage, subMinuteDataMessage } from "../k
 import { phraseSearchReport } from "./search";
 import { secRegistrantMismatchMessage, SecRegistrantMismatchError, areDifferentCompanies } from "../../sources/sec-registrant";
 import { isCryptoPairSymbol, isRoundTheClockCoin } from "../../utils/crypto-pair";
-import { canonicalExchange, isUsEquityExchange, isUsListingExchange } from "../../utils/exchanges";
+import { canonicalExchange, isKnownExchangeCode, isUsEquityExchange, isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
 import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { classifyInstrumentType, resolveTickerInstrumentKind } from "../../tickers/instrument-kind";
 import { fundCorporateActions, INCOMPLETE_DISTRIBUTIONS, isIndianEtfListing } from "../../market-data/fund-actions";
@@ -1336,7 +1336,9 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
       }
     }));
     const unread = resolvedListings.flatMap((entry) => "error" in entry && entry.error ? [{ symbol: entry.symbol, error: entry.error }] : []);
-    const listings = resolvedListings.flatMap((entry) => "listing" in entry && entry.listing ? [entry.listing] : []);
+    // One listing typed in two notations (D05.SI and D05:SGX) is asked once; the later entry repeats the first.
+    const repeatedListings = listingRepeats(resolvedListings);
+    const listings = resolvedListings.flatMap((entry) => "listing" in entry && entry.listing && !repeatedListings.has(entry) ? [entry.listing] : []);
     if (listings.length === 0) {
       const [first] = unread;
       ctx.fail(first!.error.message, [...unread.slice(1).map(unreadLine), ...refused.length > 0 ? [refusedLine(refused)] : []].join("\n") || first!.error.details);
@@ -1394,8 +1396,17 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
       return { change: describeTickerChange(listing.symbol, payload, current), formerIssuer: describeFormerIssuer(listing.symbol, payload, current) };
     }));
     const tickerChanges = symbolChanges.map(({ change }) => change);
+    // Every entry that repeats an earlier one: the same spelling again (AAPL, aapl), a share class written another
+    // way (BRK-B for BRK.B), the same listing in another notation (D05.SI for D05:SGX). Each is quoted once; a line
+    // names the repeats, and an export has a row for each with duplicate_of.
+    const typedEntries = listed ? (list?.typedForms ?? []).map((form) => form.typed).filter(Boolean) : splitSymbolArgs(args);
+    const repeats = [
+      ...typedRepeats(typedEntries, symbols),
+      ...[...repeatedListings].map(([entry, first]) => ({ input: entry.symbol, of: first.symbol })),
+    ];
     // A list's rows name the entry each is for, and mark one that is the same listing as an earlier row.
-    const listInputs = listed && (symbols.length > 1 || !!list?.byLine) ? quoteListInputs(asked, resolvedListings) : null;
+    const listInputs = (listed && (symbols.length > 1 || !!list?.byLine)) || repeats.length > 0
+      ? quoteListInputs(asked, resolvedListings.filter((entry) => !repeatedListings.has(entry))) : null;
     const formerIssuers = symbolChanges.map(({ formerIssuer }) => formerIssuer);
     // A symbol with no quote whose bars stopped over a month ago says when it last traded, in place of why no quote
     // came: no longer listed on the service's record (FLAT, a retired ETN), else no trades since. Each costs a history
@@ -1486,6 +1497,7 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
     }));
     const notes = [
       ...list?.notes ?? [],
+      ...repeats.length > 0 ? [repeatsLine(repeats)] : [],
       ...refused.length > 0 ? [refusedLine(refused)] : [],
       ...unread.map(unreadLine),
       // FB now lists another security; the company that was FB trades as META. A symbol a
@@ -1539,9 +1551,14 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
       ...listInputs ? LIST_INPUT_EXPORT_COLUMNS : [], ...EXTENDED_TIME_EXPORT_COLUMNS];
     // An export of a list read from a file or standard input has a row for every line, in its order: one no listing was
     // read for says why in its status, as its line on stderr does. The table keeps a row per listing.
+    // A listing typed in a second notation has its row too, the first one's figures under its own input.
+    const repeatRows = [...repeatedListings].flatMap(([entry, first]) => {
+      const at = asked.indexOf(first.listing);
+      return at >= 0 ? [{ ...data[at]!, input: entry.symbol }] : [];
+    });
     const rows = listInputs && ctx.cliOptions.format !== "text"
-      ? listRows([...data, ...unread.map(unreadRow), ...list?.byLine ? refused.map((error) => unlistedQuoteRow(error.input)) : []],
-        symbols, list?.typedForms ?? [], unlistedQuoteRow)
+      ? listRows([...data, ...repeatRows, ...unread.map(unreadRow), ...list?.byLine ? refused.map((error) => unlistedQuoteRow(error.input)) : []],
+        symbols, listed ? list?.typedForms ?? [] : typedEntries.map((typed): TypedForm => ({ typed, key: symbolInputKey(typed) })), unlistedQuoteRow)
       : data;
     const basisNotes = changeBasisNotes(data, now);
     const midNotes = extendedMidNotes(data);
@@ -1626,6 +1643,64 @@ function unlistedQuoteRow(typed: string): QuoteCliRecord & { listing: ReturnType
   return { target: { symbol: typed }, listing: { symbol: typed, exchange: null, name: null }, quote: null, error: unlistedLineStatus(typed), input: typed };
 }
 
+/**
+ * One listing however it is written: by the venue a suffix names (D05.SI is D05 on SGX), a share class by its dot
+ * (BRK-B and BRK/B are BRK.B), the venue by its canonical code.
+ */
+function sameListingKey(typed: string, exchange: string | null | undefined): string {
+  // A request names a listing by its key (D05:SGX), a quote by its symbol and venue.
+  const parsed = parsePublicTickerKey(typed);
+  const symbol = parsed.exchange && isKnownExchangeCode(parsed.exchange) ? parsed.symbol : typed;
+  const venue = canonicalExchange((symbol === typed ? null : parsed.exchange) || exchange || "");
+  const suffixed = listingSuffixVenue(symbol, venue || undefined);
+  const listing = suffixed ?? { symbol, exchange: venue };
+  return `${securityInputKey(listing.symbol)}:${listing.exchange}`;
+}
+
+/**
+ * The entries read as a listing an earlier entry was read as (D05.SI after D05:SGX), each with the first one's
+ * entry: asked once, quoted once.
+ */
+function listingRepeats<Entry extends { symbol: string; listing?: CliListing }>(
+  entries: readonly Entry[],
+): Map<Entry, { symbol: string; listing: CliListing }> {
+  const first = new Map<string, { symbol: string; listing: CliListing }>();
+  const repeats = new Map<Entry, { symbol: string; listing: CliListing }>();
+  for (const entry of entries) {
+    if (!entry.listing) continue;
+    const key = sameListingKey(entry.listing.request.symbol, entry.listing.request.exchange || entry.listing.exchange);
+    const earlier = first.get(key);
+    if (!earlier) first.set(key, { symbol: entry.symbol, listing: entry.listing });
+    else repeats.set(entry, earlier);
+  }
+  return repeats;
+}
+
+/**
+ * The typed entries a symbol list read once as an earlier one (`uniqueEntries`): the same spelling again (`AAPL aapl`)
+ * or a share class written another way (BRK-B for BRK.B), each with the entry kept.
+ */
+function typedRepeats(typed: readonly string[], kept: readonly string[]): Array<{ input: string; of: string }> {
+  const seen = new Set<string>();
+  return typed.flatMap((input) => {
+    const of = kept.find((entry) => securityInputKey(entry) === securityInputKey(input));
+    if (!of) return [];
+    const key = securityInputKey(input);
+    if (!seen.has(key) && symbolInputKey(of) === symbolInputKey(input)) {
+      seen.add(key);
+      return [];
+    }
+    seen.add(key);
+    return [{ input: input.trim(), of }];
+  });
+}
+
+/** The one line a quote prints for the entries it quoted once: `D05.SI is D05:SGX, BRK-B is BRK.B: each quoted once.` */
+function repeatsLine(repeats: ReadonlyArray<{ input: string; of: string }>): string {
+  const named = repeats.map(({ input, of }) => symbolInputKey(input) === symbolInputKey(of) ? `${of} twice` : `${input} is ${of}`);
+  return `${named.join(", ")}: ${repeats.length === 1 ? "quoted once" : "each quoted once"}.`;
+}
+
 type ListRow = Pick<QuoteCliRecord, "input" | "duplicateOf" | "quote"> & { listing: { symbol: string; exchange: string | null } };
 
 /**
@@ -1671,7 +1746,8 @@ function listRows<Row extends ListRow>(
   return [...placed, ...lines].sort((a, b) => a.at - b.at || a.index - b.index).map(({ row }) => {
     // A line that names no listing is no other line's repeat.
     if (!row.input?.trim() || notASymbolError(row.input)) return row;
-    const key = `${(row.quote?.symbol || row.listing.symbol).toUpperCase()}:${row.listing.exchange ?? ""}`;
+    const key = sameListingKey(row.quote?.symbol || row.listing.symbol,
+      canonicalExchange(row.quote?.listingExchangeName || row.quote?.exchangeName) || row.listing.exchange);
     const earlier = first.get(key);
     if (earlier === undefined) first.set(key, row.input ?? "");
     return earlier === undefined ? row : { ...row, duplicateOf: earlier };
