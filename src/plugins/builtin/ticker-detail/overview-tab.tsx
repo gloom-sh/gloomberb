@@ -28,7 +28,7 @@ import {
 import { buildPriceReturnFields, headlinePriceReturnEnd, priceReturnDailyWindow, priceReturnIntegrityNotice } from "../../../market-data/performance";
 import type { ChartRequest } from "../../../market-data/request-types";
 import { buildChartKey } from "../../../market-data/selectors";
-import { changeBasisLabel, changeBasisNote, closeDayLabel, futuresQuoteFromSettle, quoteChangeBasis, quoteSettleText } from "../../../market-data/market/change-basis";
+import { changeBasisLabel, changeBasisNote, changeBasisSessionDate, closeDayLabel, futuresQuoteFromSettle, quoteChangeBasis, quoteSettleText } from "../../../market-data/market/change-basis";
 import { formatExtendedPrintAsOf } from "../../../market-data/quotes/time";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { quoteObservation } from "../shared/report-freshness";
@@ -61,6 +61,7 @@ import { isReceiptSide, listingCedearRatio, listingDepositaryPair } from "../../
 import {
   CompactRangeBar,
   FundamentalsGrid,
+  fundamentalsGridShowsConverted,
   FunctionLinkRow,
   PositionTable,
   QuoteBook,
@@ -371,26 +372,6 @@ function ResolvedOverviewTab({
   const returnIntegrityNotice = priceReturnIntegrityNotice(performanceFields);
   // A float on another class's count than the shares outstanding beside it (BRK.B's class A float) is withheld.
   const floatNote = implausibleFloatNote(shownFundamentals);
-  usePaneNoticeFooter({
-    registrationId: "overview-notices",
-    notices: [
-      ...(changeNote ? [changeNote] : []),
-      ...(!quote && financials ? [t("Current quote unavailable. Other research data is still available.")] : []),
-      ...(offering ? [offering] : []),
-      // A bar with contradictory prices is said only where it leaves a shown return blank: on a chart of years one
-      // bar's gap is a hairline that changes no figure, and a return reads only the bars at its ends.
-      ...(returnIntegrityNotice ? [returnIntegrityNotice] : []),
-      ...(hiddenOnLog > 0 ? [logScaleHiddenWarning(priceSeries.label, hiddenOnLog)] : []),
-      ...(enterpriseValueNote ? [enterpriseValueNote] : []),
-      ...(ttmNote ? [ttmNote] : []),
-      ...(capRateNote ? [capRateNote] : []),
-      ...(capBasisNote ? [capBasisNote] : []),
-      ...(capitalization?.provenance.kind === "fundamentals"
-        ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
-      ...(floatNote ? [floatNote] : []),
-    ],
-    focused,
-  });
   // A listing that no longer trades has no book: its quote is its last session's close.
   const delisted = !!quote?.delisting;
   const hasBidAsk = !delisted && (quote?.bid != null || quote?.ask != null);
@@ -415,7 +396,9 @@ function ResolvedOverviewTab({
   const changeBasis = delisted ? null : quoteChangeBasis(movedQuote, { terms: contractTerms });
   // Once the session is over the headline is its close, dated apart from the extended print below it:
   // "Tue 17 Nov close · vs Mon 16 Nov close". A future's settle is dated on its own line.
-  const closeDate = contractTerms ? null : headlineCloseDate(movedQuote);
+  // A closed market's price is its last session's close, dated the same way: "Mon 30 Nov close · vs Fri 27 Nov close".
+  const closeDate = contractTerms ? null : headlineCloseDate(movedQuote)
+    ?? (movedQuote?.marketState === "CLOSED" && changeBasis?.kind === "close" ? changeBasisSessionDate(movedQuote) : null);
   const changeBasisText = [
     closeDate ? closeDayLabel(closeDate) : "",
     changeBasis ? changeBasisLabel(changeBasis) : "",
@@ -464,19 +447,25 @@ function ResolvedOverviewTab({
   const inUsdText = gasInUsd != null ? usdPerMmbtuText({ value: gasInUsd, currency: gasCurrency, usdPerUnit: gasUsdPerUnit }) : "";
   const inUsdRoom = Math.max(1, quoteTextWidth - displayWidth(inUsdLabel) - 1);
   // The extended session's line keeps its label and price whole on a narrow pane: the move gives
-  // way to its percent, then goes, rather than wrapping a figure across two lines ("(+0." / "08%)").
+  // way to its percent, then takes the line below, rather than wrapping a figure across two lines ("(+0." / "08%)").
   // The extended print says when it was observed (After-Hours 00:10 UTC), as the close above says its day.
   const extendedTime = extendedQuote ? formatExtendedPrintAsOf(quote) : null;
   const extendedLabelText = extendedQuote
     ? `${extendedSessionLineLabel(extendedQuote, t)}${extendedTime ? ` ${extendedTime}` : ""}:`
     : "";
   const extendedPriceText = extendedQuote ? formatMarketPriceWithCurrency(extendedQuote.price, quote?.currency, moneyOptions) : "";
-  const extendedMoveText = extendedQuote
+  const extendedMoves = extendedQuote
     ? [
       `${formatSignedMarketPrice(extendedQuote.change, moneyOptions)} (${formatPercentRaw(extendedQuote.changePercent)})`,
       formatPercentRaw(extendedQuote.changePercent),
-    ].find((move) => displayWidth(extendedLabelText) + 2 + displayWidth(extendedPriceText) + 2 + displayWidth(move) <= quoteTextWidth) ?? ""
-    : "";
+    ]
+    : [];
+  const extendedLineCells = displayWidth(extendedLabelText) + 2 + displayWidth(extendedPriceText);
+  const inlineExtendedMove = extendedMoves.find((move) => extendedLineCells + 2 + displayWidth(move) <= quoteTextWidth);
+  // Too narrow beside its price, the move is the next line's, whole if it fits there, else its percent.
+  const extendedMoveText = inlineExtendedMove
+    ?? extendedMoves.find((move) => displayWidth(move) <= quoteTextWidth) ?? extendedMoves.at(-1) ?? "";
+  const extendedMoveWrapped = !inlineExtendedMove && !!extendedMoveText;
   const quoteChangeCells = delisted ? 0 : figureCells(quoteChangeText, "sub") + (quotePercentText ? 1 + figureCells(quotePercentText, "sub") : 0);
   const stackQuoteChange = quoteChangeCells > quoteTextWidth;
   const stackQuoteSummary = figureCells(quotePriceText) + 2 + quoteChangeCells > quoteTextWidth;
@@ -569,6 +558,29 @@ function ResolvedOverviewTab({
     runway,
     trailingEpsYear: financials ? trailingEpsFiscalYear(financials) : undefined,
     notMeaningful: servedRatesNotMeaningful(shownFundamentals, financials),
+  });
+  const gridFields = beta ? [...stats, beta] : stats;
+  // The rate a base-currency figure was converted at is said where the grid has room to show one.
+  const showsConverted = fundamentalsGridShowsConverted(gridFields, contentWidth, nativePaneChrome === true);
+  usePaneNoticeFooter({
+    registrationId: "overview-notices",
+    notices: [
+      ...(changeNote ? [changeNote] : []),
+      ...(!quote && financials ? [t("Current quote unavailable. Other research data is still available.")] : []),
+      ...(offering ? [offering] : []),
+      // A bar with contradictory prices is said only where it leaves a shown return blank: on a chart of years one
+      // bar's gap is a hairline that changes no figure, and a return reads only the bars at its ends.
+      ...(returnIntegrityNotice ? [returnIntegrityNotice] : []),
+      ...(hiddenOnLog > 0 ? [logScaleHiddenWarning(priceSeries.label, hiddenOnLog)] : []),
+      ...(enterpriseValueNote ? [enterpriseValueNote] : []),
+      ...(ttmNote ? [ttmNote] : []),
+      ...(capRateNote && showsConverted ? [capRateNote] : []),
+      ...(capBasisNote ? [capBasisNote] : []),
+      ...(capitalization?.provenance.kind === "fundamentals"
+        ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
+      ...(floatNote ? [floatNote] : []),
+    ],
+    focused,
   });
   const profileFields = buildProfileFields({
     // The contract section names an option's type.
@@ -677,7 +689,12 @@ function ResolvedOverviewTab({
               <Box flexDirection="row" gap={2} minWidth={0} overflow="hidden">
                 <Text flexShrink={0} fg={colors.textDim}>{extendedLabelText}</Text>
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedPriceText}</Text>
-                {extendedMoveText ? <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text> : null}
+                {extendedMoveText && !extendedMoveWrapped ? <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text> : null}
+              </Box>
+            )}
+            {extendedQuote && extendedMoveWrapped && (
+              <Box flexDirection="row" minWidth={0} overflow="hidden">
+                <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text>
               </Box>
             )}
             {settleText && (
@@ -808,7 +825,7 @@ function ResolvedOverviewTab({
             <SectionHeading title={t("Fundamentals")} />
             <PaneLinkMenu>
               {/* Beta is a cell of the grid, after the figures it joins once its history loads, never a row across the pane. */}
-              <FundamentalsGrid fields={beta ? [...stats, beta] : stats} width={contentWidth} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
+              <FundamentalsGrid fields={gridFields} width={contentWidth} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
               {/* The statements behind the figures, for a company that has them. */}
               {onOpenFunction && hasStatementFinancials(financials) ? <FunctionLinkRow link={FINANCIALS} onOpen={onOpenFunction} /> : null}
             </PaneLinkMenu>

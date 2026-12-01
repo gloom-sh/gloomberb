@@ -20,6 +20,8 @@ export interface StatField {
   detail?: string | readonly string[];
   /** Descriptive context (a SIC title) that may be cut to fit instead. */
   clipDetail?: boolean;
+  /** The detail is the value in the base currency (a cap's USD figure), which the pane's rate note explains. */
+  convertedDetail?: boolean;
   link?: OverviewFunctionLink;
   /** A listing whose DES the figure opens (`1211:HKEX`), in place of a research function. */
   opens?: string;

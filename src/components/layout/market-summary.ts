@@ -81,10 +81,12 @@ const STATE_FORMS: readonly MarketStateForm[] = ["full", "short", "bare"];
  * much each can still change: the quote first, then the market state, then
  * the detail (the opening time or countdown) that widens the state. A
  * narrowing header therefore sheds the detail, then shortens the state
- * (`NYSE pre-market`, `NYSE pre`, `pre`) before it lets it go, and keeps the
- * quote longest, giving up its move before it gives way. Each width includes
- * the gap after its part; `detailWidth` is what the detail adds to the full
- * state, and `quoteMoveWidth` what the move adds to the quote.
+ * (`NYSE pre-market`, `NYSE pre`, `pre`), then gives up the quote's move, and
+ * keeps the bare state (`closed`) beside the price longest: a price with a
+ * move and no state reads as live while the market is shut (`Hang Seng 22,902
+ * +0.92%` before HKEX opens). Each width includes the gap after its part;
+ * `detailWidth` is what the detail adds to the full state, and
+ * `quoteMoveWidth` what the move adds to the quote.
  */
 export function resolveMarketSummaryFit(options: {
   available: number;
@@ -99,9 +101,17 @@ export function resolveMarketSummaryFit(options: {
     remaining -= width;
     return true;
   };
-  const showQuoteMove = take(options.quoteWidth);
-  const showQuote = showQuoteMove || (options.quoteMoveWidth > 0 && take(options.quoteWidth - options.quoteMoveWidth));
-  const state = showQuote ? STATE_FORMS.find((form) => take(options.stateWidths[form])) ?? null : null;
+  const priceWidth = options.quoteWidth - Math.max(0, options.quoteMoveWidth);
+  const showQuote = take(priceWidth);
+  if (!showQuote) return { showQuote: false, showQuoteMove: false, state: null, showDetail: false };
+  // The bare state first, then the move, then a longer form of the state in the room the bare one held.
+  const bare = take(options.stateWidths.bare);
+  const showQuoteMove = options.quoteMoveWidth <= 0 || take(options.quoteMoveWidth);
+  let state: MarketStateForm | null = bare ? "bare" : null;
+  if (bare) {
+    remaining += options.stateWidths.bare;
+    state = STATE_FORMS.find((form) => take(options.stateWidths[form])) ?? "bare";
+  }
   const showDetail = state === "full" && take(options.detailWidth);
   return { showQuote, showQuoteMove: showQuote && showQuoteMove, state, showDetail };
 }

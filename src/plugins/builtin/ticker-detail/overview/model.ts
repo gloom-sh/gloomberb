@@ -331,10 +331,12 @@ export function buildOverviewStats({
   const capitalization = regularSessionMarketCapitalization({ quote, fundamentals })
     ?? (coin?.marketCap == null ? null : { value: coin.marketCap, currency: "USD" });
   if (capitalization) {
+    const detail = inBase(capitalization.value, capitalization.currency);
     stats.push({
       label: "Market Cap",
       value: formatCompactCurrency(capitalization.value, capitalization.currency, { fixedDecimals: true }),
-      detail: inBase(capitalization.value, capitalization.currency),
+      detail,
+      ...(detail ? { convertedDetail: true } : {}),
     });
   }
   if (coin?.circulatingSupply != null) stats.push({ label: "Circ Supply", value: formatCompact(coin.circulatingSupply) });
@@ -498,13 +500,16 @@ export function buildOverviewStats({
     const minority = (check?.minorityAndPreferred ?? 0) > 0 ? " + minority" : "";
     const leases = enterpriseValue.bridge?.leases ?? check?.leases ?? 0;
     const computedDetail = leases > 0 ? "computed" : [`cap + debt - cash${minority}`, "computed"];
+    // An insurer's: its investment book is not netted as cash. How it was reached comes before the base figure.
+    const reached = enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
+      ? computedDetail
+      : check?.investmentsKept ? ["investments in", "inv. in"] : undefined;
+    const converted = reached ? undefined : inBase(enterpriseValue.value, enterpriseValue.currency);
     stats.push({
       label: "EV",
       value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency),
-      // An insurer's: its investment book is not netted as cash. How it was reached comes before the base figure.
-      detail: enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
-        ? computedDetail
-        : check?.investmentsKept ? ["investments in", "inv. in"] : inBase(enterpriseValue.value, enterpriseValue.currency),
+      detail: reached ?? converted,
+      ...(converted ? { convertedDetail: true } : {}),
     });
   } else if (fundamentals?.unavailableFields?.includes("enterpriseValue")) {
     stats.push({ label: "EV", value: MISSING_VALUE });
