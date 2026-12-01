@@ -616,11 +616,14 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     setVisibleCount(SEC_FILING_PAGE_SIZE);
   }, [ticker?.metadata.ticker, ticker?.metadata.exchange, formsSetting, formGroup, issuerCik, showSupplements]);
   const feedFailure = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
-  // A listing that stopped trading with no quote (STPP, a retired note) is one the SEC's ticker list no longer has:
-  // its failed read is no filings on record for it, said with when it last traded, as `quote` says it.
-  const { ended, pending: endedPending } = useNoQuoteEnding(ticker, !!feedFailure && issuerFilings.length === 0);
+  // The feed answered that it has nothing under the symbol (an empty list, or a 404 for a ticker the SEC's list no
+  // longer has), as against failing to answer: an auth wall, a timeout or an outage keeps its own error state.
+  const feedHasNone = !localKind && (filingsEntry?.error?.reasonCode === "NO_DATA" || filingsEntry?.error?.httpStatus === 404);
+  // A listing that stopped trading with no quote (STPP, a retired note) with nothing on record is said so, with
+  // when it last traded, as `quote` says it.
+  const { ended, pending: endedPending } = useNoQuoteEnding(ticker, feedHasNone && issuerFilings.length === 0);
   const endedNote = ended && ticker ? `${noQuoteLastTradeNote(parsePublicTickerKey(ticker.metadata.ticker).symbol, ended)}.` : null;
-  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing" || (!!feedFailure && endedPending));
+  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing" || (feedHasNone && endedPending));
   // A restored or shared open filing can sit past the first page, or be gone
   // from the feed entirely; one opened from another pane can sit behind a
   // filter, or be another company's.

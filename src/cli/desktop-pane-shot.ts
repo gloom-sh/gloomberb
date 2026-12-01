@@ -32,7 +32,7 @@ import {
   type ShotApiSocketReply,
   type ShotMarketSocketCall,
 } from "./desktop-pane-shot-routes";
-import { SHOT_REQUEST_REFUSED } from "../api-client/errors";
+import { ApiRequestError, SHOT_REQUEST_REFUSED } from "../api-client/errors";
 import {
   dataServiceAnswerCount, dataServiceReachEpoch, dataServiceUnreachable, isProxyRefusal, MARKET_REQUEST_TIMEOUT_MS, noteDataServiceReach,
   SHOT_SERVICE_UNREACHABLE_HEADER, UNREACHABLE_REQUEST_TIMEOUT_MS,
@@ -581,7 +581,10 @@ async function answerShotMarketCall(
     const retrievedAt = savedAt == null ? retrievedAtOf(data) : null;
     return Response.json({ ok: true, data, ...(savedAt != null ? { savedAt } : {}), ...(retrievedAt != null ? { retrievedAt } : {}) });
   } catch (error) {
-    return Response.json({ ok: false, error: errorMessage(error) });
+    // The service's status goes with its message, as the desktop's bridge sends it: the page tells a 404 (nothing
+    // under the key) from a 503 or an auth wall the way the terminal does.
+    const answer = error instanceof ApiRequestError && error.status != null ? { status: error.status, retryAfterMs: error.retryAfterMs } : {};
+    return Response.json({ ok: false, error: errorMessage(error), ...answer });
   }
 }
 
