@@ -135,7 +135,7 @@ function getCollectionName(state: AppState, collectionId: string | null): string
  * chrome keeps the groups in the title bar.
  */
 function ResearchGroupViews({ views, activeValue, onSelect, focused, width, height, children }: {
-  /** Null for a group with one view, which opens it with no choices. */
+  /** Null for a group with one view of its own name, which opens it with no choices. */
   views: { value: string; label: string }[] | null;
   activeValue: string;
   onSelect(value: string): void;
@@ -344,8 +344,10 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     [groups],
   );
   const activeGroup = findTickerResearchGroup(groups, resolvedTabId);
+  // A group down to one view another name says (a fund's Financials, only its Dividend Yield) still names it, so the
+  // body is never an untitled table under a strip that promised statements.
   const groupViewItems = useMemo(
-    () => activeGroup && activeGroup.views.length > 1
+    () => activeGroup && (activeGroup.views.length > 1 || activeGroup.views[0]!.name !== activeGroup.name)
       ? activeGroup.views.map((view) => ({ label: t(view.name), value: view.id }))
       : null,
     [activeGroup],
