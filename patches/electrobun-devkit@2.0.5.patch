@@ -370,7 +370,7 @@ index 807fd20e2..9f8bc899e 100644
  	type?: "normal";
  	label?: string;
 diff --git a/api/sdks/main/proc/native.ts b/api/sdks/main/proc/native.ts
-index 449853c5b..70ce1929e 100644
+index 449853c5b..47a5f3961 100644
 --- a/api/sdks/main/proc/native.ts
 +++ b/api/sdks/main/proc/native.ts
 @@ -74,9 +74,11 @@ import {
@@ -494,7 +494,7 @@ index 449853c5b..70ce1929e 100644
  	},
  	{
  		args: [FFIType.u32],
-@@ -3032,18 +3063,84 @@ if (native) native_.symbols.setJSUtils(getMimeType, getHTMLForWebviewSync);
+@@ -3032,18 +3063,87 @@ if (native) native_.symbols.setJSUtils(getMimeType, getHTMLForWebviewSync);
  // Skipped when running without FFI (carrot mode).
  const globalShortcutHandlers = new Map<string, () => void>();
  
@@ -508,12 +508,15 @@ index 449853c5b..70ce1929e 100644
 -		},
 -		{ args: [FFIType.cstring], returns: "void", threadsafe: true },
 +// An open-url that comes before anything listens, as the link that started
-+// the app can, is held for the first listener instead of being lost.
++// the app can, is held for the first listener instead of being lost. At most
++// MAX_HELD_OPEN_URLS wait; past that the oldest goes.
++const MAX_HELD_OPEN_URLS = 20;
 +const heldOpenUrls: string[] = [];
 +
 +function emitOpenUrl(url: string) {
 +	if (electrobunEventEmitter.listenerCount("open-url") === 0) {
 +		heldOpenUrls.push(url);
++		if (heldOpenUrls.length > MAX_HELD_OPEN_URLS) heldOpenUrls.shift();
 +		return;
 +	}
 +	const handler = electrobunEventEmitter.events.app.openUrl;
@@ -589,7 +592,7 @@ index 449853c5b..70ce1929e 100644
  	}
  
  	const appReopenCallback = new JSCallback(
-@@ -3707,23 +3804,6 @@ const contextMenuHandler = new JSCallback(
+@@ -3707,23 +3807,6 @@ const contextMenuHandler = new JSCallback(
  	},
  );
  
