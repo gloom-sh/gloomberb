@@ -29,7 +29,7 @@ import {
 } from "../../layout/pane-manager";
 import { PluginSlot } from "../../react/plugins/plugin-slot";
 import type { ContextMenuItem } from "../../types/context-menu";
-import { displayWidth } from "../../utils/format";
+import { clipToDisplayWidth, displayWidth } from "../../utils/format";
 import { Button } from "../ui/button";
 import { confirmDialog } from "../ui/confirm-dialog";
 import { Tabs } from "../ui/tabs";
@@ -101,11 +101,9 @@ function compactChordLabel(chord: KeyChord, mode: ShortcutDisplayMode, digit?: n
   return formatChordForHost(named, mode, undefined, { compact: true });
 }
 
-/** A name cut to `width` keeps its start and ends in an ellipsis: `FX Desk - …`. */
+/** A name cut to `width` cells keeps its start and ends in an ellipsis: `FX Desk - …`; a wide character counts two. */
 function truncate(text: string, width: number): string {
-  if (width <= 0) return "";
-  if (text.length <= width) return text;
-  return `${text.slice(0, width - 1).trimEnd()}…`;
+  return clipToDisplayWidth(text, width);
 }
 
 /** The longest a layout tab's name runs, and the shortest a narrow bar cuts every name to before its tabs scroll. */
@@ -216,17 +214,18 @@ export function StatusBar() {
   // front, its name to a length that still reads: Tidy Windows drops its key first, then leaves the bar, still on
   // its key and in the command bar, rather than crush either.
   const activeName = layouts[activeLayoutIdx]?.name ?? "";
-  const activeTabFloor = hasMultipleLayouts ? Math.min(activeName.length, LAYOUT_NAME_MIN) + 2 : 0;
-  const tidyRoom = termWidth - 1 - (TERMINAL_NEW_LAYOUT_LABEL.length + 1) - feedbackWidth - STATUS_WIDGET_COLUMNS - activeTabFloor;
-  const tidyWindowsKey = nativePaneChrome || terminalTidyWindowsLabel(boundTidyWindowsKey).length + 1 <= tidyRoom ? boundTidyWindowsKey : "";
-  const showTidyWindows = tidyWindowsWanted && (nativePaneChrome || terminalTidyWindowsLabel(tidyWindowsKey).length + 1 <= tidyRoom);
-  const controlsWidth = (TERMINAL_NEW_LAYOUT_LABEL.length + 1)
-    + (showTidyWindows ? terminalTidyWindowsLabel(tidyWindowsKey).length + 1 : 0);
+  // Counted in cells, as the tabs are: a name in wide characters (`日本株`) takes two a character.
+  const activeTabFloor = hasMultipleLayouts ? Math.min(displayWidth(activeName), LAYOUT_NAME_MIN) + 2 : 0;
+  const tidyRoom = termWidth - 1 - (displayWidth(TERMINAL_NEW_LAYOUT_LABEL) + 1) - feedbackWidth - STATUS_WIDGET_COLUMNS - activeTabFloor;
+  const tidyWindowsKey = nativePaneChrome || displayWidth(terminalTidyWindowsLabel(boundTidyWindowsKey)) + 1 <= tidyRoom ? boundTidyWindowsKey : "";
+  const showTidyWindows = tidyWindowsWanted && (nativePaneChrome || displayWidth(terminalTidyWindowsLabel(tidyWindowsKey)) + 1 <= tidyRoom);
+  const controlsWidth = (displayWidth(TERMINAL_NEW_LAYOUT_LABEL) + 1)
+    + (showTidyWindows ? displayWidth(terminalTidyWindowsLabel(tidyWindowsKey)) + 1 : 0);
   // In the terminal the tabs get what the row has left once New Layout, Tidy
   // Windows, Feedback and the widgets' columns are counted, and scroll past
   // that, so a long list of layouts never pushes those controls off screen.
   const tabsRoom = Math.max(0, termWidth - 1 - controlsWidth - feedbackWidth - STATUS_WIDGET_COLUMNS);
-  const tabsWidthOf = (tabs: readonly { label: string }[]) => tabs.reduce((sum, tab) => sum + tab.label.length + 2, 0);
+  const tabsWidthOf = (tabs: readonly { label: string }[]) => tabs.reduce((sum, tab) => sum + displayWidth(tab.label) + 2, 0);
   // On a narrow terminal the names are cut to fit the strip, each keeping
   // its start, down to a length that still reads; a strip that holds them at
   // none of those scrolls with the names whole, as every strip on a wider
@@ -241,7 +240,7 @@ export function StatusBar() {
   }
   const activeCut: ActiveTabCut = { nameWidth, key: true };
   const activeTooWide = () => !nativePaneChrome && !!layouts[activeLayoutIdx]
-    && layoutTab(activeLayoutIdx, nameWidth, activeCut).label.length + 2 > tabsRoom;
+    && displayWidth(layoutTab(activeLayoutIdx, nameWidth, activeCut).label) + 2 > tabsRoom;
   if (activeTooWide()) activeCut.key = false;
   while (activeTooWide() && activeCut.nameWidth > 1) activeCut.nameWidth -= 1;
   const savedLayoutTabs = savedLayoutTabsAt(nameWidth, activeCut);
