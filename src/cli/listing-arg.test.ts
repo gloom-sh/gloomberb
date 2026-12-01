@@ -10,6 +10,7 @@ import {
 import { LISTING_SEARCH_LIMIT } from "../tickers/search";
 import { FUTURES_CONTRACTS } from "../market-data/futures-board";
 import { resetBoardCoins } from "./board-coins";
+import { sameListingKey } from "./symbol-args";
 
 const persistences: AppPersistence[] = [];
 
@@ -55,6 +56,18 @@ test("SYM:EXCH and --exchange name the same listing through the exchange aliases
   // So does a vendor's suffix: 9988.HK in a Tokyo paste added with --exchange JPX was looked for on JPX and not found.
   expect(parseListingArg("9988.HK", "JPX", { ownExchangeWins: true, listingSuffix: true }).key).toBe("9988:HKEX");
   expect(parseListingArg("8053", "JPX", { ownExchangeWins: true, listingSuffix: true }).key).toBe("8053:JPX");
+});
+
+test("a quote list spots one listing however its entries write it: venue suffix, key or share-class separator", () => {
+  // quote D05.SI D05:SGX VOD.L VOD:LSE BRK-B BRK.B asks each listing once and names the repeats.
+  for (const same of [[["D05.SI"], ["D05:SGX"], ["d05:sgx"], ["D05", "SGX"]], [["VOD.L"], ["VOD:LSE"]],
+    [["0700.HK"], ["0700:HKEX"]], [["BRK-B"], ["BRK.B"], ["BRK/B"]]] as const) {
+    const keys = same.map(([typed, exchange]) => sameListingKey(typed, exchange));
+    expect(new Set(keys).size, keys.join(" ")).toBe(1);
+  }
+  // A share class's letter is no venue's suffix, and two venues are two listings.
+  expect(sameListingKey("BRK.B", null)).not.toBe(sameListingKey("BRK", null));
+  expect(sameListingKey("SAN", "EPA")).not.toBe(sameListingKey("SAN", "BME"));
 });
 
 test("a separator or quote marks left on a pasted ticker never reach the listing search, and a separator is named", () => {

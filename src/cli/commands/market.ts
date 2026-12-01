@@ -338,7 +338,7 @@ import { withSavedCopy, type ReportFreshness } from "../pane-functions/freshness
 import { isNotATickerMessage } from "../not-a-ticker";
 import { useKnownCoins } from "../board-coins";
 import { suggestUsTicker, type ListingSuggestion } from "../listing-suggestion";
-import { quotedPhrase, securityInputKey, splitSymbolArgs, symbolInputKey, uniqueSecuritySymbols } from "../symbol-args";
+import { quotedPhrase, sameListingKey, securityInputKey, splitSymbolArgs, symbolInputKey, uniqueSecuritySymbols } from "../symbol-args";
 import { isCompanyNameInput } from "../../tickers/company-name-listing";
 import { readNameEntries, readNameEntryGroups, readPhraseArgument } from "../name-entries";
 import { readSymbolList, SymbolListError, type TypedForm } from "../symbol-list";
@@ -348,7 +348,7 @@ import { isSubMinuteInterval, knownGapMessage, subMinuteDataMessage } from "../k
 import { phraseSearchReport } from "./search";
 import { secRegistrantMismatchMessage, SecRegistrantMismatchError, areDifferentCompanies } from "../../sources/sec-registrant";
 import { isCryptoPairSymbol, isRoundTheClockCoin } from "../../utils/crypto-pair";
-import { canonicalExchange, isKnownExchangeCode, isUsEquityExchange, isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
+import { canonicalExchange, isUsEquityExchange, isUsListingExchange } from "../../utils/exchanges";
 import { listingSuffixVenue } from "../../sources/listing-symbols";
 import { classifyInstrumentType, resolveTickerInstrumentKind } from "../../tickers/instrument-kind";
 import { fundCorporateActions, INCOMPLETE_DISTRIBUTIONS, isIndianEtfListing } from "../../market-data/fund-actions";
@@ -1642,20 +1642,6 @@ function unlistedLineStatus(typed: string): string {
 /** The row of a list's line that names no listing (a blank line, `N/A`), its reason in the status column. */
 function unlistedQuoteRow(typed: string): QuoteCliRecord & { listing: ReturnType<typeof listingMetadata> } {
   return { target: { symbol: typed }, listing: { symbol: typed, exchange: null, name: null }, quote: null, error: unlistedLineStatus(typed), input: typed };
-}
-
-/**
- * One listing however it is written: by the venue a suffix names (D05.SI is D05 on SGX), a share class by its dot
- * (BRK-B and BRK/B are BRK.B), the venue by its canonical code.
- */
-function sameListingKey(typed: string, exchange: string | null | undefined): string {
-  // A request names a listing by its key (D05:SGX), a quote by its symbol and venue.
-  const parsed = parsePublicTickerKey(typed);
-  const symbol = parsed.exchange && isKnownExchangeCode(parsed.exchange) ? parsed.symbol : typed;
-  const venue = canonicalExchange((symbol === typed ? null : parsed.exchange) || exchange || "");
-  const suffixed = listingSuffixVenue(symbol, venue || undefined);
-  const listing = suffixed ?? { symbol, exchange: venue };
-  return `${securityInputKey(listing.symbol)}:${listing.exchange}`;
 }
 
 /**
