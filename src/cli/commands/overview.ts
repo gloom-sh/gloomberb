@@ -71,7 +71,7 @@ import { isoDate, rejectExtraArgs, requireArg, requireOneArg, takeFlag, takeFlag
 import { buildCorrelationSeries } from "../../plugins/builtin/correlation/matrix/model";
 import { correlateDailyCloses } from "../../plugins/builtin/correlation/compute";
 import { mixedSessionCloseNote } from "../../market-data/market/session-close-note";
-import { contradictoryBarsNote, CORRELATION_RETURN_BASIS, loadCorrelationHistory, thinCorrelationNote } from "../../plugins/builtin/correlation/history";
+import { contradictoryBarsNote, correlationBarFreshness, CORRELATION_RETURN_BASIS, loadCorrelationHistory, thinCorrelationNote } from "../../plugins/builtin/correlation/history";
 import { EXCHANGE_OPTION, failUnchosenListing, listingChoiceNotes, listingIdentity, loadBareVenues, loadForListing, loadListingQuoteAnswer, requireCliListing, type CliListing } from "../listing-arg";
 import { CLI_COMMAND_GROUPS } from "../help";
 import { formatChangePercentCell, formatCompactCell, roundedPercent } from "../helpers";
@@ -1142,8 +1142,10 @@ async function runCorrelation(rawArgs: string[], ctx: Parameters<CliCommandDef["
           undefined, request),
         listingChoiceNotes(listing, services, quote, quote ? loadBareVenues(listing, services) : null),
       ]);
-      const closes = bars.filter((bar) => !bar.partial && !bar.unsettled);
-      return { ...buildCorrelationSeries(listing.key, closes), bars: closes.length, notes, quote };
+      // The bars as fn CORR and fn GR read them, the newest one kept and said for what it is (correlationBarFreshness),
+      // so the three end on the same day with the same number of returns.
+      return { ...buildCorrelationSeries(listing.key, bars), bars: bars.length, notes, quote, points: bars,
+        exchange: listingIdentity(listing, quote).exchange };
     };
     const [leftSeries, rightSeries] = await Promise.all([loadSeries(leftListing!), loadSeries(rightListing!)]);
     const { correlation, sampleSize, lastSharedDate } = correlateDailyCloses(leftSeries.prices, rightSeries.prices);
@@ -1161,9 +1163,11 @@ async function runCorrelation(rawArgs: string[], ctx: Parameters<CliCommandDef["
       { symbol: rightListing!.symbol, exchange: listingIdentity(rightListing!, rightSeries.quote).exchange, label: right },
       lastSharedDate ?? undefined,
     );
+    const legs = [leftSeries, rightSeries].map(({ symbol, exchange, points, quote }) => ({ symbol, exchange, points, quote }));
     const freshness = rowsFreshness([], {
       ...DAILY_CLOSES,
       asOf: lastSharedDate,
+      ...correlationBarFreshness(legs, lastSharedDate),
     });
     const warnings = [
       ...leftSeries.notes, ...rightSeries.notes,
