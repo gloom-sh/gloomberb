@@ -807,7 +807,8 @@ class GloomApiClient {
     options: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(broker)) throw new Error(`Invalid broker id "${broker}".`);
-    if (path !== "" && (!/^\/[A-Za-z0-9/_.~%?=&-]*$/.test(path) || path.includes(".."))) {
+    // A path, or a query alone (`connectors` takes `?loopback=1`).
+    if (path !== "" && (!/^[/?][A-Za-z0-9/_.~%?=&-]*$/.test(path) || path.includes(".."))) {
       throw new Error(`Invalid broker path "${path}".`);
     }
     return this.request<T>(`/brokers/${broker}${path}`, {

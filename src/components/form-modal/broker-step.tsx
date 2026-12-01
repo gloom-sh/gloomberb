@@ -43,7 +43,7 @@ function BrokerConnectStep({
   write: boolean;
   onOutcome: (outcome: "connected" | "signed-out") => void;
 }) {
-  const { snapshot, restart, finish } = useBrokerSignInAttempt(broker, write, onOutcome);
+  const { snapshot, restart, finish, submitAddress } = useBrokerSignInAttempt(broker, write, onOutcome);
 
   // Nothing to type into, so every key is the step's, but Esc: the host
   // takes that one and closes the form, which cancels the attempt.
@@ -59,5 +59,5 @@ function BrokerConnectStep({
     }
   }, { allowEditable: true });
 
-  return <BrokerConnectView broker={broker} snapshot={snapshot} height={bodyRows} width={contentWidth} />;
+  return <BrokerConnectView broker={broker} snapshot={snapshot} height={bodyRows} width={contentWidth} onPasteAddress={submitAddress} />;
 }
