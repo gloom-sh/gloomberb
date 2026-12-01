@@ -56,8 +56,8 @@ import {
   BROWSER_SIGN_IN_KEY,
   SKIP_DESKS_KEY,
   SKIP_TICKERS_KEY,
-  SKIP_PORTFOLIO_KEY,
   SKIP_KEY,
+  positionsSkipKey,
   CONTINUE_KEY,
   BACK_KEY,
   type PositionsButton,
@@ -618,10 +618,9 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
             <OnboardingButton
               label="Skip"
               variant="ghost"
-              // The first run: Skip is Esc on every step, in the Ticker field or not (s still skips outside it,
-              // and F10 anywhere). From Settings Esc only leaves the field, so there Skip shows no key (Tab
-              // reaches it). Outside the field the desktop's Skip shows its letter.
-              shortcut={rerun || desktop ? (editingField ? (rerun ? undefined : SKIP_KEY) : SKIP_PORTFOLIO_KEY) : SKIP_KEY}
+              // The key that presses it, in the Ticker field or not: Esc on the first run (s still skips outside
+              // the field, and F10 anywhere). From Settings Esc only leaves the field, so there it shows none.
+              shortcut={positionsSkipKey({ editingField, rerun, desktop })}
               active={activePositionsButton === "skip"}
               disabled={positions.submitting}
               onPress={skipPositions}
