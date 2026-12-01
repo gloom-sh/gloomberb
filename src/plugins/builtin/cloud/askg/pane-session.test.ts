@@ -43,7 +43,7 @@ const TOOLS: ClientToolManifest[] = [
   source: "remote-op",
   title: name,
   description: name,
-  writeTier: "local-write",
+  writeTier: "ui-write",
   confirm: "never",
   timeoutMs: 30_000,
 }));
@@ -238,7 +238,7 @@ function createApp(options: { macroFloating?: boolean } = {}) {
         toolCallId: `call-${seq}`,
         name,
         args,
-        writeTier: "local-write",
+        writeTier: "ui-write",
         requiresConfirmation: false,
         preview: { operation: name },
         timeoutMs: 30_000,
