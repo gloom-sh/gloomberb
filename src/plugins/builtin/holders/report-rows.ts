@@ -156,10 +156,22 @@ export function holderReportRows(
   });
 }
 
+/**
+ * What Held is on, once per count: the issuer's filed count and its date,
+ * with the holdings' date when it is another. With no stake on any row, why
+ * Held is left out.
+ */
 export function holderPercentBasisNotes(rows: readonly HolderReportRow[]): string[] {
-  return [...new Set(rows.flatMap(({ percentHeldBasis: basis }) => basis
-    ? [`Held uses ${basis.sharesOutstanding.toLocaleString("en-US")} ${basis.shareBasis === "ordinary" ? "common shares" : "receipts"} outstanding on ${basis.asOf}, as filed.`]
+  if (rows.length > 0 && !holderStakesReported(rows)) return ["Held is not shown: no share count filed for this security near the report date."];
+  return [...new Set(rows.flatMap(({ percentHeldBasis: basis, reportDate }) => basis
+    ? [`Held uses ${basis.sharesOutstanding.toLocaleString("en-US")} ${basis.shareBasis === "ordinary" ? "common shares" : "receipts"} outstanding on ${basis.asOf}, as filed${
+      reportDate && reportDate.slice(0, 10) !== basis.asOf ? `, for holdings at ${reportDate.slice(0, 10)}` : ""}.`]
     : []))];
+}
+
+/** Whether any row has a stake; with none, the Held column is left out. */
+export function holderStakesReported(rows: readonly { percentHeld?: unknown }[]): boolean {
+  return rows.some((row) => num(row.percentHeld) != null);
 }
 
 /** The report dates of the rows, newest first: one when the list is of one quarter. */
@@ -179,14 +191,16 @@ function holderChangeReported(rows: readonly HolderReportRow[]): boolean {
 
 /**
  * The report's columns for these rows: the change columns only when a row
- * has a change, the basis column only when a row is held as receipts, and
- * the value column named with its currency.
+ * has a change, Held only when a row has a stake, the basis column only when
+ * a row is held as receipts, and the value column named with its currency.
  */
 export function holderReportColumns(rows: readonly HolderReportRow[], valueCurrency: string | null | undefined): HeadlessPaneColumn[] {
   const changeReported = holderChangeReported(rows);
   const marked = rows.some((row) => holderShareBasisMarker(row));
+  const staked = holderStakesReported(rows);
   return HOLDER_REPORT_COLUMNS
     .filter((column) => changeReported || !CHANGE_COLUMN_KEYS.has(column.key))
+    .filter((column) => staked || column.key !== "percentHeld")
     .filter((column) => marked || column.key !== BASIS_COLUMN_KEY)
     .map((column) => column.key === "value" ? { ...column, header: moneyColumnHeader(column.header, valueCurrency) } : column);
 }

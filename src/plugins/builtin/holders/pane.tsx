@@ -41,6 +41,8 @@ import {
   formatHolderOwnershipPercent,
   formatMoneyCompact,
   formatSignedCompact,
+  holderStakeFooterText,
+  holderStakesShown,
   holderValueCurrency,
   resolveHolderOwnershipPercent,
 } from "./format";
@@ -237,7 +239,9 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const sortedRows = useMemo(() => sortRows(rows, sortPreference), [rows, sortPreference]);
   // Change columns only when the source reports a change; otherwise every row would read as missing.
   const showChange = useMemo(() => hasHolderChanges(rows), [rows]);
-  const columns = useMemo(() => buildColumns(width, showChange), [showChange, width]);
+  const showHeld = useMemo(() => holderStakesShown(rows), [rows]);
+  const heldNote = useMemo(() => holderStakeFooterText(rows), [rows]);
+  const columns = useMemo(() => buildColumns(width, showChange, showHeld), [showChange, showHeld, width]);
   const selectedIdx = selectedId
     ? sortedRows.findIndex((row) => row.id === selectedId)
     : -1;
@@ -428,6 +432,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           ? [{ id: "more-error", parts: [{ text: "more holders could not be read", tone: "warning" as const }] }]
           : []),
         ...(fundMatching ? [{ id: "fund-matching", parts: [{ text: "13F matching", tone: "muted" as const }] }] : []),
+        ...(heldNote ? [{ id: "held", parts: [{ text: heldNote, tone: "muted" as const }] }] : []),
         ...(shortListShown ? [indexUnreadFooter(capture ? null : updatedAt, savedAt !== null)] : []),
       ],
       // The title-bar tabs (or the query bar inside Ticker Research) switch
@@ -437,7 +442,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         ...(selectedFundMatch ? [{ id: "fund", key: "o", label: "pen 13F", onPress: () => openFundDetail(selectedRow) }] : []),
       ],
     };
-  }, [capture, data, error, fundMatching, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
+  }, [capture, data, error, fundMatching, heldNote, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
 
   const selectView = useCallback((value: string) => pickView(value as ViewMode), [pickView]);
   // As a research tab, h/l move between research tabs; `s` switches the view.
