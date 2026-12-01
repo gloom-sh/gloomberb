@@ -516,11 +516,14 @@ const MARKET_SUFFIX_CODES: ReadonlySet<string> = new Set([
   "JP", "JT", "LN", "FP", "GY", "NA", "IM", "SM", "AU", "TT", "IN", "IB", "FH", "DC", "NO", "AV", "PW", "BB", "SJ", "MM", "BZ", "CT", "CV",
 ]);
 
+/** `SHY.US`, `BRK-B.US`: a US listing with the `.US` many data sites and downloads put after it. */
+const US_SUFFIX = /^([A-Z0-9][A-Z0-9.-]{0,9})\.US$/;
+
 /**
- * A symbol written nearly as a listing is (`700.HK`, `6758.JP`, `BRK/B`),
- * read as the working form (`0700.HK`, `6758.T`, `BRK-B`); a Hong Kong code
- * with HKEX's five digits (`03042.HK`, `00700:HKEX`) drops its leading zeros
- * (`3042.HK`, `0700:HKEX`). A Bloomberg market
+ * A symbol written nearly as a listing is (`700.HK`, `6758.JP`, `BRK/B`,
+ * `SHY.US`), read as the working form (`0700.HK`, `6758.T`, `BRK-B`, `SHY`);
+ * a Hong Kong code with HKEX's five digits (`03042.HK`, `00700:HKEX`) drops
+ * its leading zeros (`3042.HK`, `0700:HKEX`). A Bloomberg market
  * code after the dot is that market's listing suffix (`MC.FP` is `MC.PA`),
  * `MARKET_SUFFIX_CODES` only, so `600519.SS` stays Shanghai. Null for
  * anything else.
@@ -530,6 +533,9 @@ export function readNearMissListing(raw: string): NearMissListing | null {
   const upper = typed.toUpperCase();
   const slash = SLASH_CLASS.exec(upper);
   if (slash) return { typed, symbol: `${slash[1]}-${slash[2]}` };
+  // No venue's suffix is .US: a US listing is its bare symbol.
+  const us = US_SUFFIX.exec(upper);
+  if (us) return { typed, symbol: us[1]! };
   const hongKong = HONG_KONG_CODE.exec(upper);
   const code = hongKong ? hongKongWorkingCode(hongKong[1]!) : null;
   const suffix = hongKong?.[2] === ".HKG" ? ".HK" : hongKong?.[2];

@@ -5,7 +5,7 @@ import { requestBrokerSignIn } from "../../../brokers/signed-in/sign-in-dialog";
 import type { PaneFooterSegment, PaneHint } from "../../../components/layout/pane/footer/model";
 import { t, tf } from "../../../i18n";
 import type { BrokerInstanceConfig } from "../../../types/config";
-import { formatShortDate } from "../../../utils/datetime-format";
+import { readerStampParts } from "../../../utils/datetime-format";
 import { usePluginAppActions, usePluginBrokerActions } from "../../runtime";
 
 /** A broker profile Gloom cannot reach right now, so what a pane shows of it is from its last sync. */
@@ -90,14 +90,10 @@ export async function enableBrokerProfile(
   return null;
 }
 
-/** `as of 14:02` today, `as of Oct 17 14:02` before. */
+/** `as of 14:02` today, `as of 17 Oct 14:02` before, on the reader's clock (readerStampParts). */
 function formatBrokerSyncedAt(syncedAt: number, now = Date.now()): string {
-  const date = new Date(syncedAt);
-  const time = date.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const today = date.toDateString() === new Date(now).toDateString();
-  return today
-    ? tf("as of {time}", { time })
-    : tf("as of {date} {time}", { date: formatShortDate(date, { year: false }), time });
+  const { day, time } = readerStampParts(syncedAt, now, { year: false });
+  return day ? tf("as of {date} {time}", { date: day, time }) : tf("as of {time}", { time });
 }
 
 export interface OfflineBrokerFooter {

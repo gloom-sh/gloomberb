@@ -300,7 +300,8 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     render: (size: { width: number; height: number }) => <CurveSurface series={curves} width={size.width} height={size.height} display="chart"
       caption={caption} xScale="linear" formatValue={formatValue} formatChange={formatChange}
       formatAxisValue={(value, domain) => curveAxisPrice(value, domain, root)} valueGrid={curveAxisGrid(root)}
-      selectedPointId={selectedId} onSelectedPointChange={setSelected} />,
+      // The front month the table falls back to puts no crosshair on the chart until a contract is picked.
+      selectedPointId={selectedId} selectionPicked={selectedId === selected} onSelectedPointChange={setSelected} />,
     minRows: curveSurfaceMinRows({ series: curves, width, caption }),
     strip,
   } : null;

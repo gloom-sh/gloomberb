@@ -400,19 +400,31 @@ export function formatMarketQuantity(value: number | undefined, options: MarketF
 const EIGHTHS = ["", "⅛", "¼", "⅜", "½", "⅝", "¾", "⅞"];
 
 /**
+ * How far from the eighth-of-a-32nd grid (1/256 = 0.00390625) a price can be
+ * and still be a tick: prices come written to four or five decimals (ZT's
+ * 102.15234375 as 102.15234, 102.0117187 as 102.0117), each within 0.00005 of
+ * its tick, and a move is the difference of two of them, within 0.0001. That
+ * is a fortieth of the tick, so no tick is mistaken for its neighbour, while an
+ * adjusted generic off the grid (104.4801, 0.0004 from 104-15⅜) stays off it.
+ */
+const THIRTY_SECONDS_TICK_TOLERANCE = 0.0001;
+
+/**
  * A Treasury future's price the way traders read it: whole points, then 32nds
  * with the eighth-of-a-32nd tick as a fraction (104.484375 is 104-15½, ZT's
- * 103.0078125 is 103-00¼). An adjusted generic off that grid keeps its 32nds
- * to two decimals (104-15.37).
+ * 103.0078125 is 103-00¼, and 102.15234 as written is 102-04⅞). An adjusted
+ * generic off that grid keeps its 32nds to two decimals (104-15.37).
  */
 export function formatThirtySeconds(value: number): string {
-  const sign = value < 0 ? "-" : "";
   const eighths = Math.abs(value) * 256;
   const whole = Math.round(eighths);
-  if (Math.abs(eighths - whole) > 1e-6) {
+  if (Math.abs(Math.abs(value) - whole / 256) > THIRTY_SECONDS_TICK_TOLERANCE + 1e-9) {
+    const sign = value < 0 ? "-" : "";
     const points = Math.floor(Math.abs(value));
     return `${sign}${points}-${((Math.abs(value) - points) * 32).toFixed(2).padStart(5, "0")}`;
   }
+  // A move of a few millionths either side of nothing is no move.
+  const sign = value < 0 && whole > 0 ? "-" : "";
   const points = Math.floor(whole / 256);
   const rest = whole - points * 256;
   return `${sign}${points}-${String(Math.floor(rest / 8)).padStart(2, "0")}${EIGHTHS[rest % 8]}`;
@@ -493,6 +505,19 @@ export function formatMarketCost(value: number | undefined, options: MarketForma
   return formatVariableNumber(value, maxFractionDigits, options.maxWidth, minimumFractionDigits);
 }
 
+/**
+ * A move's size at its instrument's fixed decimals. A coin's move is the
+ * difference of two prices a composite computed, whose digits run past the
+ * coin's precision: TON's +0.01000001 beside $0.9872 is +0.0100. It is written
+ * at the price's decimals, never raised to its float tail. Any other move keeps
+ * the digits a finer print gave it (half a yen after whole-yen closes).
+ */
+function fixedMoveMagnitude(value: number, options: MarketFormatOptions): number {
+  const digits = options.fixedFractionDigits;
+  const magnitude = Math.abs(value);
+  return digits !== undefined && resolveAssetDisplayKind(options) === "crypto" ? Number(magnitude.toFixed(digits)) : magnitude;
+}
+
 export function formatSignedMarketPrice(value: number | undefined, options: MarketFormatOptions = {}): string {
   if (value === undefined || value === null || Number.isNaN(value)) return MISSING_VALUE;
   if (resolvePriceBasis(options.priceBasis, options.assetCategory) === null) return MISSING_VALUE;
@@ -500,7 +525,7 @@ export function formatSignedMarketPrice(value: number | undefined, options: Mark
     // A move at the instrument's fixed decimals: the sign always has its column,
     // and a move that rounds to zero is unsigned (0.00, never +0.00 or -0.00).
     const maxWidth = options.maxWidth == null ? undefined : Math.max(1, options.maxWidth - 1);
-    const body = formatMarketPrice(Math.abs(value), { ...options, maxWidth });
+    const body = formatMarketPrice(fixedMoveMagnitude(value, options), { ...options, maxWidth });
     return hasNonZeroDigit(body) ? `${value > 0 ? "+" : "-"}${body}` : body;
   }
   if (value > 0) {
@@ -524,7 +549,7 @@ export function formatMarketChangeWithCurrency(
   if (isIndexLevel(options.assetCategory) || resolvePriceBasis(options.priceBasis, options.assetCategory) !== "per-unit") return formatSignedMarketPrice(value, options);
   if (options.fixedFractionDigits !== undefined) {
     const maxWidth = options.maxWidth == null ? undefined : Math.max(1, options.maxWidth - 1);
-    const body = formatMarketPriceWithCurrency(Math.abs(value), currency, { ...options, maxWidth });
+    const body = formatMarketPriceWithCurrency(fixedMoveMagnitude(value, options), currency, { ...options, maxWidth });
     return hasNonZeroDigit(body) ? `${value > 0 ? "+" : "-"}${body}` : body;
   }
   if (resolveAssetDisplayKind(options) === "contract" || quotedUnitFractionDigits(options.quotedUnitDivisor) > 0) {

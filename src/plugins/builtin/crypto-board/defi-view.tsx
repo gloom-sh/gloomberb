@@ -131,8 +131,8 @@ export function DefiTvlView({
   const rows = useMemo(() => sortDefiRows(buildDefiRows(payload, list), sort), [list, payload, sort]);
   const income = defiHasIncome(payload);
   const columns = useMemo(() => buildDefiColumns(width, list, income), [income, list, width]);
-  // A chain's figures are the total's day, which its figure dates; protocols are read live, so they say when.
-  const listAsOf = list === "protocol" ? defiListAsOf(payload, list) : null;
+  // The total's figure dates the list; protocols read after the day's close (a retry) say when, as the text report's note does.
+  const listAsOf = defiListAsOf(payload, list);
 
   const series = useMemo(() => {
     const history = defiHistory(payload, range);
@@ -144,7 +144,7 @@ export function DefiTvlView({
     if (!payload || !total) return [];
     const since = defiHistoryStart(payload);
     return [
-      { id: "total", label: "Total DeFi TVL", value: formatTvl(total.tvl), ...(payload.asOf ? { detail: utcCloseAsOfText(payload.asOf) } : {}) },
+      { id: "total", label: "Total DeFi TVL", value: `${formatTvl(total.tvl)} USD`, ...(payload.asOf ? { detail: utcCloseAsOfText(payload.asOf) } : {}) },
       changeFigure("change-7d", "7D change", total.change7d, total.change7dPercent),
       changeFigure("change-30d", "30D change", total.change30d, total.change30dPercent),
       { id: "source", label: "Source", value: payload.source.name, ...(since ? { detail: `daily since ${formatDay(since)}` } : {}) },

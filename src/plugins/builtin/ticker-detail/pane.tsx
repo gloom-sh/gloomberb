@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import type { PaneProps, TickerResearchTabDef } from "../../../types/plugin";
 import { t, tf } from "../../../i18n";
 import { quoteSubscriptionTargetFromTicker } from "../../../market-data/request-types";
+import { useNoQuoteEnding } from "../../../market-data/hooks";
 import {
   useAppDispatch,
   useAppSelector,
@@ -134,7 +135,7 @@ function getCollectionName(state: AppState, collectionId: string | null): string
  * chrome keeps the groups in the title bar.
  */
 function ResearchGroupViews({ views, activeValue, onSelect, focused, width, height, children }: {
-  /** Null for a group with one view, which opens it with no choices. */
+  /** Null for a group with one view of its own name, which opens it with no choices. */
   views: { value: string; label: string }[] | null;
   activeValue: string;
   onSelect(value: string): void;
@@ -301,10 +302,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   useRemoteUiNode(quoteFooterActive ? null : { role: "own-status", label: "Tab status" });
   // The quote's own delay (SGX's 20m), as the delayed mark on its price and the quote's status say it.
   const quoteDelay = freeQuoteDelayMinutes(access, financials?.quote) ?? CLOUD_QUOTE_DELAY_MINUTES;
+  // A listing with no quote that stopped trading is dated by its last session (`quote STPP`), with no delay clock.
+  const { ended } = useNoQuoteEnding(ticker, quoteFooterActive && !!financials && !financials.quote);
   const cloudAccess = useCloudAccessFooter({
     delayLabel: tf("{count}m", { count: quoteDelay }),
     // A listing that no longer trades has no delay to speak of: its quote is its last session's close.
-    degraded: !financials?.quote?.delisting && financials?.quote?.priceObservation !== "nav"
+    degraded: !financials?.quote?.delisting && !ended && financials?.quote?.priceObservation !== "nav"
       && financials?.quote?.dataSource !== "live",
     focused: focused && quoteFooterActive,
     segmentId: "ticker-research-access",
@@ -316,11 +319,11 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     "ticker-research-access",
     () => quoteFooterActive ? {
       // Chart owns additional footer actions, so keep its parent status compact.
-      info: tickerQuoteFooterInfo(financials?.quote, cloudAccess.segment, resolvedTabId === "overview" ? width : undefined),
+      info: tickerQuoteFooterInfo(financials?.quote, cloudAccess.segment, resolvedTabId === "overview" ? width : undefined, ended),
       hints: cloudAccess.hint ? [cloudAccess.hint] : undefined,
       order: -1,
     } : null,
-    [cloudAccess.hint, cloudAccess.segment, financials?.quote, quoteFooterActive, resolvedTabId, utcDay, width],
+    [cloudAccess.hint, cloudAccess.segment, ended, financials?.quote, quoteFooterActive, resolvedTabId, utcDay, width],
   );
 
   const visibleTabIdKey = allTabs.map((tab) => tab.id).join("\0");
@@ -343,8 +346,10 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     [groups],
   );
   const activeGroup = findTickerResearchGroup(groups, resolvedTabId);
+  // A group down to one view another name says (a fund's Financials, only its Dividend Yield) still names it, so the
+  // body is never an untitled table under a strip that promised statements.
   const groupViewItems = useMemo(
-    () => activeGroup && activeGroup.views.length > 1
+    () => activeGroup && (activeGroup.views.length > 1 || activeGroup.views[0]!.name !== activeGroup.name)
       ? activeGroup.views.map((view) => ({ label: t(view.name), value: view.id }))
       : null,
     [activeGroup],

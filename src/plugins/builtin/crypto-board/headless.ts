@@ -5,9 +5,10 @@ import { formatDay } from "../../../utils/day-format";
 import { formatCompactAmount } from "../../../utils/format";
 import { errorMessage } from "../../../utils/errors";
 import { fetchCryptoMarkets, fetchDefiTvl, fetchStablecoinSupply } from "./client";
-import { buildDefiRows, defiHasIncome, defiHistoryRows, defiHistoryStart, defiSummaryLine, type DefiList, type DefiRow } from "./defi";
+import { buildDefiRows, defiHasIncome, defiHistoryRows, defiHistoryStart, defiProtocolsAtClose, defiSummaryLine, type DefiList, type DefiRow } from "./defi";
 import {
   buildCryptoRows,
+  CHECKING_EXCHANGES,
   CRYPTO_BOARD_FRESHNESS,
   CRYPTO_CHANGE_BASIS_LABEL,
   CRYPTO_SORT_OPTIONS,
@@ -114,17 +115,21 @@ function supplyMetadata(payload: StablecoinSupplyPayload) {
   };
 }
 
-// Every DeFi figure is in US dollars: the text header says so beside TVL, and each exported row names USD.
+// Every DeFi amount is in US dollars: each text header of one says so, and each exported row names USD.
 const TVL_COLUMN: HeadlessPaneColumn = { key: "tvl", header: "TVL", textHeader: "TVL USD", align: "right", format: compact };
+const TVL_CHANGE_COLUMNS: Record<"change7d" | "change30d", HeadlessPaneColumn> = {
+  change7d: { key: "change7d", header: "7D", textHeader: "7D USD", align: "right", format: signedCompact, stackPriority: 1, stackRows: 0 },
+  change30d: { key: "change30d", header: "30D", textHeader: "30D USD", align: "right", format: signedCompact, stackPriority: 0.5, stackRows: 0 },
+};
 
 /** A protocol's fees and revenue, USD: the 30-day figures stay in a narrow table longest, the 24-hour and 7-day ones only where they fit. */
 const INCOME_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "fees24h", header: "Fees 24h", literalHeader: true, align: "right", format: compact, stackPriority: 6, stackRows: 0 },
-  { key: "fees7d", header: "Fees 7D", literalHeader: true, align: "right", format: compact, stackPriority: 7, stackRows: 0 },
-  { key: "fees30d", header: "Fees 30D", literalHeader: true, align: "right", format: compact, stackPriority: 5, stackRows: 0 },
-  { key: "revenue24h", header: "Revenue 24h", literalHeader: true, align: "right", format: compact, stackPriority: 6, stackRows: 0 },
-  { key: "revenue7d", header: "Revenue 7D", literalHeader: true, align: "right", format: compact, stackPriority: 7, stackRows: 0 },
-  { key: "revenue30d", header: "Revenue 30D", literalHeader: true, align: "right", format: compact, stackPriority: 5, stackRows: 0 },
+  { key: "fees24h", header: "Fees 24h", textHeader: "Fees 24h USD", literalHeader: true, align: "right", format: compact, stackPriority: 6, stackRows: 0 },
+  { key: "fees7d", header: "Fees 7D", textHeader: "Fees 7D USD", literalHeader: true, align: "right", format: compact, stackPriority: 7, stackRows: 0 },
+  { key: "fees30d", header: "Fees 30D", textHeader: "Fees 30D USD", literalHeader: true, align: "right", format: compact, stackPriority: 5, stackRows: 0 },
+  { key: "revenue24h", header: "Revenue 24h", textHeader: "Revenue 24h USD", literalHeader: true, align: "right", format: compact, stackPriority: 6, stackRows: 0 },
+  { key: "revenue7d", header: "Revenue 7D", textHeader: "Revenue 7D USD", literalHeader: true, align: "right", format: compact, stackPriority: 7, stackRows: 0 },
+  { key: "revenue30d", header: "Revenue 30D", textHeader: "Revenue 30D USD", literalHeader: true, align: "right", format: compact, stackPriority: 5, stackRows: 0 },
 ];
 
 const PROTOCOL_COLUMNS: HeadlessPaneColumn[] = [
@@ -133,9 +138,9 @@ const PROTOCOL_COLUMNS: HeadlessPaneColumn[] = [
   { key: "category", header: "Category", stackPriority: 2, stackRows: 0 },
   TVL_COLUMN,
   { key: "change1dPercent", header: "1D %", align: "right", format: percent, stackPriority: 3, stackRows: 0 },
-  { key: "change7d", header: "7D", align: "right", format: signedCompact, stackPriority: 1, stackRows: 0 },
+  TVL_CHANGE_COLUMNS.change7d,
   { key: "change7dPercent", header: "7D %", align: "right", format: percent },
-  { key: "change30d", header: "30D", align: "right", format: signedCompact, stackPriority: 0.5, stackRows: 0 },
+  TVL_CHANGE_COLUMNS.change30d,
   { key: "change30dPercent", header: "30D %", align: "right", format: percent },
   { key: "chains", header: "Chains", align: "right", stackPriority: 4, stackRows: 0 },
 ];
@@ -147,9 +152,9 @@ const CHAIN_COLUMNS: HeadlessPaneColumn[] = [
   { key: "name", header: "Chain" },
   { key: "token", header: "Token", stackPriority: 2, stackRows: 0 },
   TVL_COLUMN,
-  { key: "change7d", header: "7D", align: "right", format: signedCompact, stackPriority: 1, stackRows: 0 },
+  TVL_CHANGE_COLUMNS.change7d,
   { key: "change7dPercent", header: "7D %", align: "right", format: percent },
-  { key: "change30d", header: "30D", align: "right", format: signedCompact, stackPriority: 0.5, stackRows: 0 },
+  TVL_CHANGE_COLUMNS.change30d,
   { key: "change30dPercent", header: "30D %", align: "right", format: percent },
   { key: "share", header: "Share", align: "right", format: share },
 ];
@@ -173,20 +178,23 @@ function defiRecord(row: DefiRow, list: DefiList, income: boolean) {
   };
 }
 
+/**
+ * A report is read once, and the server reads each extreme's exchanges in the background, its next refresh a minute
+ * on: an extreme it is still reading has no venue in the report (null, a dash), never `checking`, and a note says why.
+ */
+const settledVenue = (text: string): string | null => text === CHECKING_EXCHANGES ? null : text;
+const CHECKING_VENUES_NOTE = "Low venue and High venue are blank where the exchanges' own candles were still being read; run it again in a minute for them.";
+
 const defiColumns = (list: DefiList, income: boolean) =>
   list === "chain" ? CHAIN_COLUMNS : income ? PROTOCOL_INCOME_COLUMNS : PROTOCOL_COLUMNS;
 
 /**
- * The note under a protocol list: one as-of date for the whole list. Read
- * within an hour of the board's day closing (the daily read, 00:00 UTC), the
- * protocols' figures are that day's close and the source line dates them; a
- * later read (a retry) says when it was.
+ * The note under a protocol list: one as-of date for the whole list, by the
+ * pane's rule (defiProtocolsAtClose). Protocols read at the board's day close
+ * are dated by the source line; a later read (a retry) says when it was.
  */
 function protocolsNote(payload: DefiTvlPayload): string {
-  const counted = "Protocols are read at the day's close; their versions are counted together.";
-  const read = payload.protocolsAsOf ? Date.parse(payload.protocolsAsOf) : Number.NaN;
-  const closed = payload.asOf ? Date.parse(`${payload.asOf}T00:00:00Z`) + 86_400_000 : Number.NaN;
-  if (!Number.isFinite(read) || (Number.isFinite(closed) && read >= closed && read - closed <= 3_600_000)) return counted;
+  if (defiProtocolsAtClose(payload)) return "Protocols are read at the day's close; their versions are counted together.";
   return `Protocols as of ${isoMinute(payload.protocolsAsOf)}, the source's latest; their versions are counted together.`;
 }
 
@@ -341,7 +349,7 @@ export const cryptoBoardHeadless: HeadlessPaneDefinition<"rows"> = {
     aliases: ["CRYP"],
     // `fn TVL` is the DeFi list and `fn STABLECOINS` the stablecoins, not the coins.
     opens: [
-      { words: ["TVL", "defi", "defi tvl", "total value locked"], argument: "defi" },
+      { words: ["TVL", "defi", "defi tvl", "total value locked", "protocol fees", "protocol revenue", "defi fees", "defi revenue"], argument: "defi" },
       { words: ["stablecoin", "stablecoins", "stables", "stablecoin supply"], argument: "stablecoin" },
     ],
     dataRequirements: ["Gloom Cloud crypto markets"],
@@ -401,8 +409,8 @@ export const cryptoBoardHeadless: HeadlessPaneDefinition<"rows"> = {
         high24h: row.high24h,
         high24hText: row.high24hText,
         high24hAt: row.high24hAt == null ? null : new Date(row.high24hAt).toISOString(),
-        low24hVenue: row.low24hVenueText,
-        high24hVenue: row.high24hVenueText,
+        low24hVenue: settledVenue(row.low24hVenueText),
+        high24hVenue: settledVenue(row.high24hVenueText),
         supply: row.supply,
         supply7d: row.supply7d,
         supply7dPercent: row.supply7dPercent,
@@ -423,9 +431,11 @@ export const cryptoBoardHeadless: HeadlessPaneDefinition<"rows"> = {
     const summary = supply ? supplySummaryLine(supply) : null;
     const history = supply ? supplyHistoryTable(supply, limit) : null;
     // A supply outage is a caveat, not a failure: the prices are the report, and they are complete.
+    const checking = rows.some((row) => row.low24hVenue === null || row.high24hVenue === null);
     const notes = [
       // A coin with a supply is valued on it, so its row counts one supply.
       ...(supply?.coins.length ? ["Market cap is price times the supply shown, else times circulating supply."] : capNote),
+      ...(checking ? [CHECKING_VENUES_NOTE] : []),
       ...(supply?.warnings ?? []),
       ...(supplyResult && "error" in supplyResult
         ? [`${supplyFailure(errorMessage(supplyResult.error)).replace(/\.$/, "")}; the prices are complete without it.`]

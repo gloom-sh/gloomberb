@@ -3,7 +3,7 @@ import { extname, isAbsolute, relative, resolve } from "path";
 import type { CliCommandContext, GloomPlugin, HeadlessArgumentExpansion } from "../../types/plugin";
 import type { MarketContext } from "../types";
 import { withConfigData, withMarketData } from "../context";
-import { buildForFile, cliStyles, renderForFile, renderStats, type CliStatEntry } from "../../utils/cli-output";
+import { buildForFile, cliPlainEnabled, cliStyles, renderForFile, renderStats, type CliStatEntry } from "../../utils/cli-output";
 import {
   correctCatalogQuery,
   filterPaneCatalogEntries,
@@ -245,14 +245,18 @@ export async function functionCodeCommand(
   ctx: CliCommandContext,
   token: string,
   args: readonly string[],
-): Promise<{ code: string; command: string } | null> {
+): Promise<{ code: string; command: string; message?: string } | null> {
   const word = token.trim();
   if (!FUNCTION_CODE_WORD.test(word)) return null;
   try {
     const found = await withPaneCatalog(ctx, (registry) => findFunctionCode(registry, word));
     if (!found) return null;
     const code = word.replace(/^\$/, "").toUpperCase();
-    return { code, command: ["gloom fn", code, args.length > 0 ? args.map(commandWord).join(" ") : found.argument].filter(Boolean).join(" ") };
+    const argument = args.length > 0 ? args.map(commandWord).join(" ") : found.argument;
+    // A function with no report (CAT) points where `fn` would send the reader, not at a `gloom fn` that fails.
+    const noReport = found.noReport(code, args.join(" "));
+    if (noReport?.command) return { code, command: noReport.command, message: noReport.message };
+    return { code, command: ["gloom fn", code, argument].filter(Boolean).join(" ") };
   } catch (error) {
     logFailure("cli.pane-functions-index", "Resolve function code command failed")(error);
     return null;
@@ -619,7 +623,9 @@ const FN_PROGRESS_AFTER_MS = 5_000;
  * part of the answer: the line is cleared once the work ends, so a finished
  * report never starts with it, and standard error that is not a terminal (a
  * file, a pipe, a script reading it) never gets it. Nothing for a quick one,
- * or with --quiet.
+ * with --quiet, or in plain output (`--plain`, NO_COLOR, a piped answer): a
+ * screen reader would read the line out, and its clearing is a control
+ * sequence plain output never writes.
  */
 function progressNotice(
   ctx: Pick<CliCommandContext, "cliOptions">,
@@ -627,7 +633,7 @@ function progressNotice(
   afterMs = SHOT_PROGRESS_AFTER_MS,
   stream: Pick<NodeJS.WriteStream, "isTTY" | "write"> = process.stderr,
 ): { drawing(): void; stop(): void } {
-  if (ctx.cliOptions.quiet || !stream.isTTY) return { drawing: () => {}, stop: () => {} };
+  if (ctx.cliOptions.quiet || !stream.isTTY || cliPlainEnabled()) return { drawing: () => {}, stop: () => {} };
   let drawing = false;
   let shown = false;
   const timer = setTimeout(() => {

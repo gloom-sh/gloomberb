@@ -5,6 +5,8 @@ import {
   calculateOptionGreeks,
   calculateOptionsSummary,
   historicalVolatility30d,
+  ivSolvedNote,
+  IV_UNSOLVED_NOTE,
   solveChainVolatilities,
   type ChainVolatilities,
 } from "./analytics";
@@ -146,6 +148,22 @@ test("a strike without an out-of-the-money bid keeps delta monotonic across the 
   for (let index = 1; index < deltas.length; index += 1) expect(deltas[index]!).toBeLessThan(deltas[index - 1]!);
   expect(deltas[3]!).toBeLessThan(1);
   expect(calculateOptionGreeks(chain.puts.find((p) => p.strike === 749), "put", spot, 0, volatilities)).toBeUndefined();
+});
+
+// SHY 81.53 on 2026-11-30, 18 days out: every out-of-the-money contract is offered 0.00/0.10, and the in-the-money
+// quotes' spreads (82P 0.65/2.20) are wider than any time value a 1-3 year Treasury fund's option carries.
+test("a chain whose out-of-the-money side nobody bids solves no IV from in-the-money spread noise, and says why", () => {
+  const expiration = Date.UTC(2026, 11, 18) / 1000;
+  const now = Date.UTC(2026, 10, 30, 21, 0);
+  const spot = 81.53;
+  const quoted = (strike: number, bid: number, ask: number): OptionContract => ({ ...contract(strike, 0, 0, 10), expiration, bid, ask });
+  const chain: OptionsChain = { underlyingSymbol: "SHY", expirationDates: [expiration], asOf: new Date(now).toISOString(),
+    calls: [quoted(80, 1.4, 1.65), quoted(81, 0.35, 0.65), quoted(82, 0, 0.1), quoted(83, 0, 0.1)],
+    puts: [quoted(80, 0, 0.1), quoted(81, 0, 0.1), quoted(82, 0.65, 2.2), quoted(83, 0.65, 1.9)] };
+  const volatilities = solveChainVolatilities(chain, spot, 0.0375, now);
+  expect(volatilities.byStrike.size).toBe(0);
+  expect(calculateOptionGreeks(chain.puts.find((put) => put.strike === 82), "put", spot, 0.0375, volatilities)).toBeUndefined();
+  expect([ivSolvedNote(false, false), ivSolvedNote(false)]).toEqual([IV_UNSOLVED_NOTE, "IV solved from quote mids"]);
 });
 
 test("activity totals require each reported contract's input without discarding independent metrics", () => {

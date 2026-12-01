@@ -47,6 +47,7 @@ export interface RemoteUiRegistry {
   snapshotRole?(role: string): RemoteUiNodeSnapshot[];
   /** One node as the tree has it, with its detail; null when it is not on screen. */
   detail(nodeId: string): RemoteUiNodeSnapshot | null;
+  /** Runs one of a node's actions; a node not on screen (unknown, or hidden) throws the same error. */
   invoke(nodeId: string, action: string, input?: unknown): Promise<unknown>;
 }
 
@@ -98,7 +99,9 @@ export function createRemoteUiRegistry(): RemoteUiRegistry {
     },
     async invoke(nodeId, action, input) {
       const node = nodes.get(nodeId);
-      if (!node) throw new Error(`Unknown UI node "${nodeId}".`);
+      // A node in a tab behind the one shown is not on screen, so it runs nothing and
+      // answers as a node that does not exist: what is behind a tab cannot be found by id.
+      if (!node || node.registration.hidden) throw new Error(`No UI node "${nodeId}" is on screen.`);
       const registration = node.registration;
       if (registration.disabled) throw new Error(`UI node "${nodeId}" is disabled.`);
       const handler = registration.actions?.[action];

@@ -211,9 +211,12 @@ export interface HeadlessPaneColumn {
    * long text, then rightmost first. The first column stays.
    */
   stackPriority?: number;
-  /** Once moved under the rows, only the first `stackRows` rows print the column; 0 leaves it out of a narrow table. */
+  /**
+   * Once moved under the rows, only the first `stackRows` rows print the column; 0 leaves it out of a narrow table,
+   * which names it under itself. Plain output prints it under every row.
+   */
   stackRows?: number;
-  /** The text table leaves the column out when fitted to fewer terminal columns than this; exports and piped output keep it. */
+  /** The text table leaves the column out, naming it, when fitted to fewer terminal columns than this; exports, plain and piped output keep it. */
   minTableWidth?: number;
   /**
    * The narrow text table drops the column, rightmost first, before it moves any column under its rows: a figure
@@ -254,11 +257,11 @@ export interface HeadlessPaneColumn {
    * the width, never wrapped (a story's summary under its headline).
    */
   underRow?: boolean | "line";
-  /** The text report leaves the column out while every row prints it blank or as MISSING_VALUE (DataTableColumn.omitWhenEmpty); exports keep it. */
+  /** The text report leaves the column out while every row prints it blank or as MISSING_VALUE (DataTableColumn.omitWhenEmpty); plain output and exports keep it. */
   omitWhenEmpty?: boolean;
   /**
    * The text report leaves the column out while every row, two or more, prints the same text in it
-   * (DataTableColumn.omitWhenSame): set it only where the rows are all the report holds. Exports keep it.
+   * (DataTableColumn.omitWhenSame): set it only where the rows are all the report holds. Plain output and exports keep it.
    */
   omitWhenSame?: boolean;
 }

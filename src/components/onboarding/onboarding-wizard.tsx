@@ -33,6 +33,7 @@ import {
   OnboardingHeader,
   OnboardingModal,
   OnboardingTitle,
+  onboardingDescriptionExtraRows,
   TERMINAL_CARD_INSET,
   terminalCardSize,
   type OnboardingSectionId,
@@ -490,8 +491,12 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     actionsHint?: ReactNode;
     actions: ReactNode;
     children?: ReactNode;
-  }) => (
-    <OnboardingModal width={width} height={height} desktopWidth={desktopWidth}>
+  }) => {
+    // The description wraps at the card's content width; a narrow window wraps it onto more rows than the step's
+    // height counted, and the card grows by them.
+    const cardColumns = terminalCardSize({ width: viewportWidth, height: viewportHeight }, width, height).width - TERMINAL_CARD_INSET.columns;
+    const descriptionRows = desktop ? 0 : onboardingDescriptionExtraRows(description, cardColumns, compact);
+    return <OnboardingModal width={width} height={height + descriptionRows} desktopWidth={desktopWidth}>
       <OnboardingHeader
         active={active}
         available={sectionAvailability}
@@ -508,6 +513,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
         titleSuffix={titleSuffix}
         description={description}
         compact={compact}
+        {...desktop ? {} : { columns: Math.max(8, cardColumns) }}
       />
       {children}
       {persistenceError ? (
@@ -517,8 +523,8 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       ) : null}
       {afterError}
       <OnboardingActions hint={actionsHint}>{actions}</OnboardingActions>
-    </OnboardingModal>
-  );
+    </OnboardingModal>;
+  };
 
   if (stage === "portfolio") {
     const selectedBroker = selectedBrokerId

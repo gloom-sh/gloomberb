@@ -6,11 +6,12 @@
  * the code, and keeps the connection in the account as for any signed-in
  * broker.
  *
- * Only the answer that carries this sign-in's `state` is taken, once. The
- * browser waits on it while Gloom finishes, then goes on to the connect page,
- * which shows how it ended. When the browser cannot reach this device (Gloom
- * over SSH, a browser on another computer), the user pastes the address it
- * ended on instead: `parseSignInAddress` reads that.
+ * Only the answer that carries this sign-in's `state` is taken, once, and
+ * none before Gloom has named that state. The browser waits on it while Gloom
+ * finishes, then goes on to the connect page, which shows how it ended. When
+ * the browser cannot reach this device (Gloom over SSH, a browser on another
+ * computer), the user pastes the address it ended on instead:
+ * `parseSignInAddress` reads that.
  */
 import { t } from "../../i18n";
 import { logFailure } from "../../utils/log-failure";
@@ -84,7 +85,8 @@ export interface BrokerLoopbackListener {
   port: number;
   /**
    * The answer for `state`, once, waiting up to `waitMs` for it; null until it
-   * comes. An answer for another state is refused in the browser and dropped.
+   * comes. An answer for another state, or any before the first take names
+   * the state, is refused in the browser and dropped.
    */
   take(state: string, waitMs: number): Promise<BrokerSignInAnswer | null>;
   /** Sends the browser that brought the taken answer on to `url` (the connect page), or tells it to go back to Gloom. */
@@ -204,7 +206,9 @@ export function startLoopbackListener(serve: Serve = (options) => Bun.serve(opti
     if (taken || closed) return page(409, t("This sign-in has already finished. Return to Gloom."));
     const answer = readSignInAnswer(params);
     if (!answer) return page(400, t("This is not a sign-in answer Gloom can use. Start again from Gloom."));
-    if (expected !== null && answer.state !== expected) {
+    // Before the first take nothing says which state is this sign-in's, and
+    // the link that brings it back has not been shown yet: no answer is held.
+    if (expected === null || answer.state !== expected) {
       return page(400, t("This answer belongs to another sign-in. Use the newest link Gloom shows."));
     }
     const { promise, resolve } = Promise.withResolvers<Response>();

@@ -8,7 +8,8 @@ import type {
 } from "../../../api-client/disclosures";
 import { useAsyncResource } from "../../../public/react";
 import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT } from "./exchange-filings";
-import { useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
+import { useNoQuoteEnding, useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
+import { noQuoteLastTradeNote } from "../../../tickers/listing-fate";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { useShortcut } from "../../../react/input";
 import { isPlainKey } from "../../../utils/keyboard";
@@ -35,8 +36,8 @@ import {
 import { useOpenDescription } from "../shared/open-description";
 import { toneColor } from "../shared/research-cells";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
-import { fundFactsAbroadKey, hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
-import { fundAbroadProfile, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
+import { hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
+import { fundAbroadProfile, fundFactsKey, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
 import { listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
 import { form4TradeText, isOtherIssuerForm4, pricingSupplementTest } from "../../../utils/sec-filings";
 import { formatInsiderName } from "../insider/display";
@@ -339,11 +340,8 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   // The fund view (ETF) leads with the fund's facts, which load apart from its filings, so a filings wall or failure leaves them on screen.
   // A fund in Hong Kong asks too: its spot bitcoin and ether ETFs have their issuers' figures.
   const factsAbroad = hasFundFactsAbroad(abroadVenue);
-  // Asked for by its listing's key, so a bare 3046 on HKEX is Hong Kong's, not a US ticker.
-  const factsKey = !ticker || !forms ? null
-    : eligibleTicker ? ticker.metadata.ticker
-    : factsAbroad ? fundFactsAbroadKey(ticker.metadata.ticker, ticker.metadata.exchange)
-    : null;
+  // Asked for by its listing's key, so a bare 3046 on HKEX is Hong Kong's, not a US ticker; DES asks by the same rule.
+  const factsKey = forms ? fundFactsKey(ticker) : null;
   const fundFacts = useFundFacts(factsKey);
   const facts = fundFacts.data?.payload ?? null;
   // A note's terms link the pricing supplement they were read from.
@@ -614,7 +612,15 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   useEffect(() => {
     setVisibleCount(SEC_FILING_PAGE_SIZE);
   }, [ticker?.metadata.ticker, ticker?.metadata.exchange, formsSetting, formGroup, issuerCik, showSupplements]);
-  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing");
+  const feedFailure = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
+  // The feed answered that it has nothing under the symbol (an empty list, or a 404 for a ticker the SEC's list no
+  // longer has), as against failing to answer: an auth wall, a timeout or an outage keeps its own error state.
+  const feedHasNone = !localKind && (filingsEntry?.error?.reasonCode === "NO_DATA" || filingsEntry?.error?.httpStatus === 404);
+  // A listing that stopped trading with no quote (STPP, a retired note) with nothing on record is said so, with
+  // when it last traded, as `quote` says it.
+  const { ended, pending: endedPending } = useNoQuoteEnding(ticker, feedHasNone && issuerFilings.length === 0);
+  const endedNote = ended && ticker ? `${noQuoteLastTradeNote(parsePublicTickerKey(ticker.metadata.ticker).symbol, ended)}.` : null;
+  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing" || (feedHasNone && endedPending));
   // A restored or shared open filing can sit past the first page, or be gone
   // from the feed entirely; one opened from another pane can sit behind a
   // filter, or be another company's.
@@ -642,7 +648,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       if (index >= visibleCount) setVisibleCount(Math.ceil((index + 1) / SEC_FILING_PAGE_SIZE) * SEC_FILING_PAGE_SIZE);
     }
   }, [timeline, isSupplement, filtered, formFilings, host, listSettled, openItemId, scopedFilings, setFormGroup, setIssuer, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
-  const error = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
+  const error = endedNote ? null : feedFailure;
   // Hosted, the only filings source is Gloom Cloud, which needs an account.
   const authWall = !localLoading && !localRows.length && (!!localKind || formFilings.length === 0) && (isCloudSessionRequired(error) || isCloudSessionRequired(localError));
 
@@ -871,6 +877,9 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   // The fund view keeps its facts and query bar over an empty or failed filings list, which says why in the table.
   const feedError = localError ?? error;
   if (!forms && !hasLocalForms && feedError && formFilings.length === 0 && !localRows.length) return <EmptyState title="Filings unavailable." message={feedError} />;
+  if (endedNote && formFilings.length === 0 && !localRows.length) {
+    return withFacts(<EmptyState title={tf("No SEC filings on record for {symbol}.", { symbol: displayTickerKey(ticker.metadata.ticker) })} message={endedNote} />);
+  }
   if (!forms && !hasLocalForms && formFilings.length === 0 && !localRows.length) {
     // A company from abroad that files nothing with the SEC says so and links its exchange's announcements, as `filings` does.
     if (equityAbroad) {
@@ -1018,9 +1027,10 @@ export const secModule: PluginModule = {
         id: "sec-etf-pane",
         paneId: "sec",
         label: "Fund Facts",
-        description: "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT.",
+        description: "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT. Hong Kong's spot bitcoin and ether ETFs get their issuers' figures; another fund listed abroad, its issuer's page.",
         keywords: ["etf", "fund", "expense ratio", "fee", "nav", "premium", "discount", "aum", "net assets", "n-1a", "485bpos", "497", "n-csr", "n-cen", "n-port", "prospectus",
-          "leveraged", "inverse", "daily objective", "daily-reset", "decay", "bond fund", "duration", "dv01", "hedge ratio", "steepener"],
+          "leveraged", "inverse", "daily objective", "daily-reset", "decay", "bond fund", "duration", "dv01", "hedge ratio", "steepener",
+          "hong kong etf", "hk etf"],
         shortcut: "ETF",
         viewKey: "etf",
         canCreate: (_context, options) => !options?.ticker || mayBeFundViewTicker(options.ticker),

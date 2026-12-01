@@ -229,7 +229,8 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
         rootBefore={<ChartTableHeader width={width} height={curveHeight} tableRows={curveRows.length} figures={curveStats} chart={curveBandStrip ? {
           render: (size) => <CurveSurface series={curveSeries} width={size.width} height={size.height} display="chart"
             caption={CURVE_CAPTION} xScale="log" formatValue={formatIv} formatAxisValue={formatPercentAxis}
-            selectedPointId={curveSelectedId} onSelectedPointChange={(id) => setSelectedId(id)} />,
+            selectedPointId={curveSelectedId} selectionPicked={curveSelectedId === selectedId}
+            onSelectedPointChange={(id) => setSelectedId(id)} />,
           minRows: curveSurfaceMinRows({ series: curveSeries, width, caption: CURVE_CAPTION }),
           strip: curveBandStrip,
         } : null} />} />}

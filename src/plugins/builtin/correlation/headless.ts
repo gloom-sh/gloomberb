@@ -8,7 +8,7 @@ import { buildCorrelationMatrix, buildCorrelationSeries, buildGeoCorrelationSeri
 import { geoSeriesToken, loadGeoCorrelationHistory } from "./geo";
 import { buildRelationshipAnalysis, DEFAULT_RELATIONSHIP_SECOND_SYMBOL } from "./relationship/model";
 import { paneSchemas } from "./headless-schema";
-import { CORRELATION_PRICE_RETURN_NOTE, CORRELATION_RETURN_BASIS, GEO_CORRELATION_CHANGE_BASIS, correlationBarFreshness, loadCorrelationHistory, thinCorrelationNote } from "./history";
+import { CORRELATION_PRICE_RETURN_NOTE, CORRELATION_RETURN_BASIS, GEO_CORRELATION_CHANGE_BASIS, contradictoryBarsNote, correlationBarFreshness, loadCorrelationHistory, thinCorrelationNote } from "./history";
 import type { HeadlessPaneContext } from "../../../types/headless";
 import { newestReportTime } from "../../../utils/utc-time";
 import { DAILY_CLOSES } from "../shared/report-freshness";
@@ -17,6 +17,7 @@ import { DAILY_CLOSES } from "../shared/report-freshness";
  * Daily closes with the exchange the symbol trades on, which the session note
  * needs. A symbol that is not in the local data names no exchange, so its
  * quote says where it lists; a missing quote only leaves the note out.
+ * `bars` counts the bars read, contradictory ones included.
  */
 async function loadListedHistory(ctx: HeadlessPaneContext, key: string, range: TimeRange, alwaysQuote = false) {
   const { symbol, exchange } = await resolveHeadlessInstrument(ctx, key);
@@ -26,7 +27,22 @@ async function loadListedHistory(ctx: HeadlessPaneContext, key: string, range: T
   const pendingQuote = alwaysQuote ? readQuote().catch(quoteOnFailure) : null;
   const points = await loadCorrelationHistory(ctx.marketData, symbol, exchange ?? "", range, context);
   const quote = await (pendingQuote ?? (points.at(-1)?.partial ? readQuote().catch(quoteOnFailure) : null));
-  return { exchange: exchange || quote?.listingExchangeName || quote?.exchangeName || "", points, quote };
+  return { exchange: exchange || quote?.listingExchangeName || quote?.exchangeName || "", listingSymbol: symbol, points, quote, bars: points.length };
+}
+
+/**
+ * The notes a pair's daily returns need, as `correlation` gives them: when
+ * its two closes are taken, where they differ (an HKEX close against a coin's
+ * UTC day), once per distinct note.
+ */
+function sessionCloseNotes(pairs: ReadonlyArray<{ left: string; right: string; lastSharedDate: string | null }>, histories: ReadonlyMap<string, { listingSymbol: string; exchange: string }>): string[] {
+  const notes = pairs.flatMap(({ left, right, lastSharedDate }) => {
+    const leg = (key: string) => { const history = histories.get(key); return history ? { symbol: history.listingSymbol, exchange: history.exchange, label: key } : null; };
+    const [a, b] = [leg(left), leg(right)];
+    const note = a && b && lastSharedDate ? mixedSessionCloseNote(a, b, lastSharedDate) : null;
+    return note ? [note] : [];
+  });
+  return [...new Set(notes)];
 }
 
 /** A ticker's daily closes, or a map series' daily values read straight from the Cloud client. */
@@ -77,9 +93,14 @@ export const correlationHeadless: HeadlessPaneDefinition<"rows"> = {
     return {
       freshness: { asOf, ...correlationBarFreshness(legs, asOf) },
       rows, unavailableSymbols,
-      notes: [CORRELATION_PRICE_RETURN_NOTE, ...rollNotes],
+      notes: [CORRELATION_PRICE_RETURN_NOTE, ...sessionCloseNotes(pairs, histories), ...rollNotes],
       errors: [
         ...loaded.errors,
+        // Bars whose prices contradict each other are gaps, as history leaves them blank, and say so as `correlation` does.
+        ...symbols.flatMap((symbol) => {
+          const note = contradictoryBarsNote(symbol, bySymbol.get(symbol)?.integrity?.length ?? 0, histories.get(symbol)?.bars ?? 0);
+          return note ? [note] : [];
+        }),
         // A thin pair says which side is short of daily bars; a pair with enough returns and no value has no variance.
         ...rows.flatMap((row) => {
           const closes = (symbol: string) => ({ label: symbol, closes: bySymbol.get(symbol)?.prices.length ?? 0 });

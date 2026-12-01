@@ -75,7 +75,7 @@ import {
   type EconCalendarLoadResult,
   type ImpactFilter,
 } from "./calendar-model";
-import { MISSING_VALUE } from "../../../utils/format";
+import { displayWidth, MISSING_VALUE } from "../../../utils/format";
 import { usePaneStatusFooter } from "../../../components/layout/pane/status-footer";
 import { createDataTableCsv } from "../../../components/data-table/export";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
@@ -89,6 +89,8 @@ const IMPACT_LABELS: Record<ImpactFilter, string> = {
 };
 
 const NO_EVENTS: EconEvent[] = [];
+/** Cells the footer's frame and its own hints (`[f] impact [c] region`) take beside its status. */
+const ECO_FOOTER_CHROME_CELLS = 28;
 /** The start (UTC) of a YYYY-MM-DD day, to label it. */
 const dayStart = (day: string) => new Date(`${day}T00:00:00Z`);
 /** A result says whether a forced reload asked for it, so its answer can reset the cursor. */
@@ -364,8 +366,13 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       id: "hidden-impact",
       capture: true,
       title: `${hiddenStatus}: ${allImpactKey} or Impact All lists them`,
-      // First and whole: the countdown and the update time give way before the key does.
+      // First and whole: the countdown and the update time give way before the key does. Only a pane too narrow
+      // for it beside the hints (45 columns) says it shorter, rather than clip it to `445 lower-impact`, which no
+      // longer says they are hidden; shorter forms anywhere else would give way together with the countdown's.
       parts: [{ text: `${hiddenStatus} (${allImpactKey})`, tone: "muted" as const }],
+      ...(displayWidth(`${hiddenStatus} (${allImpactKey})`) + ECO_FOOTER_CHROME_CELLS > width ? {
+        variants: [[{ text: `${hiddenCount} hidden (${allImpactKey})`, tone: "muted" as const }], [{ text: `${hiddenCount} hidden`, tone: "muted" as const }]],
+      } : {}),
     }] : []),
     ...(nextText && !detailEvent ? [{ id: "next", parts: [{ text: nextText, tone: "muted" as const }] }] : []),
     ...(listedAfterStatus ? [{ id: "listed-after", parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
@@ -380,7 +387,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       variants: [[{ text: focusedGap === "none" ? "no figure" : "awaiting figure", tone: "warning" as const }]] }] : []),
     ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: NO_CONSENSUS_NOTE, tone: "muted" as const }],
       variants: [[{ text: "no consensus yet", tone: "muted" as const }]] }] : []),
-  ], [allImpactKey, awaitedFigure, detailEvent, focusedGap, hiddenStatus, listedAfterStatus, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale]);
+  ], [allImpactKey, awaitedFigure, detailEvent, focusedGap, hiddenCount, hiddenStatus, listedAfterStatus, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, width]);
   // A report of the pane (`gloom fn ECO`) says it too.
   const listedThrough = listedEnd;
   useRemoteUiNode(listedAfter && listedThrough ? {

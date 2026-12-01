@@ -125,8 +125,10 @@ function shortestLegendName(label: string): string {
  * A legend name cut to whole words within `width` cells, one `…` standing for
  * the words left out, never a word cut through ("Malacc"): its first words,
  * or its first and last ones where those tell it from the other names
- * (`US…corporate OAS` beside `US high yield OAS`). At the least its first
- * word, whatever `width` is. A name that fits is whole.
+ * (`US…corporate OAS` beside `US high yield OAS`), or, where only a word in
+ * the middle does, the words around it (`…10Y par yield`, `…10Y…` beside `US
+ * Treasury 2Y par yield`, never `US…par yield` for both). At the least its
+ * first word, whatever `width` is. A name that fits is whole.
  */
 function wholeWordsCut(label: string, width: number, others: readonly string[] = []): string {
   if (displayWidth(label) <= width) return label;
@@ -148,20 +150,43 @@ function shortestLegendNameAmong(label: string, others: readonly string[]): stri
   return apart.length ? apart.reduce((shortest, text) => displayWidth(text) < displayWidth(shortest) ? text : shortest) : label;
 }
 
+/**
+ * A whole-word cut of a name: its first `head` and last `tail` words around one `…`, or (`window`) the words from
+ * `head` up to `tail`, with a `…` for those left out on either side.
+ */
+type NameCut = readonly [head: number, tail: number, window?: true];
+
 /** Every whole-word cut of a name, longest first, and whether a cut still tells it from `others`. */
 function nameCuts(label: string, others: readonly string[]) {
   const words = nameWords(label);
   const rivals = others.filter((other) => other !== label).map(nameWords);
-  const shown = ([head, tail]: readonly [number, number]) => `${words.slice(0, head).join(" ")}…${words.slice(words.length - tail).join(" ")}`;
+  const shown = ([head, tail, window]: NameCut) => window
+    ? `${head > 0 ? "…" : ""}${words.slice(head, tail).join(" ")}${tail < words.length ? "…" : ""}`
+    : `${words.slice(0, head).join(" ")}…${words.slice(words.length - tail).join(" ")}`;
   // Another name with the same first and last words would read the same: "US high…" beside "US high yield OAS - …".
-  const tellsApart = ([head, tail]: readonly [number, number]) => !rivals.some((other) => other.length >= head + tail
-    && words.slice(0, head).every((word, index) => other[index] === word)
-    && words.slice(words.length - tail).every((word, index) => other[other.length - tail + index] === word));
-  const cuts: Array<readonly [number, number]> = [];
+  // A run of words from the middle reads the same where another name has that run too.
+  const tellsApart = ([head, tail, window]: NameCut) => window
+    ? !rivals.some((other) => containsRun(other, words.slice(head, tail)))
+    : !rivals.some((other) => other.length >= head + tail
+      && words.slice(0, head).every((word, index) => other[index] === word)
+      && words.slice(words.length - tail).every((word, index) => other[other.length - tail + index] === word));
+  const cuts: NameCut[] = [];
   for (let kept = words.length - 1; kept >= 1; kept -= 1) {
     for (let tail = 0; tail < kept; tail += 1) cuts.push([kept - tail, tail]);
   }
+  // Then the runs that leave out the first word, for names told apart only past it: longest first, earliest first.
+  for (let kept = words.length - 1; kept >= 1; kept -= 1) {
+    for (let start = 1; start + kept <= words.length; start += 1) cuts.push([start, start + kept, true]);
+  }
   return { cuts, shown, tellsApart };
+}
+
+/** Whether `words` holds `run` as consecutive words. */
+function containsRun(words: readonly string[], run: readonly string[]): boolean {
+  for (let start = 0; start + run.length <= words.length; start += 1) {
+    if (run.every((word, index) => words[start + index] === word)) return true;
+  }
+  return false;
 }
 
 /**

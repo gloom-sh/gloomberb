@@ -82,7 +82,7 @@ export function CommandBar({
   const rendererHost = useRendererHost();
   const canExit = rendererHost.canExit !== false;
   const planAccess = usePlanAccess();
-  // Only the web app on a computer the desktop app installs on can hand a link to it, and only an account has one to continue in.
+  // Only the web app on a computer whose desktop app opens links (a Mac) can hand one to it, and only an account has one to continue in.
   const handsOffToDesktopApp = !!rendererHost.openInDesktopApp && planAccess.signedIn;
   // Without an updater (the web terminal) neither checking nor a channel means anything.
   const availableCommands = useMemo(() => allAvailableCommands.filter((command) => {

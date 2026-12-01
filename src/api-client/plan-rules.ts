@@ -74,7 +74,8 @@ export function hasProAccess(user: PlanAccessUser | null | undefined, now = Date
 }
 
 /** What of a price decides whether a free account sees it late, and by how much. */
-export type QuoteDelayFacts = Pick<Quote, "dataSource" | "delisting" | "priceObservation" | "providerId" | "listingExchangeName" | "exchangeName">;
+export type QuoteDelayFacts = Pick<Quote, "dataSource" | "delisting" | "priceObservation" | "providerId" | "listingExchangeName" | "exchangeName">
+  & Partial<Pick<Quote, "symbol">>;
 
 /**
  * The delay in minutes an account sees on a price, null when it sees none.

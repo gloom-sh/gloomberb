@@ -352,6 +352,22 @@ export function topicPointer(query: string): { message: string; codes: string[] 
 }
 
 /**
+ * The app's text size, a command of its own and no function: `catalog font`, `catalog text size` and `catalog
+ * accessibility` read "No functions match". Ahead of a function a word finds loosely ("size" a fund's). "zoom" alone
+ * is appCommandPointer's: in `search` it is Zoom Communications.
+ */
+const FONT_SIZE_WORDS: ReadonlySet<string> = new Set(["size", "sizes", "text", "type", "larger", "bigger", "smaller", "increase",
+  "decrease", "in", "out", "change", "set", "setting", "settings", "make", "app", "scale", "readable", "readability"]);
+const FONT_SIZE_POINTER = {
+  names: ["font", "fonts", "fontsize", "accessibility", "accessible", "a11y", "text size", "type size",
+    "larger text", "bigger text", "smaller text", "large text", "big text", "small text"],
+  words: [...FONT_SIZE_WORDS],
+  line: "Font size: in the app (gloom), run FONT+ for larger text or FONT- for smaller from the command bar (Ctrl+P), "
+    + "one pixel a step from 10 to 20 px; colorblind themes: gloom config themes",
+  leads: true as const,
+};
+
+/**
  * Settings, reports and a function's view people look for by a word its name does not hold: the line `search`
  * and `catalog` print beside whatever else the query finds. A query asks for one when every word is a word of that
  * command and one of them names it: "light theme", "dark", "colour-blind", but not "ai theme" (THEM's basket) or
@@ -384,6 +400,7 @@ const COMMAND_POINTERS: ReadonlyArray<{
     words: ["mode", "color", "colour", "colors", "colours", "high", "contrast", "change", "switch", "set", "setting", "settings"],
     line: "Themes: gloom config themes",
   },
+  FONT_SIZE_POINTER,
   {
     names: ["drip", "drips", "reinvest", "reinvested", "reinvesting", "reinvestment", "income"],
     words: ["dividend", "dividends", "portfolio", "my", "annual", "yearly", "passive", "projection", "project", "projected",
@@ -553,12 +570,14 @@ const LIST_COMMANDS: Record<string, { name: string; shell: string }> = {
 
 /**
  * The line `catalog` prints for a command of the app's command bar that is no function: `catalog FB`,
- * `catalog report bug` and `catalog MCP` name it, with where the command bar opens it, and `catalog AP` the
- * list commands (`LIST_COMMANDS`) with their shell form. Null for any other query. `search` leaves it out:
- * FB there is a ticker.
+ * `catalog report bug` and `catalog MCP` name it, with where the command bar opens it; `catalog AP` the list
+ * commands (`LIST_COMMANDS`) with their shell form; `catalog zoom` the font size (FONT+, FONT-). Null for any
+ * other query. `search` leaves it out: FB and ZM there are tickers.
  */
 export function appCommandPointer(query: string): string | null {
   const asked = words(query);
+  // "zoom" is the font size in the catalog alone: `search zoom` is Zoom Communications, with no settings line.
+  if (asked.includes("zoom") && asked.every((word) => word === "zoom" || FONT_SIZE_WORDS.has(word))) return FONT_SIZE_POINTER.line;
   const listCommand = asked.length === 1 ? LIST_COMMANDS[asked[0]!.toUpperCase()] : undefined;
   if (listCommand) {
     return `${listCommand.name}: in the app, run it from the command bar (Ctrl+P, then ${asked[0]!.toUpperCase()} <ticker>); from the shell, gloom ${listCommand.shell}.`;

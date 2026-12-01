@@ -28,7 +28,7 @@ import type {
   TickerFinancials,
 } from "../../types/financials";
 import { currencyPriceMinDigits, formatMarketPrice, formatMarketPriceWithCurrency, nearParCoinPriceDigits, penceFigure, quoteFormatOptions, withCurrencyMinorDigits } from "../../market-data/market/format";
-import { INDEX_POINTS_EXPORT_UNIT, indexBarVolume, isIndexLevel, reportedQuoteVolume, YIELD_INDEX_EXPORT_UNIT } from "../../market-data/market/index-level";
+import { INDEX_POINTS_EXPORT_UNIT, indexBarVolume, isIndexLevel, quoteVolumeCurrency, reportedQuoteVolume, YIELD_INDEX_EXPORT_UNIT } from "../../market-data/market/index-level";
 import { calendarVenue, changeBasisJson, changeBasisLabel, changeBasisNote, closeDayLabel, futuresQuoteFromSettle, printPredatesChangeBasis, quoteChangeBasis, quotePreviousCloseDate, quoteSettleText } from "../../market-data/market/change-basis";
 import { asOfClock } from "../../market-data/quotes/time";
 import {
@@ -101,7 +101,7 @@ import {
   loadOptionModelInputs,
   loadOptionsChainOpenInterest,
   chainCoinCurrency,
-  chainHasFilledIv,
+  chainHasFilledIv, chainHasSolvedIv,
   formatCoinPremiumCell,
   formatOptionDeltaCell,
   formatOptionDollarCell,
@@ -674,7 +674,7 @@ const CHANGE_BASIS_EXPORT_COLUMNS = [
  */
 function quoteTextColumns<Column extends { key: string }>(columns: Column[]): Array<Column | typeof CHANGE_BASIS_COLUMN> {
   const exported = new Set([...CHANGE_BASIS_EXPORT_COLUMNS, ...EXTENDED_CHANGE_EXPORT_COLUMNS, ...DAY_RANGE_EXPORT_COLUMNS, CHANGE_BP_EXPORT_COLUMN,
-    ...LIST_INPUT_EXPORT_COLUMNS, ...EXTENDED_TIME_EXPORT_COLUMNS].map((column) => column.key));
+    ...LIST_INPUT_EXPORT_COLUMNS, ...EXTENDED_TIME_EXPORT_COLUMNS, VOLUME_UNIT_EXPORT_COLUMN].map((column) => column.key));
   const kept = columns.filter((column) => !exported.has(column.key));
   const at = kept.findIndex((column) => column.key === "changePercent") + 1;
   return [...kept.slice(0, at), CHANGE_BASIS_COLUMN, ...kept.slice(at)];
@@ -838,6 +838,9 @@ const DAY_RANGE_EXPORT_COLUMNS = [
   { key: "dayHigh", header: "Day High", value: (row: QuoteRow) => exportFigure(row.rawDayHigh) },
 ];
 
+/** What an exported row's Volume counts, after every column compare's export already had, so one read by position stays where it was. */
+const VOLUME_UNIT_EXPORT_COLUMN = { key: "volumeUnit", header: "Volume unit", value: (row: QuoteRow) => row.volume == null ? null : row.volumeUnit || null };
+
 function compareColumns() {
   return [
     ...QUOTE_LEAD_COLUMNS,
@@ -853,7 +856,14 @@ function compareColumns() {
       value: (row: QuoteRow) => row.rawDayLow != null && row.rawDayHigh != null ? `${exportFigure(row.rawDayLow)}-${exportFigure(row.rawDayHigh)}` : "",
       format: (_value: unknown, row: QuoteRow) => row.dayRange,
     },
-    { key: "volume", header: "Volume", align: "right" as const, format: formatCountCell, stackPriority: 2 },
+    // A coin's volume is the value it traded, a stock's the shares: each cell says which, as one column holds both.
+    {
+      key: "volume", header: "Volume", align: "right" as const, stackPriority: 2,
+      format: (value: unknown, row: QuoteRow) => {
+        const count = formatCountCell(value);
+        return value == null || !row.volumeUnit ? count : `${count} ${row.volumeUnit}`;
+      },
+    },
     { key: "currency", header: "Cur", shrink: false, stackPriority: 3, format: currencyCell },
     ...CHANGE_BASIS_EXPORT_COLUMNS,
     ...EXTENDED_CHANGE_EXPORT_COLUMNS,
@@ -861,6 +871,19 @@ function compareColumns() {
     // After the columns an export already had, so one read by position stays where it was; the table shows them after Cur.
     ...FEED_COLUMNS,
   ];
+}
+
+/**
+ * What a quote's volume counts: a coin's traded value in its quote currency
+ * (`USD`, quoteVolumeCurrency), a future's or option's contracts, a stock's or
+ * fund's shares. Empty where it is not known (an index, a perpetual).
+ */
+function quoteVolumeUnit(quote: QuoteCliRecord["quote"]): string {
+  if (!quote) return "";
+  const currency = quoteVolumeCurrency(quote);
+  if (currency) return currency;
+  const kind = classifyInstrumentType(quote.instrumentType);
+  return kind === "future" || kind === "option" ? "contracts" : kind === "equity" || kind === "fund" ? "shares" : "";
 }
 
 /**
@@ -1025,6 +1048,7 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
         : "",
       // An index's 0 is volume nobody counts.
       volume: reportedQuoteVolume(quote),
+      volumeUnit: quoteVolumeUnit(quote),
       // The currency the service gives, an index's too (^MERV's ARS, ^N225's JPY), whether the row is current or
       // stale: its level stays in points, and the export's currency_or_unit says so.
       currency: quote?.currency ?? "",
@@ -1549,7 +1573,7 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
     ];
     const holdsYield = data.some((row) => isYieldIndexSymbol(row.target.symbol));
     const columns = [...commandName === "compare" ? compareColumns() : quoteColumns(), ...holdsYield ? [CHANGE_BP_EXPORT_COLUMN] : [],
-      ...listInputs ? LIST_INPUT_EXPORT_COLUMNS : [], ...EXTENDED_TIME_EXPORT_COLUMNS];
+      ...listInputs ? LIST_INPUT_EXPORT_COLUMNS : [], ...EXTENDED_TIME_EXPORT_COLUMNS, ...commandName === "compare" ? [VOLUME_UNIT_EXPORT_COLUMN] : []];
     // An export of a list read from a file or standard input has a row for every line, in its order: one no listing was
     // read for says why in its status, as its line on stderr does. The table keeps a row per listing.
     // A listing typed in a second notation has its row too, the first one's figures under its own input.
@@ -4500,6 +4524,7 @@ async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
     const snapshot = optionSnapshotFreshness(chain, now, expiryVenue, result?.refreshError != null);
     const basis: OptionsChainBasis = { spot: modelSpot, dividendYield: inputs.dividendYield ?? null,
       openInterest: await loadOptionsChainOpenInterest(symbol, chain), ivFilled: chainHasFilledIv(chain),
+      ivUnsolved: !!modelSpot && [...chain.calls, ...chain.puts].length > 0 && !chainHasSolvedIv(chain),
       volumeSession: optionQuoteSession(chain, identity.exchange || undefined), staleSnapshot: snapshot.status === "stale" };
     const basisFields = optionsBasisFields(basis);
     const currency = [...chain.calls, ...chain.puts].find((contract) => contract.currency?.trim())?.currency.trim().toUpperCase()

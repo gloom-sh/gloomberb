@@ -897,25 +897,35 @@ export function Header({
     allowMarketExpansion: !updateStatus.view,
   });
   const shortcutLabel = useCommandBarShortcut();
+  const slotPaddingColumns = UPDATE_SLOT_PADDING_COLUMNS * (titleBarOverlay ? 2 : 1);
+  const helpColumns = commandInputAvailable && onOpenHelp ? terminalButtonColumns(helpButtonProps()) + TERMINAL_HELP_PADDING_COLUMNS : 0;
+  let promptWidth = prompt.width;
+  let showHelp = helpColumns > 0;
+  // A terminal too narrow for the Help pill beside the prompt (45 columns): the closed prompt gives it its empty
+  // room, down to its placeholder, so Help is never cut to `Hel`. Open, the prompt is the command bar's input and
+  // keeps its width, and the pill, still on `?`, is left out rather than cut.
+  if (!nativePaneChrome && showHelp && prompt.updateColumns < helpColumns + slotPaddingColumns) {
+    const short = helpColumns + slotPaddingColumns - prompt.updateColumns;
+    const spare = commandBarOpen ? 0 : Math.max(0, prompt.width - terminalClosedPromptFloor());
+    if (spare >= short) promptWidth -= short;
+    else showHelp = false;
+  }
   // The terminal lays the header out by cell counts, so it works out what is left
   // for the update status once the Help pill and the slot's padding are paid for.
   let updateStatusColumns = Math.max(
     0,
-    prompt.updateColumns
-      - (commandInputAvailable && onOpenHelp ? terminalButtonColumns(helpButtonProps()) + TERMINAL_HELP_PADDING_COLUMNS : 0)
-      - UPDATE_SLOT_PADDING_COLUMNS * (titleBarOverlay ? 2 : 1),
+    prompt.updateColumns + (prompt.width - promptWidth) - (showHelp ? helpColumns : 0) - slotPaddingColumns,
   );
   // Short of that, the closed prompt gives the status its empty room, down to
   // its placeholder, as the desktop's does: at 80 to 160 columns the slot alone
   // is too narrow to say anything. Open, the prompt is the command bar's input
   // and keeps its width.
   // The prompt's own right padding then stands for one of the slot's.
-  let promptWidth = prompt.width;
   let terminalSlotPadding = UPDATE_SLOT_PADDING_COLUMNS;
   if (!nativePaneChrome && !commandBarOpen && updateStatus.view) {
     const need = terminalUpdateStatusColumns(updateStatus.view, updateStatus.updateKey);
     if (need > updateStatusColumns) {
-      const spare = Math.max(0, prompt.width - terminalClosedPromptFloor());
+      const spare = Math.max(0, promptWidth - terminalClosedPromptFloor());
       const given = Math.min(need - updateStatusColumns - 1, spare);
       promptWidth -= Math.max(0, given);
       terminalSlotPadding -= 1;
@@ -1017,7 +1027,7 @@ export function Header({
           <UpdateStatus columns={updateStatusColumns} onRestart={onRestartForUpdate} status={updateStatus} />
         </Box>
       )}
-      {commandInputAvailable && onOpenHelp ? <HeaderHelpButton nativePaneChrome={nativePaneChrome} onPress={onOpenHelp} /> : null}
+      {showHelp && onOpenHelp ? <HeaderHelpButton nativePaneChrome={nativePaneChrome} onPress={onOpenHelp} /> : null}
       {marketSummary}
       {showWindowControls ? <WindowControls /> : null}
     </Box>

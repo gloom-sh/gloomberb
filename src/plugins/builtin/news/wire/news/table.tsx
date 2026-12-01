@@ -21,7 +21,7 @@ import { localTimeZoneShortName } from "../../../../../utils/datetime-format";
 import { formatNewsCategoryForColumn } from "../categories";
 import { useOpenTickerChoice } from "../../../shared/ticker-choice";
 import { usePinnedList } from "../../../../../components/use-pinned-moment";
-import { MIN_HEADLINE_WIDTH, NEWS_SOURCE_WIDTH, NEWS_TIME_WIDTH, newsHeadlineCell, newsSourceCell, newsTimeCell } from "./row";
+import { MIN_HEADLINE_WIDTH, NEWS_SOURCE_WIDTH, NEWS_TIME_WIDTH, newsHeadlineCell, newsSourceCell, newsTimeCell, newsTimeZoneLabel } from "./row";
 
 export type NewsColumnId =
   | "rank"
@@ -143,12 +143,14 @@ const COLUMN_TITLES: Partial<Record<NewsColumnId, string>> = {
   sentiment: "Sentiment",
 };
 /**
- * A column's header. The times are the host's, so TIME names its zone
- * ("TIME GMT+8"), as the story's own header names it after its time: a Hong
- * Kong reader's "Wed 11:26" said nothing of which 11:26 (9 Nov 2026).
+ * A column's header. The times are on the reader's clock (newsTimeCell), so
+ * TIME names its zone ("TIME HKT"), as the story's own header names it after
+ * its time: a Hong Kong reader's "Wed 11:26" said nothing of which 11:26
+ * (9 Nov 2026).
  */
 function columnLabel(id: NewsColumnId, timeZone?: string): string {
-  return id === "time" ? `TIME ${localTimeZoneShortName(Date.now(), timeZone)}` : COLUMN_LABELS[id];
+  if (id !== "time") return COLUMN_LABELS[id];
+  return `TIME ${timeZone ? localTimeZoneShortName(Date.now(), timeZone) : newsTimeZoneLabel()}`;
 }
 
 const SPELLED_SENTIMENT = "SENTIMENT";
@@ -173,7 +175,7 @@ const NARROW_STEPS: { id: Exclude<NewsColumnId, "title">; width?: number }[] = [
   { id: "importance" },
 ];
 
-/** `timeZone` is the host's unless named, as the times are. */
+/** `timeZone` is the reader's clock unless named, as the times are. */
 function buildColumns(width: number, requestedIds: NewsColumnId[], timeZone?: string): NewsTableColumn[] {
   const widths = { ...FIXED_COLUMN_WIDTHS };
   let columnIds = requestedIds;

@@ -49,6 +49,18 @@ describe("desktop deep link inbox", () => {
     expect(opened).toEqual([LAUNCH_LINK, "gloomberb://ticker/AAPL"]);
   });
 
+  test("a held link is logged by its kind, or by the scheme alone when the app opens no such kind", () => {
+    const { inbox, logs } = mainWindow();
+    inbox.receive("gloomberb://Ticker/NVDA");
+    inbox.receive("gloomberb:fn/DES");
+    inbox.receive("gloomberb://jane.doe@example.com/inbox?token=x");
+    expect(logs).toEqual([
+      "[desktop] holding a gloomberb://ticker link until the main window is ready",
+      "[desktop] holding a gloomberb://fn link until the main window is ready",
+      "[desktop] holding a gloomberb: link until the main window is ready",
+    ]);
+  });
+
   test("links that wait open oldest first, and the oldest goes once too many wait", () => {
     const { inbox, opened, ready } = mainWindow();
     const links = Array.from({ length: MAX_PENDING_DEEP_LINKS + 2 }, (_, index) => `gloomberb://ticker/T${index}`);

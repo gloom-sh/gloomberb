@@ -1,5 +1,6 @@
 import type { PaneTemplateDef } from "../../types/plugin";
 import { acceptsFunctionArg, paneTemplateFunctionArg } from "../../components/command-bar/pane-templates/function-arg";
+import { isDesktopDeepLinkHost, type DesktopDeepLinkHost } from "./deeplink-hosts";
 
 /**
  * What a `gloomberb://` link asks for, read from the link alone. Any web page
@@ -280,36 +281,25 @@ function parseShareDeepLink(parsed: ParsedGloomUrl): DesktopDeepLinkAction {
     : { type: "unsupported", message: "Share links need a valid id." };
 }
 
+/** One parser per kind of link the app opens (deeplink-hosts), and no other. */
+const DEEP_LINK_PARSERS: Record<DesktopDeepLinkHost, (parsed: ParsedGloomUrl) => DesktopDeepLinkAction> = {
+  cloud: parseCloudDeepLink,
+  ticker: parseTickerDeepLink,
+  fn: parseFunctionDeepLink,
+  portfolio: (parsed) => parseCollectionDeepLink(parsed, "portfolio"),
+  watchlist: (parsed) => parseCollectionDeepLink(parsed, "watchlist"),
+  collection: (parsed) => parseCollectionDeepLink(parsed, "collection"),
+  alert: parseAlertDeepLink,
+  chat: parseChatDeepLink,
+  news: parseNewsDeepLink,
+  share: parseShareDeepLink,
+  layout: parseLayoutDeepLink,
+};
+
 export function resolveDesktopDeepLinkAction(rawUrl: string): DesktopDeepLinkAction {
   const parsed = parseGloomUrl(rawUrl);
-  if (!parsed) return { type: "unsupported", message: "Unsupported Gloom link." };
-
-  switch (parsed.host) {
-    case "cloud":
-      return parseCloudDeepLink(parsed);
-    case "ticker":
-      return parseTickerDeepLink(parsed);
-    case "fn":
-      return parseFunctionDeepLink(parsed);
-    case "portfolio":
-      return parseCollectionDeepLink(parsed, "portfolio");
-    case "watchlist":
-      return parseCollectionDeepLink(parsed, "watchlist");
-    case "collection":
-      return parseCollectionDeepLink(parsed, "collection");
-    case "alert":
-      return parseAlertDeepLink(parsed);
-    case "chat":
-      return parseChatDeepLink(parsed);
-    case "news":
-      return parseNewsDeepLink(parsed);
-    case "share":
-      return parseShareDeepLink(parsed);
-    case "layout":
-      return parseLayoutDeepLink(parsed);
-    default:
-      return { type: "unsupported", message: "Unsupported Gloom link." };
-  }
+  if (!parsed || !isDesktopDeepLinkHost(parsed.host)) return { type: "unsupported", message: "Unsupported Gloom link." };
+  return DEEP_LINK_PARSERS[parsed.host](parsed);
 }
 
 /** How a function link opens (functionLinkPlan). */

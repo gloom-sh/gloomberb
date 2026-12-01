@@ -1,7 +1,9 @@
 import { savedCopyFooterSegment, type PaneFooterSegment } from "../../../components/layout/pane/footer";
 import { footerStamp } from "../../../components/layout/pane/footer/freshness";
 import { savedCopyAt } from "../../../data/saved-copies";
-import { t } from "../../../i18n";
+import { t, tf } from "../../../i18n";
+import type { NoQuoteLastTrade } from "../../../tickers/listing-fate";
+import { formatShortDate } from "../../../utils/datetime-format";
 import { isQuoteStaleForCurrentSession, noPrintsTodaySince } from "../../../market-data/quotes/freshness";
 import { formatQuoteNavAsOf } from "../../../market-data/quotes/time";
 import { delistingLabel } from "../../../market-data/quotes/delisting";
@@ -13,6 +15,8 @@ export function tickerQuoteFooterInfo(
   quote: Quote | undefined,
   access: PaneFooterSegment | null,
   width?: number,
+  /** When a listing with no quote last traded (`loadNoQuoteEnding`): its last session stands in for the quote's. */
+  ended?: NoQuoteLastTrade | null,
 ): PaneFooterSegment[] {
   const info: PaneFooterSegment[] = [];
   const navAsOf = formatQuoteNavAsOf(quote);
@@ -20,6 +24,10 @@ export function tickerQuoteFooterInfo(
   if (quote?.delisting) {
     // A listing that no longer trades: its quote is its last trade, said once with its date.
     info.push({ id: "ticker-research-stale", parts: [{ text: delistingLabel(quote.delisting), tone: "warning" }] });
+  } else if (!quote && ended) {
+    // Nor one with no quote at all, whose last session is all there is to date it by; it has no delay to speak of.
+    info.push({ id: "ticker-research-stale", parts: [{ text: tf("Last traded {date}", { date: formatShortDate(ended.date, { utc: true }) }), tone: "warning" }] });
+    return info;
   } else if (savedAt != null) {
     // Offline: the quote is the copy saved when it last refreshed, and the footer says when that was.
     info.push(savedCopyFooterSegment("ticker-research-saved", savedAt));

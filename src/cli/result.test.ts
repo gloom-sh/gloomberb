@@ -13,7 +13,10 @@ import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { combinePaneFooterRegistrations, fitPaneFooterInfo, hasPaneFooterContent } from "../components/layout/pane/footer/model";
+import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
+import { displayTimeZone, setDisplayTimeZone, setReaderClockZone } from "../utils/utc-time";
+import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/news/wire/news/row";
+import type { MarketNewsItem } from "../types/news-source";
 import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
 import type { HeadlessPaneFreshness } from "../types/headless";
 import type { Quote } from "../types/financials";
@@ -298,6 +301,55 @@ describe("serializeCliResult", () => {
     expect(text.split("\n").at(-1)).toBe("Source: Gloom Cloud · Thu 12 Nov 2026 · not a live feed (daily levels)");
   });
 
+  test("a saved copy's time reads on the clock the reader set, with its day when that clock was on another", () => {
+    const now = Date.parse("2026-11-29T15:40:00Z");
+    try {
+      // A host eight hours ahead printed "saved copy from 23:16" to a reader who set Los Angeles.
+      setDisplayTimeZone("America/Los_Angeles");
+      expect(savedCopyFooterSegment("saved", Date.parse("2026-11-29T15:16:00Z"), now).parts[0]?.text).toBe("saved copy from 07:16");
+      expect(footerTimeText(Date.parse("2026-11-29T07:00:00Z"), now)).toBe("28 Nov 23:00");
+      // In Tokyo both are already the 30th: one day, no date.
+      setDisplayTimeZone("Asia/Tokyo");
+      expect(footerTimeText(Date.parse("2026-11-29T15:16:00Z"), now)).toBe("00:16");
+      expect(footerTimeText(Date.parse("2025-11-29T15:16:00Z"), now)).toBe("30 Nov 2025 00:16");
+    } finally {
+      setDisplayTimeZone(null);
+    }
+  });
+
+  test("news times read on the reader's clock in every list, which names that zone, never the host's unnamed", () => {
+    const now = Date.parse("2026-11-30T15:40:00Z");
+    const story = (at: string) => ({ publishedAt: new Date(at) }) as MarketNewsItem;
+    // CN NVDA's stories of 28 Nov at 19:01 and 12:00 UTC.
+    const times = () => ["2026-11-28T19:01:00Z", "2026-11-28T12:00:00Z"].map((at) => newsTimeCell(story(at), now).text);
+    try {
+      // A Hong Kong host's DES overview printed these with no zone, under quote rows in UTC; now under "News · HKT".
+      setDisplayTimeZone("Asia/Hong_Kong");
+      expect(times()).toEqual(["Sun 03:01", "Sat 20:00"]);
+      expect(newsTimeZoneLabel(now)).toBe("HKT");
+      // A reader who set Los Angeles reads them on that clock, whatever the host's.
+      setDisplayTimeZone("America/Los_Angeles");
+      expect(times()).toEqual(["Sat 11:01", "Sat 04:00"]);
+      expect(newsTimeZoneLabel(now)).toBe("PT");
+      // Its days are counted there too: today's time alone, the weekday within the week, the date before it.
+      expect(newsTimeCell(story("2026-11-30T09:00:00Z"), now).text).toBe("01:00");
+      expect(newsTimeCell(story("2026-11-30T07:00:00Z"), now).text).toBe("Sun 23:00");
+      expect(newsTimeCell(story("2026-11-20T12:00:00Z"), now).text).toBe("20 Nov");
+      expect(newsTimeCell(story("2025-11-20T12:00:00Z"), now).text).toBe("20 Nov '25");
+      // A reader who set UTC reads UTC, though no second clock follows UTC times.
+      setDisplayTimeZone("UTC");
+      expect(displayTimeZone()).toBeNull();
+      expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 19:01", "Sat 12:00", "UTC"]);
+      // A picture keeps UTC times alone, yet its news reads on the reader's clock.
+      setDisplayTimeZone(null);
+      setReaderClockZone("America/Los_Angeles");
+      expect(displayTimeZone()).toBeNull();
+      expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 11:01", "Sat 04:00", "PT"]);
+    } finally {
+      setDisplayTimeZone(null);
+    }
+  });
+
   test("a narrow status line gives up what names its date before the date, and never cuts a date or a negation", async () => {
     const retrievedAt = "2026-11-30T19:03:00.000Z";
     const variants = (freshness: ReportFreshness) => captureStatusLine({ selfDated: false, quoted: freshness, rendered: () => freshness }).variants;
@@ -487,6 +539,44 @@ test("plain text keeps every column with a dash in the empty cells, and JSON, CS
     "Banxico Interest Rate Decision  —         6.50%",
   ]);
   for (const format of ["json", "csv", "ndjson"] as const) expect(print(true, format)).toBe(print(false, format));
+
+  // A narrow table leaves a `stackRows: 0` and an `optional` column out: it names them under itself, and plain prints them under every row.
+  const protocols = [{ name: "Aave", tvl: "26.1B", fees: "1.13M", chain: "Ethereum" }, { name: "Lido", tvl: "24.0B", fees: "2.40M", chain: "Multi" }];
+  const narrow = {
+    columns: [
+      { key: "name", header: "Protocol" },
+      { key: "tvl", header: "TVL USD", align: "right" as const },
+      { key: "fees", header: "Fees 24h USD", align: "right" as const, stackRows: 0 },
+      { key: "chain", header: "Chain", optional: true },
+    ],
+    rows: (data: typeof protocols) => data,
+  };
+  const printNarrow = (plain: boolean) => {
+    setCliPlainOverride(plain);
+    setCliColorEnabledOverride(false);
+    setCliWidthOverride(24);
+    try {
+      return serializeCliResult({ data: protocols }, baseOptions, narrow).split("\n");
+    } finally {
+      setCliPlainOverride(null);
+      setCliColorEnabledOverride(null);
+      setCliWidthOverride(null);
+    }
+  };
+  expect(printNarrow(false)).toEqual([
+    "Protocol  TVL USD",
+    "────────  ───────",
+    "Aave        26.1B",
+    "Lido        24.0B",
+    "Not shown at this width:",
+    "Fees 24h USD, Chain",
+    "(--plain lists every",
+    "column)",
+  ]);
+  const plainLines = printNarrow(true);
+  expect(plainLines.filter((line) => line.includes("Fees 24h USD"))).toHaveLength(2);
+  expect(plainLines.filter((line) => line.includes("Chain"))).toHaveLength(2);
+  expect(plainLines.join("\n")).not.toContain("Not shown");
 });
 
 test("a CSV or NDJSON export a --limit cut says so: CSV in a closing note line, NDJSON on stderr, rows alone on stdout", async () => {

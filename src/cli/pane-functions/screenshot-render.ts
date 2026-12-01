@@ -4,7 +4,7 @@ import { loadResolvedHeadlessPaneModel, reportCoverage, reportGaps, type LoadedH
 import { createOutputFolder, writeOutputFile } from "../output-file";
 import type { Quote } from "../../types/financials";
 import { isRecord } from "../../utils/guards";
-import { displayTimeZone } from "../../utils/utc-time";
+import { displayTimeZone, readerClockSetting } from "../../utils/utc-time";
 import { savedCopyAt, savedCopyShownAt } from "../../data/saved-copies";
 import {
   prepareDesktopPaneShotView,
@@ -281,7 +281,7 @@ export async function renderDesktopShot({
   watermark?: string | null;
   /** Draw the dated status line in the capture's footer. Reports and `--no-status` leave it out. */
   statusLine?: boolean;
-  /** No `--height` was asked for: a pane that fits its rows (FUT) grows to show them all. */
+  /** No `--height` was asked for: a pane that fits its rows (FUT) grows to show them all, and any pane a chart the bottom edge cuts. */
   fitRows?: boolean;
   /** A pane whose reader has a page open grows to show all of its text (a report's, which saves no image). */
   fitReader?: boolean;
@@ -356,6 +356,9 @@ export async function renderDesktopShot({
     // Its text puts the reader's clock beside each UTC time, as the CLI's does; a picture keeps UTC alone.
     const readerZone = captureImage ? null : displayTimeZone();
     if (readerZone) payload.readerTimeZone = readerZone;
+    // Its news and footer times read on the reader's clock, a picture's too (readerClockZone).
+    const clockZone = readerClockSetting();
+    if (clockZone) payload.readerClockZone = clockZone;
     const fitRoles = [
       ...(fitRows && paneFitsRows(resolved) ? ["data-table-body-scroll"] : []),
       ...(fitReader && resolved.pane.shotFitsReader ? ["detail-scroll-body"] : []),
@@ -364,6 +367,8 @@ export async function renderDesktopShot({
       payload.maxHeightCells = maxHeightCells ?? shotMaxHeightCells(scale ?? 1);
       payload.fitRoles = fitRoles;
     }
+    // A chart the body's bottom edge would cut grows a picture of any pane by the rows it needs.
+    if (fitRows && captureImage) payload.fitChartsHeightCells = maxHeightCells ?? shotMaxHeightCells(scale ?? 1);
     // Loads while the page renders.
     const report = payload.statusLine ? reportShotFreshness(resolved, loadModel) : undefined;
     // The same load says whether the report is complete, with or without a status line.
