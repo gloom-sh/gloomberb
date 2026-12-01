@@ -34,7 +34,7 @@ export function holderValueCurrency(
  * 13F date, which for a fiscal quarter ending days before it (Apple's ends
  * late September) is not of the date itself.
  */
-export const HOLDER_BASIS_WINDOW_DAYS = 45;
+const HOLDER_BASIS_WINDOW_DAYS = 45;
 
 const dayNumber = (date: string | undefined) =>
   date && /^\d{4}-\d{2}-\d{2}$/.test(date.slice(0, 10)) ? Date.parse(`${date.slice(0, 10)}T00:00:00Z`) / 86_400_000 : Number.NaN;
