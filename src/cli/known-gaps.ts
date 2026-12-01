@@ -534,7 +534,7 @@ const APP_COMMANDS: readonly AppCommand[] = [
     label: "Toggle Value Flashing",
     names: new Set(["vf", "flashing"]),
     words: new Set(["value", "values", "flash", "toggle", "turn", "on", "off", "quote", "quotes"]),
-    elsewhere: "set it from the shell: gloom config set valueFlashingEnabled off (or on)",
+    elsewhere: "set it from the shell: gloom config set valueFlashingEnabled false (or true)",
     does: "turns quote flashing on or off",
   },
 ];

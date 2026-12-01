@@ -12,7 +12,7 @@ import {
   paneFunctionCode, renderPaneCatalogReport, suggestedFunctionCodes, type PaneFunctionCatalog,
 } from "./catalog";
 import { GLOSSARY, lookupGlossary } from "../glossary";
-import { appCommandPointer } from "../known-gaps";
+import { appCommandPointer, appCommandStop } from "../known-gaps";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../components/command-bar/pane-templates/items";
 import type { PluginRegistry } from "../../plugins/registry";
 import { fuzzyFilter } from "../../utils/fuzzy-search";
@@ -461,4 +461,7 @@ test("the command bar's list commands setup names are answered by catalog, never
   expect(appCommandPointer("AP")).toBe("Add to Portfolio: in the app, run it from the command bar (Ctrl+P, then AP <ticker>); from the shell, gloom portfolio add <portfolio> <ticker>.");
   expect(appCommandPointer("aw")).toContain("gloom watchlist add <watchlist> <ticker>");
   expect(appCommandPointer("APPS")).toBeNull();
+  // VF acts at once in the app: the shell is told what it does and the setting that does the same.
+  expect(appCommandStop("vf")?.message).toBe("VF turns quote flashing on or off in the app; it is not a function the command line runs.");
+  expect(appCommandStop("VF")?.details).toContain("gloom config set valueFlashingEnabled false (or true)");
 });

@@ -416,7 +416,8 @@ export function createSystemCliCommands(): CliCommandDef[] {
           if (!EDITABLE_CONFIG_KEYS.includes(key)) {
             ctx.fail(`Config key "${key}" is not editable from the CLI.`, `Editable keys: ${EDITABLE_CONFIG_KEYS.join(", ")}, keybindings.*`);
           }
-          if ((isTelemetryConfigKey(key) || key === STAR_PROMPT_CONFIG_KEY) && value !== "true" && value !== "false") {
+          // Any other word would be saved as false: `valueFlashingEnabled on` turned flashing off.
+          if (isBooleanConfigKey(key) && value !== "true" && value !== "false") {
             ctx.fail(`Usage: gloom config set ${key} true|false`);
           }
           if (key === UPDATE_CHANNEL_CONFIG_KEY && !parseUpdateChannel(value)) {
