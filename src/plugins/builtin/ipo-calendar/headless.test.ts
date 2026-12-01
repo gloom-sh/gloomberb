@@ -3,6 +3,7 @@ import type { IpoCalendarParams, IpoCalendarPayload, IpoDeal } from "../../../ap
 import type { HeadlessPaneContext } from "../../../types/headless";
 import { createTestDataProvider } from "../../../test-support/data-provider";
 import { ipoCalendarHeadless } from "./headless";
+import { formatIpoDate } from "./model";
 
 const deal = (patch: Partial<IpoDeal>): IpoDeal => ({
   id: "d1", company: "Example Culture and Tourism Co., Ltd.", companyLocal: null, symbol: "6157", mic: "XHKG", exchange: "HKEX", venue: "HKEX",
@@ -31,4 +32,10 @@ test("a ticker the default window misses is found among postponed and withdrawn 
   expect(missed.rows).toEqual([]);
   expect(missed.errors ?? []).toEqual([]);
   expect(missed.notes).toContain("UK not updated since 2026-10-22; a deal there may be missing.");
+});
+
+test("a calendar date outside the current year carries its year, so a list that runs into January never reads as this year's", () => {
+  const now = new Date("2026-12-01T20:00:00Z");
+  expect([formatIpoDate("2026-12-10", now), formatIpoDate("2027-01-06", now), formatIpoDate("2025-12-30", now)])
+    .toEqual(["10 Dec", "6 Jan 2027", "30 Dec 2025"]);
 });
