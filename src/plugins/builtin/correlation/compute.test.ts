@@ -233,9 +233,11 @@ test("CORR is dated by the newest return its pairs use, and only those pairs' li
   expect(mixed.freshness).toEqual({ asOf: day, basis: "daily bars", note: "regular-session close price verified (not full daily bars)" });
   const direct = correlateDailyCloses(dailyCloses(spyBars), dailyCloses(listings["BTC-USD"]!.bars));
   expect(mixed.rows).toEqual([{ left: "SPY", right: "BTC-USD", correlation: direct.correlation, sampleSize: direct.sampleSize }]);
-  // Two coins share Saturday: that pair's forming day dates the matrix, whatever SPY's day says.
+  // Two coins share Saturday: that pair's forming day dates the matrix, whatever SPY's day says. Each pair whose
+  // closes are taken at different times says so, as `correlation` does.
   const three = await correlationHeadless.load(args(["SPY", "BTC-USD", "ETH-USD"]), context());
   expect(three.freshness).toMatchObject({ asOf: "2026-11-28T19:23:00.000Z", note: "the newest bar is today so far" });
+  expect(three.notes?.filter((note) => note.includes("offset"))).toEqual([expect.stringMatching(/^SPY .*BTC-USD .*offset/), expect.stringMatching(/^SPY .*ETH-USD .*offset/)]);
   // No shared return: nothing to date, and no bar to describe.
   expect((await correlationHeadless.load(args(["SPY", "WKND"]), context())).freshness).toEqual({ asOf: null });
 });
