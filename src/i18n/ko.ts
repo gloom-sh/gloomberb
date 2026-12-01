@@ -1498,6 +1498,8 @@ export const ko: Record<string, string> = {
   "Import positions from {broker}": "{broker}에서 포지션 가져오기",
   "Import CSV": "CSV 가져오기",
   "Import from Broker": "브로커에서 가져오기",
+  "Import from Broker…": "브로커에서 가져오기…",
+  "Import Positions…": "포지션 가져오기…",
   "Imported {count} positions from {broker}": "{broker}에서 포지션 {count}개 가져옴",
   "Importing...": "가져오는 중...",
   "Just an email and password": "이메일과 비밀번호만 있으면 됩니다",

@@ -1500,6 +1500,8 @@ export const zhTW: Record<string, string> = {
   "Import positions from {broker}": "從 {broker} 匯入持倉",
   "Import CSV": "匯入 CSV",
   "Import from Broker": "從券商匯入",
+  "Import from Broker…": "從券商匯入…",
+  "Import Positions…": "匯入持倉…",
   "Imported {count} positions from {broker}": "已從 {broker} 匯入 {count} 筆持倉",
   "Importing...": "匯入中...",
   "Just an email and password": "只需電子郵件和密碼",
