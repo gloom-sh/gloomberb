@@ -1,7 +1,8 @@
 import { marketplaceLayoutIdFromSearch } from "../../layout-marketplace/api";
 import { paneShareIdFromSearch } from "../../shares/location";
 import type { DesktopDeepLinkBridge } from "../../types/desktop-deeplink";
-import { functionEntryFromSearch, researchEntryFromSearch } from "./research-entry";
+import { tickerDeepLink } from "../../app/runtime/deeplink-action";
+import { functionEntryFromSearch, researchEntryFromSearch } from "../../app/runtime/research-entry";
 
 /**
  * A hand-off parameter is consumed once. Leaving it in the address would open
@@ -69,8 +70,7 @@ export function createBrowserDeepLinkBridge(navigationType: () => string | undef
         }
         const entry = researchEntryFromSearch(search);
         if (!entry) return;
-        const symbolUrl = `gloomberb://ticker/${encodeURIComponent(entry.symbol)}`;
-        listener({ url: restoring && first ? symbolUrl : `${symbolUrl}?tab=${entry.tab}` });
+        listener({ url: tickerDeepLink(entry.symbol, restoring && first ? null : entry.tab) });
       };
       emit();
       window.addEventListener("popstate", emit);

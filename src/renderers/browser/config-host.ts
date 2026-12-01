@@ -18,7 +18,7 @@ import {
 import { buildDockStack } from "../../layout/pane-manager/dock-stack";
 import { getDockedPaneIds } from "../../layout/pane-manager/dock-tree";
 import { holdsPaneGrid } from "../../layout/pane-manager/gridlock";
-import { researchEntryFromSearch } from "./research-entry";
+import { researchEntryFromSearch } from "../../app/runtime/research-entry";
 import { resetBrowserResources } from "./resource-db";
 import { BROWSER_STORAGE_KEYS, SafeJsonStorage, type StorageLike } from "../../data/json-storage";
 import { stopBootFrameRecorders } from "../dom/boot-frame";

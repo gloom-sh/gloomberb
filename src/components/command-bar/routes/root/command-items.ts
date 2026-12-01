@@ -10,6 +10,7 @@ import { t, tf } from "../../../../i18n";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { resolveHeaderMarket, systemTimeZone } from "../../../../market-data/market/header-market";
+import { desktopHandoff } from "../../../../app/desktop-handoff";
 
 /** "Update failed: download interrupted", as the header says it. */
 function failedUpdateLabel(progress: UpdateProgress): string {
@@ -87,6 +88,9 @@ export function createRootCommandItemBuilder({
         return manualPortfolios.length > 0;
       case "pane-settings":
         return focusedPaneHasSettings;
+      // Offered only in the web app, signed in (surface/index.tsx), so nothing else reads this.
+      case "open-in-desktop-app":
+        return desktopHandoff(state) !== null;
       default:
         return true;
     }
@@ -104,6 +108,8 @@ export function createRootCommandItemBuilder({
         return activeTickerSymbol ? `Remove ${activeTickerSymbol} from Portfolio` : command.label;
       case "set-portfolio-position":
         return activeTickerSymbol ? `Set Position for ${activeTickerSymbol}` : command.label;
+      case "open-in-desktop-app":
+        return activeTickerSymbol ? tf("Open {symbol} in Desktop App", { symbol: activeTickerSymbol }) : command.label;
       // The row only shows its label, so a downloaded update is announced there,
       // and a failed one with its reason; Enter restarts into the one and retries the other.
       case "check-for-updates":
@@ -239,6 +245,8 @@ export function createRootCommandItemBuilder({
         return "settings onboarding wizard guide first run start over desks holdings";
       case "toggle-since-last-visit":
         return "settings return strip what changed moves since away recap welcome back";
+      case "open-in-desktop-app":
+        return "desktop app continue hand off handoff native installed mac macos windows";
       case "quit":
         return "quit exit";
       default:

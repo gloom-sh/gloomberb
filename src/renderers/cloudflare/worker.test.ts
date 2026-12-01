@@ -313,13 +313,13 @@ describe("content security policy", () => {
     expect(connectSrc?.split(/\s+/)).toContain("wss://ws-subscriptions-clob.polymarket.com");
   });
 
-  test("lets Google One Tap load, and only Google's sign-in paths", () => {
+  test("lets Google One Tap load, and only Google's sign-in paths, and a frame hand a link to the desktop app", () => {
     const directives = new Map(SECURITY_HEADERS["content-security-policy"]
       .split(";")
       .map((directive) => directive.trim().split(/\s+/))
       .map(([name, ...sources]) => [name!, sources]));
     expect(directives.get("script-src")).toEqual(["'self'", "https://accounts.google.com/gsi/client"]);
-    expect(directives.get("frame-src")).toEqual(["'self'", "https://accounts.google.com/gsi/"]);
+    expect(directives.get("frame-src")).toEqual(["'self'", "https://accounts.google.com/gsi/", "gloomberb:"]);
     expect(directives.get("style-src")).toContain("https://accounts.google.com/gsi/style");
     expect(directives.get("connect-src")).toContain("https://accounts.google.com/gsi/");
     expect(directives.get("frame-ancestors")).toEqual(["'none'"]);
