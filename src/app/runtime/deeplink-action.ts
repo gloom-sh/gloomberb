@@ -169,6 +169,12 @@ function parseCloudDeepLink(parsed: ParsedGloomUrl): DesktopDeepLinkAction {
   return { type: "unsupported", message: "Unsupported Gloom cloud link." };
 }
 
+/** The link `parseTickerDeepLink` reads: a listing, on a research tab when one is named. */
+export function tickerDeepLink(symbol: string, tabId?: string | null): string {
+  const link = `gloomberb://ticker/${encodeURIComponent(symbol)}`;
+  return tabId ? `${link}?tab=${encodeURIComponent(tabId)}` : link;
+}
+
 function parseTickerDeepLink(parsed: ParsedGloomUrl): DesktopDeepLinkAction {
   const symbol = normalizeSymbol(parsed.segments[0] ?? param(parsed.url, "symbol", "ticker"));
   if (!symbol) return { type: "unsupported", message: "Ticker links need a symbol." };

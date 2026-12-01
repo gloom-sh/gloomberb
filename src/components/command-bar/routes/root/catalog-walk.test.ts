@@ -184,7 +184,7 @@ function rootRows(query: string, { functions = false, opened = [] }: { functions
     rootShortcutIntent: intent,
     runDirectCommand: () => {},
     runSecurityDescriptionShortcut: () => {},
-    state: { config, focusedPaneId: null, tickers: new Map() } as unknown as RootResultModelOptions["state"],
+    state: { config, focusedPaneId: null, paneState: {}, tickers: new Map() } as unknown as RootResultModelOptions["state"],
     tickerActionItems: empty,
   };
   return buildRootResultModel(options).items;

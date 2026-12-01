@@ -3,7 +3,8 @@ export type DesktopPlatform = "darwin" | "win32" | "linux" | "unknown";
 type NavigatorLike = {
   platform?: string;
   userAgent?: string;
-  userAgentData?: { platform?: string };
+  userAgentData?: { platform?: string; mobile?: boolean };
+  maxTouchPoints?: number;
 };
 
 // "darwin" contains "win", so macOS is matched first.
@@ -15,8 +16,9 @@ function classifyPlatform(raw: string | undefined): Exclude<DesktopPlatform, "un
   return null;
 }
 
-function navigatorPlatform(): string {
-  const navigatorLike = (globalThis as { navigator?: NavigatorLike }).navigator;
+function navigatorPlatform(
+  navigatorLike: NavigatorLike | undefined = (globalThis as { navigator?: NavigatorLike }).navigator,
+): string {
   return [
     navigatorLike?.userAgentData?.platform,
     navigatorLike?.platform,
@@ -31,4 +33,24 @@ function navigatorPlatform(): string {
  */
 export function detectPlatform(hint?: string): DesktopPlatform {
   return classifyPlatform(hint?.trim()) ?? classifyPlatform(navigatorPlatform()) ?? "unknown";
+}
+
+/** A phone or a tablet, as its browser names itself. */
+const HANDHELD = /android|iphone|ipad|ipod|mobile|tablet|silk|kindle|windows phone/i;
+
+/**
+ * The OS of a computer the desktop app installs on, as the browser on it
+ * says: a Mac or a Windows PC. Null on a phone or a tablet, on Linux and
+ * ChromeOS, and where the browser names no OS. An iPad asks for desktop sites
+ * as a Mac, and an iPhone can; its touch screen tells it from one, since no
+ * Mac has any.
+ */
+export function desktopAppPlatform(
+  navigatorLike: NavigatorLike | undefined = (globalThis as { navigator?: NavigatorLike }).navigator,
+): "darwin" | "win32" | null {
+  if (!navigatorLike) return null;
+  if (navigatorLike.userAgentData?.mobile === true || HANDHELD.test(navigatorLike.userAgent ?? "")) return null;
+  const platform = classifyPlatform(navigatorPlatform(navigatorLike));
+  if (platform === "darwin") return (navigatorLike.maxTouchPoints ?? 0) > 1 ? null : "darwin";
+  return platform === "win32" ? "win32" : null;
 }

@@ -149,6 +149,7 @@ export function useCommandBarDirectCommandRuntime({
       onCheckForUpdates,
       onRunSetupAgain,
       openBuiltInWorkflow,
+      openInDesktopApp: rendererHost.openInDesktopApp,
       openInlineConfirm,
       openModeRoute,
       openPaneSettings,

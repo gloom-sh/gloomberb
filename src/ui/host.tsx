@@ -785,6 +785,14 @@ export interface RendererHost {
    * caller can show the link instead; void when the host cannot tell.
    */
   openExternal(url: string): Promise<boolean | void>;
+  /**
+   * Hands a `gloomberb://` link to the system, which opens it in the installed
+   * desktop app. Only the web app has it, and only on a Mac or a Windows PC:
+   * a phone, a tablet and Linux have no desktop app to open, and the terminal
+   * and the desktop app are the installed app. Nothing says whether the link
+   * opened: a browser tells a page nothing about the apps on the machine.
+   */
+  openInDesktopApp?(link: string): void;
   copyText(text: string): Promise<void>;
   copyPngImage?(pngBase64: string): Promise<void>;
   readText(): Promise<string>;

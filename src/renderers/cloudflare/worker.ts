@@ -104,6 +104,14 @@ const proxySessions = createProxySessionGate({ sessionUrl: `${API_ORIGIN}/auth/g
 const GOOGLE_IDENTITY = "https://accounts.google.com/gsi/";
 
 /**
+ * The desktop app's own links. Open in Desktop App hands one to the system
+ * from a hidden frame (renderers/browser/ui-host.tsx), and a frame may only go
+ * where `frame-src` says. The scheme loads no page: the browser asks before
+ * it passes the link to the app, or does nothing when no app answers it.
+ */
+const DESKTOP_APP_LINKS = "gloomberb:";
+
+/**
  * What the page may fetch: itself (the API and the plugin proxy are both
  * same-origin), the app's own hosts, Google sign-in, and the plugin hosts the
  * browser calls directly. Every other plugin host goes through the proxy.
@@ -119,7 +127,7 @@ const CONNECT_SRC = [
 ].join(" ");
 
 export const SECURITY_HEADERS = {
-  "content-security-policy": `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self' ${GOOGLE_IDENTITY}client; frame-src 'self' ${GOOGLE_IDENTITY}; style-src 'self' 'unsafe-inline' ${GOOGLE_IDENTITY}style; img-src 'self' data: https:; media-src 'self' https:; connect-src ${CONNECT_SRC}; form-action 'self'; upgrade-insecure-requests`,
+  "content-security-policy": `default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self' ${GOOGLE_IDENTITY}client; frame-src 'self' ${GOOGLE_IDENTITY} ${DESKTOP_APP_LINKS}; style-src 'self' 'unsafe-inline' ${GOOGLE_IDENTITY}style; img-src 'self' data: https:; media-src 'self' https:; connect-src ${CONNECT_SRC}; form-action 'self'; upgrade-insecure-requests`,
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-resource-policy": "same-origin",
   "permissions-policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",

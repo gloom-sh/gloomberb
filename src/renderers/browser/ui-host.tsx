@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import type { RendererHost, UiHost } from "../../ui/host";
 import { safeExternalUrl } from "../../utils/external-url";
+import { desktopAppPlatform } from "../../utils/platform";
 import { createDomUiHost } from "../dom/dom-ui-host";
 import { subscribeBrowserAppActivity } from "./activity";
 import { browserNotifications } from "./notifications";
@@ -12,6 +13,29 @@ export const browserUiHost: UiHost = createDomUiHost("browser", {
   nativeContextMenu: false,
   publicSharing: true,
 });
+
+const DESKTOP_APP_FRAME_ID = "gloom-desktop-app-link";
+
+/**
+ * Opens a `gloomberb://` link from a frame nobody sees, never from the page:
+ * Chrome and Firefox fire `beforeunload` on a page that navigates to an app's
+ * link, which this app takes for its own end (native-renderer.ts), and Safari
+ * puts up "address is invalid" over a page whose link no app answers. In a
+ * frame an unanswered link does nothing at all. The Worker's `frame-src`
+ * names the scheme for it. The frame stays until the next link replaces it:
+ * the browser's "Open Gloom?" question belongs to it.
+ */
+function openInDesktopApp(link: string): void {
+  if (!link.startsWith("gloomberb://")) return;
+  document.getElementById(DESKTOP_APP_FRAME_ID)?.remove();
+  const frame = document.createElement("iframe");
+  frame.id = DESKTOP_APP_FRAME_ID;
+  frame.style.display = "none";
+  frame.tabIndex = -1;
+  frame.setAttribute("aria-hidden", "true");
+  frame.src = link;
+  document.body.appendChild(frame);
+}
 
 export const browserRendererHost: RendererHost = {
   supportsNativeDesktopNotifications: false,
@@ -26,6 +50,7 @@ export const browserRendererHost: RendererHost = {
     const opened = window.open(url, "_blank", "noopener,noreferrer");
     if (opened) opened.opener = null;
   },
+  ...(desktopAppPlatform() ? { openInDesktopApp } : {}),
   async copyText(text) {
     await navigator.clipboard.writeText(text);
   },
