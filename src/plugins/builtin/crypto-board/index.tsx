@@ -30,10 +30,11 @@ export const cryptoBoardModule: PluginModule = {
       id: "crypto-board-pane",
       paneId: "crypto-board",
       label: "Crypto",
-      description: "Top crypto assets by market cap with live prices, 7D, 30D and 1Y returns, volume and market cap, stablecoin supply, and DeFi TVL by protocol and chain.",
+      description: "Top crypto assets by market cap with live prices, 7D, 30D and 1Y returns, volume and market cap, stablecoin supply, DeFi TVL by protocol and chain, and each protocol's fees and revenue.",
       keywords: [
         "crypto", "cryp", "bitcoin", "ethereum", "coins", "stablecoins", "stablecoin supply", "digital", "currency",
         "defi", "tvl", "total value locked", "defi tvl", "on-chain", "onchain", "aave", "lido", "protocols", "chains",
+        "fees", "revenue", "protocol fees", "protocol revenue", "defi fees", "defi revenue",
       ],
       // `CRYP stablecoin` and `CRYP tvl` open those lists; CRYP alone opens on the list the pane was last on.
       shortcut: {
