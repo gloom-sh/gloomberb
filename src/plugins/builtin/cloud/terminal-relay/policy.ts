@@ -263,7 +263,7 @@ async function readUiTree(read: ReadResource): Promise<RemoteUiNodeSnapshot[]> {
  */
 function actionRunsSomething(node: RemoteUiNodeSnapshot | undefined, action: string): boolean {
   if (!node || !LOCAL_UI_ACTIONS.has(action)) return true;
-  return action === "select" && node?.role === "menu" && (node.metadata?.selection ?? "none") === "none";
+  return action === "select" && node.role === "menu" && (node.metadata?.selection ?? "none") === "none";
 }
 
 /** A control by what the person sees: `"Place order" (button)`. */

@@ -7,11 +7,11 @@
  * broker.
  *
  * Only the answer that carries this sign-in's `state` is taken, once, and
- * none before Gloom has named that state. The browser waits on it while
- * Gloom finishes, then goes on to the connect page,
- * which shows how it ended. When the browser cannot reach this device (Gloom
- * over SSH, a browser on another computer), the user pastes the address it
- * ended on instead: `parseSignInAddress` reads that.
+ * none before Gloom has named that state. The browser waits on it while Gloom
+ * finishes, then goes on to the connect page, which shows how it ended. When
+ * the browser cannot reach this device (Gloom over SSH, a browser on another
+ * computer), the user pastes the address it ended on instead:
+ * `parseSignInAddress` reads that.
  */
 import { t } from "../../i18n";
 import { logFailure } from "../../utils/log-failure";
