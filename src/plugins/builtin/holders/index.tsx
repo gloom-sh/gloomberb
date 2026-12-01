@@ -83,7 +83,7 @@ export const holdersModule: PluginModule = {
         "ccass",
       );
       const withDefaultHk = (context: PaneTemplateContext): PaneTemplateContext =>
-        context.activeTicker ? context : { ...context, activeTicker: "0700.HK" };
+        context.activeTicker ? context : { ...context, activeTicker: "0700:HKEX" };
       return {
         ...ccassTemplate,
         canCreate: (context, createOptions) => ccassTemplate.canCreate?.(withDefaultHk(context), createOptions) ?? true,
