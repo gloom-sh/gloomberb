@@ -14,7 +14,7 @@ import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/s
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
-import { displayTimeZone, setDisplayTimeZone, setReaderClockZone } from "../utils/utc-time";
+import { displayTimeZone, setDisplayTimeZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/news/wire/news/row";
 import type { MarketNewsItem } from "../types/news-source";
 import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
@@ -345,6 +345,17 @@ describe("serializeCliResult", () => {
       setReaderClockZone("America/Los_Angeles");
       expect(displayTimeZone()).toBeNull();
       expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 11:01", "Sat 04:00", "PT"]);
+      // A Hong Kong host's TUI headed Top News "TIME HKT" for a reader who set Istanbul: an open list hears the
+      // setting change (the app applies it, and `config set timezone` run beside it), once for each new zone.
+      let heard = 0;
+      const stop = subscribeReaderClockZone(() => { heard += 1; });
+      setReaderClockZone("Europe/Istanbul");
+      setReaderClockZone("europe/istanbul");
+      stop();
+      setReaderClockZone("Asia/Tokyo");
+      expect(heard).toBe(1);
+      setReaderClockZone("Europe/Istanbul");
+      expect([...times(), newsTimeZoneLabel(now)]).toEqual(["Sat 22:01", "Sat 15:00", "Istanbul"]);
     } finally {
       setDisplayTimeZone(null);
     }

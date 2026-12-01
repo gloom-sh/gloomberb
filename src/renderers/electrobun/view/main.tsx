@@ -3,6 +3,7 @@ import { setCurrentPluginTarget } from "../../../plugins/current-target";
 import { createRoot } from "react-dom/client";
 import { App } from "../../../app";
 import { applyLanguageFromConfig } from "../../../i18n";
+import { setReaderClockZone } from "../../../utils/utc-time";
 import { debugLog } from "../../../utils/debug-log";
 import { capturePaneImage } from "../../../utils/dom-screenshot";
 import { setStallSink } from "../../../utils/main-thread-stall";
@@ -195,6 +196,8 @@ async function boot() {
     : init.desktopSnapshot;
   const config = desktopSnapshot?.config ?? init.config;
   applyLanguageFromConfig(config);
+  // News times and a footer's saved time read on the zone `config set timezone` names, from the first frame.
+  setReaderClockZone(config.timezone);
   // The plugins the launch is restoring, which the app brings in as they
   // land, as the terminal does; later changes come as messages.
   if (init.pluginSeed) publishPluginSeedProgress(init.pluginSeed);

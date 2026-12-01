@@ -94,7 +94,18 @@ export function displayTimeZone(): string | null {
  * on the clock the reader set. `setDisplayTimeZone` sets it too.
  */
 export function setReaderClockZone(zone: string | null | undefined): void {
-  clockZone = zone ? canonicalTimeZone(zone) : null;
+  const next = zone ? canonicalTimeZone(zone) : null;
+  if (next === clockZone) return;
+  clockZone = next;
+  for (const listener of [...clockZoneListeners]) listener();
+}
+
+const clockZoneListeners = new Set<() => void>();
+
+/** Calls `listener` whenever the reader's clock (`setReaderClockZone`) changes; returns the unsubscribe. */
+export function subscribeReaderClockZone(listener: () => void): () => void {
+  clockZoneListeners.add(listener);
+  return () => clockZoneListeners.delete(listener);
 }
 
 /**

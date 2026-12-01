@@ -21,6 +21,7 @@ import { localTimeZoneShortName } from "../../../../../utils/datetime-format";
 import { formatNewsCategoryForColumn } from "../categories";
 import { useOpenTickerChoice } from "../../../shared/ticker-choice";
 import { usePinnedList } from "../../../../../components/use-pinned-moment";
+import { useReaderClockZone } from "../../../../../components/use-reader-clock-zone";
 import { MIN_HEADLINE_WIDTH, NEWS_SOURCE_WIDTH, NEWS_TIME_WIDTH, newsHeadlineCell, newsSourceCell, newsTimeCell, newsTimeZoneLabel } from "./row";
 
 export type NewsColumnId =
@@ -282,8 +283,10 @@ export function NewsArticleStackView({
     [articles, sortPreference],
   );
   const selectedIdx = sortedArticles.findIndex((article) => article.id === selectedArticleId);
-  const columns = useMemo(() => buildColumns(width, columnIds).map((column) => impliedCategory && column.id === "categories"
-    ? { ...column, omitWhenEmpty: true } : column), [columnIds, impliedCategory, width]);
+  // The TIME header names the zone the rows' times are on, which `config set timezone` can change while the pane is open.
+  const clockZone = useReaderClockZone();
+  const columns = useMemo(() => buildColumns(width, columnIds, clockZone).map((column) => impliedCategory && column.id === "categories"
+    ? { ...column, omitWhenEmpty: true } : column), [clockZone, columnIds, impliedCategory, width]);
 
   const openArticle = useCallback((article: MarketNewsItem) => {
     onArticleRead?.(article.id);

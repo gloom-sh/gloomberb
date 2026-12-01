@@ -75,7 +75,7 @@ import { savedLayoutsDifferOnlyInMirror } from "./core/state/app/layout";
 import { measurePerf } from "./utils/perf-marks";
 import { t } from "./i18n";
 import { useAppLanguage } from "./i18n/react";
-import { AppLanguageConfigObserver } from "./app/language-observer";
+import { AppLocaleConfigObserver } from "./app/language-observer";
 import { isPaneShareHandoff } from "./shares/location";
 import { apiClient } from "./api-client";
 import { reportTelemetryConfig } from "./telemetry/live-config";
@@ -769,7 +769,7 @@ export function App({
         desktopSnapshot={desktopSnapshot}
         initialThemePreview={desktopThemePreview}
       >
-        <AppLanguageConfigObserver />
+        <AppLocaleConfigObserver />
         <AppInner
           externalPlugins={externalPlugins}
           pluginRegistry={services.pluginRegistry}
