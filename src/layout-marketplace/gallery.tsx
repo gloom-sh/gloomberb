@@ -38,6 +38,7 @@ import {
   publishableMarketplaceLayout,
 } from "../shares/portable-layout";
 import { useLayoutMarketplace, useTeamLayouts } from "./use-marketplace";
+import { usePaneCapture } from "../components/layout/pane/capture-status";
 
 export interface LayoutGalleryController {
   query: string;
@@ -121,9 +122,12 @@ export function LayoutMarketplaceGallery({
   const [publishing, setPublishing] = useState(false);
 
   const panes = pluginRegistry.panes;
+  // A capture's active layout holds the captured pane alone (`shot LAY`): the reader's own layouts are the others.
+  const capture = usePaneCapture();
   const owned = useMemo(
-    () => filterGalleryEntries(buildOwnedEntries(layouts, activeIndex, { panes, teams, remoteRevisions }), query, panes),
-    [activeIndex, layouts, panes, query, remoteRevisions, teams],
+    () => filterGalleryEntries(buildOwnedEntries(layouts, activeIndex, { panes, teams, remoteRevisions }), query, panes)
+      .filter((entry) => !capture || entry.index !== activeIndex),
+    [activeIndex, capture, layouts, panes, query, remoteRevisions, teams],
   );
   const community = useMemo(
     () => filterGalleryEntries(buildCommunityEntries(discover.state.items), query, panes),
