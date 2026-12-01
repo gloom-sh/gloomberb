@@ -112,7 +112,8 @@ export function CompanyLogo({
       }}
     >
       {/* Without a logo, or until it loads, the initial fills the same tile, so the header keeps its shape. It is the company's, as LogoMark's is, so a code like 0700 is not a 0, and it is set as LogoMark's is on a tile this tall. */}
-      <Box width="100%" height="100%" bg={colors.border} alignItems="center" justifyContent="center">
+      {/* Decoration beside the name: a report of the pane reads the name, not its initial on a line of its own. */}
+      <Box aria-hidden="true" width="100%" height="100%" bg={colors.border} alignItems="center" justifyContent="center">
         <Text fg={colors.text} attributes={TextAttributes.BOLD} style={logoInitialStyle(height)}>
           {(name?.trim() || symbol.trim()).charAt(0).toUpperCase() || "?"}
         </Text>
