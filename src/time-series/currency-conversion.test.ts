@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { formatCompositeSeriesValue } from "../components/chart/composite/format";
 import type { FxCloses } from "../market-data/fx-closes";
 import { currencySeries } from "./currency-conversion";
 import type { ResolvedSeries, TimeSeriesPoint } from "./types";
@@ -47,4 +48,17 @@ test("pence are pounds over 100, and a pair with no closes leaves the leg in its
   const failed = await currencySeries(vod, { target: "USD", priceCurrency: "GBp", loadCloses: async () => { throw new Error("503"); }, dayOf });
   expect(failed.series).toBe(vod);
   expect(failed.notice).toBe("GBP/USD daily closes unavailable; left in GBP.");
+});
+
+test("an HKEX fund converted into dollars prints at the dollar's decimals, not its listing's tick", async () => {
+  // 2800 trades in HK$0.002 steps under HK$10 (`hkex-reduced`); HK$25.50 at 7.78 to the dollar is $3.2776.
+  const tracker = { ...series("HKD/share", [bar("2026-11-30", 25.5)]), priceAssetCategory: "ETF", priceListingTickTable: "hkex-reduced" } as ResolvedSeries;
+  const hkd = closes("HKD", { "2026-11-27": 1 / 7.78, "2026-11-30": 1 / 7.78 });
+  const { series: dollars } = await currencySeries(tracker, { target: "USD", priceCurrency: "HKD", loadCloses: async () => hkd, dayOf });
+  expect(tracker.priceListingTickTable).toBe("hkex-reduced");
+  expect(dollars.priceListingTickTable).toBeUndefined();
+  const close = dollars.points[0]!.close!;
+  expect(close).toBeCloseTo(25.5 / 7.78, 12);
+  // The listing's tick would print $3.278.
+  expect(formatCompositeSeriesValue(close, dollars)).toBe("$3.28");
 });
