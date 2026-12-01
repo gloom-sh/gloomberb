@@ -16,7 +16,7 @@ const MAX_COLUMNS = 200;
 const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
 
 function decodeXml(text: string): string {
-  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
+  return text.replace(/&(#x[0-9a-f]{1,8}|#\d{1,8}|[a-z]{2,4});/gi, (whole, entity: string) => {
     if (entity[0] === "#") {
       const code = entity[1] === "x" || entity[1] === "X" ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1));
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
@@ -25,16 +25,72 @@ function decodeXml(text: string): string {
   });
 }
 
+/** The longest start tag read: a cell's or a row's attributes are a few dozen characters. */
+const MAX_TAG = 2048;
+
+interface XmlElement {
+  /** The start tag's attributes, as written. */
+  attributes: string;
+  /** What is between the start and end tags; null for a self-closing element. */
+  body: string | null;
+}
+
+/**
+ * The `name` elements of `xml` in order, found with indexOf so any input is
+ * read in one pass: an element left unclosed ends the scan, a start tag
+ * longer than any real one is passed over, and `<row/>` is an empty row that
+ * takes nothing after it. Elements of the same name are not nested in the
+ * parts read (rows, cells, strings, runs).
+ */
+function* xmlElements(xml: string, name: string): Generator<XmlElement> {
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  let at = 0;
+  while (at < xml.length) {
+    const start = xml.indexOf(open, at);
+    if (start < 0) return;
+    const next = xml.charCodeAt(start + open.length);
+    // <row, not <rowBreaks: the name ends at a space, a slash or the tag's end.
+    if (next !== 62 && next !== 47 && next !== 32 && next !== 9 && next !== 10 && next !== 13) {
+      at = start + open.length;
+      continue;
+    }
+    const tagEnd = xml.indexOf(">", start + open.length);
+    if (tagEnd < 0) return;
+    const selfClosing = xml.charCodeAt(tagEnd - 1) === 47;
+    const attributes = tagEnd - start > MAX_TAG ? "" : xml.slice(start + open.length, selfClosing ? tagEnd - 1 : tagEnd);
+    if (selfClosing) {
+      yield { attributes, body: null };
+      at = tagEnd + 1;
+      continue;
+    }
+    const end = xml.indexOf(close, tagEnd + 1);
+    if (end < 0) return;
+    yield { attributes, body: xml.slice(tagEnd + 1, end) };
+    at = end + close.length;
+  }
+}
+
+function firstElement(xml: string, name: string): XmlElement | null {
+  for (const element of xmlElements(xml, name)) return element;
+  return null;
+}
+
 /** The text of an element's `<t>` runs: a shared string or an inline string, rich text joined. */
 function runText(xml: string): string {
   let text = "";
-  for (const match of xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) text += decodeXml(match[1]!);
+  for (const run of xmlElements(xml, "t")) text += decodeXml(run.body ?? "");
   return text;
 }
 
-function attribute(tag: string, name: string): string | null {
-  const match = new RegExp(`\\s${name}="([^"]*)"`).exec(tag);
-  return match ? decodeXml(match[1]!) : null;
+function attribute(attributes: string, name: string): string | null {
+  const key = ` ${name}="`;
+  // Attributes are separated by any whitespace; a tab or line break before the name reads as a space.
+  const spaced = ` ${attributes.replace(/\s/g, " ")}`;
+  const start = spaced.indexOf(key);
+  if (start < 0) return null;
+  const end = spaced.indexOf("\"", start + key.length);
+  return end < 0 ? null : decodeXml(spaced.slice(start + key.length, end));
 }
 
 /** A1 → 0, AB7 → 27: the column of a cell reference. */
@@ -59,15 +115,15 @@ function dateStyles(stylesXml: string | null): Set<number> {
   const styles = new Set<number>();
   if (!stylesXml) return styles;
   const customDates = new Set<number>();
-  for (const match of stylesXml.matchAll(/<numFmt\s[^>]*>/g)) {
-    const id = Number(attribute(match[0], "numFmtId"));
-    const code = attribute(match[0], "formatCode") ?? "";
+  for (const format of xmlElements(stylesXml, "numFmt")) {
+    const id = Number(attribute(format.attributes, "numFmtId"));
+    const code = attribute(format.attributes, "formatCode") ?? "";
     if (Number.isFinite(id) && isDateFormatCode(code)) customDates.add(id);
   }
-  const cellXfs = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(stylesXml)?.[1] ?? "";
+  const cellXfs = firstElement(stylesXml, "cellXfs")?.body ?? "";
   let index = 0;
-  for (const match of cellXfs.matchAll(/<xf\s[^>]*?(?:\/>|>)/g)) {
-    const id = Number(attribute(match[0], "numFmtId") ?? "0");
+  for (const xf of xmlElements(cellXfs, "xf")) {
+    const id = Number(attribute(xf.attributes, "numFmtId") ?? "0");
     if (DATE_FORMAT_IDS.has(id) || customDates.has(id)) styles.add(index);
     index += 1;
   }
@@ -93,12 +149,12 @@ function plainNumber(raw: string): string {
 function firstSheetPath(files: Readonly<Record<string, Uint8Array>>, read: (path: string) => string | null): string | null {
   const workbook = read("xl/workbook.xml");
   const rels = read("xl/_rels/workbook.xml.rels");
-  const firstSheet = workbook ? /<sheet\s[^>]*>/.exec(workbook)?.[0] : null;
-  const relationId = firstSheet ? attribute(firstSheet, "r:id") : null;
+  const firstSheet = workbook ? firstElement(workbook, "sheet") : null;
+  const relationId = firstSheet ? attribute(firstSheet.attributes, "r:id") : null;
   if (relationId && rels) {
-    for (const match of rels.matchAll(/<Relationship\s[^>]*>/g)) {
-      if (attribute(match[0], "Id") !== relationId) continue;
-      const target = attribute(match[0], "Target") ?? "";
+    for (const relation of xmlElements(rels, "Relationship")) {
+      if (attribute(relation.attributes, "Id") !== relationId) continue;
+      const target = attribute(relation.attributes, "Target") ?? "";
       const path = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
       if (files[path]) return path;
     }
@@ -126,30 +182,29 @@ export function readPositionsWorkbook(bytes: Uint8Array): string[][] {
   const sheetPath = firstSheetPath(files, read);
   const sheet = sheetPath ? read(sheetPath) : null;
   if (!sheet) throw new Error("the workbook has no sheet");
-  const shared = [...(read("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((match) => runText(match[1]!));
+  const shared = [...xmlElements(read("xl/sharedStrings.xml") ?? "", "si")].map((item) => runText(item.body ?? ""));
   const dates = dateStyles(read("xl/styles.xml"));
   const rows: string[][] = [];
-  for (const rowMatch of sheet.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>|<row\b([^>]*)\/>/g)) {
-    const number = Number(attribute(rowMatch[1] ?? rowMatch[3] ?? "", "r"));
+  for (const row of xmlElements(sheet, "row")) {
+    const number = Number(attribute(row.attributes, "r"));
     // Rows keep their place: an empty row between two is an empty line, as in the CSV the sheet saves as.
     const at = Number.isInteger(number) && number >= 1 ? number - 1 : rows.length;
     if (at >= MAX_ROWS) break;
     while (rows.length < at) rows.push([]);
     const cells: string[] = [];
-    for (const cellMatch of (rowMatch[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      const tag = cellMatch[1]!;
-      const body = cellMatch[2] ?? "";
-      const column = columnIndex(attribute(tag, "r") ?? "") ?? cells.length;
+    for (const cell of xmlElements(row.body ?? "", "c")) {
+      const body = cell.body ?? "";
+      const column = columnIndex(attribute(cell.attributes, "r") ?? "") ?? cells.length;
       if (column >= MAX_COLUMNS) continue;
-      const type = attribute(tag, "t");
-      const value = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1];
+      const type = attribute(cell.attributes, "t");
+      const value = firstElement(body, "v")?.body ?? undefined;
       let text = "";
       if (type === "s") text = shared[Number(value)] ?? "";
       else if (type === "inlineStr") text = runText(body);
       else if (type === "str" || type === "e") text = decodeXml(value ?? "");
       else if (type === "b") text = value === "1" ? "TRUE" : value === "0" ? "FALSE" : "";
       else if (value !== undefined) {
-        const style = Number(attribute(tag, "s") ?? "0");
+        const style = Number(attribute(cell.attributes, "s") ?? "0");
         text = dates.has(style) ? serialDate(Number(value)) ?? plainNumber(value) : plainNumber(value);
       }
       while (cells.length < column) cells.push("");

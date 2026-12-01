@@ -4,7 +4,7 @@ import { StagedTickerRepository } from "../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../cli/ticker-resolution";
 import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../portfolio/positions-import/listing";
 import type { FilePosition } from "../../../../portfolio/positions-import/parse";
-import type { ImportSymbolResolution, ListingOption } from "../../../../portfolio/positions-import/plan";
+import { positionListingKeys, type ImportSymbolResolution, type ListingOption } from "../../../../portfolio/positions-import/plan";
 import { tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../tickers/ticker-changes";
 import { upsertTickerFromSearchResult } from "../../../../tickers/search/upsert";
@@ -90,11 +90,11 @@ export async function lookUpFilePositions(
   const ask = (query: string, key: string) => queries.set(query, [...queries.get(query) ?? [], key]);
   const byIsin: FilePosition[] = [];
   for (const position of positions) {
-    const chosen = [position.lookupSymbol, position.isin, position.symbol, position.ticker]
-      .map((key) => key ? listings?.get(key.toUpperCase()) : undefined).find(Boolean);
+    const chosen = listings ? positionListingKeys(position).map((key) => listings.get(key)).find(Boolean) : undefined;
     if (chosen) ask(chosen, position.lookupSymbol);
     else if (position.isin) byIsin.push(position);
-    else ask(withVenue(position.lookupSymbol, position.exchange), position.lookupSymbol);
+    // The ticker as `portfolio add` reads it; the lookup key can carry the venue that tells two rows of it apart.
+    else ask(withVenue(position.ticker ?? position.lookupSymbol, position.exchange), position.lookupSymbol);
   }
 
   const isinAnswers = byIsin.length ? await searchIsins([...new Set(byIsin.map((position) => position.isin!))], dataProvider) : new Map();

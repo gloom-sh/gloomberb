@@ -184,9 +184,10 @@ describe("broker exports", () => {
   test("Consorsbank: lines above the header, Einstandskurs inkl. NK, a bond by its Gattung, the sum line", () => {
     const file = fixture("consorsbank.csv");
     expect(file.layout).toBe("consorsbank");
+    // Its one Währung column, after the price, is the cost's currency too.
     expect(positions(file)).toEqual({
-      DE0007236101: [15, 142.8, null, null],
-      LU0274208692: [30, 88.1, null, null],
+      DE0007236101: [15, 142.8, "EUR", null],
+      LU0274208692: [30, 88.1, "EUR", null],
     });
     expect(listings(file).LU0274208692).toEqual(["LU0274208692", "DBX1MW", "Tradegate", "EUR", null]);
     expect(skipped(file)).toEqual([["DE0001102614", SKIP_REASONS.bond]]);
@@ -251,6 +252,59 @@ describe("European headers and numbers", () => {
     expect(named.positions[0]!.lookupSymbol).toBe("IE00B4L5Y983");
   });
 
+  test("rows of one ISIN on different listings stay apart, each with a key of its own; rows that agree or say nothing add up", () => {
+    const file = parsePositionsFile([
+      "Ticker;ISIN;Quantity;Exchange;Currency",
+      "IWDA;IE00B4L5Y983;10;AMS;EUR",
+      "EUNL;IE00B4L5Y983;5;XETRA;EUR",
+      ";IE00B4L5Y983;2;;EUR",
+      "SAP;DE0007164600;3;Xetra;EUR",
+      "SAP;DE0007164600;4;XETRA;EUR",
+    ].join("\n"), NOW);
+    expect(file.positions.map((position) => [position.lookupSymbol, position.symbol, position.shares, position.exchange, position.lines])).toEqual([
+      // The third row names no ticker or venue: it is the first listing's.
+      ["IE00B4L5Y983@IWDA AMS EUR", "IWDA", 12, "AMS", [2, 4]],
+      ["IE00B4L5Y983@EUNL XETRA EUR", "EUNL", 5, "XETRA", [3]],
+      // Xetra and XETRA are one venue.
+      ["DE0007164600", "SAP", 7, "Xetra", [5, 6]],
+    ]);
+    // A symbol on two venues is two positions too.
+    const shell = parsePositionsFile("Symbol,Quantity,Exchange\nSHEL,10,AMS\nSHEL,4,LSE\n", NOW);
+    expect(shell.positions.map((position) => [position.lookupSymbol, position.ticker, position.shares])).toEqual([
+      ["SHEL@SHEL AMS", "SHEL", 10],
+      ["SHEL@SHEL LSE", "SHEL", 4],
+    ]);
+  });
+
+  test("a Currency column after the price or the value is the cost's currency too, and dates the file", () => {
+    const read = (text: string) => positions(parsePositionsFile(text, NOW));
+    expect(read("Symbol,Quantity,Price,Currency,Avg Cost\nVOD.L,100,72.5,GBp,68.2\n")).toEqual({ "VOD.L": [100, 68.2, "GBp", null] });
+    expect(read("Symbol,Quantity,Market Value,Currency,Cost per share,Purchase Date\nSAP,10,2000,EUR,118,04/03/2024\n"))
+      .toEqual({ SAP: [10, 118, "EUR", "2024-03-04"] });
+    // A Currency after the cost stays the cost's, whatever follows the price.
+    expect(read("Symbol,Quantity,Avg Cost,Currency,Price,Price Currency\nAPC,2,155,EUR,201,USD\n")).toEqual({ APC: [2, 155, "EUR", null] });
+  });
+
+  test("a security named Total is a holding when it has an ISIN; the total row without one is not", () => {
+    const file = parsePositionsFile("Libellé;Code ISIN;Quantité;PRU\nTOTAL SE;FR0000120271;10;50\nTotal;;;500\n", NOW);
+    expect(positions(file)).toEqual({ FR0000120271: [10, 50, null, null] });
+    expect(file.skipped).toEqual([]);
+  });
+
+  test("a bare Quote column is a price, never the share count; Italian fund units read by their own names", () => {
+    expect(() => parsePositionsFile("Symbol,Quote,Market Value\nAAPL,190.50,1905\n", NOW)).toThrow(/No positions table found/);
+    expect(positions(parsePositionsFile("Symbol,Quote,Shares\nAAPL,190.50,10\n", NOW))).toEqual({ AAPL: [10, null, null, null] });
+    expect(positions(parsePositionsFile("Titolo;ISIN;Numero quote;Prezzo medio\nFondo;LU1681043599;12,5;478,9\n", NOW)))
+      .toEqual({ LU1681043599: [12.5, 478.9, null, null] });
+  });
+
+  test("a Reference or Order ID column does not make a positions table an activity history; beside a time of day it does", () => {
+    expect(positions(parsePositionsFile("Symbol,Quantity,Avg Cost,Reference,Order ID\nAAPL,10,150,ABC123,9001\n", NOW)))
+      .toEqual({ AAPL: [10, 150, null, null] });
+    expect(() => parsePositionsFile("Date,Time,Product,ISIN,Quantity,Price,Order ID\n2026-01-05,10:00,APPLE INC,US0378331005,2,190.10,abc\n", NOW))
+      .toThrow(/activity history/);
+  });
+
   test("the transaction exports of brokers with no positions export are refused saying so", () => {
     expect(() => parsePositionsFile("datetime,date,category,type,asset_class,name,symbol,shares,price,amount,fee,tax,currency,transaction_id\n2026-01-05T10:00:00Z,2026-01-05,TRADING,BUY,STOCK,Apple,US0378331005,2,190.1,-380.2,1,0,EUR,abc\n", NOW))
       .toThrow(/Trade Republic's transaction export/);
@@ -280,7 +334,27 @@ describe("European headers and numbers", () => {
     const file = parsePositionsBytes(workbook, NOW);
     expect(positions(file)).toEqual({ US0378331005: [15, 155.25, "USD", "2023-03-15"] });
     expect(file.positions[0]!.lines).toEqual([3]);
+
+    // An empty row written <row/> takes nothing after it.
+    const emptyRow = zipSync({
+      "xl/sharedStrings.xml": strToU8(`<sst>${strings.map((text) => `<si><t>${text}</t></si>`).join("")}</sst>`),
+      "xl/worksheets/sheet1.xml": strToU8(sheet.replace("<row r=\"3\">", "<row r=\"2\"/><row r=\"3\">")),
+    });
+    // (No styles part here, so the date cell is a plain number and no purchase date.)
+    expect(positions(parsePositionsBytes(emptyRow, NOW))).toEqual({ US0378331005: [15, 155.25, "USD", null] });
     expect(() => parsePositionsBytes(zipSync({ "readme.txt": strToU8("not a workbook") }), NOW)).toThrow(/Could not read the workbook/);
+  });
+
+  test("a workbook of unclosed tags is read in time", () => {
+    const unclosed = (text: string) => strToU8(text.repeat(150_000));
+    const workbook = zipSync({
+      "xl/sharedStrings.xml": unclosed("<si><t>x"),
+      "xl/styles.xml": unclosed("<numFmt numFmtId=\"164\" <cellXfs><xf "),
+      "xl/worksheets/sheet1.xml": unclosed("<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v>"),
+    });
+    const started = performance.now();
+    expect(() => parsePositionsBytes(workbook, NOW)).toThrow(PositionsFileError);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 

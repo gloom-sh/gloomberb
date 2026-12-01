@@ -26,6 +26,22 @@ import {
 } from "../mutations";
 import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
+/**
+ * What a position answers to when a listing is named for it (`--listing
+ * <key>=<listing>`), upper case, most specific first: its own key, its ISIN,
+ * its symbol, its ticker.
+ */
+export function positionListingKeys(position: FilePosition): string[] {
+  return [position.lookupSymbol, position.isin, position.symbol, position.ticker]
+    .filter((key): key is string => !!key).map((key) => key.toUpperCase());
+}
+
+/** The keys of `listings` that name none of the file's positions, as given: a typo there would otherwise do nothing. */
+export function unmatchedListingKeys(positions: readonly FilePosition[], keys: Iterable<string>): string[] {
+  const known = new Set(positions.flatMap(positionListingKeys));
+  return [...keys].filter((key) => !known.has(key.toUpperCase()));
+}
+
 /** Merge keeps the holdings the file does not list; replace removes them. */
 export type PositionsImportMode = "merge" | "replace";
 
@@ -197,7 +213,9 @@ export function buildPositionsImportPlan({
       });
       if (!picked) {
         // Skipped until a listing is chosen, and when one is skipped: either way the portfolio would not hold what the file does.
-        skipped.push({ line, label: position.symbol, reason: picked === null ? "no listing chosen" : resolution.reason, kind: "choose", symbol: position.symbol });
+        skipped.push(picked === null
+          ? { line, label: position.symbol, reason: "no listing chosen", kind: "skipChoice", symbol: position.symbol }
+          : { line, label: position.symbol, reason: resolution.reason, kind: "choose", symbol: position.symbol });
         continue;
       }
       ticker = picked;
@@ -282,10 +300,12 @@ export function replaceRefusal(plan: PositionsImportPlan, merge = "Merge instead
   const labels = [...new Set(rows.map((row) => row.label))];
   const named = labels.length > 6 ? `${labels.slice(0, 5).join(", ")} and ${labels.length - 5} more` : labels.join(", ");
   const count = rows.length === 1 ? "1 of the file's positions" : `${rows.length} of the file's positions`;
-  // Positions waiting on a listing choice are fixed by choosing, not by editing the file.
-  const fix = rows.every((row) => row.kind === "choose")
-    ? rows.length === 1 ? "choose its listing" : "choose their listings"
-    : `fix ${rows.length === 1 ? "that row" : "those rows"} and import again`;
+  // Positions waiting on a listing choice are fixed by choosing, not by editing the file; one skipped, by not skipping it.
+  const choosing = rows.every((row) => row.kind === "choose" || row.kind === "skipChoice");
+  const skippedChoice = rows.some((row) => row.kind === "skipChoice");
+  const fix = !choosing ? `fix ${rows.length === 1 ? "that row" : "those rows"} and import again`
+    : skippedChoice ? rows.length === 1 ? "choose a listing for it rather than skip it" : "choose a listing for each, skipping none"
+      : rows.length === 1 ? "choose its listing" : "choose their listings";
   return `Replace needs every position in the file, and ${count} could not be imported (${named}). ${merge}, or ${fix}.`;
 }
 

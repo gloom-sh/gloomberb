@@ -368,7 +368,7 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const shownPositions = plan ? plan.rows.slice(0, PREVIEW_ROWS_SHOWN) : [];
   const morePositions = plan ? morePositionsLine(plan.rows.length) : null;
   // A position waiting on its listing is listed under the choice, not again as skipped.
-  const skippedRows = plan ? plan.skipped.filter((row) => row.kind !== "choose") : [];
+  const skippedRows = plan ? plan.skipped.filter((row) => row.kind !== "choose" && row.kind !== "skipChoice") : [];
   const shownSkipped = skippedRows.slice(0, PREVIEW_ROWS_SHOWN);
   const moreSkipped = plan ? moreSkippedLine(skippedRows.length) : null;
   const choices = plan?.choices ?? [];

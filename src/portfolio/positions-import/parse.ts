@@ -48,11 +48,12 @@ export interface FilePosition {
   /** How the file names it: the symbol cleaned of marks (BRK/B reads BRK.B), else its ISIN. */
   symbol: string;
   /**
-   * What it is looked up by, one per position: the symbol's unambiguous spelling (a broker's DUAL/N is
-   * class N, not the Reuters code DUAL.N), or the ISIN when the file has one.
+   * The position's key, one per position: the ISIN when the file has one, else the symbol's
+   * unambiguous spelling (a broker's DUAL/N is class N, not the Reuters code DUAL.N). Rows of one
+   * ISIN or symbol on different listings are positions of their own, keyed `IE00B4L5Y983@EUNL XETRA`.
    */
   lookupSymbol: string;
-  /** The ticker the file writes beside an ISIN, to tell its listings apart; null when it writes none. */
+  /** The ticker as it is looked up (the file's own beside an ISIN, to tell its listings apart); null when it writes none. */
   ticker: string | null;
   isin: string | null;
   /** The German security code, which nothing looks up: a row with only this is skipped. */
@@ -74,8 +75,8 @@ export interface FilePosition {
   lines: number[];
 }
 
-/** Why a row is not imported: one of `SKIP_REASONS`, a symbol that did not resolve, or a listing still to choose. */
-export type SkipKind = keyof typeof SKIP_REASONS | "lookup" | "choose";
+/** Why a row is not imported: one of `SKIP_REASONS`, a symbol that did not resolve, a listing still to choose, or one the importer skipped. */
+export type SkipKind = keyof typeof SKIP_REASONS | "lookup" | "choose" | "skipChoice";
 
 /** A row that names something but is not imported, and why. */
 export interface SkippedFileRow {
@@ -201,7 +202,8 @@ const LOCAL_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
     "quantite", "qte", "nombre de titres", "nb titres", "nb de titres", "nbre de titres", "nombre de parts",
     "stuck", "stueck", "stuckzahl", "stuck / nom.", "stuck/nom.", "stuck/nom", "stuck / nominale", "stuck/nominale",
     "stuck/nominal", "stuck / nominal", "anzahl", "bestand", "menge", "stk.", "stk",
-    "quantita", "numero titoli", "num. titoli", "n. titoli", "quote",
+    // Italian fund units, never a bare "quote", which an English table means as a price.
+    "quantita", "numero titoli", "num. titoli", "n. titoli", "numero quote", "n. quote", "quote possedute",
     "cantidad", "titulos", "numero de titulos", "num. titulos", "participaciones",
     "aantal", "stuks", "aantal stuks", "nombre",
   ],
@@ -279,13 +281,19 @@ const ENGLISH: ReadonlySet<string> = new Set([...Object.values(ENGLISH_ROLE_NAME
 /** Columns of an activity export (trades, dividends, transfers): its rows are not holdings. */
 const ACTIVITY_COLUMN = new RegExp([
   "transacti", "^trans code$", "^action$", "^activity$", "^side$", "^buy\\/sell$", "^b\\/s$", "^trade type$", "^order type$",
-  "^settlement date$", "^process date$", "^run date$", "^order ?id$", "^order-id$", "^reference$", "^booking date$", "^value date$",
+  "^settlement date$", "^process date$", "^run date$", "^booking date$", "^value date$",
   "^buchungstag$", "^buchungsdatum$", "^geschaftstag$", "^ausfuhrungskurs$", "^ausfuhrungsdatum$", "^kauf\\/verkauf$",
   "^date d'operation$", "^date operation$", "^date de valeur$", "^sens$", "^achat\\/vente$",
   "^data operazione$", "^data valuta$", "^fecha (?:de )?operacion$", "^fecha valor$", "^compra\\/venta$",
   // Not a plain Valuta: the value date in German, the currency in Dutch and Italian.
   "^mutatie$", "^uitvoeringsplaats$", "^valutadatum$",
 ].join("|"));
+/**
+ * Columns a positions table can have too (a reference, an order number): an
+ * activity export's only beside the time of day each row happened at.
+ */
+const WEAK_ACTIVITY_COLUMN = /^(?:reference|order ?id|order-id|orderid|referenz|referentie|riferimento)$/;
+const TIME_COLUMN = /^(?:time|tijd|zeit|uhrzeit|heure|ora|hora|datetime|timestamp)$/;
 /** A plain Type column is a trade's side in a trade history, and a holding's account type (Cash, Margin) in Fidelity's positions. */
 const TYPE_COLUMN = new Set(["type", "kind", "typ", "tipo", "soort", "art"]);
 /** A trade's side or an activity's kind, in any of the languages read (`BUY - MARKET`). Not Short: Fidelity's Type says a holding is short. */
@@ -497,7 +505,8 @@ function readHeader(cells: readonly string[]): Header | null {
     return list.length > 0 && !list.some((name) => ENGLISH.has(name));
   });
   // An activity table starts a section of its own, so its rows never read as holdings of the table above it.
-  const activity = filled.length >= 3 && [...names].some((name) => ACTIVITY_COLUMN.test(name));
+  const activity = filled.length >= 3 && ([...names].some((name) => ACTIVITY_COLUMN.test(name))
+    || ([...names].some((name) => WEAK_ACTIVITY_COLUMN.test(name)) && [...names].some((name) => TIME_COLUMN.test(name))));
   const currencies = readCurrencyColumns(headerCells, named, columns);
   if (layout === "degiro") {
     const localValue = cellNames.findIndex((list) => list.some((name) => LOCAL_VALUE.has(name)));
@@ -539,7 +548,8 @@ function readCurrencyColumns(
   const costIndex = columns.costPerShare ?? columns.costTotal;
   const costCurrency = costIndex === undefined ? null : cells[costIndex]?.currency ?? null;
   return {
-    read: { costCurrency, costCurrencyColumn: cost ?? both, listingCurrencyColumn: null },
+    // A lone Currency after a price or a value is the cost's too: a table that writes one currency writes it once.
+    read: { costCurrency, costCurrencyColumn: cost ?? both ?? listing, listingCurrencyColumn: null },
     listing: listing ?? both ?? (costCurrency ? cost : null),
   };
 }
@@ -762,7 +772,8 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const wkn = readWkn(cell("wkn")) ?? (isin ? null : readWkn(cell("isin")));
   const tickerCell = readIsin(rawSymbol) ? "" : rawSymbol;
   const lead = rawSymbol || filled[0]!.trim();
-  if (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description))) return { kind: "ignored" };
+  // A security named Total (TotalEnergies' old "TOTAL SE") is no total row when it has an ISIN.
+  if (!isin && (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description)))) return { kind: "ignored" };
   const cleaned = cleanSymbol(tickerCell);
   const ticker = cleaned.replace(/\//g, ".");
   const label = clip((ticker ? tickerCell : isin ?? (wkn && !description ? wkn : description)) || lead);
@@ -824,6 +835,29 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       dateAcquired: readFileDate(cell("date"), options.now, options.dayFirst),
     },
   };
+}
+
+/** Text two rows can be compared by: Xetra and XETRA, GBX and GBP are one. */
+function listingPart(text: string | null, currency = false): string | null {
+  if (!text) return null;
+  return currency ? resolveCurrencyUnit(text).currency.toUpperCase() : fold(text).replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Whether two rows of one ISIN or symbol can be one position: their ticker,
+ * venue and listing currency agree where both name one. IWDA on Amsterdam and
+ * EUNL on Xetra are one fund on two listings, held twice.
+ */
+function sameListing(left: ReadRow, right: ReadRow): boolean {
+  const agree = (a: string | null, b: string | null) => a === null || b === null || a === b;
+  return agree(left.ticker, right.ticker)
+    && agree(listingPart(left.exchange), listingPart(right.exchange))
+    && agree(listingPart(left.listingCurrency, true), listingPart(right.listingCurrency, true));
+}
+
+/** What tells one position apart from another of its ISIN or symbol: its ticker, venue and listing currency, as the file writes them. */
+function listingTag(position: FilePosition): string {
+  return [position.ticker, position.exchange, position.listingCurrency].filter(Boolean).join(" ") || `line ${position.lines[0]}`;
 }
 
 /** Drops the float noise of a sum (0.1 + 0.2) without losing a digit the file wrote. */
@@ -1058,7 +1092,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
   const marks = readDecimalMarks(holdings);
   const dayFirst = writesDayFirst(holdings, marks.file, layout);
   const skipped: SkippedFileRow[] = [];
-  const bySymbol = new Map<string, ReadRow[]>();
+  const bySymbol = new Map<string, ReadRow[][]>();
   for (const section of holdings) {
     const columns = marks.columns.get(section);
     const options: RowOptions = {
@@ -1071,19 +1105,34 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       const reading = readRow(record, section.header, options);
       if (reading.kind === "skipped") skipped.push(reading.skipped);
       if (reading.kind !== "position") continue;
-      const rows = bySymbol.get(reading.row.lookupSymbol) ?? [];
-      rows.push(reading.row);
-      bySymbol.set(reading.row.lookupSymbol, rows);
+      const groups = bySymbol.get(reading.row.lookupSymbol) ?? [];
+      const group = groups.find((rows) => rows.every((row) => sameListing(row, reading.row)));
+      if (group) group.push(reading.row);
+      else groups.push([reading.row]);
+      bySymbol.set(reading.row.lookupSymbol, groups);
     }
   }
-  if (bySymbol.size > MAX_IMPORT_POSITIONS) {
-    throw new PositionsFileError(`The file lists ${bySymbol.size.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`, "too-many");
+  const count = [...bySymbol.values()].reduce((sum, groups) => sum + groups.length, 0);
+  if (count > MAX_IMPORT_POSITIONS) {
+    throw new PositionsFileError(`The file lists ${count.toLocaleString("en-US")} positions, and an import takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")}. Import each account's export on its own.`, "too-many");
   }
   const positions: FilePosition[] = [];
-  for (const rows of bySymbol.values()) {
-    const merged = mergeRows(rows);
-    if ("position" in merged) positions.push(merged.position);
-    else skipped.push(...merged.skipped);
+  for (const [key, groups] of bySymbol) {
+    const tags = new Set<string>();
+    for (const rows of groups) {
+      const merged = mergeRows(rows);
+      if (!("position" in merged)) {
+        skipped.push(...merged.skipped);
+        continue;
+      }
+      // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
+      if (groups.length > 1) {
+        const tag = listingTag(merged.position);
+        merged.position.lookupSymbol = `${key}@${tags.has(tag) ? `${tag} line ${merged.position.lines[0]}` : tag}`;
+        tags.add(tag);
+      }
+      positions.push(merged.position);
+    }
   }
   if (positions.length === 0 && skipped.length === 0) throw new PositionsFileError("The positions table has no rows.", "empty");
   skipped.sort((left, right) => left.line - right.line);

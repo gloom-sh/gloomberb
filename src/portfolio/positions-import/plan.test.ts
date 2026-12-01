@@ -6,7 +6,7 @@ import { createTestTicker } from "../../test-support/ticker";
 import { parsePositionsFile } from "./parse";
 import { positionsImportStatus } from "./describe";
 import { brokerVenueCodes, chooseIsinListing, type IsinListingHints } from "./listing";
-import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, type ImportSymbolResolution } from "./plan";
+import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, unmatchedListingKeys, type ImportSymbolResolution } from "./plan";
 
 const NOW = new Date("2025-02-01T12:00:00Z");
 const portfolio: Portfolio = { id: "main", name: "Main", currency: "USD" };
@@ -166,5 +166,26 @@ describe("the listing of a position named by ISIN", () => {
     const replace = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [held], mode: "replace" });
     expect([replace.kept.map((ticker) => ticker.metadata.ticker), replace.removed]).toEqual([["SWDA"], []]);
     expect(replaceRefusal(replace)).toBe("Replace needs every position in the file, and 1 of the file's positions could not be imported (IE00B4L5Y983). Merge instead, or choose its listing.");
+    // Skipped on purpose, it still blocks a replace, which then asks for a listing rather than a choice already made.
+    const skippedIt = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [held], mode: "replace", picks: new Map([[WORLD, null]]) });
+    expect(skippedIt.skipped.map((row) => [row.kind, row.reason])).toEqual([["skipChoice", "no listing chosen"]]);
+    expect(replaceRefusal(skippedIt)).toBe("Replace needs every position in the file, and 1 of the file's positions could not be imported (IE00B4L5Y983). Merge instead, or choose a listing for it rather than skip it.");
+  });
+
+  test("one ISIN held on two listings is two positions: a merge counts the held one once, a replace keeps it", () => {
+    const iwda = createTestTicker("IWDA", "iShares Core MSCI World", { exchange: "AMS", currency: "EUR", isin: WORLD });
+    const eunl = createTestTicker("EUNL", "iShares Core MSCI World", { exchange: "XETRA", currency: "EUR", isin: WORLD, portfolios: ["main"], positions: [lot(5, 70, "EUR")] });
+    const file = parsePositionsFile("Ticker;ISIN;Quantity;Avg Cost;Exchange\nIWDA;IE00B4L5Y983;10;80;AMS\nEUNL;IE00B4L5Y983;5;70;XETRA\n", NOW);
+    const [first, second] = file.positions;
+    const resolutions = new Map<string, ImportSymbolResolution>([[first!.lookupSymbol, { ticker: iwda }], [second!.lookupSymbol, { ticker: eunl }]]);
+    const merge = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [eunl], mode: "merge" });
+    expect(merge.rows.map((row) => [row.ticker.metadata.ticker, row.shares, row.avgCost, row.heldShares])).toEqual([["IWDA", 10, 80, null], ["EUNL", 5, 70, 5]]);
+    const replace = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [eunl], mode: "replace" });
+    expect([replace.removed, replaceRefusal(replace)]).toEqual([[], null]);
+  });
+
+  test("a listing named for a key the file never mentions is reported, any case", () => {
+    const file = parsePositionsFile("Ticker;ISIN;Quantity;Exchange\nIWDA;IE00B4L5Y983;10;AMS\nEUNL;IE00B4L5Y983;5;XETRA\nSAP;DE0007164600;3;\n", NOW);
+    expect(unmatchedListingKeys(file.positions, ["ie00b4l5y983", "IE00B4L5Y983@EUNL XETRA", "sap", "DE0007164601", "AAPL"])).toEqual(["DE0007164601", "AAPL"]);
   });
 });

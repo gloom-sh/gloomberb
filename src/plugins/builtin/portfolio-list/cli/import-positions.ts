@@ -30,6 +30,7 @@ import {
   buildPositionsImportPlan,
   replaceRefusal,
   summarizePositionsImport,
+  unmatchedListingKeys,
   type PositionsImportMode,
   type PositionsImportPlan,
 } from "../../../../portfolio/positions-import/plan";
@@ -46,7 +47,7 @@ export const POSITIONS_IMPORT_HELP = {
   lines: [
     `portfolio import <file> reads the positions export (CSV, or an Excel .xlsx) a brokerage's positions or holdings page downloads: ${POSITIONS_EXPORT_BROKERS.join(", ")}, or any table with a Symbol (or Ticker, or ISIN) and a Quantity (or Shares) column, and a cost in total (Cost Basis) or per share (Avg Cost, Price Paid), a purchase date (Date Acquired), a Currency and an Exchange where it has them. Headers in French, German, Italian, Spanish and Dutch read too (Quantité, Stück, PRU, Einstandskurs, prezzo medio, precio medio, aankoopkoers), with numbers such as 1.234,56. US brokers' exports are in USD. A file takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions; a trade or activity history is refused.`,
     "An ISIN is looked up to its listings and takes the one on the exchange the file names, else in the currency it names, else the company's home listing. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. A row with only a WKN is skipped.",
-    "Each symbol becomes a position of shares at its cost per share; rows of one symbol (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
+    "Each symbol becomes a position of shares at its cost per share; rows of one symbol or ISIN on one listing (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
     "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (the file's positions replace those of the same listings, a holding's lots becoming one position; the rest stay) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
     "--dry-run looks every symbol up and prints the same table without saving. In the app, Import Positions… in the PF pane menu shows the same preview before it saves.",
   ],
@@ -156,19 +157,22 @@ export async function importPositionsFileCommand(
       // A portfolio that holds nothing has nothing to replace: the file goes into it either way.
       const mode = options.mode === "replace" && holdings.length > 0 ? "replace" : "merge";
       const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode, baseCurrency: config.baseCurrency });
+      // A --listing for a key the file never names did nothing: said, so a typo is not mistaken for a choice.
+      const unmatched = unmatchedListingKeys(file.positions, options.listings?.keys() ?? [])
+        .map((key) => `--listing ${key}=${options.listings!.get(key)} names no position in the file.`);
       const skippedLines = (rows: PositionsImportPlan["skipped"]) => [
         ...rows.slice(0, PREVIEW_ROWS_SHOWN).map((row) => `line ${row.line} ${row.label}: ${row.reason}`),
         ...[moreSkippedLine(rows.length)].filter((line): line is string => !!line),
       ].join("\n");
       if (plan.rows.length === 0) {
         throw new PortfolioCliError(`None of the positions in ${options.path} could be imported.`,
-          [skippedLines(plan.skipped), choiceHint(plan), ...choiceLines(plan)].filter(Boolean).join("\n"));
+          [skippedLines(plan.skipped), ...unmatched, choiceHint(plan), ...choiceLines(plan)].filter(Boolean).join("\n"));
       }
       const refusal = plan.mode === "replace" ? replaceRefusal(plan, "Use --merge instead") : null;
       if (refusal) {
         throw new PortfolioCliError(
           `Not replacing "${portfolio.name}". ${refusal}`,
-          skippedLines(plan.replaceBlockers),
+          [skippedLines(plan.replaceBlockers), ...unmatched].join("\n"),
         );
       }
 
@@ -224,8 +228,15 @@ export async function importPositionsFileCommand(
           removed,
           ...(plan.mode === "replace" ? { kept } : {}),
         },
-        ...withoutCost.length > 0
-          ? { warnings: [`No cost in the file for ${withoutCost.map((row) => savedListingName(row.ticker).key).join(", ")}; set it with portfolio position set.`] }
+        ...unmatched.length > 0 || withoutCost.length > 0
+          ? {
+            warnings: [
+              ...unmatched,
+              ...withoutCost.length > 0
+                ? [`No cost in the file for ${withoutCost.map((row) => savedListingName(row.ticker).key).join(", ")}; set it with portfolio position set.`]
+                : [],
+            ],
+          }
           : {},
       }, {
         text: () => [
