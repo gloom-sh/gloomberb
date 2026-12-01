@@ -136,10 +136,15 @@ function isAddressInUse(error: unknown): boolean {
     || /in use/i.test(error instanceof Error ? error.message : "");
 }
 
+/** Ports tried before giving up when each one's `::1` side is already taken. */
+const PORT_TRIES = 5;
+
 /**
  * Listens on one port on both loopback addresses. The redirect names
  * `localhost`, which a browser may resolve to either, and a port held on one
- * of them only could hand the other to whatever else listens there.
+ * of them only could hand the other to whatever else listens there. So a port
+ * whose `::1` side another program holds is never kept: the listener tries
+ * another, and throws when none is free on both.
  */
 function listenOnLoopback(
   serve: Serve,
@@ -147,7 +152,7 @@ function listenOnLoopback(
 ): { port: number; servers: Server[] } {
   // A held answer waits on Gloom Cloud's exchange; the default 10 s idle limit could cut it.
   const idleTimeout = Math.ceil(HOLD_MS / 1000) + 30;
-  for (let attempt = 0; ; attempt += 1) {
+  for (let attempt = 1; ; attempt += 1) {
     const ipv4 = serve({ hostname: "127.0.0.1", port: 0, idleTimeout, fetch });
     const port = ipv4.port;
     if (typeof port !== "number" || port <= 0) {
@@ -157,12 +162,12 @@ function listenOnLoopback(
     try {
       return { port, servers: [ipv4, serve({ hostname: "::1", port, idleTimeout, fetch })] };
     } catch (error) {
-      if (isAddressInUse(error) && attempt < 4) {
-        ipv4.stop(true);
-        continue;
-      }
       // No IPv6 loopback on this machine: browsers then reach 127.0.0.1.
-      return { port, servers: [ipv4] };
+      if (!isAddressInUse(error)) return { port, servers: [ipv4] };
+      ipv4.stop(true);
+      if (attempt >= PORT_TRIES) {
+        throw new Error(`No port was free on both loopback addresses after ${PORT_TRIES} tries.`, { cause: error });
+      }
     }
   }
 }

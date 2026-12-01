@@ -5,7 +5,7 @@
  */
 import { apiClient } from "../../api-client";
 import type { BrokerOrderClass, BrokerOrderType, BrokerTrailingUnit } from "../../types/trading";
-import type { BrokerSignInAnswer } from "./loopback";
+import { getBrokerLoopbackHost, type BrokerLoopbackHost, type BrokerSignInAnswer } from "./loopback";
 
 interface SignedInBrokerCapabilities {
   history: boolean;
@@ -77,10 +77,13 @@ export type BrokerReplacePrompt = "will" | "may";
 /**
  * Public: the list does not depend on the user, so Add Broker can show it
  * signed out. `loopback` says this app listens for a sign-in that comes back
- * to the device; Cloud lists such a broker only then.
+ * to the device; Cloud lists such a broker only then. It is sent only where
+ * a listener can run, so the web app never lists a broker it cannot connect.
  */
-export function listSignedInBrokers(): Promise<{ connectors: SignedInBroker[] }> {
-  return apiClient.brokerRequest("connectors", "?loopback=1");
+export function listSignedInBrokers(
+  host: BrokerLoopbackHost | null = getBrokerLoopbackHost(),
+): Promise<{ connectors: SignedInBroker[] }> {
+  return apiClient.brokerRequest("connectors", host ? "?loopback=1" : "");
 }
 
 export function fetchSignedInBrokerConnection(brokerId: string): Promise<SignedInBrokerConnection> {

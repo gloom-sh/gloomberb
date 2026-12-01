@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { apiClient } from "../../api-client";
 import { ApiRequestError } from "../../api-client/errors";
-import type { SignedInBroker } from "./client";
+import { listSignedInBrokers, type SignedInBroker } from "./client";
 import {
   parseSignInAddress,
   readSignInAnswer,
@@ -111,6 +112,48 @@ describe("the listener on this device", () => {
     expect((await stale).status).toBe(400);
   });
 
+  /** A `serve` whose `::1` side fails as `ipv6Error` says on each try; every server it made, stopped or not. */
+  function fakeServe(ipv6Error: (attempt: number) => Error | null) {
+    const made: Array<{ hostname: string; port: number; stopped: boolean }> = [];
+    let ipv6Tries = 0;
+    const serve: Parameters<typeof startLoopbackListener>[0] = (options) => {
+      if (options.hostname === "::1") {
+        ipv6Tries += 1;
+        const error = ipv6Error(ipv6Tries);
+        if (error) throw error;
+      }
+      const server = { hostname: options.hostname, port: options.port || 50_000 + made.length, stopped: false };
+      made.push(server);
+      return { port: server.port, stop: () => { server.stopped = true; } };
+    };
+    return { serve, made };
+  }
+  const failure = (code: string) => Object.assign(new Error(`Failed to start server (${code})`), { code });
+
+  test("a port whose ::1 side another program holds is never kept: it tries another, then gives up", () => {
+    const busyOnce = fakeServe((attempt) => (attempt === 1 ? failure("EADDRINUSE") : null));
+    const listener = startLoopbackListener(busyOnce.serve);
+    open.push(listener);
+    expect(listener.port).toBe(50_001);
+    expect(busyOnce.made).toEqual([
+      { hostname: "127.0.0.1", port: 50_000, stopped: true },
+      { hostname: "127.0.0.1", port: 50_001, stopped: false },
+      { hostname: "::1", port: 50_001, stopped: false },
+    ]);
+
+    const busy = fakeServe(() => failure("EADDRINUSE"));
+    expect(() => startLoopbackListener(busy.serve)).toThrow("No port was free on both loopback addresses after 5 tries.");
+    expect(busy.made).toHaveLength(5);
+    expect(busy.made.every((server) => server.hostname === "127.0.0.1" && server.stopped)).toBe(true);
+  });
+
+  test("a machine without an IPv6 loopback listens on 127.0.0.1 alone", () => {
+    const noIpv6 = fakeServe(() => failure("EADDRNOTAVAIL"));
+    const listener = startLoopbackListener(noIpv6.serve);
+    open.push(listener);
+    expect(noIpv6.made).toEqual([{ hostname: "127.0.0.1", port: 50_000, stopped: false }]);
+  });
+
   test("closing tells a waiting browser to go back to Gloom", async () => {
     const { listener } = listen();
     await listener.take(STATE, 0);
@@ -120,6 +163,19 @@ describe("the listener on this device", () => {
     const response = await browser;
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("Gloom");
+  });
+});
+
+describe("listing the brokers", () => {
+  test("asks Cloud for brokers that come back to the device only where this app can listen for them", async () => {
+    const request = spyOn(apiClient, "brokerRequest").mockResolvedValue({ connectors: [] });
+    try {
+      await listSignedInBrokers(fakeHost().host);
+      await listSignedInBrokers(null);
+      expect(request.mock.calls.map((call) => call.slice(0, 2))).toEqual([["connectors", "?loopback=1"], ["connectors", ""]]);
+    } finally {
+      request.mockRestore();
+    }
   });
 });
 
