@@ -69,6 +69,7 @@ import { handleDesktopBackendRequest } from "./backend-requests";
 import { detectDesktopInstallKind, removeUpdateAsides } from "./update";
 import { removeLegacyMacApp } from "./app-name";
 import { DesktopCapabilityBridge } from "./capability-bridge";
+import { createDeepLinkInbox } from "./deep-link-inbox";
 import { DesktopDetachedWindowManager } from "./detached-windows";
 import { handleDesktopHostRequest } from "./host-requests";
 import { handleHttpFetch } from "./http-fetch";
@@ -97,7 +98,6 @@ export type DesktopRpc = ReturnType<typeof BrowserView.defineRPC<ElectrobunDeskt
 const QUIT_FALLBACK_MS = 2_500;
 /** How long after the main window is up the app looks for its `gloomberb` command to add `gloom` beside it. */
 const COMMAND_LINK_DELAY_MS = 10_000;
-const MAX_PENDING_DEEP_LINKS = 20;
 
 function summarizeError(error: unknown): string {
   return error instanceof Error ? error.stack ?? error.message : String(error);
@@ -105,15 +105,6 @@ function summarizeError(error: unknown): string {
 
 function remoteFailure(code: string, message: string): RemoteControlResponse {
   return { ok: false, error: { code, message } };
-}
-
-function isGloomberbDeepLink(rawUrl: string): boolean {
-  try {
-    return new URL(rawUrl).protocol === "gloomberb:";
-  } catch {
-    // Intentional ignore: a URL that does not parse is no gloomberb: deep link.
-    return false;
-  }
 }
 
 /**
@@ -173,7 +164,10 @@ export class DesktopBackend {
   private commandLinksScheduled = false;
   private remoteControlServer: RemoteControlServer | null = null;
   private stopWatchingConfig: (() => void) | null = null;
-  private readonly pendingDeepLinks: string[] = [];
+  private readonly deepLinks = createDeepLinkInbox({
+    deliver: (url) => this.deliverDeepLink(url),
+    log: (message) => console.error(message),
+  });
   private readonly contextMenuRequestRpcs = new Map<string, DesktopRpc>();
   /** Extra windows open once the main window has drawn, like popped-out panes. */
   private extraWindowsAllowed = false;
@@ -600,16 +594,17 @@ export class DesktopBackend {
     return rpc;
   }
 
-  openDeepLink(rawUrl: string): void {
-    if (!isGloomberbDeepLink(rawUrl)) return;
+  /** A link the OS handed the app, as it came: anything but a gloomberb: link is dropped. */
+  openDeepLink(rawUrl: unknown): void {
+    this.deepLinks.receive(rawUrl);
+  }
+
+  private deliverDeepLink(url: string): boolean {
     const rpc = this.readyMainWindowRpc();
-    if (!rpc) {
-      this.pendingDeepLinks.push(rawUrl);
-      if (this.pendingDeepLinks.length > MAX_PENDING_DEEP_LINKS) this.pendingDeepLinks.shift();
-      return;
-    }
+    if (!rpc) return false;
     this.focusWindow(MAIN_WINDOW_RPC_KEY);
-    rpc.send["desktop.deepLink"]({ url: rawUrl });
+    rpc.send["desktop.deepLink"]({ url });
+    return true;
   }
 
   trackContextMenuRequest(requestId: string, rpc: DesktopRpc): void {
@@ -763,7 +758,7 @@ export class DesktopBackend {
   ): Promise<ElectrobunBackendInit> {
     const init = await initializeDesktopBackend(this, rpc, payload);
     if (init.windowKind === "main") {
-      this.flushPendingDeepLinks();
+      this.deepLinks.flush();
       void this.ensureRemoteControlServer().catch((error) => {
         console.error("[remote] desktop control endpoint failed", summarizeError(error));
       });
@@ -805,12 +800,6 @@ export class DesktopBackend {
       });
     }, COMMAND_LINK_DELAY_MS);
     timer.unref?.();
-  }
-
-  private flushPendingDeepLinks(): void {
-    if (this.pendingDeepLinks.length === 0) return;
-    const urls = this.pendingDeepLinks.splice(0);
-    for (const url of urls) this.openDeepLink(url);
   }
 
   private async forwardRemoteControlRequest(request: RemoteControlRequest): Promise<RemoteControlResponse> {

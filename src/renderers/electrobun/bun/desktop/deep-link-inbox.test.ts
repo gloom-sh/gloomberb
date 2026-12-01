@@ -1,0 +1,61 @@
+import { describe, expect, test } from "bun:test";
+import { createDeepLinkInbox, MAX_PENDING_DEEP_LINKS } from "./deep-link-inbox";
+
+const LAUNCH_LINK = "gloomberb://ticker/NVDA%3AXNAS?tab=financials";
+
+function mainWindow() {
+  let ready = false;
+  const opened: string[] = [];
+  const logs: string[] = [];
+  const inbox = createDeepLinkInbox({
+    deliver: (url) => {
+      if (!ready) return false;
+      opened.push(url);
+      return true;
+    },
+    log: (message) => logs.push(message),
+  });
+  return { inbox, opened, logs, ready: () => { ready = true; } };
+}
+
+describe("desktop deep link inbox", () => {
+  test("drops anything but a gloomberb: link, and logs it without its text", () => {
+    const { inbox, opened, logs, ready } = mainWindow();
+    ready();
+    // What a cold start handed over before the URL handler kept its string alive.
+    const rejected = ["-sfsymbols-has-fill-images", "", "https://gloom.sh/t/NVDA", "gloomberb", undefined, 42];
+    for (const raw of rejected) inbox.receive(raw);
+
+    expect(opened).toEqual([]);
+    expect(logs).toHaveLength(rejected.length);
+    expect(logs.join("\n")).not.toContain("sfsymbols");
+  });
+
+  test("the link that started the app opens once the main window is ready, exactly once", () => {
+    const { inbox, opened, logs, ready } = mainWindow();
+    inbox.receive(LAUNCH_LINK);
+    inbox.flush();
+    expect(opened).toEqual([]);
+
+    ready();
+    inbox.flush();
+    inbox.flush();
+    expect(opened).toEqual([LAUNCH_LINK]);
+    // The log names the kind of link, never its ticker or query.
+    expect(logs.join("\n")).toContain("gloomberb://ticker");
+    expect(logs.join("\n")).not.toContain("NVDA");
+
+    inbox.receive("gloomberb://ticker/AAPL");
+    expect(opened).toEqual([LAUNCH_LINK, "gloomberb://ticker/AAPL"]);
+  });
+
+  test("links that wait open oldest first, and the oldest goes once too many wait", () => {
+    const { inbox, opened, ready } = mainWindow();
+    const links = Array.from({ length: MAX_PENDING_DEEP_LINKS + 2 }, (_, index) => `gloomberb://ticker/T${index}`);
+    for (const link of links) inbox.receive(link);
+
+    ready();
+    inbox.flush();
+    expect(opened).toEqual(links.slice(2));
+  });
+});
