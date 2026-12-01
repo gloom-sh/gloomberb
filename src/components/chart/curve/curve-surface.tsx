@@ -268,6 +268,9 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
     {showChart ? <CompositeChart series={drawnSeries} panels={PANELS} width={totalWidth} height={chartHeight}
       navigable={false} showLegend={false} showTimeAxis xAxis={xAxis}
       formatAxisValue={axisFormat} cursorDate={cursorDate} onCursorDateChange={onCursorDateChange}
+      // The selected row's values are the readout under the chart; on the axis they sit only under the pointer,
+      // never at the right edge for a maturity at the left.
+      cursorValueTags={hovered != null}
       onActivate={onActivate} remoteKind="curve-chart" /> : null}
     {showChart ? <Box height={1} flexShrink={0} paddingX={1} flexDirection="row" overflow="hidden">
       {shownReadout.length ? shownReadout.map((part, index) => <Box key={index} flexDirection="row" flexShrink={index ? 0 : 1}>

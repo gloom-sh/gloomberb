@@ -36,6 +36,8 @@ export interface CompositePanelSurfaceProps {
   onCursorDateChange: (date: Date | null) => void;
   /** The cursor shown is another chart's, so the pointer's level is not part of it. */
   sharedCursor: boolean;
+  /** Each series' value at the cursor on the value axis (`CompositeChartProps.cursorValueTags`). */
+  cursorValueTags?: boolean;
   /** Positive positions move toward older observations. A gesture supplies the frame and origin it started from. */
   onPanViewport: (
     deltaPositions: number,

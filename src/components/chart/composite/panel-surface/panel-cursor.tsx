@@ -23,6 +23,8 @@ export interface PanelCursorView {
   pointerY: ValueStore<number | null>;
   keyboardDrag: KeyboardToolDrag | null;
   sharedCursor: boolean;
+  /** False leaves each series' value at the cursor off the value axis (`CompositeChartProps.cursorValueTags`). */
+  cursorValueTags?: boolean;
 }
 
 /** The crosshair over a panel, read by the parts that draw it, so a pointer move renders only them. */
@@ -138,9 +140,10 @@ export function PanelValueAxis({
   const { panel } = view;
   const { cellHeightPx = 18 } = useUiCapabilities();
   const { scene, pointerCursorYRatio } = usePanelCursor(view);
+  const tagged = view.cursorValueTags !== false;
   const seriesTags = useMemo(
-    () => resolveSeriesAxisTags(panel, scene, formatAxisValue).filter((tag) => tag.side === side),
-    [formatAxisValue, panel, scene, side],
+    () => tagged ? resolveSeriesAxisTags(panel, scene, formatAxisValue).filter((tag) => tag.side === side) : [],
+    [formatAxisValue, panel, scene, side, tagged],
   );
   // The pointer's value on the axes follows the level line it belongs to. A
   // keyboard or shared cursor draws no level line, so it has no level to

@@ -211,6 +211,7 @@ function ThemedCompositeChart({
   height,
   focused = false,
   cursorDate,
+  cursorValueTags,
   cursorLink,
   viewport,
   clipToViewport = false,
@@ -1241,6 +1242,7 @@ function ThemedCompositeChart({
           onActivate={activateFromPointer}
           onCursorDateChange={updateCursor}
           sharedCursor={showsSharedCursor}
+          cursorValueTags={cursorValueTags}
           onPanViewport={panViewport}
           onZoomViewport={zoomViewport}
           onSetViewport={setViewportRange}

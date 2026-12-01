@@ -30,16 +30,34 @@ export function hiddenTableColumnRows(columns: readonly TableWidthColumn[], item
   return itemCount > 0 && columns.some((column: TableWidthColumn & WithHiddenColumns) => column[HIDDEN_COLUMNS]?.length) ? 1 : 0;
 }
 
-function hiddenColumnNames(labels: readonly string[]): string {
+function hiddenColumnNameList(labels: readonly string[]): string[] {
   const counts = new Map<string, number>();
   for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
-  return [...counts].map(([label, count]) => count > 1 ? `${label} ×${count}` : label).join(", ");
+  return [...counts].map(([label, count]) => count > 1 ? `${label} ×${count}` : label);
 }
 
-export function hiddenTableColumnText(columns: readonly TableWidthColumn[]): string | null {
+function hiddenColumnNames(labels: readonly string[]): string {
+  return hiddenColumnNameList(labels).join(", ");
+}
+
+/**
+ * `2 hidden · OPEN INT, OI DATE`, or null where nothing is hidden. Given the
+ * cells it has, it names as many columns as fit whole and ends on `…`
+ * (`7 hidden · SETTLE 25 Nov, VS 1W…`), down to the count alone, so a narrow
+ * pane never shows a name cut short or a trailing comma.
+ */
+export function hiddenTableColumnText(columns: readonly TableWidthColumn[], width = Number.POSITIVE_INFINITY): string | null {
   const hidden = hiddenTableColumns(columns);
   if (!hidden.length) return null;
-  return `${hidden.length} hidden · ${hiddenColumnNames(hidden)}`;
+  const count = `${hidden.length} hidden`;
+  const names = hiddenColumnNameList(hidden);
+  const whole = `${count} · ${names.join(", ")}`;
+  if (displayWidth(whole) <= width) return whole;
+  for (let kept = names.length - 1; kept > 0; kept--) {
+    const cut = `${count} · ${names.slice(0, kept).join(", ")}…`;
+    if (displayWidth(cut) <= width) return cut;
+  }
+  return count;
 }
 
 /**

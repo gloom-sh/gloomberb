@@ -156,7 +156,7 @@ export function StatusBar() {
   };
 
   const hasMultipleLayouts = layouts.length > 1 || !!transientLayout;
-  const showTidyWindows = useMemo(() => shouldShowTidyWindows(layout), [layout])
+  const tidyWindowsWanted = useMemo(() => shouldShowTidyWindows(layout), [layout])
     && !transientLayout?.active
     && !!registry;
   const remoteRevisions = useSyncExternalStore(
@@ -210,10 +210,18 @@ export function StatusBar() {
         ...(group.collapsed ? [] : group.indexes.map((index) => layoutTab(index, nameWidth, activeCut))),
       ];
     });
-  const tidyWindowsKey = actionKey("tidy-windows");
+  const boundTidyWindowsKey = actionKey("tidy-windows");
+  const feedbackWidth = displayWidth(t("Feedback")) + 1;
+  // A narrow terminal (45 columns) keeps the widgets' room (the account's Log in, the delay clock) and the tab in
+  // front, its name to a length that still reads: Tidy Windows drops its key first, then leaves the bar, still on
+  // its key and in the command bar, rather than crush either.
+  const activeName = layouts[activeLayoutIdx]?.name ?? "";
+  const activeTabFloor = hasMultipleLayouts ? Math.min(activeName.length, LAYOUT_NAME_MIN) + 2 : 0;
+  const tidyRoom = termWidth - 1 - (TERMINAL_NEW_LAYOUT_LABEL.length + 1) - feedbackWidth - STATUS_WIDGET_COLUMNS - activeTabFloor;
+  const tidyWindowsKey = nativePaneChrome || terminalTidyWindowsLabel(boundTidyWindowsKey).length + 1 <= tidyRoom ? boundTidyWindowsKey : "";
+  const showTidyWindows = tidyWindowsWanted && (nativePaneChrome || terminalTidyWindowsLabel(tidyWindowsKey).length + 1 <= tidyRoom);
   const controlsWidth = (TERMINAL_NEW_LAYOUT_LABEL.length + 1)
     + (showTidyWindows ? terminalTidyWindowsLabel(tidyWindowsKey).length + 1 : 0);
-  const feedbackWidth = displayWidth(t("Feedback")) + 1;
   // In the terminal the tabs get what the row has left once New Layout, Tidy
   // Windows, Feedback and the widgets' columns are counted, and scroll past
   // that, so a long list of layouts never pushes those controls off screen.
@@ -222,9 +230,9 @@ export function StatusBar() {
   // On a narrow terminal the names are cut to fit the strip, each keeping
   // its start, down to a length that still reads; a strip that holds them at
   // none of those scrolls with the names whole, as every strip on a wider
-  // terminal does. Only the one in front is cut to the strip's width: its
-  // name to a few letters, then without its key. A scrolled strip showed the
-  // end of a name (`CIO` of `FX Desk - CIO`).
+  // terminal does. Only the one in front is cut to the strip's width: without
+  // its key first, a hint the name outranks, then its name to a few letters.
+  // A scrolled strip showed the end of a name (`CIO` of `FX Desk - CIO`).
   const overflowsAt = (width: number) => !nativePaneChrome && tabsWidthOf(savedLayoutTabsAt(width)) > tabsRoom;
   let nameWidth = LAYOUT_NAME_MAX;
   if (termWidth < NARROW_STATUS_BAR_COLUMNS) {
@@ -234,8 +242,7 @@ export function StatusBar() {
   const activeCut: ActiveTabCut = { nameWidth, key: true };
   const activeTooWide = () => !nativePaneChrome && !!layouts[activeLayoutIdx]
     && layoutTab(activeLayoutIdx, nameWidth, activeCut).label.length + 2 > tabsRoom;
-  while (activeTooWide() && activeCut.nameWidth > 3) activeCut.nameWidth -= 1;
-  if (activeTooWide()) Object.assign(activeCut, { key: false, nameWidth });
+  if (activeTooWide()) activeCut.key = false;
   while (activeTooWide() && activeCut.nameWidth > 1) activeCut.nameWidth -= 1;
   const savedLayoutTabs = savedLayoutTabsAt(nameWidth, activeCut);
   const transientKey = transientLayout?.shortcutActionId ? actionKey(transientLayout.shortcutActionId) : "";
