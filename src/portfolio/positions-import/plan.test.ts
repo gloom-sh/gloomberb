@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createDefaultConfig } from "../../types/config";
+import type { InstrumentSearchResult } from "../../types/instrument";
 import type { Portfolio } from "../../types/ticker";
 import { createTestTicker } from "../../test-support/ticker";
 import { parsePositionsFile } from "./parse";
 import { positionsImportStatus } from "./describe";
+import { brokerVenueCodes, chooseIsinListing, type IsinListingHints } from "./listing";
 import { applyPositionsImportPlan, buildPositionsImportPlan, replaceRefusal, type ImportSymbolResolution } from "./plan";
 
 const NOW = new Date("2025-02-01T12:00:00Z");
@@ -90,4 +92,79 @@ test("merge says what it does to a holding: lots made one, a new cost, or nothin
     ["MSFT", "new cost", []],
     ["KO", "unchanged", []],
   ]);
+});
+
+describe("the listing of a position named by ISIN", () => {
+  const WORLD = "IE00B4L5Y983";
+  const listing = (symbol: string, exchange: string, currency: string, extra: Partial<InstrumentSearchResult> = {}): InstrumentSearchResult => ({
+    providerId: "test", symbol, name: "iShares Core MSCI World UCITS ETF", exchange, type: "ETF", currency, ...extra,
+  });
+  const world = [listing("IWDA", "AMS", "USD"), listing("EUNL", "XETRA", "EUR"), listing("SWDA", "LSE", "GBp"), listing("IWDA", "LSE", "USD")];
+  const hints = (given: Partial<IsinListingHints>): IsinListingHints => ({ exchange: null, listingCurrency: null, costCurrency: null, ticker: null, ...given });
+  const picked = (result: ReturnType<typeof chooseIsinListing>) => result.kind === "listing" ? `${result.result.symbol}:${result.result.exchange}` : result;
+
+  test("the venue the file names, by a broker's own code or name; a venue no listing is on stands for the next", () => {
+    expect(brokerVenueCodes("EAM")).toEqual(["AMS"]);
+    expect(brokerVenueCodes("NDQ")).toEqual(["NASDAQ"]);
+    expect(brokerVenueCodes("Börse Stuttgart")).toEqual(["XSTU", "XETRA", "FWB2"]);
+    expect(brokerVenueCodes("NASDAQ GS")).toEqual(["NASDAQ"]);
+    expect(brokerVenueCodes("Mars")).toEqual([]);
+
+    const amsterdam = chooseIsinListing(WORLD, world, hints({ exchange: "EAM" }));
+    expect(picked(amsterdam)).toBe("IWDA:AMS");
+    expect(amsterdam.kind === "listing" && amsterdam.note).toBe("from ISIN IE00B4L5Y983, on Euronext Amsterdam, as the file says (4 listings)");
+    const tradegate = chooseIsinListing(WORLD, world, hints({ exchange: "Tradegate" }));
+    expect(picked(tradegate)).toBe("EUNL:XETRA");
+    expect(tradegate.kind === "listing" && tradegate.note).toContain("on Xetra for the file's Tradegate");
+    // Two lines on one venue: the listing currency tells them apart.
+    expect(picked(chooseIsinListing(WORLD, world, hints({ exchange: "London Stock Exchange", listingCurrency: "GBP" })))).toBe("SWDA:LSE");
+  });
+
+  test("else the ticker, the listing's currency, the cost's currency, the home listing; else a choice, never a guess", () => {
+    expect(picked(chooseIsinListing(WORLD, world, hints({ ticker: "SWDA" })))).toBe("SWDA:LSE");
+    expect(picked(chooseIsinListing(WORLD, world, hints({ listingCurrency: "EUR" })))).toBe("EUNL:XETRA");
+    // Pence are the pound's: a cost in GBP is the London line in GBp.
+    expect(picked(chooseIsinListing(WORLD, world, hints({ costCurrency: "GBP" })))).toBe("SWDA:LSE");
+    const usd = chooseIsinListing(WORLD, world, hints({ listingCurrency: "USD" }));
+    expect(usd.kind === "choose" && [usd.reason, usd.results.map((row) => row.exchange)]).toEqual(["2 listings in USD: choose one", ["AMS", "LSE"]]);
+    const none = chooseIsinListing(WORLD, world, hints({}));
+    expect(none.kind === "choose" && none.reason).toBe("4 listings for ISIN IE00B4L5Y983: choose one");
+
+    // A company's home listing when the file says nothing; a US over-the-counter copy only when the file names that market.
+    const apple = [
+      listing("AAPL", "NASDAQ", "USD", { homeListing: true }), listing("APC", "XETRA", "EUR"), listing("AAPL", "OTC", "USD"),
+    ];
+    expect(picked(chooseIsinListing("US0378331005", apple, hints({})))).toBe("AAPL:NASDAQ");
+    expect(picked(chooseIsinListing("US0378331005", apple, hints({ exchange: "Tradegate", costCurrency: "EUR" })))).toBe("APC:XETRA");
+    // The one listing search knows needs no note.
+    expect(chooseIsinListing("FR0000120271", [listing("TTE", "EPA", "EUR")], hints({}))).toMatchObject({ kind: "listing", note: null });
+    expect(chooseIsinListing("FR0000120271", [], hints({}))).toEqual({ kind: "none" });
+  });
+
+  test("a position waiting on its listing is skipped until one is picked, and a replace keeps the holding its ISIN names", () => {
+    const iwda = createTestTicker("IWDA", "iShares Core MSCI World", { exchange: "AMS", currency: "USD", isin: WORLD });
+    const eunl = createTestTicker("EUNL", "iShares Core MSCI World", { exchange: "XETRA", currency: "EUR", isin: WORLD });
+    const sap = createTestTicker("SAP", "SAP SE", { exchange: "XETRA", currency: "EUR" });
+    const file = parsePositionsFile("Bezeichnung;ISIN;Stück;Kaufkurs in EUR\niShares Core MSCI World;IE00B4L5Y983;10;80,10\nSAP SE;DE0007164600;5;118,45\n", NOW);
+    const resolutions = new Map<string, ImportSymbolResolution>([
+      [WORLD, { choices: [{ ticker: iwda, detail: "Euronext Amsterdam · USD" }, { ticker: eunl, detail: "Xetra · EUR" }], reason: "2 listings for ISIN IE00B4L5Y983: choose one" }],
+      ["DE0007164600", { ticker: sap }],
+    ]);
+    const open = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "merge" });
+    expect(open.rows.map((row) => row.ticker.metadata.ticker)).toEqual(["SAP"]);
+    expect(open.choices.map((choice) => [choice.key, choice.label, choice.shares, choice.picked])).toEqual([[WORLD, WORLD, 10, undefined]]);
+    expect(open.skipped.map((row) => [row.label, row.kind, row.reason])).toEqual([[WORLD, "choose", "2 listings for ISIN IE00B4L5Y983: choose one"]]);
+
+    const chosen = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "merge", picks: new Map([[WORLD, eunl]]) });
+    expect(chosen.rows.map((row) => [row.ticker.metadata.ticker, row.shares, row.avgCost, row.currency])).toEqual([["EUNL", 10, 80.1, "EUR"], ["SAP", 5, 118.45, "EUR"]]);
+    expect(chosen.choices[0]!.picked).toBe(eunl);
+    const left = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "merge", picks: new Map([[WORLD, null]]) });
+    expect(left.skipped.map((row) => row.reason)).toEqual(["no listing chosen"]);
+
+    // Replacing a portfolio that holds the fund under another line keeps it while its listing is not chosen.
+    const held = createTestTicker("SWDA", "iShares Core MSCI World", { exchange: "LSE", currency: "GBp", isin: WORLD, portfolios: ["main"], positions: [lot(3, 70, "GBP")] });
+    const replace = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [held], mode: "replace" });
+    expect([replace.kept.map((ticker) => ticker.metadata.ticker), replace.removed]).toEqual([["SWDA"], []]);
+    expect(replaceRefusal(replace)).toBe("Replace needs every position in the file, and 1 of the file's positions could not be imported (IE00B4L5Y983). Merge instead, or choose its listing.");
+  });
 });

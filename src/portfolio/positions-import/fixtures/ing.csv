@@ -1,0 +1,11 @@
+Depotbewertung
+Depot;Direkt-Depot
+Datum;01.12.2026
+
+Stand;01.12.2026 10:00
+
+ISIN;Wertpapiername;Stück/Nominale;Einheitskennzeichen;Einstandskurs;Währung;Einstandswert;Währung;Bewertungskurs;Währung;Zeit;Handelsplatz;Kurswert;Währung;Gewinn/Verlust;Währung;Gewinn/Verlust (%)
+IE00B4L5Y983;iShares Core MSCI World UCITS ETF;45;Stück;80,1;EUR;3.604,50;EUR;98,51;EUR;30.11.2026 17:30;Xetra;4.432,95;EUR;828,45;EUR;22,98
+US0378331005;Apple Inc.;8;Stück;155,25;EUR;1.242,00;EUR;201,10;EUR;30.11.2026 22:00;Tradegate;1.608,80;EUR;366,80;EUR;29,53
+DE0001102614;Bundesrep.Deutschland Anl.v.2019(2029);1.000,00;Nominale;98,40;%;984,00;EUR;100,02;%;30.11.2026 17:30;Frankfurt;1.000,20;EUR;16,20;EUR;1,65
+Summe;;;;;;5.830,50;EUR;;;;;7.041,95;EUR;1.211,45;EUR;20,78

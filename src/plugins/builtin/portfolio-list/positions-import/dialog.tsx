@@ -15,6 +15,7 @@ import {
 import { DialogActions } from "../../../../components/ui/dialog-actions";
 import { fitDialogWidth } from "../../../../components/ui/frame";
 import { t, tf } from "../../../../i18n";
+import { formatMarketQuantity } from "../../../../market-data/market/format";
 import {
   morePositionsLine,
   moreSkippedLine,
@@ -29,6 +30,7 @@ import {
   buildPositionsImportPlan,
   replaceRefusal,
   summarizePositionsImport,
+  type PositionsImportChoice,
   type PositionsImportMode,
   type PositionsImportPlan,
   type PositionsImportRow,
@@ -39,10 +41,13 @@ import type { Portfolio, TickerRecord } from "../../../../types/ticker";
 import { Box, ScrollBox, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../../ui";
 import { useDialogKeyboard, type PromptContext } from "../../../../ui/dialog";
 import { errorMessage } from "../../../../utils/errors";
-import { canonicalExchange } from "../../../../utils/exchanges";
+import { logFailure } from "../../../../utils/log-failure";
+import { canonicalExchange, displayTickerKey } from "../../../../utils/exchanges";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { wrapTextLines } from "../../../../utils/text-wrap";
 import type { PositionSymbolLookup } from "./lookup";
+
+const chooseFailed = logFailure("portfolio-list.positions-import", "Choose listings failed");
 
 /** The body's width in cells: the positions table's six columns and a name that reads. */
 export const POSITIONS_IMPORT_DIALOG_COLUMNS = 88;
@@ -83,10 +88,13 @@ export interface PositionsImportDialogProps extends PromptContext<boolean> {
   confirm: (request: PositionsImportConfirmation) => Promise<boolean>;
   /** Saves the plan; a throw is shown in the dialog, which stays open. */
   commit: (plan: PositionsImportPlan, lookup: PositionSymbolLookup, target: PositionsImportTarget) => Promise<void>;
+  /** Asks which listing a position is: one of its options, null to skip it, undefined to stop asking. */
+  pickListing: (choice: PositionsImportChoice) => Promise<TickerRecord | null | undefined>;
 }
 
 type PositionColumn = DataTableColumn & { id: "ticker" | "name" | "shares" | "cost" | "currency" | "bought" | "status" };
 type SkippedColumn = DataTableColumn & { id: "line" | "row" | "reason" };
+type ChoiceColumn = DataTableColumn & { id: "line" | "row" | "name" | "shares" | "listing" };
 
 function positionsCount(count: number): string {
   return count === 1 ? t("1 position") : tf("{count} positions", { count });
@@ -146,7 +154,7 @@ function replaceConfirmation(plan: PositionsImportPlan, portfolioName: string, h
  * whether the file merges into it or replaces it. Nothing is saved until
  * Import.
  */
-export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, confirm, commit }: PositionsImportDialogProps) {
+export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, confirm, commit, pickListing }: PositionsImportDialogProps) {
   const colors = useThemeColors();
   const { nativePaneChrome: desktop } = useUiCapabilities();
   const viewport = useViewport();
@@ -157,6 +165,9 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // The listings chosen for positions that trade in several places, by their lookup key; null skips one.
+  const [picks, setPicks] = useState<ReadonlyMap<string, TickerRecord | null>>(() => new Map());
+  const [choosing, setChoosing] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -175,10 +186,33 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     holdings: target === "new" ? [] : preview.existing?.holdings ?? [],
     mode: target === "replace" ? "replace" : "merge",
     baseCurrency: preview.baseCurrency,
-  }) : null, [lookup, portfolio, preview, target]);
+    picks,
+  }) : null, [lookup, picks, portfolio, preview, target]);
   const heldCount = preview.existing?.holdings.length ?? 0;
   const refusal = plan && target === "replace" ? replaceRefusal(plan) : null;
-  const ready = !!plan && plan.rows.length > 0 && !refusal && !busy && !confirming;
+  const ready = !!plan && plan.rows.length > 0 && !refusal && !busy && !confirming && !choosing;
+  const unchosen = plan?.choices.filter((choice) => choice.picked === undefined).length ?? 0;
+
+  // Asks for each listing not chosen yet, or for every one again once all are; Esc in one stops there.
+  const chooseListings = useCallback(async () => {
+    if (!plan || plan.choices.length === 0 || busy || confirming || choosing) return;
+    const open = plan.choices.filter((choice) => choice.picked === undefined);
+    setChoosing(true);
+    setSaveError(null);
+    try {
+      let next = picks;
+      for (const choice of open.length > 0 ? open : plan.choices) {
+        const picked = await pickListing(choice);
+        if (picked === undefined) break;
+        next = new Map(next).set(choice.key, picked);
+        setPicks(next);
+      }
+    } catch (error) {
+      setSaveError(errorMessage(error, t("Could not complete that action.")));
+    } finally {
+      setChoosing(false);
+    }
+  }, [busy, choosing, confirming, pickListing, picks, plan]);
 
   const submit = useCallback(async () => {
     if (!plan || !lookup || !ready) return;
@@ -212,8 +246,8 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
 
   const bindings = useKeybindings();
   useDialogKeyboard((event) => {
-    // The replace's confirm answers its own keys.
-    if (confirming) return;
+    // The replace's confirm and the listing choice answer their own keys.
+    if (confirming || choosing) return;
     if (event.name === "escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -224,6 +258,12 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
       event.preventDefault();
       event.stopPropagation();
       void submit();
+      return;
+    }
+    if (isPlainKey(event, "c") && plan && plan.choices.length > 0) {
+      event.preventDefault();
+      event.stopPropagation();
+      chooseListings().catch(chooseFailed);
       return;
     }
     const page = Math.max(1, (scrollRef.current?.viewport?.height ?? 10) - 1);
@@ -254,6 +294,13 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     ...dated ? [{ id: "bought" as const, label: t("Bought"), width: 11, align: "left" as const }] : [],
     { id: "status", label: t("Status"), width: 11, align: "left" },
   ], [dated, priced]);
+  const choiceColumns = useMemo<ChoiceColumn[]>(() => [
+    { id: "line", label: t("Line"), width: 5, align: "right" },
+    { id: "row", label: t("Row"), width: 13, align: "left" },
+    { id: "name", label: t("Name"), width: 14, align: "left", flexGrow: 1 },
+    { id: "shares", label: t("Shares"), width: 10, align: "right" },
+    { id: "listing", label: t("Listing"), width: 13, align: "left" },
+  ], []);
   const skippedColumns = useMemo<SkippedColumn[]>(() => [
     { id: "line", label: t("Line"), width: 5, align: "right" },
     { id: "row", label: t("Row"), width: 24, align: "left" },
@@ -270,6 +317,24 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
       case "currency": return { text: row.currency, color: colors.textDim };
       case "bought": return { text: row.dateAcquired ?? "", color: colors.textDim };
       case "status": return { text: positionsImportStatus(row), color: row.heldShares === null ? colors.positive : colors.textDim };
+    }
+  }, [colors]);
+  const renderChoice = useCallback((choice: PositionsImportChoice, column: ChoiceColumn): DataTableCell => {
+    switch (column.id) {
+      case "line": return { text: String(choice.line), color: colors.textMuted, value: choice.line };
+      case "row": return { text: choice.label, color: colors.textBright };
+      case "name": return { text: choice.description ?? "", color: colors.text };
+      case "shares": return { text: formatMarketQuantity(choice.shares), color: colors.text, value: choice.shares };
+      case "listing":
+        if (choice.picked) {
+          // The venue is the choice: it stays in the text, where a fitted column keeps it, not in a note it can drop.
+          const venue = canonicalExchange(choice.picked.metadata.exchange);
+          const ticker = displayTickerKey(choice.picked.metadata.ticker);
+          return venue && !ticker.includes(":")
+            ? { text: `${ticker} ${venue}`, keepEnd: ` ${venue}`, color: colors.positive }
+            : { text: ticker, color: colors.positive };
+        }
+        return { text: choice.picked === null ? t("skipped") : tf("{count} to choose", { count: choice.options.length }), color: choice.picked === null ? colors.textMuted : colors.warning };
     }
   }, [colors]);
   const renderSkipped = useCallback((row: SkippedFileRow, column: SkippedColumn): DataTableCell => {
@@ -296,13 +361,23 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   ] : [];
   // A refused replace says why instead of what it would do.
   const headline = plan && !refusal ? planHeadline(plan, target, portfolio.name) : null;
-  const status = lookupError ?? (plan && plan.rows.length === 0 ? t("None of the file's positions can be imported.") : refusal);
+  // With listings still to choose, nothing to import yet is not a failure.
+  const status = lookupError ?? (plan && plan.rows.length === 0 && unchosen === 0 ? t("None of the file's positions can be imported.") : refusal);
   const symbolCount = preview.file.positions.length;
   // Each table lists its first rows: a long one is drawn whole, row by row, and the rest are counted.
   const shownPositions = plan ? plan.rows.slice(0, PREVIEW_ROWS_SHOWN) : [];
   const morePositions = plan ? morePositionsLine(plan.rows.length) : null;
-  const shownSkipped = plan ? plan.skipped.slice(0, PREVIEW_ROWS_SHOWN) : [];
-  const moreSkipped = plan ? moreSkippedLine(plan.skipped.length) : null;
+  // A position waiting on its listing is listed under the choice, not again as skipped.
+  const skippedRows = plan ? plan.skipped.filter((row) => row.kind !== "choose") : [];
+  const shownSkipped = skippedRows.slice(0, PREVIEW_ROWS_SHOWN);
+  const moreSkipped = plan ? moreSkippedLine(skippedRows.length) : null;
+  const choices = plan?.choices ?? [];
+  const choiceNote = unchosen > 0
+    ? unchosen === 1
+      ? t("1 position trades in several places and the file does not say where: choose its listing, or skip it.")
+      : tf("{count} positions trade in several places and the file does not say where: choose each one's listing, or skip it.", { count: unchosen })
+    : null;
+  const chooseLabel = unchosen > 0 ? t("Choose listings...") : t("Change listings...");
 
   const body = (
     <Box flexDirection="column">
@@ -336,7 +411,40 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
           {notices.map((notice) => <Notice key={notice}>{notice}</Notice>)}
         </Box>
       )}
-      {plan && plan.skipped.length > 0 && (
+      {choices.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          <SectionHeading title={t("Choose a listing")} />
+          {choiceNote && <Text fg={colors.textDim} wrapText>{choiceNote}</Text>}
+          <Box flexDirection="column" height={desktop ? undefined : tableRows(choices.length)}>
+            <DataTableView<PositionsImportChoice, ChoiceColumn>
+              columns={choiceColumns}
+              items={choices}
+              selection={{ kind: "none" }}
+              rootWidth={tableWidth}
+              rootHeight={tableRows(choices.length)}
+              horizontalPadding={0}
+              virtualize={false}
+              fitRows
+              sortColumnId={null}
+              sortDirection="asc"
+              getItemKey={(choice) => choice.key}
+              renderCell={renderChoice}
+              emptyStateTitle="Nothing to choose"
+            />
+          </Box>
+          <Box flexDirection="row" marginTop={desktop ? undefined : 1} style={desktop ? { marginTop: "var(--gloom-space-sm)" } : undefined}>
+            <Button
+              label={chooseLabel}
+              variant="secondary"
+              desktopShortcut="C"
+              disabled={busy || confirming}
+              pending={choosing}
+              onPress={() => { chooseListings().catch(chooseFailed); }}
+            />
+          </Box>
+        </Box>
+      )}
+      {skippedRows.length > 0 && (
         <Box flexDirection="column" marginTop={1}>
           <SectionHeading title={t("Skipped")} />
           <Box flexDirection="column" height={desktop ? undefined : tableRows(shownSkipped.length)}>
@@ -416,12 +524,14 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
     + (status ? wrapTextLines(status, contentWidth).length : 0)
     + (plan && plan.rows.length > 0 ? 1 + tableRows(shownPositions.length) + (morePositions ? 1 : 0) : 0)
     + (noticeRows > 0 ? 1 + noticeRows : 0)
-    + (plan && plan.skipped.length > 0 ? 2 + tableRows(shownSkipped.length) + (moreSkipped ? 1 : 0) : 0);
+    + (choices.length > 0 ? 2 + (choiceNote ? wrapTextLines(choiceNote, contentWidth).length : 0) + tableRows(choices.length) + 2 : 0)
+    + (skippedRows.length > 0 ? 2 + tableRows(shownSkipped.length) + (moreSkipped ? 1 : 0) : 0);
   const fixedRows = TERMINAL_CHROME_ROWS + (targetControl ? 3 : 0) + (saveError ? 1 + wrapTextLines(saveError, contentWidth).length : 0);
   const shownRows = Math.max(1, Math.min(bodyRows, viewport.height - 2 - fixedRows));
   const keyLine = [
     ...preview.existing ? [t("←→ target")] : [],
     ...bodyRows > shownRows ? [t("↑↓ scroll")] : [],
+    ...choices.length > 0 ? [t("c choose listing")] : [],
     target === "replace" ? t("Enter replace") : t("Enter import"),
     t("Esc cancel"),
   ].join(" · ");

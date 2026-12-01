@@ -1,0 +1,170 @@
+/**
+ * Which listing a position a file names by ISIN is: an ISIN is the security,
+ * and the same security trades on several exchanges in several currencies
+ * (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in
+ * London). The venue or currency the file names picks the listing; else the
+ * company's home listing does; else the person importing chooses. Nothing is
+ * picked that the file and the search rows do not settle, and every pick
+ * among several listings says why.
+ */
+import { parseListingWithdrawal } from "../../market-data/quotes/delisting";
+import type { InstrumentSearchResult } from "../../types/instrument";
+import { resolveCurrencyUnit } from "../../utils/currency-units";
+import { canonicalExchange, exchangeCodeVenues, exchangeName, isKnownExchangeCode, isUsOtcVenue } from "../../utils/exchanges";
+
+/** German venues no search row lists (Tradegate, Lang & Schwarz, gettex), read as the German listing: Xetra, else Frankfurt. */
+const GERMAN = ["XETRA", "FWB2"] as const;
+
+/**
+ * Venues as brokers write them, by name or by their own codes (DEGIRO's NDQ
+ * and EAM), and the venue codes they are, in the order a listing is looked
+ * for. Spellings the exchange table reads already (XETRA, EPA, XPAR) need no
+ * entry.
+ */
+const BROKER_VENUES: Readonly<Record<string, readonly string[]>> = {
+  NDQ: ["NASDAQ"], NAS: ["NASDAQ"], NSQ: ["NASDAQ"], NSY: ["NYSE"], NYS: ["NYSE"], ASE: ["AMEX"],
+  XET: ["XETRA"], EAM: ["AMS"], EBR: ["BRU"], ELI: ["LIS"], MIL: ["BIT"], TDG: GERMAN, FRA: ["FWB2"],
+  OMX: ["SFB"], HSE: ["HEL"], MAD: ["MCE"], MCE: ["MCE"], BME: ["MCE"], SIBE: ["MCE"],
+  FRANKFURT: ["FWB2"], "BORSE FRANKFURT": ["FWB2"], "FRANKFURT STOCK EXCHANGE": ["FWB2"], "FRANKFURTER WERTPAPIERBORSE": ["FWB2"],
+  TRADEGATE: GERMAN, "TRADEGATE EXCHANGE": GERMAN, TGAT: GERMAN, "LS EXCHANGE": GERMAN, "LANG & SCHWARZ": GERMAN,
+  "LANG UND SCHWARZ": GERMAN, "L&S": GERMAN, LSX: GERMAN, QUOTRIX: GERMAN, BAADER: GERMAN, DIREKTHANDEL: GERMAN,
+  AUSSERBORSLICH: GERMAN, GETTEX: ["MUNICH", ...GERMAN], MUNCHEN: ["MUNICH", ...GERMAN], MUNICH: ["MUNICH", ...GERMAN],
+  STUTTGART: ["XSTU", ...GERMAN], "BORSE STUTTGART": ["XSTU", ...GERMAN], DUSSELDORF: ["XDUS", ...GERMAN],
+  HAMBURG: ["XHAM", ...GERMAN], HANNOVER: ["HANOVER", ...GERMAN], BERLIN: ["XBER", ...GERMAN],
+  PARIS: ["EPA"], "EURONEXT PARIS": ["EPA"], AMSTERDAM: ["AMS"], "EURONEXT AMSTERDAM": ["AMS"],
+  BRUSSELS: ["BRU"], BRUXELLES: ["BRU"], BRUSSEL: ["BRU"], "EURONEXT BRUSSELS": ["BRU"],
+  LISBON: ["LIS"], LISBOA: ["LIS"], "EURONEXT LISBON": ["LIS"],
+  MILAN: ["BIT"], MILANO: ["BIT"], "BORSA ITALIANA": ["BIT"], "EURONEXT MILAN": ["BIT"], MTA: ["BIT"], ETFPLUS: ["BIT"],
+  OSLO: ["OSL"], "EURONEXT OSLO": ["OSL"], LONDON: ["LSE"], "LONDON STOCK EXCHANGE": ["LSE"],
+  SIX: ["SWX"], "SIX SWISS EXCHANGE": ["SWX"], ZURICH: ["SWX"], WIEN: ["VIE"], VIENNA: ["VIE"], "WIENER BORSE": ["VIE"],
+  MADRID: ["MCE"], "BOLSA DE MADRID": ["MCE"], "MERCADO CONTINUO": ["MCE"],
+  STOCKHOLM: ["SFB"], COPENHAGEN: ["CPH"], KOBENHAVN: ["CPH"], HELSINKI: ["HEL"], WARSAW: ["WSE"], WARSZAWA: ["WSE"],
+  "NEW YORK": ["NYSE"], "NEW YORK STOCK EXCHANGE": ["NYSE"], "NYSE ARCA": ["ARCA"], "NYSE AMERICAN": ["AMEX"],
+};
+
+/**
+ * The venue codes a broker's exchange cell names, in the order a listing is
+ * looked for: Tradegate is the German listing, Xetra first. Empty for a venue
+ * no code is known for.
+ */
+export function brokerVenueCodes(text: string | null | undefined): string[] {
+  return readBrokerVenue(text).codes;
+}
+
+/** The venue codes a broker's exchange cell names, and whether the first is that venue itself rather than one standing in for it. */
+function readBrokerVenue(text: string | null | undefined): { codes: string[]; own: boolean } {
+  const name = (text ?? "").normalize("NFKD").replace(/\p{M}/gu, "").replace(/ß/g, "SS").toUpperCase().replace(/\s+/g, " ").trim();
+  if (!name) return { codes: [], own: false };
+  const known = (code: string) => isKnownExchangeCode(code) || exchangeCodeVenues(code).some((venue) => venue !== code);
+  const read = (spelling: string): { codes: string[]; own: boolean } => {
+    const listed = BROKER_VENUES[spelling];
+    if (listed) return { codes: [...listed], own: listed !== GERMAN };
+    return { codes: known(spelling) ? exchangeCodeVenues(spelling) : [], own: true };
+  };
+  const whole = read(name);
+  // NASDAQ GS, Xetra (EUR), NYSE / Arca: the name before its qualifier.
+  return whole.codes.length ? whole : read(name.split(/[\s(/,-]/)[0] ?? "");
+}
+
+export interface IsinListingHints {
+  /** The venue the file names, as it writes it. */
+  exchange: string | null;
+  /** The currency the file says the listing trades in. */
+  listingCurrency: string | null;
+  /** The currency the file's cost is in, which an account abroad keeps in its own currency: the weaker hint. */
+  costCurrency: string | null;
+  /** The ticker the file writes beside the ISIN. */
+  ticker: string | null;
+}
+
+export type IsinListing =
+  | { kind: "listing"; result: InstrumentSearchResult; note: string | null }
+  | { kind: "choose"; results: InstrumentSearchResult[]; reason: string }
+  | { kind: "none" };
+
+/** The venue a search row is a listing on: the primary exchange when a broker routes through SMART. */
+function venueOf(row: Pick<InstrumentSearchResult, "exchange" | "primaryExchange">): string {
+  return canonicalExchange(row.exchange === "SMART" ? row.primaryExchange || row.exchange : row.exchange || row.primaryExchange || "");
+}
+
+function majorCurrency(code: string | null | undefined): string {
+  return resolveCurrencyUnit(code ?? "").currency;
+}
+
+/** A ticker without its venue's suffix or marks: ASML.AS is ASML, BRK/B is BRK. */
+function tickerRoot(symbol: string): string {
+  return symbol.toUpperCase().split(/[.:\s/-]/)[0] ?? "";
+}
+
+/** The listings in the order they are offered: the home listing, then by venue. */
+function ordered(rows: readonly InstrumentSearchResult[], currency: string | null): InstrumentSearchResult[] {
+  const rank = (row: InstrumentSearchResult) => (row.homeListing === true ? 0 : 2) + (currency && majorCurrency(row.currency) === currency ? 0 : 1);
+  return [...rows].sort((left, right) => rank(left) - rank(right) || venueOf(left).localeCompare(venueOf(right)));
+}
+
+/**
+ * The listing of `isin` the file means, from the rows a search for the ISIN
+ * found: the venue it names, else the ticker it writes, else the currency it
+ * says the listing trades in, else the cost's currency, else the company's
+ * home listing. A choice when those leave several, none when search found
+ * none that trades. US over-the-counter copies of a foreign share count only
+ * when the file names that market.
+ */
+export function chooseIsinListing(isin: string, rows: readonly InstrumentSearchResult[], hints: IsinListingHints): IsinListing {
+  const { codes: venues, own } = readBrokerVenue(hints.exchange);
+  const seen = new Set<string>();
+  const candidates = rows.filter((row) => {
+    const venue = venueOf(row);
+    if (!row.symbol || !venue || row.delisting || parseListingWithdrawal(row.withdrawal)) return false;
+    if (isUsOtcVenue(venue) && !venues.includes(venue)) return false;
+    const key = `${row.symbol.toUpperCase()}:${venue}`;
+    return !seen.has(key) && !!seen.add(key);
+  });
+  if (candidates.length === 0) return { kind: "none" };
+  const several = candidates.length > 1;
+  const listingCurrency = hints.listingCurrency ? majorCurrency(hints.listingCurrency) : null;
+  const costCurrency = hints.costCurrency ? majorCurrency(hints.costCurrency) : null;
+  const pick = (result: InstrumentSearchResult, why: string): IsinListing => ({
+    kind: "listing", result, note: several ? `from ISIN ${isin}, ${why} (${candidates.length} listings)` : null,
+  });
+  const choose = (results: InstrumentSearchResult[], scope: string): IsinListing => ({
+    kind: "choose", results: ordered(results, listingCurrency ?? costCurrency), reason: `${results.length} listings ${scope}: choose one`,
+  });
+  const byTicker = (list: readonly InstrumentSearchResult[]) => hints.ticker
+    ? list.filter((row) => tickerRoot(row.symbol) === tickerRoot(hints.ticker!))
+    : [];
+  const inCurrency = (list: readonly InstrumentSearchResult[], code: string | null) => code
+    ? list.filter((row) => majorCurrency(row.currency) === code)
+    : [];
+
+  // The venue the file names; for one no listing is on (Tradegate), the next it stands for (Xetra).
+  for (const [index, venue] of venues.entries()) {
+    const onVenue = candidates.filter((row) => venueOf(row) === venue);
+    if (onVenue.length === 0) continue;
+    const why = index === 0 && own ? `on ${exchangeName(venue)}, as the file says` : `on ${exchangeName(venue)} for the file's ${hints.exchange}`;
+    if (onVenue.length === 1) return pick(onVenue[0]!, why);
+    const narrowed = [byTicker(onVenue), inCurrency(onVenue, listingCurrency)].find((list) => list.length === 1);
+    if (narrowed) return pick(narrowed[0]!, why);
+    return choose(onVenue, `on ${exchangeName(venue)}`);
+  }
+  const ticker = byTicker(candidates);
+  if (ticker.length === 1) return pick(ticker[0]!, `the listing of ${hints.ticker}`);
+  const pool = ticker.length > 1 ? ticker : candidates;
+  for (const code of [listingCurrency, costCurrency]) {
+    const listed = inCurrency(pool, code);
+    if (listed.length === 1) return pick(listed[0]!, `its listing in ${code}`);
+    if (listed.length === 0) continue;
+    const home = listed.filter((row) => row.homeListing === true);
+    if (home.length === 1) return pick(home[0]!, `its home listing, in ${code}`);
+    return choose(listed, `in ${code}`);
+  }
+  const home = pool.filter((row) => row.homeListing === true);
+  if (home.length === 1) return pick(home[0]!, `its home listing on ${exchangeName(venueOf(home[0]!))}`);
+  if (pool.length === 1) return pick(pool[0]!, `the listing of ${hints.ticker}`);
+  return choose(pool, `for ISIN ${isin}`);
+}
+
+/** How a listing is told apart from the others of its security: its venue and currency. */
+export function listingChoiceDetail(row: Pick<InstrumentSearchResult, "exchange" | "primaryExchange" | "currency">): string {
+  return [exchangeName(venueOf(row)), row.currency].filter(Boolean).join(" · ");
+}

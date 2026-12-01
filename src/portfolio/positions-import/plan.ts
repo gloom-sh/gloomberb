@@ -24,13 +24,37 @@ import {
   setManualPortfolioPosition,
   type SetManualPortfolioPositionInput,
 } from "../mutations";
-import { isUsBrokerLayout, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
+import { isUsBrokerLayout, readIsin, type FilePosition, type PositionsFile, type PositionsLayoutId, type SkipKind, type SkippedFileRow } from "./parse";
 
 /** Merge keeps the holdings the file does not list; replace removes them. */
 export type PositionsImportMode = "merge" | "replace";
 
-/** A file symbol's listing, or why it has none. */
-export type ImportSymbolResolution = { ticker: TickerRecord; notes?: readonly string[] } | { error: string };
+/** A listing a position could be, as a choice offers it: Euronext Amsterdam · EUR. */
+export interface ListingOption {
+  ticker: TickerRecord;
+  detail: string;
+}
+
+/** A file symbol's listing, the listings to choose from (an ISIN that trades in several places), or why it has none. */
+export type ImportSymbolResolution =
+  | { ticker: TickerRecord; notes?: readonly string[] }
+  | { error: string }
+  | { choices: readonly ListingOption[]; reason: string };
+
+/** A position whose listing is the importer's to choose, as it stands. */
+export interface PositionsImportChoice {
+  /** The position's lookup key (`FilePosition.lookupSymbol`), which its pick is kept under. */
+  key: string;
+  /** How the file names it: its ISIN or symbol. */
+  label: string;
+  description: string | null;
+  shares: number;
+  line: number;
+  reason: string;
+  options: readonly ListingOption[];
+  /** The listing chosen; null when it is skipped; undefined while none is chosen. */
+  picked: TickerRecord | null | undefined;
+}
 
 export interface PositionsImportRow {
   /** The file's symbols that became this listing (BRK.B and BRK-B are one). */
@@ -68,6 +92,8 @@ export interface PositionsImportPlan {
   kept: TickerRecord[];
   /** Rows of stocks and funds that could not be imported: while there are any, a replace is refused. */
   replaceBlockers: SkippedFileRow[];
+  /** Positions whose listing is the importer's to choose, chosen or not: one not chosen is skipped. */
+  choices: PositionsImportChoice[];
 }
 
 /**
@@ -112,8 +138,7 @@ function combine(positions: readonly FilePosition[]): FilePosition | { kind: Ski
     : null;
   const dates = positions.map((position) => position.dateAcquired).filter((date): date is string => !!date).sort();
   return {
-    symbol: positions[0]!.symbol,
-    lookupSymbol: positions[0]!.lookupSymbol,
+    ...positions[0]!,
     description: positions.find((position) => position.description)?.description ?? null,
     shares,
     avgCost,
@@ -141,6 +166,7 @@ export function buildPositionsImportPlan({
   holdings,
   mode,
   baseCurrency,
+  picks,
 }: {
   file: PositionsFile;
   resolutions: ReadonlyMap<string, ImportSymbolResolution>;
@@ -148,19 +174,41 @@ export function buildPositionsImportPlan({
   holdings: readonly TickerRecord[];
   mode: PositionsImportMode;
   baseCurrency?: string;
+  /** The listings chosen for positions with a choice, by their lookup key; null skips one. */
+  picks?: ReadonlyMap<string, TickerRecord | null>;
 }): PositionsImportPlan {
   const skipped: SkippedFileRow[] = [...file.skipped];
+  const choices: PositionsImportChoice[] = [];
   const groups = new Map<string, { ticker: TickerRecord; positions: FilePosition[]; notes: string[] }>();
   for (const position of file.positions) {
     const resolution = resolutions.get(position.lookupSymbol);
+    const line = position.lines[0]!;
     if (!resolution || "error" in resolution) {
-      skipped.push({ line: position.lines[0]!, label: position.symbol, reason: resolution?.error ?? "not looked up", kind: "lookup", symbol: position.symbol });
+      skipped.push({ line, label: position.symbol, reason: resolution?.error ?? "not looked up", kind: "lookup", symbol: position.symbol });
       continue;
     }
-    const key = resolution.ticker.metadata.ticker;
-    const group = groups.get(key) ?? { ticker: resolution.ticker, positions: [], notes: [] };
+    let ticker: TickerRecord;
+    let notes: readonly string[] = [];
+    if ("choices" in resolution) {
+      const picked = picks?.get(position.lookupSymbol);
+      choices.push({
+        key: position.lookupSymbol, label: position.symbol, description: position.description, shares: position.shares, line,
+        reason: resolution.reason, options: resolution.choices, picked,
+      });
+      if (!picked) {
+        // Skipped until a listing is chosen, and when one is skipped: either way the portfolio would not hold what the file does.
+        skipped.push({ line, label: position.symbol, reason: picked === null ? "no listing chosen" : resolution.reason, kind: "choose", symbol: position.symbol });
+        continue;
+      }
+      ticker = picked;
+    } else {
+      ticker = resolution.ticker;
+      notes = resolution.notes ?? [];
+    }
+    const key = ticker.metadata.ticker;
+    const group = groups.get(key) ?? { ticker, positions: [], notes: [] };
     group.positions.push(position);
-    for (const note of resolution.notes ?? []) if (!group.notes.includes(note)) group.notes.push(note);
+    for (const note of notes) if (!group.notes.includes(note)) group.notes.push(note);
     groups.set(key, group);
   }
   const held = new Map(holdings.map((ticker) => [ticker.metadata.ticker, ticker] as const));
@@ -207,8 +255,11 @@ export function buildPositionsImportPlan({
   skipped.sort((left, right) => left.line - right.line);
   const imported = new Set(rows.map((row) => row.ticker.metadata.ticker));
   const named = new Set(skipped.flatMap((row) => row.symbol ? symbolKeys(row.symbol) : []));
+  const namedIsins = new Set(skipped.flatMap((row) => row.symbol && readIsin(row.symbol) ? [readIsin(row.symbol)!] : []));
   const unlisted = mode === "replace" ? holdings.filter((ticker) => !imported.has(ticker.metadata.ticker)) : [];
-  const kept = unlisted.filter((ticker) => symbolKeys(ticker.metadata.ticker).some((key) => named.has(key)));
+  // A holding the file names on a skipped row, by its ticker or by its ISIN.
+  const kept = unlisted.filter((ticker) => symbolKeys(ticker.metadata.ticker).some((key) => named.has(key))
+    || (!!ticker.metadata.isin && namedIsins.has(ticker.metadata.isin.toUpperCase())));
   return {
     layout: file.layout,
     mode,
@@ -217,6 +268,7 @@ export function buildPositionsImportPlan({
     removed: unlisted.filter((ticker) => !kept.includes(ticker)),
     kept,
     replaceBlockers: skipped.filter((row) => !REPLACE_SAFE_SKIPS.has(row.kind)),
+    choices,
   };
 }
 
@@ -230,7 +282,11 @@ export function replaceRefusal(plan: PositionsImportPlan, merge = "Merge instead
   const labels = [...new Set(rows.map((row) => row.label))];
   const named = labels.length > 6 ? `${labels.slice(0, 5).join(", ")} and ${labels.length - 5} more` : labels.join(", ");
   const count = rows.length === 1 ? "1 of the file's positions" : `${rows.length} of the file's positions`;
-  return `Replace needs every position in the file, and ${count} could not be imported (${named}). ${merge}, or fix ${rows.length === 1 ? "that row" : "those rows"} and import again.`;
+  // Positions waiting on a listing choice are fixed by choosing, not by editing the file.
+  const fix = rows.every((row) => row.kind === "choose")
+    ? rows.length === 1 ? "choose its listing" : "choose their listings"
+    : `fix ${rows.length === 1 ? "that row" : "those rows"} and import again`;
+  return `Replace needs every position in the file, and ${count} could not be imported (${named}). ${merge}, or ${fix}.`;
 }
 
 function setPosition(ticker: TickerRecord, portfolioId: string, input: SetManualPortfolioPositionInput): TickerRecord {

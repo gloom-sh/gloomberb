@@ -2,10 +2,18 @@ import type { AppTickerRepositoryPort } from "../../../../core/app-service-ports
 import { ListingArgError } from "../../../../cli/listing-arg";
 import { StagedTickerRepository } from "../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../cli/ticker-resolution";
-import type { ImportSymbolResolution } from "../../../../portfolio/positions-import/plan";
+import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../portfolio/positions-import/listing";
+import type { FilePosition } from "../../../../portfolio/positions-import/parse";
+import type { ImportSymbolResolution, ListingOption } from "../../../../portfolio/positions-import/plan";
+import { tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../tickers/ticker-changes";
+import { upsertTickerFromSearchResult } from "../../../../tickers/search/upsert";
 import type { DataProvider } from "../../../../types/data-provider";
+import type { InstrumentSearchResult } from "../../../../types/instrument";
 import type { TickerRecord } from "../../../../types/ticker";
+import { chunked, mapWithConcurrency } from "../../../../utils/concurrency";
+import { errorMessage } from "../../../../utils/errors";
+import { isKnownExchangeCode } from "../../../../utils/exchanges";
 
 export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
@@ -13,37 +21,137 @@ export interface PositionSymbolLookup {
   unsaved: Set<string>;
 }
 
+/** The rows one ISIN search returns: every listing of a security fits well within it. */
+const ISIN_SEARCH_LIMIT = 30;
+/** ISINs in one batched search request, as the service runs them. */
+const ISIN_BATCH_SIZE = 100;
+/** ISINs searched at once when the provider cannot batch them. */
+const ISIN_SEARCH_CONCURRENCY = 4;
+
+/** A symbol with the venue the file names, where the venue is one the app knows: SAP and Xetra look up SAP:XETRA. */
+function withVenue(symbol: string, exchange: string | null): string {
+  if (!exchange || symbol.includes(":") || tickerHasListingSuffix(symbol)) return symbol;
+  const venue = brokerVenueCodes(exchange).find((code) => isKnownExchangeCode(code));
+  return venue ? `${symbol}:${venue}` : symbol;
+}
+
 /**
- * Resolve a current snapshot without saving previews or moving a position to
- * a successor ticker. Historical lookups can still resolve the old listing.
+ * Every listing a search finds for each ISIN, or the error that kept it from
+ * answering. One batched request per hundred where the provider takes them;
+ * an ISIN the batch left out is searched on its own.
  */
-export async function lookUpPositionSymbols(
-  symbols: readonly string[],
-  { tickers, store, dataProvider }: {
+async function searchIsins(isins: readonly string[], dataProvider: DataProvider): Promise<Map<string, InstrumentSearchResult[] | Error>> {
+  const answers = new Map<string, InstrumentSearchResult[] | Error>();
+  if (dataProvider.searchBatch) {
+    for (const chunk of chunked(isins, ISIN_BATCH_SIZE)) {
+      const batch = await dataProvider.searchBatch(chunk, { limit: ISIN_SEARCH_LIMIT }).catch(() => null);
+      if (!batch) continue;
+      for (const [query, rows] of batch) answers.set(query.trim().toUpperCase(), rows);
+    }
+  }
+  const rest = isins.filter((isin) => !answers.has(isin));
+  await mapWithConcurrency(rest, ISIN_SEARCH_CONCURRENCY, async (isin) => {
+    try {
+      answers.set(isin, await dataProvider.search(isin));
+    } catch (error) {
+      answers.set(isin, error instanceof Error ? error : new Error(String(error)));
+    }
+  });
+  return answers;
+}
+
+/**
+ * Looks up each of the file's positions without saving anything: a symbol
+ * as `portfolio add` reads it (on the venue the file names, when the app
+ * knows it), an ISIN by searching it and taking the listing the file's
+ * venue, ticker or currency names (`chooseIsinListing`), or offering its
+ * listings to choose from. `listings` names the listing to use for a
+ * position by its ISIN or symbol (the CLI's --listing). A current snapshot
+ * is read: a position never moves to a successor ticker, though a historical
+ * lookup can still resolve the old listing.
+ */
+export async function lookUpFilePositions(
+  positions: readonly FilePosition[],
+  { tickers, store, dataProvider, listings }: {
     tickers?: ReadonlyMap<string, TickerRecord>;
     store: AppTickerRepositoryPort;
     dataProvider: DataProvider;
+    listings?: ReadonlyMap<string, string>;
   }, options?: Pick<NonNullable<Parameters<typeof resolveTickersForCli>[4]>, "onRetry" | "onProgress">,
 ): Promise<PositionSymbolLookup> {
   const staging = new StagedTickerRepository(store);
   const resolutions = new Map<string, ImportSymbolResolution>();
   const unsaved = new Set<string>();
-  if (symbols.length === 0) return { resolutions, unsaved };
-  for (const lookup of await resolveTickersForCli(symbols, staging, dataProvider, undefined, { ...options, currentSnapshot: true })) {
+  const noteUnsaved = (ticker: TickerRecord) => {
+    if (tickers && !tickers.has(ticker.metadata.ticker)) unsaved.add(ticker.metadata.ticker);
+  };
+  /** Symbol lookups, each with the positions it answers for. */
+  const queries = new Map<string, string[]>();
+  const ask = (query: string, key: string) => queries.set(query, [...queries.get(query) ?? [], key]);
+  const byIsin: FilePosition[] = [];
+  for (const position of positions) {
+    const chosen = [position.lookupSymbol, position.isin, position.symbol, position.ticker]
+      .map((key) => key ? listings?.get(key.toUpperCase()) : undefined).find(Boolean);
+    if (chosen) ask(chosen, position.lookupSymbol);
+    else if (position.isin) byIsin.push(position);
+    else ask(withVenue(position.lookupSymbol, position.exchange), position.lookupSymbol);
+  }
+
+  const isinAnswers = byIsin.length ? await searchIsins([...new Set(byIsin.map((position) => position.isin!))], dataProvider) : new Map();
+  for (const position of byIsin) {
+    const isin = position.isin!;
+    const answer = isinAnswers.get(isin);
+    const choice = Array.isArray(answer)
+      ? chooseIsinListing(isin, answer, {
+        exchange: position.exchange,
+        listingCurrency: position.listingCurrency,
+        costCurrency: position.currency,
+        ticker: position.ticker,
+      })
+      : null;
+    if (choice?.kind === "listing") {
+      const { ticker, created } = await upsertTickerFromSearchResult(staging, choice.result);
+      if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
+      noteUnsaved(ticker);
+      resolutions.set(position.lookupSymbol, { ticker, notes: choice.note ? [choice.note] : [] });
+    } else if (choice?.kind === "choose") {
+      const options: ListingOption[] = [];
+      for (const result of choice.results) {
+        // Each its own staging, so each is saved under its own symbol when picked, as `portfolio add` would save it.
+        const { ticker, created } = await upsertTickerFromSearchResult(new StagedTickerRepository(store), result);
+        if (created && !ticker.metadata.isin) ticker.metadata.isin = isin;
+        noteUnsaved(ticker);
+        options.push({ ticker, detail: listingChoiceDetail(result) });
+      }
+      resolutions.set(position.lookupSymbol, { choices: options, reason: choice.reason });
+    } else if (position.ticker) {
+      // Search knows no listing of the ISIN (or could not answer): the ticker beside it is looked up instead.
+      ask(withVenue(position.ticker, position.exchange), position.lookupSymbol);
+    } else {
+      resolutions.set(position.lookupSymbol, {
+        error: answer instanceof Error ? `Could not look up ISIN ${isin}: ${errorMessage(answer, "the search failed")}` : `No listing found for ISIN ${isin}.`,
+      });
+    }
+  }
+
+  if (queries.size === 0) return { resolutions, unsaved };
+  for (const lookup of await resolveTickersForCli([...queries.keys()], staging, dataProvider, undefined, { ...options, currentSnapshot: true })) {
+    const keys = queries.get(lookup.input) ?? [lookup.input];
+    const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
     if (lookup.error) {
       const details = lookup.error instanceof ListingArgError ? lookup.error.details : null;
-      resolutions.set(lookup.input, { error: [lookup.error.message, details].filter(Boolean).join(" ").replace(/\s*\n\s*/g, " ") });
+      set({ error: [lookup.error.message, details].filter(Boolean).join(" ").replace(/\s*\n\s*/g, " ") });
       continue;
     }
     const change = tickerChangeLine(lookup.change);
     if (lookup.listingEnd || movedAwayChange(lookup.change)) {
-      resolutions.set(lookup.input, { error: [lookup.listingEnd, change].filter(Boolean).join(" ") });
+      set({ error: [lookup.listingEnd, change].filter(Boolean).join(" ") });
       continue;
     }
     const key = lookup.ticker.metadata.ticker;
     const ticker = await staging.loadTicker(key) ?? lookup.ticker;
-    if (tickers && !tickers.has(key)) unsaved.add(key);
-    resolutions.set(lookup.input, { ticker, notes: change ? [change] : [] });
+    noteUnsaved(ticker);
+    set({ ticker, notes: change ? [change] : [] });
   }
   return { resolutions, unsaved };
 }

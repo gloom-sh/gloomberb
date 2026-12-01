@@ -1,9 +1,12 @@
 /**
  * Reads a broker's positions export (the CSV a brokerage's positions or
- * holdings page downloads) into the positions it lists: shares, cost and,
- * where the file has one, the purchase date. Fidelity, Schwab, Vanguard,
- * E*TRADE and Merrill are recognised by their columns; any other file works
- * when it has a Symbol (or Ticker) and a Quantity (or Shares) column.
+ * holdings page downloads, or the first sheet of an Excel one) into the
+ * positions it lists: shares, cost and, where the file has one, the purchase
+ * date. Fidelity, Schwab, Vanguard, E*TRADE, Merrill, DEGIRO, BoursoBank,
+ * comdirect, Consorsbank and ING are recognised by their columns; any other
+ * file works when it has a Symbol (or Ticker, or ISIN) and a Quantity (or
+ * Shares) column, its headers in English, French, German, Italian, Spanish or
+ * Dutch.
  *
  * Rows that are not a holding of a security are left out: cash and money
  * market sweeps, pending activity, totals, account titles and footers.
@@ -13,8 +16,12 @@
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
+import { readPositionsWorkbook } from "./xlsx";
 
-export type PositionsLayoutId = "fidelity" | "schwab" | "vanguard" | "etrade" | "merrill" | "generic";
+export type PositionsLayoutId =
+  | "fidelity" | "schwab" | "vanguard" | "etrade" | "merrill"
+  | "degiro" | "boursobank" | "comdirect" | "consorsbank" | "ing"
+  | "generic";
 
 /** How each layout is named to the person importing it. */
 export const POSITIONS_LAYOUT_NAMES: Readonly<Record<PositionsLayoutId, string>> = {
@@ -23,18 +30,37 @@ export const POSITIONS_LAYOUT_NAMES: Readonly<Record<PositionsLayoutId, string>>
   vanguard: "Vanguard holdings export",
   etrade: "E*TRADE portfolio export",
   merrill: "Merrill holdings export",
+  degiro: "DEGIRO portfolio export",
+  boursobank: "BoursoBank positions export",
+  comdirect: "comdirect depot overview",
+  consorsbank: "Consorsbank depot overview",
+  ing: "ING depot valuation",
   generic: "Positions table",
 };
 
 /** The broker exports recognised by their columns, in the order the help names them. */
-export const POSITIONS_EXPORT_BROKERS = ["Fidelity", "Schwab", "Vanguard", "E*TRADE", "Merrill"] as const;
+export const POSITIONS_EXPORT_BROKERS = [
+  "Fidelity", "Schwab", "Vanguard", "E*TRADE", "Merrill", "DEGIRO", "BoursoBank", "comdirect", "Consorsbank", "ING",
+] as const;
 
 /** A holding the file lists, its rows of one symbol added up. */
 export interface FilePosition {
-  /** The symbol as the file writes it, cleaned of marks (BRK/B reads BRK.B). */
+  /** How the file names it: the symbol cleaned of marks (BRK/B reads BRK.B), else its ISIN. */
   symbol: string;
-  /** Unambiguous lookup spelling: a broker's DUAL/N is class N, not the Reuters code DUAL.N. */
+  /**
+   * What it is looked up by, one per position: the symbol's unambiguous spelling (a broker's DUAL/N is
+   * class N, not the Reuters code DUAL.N), or the ISIN when the file has one.
+   */
   lookupSymbol: string;
+  /** The ticker the file writes beside an ISIN, to tell its listings apart; null when it writes none. */
+  ticker: string | null;
+  isin: string | null;
+  /** The German security code, which nothing looks up: a row with only this is skipped. */
+  wkn: string | null;
+  /** The venue the file names (Xetra, Euronext Paris, NDQ), as it writes it. */
+  exchange: string | null;
+  /** The currency the file says the listing trades in, where it says so apart from the cost's. */
+  listingCurrency: string | null;
   description: string | null;
   /** Signed: a negative count is a short. */
   shares: number;
@@ -48,17 +74,17 @@ export interface FilePosition {
   lines: number[];
 }
 
-/** Why a row is not imported: one of `SKIP_REASONS`, or a symbol that did not resolve to a listing. */
-export type SkipKind = keyof typeof SKIP_REASONS | "lookup";
+/** Why a row is not imported: one of `SKIP_REASONS`, a symbol that did not resolve, or a listing still to choose. */
+export type SkipKind = keyof typeof SKIP_REASONS | "lookup" | "choose";
 
 /** A row that names something but is not imported, and why. */
 export interface SkippedFileRow {
   line: number;
-  /** The symbol, else the description, as the file writes it. */
+  /** The symbol, else the ISIN, else the description, as the file writes it. */
   label: string;
   reason: string;
   kind: SkipKind;
-  /** The row's symbol, cleaned, when it has one: a holding of it is never removed by a replace. */
+  /** The row's symbol (or ISIN), cleaned, when it has one: a holding of it is never removed by a replace. */
   symbol: string | null;
 }
 
@@ -91,6 +117,7 @@ export const SKIP_REASONS = {
   option: "option",
   bond: "bond or CD",
   noTicker: "no ticker in the file",
+  wknOnly: "a WKN alone, no ISIN or ticker",
   notSymbol: "not a ticker symbol",
   noShares: "no share count",
   zero: "no shares held",
@@ -99,15 +126,25 @@ export const SKIP_REASONS = {
 } as const;
 
 type Role =
-  | "symbol" | "description" | "quantity" | "costTotal" | "costPerShare" | "date"
-  | "currency" | "securityType" | "value" | "gain" | "cusip";
+  | "symbol" | "isin" | "wkn" | "description" | "quantity" | "costTotal" | "costPerShare" | "date"
+  | "currency" | "securityType" | "unit" | "value" | "gain" | "cusip" | "exchange" | "price";
 
-/** Header names each column goes by, lower case, with units ($, #, ($)) taken off. */
-const ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
-  symbol: ["symbol", "ticker", "ticker symbol", "symbol/cusip", "security symbol", "stock symbol", "trading symbol"],
+/**
+ * Header names each column goes by, lower case, without accents, with units
+ * ($, #, ($)) and a currency (in EUR) taken off. Within a role a name further
+ * up wins, so the more specific of two columns is read.
+ */
+const ENGLISH_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
+  symbol: [
+    "symbol", "ticker", "ticker symbol", "symbol/cusip", "security symbol", "stock symbol", "trading symbol",
+    // DEGIRO's, which holds an ISIN or a ticker.
+    "symbol/isin",
+  ],
+  isin: ["isin", "isin code", "isin/wkn", "wkn/isin", "isin / wkn", "wkn / isin"],
+  wkn: ["wkn"],
   description: [
     "description", "security description", "investment name", "investment", "name", "security name", "fund name",
-    "fund", "holding", "holding name", "asset name", "company", "company name",
+    "fund", "holding", "holding name", "asset name", "company", "company name", "instrument", "product",
   ],
   quantity: [
     "quantity", "qty", "shares", "units", "share quantity", "quantity held", "shares held", "shares/units",
@@ -120,33 +157,144 @@ const ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
   costPerShare: [
     "average cost basis", "avg cost basis", "average cost", "avg cost", "avg. cost", "average price", "avg price",
     "average cost per share", "avg cost/share", "cost per share", "cost/share", "cost per unit", "unit cost",
-    "average unit cost", "price paid", "purchase price", "buy price", "entry price",
+    "average unit cost", "price paid", "purchase price", "buy price", "entry price", "buying price", "buyingprice",
+    "average open price", "avg. open price", "avg open price", "open price",
   ],
   date: [
     "date acquired", "acquired", "acquisition date", "acquired date", "acquired on", "purchase date",
-    "date purchased", "open date", "date opened", "trade date", "date",
+    "date purchased", "open date", "date opened", "trade date",
   ],
-  currency: ["currency", "ccy", "cost currency", "position currency", "trading currency", "price currency"],
+  currency: ["currency", "ccy", "cost currency", "position currency", "trading currency", "price currency", "instrument currency"],
   securityType: [
     "security type", "asset type", "asset class", "security class", "investment type", "product type",
     "asset category", "instrument type",
   ],
+  unit: ["unit type"],
   value: ["current value", "market value", "mkt val", "market val", "value", "total value", "ending value", "position value"],
   gain: [
     "unrealized gain/loss", "unrealized gain/loss dollar", "total gain/loss dollar", "total gain/loss", "gain/loss",
-    "gain/loss dollar", "gain", "total gain", "unrealized gain", "unrealized p&l", "unrealized p/l",
+    "gain/loss dollar", "gain", "total gain", "unrealized gain", "unrealized p&l", "unrealized p/l", "amount variation",
   ],
   cusip: ["cusip", "cusip number"],
+  exchange: ["exchange", "venue", "market", "listing exchange", "primary exchange", "trading venue", "reference exchange", "exchange code"],
+  price: ["last price", "price", "share price", "current price", "closing", "closing price", "last", "lastprice"],
 };
 
-const ROLES = Object.keys(ROLE_NAMES) as Role[];
+/** The same in French, German, Italian, Spanish and Dutch, read after the English. */
+const LOCAL_ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = {
+  symbol: [
+    "symbool/isin", "symbole/isin", "simbolo/isin", "symbole", "mnemo", "mnemonique", "code mnemonique",
+    "kurzel", "kuerzel", "tickersymbol", "handelskurzel", "simbolo", "symbool",
+  ],
+  isin: ["code isin", "isin-code", "codice isin", "codigo isin"],
+  wkn: ["wertpapierkennnummer"],
+  description: [
+    "libelle", "valeur", "nom", "titre", "designation", "nom du titre", "nom de la valeur", "produit",
+    "bezeichnung", "wertpapier", "wertpapiername", "wertpapierbezeichnung", "name des wertpapiers", "titel", "produkt",
+    "denominazione", "titolo", "strumento", "descrizione", "nome", "prodotto",
+    "valor", "producto", "instrumento", "descripcion", "denominacion", "activo",
+    "naam", "fonds", "omschrijving", "effect", "fondsnaam",
+    // Spanish for a name, French for a count: a Spanish table names its count otherwise.
+    "nombre",
+  ],
+  quantity: [
+    "quantite", "qte", "nombre de titres", "nb titres", "nb de titres", "nbre de titres", "nombre de parts",
+    "stuck", "stueck", "stuckzahl", "stuck / nom.", "stuck/nom.", "stuck/nom", "stuck / nominale", "stuck/nominale",
+    "stuck/nominal", "stuck / nominal", "anzahl", "bestand", "menge", "stk.", "stk",
+    "quantita", "numero titoli", "num. titoli", "n. titoli", "quote",
+    "cantidad", "titulos", "numero de titulos", "num. titulos", "participaciones",
+    "aantal", "stuks", "aantal stuks", "nombre",
+  ],
+  costTotal: [
+    "montant investi", "valeur d'achat", "cout total", "prix de revient total", "prix de revient global", "cout d'acquisition",
+    "einstandswert", "kaufwert", "anschaffungswert", "anschaffungskosten", "investiert", "investierter betrag", "kaufsumme",
+    "valore di carico", "controvalore di carico", "costo totale", "valore d'acquisto", "costo di acquisto",
+    "importe invertido", "coste total", "valor de compra", "coste de adquisicion", "importe de compra",
+    "aankoopwaarde", "totale kostprijs", "kostprijs totaal", "geinvesteerd", "aankoopbedrag",
+  ],
+  costPerShare: [
+    "pru", "p.r.u.", "prix de revient unitaire", "prix de revient", "prix moyen", "prix moyen d'achat", "cours moyen",
+    "cours de revient", "prix d'achat moyen", "prix d'achat", "cours d'achat", "pam",
+    "einstandskurs", "einstandskurs inkl. nk", "einstandskurs inkl nk", "einstandspreis", "kaufkurs", "durchschnittskurs",
+    "durchschnittlicher kaufkurs", "mittlerer kaufkurs", "kaufpreis", "einstiegskurs", "einstand",
+    "prezzo medio", "prezzo medio di carico", "prezzo medio carico", "pmc", "prezzo di carico", "prezzo carico",
+    "prezzo medio di acquisto", "prezzo d'acquisto", "prezzo di acquisto", "costo medio",
+    "precio medio", "precio medio de compra", "coste medio", "precio de compra", "precio compra", "cambio medio",
+    "aankoopkoers", "gemiddelde aankoopkoers", "gem. aankoopkoers", "gak", "aankoopprijs", "gemiddelde aankoopprijs",
+    "kostprijs", "gemiddelde prijs",
+  ],
+  date: [
+    "date d'achat", "date d'acquisition", "kaufdatum", "erwerbsdatum", "anschaffungsdatum",
+    "data acquisto", "data di acquisto", "fecha de compra", "fecha compra", "fecha de adquisicion",
+    "aankoopdatum", "datum aankoop",
+    // English and French, after every more specific name.
+    "date",
+  ],
+  currency: [
+    "devise", "monnaie", "devise de cotation", "wahrung", "waehrung", "whg.", "whg", "handelswahrung",
+    "valuta", "divisa", "moneda", "munt",
+  ],
+  securityType: [
+    "type de titre", "type d'actif", "classe d'actifs", "categorie", "type de valeur",
+    "wertpapierart", "gattung", "assetklasse", "anlageklasse", "anlageart", "kategorie",
+    "tipo di strumento", "tipologia", "tipo de activo", "tipo de producto", "clase de activo",
+    "soort", "type product", "beleggingssoort",
+  ],
+  // ING's Einheitskennzeichen: Stück for shares, Nominale for a bond's face value.
+  unit: ["einheitskennzeichen", "einheit"],
+  value: [
+    "valorisation", "montant", "montant estime", "valeur estimee", "valeur de marche", "valeur actuelle",
+    "kurswert", "marktwert", "wert", "aktueller wert", "gesamtwert", "depotwert",
+    "controvalore", "valore", "valore di mercato", "controvalore di mercato",
+    "valoracion", "valor de mercado", "importe", "valor actual",
+    "waarde", "marktwaarde", "huidige waarde", "positiewaarde",
+  ],
+  gain: [
+    "+/- value", "+/- values", "+/-value", "plus-value", "plus ou moins-value", "+/- value latente", "plus-value latente",
+    "gewinn/verlust", "gewinn / verlust", "g/v", "guv",
+    "utile/perdita", "plus/minusvalenza", "ganancia/perdida", "ganancias/perdidas", "winst/verlies", "ongerealiseerde winst/verlies",
+  ],
+  cusip: [],
+  exchange: [
+    "place de cotation", "place de marche", "place", "marche", "bourse",
+    "borse", "boerse", "handelsplatz", "borsenplatz", "marktplatz",
+    "mercato", "borsa", "mercado", "bolsa", "beurs",
+  ],
+  price: [
+    "dernier cours", "cours", "cours actuel", "dernier",
+    "kurs", "aktuell", "akt. kurs", "aktueller kurs", "bewertungskurs", "schlusskurs", "letzter kurs",
+    "prezzo", "ultimo prezzo", "prezzo attuale", "prezzo di mercato",
+    "precio", "ultimo precio", "precio actual", "cotizacion",
+    "koers", "slotkoers", "laatste koers", "huidige koers",
+  ],
+};
+
+const ROLES = Object.keys(ENGLISH_ROLE_NAMES) as Role[];
+const ROLE_NAMES: Readonly<Record<Role, readonly string[]>> = Object.fromEntries(
+  ROLES.map((role) => [role, [...ENGLISH_ROLE_NAMES[role], ...LOCAL_ROLE_NAMES[role]]]),
+) as unknown as Record<Role, readonly string[]>;
+/** The names a header in English goes by: one whose columns go by none of them is in another language. */
+const ENGLISH: ReadonlySet<string> = new Set([...Object.values(ENGLISH_ROLE_NAMES).flat(), "date", "amount"]);
 
 /** Columns of an activity export (trades, dividends, transfers): its rows are not holdings. */
-const ACTIVITY_COLUMN = /transaction|^trans code$|^action$|^activity$|^side$|^buy\/sell$|^b\/s$|^trade type$|^order type$|^settlement date$|^process date$|^run date$/;
+const ACTIVITY_COLUMN = new RegExp([
+  "transacti", "^trans code$", "^action$", "^activity$", "^side$", "^buy\\/sell$", "^b\\/s$", "^trade type$", "^order type$",
+  "^settlement date$", "^process date$", "^run date$", "^order ?id$", "^order-id$", "^reference$", "^booking date$", "^value date$",
+  "^buchungstag$", "^buchungsdatum$", "^geschaftstag$", "^ausfuhrungskurs$", "^ausfuhrungsdatum$", "^kauf\\/verkauf$",
+  "^date d'operation$", "^date operation$", "^date de valeur$", "^sens$", "^achat\\/vente$",
+  "^data operazione$", "^data valuta$", "^fecha (?:de )?operacion$", "^fecha valor$", "^compra\\/venta$",
+  // Not a plain Valuta: the value date in German, the currency in Dutch and Italian.
+  "^mutatie$", "^uitvoeringsplaats$", "^valutadatum$",
+].join("|"));
 /** A plain Type column is a trade's side in a trade history, and a holding's account type (Cash, Margin) in Fidelity's positions. */
-const TYPE_COLUMN = new Set(["type", "kind"]);
-/** A trade's side or an activity's kind. Not Short: Fidelity's Type says a holding is short. */
-const TRADE_SIDE = /^(?:buy|sell|bought|sold|you bought|you sold|b|s|buy to (?:open|close|cover)|sell (?:short|to (?:open|close))|short sell|dividend|reinvest(?:ment)?|interest|deposit|withdrawal|transfer)$/i;
+const TYPE_COLUMN = new Set(["type", "kind", "typ", "tipo", "soort", "art"]);
+/** A trade's side or an activity's kind, in any of the languages read (`BUY - MARKET`). Not Short: Fidelity's Type says a holding is short. */
+const TRADE_SIDE = new RegExp(`^(?:b|s)$|^(?:${[
+  "buy", "sell", "bought", "sold", "you bought", "you sold", "short sell", "dividends?", "reinvest(?:ment)?", "interest",
+  "deposit", "withdrawal", "transfer", "savings plan", "distribution", "cash top-up", "cash withdrawal", "custody fee", "stock split",
+  "kauf", "verkauf", "sparplan", "ausschuttung", "dividende", "einzahlung", "auszahlung", "zinsen", "einlieferung", "auslieferung",
+  "achat", "vente", "versement", "retrait", "acquisto", "vendita", "dividendo", "compra", "venta", "aankoop", "verkoop", "koop",
+].join("|")})\\b`, "i");
 
 /** The broker exports' default currency: their positions are in US dollars. */
 const US_LAYOUTS: ReadonlySet<PositionsLayoutId> = new Set(["fidelity", "schwab", "vanguard", "etrade", "merrill"]);
@@ -156,11 +304,13 @@ export function isUsBrokerLayout(layout: PositionsLayoutId): boolean {
   return US_LAYOUTS.has(layout);
 }
 
-const TOTAL_ROW = /^(?:account|grand|positions|portfolio|overall)?\s*totals?\b|\btotals?:?$/i;
+const TOTAL_ROW = /^(?:account|grand|positions|portfolio|overall)?\s*totals?\b|\btotals?:?$|^(?:summe|gesamtsumme|gesamt|depotsumme|totaal|totale|somme|suma)\b/i;
 const PENDING_ROW = /^pending\b/i;
 const CASH_SYMBOL = /^(?:cash|cash & cash investments|cash and cash investments|cash & money market|cash and money market|money market|money market funds?|core position|cash balance|sweep|bank sweep|fcash)$/i;
-const CASH_TYPE = /^(?:cash|cash and money market|cash & money market|money market|sweep)\b/i;
-const CASH_DESCRIPTION = /money market|cash reserves|held in money market|bank deposit|deposit program|deposit sweep|sweep program|insured deposit/i;
+const CASH_TYPE = /^(?:cash|cash and money market|cash & money market|money market|sweep|liquidites|especes|liquiditat|liquidita|liquidez|efectivo|geld)\b/i;
+const CASH_DESCRIPTION = /money market|cash reserves|held in money market|bank deposit|deposit program|deposit sweep|sweep program|insured deposit|^cash & cash fund|\bftx cash\b/i;
+/** A row with no security code whose name is cash in one of the languages read: DEGIRO's CASH & CASH FUND, a solde espèces. */
+const CASH_NAME = /^(?:cash\b|liquidites|especes|solde especes|verrechnungskonto|kontoguthaben|liquiditat|liquidita|liquidez|efectivo|saldo|contanten)/i;
 /** Fidelity ` -AAPL250117C200`, the OCC `AAPL  250117C00200000`, Schwab `AAPL 01/17/2025 200.00 C`, E*TRADE `AAPL Jan 17 '25 $200 Call`. */
 const OPTION_SYMBOLS = [
   /^-?[A-Z]{1,6}\d{6}[CP]\d+(?:\.\d+)?$/,
@@ -169,7 +319,9 @@ const OPTION_SYMBOLS = [
   /^[A-Z./]{1,8} [A-Z]{3} \d{1,2} '?\d{2,4} \$?\d+(?:\.\d+)? (?:CALL|PUT)$/,
 ];
 const OPTION_TYPE = /\boptions?\b/i;
-const BOND_TYPE = /^(?:fixed income|bonds?|treasur(?:y|ies)|cds?|certificates? of deposit|brokered cds?|municipal(?: bonds?)?|corporate bonds?|government bonds?|agency bonds?)\b/i;
+const BOND_TYPE = /^(?:fixed income|bonds?|treasur(?:y|ies)|cds?|certificates? of deposit|brokered cds?|municipal(?: bonds?)?|corporate bonds?|government bonds?|agency bonds?|obligations?|anleihen?|renten|obbligazion[ei]|bonos?|obligaties?)\b/i;
+/** ING's unit for a bond: its face value (Nominale), not a count of shares. */
+const BOND_UNIT = /^(?:nominale?|nom\.?|%|prozent)$/i;
 /** A CUSIP where a ticker should be: a security with no ticker, which a broker's export means a bond or CD. */
 const CUSIP = /^[0-9]{3}[0-9A-Z]{5}[0-9]$/;
 const SYMBOL = /^[A-Z0-9^][A-Z0-9.\-=^:]{0,19}$/;
@@ -190,24 +342,77 @@ function clip(text: string): string {
   return text.length > MAX_LABEL ? `${text.slice(0, MAX_LABEL - 1).trimEnd()}…` : text;
 }
 
-function headerNames(cell: string): string[] {
-  if (cell.length > MAX_HEADER_CELL) return [];
-  const raw = cell.replace(/\s+/g, " ").trim().toLowerCase();
+/** Text without accents, lower case: Quantité, QUANTITE and quantite are one name. */
+function fold(text: string): string {
+  return text.normalize("NFKD").replace(/\p{M}/gu, "").replace(/ß/g, "ss").toLowerCase();
+}
+
+/**
+ * An ISIN as written in a cell (spaces allowed): two letters, nine letters or
+ * digits, and a check digit that holds. Null for anything else.
+ */
+export function readIsin(text: string): string | null {
+  if (text.length > 20) return null;
+  const code = text.replace(/\s+/g, "").toUpperCase();
+  if (!/^[A-Z]{2}[A-Z0-9]{9}\d$/.test(code)) return null;
+  const digits = [...code.slice(0, -1)].map((char) => /\d/.test(char) ? char : String(char.charCodeAt(0) - 55)).join("");
+  let sum = 0;
+  for (let index = 0; index < digits.length; index += 1) {
+    const digit = Number(digits[digits.length - 1 - index]) * (index % 2 === 0 ? 2 : 1);
+    sum += digit > 9 ? digit - 9 : digit;
+  }
+  return (10 - (sum % 10)) % 10 === Number(code.at(-1)) ? code : null;
+}
+
+/** A WKN: six letters and digits, at least one a digit. */
+function readWkn(text: string): string | null {
+  const code = text.trim().toUpperCase();
+  return /^[A-Z0-9]{6}$/.test(code) && /\d/.test(code) ? code : null;
+}
+
+interface HeaderCell {
+  /** The names the cell goes by: as written, with its unit or currency taken off, a camel case split. */
+  names: string[];
+  /** The currency the column says its amounts are in (Kaufkurs in EUR, Valeur (€)). */
+  currency: string | null;
+}
+
+/** A name and the currency after it: Kaufkurs in EUR, Valeur (€), Value EUR. */
+const HEADER_CURRENCY = /^(.+?)(?:\s+(?:in|en|em|di|im)\s+|\s*[([]\s*|\s+)([a-z]{3}|€|£)\s*[)\]]?$/;
+
+function readHeaderCell(cell: string): HeaderCell {
+  if (cell.length > MAX_HEADER_CELL) return { names: [], currency: null };
+  // camelCase (BoursoBank's buyingPrice) and snake_case (transaction_id) read as words.
+  const spaced = cell.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+  const raw = fold(cell.replace(/\s+/g, " ").trim());
   // A percent column (Gain %) is never a share count, a cost or a value.
-  if (!raw || raw.includes("%")) return [];
+  if (!raw || raw.includes("%")) return { names: [], currency: null };
   const names = new Set<string>();
+  let currency: string | null = null;
   const add = (value: string | undefined) => {
-    const name = (value ?? "").replace(/\(\s*[$#]\s*\)/g, "").replace(/[$#*:]/g, "").replace(/\s+/g, " ").trim();
-    if (name) names.add(name);
+    const name = (value ?? "").replace(/\(\s*[$#]\s*\)/g, "").replace(/[$#*:]/g, "").replace(/^[ø⌀]\s*/, "")
+      .replace(/\s+/g, " ").trim();
+    if (!name) return;
+    names.add(name);
+    // Kaufkurs in EUR, Valeur (€), Value EUR: the name, and the currency its amounts are in.
+    const priced = HEADER_CURRENCY.exec(name);
+    if (priced) {
+      const code = priced[2] === "€" ? "EUR" : priced[2] === "£" ? "GBP" : priced[2]!.toUpperCase();
+      if (isCurrencyCode(code)) {
+        names.add(priced[1]!.trim());
+        currency ??= code;
+      }
+    }
   };
   add(raw);
+  add(fold(spaced.replace(/\s+/g, " ").trim()));
   // Schwab: "Qty (Quantity)", "Mkt Val (Market Value)".
   const paren = /^(.*?)\((.*)\)\s*$/.exec(raw);
   if (paren) {
     add(paren[1]);
     add(paren[2]);
   }
-  return [...names];
+  return { names: [...names], currency };
 }
 
 interface Header {
@@ -217,6 +422,14 @@ interface Header {
   activity: boolean;
   /** A plain Type column, which makes the table a trade history when it holds buys and sells. */
   typeColumn: number | null;
+  /** The cost's currency, as its column's name says it (Kaufkurs in EUR). */
+  costCurrency: string | null;
+  /** The column that says the cost's currency, and the one that says the listing's (DEGIRO's local value). */
+  costCurrencyColumn: number | null;
+  listingCurrencyColumn: number | null;
+  /** Whether its names are in another language than English, whose numbers write a decimal comma. */
+  local: boolean;
+  layout: PositionsLayoutId | null;
 }
 
 /**
@@ -248,28 +461,116 @@ function assignRoles(cellNames: readonly (readonly string[])[]): Partial<Record<
   return columns;
 }
 
+/** DEGIRO's local value column: its cells are the currency, the unnamed column after it the amount. */
+const LOCAL_VALUE = new Set(["local value", "lokale waarde", "lokaler wert", "valeur locale", "valore locale", "valor local"]);
+
+/**
+ * A layout a header's names belong to, beyond the US brokers' (`layoutOf`),
+ * each by names no other export uses together.
+ */
+function europeanLayout(has: (name: string) => boolean, names: ReadonlySet<string>): PositionsLayoutId | null {
+  if ([...names].some((name) => /^symbo[a-z]*\/isin$/.test(name))) return "degiro";
+  if (has("buyingprice") && has("lastprice") && has("isin")) return "boursobank";
+  if (has("einheitskennzeichen") && has("wertpapiername")) return "ing";
+  if (has("einstandskurs inkl. nk") || (has("stuck/nominal") && has("gattung"))) return "consorsbank";
+  if ((has("kaufkurs in eur") || has("kaufwert in eur")) && has("bezeichnung")) return "comdirect";
+  return null;
+}
+
 function readHeader(cells: readonly string[]): Header | null {
   const filled = cells.filter((cell) => cell.trim());
   if (filled.length < 2 || filled.some((cell) => readNumber(cell, false) !== null)) return null;
-  const cellNames = cells.map(headerNames);
+  const headerCells = cells.map(readHeaderCell);
+  const cellNames = headerCells.map((cell) => cell.names);
   const names = new Set(cellNames.flat());
-  const columns = assignRoles(cellNames);
+  const has = (name: string) => names.has(name);
+  const layout = europeanLayout(has, names);
+  // DEGIRO's English Amount is its share count, and its local value column the listing's currency.
+  const named = layout === "degiro"
+    ? cellNames.map((list) => list.flatMap((name) => name === "amount" ? ["quantity"] : LOCAL_VALUE.has(name) ? [] : [name]))
+    : cellNames;
+  const columns = assignRoles(named);
   const typeIndex = cellNames.findIndex((list) => list.some((name) => TYPE_COLUMN.has(name)));
   const typeColumn = typeIndex >= 0 ? typeIndex : null;
+  const local = Object.values(columns).some((index) => {
+    const list = named[index!] ?? [];
+    return list.length > 0 && !list.some((name) => ENGLISH.has(name));
+  });
   // An activity table starts a section of its own, so its rows never read as holdings of the table above it.
-  if (filled.length >= 3 && [...names].some((name) => ACTIVITY_COLUMN.test(name))) return { columns, names, activity: true, typeColumn };
-  const holdings = (columns.symbol !== undefined || columns.description !== undefined) && columns.quantity !== undefined;
-  return holdings ? { columns, names, activity: false, typeColumn } : null;
+  const activity = filled.length >= 3 && [...names].some((name) => ACTIVITY_COLUMN.test(name));
+  const currencies = readCurrencyColumns(headerCells, named, columns);
+  if (layout === "degiro") {
+    const localValue = cellNames.findIndex((list) => list.some((name) => LOCAL_VALUE.has(name)));
+    if (localValue >= 0) currencies.listing = localValue;
+  }
+  const header: Header = { columns, names, activity, typeColumn, local, layout, ...currencies.read };
+  header.listingCurrencyColumn = currencies.listing;
+  if (activity) return header;
+  const identified = columns.symbol !== undefined || columns.description !== undefined || columns.isin !== undefined || columns.wkn !== undefined;
+  return identified && columns.quantity !== undefined ? header : null;
 }
 
-function layoutOf(names: ReadonlySet<string>, schwabTitle: boolean): PositionsLayoutId {
-  const has = (name: string) => names.has(name);
+/**
+ * Which currency column says the cost's currency and which the listing's: a
+ * Currency column after the cost (ING's Einstandskurs, Währung) is the
+ * cost's, one after a price or a value the listing's, one standing alone
+ * both. A cost whose column names its currency (Kaufkurs in EUR) is in that
+ * currency whatever the others say.
+ */
+function readCurrencyColumns(
+  cells: readonly HeaderCell[],
+  names: readonly (readonly string[])[],
+  columns: Partial<Record<Role, number>>,
+): { read: Pick<Header, "costCurrency" | "costCurrencyColumn" | "listingCurrencyColumn">; listing: number | null } {
+  const roleAt = new Map(Object.entries(columns).map(([role, index]) => [index, role as Role]));
+  let cost: number | null = null;
+  let listing: number | null = null;
+  let both: number | null = null;
+  for (let index = 0; index < names.length; index += 1) {
+    if (!names[index]!.some((name) => ROLE_NAMES.currency.includes(name))) continue;
+    // The nearest column to its left that has a role says what it is the currency of.
+    let left = index - 1;
+    while (left >= 0 && !roleAt.has(left)) left -= 1;
+    const role = left >= 0 ? roleAt.get(left) : undefined;
+    if (role === "costPerShare" || role === "costTotal") cost ??= index;
+    else if (role === "price" || role === "value" || role === "gain") listing ??= index;
+    else both ??= index;
+  }
+  const costIndex = columns.costPerShare ?? columns.costTotal;
+  const costCurrency = costIndex === undefined ? null : cells[costIndex]?.currency ?? null;
+  return {
+    read: { costCurrency, costCurrencyColumn: cost ?? both, listingCurrencyColumn: null },
+    listing: listing ?? both ?? (costCurrency ? cost : null),
+  };
+}
+
+function layoutOf(header: Header, schwabTitle: boolean): PositionsLayoutId {
+  const has = (name: string) => header.names.has(name);
+  if (header.layout) return header.layout;
   if (has("account number") && has("last price") && has("current value")) return "fidelity";
   if (has("investment name") && has("share price") && has("total value")) return "vanguard";
   if (has("price paid") && has("last price")) return "etrade";
   if (has("cob date") || (has("security description") && has("cusip") && has("account registration"))) return "merrill";
   if (schwabTitle || (has("security type") && (has("mkt val") || has("market value")) && has("cost basis"))) return "schwab";
   return "generic";
+}
+
+/**
+ * The broker whose transaction export a header is, when that broker offers
+ * no positions export to import instead: its activity is refused saying so.
+ */
+function transactionExportBroker(names: ReadonlySet<string>): string | null {
+  const has = (name: string) => names.has(name);
+  if (has("transaction id") && has("category") && has("asset class")) return "Trade Republic";
+  if (has("reference") && has("asset type") && has("isin") && has("shares")) return "Scalable Capital";
+  if (has("ticker") && has("price per share") && has("total amount")) return "Revolut";
+  return null;
+}
+
+/** DEGIRO's account statement or transactions export, whose Portfolio export is the one to import. */
+function degiroActivity(names: ReadonlySet<string>): boolean {
+  const has = (name: string) => names.has(name);
+  return (has("order id") || has("orderid")) && (has("isin") && (has("fx") || has("venue") || has("uitvoeringsplaats") || has("beurs") || has("reference exchange")));
 }
 
 interface CsvRecord {
@@ -329,19 +630,23 @@ function readRecords(text: string, delimiter: string): CsvRecord[] {
 
 /**
  * A number as the exports write one: `$1,234.56`, `+$1.14`, `-$2.97`,
- * `(1,234.56)`, `1,000`; with a decimal comma, `1.234,56`. Null for `--`,
- * `n/a`, `Incomplete` and anything else that is not a number.
+ * `(1,234.56)`, `1,000`, `1'234.50`, `USD 1895.00`; with a decimal comma,
+ * `1.234,56`, `1 234,56` and `1234,56 €`. Null for `--`, `n/a`, `Incomplete`
+ * and anything else that is not a number.
  */
 function readNumber(text: string, decimalComma: boolean): number | null {
   if (text.length > MAX_NUMBER_CELL) return null;
   let value = text.trim();
   if (!value) return null;
+  // A currency's code before or after the amount (DEGIRO's USD 1895.00, 1.234,56 EUR).
+  value = value.replace(/^[A-Z]{3}\s*(?=[-+(\d.,])/, "").replace(/(?<=[\d)])\s*[A-Z]{3}$/, "").trim();
   let negative = false;
   if (/^\(.*\)$/.test(value)) {
     negative = true;
     value = value.slice(1, -1).trim();
   }
-  value = value.replace(/[$€£¥\s]/g, "");
+  // Spaces (1 234,56, with a no-break space as French exports write it) and Swiss apostrophes group thousands.
+  value = value.replace(/[$€£¥\s]/g, "").replace(/(?<=\d)['’](?=\d{3}(?!\d))/g, "");
   if (value.startsWith("+")) value = value.slice(1);
   if (value.startsWith("-")) {
     negative = !negative;
@@ -362,25 +667,32 @@ function readNumber(text: string, decimalComma: boolean): number | null {
 
 /** No date is longer: a longer cell is not one, and is not searched. */
 const MAX_DATE_CELL = 40;
+/** 1/15/2025, 15/1/2025, and the day-first dashed 15-01-2025 and dotted 15.01.25 Europe writes. */
 const SLASHED_DATE = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/;
+const DAY_FIRST_DATE = /^(\d{1,2})([-.])(\d{1,2})\2(\d{2}|\d{4})$/;
 
 /**
  * A purchase date as YYYY-MM-DD. A slashed date is read month first
  * (1/15/2025) or, in a file that writes the day first, day first
- * (15/1/2025); a part over 12 says which it is either way. A day after today
- * is no purchase date.
+ * (15/1/2025); a part over 12 says which it is either way. A dotted or
+ * dashed one is day first (15.03.21, 15-03-2021). A day after today is no
+ * purchase date.
  */
 function readFileDate(text: string, now: Date, dayFirst: boolean): string | null {
   if (text.length > MAX_DATE_CELL) return null;
   const value = text.trim().split(/\s+(?=\d{1,2}:\d{2})/)[0] ?? "";
   if (!value) return null;
   const slashed = SLASHED_DATE.exec(value);
+  const european = DAY_FIRST_DATE.exec(value);
   let date: string | null;
   if (slashed) {
     const [first, second] = [Number(slashed[1]), Number(slashed[2])];
     const year = slashed[3]!.length === 2 ? 2000 + Number(slashed[3]) : Number(slashed[3]);
     const [month, day] = first > 12 || (dayFirst && second <= 12) ? [second, first] : [first, second];
     date = readCalendarDate(`${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
+  } else if (european) {
+    const year = european[4]!.length === 2 ? 2000 + Number(european[4]) : Number(european[4]);
+    date = readCalendarDate(`${year}-${european[3]!.padStart(2, "0")}-${european[1]!.padStart(2, "0")}`);
   } else {
     date = readCalendarDate(value);
   }
@@ -390,6 +702,8 @@ function readFileDate(text: string, now: Date, dayFirst: boolean): string | null
 function readCurrency(text: string): string | null {
   const raw = text.trim();
   if (!raw || raw.length > 8) return null;
+  if (raw === "€") return "EUR";
+  if (raw === "£") return "GBP";
   const code = normalizeHeldCurrencyCode(raw);
   // Pence (GBp, GBX) are a unit of the pound, kept as the file writes them.
   if (resolveCurrencyUnit(code).divisor !== 1) return code;
@@ -409,6 +723,11 @@ interface ReadRow {
   line: number;
   symbol: string;
   lookupSymbol: string;
+  ticker: string | null;
+  isin: string | null;
+  wkn: string | null;
+  exchange: string | null;
+  listingCurrency: string | null;
   description: string | null;
   shares: number;
   avgCost: number | null;
@@ -419,7 +738,8 @@ interface ReadRow {
 type RowReading = { kind: "position"; row: ReadRow } | { kind: "skipped"; skipped: SkippedFileRow } | { kind: "ignored" };
 
 interface RowOptions {
-  decimalComma: boolean;
+  /** Whether each number column writes a decimal comma, by its index. */
+  decimalComma: (index: number | undefined) => boolean;
   dayFirst: boolean;
   defaultCurrency: string | null;
   now: Date;
@@ -427,64 +747,80 @@ interface RowOptions {
 
 function readRow(record: CsvRecord, header: Header, options: RowOptions): RowReading {
   const { cells, line } = record;
-  const cell = (role: Role) => {
-    const index = header.columns[role];
-    return index === undefined ? "" : (cells[index] ?? "").trim();
-  };
+  const at = (index: number | null | undefined) => index === undefined || index === null ? "" : (cells[index] ?? "").trim();
+  const cell = (role: Role) => at(header.columns[role]);
+  const number = (role: Role) => readNumber(cell(role), options.decimalComma(header.columns[role]));
   const filled = cells.filter((value) => value.trim() && !/^-+$/.test(value.trim()));
   const rawSymbol = cell("symbol");
   // Blank rows, account titles ("Individual ...321") and footers fill one cell at most. A ticker
   // alone (KO with -- for its shares) is a holding the file could not count, skipped as one.
   if (filled.length < 2 && !(filled.length === 1 && filled[0] === rawSymbol && LONE_TICKER.test(rawSymbol))) return { kind: "ignored" };
   const description = cell("description") || null;
-  const type = cell("securityType");
+  const type = fold(cell("securityType"));
+  // DEGIRO's Symbol/ISIN, a WKN/ISIN column: a cell is the code it reads as.
+  const isin = readIsin(cell("isin")) ?? readIsin(rawSymbol) ?? readIsin(cell("wkn"));
+  const wkn = readWkn(cell("wkn")) ?? (isin ? null : readWkn(cell("isin")));
+  const tickerCell = readIsin(rawSymbol) ? "" : rawSymbol;
   const lead = rawSymbol || filled[0]!.trim();
   if (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description))) return { kind: "ignored" };
-  const cleaned = cleanSymbol(rawSymbol);
-  const symbol = cleaned.replace(/\//g, ".");
-  const label = clip((symbol ? rawSymbol : description) || lead);
+  const cleaned = cleanSymbol(tickerCell);
+  const ticker = cleaned.replace(/\//g, ".");
+  const label = clip((ticker ? tickerCell : isin ?? (wkn && !description ? wkn : description)) || lead);
+  const identifier = ticker || isin;
   const skip = (kind: keyof typeof SKIP_REASONS): RowReading => ({
     kind: "skipped",
     skipped: { line, label, reason: SKIP_REASONS[kind], kind,
       symbol: kind === "option" ? (rawSymbol && rawSymbol.length <= MAX_SYMBOL_CELL ? rawSymbol : null)
-        : symbol && symbol.length <= MAX_SYMBOL_CELL ? symbol : null },
+        : identifier && identifier.length <= MAX_SYMBOL_CELL ? identifier : null },
   });
   if (PENDING_ROW.test(rawSymbol) || (!rawSymbol && description && PENDING_ROW.test(description))) return skip("pending");
-  const upper = rawSymbol.trim().toUpperCase();
-  if (/\*\*$/.test(rawSymbol) || CASH_SYMBOL.test(rawSymbol) || CASH_TYPE.test(type) || (description && CASH_DESCRIPTION.test(description))) {
+  const plain = (text: string | null) => fold(text ?? "");
+  if (/\*\*$/.test(rawSymbol) || CASH_SYMBOL.test(rawSymbol) || CASH_TYPE.test(type) || (description && CASH_DESCRIPTION.test(description))
+    || (!ticker && !isin && !wkn && description && CASH_NAME.test(plain(description)))) {
     return skip("cash");
   }
+  const upper = rawSymbol.trim().toUpperCase();
   if (OPTION_TYPE.test(type) || OPTION_SYMBOLS.some((pattern) => pattern.test(upper))
     || (description && /\b(?:call|put)\b/i.test(description) && /\d/.test(upper) && upper.length > 6)) {
     return skip("option");
   }
-  const coupon = !!description && /\d(?:\.\d+)?\s*%/.test(description) && /\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/.test(description);
-  if (BOND_TYPE.test(type) || CUSIP.test(symbol) || (!symbol && coupon)) return skip("bond");
-  if (!symbol) return skip("noTicker");
-  if (!SYMBOL.test(symbol)) return skip("notSymbol");
-  const shares = readNumber(cell("quantity"), options.decimalComma);
+  const coupon = !!description && /\d(?:[.,]\d+)?\s*%/.test(description) && /\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/.test(description);
+  if (BOND_TYPE.test(type) || BOND_UNIT.test(cell("unit")) || CUSIP.test(ticker) || (!ticker && coupon)) return skip("bond");
+  if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
+  // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
+  if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
+  const shares = number("quantity");
   if (shares === null) return skip("noShares");
   if (shares === 0) return skip("zero");
   const magnitude = Math.abs(shares);
-  const perShare = readNumber(cell("costPerShare"), options.decimalComma);
-  const total = readNumber(cell("costTotal"), options.decimalComma);
-  const value = readNumber(cell("value"), options.decimalComma);
-  const gain = readNumber(cell("gain"), options.decimalComma);
+  const perShare = number("costPerShare");
+  const total = number("costTotal");
+  const value = number("value");
+  const gain = number("gain");
   // Merrill gives no cost column: the cost is the value less the unrealized gain.
   const avgCost = perShare !== null && perShare !== 0 ? Math.abs(perShare)
     : total !== null && total !== 0 ? tidy(Math.abs(total) / magnitude)
       : value !== null && gain !== null && value - gain !== 0 ? tidy(Math.abs(value - gain) / magnitude)
         : null;
+  const usableTicker = ticker && SYMBOL.test(ticker) ? ticker : null;
+  const lookupTicker = usableTicker
+    ? cleaned.replace(/^([A-Z0-9]+)\/([A-Z])(?=:|$)/, "$1-$2").replace(/\//g, ".")
+    : null;
   return {
     kind: "position",
     row: {
       line,
-      symbol,
-      lookupSymbol: cleaned.replace(/^([A-Z0-9]+)\/([A-Z])(?=:|$)/, "$1-$2").replace(/\//g, "."),
+      symbol: usableTicker ?? isin!,
+      lookupSymbol: isin ?? lookupTicker!,
+      ticker: lookupTicker,
+      isin,
+      wkn,
+      exchange: cell("exchange") && cell("exchange").length <= MAX_SYMBOL_CELL ? cell("exchange") : null,
+      listingCurrency: readCurrency(at(header.listingCurrencyColumn)),
       description,
       shares,
       avgCost,
-      currency: readCurrency(cell("currency")) ?? options.defaultCurrency,
+      currency: header.costCurrency ?? readCurrency(at(header.costCurrencyColumn)) ?? options.defaultCurrency,
       dateAcquired: readFileDate(cell("date"), options.now, options.dayFirst),
     },
   };
@@ -514,6 +850,11 @@ function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { ski
     position: {
       symbol: first.symbol,
       lookupSymbol: first.lookupSymbol,
+      ticker: rows.find((row) => row.ticker)?.ticker ?? null,
+      isin: first.isin,
+      wkn: rows.find((row) => row.wkn)?.wkn ?? null,
+      exchange: rows.find((row) => row.exchange)?.exchange ?? null,
+      listingCurrency: rows.find((row) => row.listingCurrency)?.listingCurrency ?? null,
       description: rows.find((row) => row.description)?.description ?? null,
       shares,
       avgCost,
@@ -556,37 +897,55 @@ function pickDelimiter(text: string): { delimiter: string; records: CsvRecord[] 
   return fallback!;
 }
 
-const NUMBER_ROLES: readonly Role[] = ["quantity", "costTotal", "costPerShare", "value", "gain"];
+const NUMBER_ROLES: readonly Role[] = ["quantity", "costTotal", "costPerShare", "value", "gain", "price"];
 /** Numbers only a decimal comma reads: 12,5, 0,125, 1,2345, 1.234,56, 1.234.567. */
 const DECIMAL_COMMA_ONLY = /^\d+,\d{1,2}$|^0,\d+$|^\d+,\d{4,}$|^\d{1,3}(?:\.\d{3})+,\d+$|^\d{1,3}(?:\.\d{3}){2,}$/;
 /** Numbers only a decimal point reads: 12.5, 0.125, 1.2345, 1,234.56, 1,234,567. */
 const DECIMAL_POINT_ONLY = /^\d*\.\d{1,2}$|^0\.\d+$|^\d*\.\d{4,}$|^\d{1,3}(?:,\d{3})+\.\d+$|^\d{1,3}(?:,\d{3}){2,}$/;
 
 function numberBody(cell: string): string {
-  return cell.trim().replace(/^\((.*)\)$/, "$1").replace(/[$€£¥\s]/g, "").replace(/^[+-]/, "");
+  return cell.trim().replace(/^[A-Z]{3}\s*|\s*[A-Z]{3}$/g, "").replace(/^\((.*)\)$/, "$1").replace(/[$€£¥\s'’]/g, "").replace(/^[+-]/, "");
+}
+
+interface DecimalMarks {
+  /** The file's way, for a column whose numbers do not say: also how its dates are read. */
+  file: boolean;
+  /** A column's own way, where its numbers say it: comdirect writes 2.5 shares at 98,51. */
+  columns: Map<Section, Map<number, boolean>>;
 }
 
 /**
- * Whether a file split by tabs or semicolons writes its numbers with a
- * decimal comma (1.234,56). Only a number no decimal point could mean says
- * so: 1,500 is read as fifteen hundred, as a US export means it, unless the
- * file also writes 12,5 or 1.234,56 and never 12.50.
+ * Whether the file's numbers are written with a decimal comma (1.234,56),
+ * column by column. Only a number no decimal point could mean says so: 1,500
+ * is read as fifteen hundred, as a US export means it, unless its column (or,
+ * for a column that does not say, the file) also writes 12,5 or 1.234,56 and
+ * never 12.50. A file in another language than English writes a decimal
+ * comma unless its numbers say otherwise; a comma-separated English file
+ * never does unless they say so.
  */
-function usesDecimalComma(delimiter: string, sections: readonly Section[]): boolean {
-  if (delimiter === ",") return false;
+function readDecimalMarks(sections: readonly Section[]): DecimalMarks {
+  const columns = new Map<Section, Map<number, boolean>>();
   let comma = false;
+  let point = false;
   for (const section of sections) {
-    const indexes = NUMBER_ROLES.flatMap((role) => section.header.columns[role] ?? []);
-    for (const record of section.records) {
-      for (const index of indexes) {
+    const marks = new Map<number, boolean>();
+    for (const index of new Set(NUMBER_ROLES.flatMap((role) => section.header.columns[role] ?? []))) {
+      let columnComma = false;
+      let columnPoint = false;
+      for (const record of section.records) {
         const body = numberBody(record.cells[index] ?? "");
         if (!body) continue;
-        if (DECIMAL_POINT_ONLY.test(body)) return false;
-        if (DECIMAL_COMMA_ONLY.test(body)) comma = true;
+        if (DECIMAL_POINT_ONLY.test(body)) columnPoint = true;
+        else if (DECIMAL_COMMA_ONLY.test(body)) columnComma = true;
       }
+      if (columnComma !== columnPoint) marks.set(index, columnComma);
+      comma ||= columnComma && !columnPoint;
+      point ||= columnPoint && !columnComma;
     }
+    columns.set(section, marks);
   }
-  return comma;
+  const local = sections.some((section) => section.header.local);
+  return { file: comma && !point ? true : point && !comma ? false : local, columns };
 }
 
 /**
@@ -600,28 +959,42 @@ function writesDayFirst(sections: readonly Section[], decimalComma: boolean, lay
   let usd = false;
   let otherCurrency = false;
   for (const section of sections) {
-    const { date, currency } = section.header.columns;
+    const { date } = section.header.columns;
+    const currency = section.header.costCurrencyColumn;
     for (const record of section.records) {
       const slashed = date === undefined ? null : SLASHED_DATE.exec((record.cells[date] ?? "").trim().split(/\s/)[0] ?? "");
       if (slashed) {
         if (Number(slashed[1]) > 12) dayFirst = true;
         if (Number(slashed[2]) > 12) monthFirst = true;
       }
-      const code = currency === undefined ? null : readCurrency(record.cells[currency] ?? "");
+      const code = section.header.costCurrency ?? (currency === null ? null : readCurrency(record.cells[currency] ?? ""));
       if (code === "USD") usd = true;
       else if (code) otherCurrency = true;
     }
   }
   if (dayFirst !== monthFirst) return dayFirst;
-  return decimalComma || (layout === "generic" && otherCurrency && !usd);
+  return decimalComma || (layout === "generic" && otherCurrency && !usd) || (layout !== "generic" && !US_LAYOUTS.has(layout));
 }
 
 /** A table whose Type column holds buys and sells is a trade history, whatever its other columns. */
 function listsTrades(section: Section): boolean {
   const index = section.header.typeColumn;
   if (index === null) return false;
-  const values = section.records.map((record) => (record.cells[index] ?? "").trim()).filter(Boolean);
+  const values = section.records.map((record) => fold((record.cells[index] ?? "").trim())).filter(Boolean);
   return values.length > 0 && values.filter((value) => TRADE_SIDE.test(value)).length * 2 >= values.length;
+}
+
+/** Why a file of only activity is refused, naming what to import instead where the broker has one. */
+function activityError(sections: readonly Section[]): PositionsFileError {
+  const names = new Set(sections.flatMap((section) => [...section.header.names]));
+  const broker = transactionExportBroker(names);
+  if (broker) {
+    return new PositionsFileError(`This is ${broker}'s transaction export, which lists trades rather than holdings, and ${broker} offers no positions export to import instead. Import a table of your holdings with an ISIN (or Symbol) column and a Quantity column.`, "activity");
+  }
+  if (degiroActivity(names)) {
+    return new PositionsFileError("This is DEGIRO's transactions or account statement, not its positions. In DEGIRO, export Portfolio instead.", "activity");
+  }
+  return new PositionsFileError("This is an activity history (trades and transfers), not a positions export. Download the positions or holdings page instead.", "activity");
 }
 
 /**
@@ -640,32 +1013,60 @@ export function decodePositionsFile(bytes: Uint8Array): string {
   }
 }
 
+/** Whether a file's bytes are a zip archive: an Excel workbook (.xlsx), not a CSV. */
+function isZip(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+}
+
+/**
+ * The positions of a file as it was saved: an Excel workbook's first sheet,
+ * or CSV text in any of the encodings `decodePositionsFile` reads.
+ */
+export function parsePositionsBytes(bytes: Uint8Array, now = new Date()): PositionsFile {
+  if (isZip(bytes)) {
+    let rows: string[][];
+    try {
+      rows = readPositionsWorkbook(bytes);
+    } catch (error) {
+      throw new PositionsFileError(`Could not read the workbook: ${error instanceof Error ? error.message : String(error)}. Save it as CSV and import that.`, "no-table");
+    }
+    return parsePositionsRecords(rows.map((cells, index) => ({ line: index + 1, cells: cells.map((cell) => cell.trim()) })), now);
+  }
+  return parsePositionsFile(decodePositionsFile(bytes), now);
+}
+
 /**
  * The positions a broker's export lists, and the rows it names that are not
  * imported with the reason. Throws `PositionsFileError` when the file has no
- * positions table: no header row with a symbol (or a fund name) and a share
- * count, or only an activity history.
+ * positions table: no header row with a symbol, an ISIN (or a fund name) and
+ * a share count, or only an activity history.
  */
 export function parsePositionsFile(text: string, now = new Date()): PositionsFile {
-  const { delimiter, records } = pickDelimiter(text.replace(/^\uFEFF/, ""));
+  const { records } = pickDelimiter(text.replace(/^﻿/, ""));
+  return parsePositionsRecords(records, now);
+}
+
+function parsePositionsRecords(records: readonly CsvRecord[], now: Date): PositionsFile {
   const { sections, schwabTitle } = readSections(records);
   const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section));
   if (holdings.length === 0) {
     throw sections.length > 0
-      ? new PositionsFileError("This is an activity history (trades and transfers), not a positions export. Download the positions or holdings page instead.", "activity")
-      : new PositionsFileError("No positions table found: the file needs a header row with a Symbol (or Ticker) column and a Quantity (or Shares) column.", "no-table");
+      ? activityError(sections)
+      : new PositionsFileError("No positions table found: the file needs a header row with a Symbol (or Ticker, or ISIN) column and a Quantity (or Shares) column.", "no-table");
   }
-  const layout = layoutOf(holdings[0]!.header.names, schwabTitle);
-  const decimalComma = usesDecimalComma(delimiter, holdings);
-  const options: RowOptions = {
-    decimalComma,
-    dayFirst: writesDayFirst(holdings, decimalComma, layout),
-    defaultCurrency: US_LAYOUTS.has(layout) ? "USD" : null,
-    now,
-  };
+  const layout = layoutOf(holdings[0]!.header, schwabTitle);
+  const marks = readDecimalMarks(holdings);
+  const dayFirst = writesDayFirst(holdings, marks.file, layout);
   const skipped: SkippedFileRow[] = [];
   const bySymbol = new Map<string, ReadRow[]>();
   for (const section of holdings) {
+    const columns = marks.columns.get(section);
+    const options: RowOptions = {
+      decimalComma: (index) => (index === undefined ? undefined : columns?.get(index)) ?? marks.file,
+      dayFirst,
+      defaultCurrency: US_LAYOUTS.has(layout) ? "USD" : null,
+      now,
+    };
     for (const record of section.records) {
       const reading = readRow(record, section.header, options);
       if (reading.kind === "skipped") skipped.push(reading.skipped);

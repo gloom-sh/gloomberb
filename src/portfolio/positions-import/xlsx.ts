@@ -1,0 +1,161 @@
+/**
+ * The first sheet of an Excel workbook (.xlsx) as rows of cell text, for the
+ * brokers whose positions page downloads only a workbook. Text cells read as
+ * written, numbers in plain decimal notation (12.5, never 1.25E1), and a
+ * number formatted as a date as its YYYY-MM-DD day. Formulas read as the value
+ * Excel saved with them. Nothing else of the workbook is read.
+ */
+import { unzipSync } from "fflate";
+
+/** The most a workbook unpacks to: a positions sheet is kilobytes, so past this it is not one. */
+const MAX_UNPACKED_BYTES = 40 * 1024 * 1024;
+/** Rows and columns read of the sheet: far past any positions export. */
+const MAX_ROWS = 20_000;
+const MAX_COLUMNS = 200;
+
+const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'" };
+
+function decodeXml(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
+    if (entity[0] === "#") {
+      const code = entity[1] === "x" || entity[1] === "X" ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    }
+    return ENTITIES[entity] ?? whole;
+  });
+}
+
+/** The text of an element's `<t>` runs: a shared string or an inline string, rich text joined. */
+function runText(xml: string): string {
+  let text = "";
+  for (const match of xml.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) text += decodeXml(match[1]!);
+  return text;
+}
+
+function attribute(tag: string, name: string): string | null {
+  const match = new RegExp(`\\s${name}="([^"]*)"`).exec(tag);
+  return match ? decodeXml(match[1]!) : null;
+}
+
+/** A1 → 0, AB7 → 27: the column of a cell reference. */
+function columnIndex(reference: string): number | null {
+  const letters = /^([A-Z]{1,3})\d*$/.exec(reference)?.[1];
+  if (!letters) return null;
+  let index = 0;
+  for (const letter of letters) index = index * 26 + (letter.charCodeAt(0) - 64);
+  return index - 1;
+}
+
+/** Built-in number formats that show a date (14 to 22; 45 to 47 are times without one). */
+const DATE_FORMAT_IDS = new Set([14, 15, 16, 17, 18, 19, 20, 21, 22]);
+
+/** Whether a custom number format shows a date: a day or year part outside quotes, escapes and brackets. */
+function isDateFormatCode(code: string): boolean {
+  return /[dy]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]|\\.|_./g, ""));
+}
+
+/** The style indexes (`s` on a cell) whose number format is a date. */
+function dateStyles(stylesXml: string | null): Set<number> {
+  const styles = new Set<number>();
+  if (!stylesXml) return styles;
+  const customDates = new Set<number>();
+  for (const match of stylesXml.matchAll(/<numFmt\s[^>]*>/g)) {
+    const id = Number(attribute(match[0], "numFmtId"));
+    const code = attribute(match[0], "formatCode") ?? "";
+    if (Number.isFinite(id) && isDateFormatCode(code)) customDates.add(id);
+  }
+  const cellXfs = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(stylesXml)?.[1] ?? "";
+  let index = 0;
+  for (const match of cellXfs.matchAll(/<xf\s[^>]*?(?:\/>|>)/g)) {
+    const id = Number(attribute(match[0], "numFmtId") ?? "0");
+    if (DATE_FORMAT_IDS.has(id) || customDates.has(id)) styles.add(index);
+    index += 1;
+  }
+  return styles;
+}
+
+/** Excel's day number (1900 system) as YYYY-MM-DD. */
+function serialDate(serial: number): string | null {
+  if (!Number.isFinite(serial) || serial < 1 || serial > 2_958_465) return null;
+  const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 86_400_000);
+  return date.toISOString().slice(0, 10);
+}
+
+/** A number cell's value in plain notation: Excel saves 0.000012 as 1.2E-5. */
+function plainNumber(raw: string): string {
+  const number = Number(raw);
+  if (!Number.isFinite(number)) return raw;
+  if (!/e/i.test(raw)) return raw;
+  return number.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
+}
+
+/** The path of the workbook's first sheet, by its relationships; the usual name when they do not say. */
+function firstSheetPath(files: Readonly<Record<string, Uint8Array>>, read: (path: string) => string | null): string | null {
+  const workbook = read("xl/workbook.xml");
+  const rels = read("xl/_rels/workbook.xml.rels");
+  const firstSheet = workbook ? /<sheet\s[^>]*>/.exec(workbook)?.[0] : null;
+  const relationId = firstSheet ? attribute(firstSheet, "r:id") : null;
+  if (relationId && rels) {
+    for (const match of rels.matchAll(/<Relationship\s[^>]*>/g)) {
+      if (attribute(match[0], "Id") !== relationId) continue;
+      const target = attribute(match[0], "Target") ?? "";
+      const path = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
+      if (files[path]) return path;
+    }
+  }
+  if (files["xl/worksheets/sheet1.xml"]) return "xl/worksheets/sheet1.xml";
+  return Object.keys(files).find((path) => /^xl\/worksheets\/[^/]+\.xml$/.test(path)) ?? null;
+}
+
+/**
+ * The rows of a workbook's first sheet, each cell as text, its empty cells
+ * empty strings. Throws when the bytes are not a workbook.
+ */
+export function readPositionsWorkbook(bytes: Uint8Array): string[][] {
+  let unpacked = 0;
+  const files = unzipSync(bytes, {
+    filter: (file) => {
+      if (!/^(?:xl\/workbook\.xml|xl\/_rels\/workbook\.xml\.rels|xl\/sharedStrings\.xml|xl\/styles\.xml|xl\/worksheets\/[^/]+\.xml)$/.test(file.name)) return false;
+      unpacked += file.originalSize;
+      if (unpacked > MAX_UNPACKED_BYTES) throw new Error("the workbook is too large to be a positions export");
+      return true;
+    },
+  });
+  const decoder = new TextDecoder("utf-8");
+  const read = (path: string) => files[path] ? decoder.decode(files[path]) : null;
+  const sheetPath = firstSheetPath(files, read);
+  const sheet = sheetPath ? read(sheetPath) : null;
+  if (!sheet) throw new Error("the workbook has no sheet");
+  const shared = [...(read("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((match) => runText(match[1]!));
+  const dates = dateStyles(read("xl/styles.xml"));
+  const rows: string[][] = [];
+  for (const rowMatch of sheet.matchAll(/<row\b([^>]*)>([\s\S]*?)<\/row>|<row\b([^>]*)\/>/g)) {
+    const number = Number(attribute(rowMatch[1] ?? rowMatch[3] ?? "", "r"));
+    // Rows keep their place: an empty row between two is an empty line, as in the CSV the sheet saves as.
+    const at = Number.isInteger(number) && number >= 1 ? number - 1 : rows.length;
+    if (at >= MAX_ROWS) break;
+    while (rows.length < at) rows.push([]);
+    const cells: string[] = [];
+    for (const cellMatch of (rowMatch[2] ?? "").matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const tag = cellMatch[1]!;
+      const body = cellMatch[2] ?? "";
+      const column = columnIndex(attribute(tag, "r") ?? "") ?? cells.length;
+      if (column >= MAX_COLUMNS) continue;
+      const type = attribute(tag, "t");
+      const value = /<v>([\s\S]*?)<\/v>/.exec(body)?.[1];
+      let text = "";
+      if (type === "s") text = shared[Number(value)] ?? "";
+      else if (type === "inlineStr") text = runText(body);
+      else if (type === "str" || type === "e") text = decodeXml(value ?? "");
+      else if (type === "b") text = value === "1" ? "TRUE" : value === "0" ? "FALSE" : "";
+      else if (value !== undefined) {
+        const style = Number(attribute(tag, "s") ?? "0");
+        text = dates.has(style) ? serialDate(Number(value)) ?? plainNumber(value) : plainNumber(value);
+      }
+      while (cells.length < column) cells.push("");
+      cells[column] = text;
+    }
+    rows[at] = cells;
+  }
+  return rows;
+}
