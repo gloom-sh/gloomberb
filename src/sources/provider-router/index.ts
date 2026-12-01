@@ -338,13 +338,17 @@ export class AssetDataRouter implements DataProvider {
     if (!mayPredateSplit(financials)) return financials;
     const key = `${ticker.trim().toUpperCase()}|${(exchange ?? "").toUpperCase()}`;
     const { cacheMode: _cacheMode, statementHistory: _history, batch: _batch, ...listingContext } = context ?? {};
-    const actions = await settleWithin(this.getCorporateActions(ticker, exchange, listingContext), STATEMENT_SPLITS_WAIT_MS);
-    const splits = actions && actions.coverage?.splits !== "unavailable" ? actions.splits ?? [] : null;
-    if (splits) {
-      this.statementSplits.delete(key);
-      if (this.statementSplits.size >= STATEMENT_SPLITS_KEPT) this.statementSplits.delete(this.statementSplits.keys().next().value!);
-      this.statementSplits.set(key, splits);
-    }
+    // A history that lands after the wait is kept all the same, so the next load of the listing reads it.
+    const read = this.getCorporateActions(ticker, exchange, listingContext).then((actions) => {
+      const splits = actions && actions.coverage?.splits !== "unavailable" ? actions.splits ?? [] : null;
+      if (splits) {
+        this.statementSplits.delete(key);
+        if (this.statementSplits.size >= STATEMENT_SPLITS_KEPT) this.statementSplits.delete(this.statementSplits.keys().next().value!);
+        this.statementSplits.set(key, splits);
+      }
+      return splits;
+    });
+    const splits = await settleWithin(read, STATEMENT_SPLITS_WAIT_MS);
     return withStatementsOnTradingBasis(financials, splits ?? this.statementSplits.get(key) ?? null);
   }
 

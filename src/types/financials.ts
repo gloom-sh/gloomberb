@@ -1122,8 +1122,15 @@ export interface StatementSplit {
   shares: number;
 }
 
+/**
+ * What a statement row's figures got for the splits after them (market-data/statement-split-basis): moved across them,
+ * withheld, or kept, already on their basis. EPS and the weighted counts it is struck on are one kind, the balance
+ * sheet's period-end counts the other: a filer restates the first for a split before it issues its figures, never the
+ * second.
+ */
 export interface StatementTradingBasis {
-  status: "adjusted" | "withheld";
+  eps: "adjusted" | "withheld" | "kept";
+  counts: "adjusted" | "withheld" | "kept";
   splits: StatementSplit[];
 }
 
