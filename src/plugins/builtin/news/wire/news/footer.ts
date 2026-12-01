@@ -41,7 +41,7 @@ interface UseNewsArticleFooterOptions {
  * it said; otherwise held back for an account without real-time news, and
  * not said at all for one with it. The plan never claims the live wire.
  */
-function newsFeedRealtime(feedAccess: NewsAccess | null): boolean | null {
+export function newsFeedRealtime(feedAccess: NewsAccess | null): boolean | null {
   if (feedAccess) return feedAccess === "realtime";
   if (!apiClient.isSignedIn() && !apiClient.isDisplayScopePending()) return false;
   return cloudPlanRealtimeAccess(apiClient.getCurrentUser()) === false ? false : null;

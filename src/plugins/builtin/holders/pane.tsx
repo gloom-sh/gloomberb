@@ -33,7 +33,7 @@ import { logFailure } from "../../../utils/log-failure";
 import { nextHeaderSort } from "../../../utils/sort-values";
 import { useAssetData, usePluginAppActions, usePluginPaneState } from "../../runtime";
 import { THIRTEENF_TEMPLATE_ID } from "../thirteenf/model";
-import { quarterFallbackFooter } from "../thirteenf/signals";
+import { quarterFallbackFooter, quarterFallbackText } from "../thirteenf/signals";
 import { useInResearchTab } from "../ticker-detail/research-tab-keys";
 import {
   displayDate,
@@ -231,12 +231,23 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const heldNote = useMemo(() => holderStakeFooterText(rows), [rows]);
   // A report of the view says so after its date, which is the short list's, as it says what HELD is on:
   // a capture's status line stands in for the footer, which carries both.
-  const reportNotes = [shortListShown ? INDEX_UNREAD : null, heldNote].filter((note): note is string => !!note);
-  useRemoteUiNode(reportNotes.length > 0 && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
-    role: "report-freshness", label: "Holder list",
-    getMetadata: () => ({ note: reportNotes.join(" · "), noteVariants: [[shortListShown ? "short list" : null, heldNote].filter(Boolean).join(" · ")] }),
-  } : null);
   const periodsDiffer = useMemo(() => holderPeriodsDiffer(rows), [rows]);
+  // The quarter the holders reported for dates the report, as the footer's `as of` does (the SEC index's 13F quarter,
+  // with the newer quarter it is not yet indexed for), unless the rows are of different periods.
+  const quarterNote = quarterFallbackText(indexed ? index.pages[0] : null);
+  const reportPeriod = !periodsDiffer && listData?.asOf ? listData.asOf : null;
+  const reportNotes = [quarterNote, shortListShown ? INDEX_UNREAD : null, heldNote].filter((note): note is string => !!note);
+  useRemoteUiNode((reportNotes.length > 0 || reportPeriod) && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
+    role: "report-freshness", label: "Holder list",
+    getMetadata: () => ({
+      ...(reportPeriod ? { asOf: reportPeriod, status: "not-a-feed", basis: indexed ? "13F filings" : "holder filings", oldest: null } : {}),
+      ...(indexed ? { source: "SEC EDGAR" } : {}),
+      ...(reportNotes.length ? {
+        note: reportNotes.join(" · "),
+        noteVariants: [[quarterNote, shortListShown ? "short list" : null, heldNote].filter(Boolean).join(" · ")],
+      } : {}),
+    }),
+  } : null);
   // The SEC index lists 13F filers only: a 13F mark on every row tells none apart, and Enter still opens each.
   const everyFund = rows.length > 1 && rows.every((row) => fundMatches.has(row.id));
   const sortedRows = useMemo(() => sortRows(rows, sortPreference), [rows, sortPreference]);

@@ -189,11 +189,14 @@ function utcMidnight(date: Date): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
+/** Days back a feed time names by its weekday: six days back is tomorrow's weekday, read as tomorrow. */
+const FEED_WEEKDAY_DAYS = 6;
+
 /**
  * When a feed item was published, in local time, as a newswire prints it:
- * the time today ("14:32"), the weekday and time over the six days before
+ * the time today ("14:32"), the weekday and time over the five days before
  * ("Mon 09:10"), and the date for anything older ("18 Sep", or "18 Sep '25"
- * in another year). A weekday never names a day a week or more back. With
+ * in another year). A weekday never names a day six or more days back. With
  * `utc`, the same in UTC, and with `timeZone` on that zone's clock, its days
  * counted there, for a column or section that names the zone.
  */
@@ -217,7 +220,7 @@ export function formatFeedTime(
   // Rounded, since a day with a DST change is 23 or 25 hours long.
   const daysAgo = Math.round((midnight(today) - midnight(date)) / 86_400_000);
   if (daysAgo === 0 && !dayToday) return (utc ? utcClockFormatter : clockFormatter).format(date);
-  if (daysAgo >= 0 && daysAgo < 7) return (utc ? utcWeekdayClockFormatter : weekdayClockFormatter).format(date).replace(",", "");
+  if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) return (utc ? utcWeekdayClockFormatter : weekdayClockFormatter).format(date).replace(",", "");
   const sameYear = utc ? date.getUTCFullYear() === today.getUTCFullYear() : date.getFullYear() === today.getFullYear();
   return formatShortDate(date, { year: sameYear ? false : "2-digit", utc });
 }
@@ -234,7 +237,7 @@ function formatZonedFeedTime(date: Date, now: number, timeZone: string, dayToday
   const today = day(now);
   const daysAgo = Math.round((today.midnight - stamp.midnight) / 86_400_000);
   if (daysAgo === 0 && !dayToday) return formatClockTime(date, MISSING_VALUE, timeZone);
-  if (daysAgo >= 0 && daysAgo < 7) {
+  if (daysAgo >= 0 && daysAgo < FEED_WEEKDAY_DAYS) {
     let formatter = zonedWeekdayClockFormatters.get(timeZone);
     if (!formatter) {
       formatter = new Intl.DateTimeFormat("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
