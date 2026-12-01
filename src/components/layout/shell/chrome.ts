@@ -21,12 +21,18 @@ const COMMAND_SURFACE_MIN_WIDTH = { native: 46, terminal: 42 };
  *
  *   42  the exchange's state and the market ("NYSE closed  S&P 500 6,843 +0.20%")
  *   31  a short state and the market
+ *   24  the bare state and a wide name's level ("closed  Hang Seng 24,533"),
+ *       for which the prompt gives up to 3 columns of its comfort width: a
+ *       level with no state beside it reads as live while the market is shut
+ *       (80 columns showed `Hang Seng 22,902` with HKEX closed)
  *   21  the market alone, a wide name or level (`Hang Seng 24,533`) without its move
  *
  * Steps rather than a share of the window: a reserve of, say, 18 columns is
  * too narrow for anything and would waste all 18.
  */
-const HEADER_MARKET_TIERS = [42, 31, 21] as const;
+const HEADER_MARKET_TIERS: ReadonlyArray<{ columns: number; promptComfort?: number }> = [
+  { columns: 42 }, { columns: 31 }, { columns: 24, promptComfort: 45 }, { columns: 21 },
+];
 /**
  * The most the cluster takes from room the prompt and the update status leave
  * over: the state with when the session opens or closes, and the market, as in
@@ -48,8 +54,8 @@ function headerPromptUpdateColumns(termWidth: number): number {
  * that tracked the quote would resize the prompt every time SPY ticked.
  */
 function headerMarketColumns(termWidth: number, left: number, updateColumns: number): number {
-  const spare = termWidth - left - updateColumns - HEADER_PROMPT_COMFORT_WIDTH;
-  return HEADER_MARKET_TIERS.find((tier) => tier <= spare) ?? 0;
+  const spare = (comfort: number) => termWidth - left - updateColumns - comfort;
+  return HEADER_MARKET_TIERS.find((tier) => tier.columns <= spare(tier.promptComfort ?? HEADER_PROMPT_COMFORT_WIDTH))?.columns ?? 0;
 }
 
 export function resolveAppHeaderHeightCells(options: { titleBarOverlay?: boolean; cellHeightPx?: number }): number {

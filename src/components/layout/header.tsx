@@ -821,7 +821,7 @@ function HeaderMarketSummary({ nativePaneChrome, width }: { nativePaneChrome: bo
   const colors = useThemeColors();
   const dispatch = useAppDispatch();
   const summary = useMarketSummary();
-  const fit = resolveMarketSummaryFit({ available: width, ...marketSummaryWidths(summary) });
+  const fit = resolveMarketSummaryFit({ available: width, ...marketSummaryWidths(summary), marketOpen: summary.marketOpen });
   const openPicker = useCallback(() => {
     dispatch({ type: "SET_COMMAND_BAR", open: true, query: "", launch: { kind: "ticker-search", query: "", payload: HEADER_MARKET_SEARCH } });
   }, [dispatch]);
