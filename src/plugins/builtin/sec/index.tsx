@@ -36,8 +36,8 @@ import {
 import { useOpenDescription } from "../shared/open-description";
 import { toneColor } from "../shared/research-cells";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
-import { fundFactsAbroadKey, hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
-import { fundAbroadProfile, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
+import { hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
+import { fundAbroadProfile, fundFactsKey, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
 import { listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
 import { form4TradeText, isOtherIssuerForm4, pricingSupplementTest } from "../../../utils/sec-filings";
 import { formatInsiderName } from "../insider/display";
@@ -340,11 +340,8 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   // The fund view (ETF) leads with the fund's facts, which load apart from its filings, so a filings wall or failure leaves them on screen.
   // A fund in Hong Kong asks too: its spot bitcoin and ether ETFs have their issuers' figures.
   const factsAbroad = hasFundFactsAbroad(abroadVenue);
-  // Asked for by its listing's key, so a bare 3046 on HKEX is Hong Kong's, not a US ticker.
-  const factsKey = !ticker || !forms ? null
-    : eligibleTicker ? ticker.metadata.ticker
-    : factsAbroad ? fundFactsAbroadKey(ticker.metadata.ticker, ticker.metadata.exchange)
-    : null;
+  // Asked for by its listing's key, so a bare 3046 on HKEX is Hong Kong's, not a US ticker; DES asks by the same rule.
+  const factsKey = forms ? fundFactsKey(ticker) : null;
   const fundFacts = useFundFacts(factsKey);
   const facts = fundFacts.data?.payload ?? null;
   // A note's terms link the pricing supplement they were read from.
@@ -1030,9 +1027,10 @@ export const secModule: PluginModule = {
         id: "sec-etf-pane",
         paneId: "sec",
         label: "Fund Facts",
-        description: "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT.",
+        description: "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT. Hong Kong's spot bitcoin and ether ETFs get their issuers' figures; another fund listed abroad, its issuer's page.",
         keywords: ["etf", "fund", "expense ratio", "fee", "nav", "premium", "discount", "aum", "net assets", "n-1a", "485bpos", "497", "n-csr", "n-cen", "n-port", "prospectus",
-          "leveraged", "inverse", "daily objective", "daily-reset", "decay", "bond fund", "duration", "dv01", "hedge ratio", "steepener"],
+          "leveraged", "inverse", "daily objective", "daily-reset", "decay", "bond fund", "duration", "dv01", "hedge ratio", "steepener",
+          "hong kong etf", "hk etf"],
         shortcut: "ETF",
         viewKey: "etf",
         canCreate: (_context, options) => !options?.ticker || mayBeFundViewTicker(options.ticker),
