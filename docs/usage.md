@@ -1867,6 +1867,7 @@ In an argument with commas, semicolons, tabs or newlines, an entry with spaces i
 
 - Each line is an entry of a typed list: `Altria Group`, `philip morris intl` and `Lockheed Martin` on three lines are MO, PM and LMT, and `AAPL MSFT NVDA` on one line is three symbols.
 - A byte order mark, Windows line ends, blank lines, lines starting with `#` and repeated symbols are skipped. A separator stuck to a symbol (`UPST;`) is dropped with a warning (`Ignored the stray ";" after UPST.`), and quote marks around a symbol are dropped silently.
+- `quote` and `compare` ask for a repeated entry once, whether typed again (`AAPL aapl`) or in another notation (`D05.SI` for `D05:SGX`), and name the repeats in one line on stderr (`D05.SI is D05:SGX: quoted once.`). An export still has a row for every entry: `--json` and `--ndjson` give each its `input` and a repeat its `duplicateOf`, and `--csv` has `input` and `duplicate_of` columns, so `quote AAPL aapl --json` returns both rows.
 
 **Reading a CSV.** A CSV is read from its Symbol, Ticker or Code column, else from its Name or Company column as names. Without that header every cell is a symbol.
 

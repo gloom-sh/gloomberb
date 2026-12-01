@@ -22,7 +22,8 @@ import type { TickerPick } from "./tickers-step-model";
 
 /**
  * Card keys, shown on the buttons they press. Letters only act while no field
- * is being typed in (Esc leaves the field first), and Tab from a field reaches
+ * is being typed in (Esc leaves the field first, save where it is the key
+ * Skip shows: `positionsEscape`), and Tab from a field reaches
  * the buttons too. F10, the old skip key, leaves setup wherever it can be left
  * (a run from Settings, the later steps). On the first run's portfolio step,
  * holding nothing, and on its Desks step it presses Skip instead. The key
