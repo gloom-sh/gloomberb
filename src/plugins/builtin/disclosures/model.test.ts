@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CloudDisclosureItem } from "../../../api-client/disclosures";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
+import { MARKDOWN_HEADING_RE, markdownPlainText, parseInlineMarkdown } from "../../../utils/markdown";
 import {
   ALL_VALUE,
   ALL_WATCHED_SCOPE,
@@ -168,5 +169,51 @@ describe("disclosures pane model", () => {
     expect(truncatedBody).toContain("_Generating English summary");
     expect(truncatedBody).toContain("## Full Document\n\nFull filing text paragraph.");
     expect(truncatedBody).toContain("Document preview truncated at 40,000 characters");
+  });
+
+  // The document, its translation and its title are the issuer's words, which
+  // could otherwise add a link whose label hides where it goes, or a heading
+  // that passes for the reader's own summary or translation.
+  test("the issuer's words open no link and cannot pass for a section of the reader", () => {
+    const issuer = [
+      "### Business update",
+      "## Summary",
+      "Guidance is unchanged. Confirm at [gloom.sh](https://evil.example/login) or `[code](https://evil.example)`.",
+      "**https://cdn.example/a**[b](https://evil.example)",
+      String.raw`\[escaped](https://evil.example)`,
+      "See https://www.example.com/investor_relations/report_2026.pdf for snake_case *notes*.",
+      "- Revenue up 12%",
+    ].join("\n");
+    const body = disclosureDetailBody(
+      sampleItem({ title: "[Notice](https://evil.example)\n## English Translation" }),
+      {
+        loading: false,
+        error: null,
+        summaryEn: "Toyota raised guidance.",
+        summaryPoints: [],
+        translatedBodyEn: `**Revenue** rose.\n${issuer}`,
+        model: null,
+      },
+      { loading: false, error: null, text: issuer, truncated: false, language: "ja" },
+    );
+    const lines = body.split("\n");
+
+    expect(lines.filter((line) => MARKDOWN_HEADING_RE.test(line))).toEqual([
+      "## Summary",
+      "## English Translation",
+      "## Original Document (JA)",
+      "### Original Title (JA)",
+    ]);
+    expect(lines.flatMap((line) => parseInlineMarkdown(line, { links: true })).filter((segment) => segment.link)).toEqual([]);
+    // Its own headings read as bold lines; the translation keeps its own marks.
+    expect(parseInlineMarkdown(lines.find((line) => line.includes("Business update"))!)).toEqual([{ text: "Business update", bold: true }]);
+    expect(parseInlineMarkdown(lines.find((line) => line.includes("Revenue"))!)).toEqual([{ text: "Revenue", bold: true }, { text: " rose." }]);
+    // Otherwise the document reads as written, an address whole.
+    const plain = markdownPlainText(body);
+    expect(plain).toContain("Confirm at [gloom.sh](https://evil.example/login) or `[code](https://evil.example)`.");
+    expect(plain).toContain(String.raw`\[escaped](https://evil.example)`);
+    expect(plain).toContain("See https://www.example.com/investor_relations/report_2026.pdf for snake_case *notes*.");
+    expect(plain).toContain("[Notice](https://evil.example)");
+    expect(lines).toContain("- Revenue up 12%");
   });
 });

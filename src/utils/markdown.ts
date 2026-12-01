@@ -30,10 +30,11 @@ export interface InlineMarkdownOptions {
 // opens before a character and closes after one, so "2 * 3 * 4" is
 // arithmetic, and an underscore inside a word (snake_case, a_b_c) is not one.
 // An italic span may hold a bold one ("*covers **96%** of value*").
+const BARE_ADDRESS = String.raw`\b(?:https?:\/\/|www\.)[^\s<>"']+`;
 const INLINE_RE = new RegExp([
   String.raw`\\(?<escaped>[\\` + "`" + String.raw`*_~#>[\]()-])`,
   String.raw`(?<!!)\[(?<linkLabel>(?:\\.|[^[\]\\])+)\]\((?<linkHref>(?:[^()\s]|\([^()\s]*\))+)\)`,
-  String.raw`(?<url>\b(?:https?:\/\/|www\.)[^\s<>"']+)`,
+  `(?<url>${BARE_ADDRESS})`,
   "(?<!`)(?<ticks>`{1,3})(?!`)(?<code>[^`]|[^`].*?[^`])\\k<ticks>(?!`)",
   String.raw`\*\*(?![\s*])(?<bold>[^*]+?)(?<!\s)\*\*`,
   String.raw`(?<!\*)\*(?![\s*])(?<italic>(?:[^*]|\*\*[^*]+\*\*)+?)(?<!\s)\*(?!\*)`,
@@ -105,6 +106,39 @@ function isPlain(segment: MarkdownSegment): boolean {
 }
 
 export const MARKDOWN_HEADING_RE = /^(#{1,3})\s+(.+)$/;
+
+/** Each of `marks` escaped, except inside a bare address, which is read whole and so stays as written. */
+function escapeOutsideAddresses(text: string, marks: RegExp): string {
+  let escaped = "";
+  let cursor = 0;
+  for (const address of text.matchAll(new RegExp(BARE_ADDRESS, "gi"))) {
+    escaped += text.slice(cursor, address.index).replace(marks, "\\$&") + address[0];
+    cursor = address.index + address[0].length;
+  }
+  return escaped + text.slice(cursor).replace(marks, "\\$&");
+}
+
+/**
+ * Text from outside the app (a filing, its translation) set into markdown: it
+ * opens no link or code of its own, and a heading in it reads as a bold line,
+ * so it cannot pass for a heading of the text around it. Its stars,
+ * underscores and tildes read as written too, unless `styles` keeps them as
+ * marks (a translation written in markdown). List items keep their shape.
+ */
+export function escapeMarkdown(text: string, { styles = false }: { styles?: boolean } = {}): string {
+  const escaped = styles
+    // Every bracket, backtick and backslash, in an address too, so none opens
+    // a link or code wherever the marks around it start and end.
+    ? text.replace(/[\\`[\]]/g, "\\$&")
+    // Outside an address nothing is left to open a mark, so the address reads whole, as written.
+    : escapeOutsideAddresses(text, /[\\`*_~[\]]/g);
+  return escaped.split("\n").map((line) => {
+    const heading = line.match(MARKDOWN_HEADING_RE)?.[2]?.trim();
+    if (heading === undefined) return line;
+    // Bold cannot hold a star, so a heading with one reads as a plain line.
+    return !heading || heading.includes("*") ? heading : `**${heading}**`;
+  }).join("\n");
+}
 
 const LIST_ITEM_RE = /^(\s*)([-*]|\d+\.)\s(.*)$/;
 
