@@ -27,6 +27,11 @@ export interface ThemeMember extends Record<ThemePeriod | "price", number | null
   exchange: string | null;
   present: boolean;
   asOf: Record<ThemePeriod | "price", string | null>;
+  /**
+   * When the price was quoted, an instant, while a session trades (`asOf.price` names only its day); null for a
+   * close or a price with no quote time. Older servers leave it out.
+   */
+  priceObservedAt?: string | null;
   stale: boolean;
   extendedSession?: "PRE" | "POST" | null;
   extendedPrice?: number | null;

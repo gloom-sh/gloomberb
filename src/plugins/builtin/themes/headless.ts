@@ -1,9 +1,10 @@
-import { THEME_PERIODS, type ThemeMembersPayload, type ThemeSummary, type ThemesPayload } from "../../../api-client/themes";
+import { THEME_PERIODS, type ThemeMember, type ThemeMembersPayload, type ThemeSummary, type ThemesPayload } from "../../../api-client/themes";
 import type { ExtendedSession } from "../../../market-data/market/status";
 import { extendedPriceColumn } from "../shared/extended-print";
 import { argumentText } from "../shared/headless-options";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition, HeadlessPaneFreshness } from "../../../types/plugin";
 import { formatRelativeAge } from "../../../utils/datetime-format";
+import { formatUtcTime } from "../../../utils/utc-time";
 import { fetchThemeMembers, fetchThemes } from "./client";
 import {
   aggregateText, boardClose, boardYtdBase, DEFAULT_SORT, matchTheme, memberExtended, memberExtendedSessions, memberPrice, percent, periodLabel,
@@ -56,7 +57,26 @@ function boardObservation(payload: ThemesPayload | ThemeMembersPayload, now = Da
       freshness: { ...feed, tradingDayMarket: "US", note: `snapshot ${formatRelativeAge(assembledAt, now)}` },
     };
   }
-  return { metadata: { asOf: payload.asOf, ...snapshot }, freshness: { ...feed, maxAgeMinutes: 30 } };
+  // While a session trades a basket's prices are each member's quote, older than the snapshot put together from
+  // them: a member report is dated by those quotes (memberObservation), the list of baskets by when it was assembled.
+  return { metadata: { asOf: payload.asOf, ...snapshot }, freshness: { ...feed, maxAgeMinutes: 30, asOfLabel: "assembled" } };
+}
+
+/** When a member's price was quoted, an instant; null from a server that names only its day. */
+const quotedAt = (row: ThemeMember): string | null => typeof row.priceObservedAt === "string" && Number.isFinite(Date.parse(row.priceObservedAt))
+  ? row.priceObservedAt : null;
+
+/**
+ * A member report while a session trades: dated by its members' quote times (each row's `priceAsOf`, newest and,
+ * when far apart, oldest), not by when the snapshot was assembled, which the note names. Outside the session the
+ * close dates it (boardObservation).
+ */
+function memberObservation(payload: ThemeMembersPayload, observation: ReturnType<typeof boardObservation>): HeadlessPaneFreshness {
+  if (observation.freshness.tradingDayMarket) return observation.freshness;
+  const quoted = payload.members.some((row) => quotedAt(row) !== null);
+  if (!quoted) return observation.freshness;
+  const { asOfLabel: _label, ...freshness } = observation.freshness;
+  return { ...freshness, observedKey: "priceAsOf", citeOldest: true, note: `snapshot assembled ${formatUtcTime(payload.asOf)}` };
 }
 
 /**
@@ -98,15 +118,17 @@ export const themesHeadless: HeadlessPaneDefinition<"rows"> = {
       const periods = periodColumns(data);
       return { rows: sortMembers(data.members, DEFAULT_SORT).map((row) => {
         const extended = memberExtended(row);
-        return { ...row, extendedSession: extended?.session ?? null, extendedPrice: extended?.price ?? null,
+        return { ...row, priceAsOf: quotedAt(row) ?? row.asOf?.price ?? null, extendedSession: extended?.session ?? null, extendedPrice: extended?.price ?? null,
           extendedChange: extended?.change ?? null, extendedChangePercent: extended?.changePercent ?? null };
       }),
+        // Each exported member names its ticker and the time of its own quote; prices are in dollars, returns in percent.
+        rowSymbolKey: "symbol", rowAsOfKey: "priceAsOf", unit: "USD", interval: "snapshot",
         columns: [{ key: "symbol", header: "Ticker" }, { key: "name", header: "Name" },
           { key: "price", header: "Price $", align: "right", format: (value) => memberPrice(value as number | null) },
           periods[0]!, ...extendedSessions.map(extendedColumn), ...periods.slice(1)],
         complete: !data.stale && data.members.every((row) => row.present && THEME_PERIODS.every((period) => row[period] !== null)),
         unavailableSymbols: data.members.filter((row) => !row.present).map((row) => row.symbol),
-        freshness: observation.freshness,
+        freshness: memberObservation(data, observation),
         metadata: { ...observation.metadata, theme: data.theme } };
     }
     const observation = boardObservation(board);
@@ -118,6 +140,8 @@ export const themesHeadless: HeadlessPaneDefinition<"rows"> = {
         ...periods.map((column) => ({ ...column, format: (_value: unknown, row: Record<string, unknown>) => aggregateText((row.coverage as typeof board.themes[number]["returns"])[column.key as typeof THEME_PERIODS[number]]) })),
         { key: "breadth", header: "Breadth", align: "right", format: (_value, row) => aggregateText(row.breadthCoverage as typeof board.themes[number]["breadth"], true) },
         { key: "best", header: "Best 1D" }, { key: "worst", header: "Worst 1D" }],
+      // Each exported basket names itself; its figures are equal-weight percent returns as of the snapshot.
+      rowSymbolKey: "name", unit: "%", interval: "snapshot",
       complete: !board.stale && board.themes.every((row) => THEME_PERIODS.every((period) => row.returns[period].covered === row.memberCount)),
       freshness: observation.freshness,
       metadata: observation.metadata };
