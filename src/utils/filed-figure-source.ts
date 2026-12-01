@@ -1,5 +1,6 @@
 import type { FinancialStatement, ResultsFillField, StatementFilingDocument } from "../types/financials";
 import { safeExternalUrl } from "./external-url";
+import { statementPeriodMonths } from "./financial-statements";
 import { formatNumber } from "./format";
 
 /**
@@ -14,8 +15,8 @@ export interface FiledFigureSource {
   field: string;
   /** YYYY-MM-DD the column's period ends. */
   periodEnd: string;
-  /** The figure the table shows. */
-  value: number | null;
+  /** The figure the table shows: a blank or withheld line has no source. */
+  value: number;
   /** "9 months to 2026-09-30 − 6 months to 2026-06-30" for a difference of two years to date; null otherwise. */
   derived: string | null;
   /** The figure itself, or the later year to date and the earlier one subtracted from it. */
@@ -110,9 +111,11 @@ function agrees(sum: number, cell: number, field: string): boolean {
 /**
  * A statement figure's source (FiledFigureSource), or null for one the
  * company's filings did not give: a line the statements source has, a
- * trailing twelve months, a line not in the row's `filledFrom.fields`.
- * `usualMonths` is the list's period (12 annual, 3 quarterly), the length of
- * a figure whose row does not say otherwise. Every source `filledFrom`
+ * trailing twelve months, a line not in the row's `filledFrom.fields`, and a
+ * line the table shows blank (no figure, or one the row withholds), which has
+ * nothing to open. `columnMonths` is the months the column's own header
+ * covers (financialColumnMonths), the length of a filed figure whose row does
+ * not say its own (statementPeriodMonths). Every source `filledFrom`
  * carries degrades to what it has: a derived line without the subtracted
  * year's page or the figures (a response from before they were served)
  * names both periods and filings; an XBRL fact names its concept, a
@@ -121,20 +124,22 @@ function agrees(sum: number, cell: number, field: string): boolean {
 export function filedFigureSource(
   statement: Pick<FinancialStatement, "date" | "filledFrom">,
   field: string,
-  usualMonths: number,
+  columnMonths: number,
 ): FiledFigureSource | null {
   const fill = statement.filledFrom;
   if (!fill || statement.date === "TTM" || !/^\d{4}-\d{2}-\d{2}/.test(statement.date)) return null;
   const periodEnd = statement.date.slice(0, 10);
   const shown = (statement as unknown as Record<string, unknown>)[field];
-  const cell = finite(shown) ? shown : null;
+  const withheld = (statement as { withheld?: Record<string, unknown> }).withheld;
+  if (!finite(shown) || withheld?.[field]) return null;
+  const cell: number = shown;
   const flow = FLOW_FIELDS.has(field);
   if (fill.source === "asx") {
     if (!(fill.fields as readonly string[]).includes(field)) return null;
     return {
       field, periodEnd, value: cell, derived: null,
       operands: [{
-        sign: 1, months: flow ? usualMonths : 0, periodEnd, value: cell, location: null,
+        sign: 1, months: flow ? columnMonths : 0, periodEnd, value: cell, location: null,
         filing: {
           name: "ASX key statistics", title: null,
           date: /^\d{4}-\d{2}-\d{2}/.test(fill.retrievedAt) ? fill.retrievedAt.slice(0, 10) : null,
@@ -152,11 +157,11 @@ export function filedFigureSource(
   if (!derived) {
     const location = locationOf(line?.page, line);
     const filed = line?.value;
-    const value = finite(filed) && cell !== null && agrees(filed, cell, field) ? filed : null;
+    const value = finite(filed) && agrees(filed, cell, field) ? filed : null;
     return {
       field, periodEnd, value: cell, derived: null,
       operands: [{
-        sign: 1, months: flow ? fill.periodMonths ?? usualMonths : 0, periodEnd, value, location,
+        sign: 1, months: flow ? statementPeriodMonths(statement) ?? columnMonths : 0, periodEnd, value, location,
         filing: line ? filingOf(fill.documents[line.document], location) : null,
       }],
     };
@@ -169,7 +174,7 @@ export function filedFigureSource(
   const later = finite(laterValue) ? laterValue : null;
   const earlier = finite(earlierValue) ? earlierValue : null;
   // Both figures, only where they give the table's: later less earlier.
-  const figures = later !== null && earlier !== null && cell !== null && agrees(later - earlier, cell, field);
+  const figures = later !== null && earlier !== null && agrees(later - earlier, cell, field);
   return {
     field, periodEnd, value: cell, derived: fill.derived ?? null,
     operands: [
@@ -234,7 +239,7 @@ export function filedFigureSourceText(source: FiledFigureSource, period: string,
     const where = words || link ? ` (${words}${link})` : "";
     return `${value}${when ? `for ${when}` : "for a year to date"}${where}`.trim();
   };
-  const figure = source.value !== null ? ` ${filedFigureText(source.value, source.field)}${unit ? ` ${unit}` : ""}` : "";
+  const figure = ` ${filedFigureText(source.value, source.field)}${unit ? ` ${unit}` : ""}`;
   const [first, second] = source.operands;
   if (!first) return `${period} ${line}${figure}.`;
   if (!second) return `${period} ${line}${figure} ${operand(first, false)}.`;

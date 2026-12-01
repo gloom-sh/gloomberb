@@ -200,7 +200,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
   FA: {
     summary: "Annual and quarterly income statement, balance sheet and cash flow, with derived margins and growth.",
     usage: ["FA MSFT"],
-    keys: [TABS, key("p", "eriod"), key("e", "xpand"), key("c", "ollapse")],
+    keys: [TABS, key("p", "eriod"), key("e", "xpand"), key("c", "ollapse"), key("o", "pen filing")],
     data: AS_FILED,
     bloomberg: true,
   },
