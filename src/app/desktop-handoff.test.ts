@@ -101,7 +101,18 @@ describe("what the web app hands to the desktop app", () => {
       instances: [{ instanceId: "chart", paneId: "chart-composer", binding: { kind: "fixed", symbol: "NVDA" } }],
       focusedPaneId: "chart",
     });
-    expect(desktopHandoff(chart)).toEqual({ symbol: "NVDA:XNAS", tab: null, link: "gloomberb://ticker/NVDA%3AXNAS" });
+    expect(desktopHandoff(chart)).toEqual({ ticker: "NVDA", symbol: "NVDA:XNAS", tab: null, link: "gloomberb://ticker/NVDA%3AXNAS" });
+
+    // A pane with no ticker in focus (a calendar): the company on screen is the research pane's.
+    const calendar = workspace({
+      instances: [
+        { instanceId: "calendar", paneId: "econ-calendar", binding: { kind: "none" } },
+        research("research", { kind: "fixed", symbol: "NVDA" }),
+      ],
+      focusedPaneId: "calendar",
+      paneState: { research: { activeTabId: "holders" } },
+    });
+    expect(opened(calendar)).toMatchObject({ type: "open-ticker", symbol: "NVDA:XNAS", tabId: "holders" });
   });
 
   test("a listing abroad and a pair keep their venue and their slash through the link", () => {
@@ -117,24 +128,20 @@ describe("what the web app hands to the desktop app", () => {
     expect(shown(createTestTicker("EUR/USD", "Euro", { exchange: "" }))).toMatchObject({ type: "open-ticker", symbol: "EUR/USD" });
   });
 
-  test("nothing without a ticker in focus, for a broker's contract, or for a symbol no link carries", () => {
-    const instances = [research("research", { kind: "fixed", symbol: "NVDA" })];
-    expect(desktopHandoff(workspace({ instances, focusedPaneId: null }))).toBeNull();
+  test("nothing with no ticker on screen, for a broker's contract, or for a symbol no link carries", () => {
     expect(desktopHandoff(workspace({
-      instances: [{ instanceId: "calendar", paneId: "econ-calendar", binding: { kind: "none" } }, ...instances],
+      instances: [{ instanceId: "calendar", paneId: "econ-calendar", binding: { kind: "none" } }],
       focusedPaneId: "calendar",
     }))).toBeNull();
-    expect(desktopHandoff(workspace({
-      instances,
+    expect(desktopHandoff(workspace({ instances: [], focusedPaneId: null }))).toBeNull();
+    const shown = (ticker: TickerRecord) => desktopHandoff(workspace({
+      instances: [research("research", { kind: "fixed", symbol: ticker.metadata.ticker })],
       focusedPaneId: "research",
-      tickers: [createTestTicker("NVDA", "NVIDIA", {
-        broker_contracts: [{ brokerId: "ibkr", brokerInstanceId: "ibkr-1", symbol: "NVDA", localSymbol: "NVDA", conId: 4815747 }],
-      })],
+      tickers: [ticker],
+    }));
+    expect(shown(createTestTicker("NVDA", "NVIDIA", {
+      broker_contracts: [{ brokerId: "ibkr", brokerInstanceId: "ibkr-1", symbol: "NVDA", localSymbol: "NVDA", conId: 4815747 }],
     }))).toBeNull();
-    expect(desktopHandoff(workspace({
-      instances: [research("research", { kind: "fixed", symbol: "NVDA 270115C00200000" })],
-      focusedPaneId: "research",
-      tickers: [createTestTicker("NVDA 270115C00200000")],
-    }))).toBeNull();
+    expect(shown(createTestTicker("NVDA 270115C00200000"))).toBeNull();
   });
 });

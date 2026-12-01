@@ -9,6 +9,8 @@ export const DESKTOP_APP_DOWNLOAD_URL = "https://gloom.sh/download";
 
 /** What the web app hands to the desktop app: a listing, and the research tab it is read on. */
 export interface DesktopHandoff {
+  /** The ticker as the app names it here, for the row and the notice that say what opens. */
+  ticker: string;
   /** The listing as a link names it, venue and all: NVDA:XNAS, 7203:TSE. */
   symbol: string;
   /** The research tab the listing is open on here; null when no research pane shows it. */
@@ -28,28 +30,39 @@ function researchPaneTab(state: HandoffState, pane: PaneInstanceConfig): string 
 }
 
 /**
- * The ticker in focus, as the command bar's own rows name it (Add NVDA to
- * Watchlist), and the tab of the research pane that shows it: the focused
- * pane's when that is one, else the first one on the same ticker, which a
- * list or a chart in focus drives. Null with no ticker in focus, and for a
- * broker's contract or a symbol no link carries, as the research pane leaves
- * those out of the page's own address.
+ * The listing a pane shows, as a link names it. Null with no ticker, and for
+ * a broker's contract or a symbol no link carries, as the research pane
+ * leaves those out of the page's own address.
  */
-export function desktopHandoff(state: HandoffState): DesktopHandoff | null {
-  const paneId = state.focusedPaneId;
-  const key = paneId ? resolveTickerForPane(state as AppState, paneId) : null;
-  if (!paneId || !key) return null;
-  const instrument = resolveInstrumentForPane(state, paneId);
-  if (!instrument || instrument.instrument) return null;
+function paneListing(state: HandoffState, paneId: string): { ticker: string; symbol: string } | null {
+  const ticker = resolveTickerForPane(state as AppState, paneId);
+  const instrument = ticker ? resolveInstrumentForPane(state, paneId) : null;
+  if (!ticker || !instrument || instrument.instrument) return null;
   const symbol = researchLinkSymbol(
-    state.tickers.get(key)?.metadata.ticker ?? key,
+    state.tickers.get(ticker)?.metadata.ticker ?? ticker,
     resolveListingForPane(state, paneId)?.exchange ?? instrument.exchange,
   );
-  if (!symbol) return null;
-  const research = state.config.layout.instances.filter((pane) => (
-    pane.paneId === TICKER_RESEARCH_PANE_ID && resolveTickerForPane(state as AppState, pane.instanceId) === key
-  ));
-  const pane = research.find((candidate) => candidate.instanceId === paneId) ?? research[0];
-  const tab = pane ? researchPaneTab(state, pane) : null;
-  return { symbol, tab, link: tickerDeepLink(symbol, tab) };
+  return symbol ? { ticker, symbol } : null;
+}
+
+/**
+ * The ticker in focus, as the command bar's own rows name it (Add NVDA to
+ * Watchlist), or with none there the research pane's, which is the company
+ * on screen while a calendar or a sector table has the focus. Its tab is the
+ * research pane's that shows it: the focused pane's when that is one, else
+ * the first on the same ticker, which a list or a chart in focus drives.
+ * Null when neither names a listing.
+ */
+export function desktopHandoff(state: HandoffState): DesktopHandoff | null {
+  const research = state.config.layout.instances.filter((pane) => pane.paneId === TICKER_RESEARCH_PANE_ID);
+  const sources = [...(state.focusedPaneId ? [state.focusedPaneId] : []), ...research.map((pane) => pane.instanceId)];
+  for (const paneId of sources) {
+    const listing = paneListing(state, paneId);
+    if (!listing) continue;
+    const shows = (pane: PaneInstanceConfig) => resolveTickerForPane(state as AppState, pane.instanceId) === listing.ticker;
+    const pane = research.find((candidate) => candidate.instanceId === paneId) ?? research.find(shows);
+    const tab = pane ? researchPaneTab(state, pane) : null;
+    return { ...listing, tab, link: tickerDeepLink(listing.symbol, tab) };
+  }
+  return null;
 }

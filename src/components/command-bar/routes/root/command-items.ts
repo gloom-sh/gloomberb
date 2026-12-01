@@ -10,7 +10,7 @@ import { t, tf } from "../../../../i18n";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { resolveHeaderMarket, systemTimeZone } from "../../../../market-data/market/header-market";
-import { desktopHandoff } from "../../../../app/desktop-handoff";
+import { desktopHandoff, type DesktopHandoff } from "../../../../app/desktop-handoff";
 
 /** "Update failed: download interrupted", as the header says it. */
 function failedUpdateLabel(progress: UpdateProgress): string {
@@ -60,6 +60,10 @@ export function createRootCommandItemBuilder({
     ? manualPortfolios.find((entry) => entry.id === activeCollectionId)?.id ?? null
     : manualPortfolios[0]?.id ?? null;
 
+  // Read only where the command is offered (the web app, signed in: surface/index.tsx), once for its row.
+  let handoffRead: DesktopHandoff | null | undefined;
+  const handoff = () => (handoffRead === undefined ? (handoffRead = desktopHandoff(state)) : handoffRead);
+
   function shouldShow(command: Command): boolean {
     switch (command.id) {
       case "add-watchlist":
@@ -88,9 +92,8 @@ export function createRootCommandItemBuilder({
         return manualPortfolios.length > 0;
       case "pane-settings":
         return focusedPaneHasSettings;
-      // Offered only in the web app, signed in (surface/index.tsx), so nothing else reads this.
       case "open-in-desktop-app":
-        return desktopHandoff(state) !== null;
+        return handoff() !== null;
       default:
         return true;
     }
@@ -109,7 +112,7 @@ export function createRootCommandItemBuilder({
       case "set-portfolio-position":
         return activeTickerSymbol ? `Set Position for ${activeTickerSymbol}` : command.label;
       case "open-in-desktop-app":
-        return activeTickerSymbol ? tf("Open {symbol} in Desktop App", { symbol: activeTickerSymbol }) : command.label;
+        return tf("Open {symbol} in Desktop App", { symbol: handoff()?.ticker ?? "" });
       // The row only shows its label, so a downloaded update is announced there,
       // and a failed one with its reason; Enter restarts into the one and retries the other.
       case "check-for-updates":

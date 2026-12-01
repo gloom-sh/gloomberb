@@ -129,7 +129,7 @@ export function runDirectCommandAction(options: {
       openInDesktopApp(handoff.link);
       // A page cannot tell whether an app answered the link, so the way to the app is always beside it.
       pluginRegistry.notify({
-        body: tf("Opening {symbol} in the desktop app. Not installed yet?", { symbol: activeTickerSymbol ?? handoff.symbol }),
+        body: tf("Opening {symbol} in the desktop app. Not installed yet?", { symbol: handoff.ticker }),
         type: "info",
         duration: DESKTOP_HANDOFF_NOTICE_MS,
         action: { label: t("Download"), onClick: () => openUrl(DESKTOP_APP_DOWNLOAD_URL) },
