@@ -247,6 +247,22 @@ test("DES Overview's revenue and net income are Financials' dated TTM, not an un
   expect(stat("Profit Marg")?.value).toBe("60.00%");
 });
 
+test("DES Overview's computed EV keeps the base currency's figure beside how it was reached", () => {
+  // GOOGL for a EUR reader read "EV 3.51T USD computed", with no EUR figure beside it as Market Cap has.
+  const ev = (enterpriseValue: Parameters<typeof buildOverviewStats>[0]["enterpriseValue"], baseCurrency = "EUR") => buildOverviewStats({
+    quote: undefined, fundamentals: {}, quoteCurrency: "USD", baseCurrency, toBase: (value) => value,
+    marketCapExchangeRates: new Map([["EUR", 1.09]]), enterpriseValue,
+  }).find((field) => field.label === "EV");
+  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" })).toMatchObject({
+    value: "3.51T USD", detail: ["3.22T EUR · cap + debt - cash", "3.22T EUR computed", "3.22T EUR calc.", "3.22T EUR"], convertedDetail: true,
+  });
+  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "3.22T EUR", convertedDetail: true });
+  // In the base currency already: how it was reached alone, nothing for the rate note to explain.
+  const own = ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" }, "USD");
+  expect(own).toMatchObject({ detail: ["cap + debt - cash", "computed"] });
+  expect(own?.convertedDetail).toBeUndefined();
+});
+
 test.each(["mops", "nse"] as const)("TTM skips a mix of %s and vendor quarters with different definitions", (source) => {
   const quarters: FinancialStatement[] = dates.map((date) => ({ date, currency: "TWD", netIncome: 100 }));
   expect(computeTTM(quarters)?.netIncome).toBe(400);

@@ -509,15 +509,23 @@ export function buildOverviewStats({
     const minority = (check?.minorityAndPreferred ?? 0) > 0 ? " + minority" : "";
     const leases = enterpriseValue.bridge?.leases ?? check?.leases ?? 0;
     const computedDetail = leases > 0 ? "computed" : [`cap + debt - cash${minority}`, "computed"];
-    // An insurer's: its investment book is not netted as cash. How it was reached comes before the base figure.
+    // An insurer's: its investment book is not netted as cash.
     const reached = enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
       ? computedDetail
       : check?.investmentsKept ? ["investments in", "inv. in"] : undefined;
-    const converted = reached ? undefined : inBase(enterpriseValue.value, enterpriseValue.currency);
+    const converted = inBase(enterpriseValue.value, enterpriseValue.currency);
+    // The base currency's figure first, as Market Cap's beside it, then how it was reached: GOOGL for a EUR reader
+    // read "3.51T USD computed" with no EUR figure. Every form keeps the figure, so the rate note stays with it, and
+    // "calc." keeps both in a 1280 px report's column.
+    const reachedForms = typeof reached === "string" ? [reached] : reached ?? [];
+    const besideBase = reachedForms.at(-1) === "computed" ? [...reachedForms, "calc."] : reachedForms;
+    const detail = converted && besideBase.length
+      ? [...besideBase.map((form) => `${converted}${form.includes(" ") ? " ·" : ""} ${form}`), converted]
+      : converted ?? reached;
     stats.push({
       label: "EV",
       value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency),
-      detail: reached ?? converted,
+      detail,
       ...(converted ? { convertedDetail: true } : {}),
     });
   } else if (fundamentals?.unavailableFields?.includes("enterpriseValue")) {
