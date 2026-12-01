@@ -3200,6 +3200,8 @@ async function runHistoryList(
       ctx.printResult(resultEnvelope(table.rows), {
         dateKey: "date",
         columns: table.columns,
+        // No symbol served a bar: the table says which, and each one's reason is in the warnings under it.
+        empty: `No history for ${listed.map((entry) => "history" in entry ? entry.history.listing.key : entry.symbol).join(", ")}.`,
         // The unit is in each close column's header; a row of several symbols has no one symbol or unit to name.
         exportIdentity: { symbolOrSeries: null, currencyOrUnit: null, interval: table.interval },
       });
