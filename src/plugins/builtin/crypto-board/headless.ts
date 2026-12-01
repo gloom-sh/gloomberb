@@ -8,6 +8,7 @@ import { fetchCryptoMarkets, fetchDefiTvl, fetchStablecoinSupply } from "./clien
 import { buildDefiRows, defiHasIncome, defiHistoryRows, defiHistoryStart, defiProtocolsAtClose, defiSummaryLine, type DefiList, type DefiRow } from "./defi";
 import {
   buildCryptoRows,
+  CHECKING_EXCHANGES,
   CRYPTO_BOARD_FRESHNESS,
   CRYPTO_CHANGE_BASIS_LABEL,
   CRYPTO_SORT_OPTIONS,
@@ -176,6 +177,13 @@ function defiRecord(row: DefiRow, list: DefiList, income: boolean) {
     unit: "USD",
   };
 }
+
+/**
+ * A report is read once, and the server reads each extreme's exchanges in the background, its next refresh a minute
+ * on: an extreme it is still reading has no venue in the report (null, a dash), never `checking`, and a note says why.
+ */
+const settledVenue = (text: string): string | null => text === CHECKING_EXCHANGES ? null : text;
+const CHECKING_VENUES_NOTE = "Low venue and High venue are blank where the exchanges' own candles were still being read; run it again in a minute for them.";
 
 const defiColumns = (list: DefiList, income: boolean) =>
   list === "chain" ? CHAIN_COLUMNS : income ? PROTOCOL_INCOME_COLUMNS : PROTOCOL_COLUMNS;
@@ -401,8 +409,8 @@ export const cryptoBoardHeadless: HeadlessPaneDefinition<"rows"> = {
         high24h: row.high24h,
         high24hText: row.high24hText,
         high24hAt: row.high24hAt == null ? null : new Date(row.high24hAt).toISOString(),
-        low24hVenue: row.low24hVenueText,
-        high24hVenue: row.high24hVenueText,
+        low24hVenue: settledVenue(row.low24hVenueText),
+        high24hVenue: settledVenue(row.high24hVenueText),
         supply: row.supply,
         supply7d: row.supply7d,
         supply7dPercent: row.supply7dPercent,
@@ -423,9 +431,11 @@ export const cryptoBoardHeadless: HeadlessPaneDefinition<"rows"> = {
     const summary = supply ? supplySummaryLine(supply) : null;
     const history = supply ? supplyHistoryTable(supply, limit) : null;
     // A supply outage is a caveat, not a failure: the prices are the report, and they are complete.
+    const checking = rows.some((row) => row.low24hVenue === null || row.high24hVenue === null);
     const notes = [
       // A coin with a supply is valued on it, so its row counts one supply.
       ...(supply?.coins.length ? ["Market cap is price times the supply shown, else times circulating supply."] : capNote),
+      ...(checking ? [CHECKING_VENUES_NOTE] : []),
       ...(supply?.warnings ?? []),
       ...(supplyResult && "error" in supplyResult
         ? [`${supplyFailure(errorMessage(supplyResult.error)).replace(/\.$/, "")}; the prices are complete without it.`]

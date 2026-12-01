@@ -125,7 +125,7 @@ export interface CryptoRow extends CryptoRowSupply {
 /** The board's price that is no one exchange's: several blended by the source. */
 const COMPOSITE_PRICE_VENUE = "composite";
 /** An extreme whose exchanges' own candles the server is still reading: the board's refresh brings them. */
-const CHECKING_EXCHANGES = "checking";
+export const CHECKING_EXCHANGES = "checking";
 /** An extreme none of the exchanges read reached. */
 const OTHER_EXCHANGE = "other exchange";
 
