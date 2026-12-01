@@ -7,7 +7,7 @@ import { noteLineParts } from "../../../components/layout/pane/footer/model";
 import { resolvePaneBodyFrame } from "../../../components/layout/pane/sizing";
 import { Prose } from "../../../components/ui/prose";
 import { bottomEdgeCuts } from "../../../cli/scroll-truncation";
-import { statusLineCuts } from "../../../utils/status-line-fit";
+import { fitStatusLine } from "../../../utils/status-line-fit";
 import { wrapTextLines } from "../../../utils/text-wrap";
 import { useThemeColors } from "../../../theme/theme-context";
 
@@ -55,8 +55,9 @@ declare global {
   interface Window {
     /**
      * Set by a capture that carries a status line: shows the first of the
-     * variants (longest first) that fits the footer, cut in the middle when
-     * none does, and resolves to the text shown. `dates` says what the line
+     * variants (longest first) that fits the footer, else its shorter forms,
+     * its date and qualifiers kept whole (fitStatusLine), and resolves to the
+     * text shown. `dates` says what the line
      * dates, so the pane's own text that says the same goes. `ownStatus`: the
      * view dates its data in its own footer (a DES research tab), which stays
      * whole beside the line. With no variants the pane has nothing to date:
@@ -77,42 +78,6 @@ function nextFrames(count: number): Promise<void> {
     const step = (left: number) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
     step(count);
   });
-}
-
-/**
- * The first variant that fits; else, when the footer can make room (the
- * pane's own `as of` gives way), the first that fits then; else the first of
- * the last variant's shorter forms that fits (statusLineCuts): what names the
- * date and the segments that state no date go first, and a date, a time, a
- * delay or a negation (`not a live feed`) is never cut, so the line never
- * reads `Mon … close` or `… feed`; its shortest is the date with its delay or
- * negation. The shortest of them is shown where none fits. A note
- * line keeps its share of the row (fitPaneFooterInfo): its first words say
- * more than the rest of a status line. `show` puts a text on screen and
- * resolves once it is drawn.
- */
-async function fitStatusLine(
-  variants: readonly string[],
-  show: (text: string) => Promise<void>,
-  overflows: () => boolean,
-  makeRoom: () => Promise<boolean> = async () => false,
-): Promise<string> {
-  const firstFit = async (lines: readonly string[]) => {
-    for (const line of lines) {
-      await show(line);
-      if (!overflows()) return line;
-    }
-    return null;
-  };
-  const fit = await firstFit(variants) ?? (await makeRoom() ? await firstFit(variants) : null);
-  if (fit != null) return fit;
-  const last = variants.at(-1) ?? "";
-  const cuts = statusLineCuts(last);
-  const cut = await firstFit(cuts);
-  if (cut != null) return cut;
-  const shortest = cuts.at(-1) ?? last;
-  await show(shortest);
-  return shortest;
 }
 
 function footerOverflows(): boolean {
@@ -155,6 +120,7 @@ function useShotStatusLine(enabled: boolean, hasAsOf: () => boolean, fitNotes: (
         setText(next);
         await nextFrames(2);
       };
+      // A note line keeps its share of the row (fitPaneFooterInfo): its first words say more than the rest of a status line.
       const shown = await fitStatusLine(variants, show, footerOverflows, async () => {
         if (!hasAsOf()) return false;
         setCrowded(true);

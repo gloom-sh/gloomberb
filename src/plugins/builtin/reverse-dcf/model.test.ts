@@ -174,6 +174,13 @@ describe("an EV the source withdrew", () => {
     // 195,000 + (1,000 - 9,000) x 1.2 = 185,400.
     cashOnly.quarterlyStatements[0] = { ...cashOnly.quarterlyStatements[0]!, cashAndCashEquivalents: 12_000 };
     expect(listingEnterpriseValue(cashOnly)).toMatchObject({ kind: "value", value: 185_400, bridge: { cash: 10_800, cashBasis: "cash" } });
+    // Only the sheet before says so: investments on a sheet years back leave cash alone the line, as they say nothing of
+    // today's. Annual rows without cash lines (2024-12-31, 2025-12-31) are no sheet before.
+    const yearsBack = { date: "2022-06-30", currency: "CNY", cashAndCashEquivalents: 5_000, cashCashEquivalentsAndShortTermInvestments: 20_000 } as FinancialStatement;
+    cashOnly.quarterlyStatements = [yearsBack, ...cashOnly.quarterlyStatements];
+    expect(listingEnterpriseValue(cashOnly)).toMatchObject({ kind: "value", value: 185_400, bridge: { cashBasis: "cash" } });
+    cashOnly.quarterlyStatements[1] = { ...cashOnly.quarterlyStatements[1]!, cashAndCashEquivalents: undefined };
+    expect(listingEnterpriseValue(cashOnly)).toEqual({ kind: "unavailable", needs: "cash on the 30 Jun 2026 balance sheet" });
   });
 
   test("refuses a sheet without our close on its date, one that states no currency, and one older than 550 days, saying why", () => {

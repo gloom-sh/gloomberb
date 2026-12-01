@@ -7,6 +7,7 @@ import {
   DISPLAY_PLACEHOLDER as PLACEHOLDER,
   labelWithUnit,
   parseDisplayNumber,
+  rowAndColumnUnits,
 } from "../../utils/display-number";
 
 function rawExportValue(value: NonNullable<DataTableCell["value"]> | null): unknown {
@@ -59,17 +60,23 @@ function orderMetadata(rows: readonly (readonly unknown[])[]): readonly (readonl
 /**
  * The unit each row's figures are in, where a column's figures are in units that differ by row (a statement's money,
  * per-share and percent lines): the one the row's figures in those columns share, empty where they do not share one.
+ * Where each of those columns is in a currency of its own (a statement with a currency per column), the column's
+ * header names it (`columns`, by column index) and the row's unit is the rest (`bn`, `per share`) (rowAndColumnUnits).
  * Null where every column's figures share one unit, which its header names. `--csv` of a rendered table writes the
  * same `currency_or_unit` (domRowUnits).
  */
-function rowValueUnits(cells: readonly (readonly DataTableCell[])[], columns: readonly number[]): string[] | null {
+function rowValueUnits(
+  cells: readonly (readonly DataTableCell[])[],
+  columns: readonly number[],
+): { rows: string[]; columns: ReadonlyMap<number, string> } | null {
   const unitsOf = (list: readonly (DataTableCell | undefined)[]) => new Set(list.flatMap((cell) => cellValueUnit(cell) ? [cellValueUnit(cell)!] : []));
   const mixed = columns.filter((index) => unitsOf(cells.map((row) => row[index])).size > 1);
   if (mixed.length === 0) return null;
-  return cells.map((row) => {
-    const units = unitsOf(mixed.map((index) => row[index]));
-    return units.size === 1 ? [...units][0]! : "";
-  });
+  const split = rowAndColumnUnits(cells.map((row) => mixed.map((index) => cellValueUnit(row[index]))));
+  return {
+    rows: split.rows.map((unit) => unit ?? ""),
+    columns: new Map(mixed.flatMap((index, at) => split.columns[at] ? [[index, split.columns[at]!] as const] : [])),
+  };
 }
 
 const ROW_UNIT_HEADER = "currency_or_unit";
@@ -105,11 +112,16 @@ export function createDataTableCsv<
   const exported = exportedIndexes.map((index) => exportColumn(columns[index]!, cells.map((row) => row[index]!)));
   // Bare numbers whose unit changes by row say it in a column of their own, unless the pane's identity already does.
   const rowUnits = exportIdentity?.headers.includes(ROW_UNIT_HEADER) ? null : rowValueUnits(cells, exportedIndexes);
+  // A column in a currency of its own says it in its header, the row's unit the rest.
+  const labels = exported.map((column, at) => {
+    const currency = rowUnits?.columns.get(exportedIndexes[at]!);
+    return currency ? labelWithUnit(column.label, currency) : column.label;
+  });
   const metadata = orderMetadata(getExportMetadata?.() ?? []);
   // Notes go under the table after a blank row, so the first line stays the header.
   return serializeCsv([
-    [...exported.map((column) => column.label), ...rowUnits ? [ROW_UNIT_HEADER] : [], ...exportIdentity?.headers ?? []],
-    ...cells.map((_, row) => [...exported.map((column) => column.values[row]), ...rowUnits ? [rowUnits[row]] : [], ...identity?.[row] ?? []]),
+    [...labels, ...rowUnits ? [ROW_UNIT_HEADER] : [], ...exportIdentity?.headers ?? []],
+    ...cells.map((_, row) => [...exported.map((column) => column.values[row]), ...rowUnits ? [rowUnits.rows[row]] : [], ...identity?.[row] ?? []]),
     ...(metadata.length ? [[], ...metadata] : []),
   ], { excelCompatible: true });
 }

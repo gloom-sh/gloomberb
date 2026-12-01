@@ -76,3 +76,36 @@ export function figureAsDrawn(value: number, drawn: string): number {
   return Math.abs(Math.abs(shown) - Math.abs(value)) <= (read.step / 2) * (1 + 1e-9) + Number.EPSILON
     ? Math.sign(value) * Math.abs(shown) : value;
 }
+
+/** A unit led by a currency code: `USD` of `USD bn`, `CNY` of `CNY per share`. */
+const CURRENCY_LED = /^([A-Z]{3}) (\S.*)$/;
+
+/**
+ * The unit each row's figures are in, for a table whose columns hold figures in units that differ by row (a
+ * statement's money, per-share and percent lines), from each row's units in those columns (`units[row][column]`): the
+ * one a row's figures share, else undefined. Where those columns are each in a currency of their own (a statement table
+ * with a currency per column: `USD bn` under one period, `CNY bn` under another), that currency is the column's, for
+ * its header (`columns`), and a row's unit is what is left of its figures' (`bn`, `per share`), so a money row still
+ * names its unit. `columns` is all undefined where the columns share their currency.
+ */
+export function rowAndColumnUnits(units: ReadonlyArray<ReadonlyArray<string | undefined>>): {
+  rows: Array<string | undefined>;
+  columns: Array<string | undefined>;
+} {
+  const currencyOf = (unit: string | undefined) => (unit ? CURRENCY_LED.exec(unit)?.[1] : undefined);
+  const shared = (list: ReadonlyArray<string | undefined>) => {
+    const distinct = new Set(list.filter((unit): unit is string => !!unit));
+    return distinct.size === 1 ? [...distinct][0] : undefined;
+  };
+  const columns = Array.from({ length: Math.max(0, ...units.map((row) => row.length)) }, (_, column) => {
+    const currencies = new Set(units.flatMap((row) => currencyOf(row[column]) ?? []));
+    return currencies.size === 1 ? [...currencies][0] : undefined;
+  });
+  if (new Set(columns.filter(Boolean)).size < 2) return { rows: units.map(shared), columns: columns.map(() => undefined) };
+  return {
+    rows: units.map((row) => shared(row.map((unit, column) => (
+      unit && columns[column] && currencyOf(unit) === columns[column] ? CURRENCY_LED.exec(unit)![2] : unit
+    )))),
+    columns,
+  };
+}
