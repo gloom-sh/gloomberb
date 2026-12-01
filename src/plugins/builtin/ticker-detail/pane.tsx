@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type R
 import type { PaneProps, TickerResearchTabDef } from "../../../types/plugin";
 import { t, tf } from "../../../i18n";
 import { quoteSubscriptionTargetFromTicker } from "../../../market-data/request-types";
-import { useNoQuoteEnding } from "../../../market-data/hooks";
+import { useNoQuoteEnding, useOptionsChainAnswer } from "../../../market-data/hooks";
 import {
   useAppDispatch,
   useAppSelector,
@@ -26,14 +26,14 @@ import { choiceDialog } from "../../../components/ui";
 import { useTickerPaneOpening } from "../../../state/opening-ticker-panes";
 import { useOptionalDialog } from "../../../ui/dialog";
 import { useThrottledCommitValue } from "../../../react/use-throttled-commit-value";
-import { isIndexWithoutOptions, resolveOptionsTarget } from "../../../utils/options";
+import { asksIndexChain, defaultOptionsChainRequest, optionsListingAbroad, optionsTabOffer, resolveOptionsTarget } from "../../../utils/options";
 import {
   buildVisibleTickerResearchTabs,
   getTickerResearchPaneSettings,
   resolveLockedTabId,
 } from "./settings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
-import { findTickerResearchGroup, FORMER_VIEW_NAMES, groupTickerResearchTabs, tickerResearchGroupView } from "./research-groups";
+import { findTickerResearchGroup, groupTickerResearchTabs, researchTabNames, tickerResearchGroupView } from "./research-groups";
 import { isRecord } from "../../../utils/guards";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { useCloudAccessFooter } from "../shared/cloud-upgrade";
@@ -211,9 +211,6 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   }, [focused, financials?.quote?.price]);
   const [mountedTabIds, setMountedTabIds] = useState<Set<string>>(() => new Set());
   const paneSettings = getTickerResearchPaneSettings(paneInstance?.settings);
-  // An index with no chain here (^DJI, ^STI) offers no Options tab to fail in; ^GSPC reads SPX's.
-  const optionsTarget = resolveOptionsTarget(ticker);
-  const hasOptionsChain = !!optionsTarget?.effectiveTicker && !isIndexWithoutOptions(optionsTarget.effectiveTicker);
   const crossListing = useCrossListingTabPresence(
     ticker?.metadata.ticker ?? symbol,
     ticker?.metadata.exchange || financials?.quote?.listingExchangeName,
@@ -234,6 +231,16 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
       })
       : TICKER_RESEARCH_BUILTIN_TABS
   ), [disabledPlugins, registry, tickerResearchTabsSnapshot]);
+  // An index whose chain is not one Gloom serves for certain offers Options once the options path answers with one
+  // (^XAU's), never where it answers none (^DJI's) or asks nothing (^STI, abroad). ^GSPC reads SPX's.
+  const optionsTarget = resolveOptionsTarget(ticker);
+  const indexChainAsked = !!optionsTarget && asksIndexChain(optionsTarget.effectiveTicker)
+    && tickerResearchTabs.some((tab) => tab.id === "options");
+  const indexAbroad = indexChainAsked
+    && !!optionsListingAbroad(optionsTarget, financials?.quote?.listingExchangeName || financials?.quote?.exchangeName);
+  const indexChain = useOptionsChainAnswer(indexChainAsked && !indexAbroad ? defaultOptionsChainRequest(optionsTarget!) : null);
+  const optionsOffer = optionsTabOffer(optionsTarget, { abroad: indexAbroad, answer: indexChain });
+  const hasOptionsChain = optionsOffer === true;
   const allTabs = buildVisibleTickerResearchTabs(tickerResearchTabs, ticker, financials, {
     config,
     hasOptionsChain,
@@ -242,11 +249,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const tabItemsKey = allTabs.map((tab) => `${tab.id}:${tab.name}:${tab.order}`).join("\0");
   const groups = useMemo(() => groupTickerResearchTabs(allTabs), [tabItemsKey]);
   const tabChoices = useMemo(() => [
-    ...allTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: FORMER_VIEW_NAMES[tab.id], viewId: tab.id })),
+    // A name in any language the app ships opens a tab, as the check before a pane opens accepts it (researchTabNames).
+    ...allTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: researchTabNames(tab.id, tab.name), viewId: tab.id })),
     ...groups.filter((group) => !group.id.startsWith("tab:") && !allTabs.some((tab) => tab.id === group.id))
-      .map((group) => ({ value: group.id, label: t(group.name), viewId: tickerResearchGroupView(group, undefined) })),
+      .map((group) => ({ value: group.id, label: t(group.name), aliases: researchTabNames(group.id, group.name), viewId: tickerResearchGroupView(group, undefined) })),
     ...(!allTabs.some((tab) => tab.id === "event-dividends") && allTabs.some((tab) => tab.id === "dividend-yield")
-      ? [{ value: "Dividends", label: t("Dividends"), viewId: "dividend-yield" }] : []),
+      ? [{ value: "Dividends", label: t("Dividends"), aliases: researchTabNames("Dividends", "Dividends"), viewId: "dividend-yield" }] : []),
   ], [groups]);
   const savedTabId = matchOptionChoice(tabChoices, activeTabId)?.viewId ?? allTabs[0]?.id ?? "overview";
   const proOnlyTabIds = useMemo(
@@ -265,8 +273,9 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     });
   // `gloom fn DES ARCC --tab x` opens on a tab the ticker has, or fails naming the ones it has: an id no tab has at
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
-  const missingTab = !paneSettings.hideTabs && !!ticker && !crossListing.loading && !matchOptionChoice(tabChoices, committedActiveTabId)
-    && (financials != null || !matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: FORMER_VIEW_NAMES[tab.id] })), committedActiveTabId));
+  const missingTab = !paneSettings.hideTabs && !!ticker && !crossListing.loading && optionsOffer !== "pending"
+    && !matchOptionChoice(tabChoices, committedActiveTabId)
+    && (financials != null || !matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: researchTabNames(tab.id, tab.name) })), committedActiveTabId));
   useRemoteUiNode(missingTab ? {
     role: "report-failure",
     label: "No such tab",

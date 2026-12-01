@@ -8,13 +8,12 @@ import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../utils/f
 import { formatShortDate } from "../../../utils/datetime-format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
 import { getRegularSessionDisplay } from "../../../market-data/market/status";
-import { chainOptionContract, formatExpDate, formatStrikeLabel, optionContractName, resolveOptionsTarget } from "../../../utils/options";
+import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../utils/options";
 import {
   expiryIsoDate, findListedExpiry, formatDaysToExpiry, isLiveOptionExpiry, missingExpiryMessage, missingExpiryText, optionExpiryVenue,
   readOptionExpiration,
 } from "../../../utils/option-expiry";
 import { canonicalTickerKey, displayTickerKey } from "../../../utils/exchanges";
-import { listingAbroadVenue } from "../../../utils/sec";
 import {
   COIN_OPTIONS_HINT, coinOptionsAlternativesText, isCoinWithoutOptions, isOptionsUnavailableError, listedOptionsAlternative,
   optionsListingCoverageTitle, optionsUnavailableDetails, optionsUnavailableHint, optionsUnavailableTitle,
@@ -281,8 +280,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const parsed = target?.parsedOption ?? null;
   const effectiveTicker = target?.effectiveTicker ?? "";
   const venue = target?.effectiveExchange ?? "";
-  const optionVenue = venue || (!isOpt ? financials?.quote?.listingExchangeName || financials?.quote?.exchangeName : undefined);
-  const abroad = !target?.instrument ? listingAbroadVenue(effectiveTicker, optionVenue) : null;
+  const abroad = optionsListingAbroad(target, financials?.quote?.listingExchangeName || financials?.quote?.exchangeName);
   const effectiveExchange = abroad ?? venue;
   const coverageTitle = abroad ? optionsListingCoverageTitle(effectiveTicker, abroad) : null;
   const ivRank = useIvRank(showIvRank && !abroad ? effectiveTicker : null);
@@ -301,17 +299,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const spot = underlyingStale ? undefined : underlying?.quote?.price;
   const dividendYield = underlying?.fundamentals?.dividendYield;
   const instrument = target?.instrument ?? null;
-  const baseRequest = target && !abroad
-    ? {
-      instrument: {
-        symbol: effectiveTicker,
-        exchange: effectiveExchange,
-        brokerId: instrument?.brokerId,
-        brokerInstanceId: instrument?.brokerInstanceId,
-        instrument,
-      },
-    }
-    : null;
+  // The read the research pane asks too before it offers an index's Options tab: one request answers both.
+  const baseRequest = target && !abroad ? defaultOptionsChainRequest(target) : null;
   const dailyHistoryRequest: ChartRequest | null = baseRequest
     ? { instrument: baseRequest.instrument, bufferRange: "1Y", granularity: "resolution", resolution: "1d" } : null;
   const historyEntries = useChartQueries(dailyHistoryRequest ? [dailyHistoryRequest] : []);

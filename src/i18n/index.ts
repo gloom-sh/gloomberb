@@ -206,6 +206,16 @@ export function t(text: string): string {
 }
 
 /**
+ * A user-visible string in every language the app ships, English first, each
+ * once: what a name typed for it may be, whatever the app's language (`--tab
+ * Resumen` from a shell, beside the pane that shows `t(name)`).
+ */
+export function everyTranslation(text: string): string[] {
+  const languages = Object.keys(DICTIONARIES) as TranslatedLanguage[];
+  return [...new Set([text, ...languages.map((language) => lookup(language, text) ?? text)])];
+}
+
+/**
  * Context-scoped translation for English homonyms (gettext msgctxt style).
  * Dictionary entries use the concatenated key of context and text; falls back to the
  * plain entry, then to the English text. Example: "Options" as a picker

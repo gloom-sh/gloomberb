@@ -27,6 +27,8 @@ import {
 } from "./selectors";
 import { instrumentIdentityKey } from "../utils/instrument-identity";
 import { createBaselineChartRequest } from "./coordinator/chart";
+import { optionsChainAnswer } from "./options-alternatives";
+import type { OptionsChainAnswer } from "../utils/options";
 import { fateListing, LATE_CHANGE_WAIT_MS, listingChangeLine, listingFateGate, tradingListing, type ListingFateGate, type NoQuoteLastTrade } from "../tickers/listing-fate";
 import { describeFormerIssuer, describeTickerChange, type TickerChangeLookup } from "../tickers/ticker-changes";
 import type { TickerChanges } from "../types/ticker-changes";
@@ -609,6 +611,30 @@ export function useOptionsQuery(
   }, [refreshIntervalMs, requestKey, visible]);
 
   return entry;
+}
+
+/**
+ * The options path's answer for a chain (`optionsChainAnswer`), from the read
+ * OMON opens on (`defaultOptionsChainRequest`): asked once a session and
+ * never refreshed, with no footer of its own. A view reads it before it
+ * offers an index's Options tab; the tab, once opened, reads the same entry.
+ */
+export function useOptionsChainAnswer(request: OptionsRequest | null | undefined): OptionsChainAnswer {
+  const requestKey = request ? buildOptionsKey(request) : null;
+  useCoordinatorKeysVersion(requestKey ? [requestKey] : []);
+  const coordinator = getSharedMarketDataCoordinator();
+  const entry = coordinator && request ? coordinator.getOptionsEntry(request) : null;
+
+  useEffect(() => {
+    const coordinator = getSharedMarketDataCoordinator();
+    if (!coordinator || !request) return;
+    // A chain, or the answer that there is none, is not asked for again; a read that could not answer is.
+    const answer = optionsChainAnswer(coordinator.getOptionsEntry(request));
+    if (answer === "listed" || answer === "none") return;
+    void coordinator.loadOptions(request).catch(logFailure("market-data.hooks", "Asking whether a chain is listed failed"));
+  }, [requestKey]);
+
+  return optionsChainAnswer(entry);
 }
 
 function useCoordinatorSingleEntry<T>(

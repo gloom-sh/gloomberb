@@ -1,3 +1,4 @@
+import { everyTranslation } from "../../../i18n";
 import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
 import { PHARMA_SIGNALS_TAB_ID } from "./pharma-signals/eligibility";
 
@@ -50,7 +51,7 @@ const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
  * Dividend Yield, keeps no alias, as `--tab dividends` has always opened
  * Events > Dividends.
  */
-export const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
+const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
   financials: ["Financials"],
   "analyst-research": ["Analyst"],
   notes: ["Notes"],
@@ -59,16 +60,28 @@ export const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * The names a typed tab (`--tab`, `?tab=`) opens a view, a group or Dividends
+ * by besides its id: its name in every language the app ships, as the pane
+ * labels it in any of them (`Resumen` is Overview), and the view's former
+ * names. The pane and the check before it opens read the same list.
+ */
+export function researchTabNames(id: string, name: string): string[] {
+  return [...everyTranslation(name), ...FORMER_VIEW_NAMES[id] ?? []];
+}
+
+/**
  * Every name `--tab` opens on some ticker: a registered view by id, name or
- * former name, a group (Ownership), and Dividends. A command checks a typed
- * tab against them before a pane opens, so one no ticker has fails at once;
- * which of them a ticker shows, the pane says.
+ * former name, a group (Ownership), and Dividends, each in any language
+ * (`researchTabNames`). A command checks a typed tab against them before a
+ * pane opens, so one no ticker has fails at once; which of them a ticker
+ * shows, the pane says.
  */
 export function researchTabChoices(tabs: readonly { id: string; name: string }[]): Array<{ value: string; label: string; aliases?: readonly string[] }> {
   return [
-    ...tabs.map((tab) => ({ value: tab.id, label: tab.name, ...(FORMER_VIEW_NAMES[tab.id] ? { aliases: FORMER_VIEW_NAMES[tab.id] } : {}) })),
-    ...TICKER_RESEARCH_GROUPS.filter((group) => !tabs.some((tab) => tab.id === group.id)).map((group) => ({ value: group.id, label: group.name })),
-    ...(tabs.some((tab) => tab.name === "Dividends") ? [] : [{ value: "Dividends", label: "Dividends" }]),
+    ...tabs.map((tab) => ({ value: tab.id, label: tab.name, aliases: researchTabNames(tab.id, tab.name) })),
+    ...TICKER_RESEARCH_GROUPS.filter((group) => !tabs.some((tab) => tab.id === group.id))
+      .map((group) => ({ value: group.id, label: group.name, aliases: researchTabNames(group.id, group.name) })),
+    ...(tabs.some((tab) => tab.name === "Dividends") ? [] : [{ value: "Dividends", label: "Dividends", aliases: researchTabNames("Dividends", "Dividends") }]),
   ];
 }
 
