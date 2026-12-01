@@ -173,7 +173,7 @@ export async function readFxCloseOnDate(
 }
 
 /** The most bars one history request may ask for; the service refuses a larger `outputsize`. */
-export const FX_HISTORY_MAX_ROWS = 10_000;
+const FX_HISTORY_MAX_ROWS = 10_000;
 /**
  * Calendar days one request covers: every day of it a row, for a source that
  * also dates weekends, with room to spare under `FX_HISTORY_MAX_ROWS`.
