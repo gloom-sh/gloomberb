@@ -283,17 +283,21 @@ describe("layout marketplace payloads", () => {
 
   // Ask Gloom is told a pane's arguments, its state among them; what the pane
   // keeps on the device when shared stays out of them too.
-  test("a pane attached to Ask Gloom drops from its state what its prepareState drops from a share", () => {
-    const def: PaneDef = {
-      id: "names-board",
-      name: "Names",
-      component,
-      defaultPosition: "right",
-      portableShare: {
-        prepareState: ({ scope, ...rest }) => (typeof scope === "string" && scope.startsWith("list:") ? rest : { scope, ...rest }),
+  test("a pane attached to Ask Gloom drops from its arguments what its prepare and prepareState drop from a share", () => {
+    const portableShare = {
+      prepare: (pane: PaneInstanceConfig): PaneInstanceConfig => {
+        const { place: _place, ...settings } = pane.settings ?? {};
+        return { ...pane, settings };
       },
+      prepareState: ({ scope, ...rest }: Readonly<Record<string, unknown>>) => (typeof scope === "string" && scope.startsWith("list:") ? rest : { scope, ...rest }),
     };
-    const instance: PaneInstanceConfig = { instanceId: "names-board:1", paneId: "names-board", binding: { kind: "none" } };
+    const def: PaneDef = { id: "names-board", name: "Names", component, defaultPosition: "right", portableShare };
+    const instance: PaneInstanceConfig = {
+      instanceId: "names-board:1",
+      paneId: "names-board",
+      binding: { kind: "none" },
+      settings: { place: "Lyon", layer: "rail" },
+    };
     const config = createDefaultConfig("/gloom");
     config.layout = { ...config.layout, instances: [...config.layout.instances, instance] };
     const initial = createInitialState(config);
@@ -303,15 +307,27 @@ describe("layout marketplace payloads", () => {
       getPanePluginId: () => "names",
       getBrokerPluginId: () => null,
     } as unknown as PluginRegistry;
-    const attach = (paneState: Record<string, unknown>) => {
+    const attach = (paneState: Record<string, unknown>, paneDef = def) => {
       const state = { ...initial, paneState: { ...initial.paneState, [instance.instanceId]: paneState } };
-      return buildAskGloomPaneAttachment({ registry, pane: { instance, def }, state, layout: state.config.layout, title: "Names", visibleText: null }).args;
+      return buildAskGloomPaneAttachment({ registry, pane: { instance, def: paneDef }, state, layout: state.config.layout, title: "Names", visibleText: "Names board" });
     };
 
-    expect(attach({ scope: "list:family", window: "week" })).toEqual({ window: "week" });
-    expect(attach({ scope: "sector:energy", window: "week" })).toEqual({ scope: "sector:energy", window: "week" });
+    expect(attach({ scope: "list:family", window: "week" }).args).toEqual({ layer: "rail", window: "week" });
+    expect(attach({ scope: "sector:energy", window: "week" }).args).toEqual({ layer: "rail", scope: "sector:energy", window: "week" });
     const shared = publishableMarketplacePane(instance, { scope: "list:family", window: "week" }, new Map([[def.id, def]]));
+    expect(shared.layout.instances[0]?.settings).toEqual({ layer: "rail" });
     expect(shared.paneState.p1).toEqual({ window: "week" });
+
+    // A rewrite that throws leaves out what it rewrites, and the pane still goes.
+    const failing = () => {
+      throw new Error("broken plugin");
+    };
+    const setupFails = attach({ scope: "sector:energy" }, { ...def, portableShare: { ...portableShare, prepare: failing } });
+    expect(setupFails.args).toEqual({ scope: "sector:energy" });
+    expect(setupFails.visibleText).toBe("Names board");
+    const stateFails = attach({ scope: "list:family", window: "week" }, { ...def, portableShare: { ...portableShare, prepareState: failing } });
+    expect(stateFails.args).toEqual({ layer: "rail" });
+    expect(stateFails.title).toBe("Names");
   });
 
   test("shares portable pane setup and state while redacting private data", () => {

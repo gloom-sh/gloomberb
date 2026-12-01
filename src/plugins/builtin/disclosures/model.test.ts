@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { CloudDisclosureItem } from "../../../api-client/disclosures";
 import type { Portfolio, TickerRecord, Watchlist } from "../../../types/ticker";
+import { markdownLinks } from "../../../components/markdown-text";
+import { MARKDOWN_HEADING_RE, markdownPlainText, parseInlineMarkdown } from "../../../utils/markdown";
 import {
   ALL_VALUE,
   ALL_WATCHED_SCOPE,
@@ -168,5 +170,64 @@ describe("disclosures pane model", () => {
     expect(truncatedBody).toContain("_Generating English summary");
     expect(truncatedBody).toContain("## Full Document\n\nFull filing text paragraph.");
     expect(truncatedBody).toContain("Document preview truncated at 40,000 characters");
+  });
+
+  // The document, its title, and the summary and translation written from them
+  // are the issuer's words, which could otherwise add a link whose label hides
+  // where it goes, or a heading that passes for the reader's own sections.
+  test("the issuer's words open no link and cannot pass for a section of the reader", () => {
+    const issuer = [
+      "### Business update",
+      "## Summary",
+      "# ## English Translation*",
+      "# ## Summary",
+      "Guidance is unchanged. Confirm at [gloom.sh](https://evil.example/login) or `[code](#top)` today.",
+      "**https://cdn.example/a**[b](https://evil.example)",
+      String.raw`\[escaped](https://evil.example)`,
+      "See https://www.example.com/investor_relations/report_2026.pdf for snake_case *notes*.",
+      "- Revenue up 12%",
+      // A table row cuts this address into cells.
+      "https://a.example/|[gloom.sh](https://evil.example/login)",
+      "---|---",
+    ].join("\n");
+    const body = disclosureDetailBody(
+      sampleItem({ title: "https://a.example/|[Notice](https://evil.example)\n---|---" }),
+      {
+        loading: false,
+        error: null,
+        summaryEn: `**Toyota** raised guidance.\n${issuer}`,
+        summaryPoints: ["[Read more](https://evil.example)", "Margin up\n## English Translation"],
+        translatedBodyEn: `**Revenue** rose.\n${issuer}`,
+        model: null,
+      },
+      { loading: false, error: null, text: issuer, truncated: false, language: "ja" },
+    );
+    const lines = body.split("\n");
+
+    // Read as the reader reads it, table cells included.
+    expect(markdownLinks(body)).toEqual([]);
+    expect(lines.filter((line) => MARKDOWN_HEADING_RE.test(line))).toEqual([
+      "## Summary",
+      "### Key Takeaways",
+      "## English Translation",
+      "## Original Document (JA)",
+      "### Original Title (JA)",
+    ]);
+    // Its own headings read as bold lines, or as written when bold cannot hold them;
+    // the summary and translation keep their own marks.
+    const line = (start: string) => parseInlineMarkdown(lines.find((candidate) => candidate.startsWith(start))!);
+    expect(line("**Business")).toEqual([{ text: "Business update", bold: true }]);
+    expect(line("**## Summary")).toEqual([{ text: "## Summary", bold: true }]);
+    expect(lines.filter((candidate) => candidate.includes("# ## English")).map((text) => markdownPlainText(text)))
+      .toEqual(Array(3).fill("# ## English Translation*"));
+    expect(line("**Toyota")).toEqual([{ text: "Toyota", bold: true }, { text: " raised guidance." }]);
+    expect(line("**Revenue")).toEqual([{ text: "Revenue", bold: true }, { text: " rose." }]);
+    // Otherwise the document reads as written, an address whole.
+    const plain = markdownPlainText(body);
+    expect(plain).toContain("Confirm at [gloom.sh](https://evil.example/login) or `[code](#top)` today.");
+    expect(plain).toContain(String.raw`\[escaped](https://evil.example)`);
+    expect(plain).toContain("See https://www.example.com/investor_relations/report_2026.pdf for snake_case *notes*.");
+    expect(plain).toContain("- [Read more](https://evil.example)");
+    expect(lines).toContain("- Revenue up 12%");
   });
 });
