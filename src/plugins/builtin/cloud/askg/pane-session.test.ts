@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import type { ASKGTransport } from "../../../../api-client/askg";
+import { keepsPaneLayer } from "../../../../components/layout/shell/fullscreen";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../../../../core/state/app/state";
-import { findDockLeaf, insertAtRootEdge, removePane } from "../../../../layout/pane-manager";
+import { findDockLeaf, insertAtRootEdge, isPaneDetached, removePane } from "../../../../layout/pane-manager";
 import type { PluginRegistry } from "../../../../plugins/registry";
 import { createAppRemoteController } from "../../../../remote/controller";
+import { MAIN_WINDOW_ID } from "../../../../renderers/desktop/screen-setup";
+import { createDesktopWorkspace, type DesktopWorkspace } from "../../../../renderers/electrobun/bun/desktop/workspace";
 import { holdPaneSession } from "../../../../state/pane-session";
 import {
   cloneLayout,
@@ -11,8 +14,10 @@ import {
   createDefaultConfig,
   createPaneInstance,
   findPaneInstance,
+  type AppConfig,
   type LayoutConfig,
 } from "../../../../types/config";
+import type { DesktopSharedStateSnapshot } from "../../../../types/desktop-window";
 import type { ASKGToolExecutor } from "./executor";
 import { createASKGPaneSession, disposeASKGPaneSession, type ASKGPaneSession } from "./pane-session";
 import type { ASKGSessionStartResponse, ASKGSseEvent, ClientToolManifest, ToolResultPayload } from "./protocol";
@@ -21,8 +26,11 @@ import type { ASKGSessionStartResponse, ASKGSseEvent, ClientToolManifest, ToolRe
  * An Ask Gloom answer across every change that puts another layout on screen,
  * made by its own tools or by the person: the pane session, its controller on
  * a faked transport, the app reducer and the remote operations the tools run.
- * The shell is reduced to its one rule here: a pane on screen holds its
- * session, a pane off screen lets go of it.
+ * The shell is reduced to its one rule here: a pane it draws holds its
+ * session, a pane it stops drawing lets go of it (`keepsPaneLayer` decides for
+ * a pane under a fullscreen one). On the desktop, the desktop process's shared
+ * state is the real one, and a popped-out window is open while the main
+ * window's shown tab has its pane popped out, as the process keeps its windows.
  */
 
 const ASKG = "askg:main";
@@ -80,7 +88,8 @@ async function settle(until: () => boolean): Promise<void> {
   if (!until()) throw new Error("The answer never got there.");
 }
 
-function createApp(options: { macroFloating?: boolean } = {}) {
+/** Two layouts: Main with Ask Gloom floating (or popped out) and a floating note, and Macro. */
+function createConfig(options: { popOut?: true } = {}): AppConfig {
   const base = createDefaultConfig("/tmp/gloom-askg-busy-pane");
   const askg = createPaneInstance("askg", { instanceId: ASKG, binding: { kind: "none" } });
   const note = createPaneInstance("help", { instanceId: "help:note", binding: { kind: "none" } });
@@ -89,8 +98,9 @@ function createApp(options: { macroFloating?: boolean } = {}) {
     instances: [...base.layout.instances, askg, note],
     floating: [
       { instanceId: note.instanceId, x: 2, y: 2, width: 40, height: 12 },
-      { instanceId: ASKG, x: 10, y: 4, width: 96, height: 32 },
+      ...(options.popOut ? [] : [{ instanceId: ASKG, x: 10, y: 4, width: 96, height: 32 }]),
     ],
+    detached: options.popOut ? [{ instanceId: ASKG, x: 300, y: 200, width: 720, height: 480 }] : [],
   };
   const chart = createPaneInstance("help", { instanceId: "help:macro", binding: { kind: "none" } });
   const macro: LayoutConfig = {
@@ -98,22 +108,42 @@ function createApp(options: { macroFloating?: boolean } = {}) {
     dockRoot: { kind: "pane", instanceId: chart.instanceId },
     instances: [chart],
   };
-  let state: AppState = createInitialState({
+  return {
     ...base,
     layout: main,
     layouts: [{ name: "Main", layout: cloneLayout(main) }, { name: "Macro", layout: macro }],
     activeLayoutIndex: 0,
-  });
+  };
+}
+
+interface AppWindow {
+  /** The state the desktop process sent this window first. */
+  snapshot?: DesktopSharedStateSnapshot;
+  /** Whether the window draws Ask Gloom; the shell's rule by default. */
+  draws?: (state: AppState) => boolean;
+  /** Its JS goes with it when it stops drawing Ask Gloom: a popped-out window that closed. */
+  closes?: true;
+  /** After each change, what the window tells the desktop process. */
+  tell?: (state: AppState) => void;
+}
+
+function createApp(window: AppWindow = {}, config: AppConfig = createConfig()) {
+  let state: AppState = createInitialState(config);
+  if (window.snapshot) state = appReducer(state, { type: "HYDRATE_DESKTOP_SNAPSHOT", snapshot: window.snapshot });
   state = appReducer(state, { type: "FOCUS_PANE", paneId: ASKG });
 
-  // The shell: Ask Gloom on screen holds its session, off screen it lets go.
+  // The shell: Ask Gloom drawn holds its session, not drawn it lets go.
+  let fullscreenPaneId: string | null = null;
+  const draws = window.draws
+    ?? ((current: AppState) => onScreen(current.config.layout, ASKG) && keepsPaneLayer(ASKG, fullscreenPaneId, current.busyPaneIds));
   let view: { session: ASKGPaneSession; release: () => void } | null = null;
   let sessionsMade = 0;
   const draw = () => {
-    const shown = onScreen(state.config.layout, ASKG);
+    const shown = draws(state);
     if (!shown && view) {
       view.release();
       view = null;
+      if (window.closes) jest.advanceTimersByTime(PAST_GRACE_MS);
     } else if (shown && !view) {
       const held = holdPaneSession(ASKG, SESSION_KEY, () => {
         sessionsMade += 1;
@@ -135,6 +165,7 @@ function createApp(options: { macroFloating?: boolean } = {}) {
   };
   function dispatch(action: AppAction): void {
     state = appReducer(state, action);
+    window.tell?.(state);
     draw();
   }
 
@@ -223,6 +254,13 @@ function createApp(options: { macroFloating?: boolean } = {}) {
     },
     posted,
     dispatch,
+    draw,
+    /** The person makes a pane fullscreen, or leaves fullscreen with null. */
+    fullscreen(paneId: string | null) {
+      fullscreenPaneId = paneId;
+      if (paneId) dispatch({ type: "FOCUS_PANE", paneId });
+      draw();
+    },
     async ask(question: string) {
       asked = view!.session.controller.ask(question);
       await settle(() => !!stream);
@@ -389,6 +427,213 @@ describe("an Ask Gloom answer and the layout on screen", () => {
     idle.dispatch({ type: "SWITCH_LAYOUT", index: 1 });
     await idle.wait();
     expect(layoutsHolding(idle, ASKG)).toEqual(["Main"]);
+    expect(released()).toBe(true);
+  });
+});
+
+describe("an Ask Gloom answer out of sight", () => {
+  test("the person makes another pane fullscreen: the answer goes on under it, and an idle Ask Gloom there is let go", async () => {
+    const app = createApp();
+    await app.ask("Make a clean macro tracking screen");
+    const session = app.session!;
+
+    app.fullscreen("help:note");
+    await app.wait();
+
+    expect(app.stream!.signal.aborted).toBe(false);
+    expect(session.controller.getState().turns[0]!.status).toBe("streaming");
+    expect(app.session).toBe(session);
+    await app.tool("pane.createFromTemplate", { templateId: "rates" });
+    expect(onScreen(app.state.config.layout, "help:rates")).toBe(true);
+    app.fullscreen(null);
+    await app.finish();
+
+    expect(session.controller.getState().turns[0]!.status).toBe("complete");
+    expect(app.posted.map((payload) => payload.status)).toEqual(["ok"]);
+    expect(app.sessionsMade).toBe(1);
+    expect(layoutsHolding(app, ASKG)).toEqual(["Main"]);
+    // Done, it unmounts under a fullscreen pane like any other.
+    app.fullscreen("help:note");
+    await app.wait();
+    expect(released()).toBe(true);
+  });
+});
+
+/** What a full window sends the desktop process: its whole state. */
+function sent(state: AppState, revision: number): DesktopSharedStateSnapshot {
+  return {
+    config: state.config,
+    paneState: state.paneState,
+    focusedPaneId: state.focusedPaneId,
+    statusBarVisible: state.statusBarVisible,
+    brokerSyncErrors: state.brokerSyncErrors,
+    mainStateRevision: revision,
+  };
+}
+
+function tabId(workspace: DesktopWorkspace, name: string): string {
+  return workspace.getSnapshot().config.layouts.find((tab) => tab.name === name)!.id!;
+}
+
+/** The tabs holding a pane, as the desktop process keeps them. */
+function tabsHolding(workspace: DesktopWorkspace, paneId: string): string[] {
+  return workspace.getSnapshot().config.layouts.filter((tab) => !!findPaneInstance(tab.layout, paneId)).map((tab) => tab.name);
+}
+
+function shownTab(workspace: DesktopWorkspace): string {
+  const { config } = workspace.getSnapshot();
+  return config.layouts[config.activeLayoutIndex]!.name;
+}
+
+/**
+ * The desktop app with Ask Gloom popped out of the Main tab: the desktop
+ * process's shared state, the main window, and the popped-out window running
+ * the answer. That window says when its pane is at work and saves its config,
+ * as the app does, and is open while the main window's shown tab has Ask Gloom
+ * popped out.
+ */
+function poppedOutDesktop() {
+  const config = createConfig({ popOut: true });
+  const workspace = createDesktopWorkspace(config, null);
+  const shared = () => workspace.getWindowSnapshot(MAIN_WINDOW_ID)!;
+  let main = appReducer(createInitialState(config), { type: "HYDRATE_DESKTOP_SNAPSHOT", snapshot: shared() });
+  let revision = 0;
+  let busy = false;
+  let told: AppConfig | null = null;
+  const desktop = {
+    workspace,
+    get main() {
+      return main;
+    },
+    /** The main window takes what the desktop process changed, and the process keeps its windows. */
+    takeState() {
+      main = appReducer(main, { type: "HYDRATE_DESKTOP_SNAPSHOT", snapshot: shared() });
+      popOut.draw();
+    },
+    /** The main window changes and sends its state; `take: false` sends again before taking the reply. */
+    mainDoes(action: AppAction, options: { take?: false } = {}) {
+      main = appReducer(main, action);
+      workspace.syncMainState(sent(main, ++revision));
+      popOut.draw();
+      if (options.take !== false) desktop.takeState();
+    },
+  };
+  const popOut = createApp({
+    snapshot: shared(),
+    draws: (state) => isPaneDetached(workspace.getSnapshot().config.layout, ASKG) && !!findPaneInstance(state.config.layout, ASKG),
+    closes: true,
+    tell: (state) => {
+      const nowBusy = !!state.busyPaneIds?.has(ASKG);
+      if (nowBusy !== busy) {
+        busy = nowBusy;
+        workspace.setPaneBusy(ASKG, busy);
+      }
+      if (state.config === told) return;
+      told = state.config;
+      workspace.replaceConfigFromDetachedPane(ASKG, state.config);
+      desktop.takeState();
+    },
+  }, config);
+  return Object.assign(desktop, { popOut });
+}
+
+type Desktop = ReturnType<typeof poppedOutDesktop>;
+
+describe("an Ask Gloom answer on the desktop", () => {
+  test("another window shows a pane on another tab of this one: the answer goes along", async () => {
+    const config = createConfig();
+    const workspace = createDesktopWorkspace(config, null);
+    const app = createApp({ snapshot: workspace.getWindowSnapshot(MAIN_WINDOW_ID)! }, config);
+    await app.ask("Make a clean macro tracking screen");
+    const session = app.session!;
+
+    // desktop.focusPane from another window: the desktop process shows the
+    // Macro tab here; this window takes that state and sends its own back.
+    workspace.activateLayout(MAIN_WINDOW_ID, tabId(workspace, "Macro"));
+    app.dispatch({ type: "HYDRATE_DESKTOP_SNAPSHOT", snapshot: workspace.getWindowSnapshot(MAIN_WINDOW_ID)! });
+    workspace.syncMainState(sent(app.state, 1));
+    await app.wait();
+
+    expect(app.stream!.signal.aborted).toBe(false);
+    expect(session.controller.getState().turns[0]!.status).toBe("streaming");
+    expect(app.state.config.layouts[app.state.config.activeLayoutIndex]!.name).toBe("Macro");
+    expect(onScreen(app.state.config.layout, ASKG)).toBe(true);
+    expect(layoutsHolding(app, ASKG)).toEqual(["Macro"]);
+    expect(tabsHolding(workspace, ASKG)).toEqual(["Macro"]);
+    expect(app.session).toBe(session);
+    await app.tool("pane.createFromTemplate", { templateId: "rates" });
+    expect(onScreen(app.state.config.layout, "help:rates")).toBe(true);
+    await app.finish();
+    expect(session.controller.getState().turns[0]!.status).toBe("complete");
+    expect(app.posted.map((payload) => payload.status)).toEqual(["ok"]);
+
+    app.dispatch({ type: "UPDATE_LAYOUT", layout: removePane(app.state.config.layout, ASKG) });
+    await app.wait();
+    expect(released()).toBe(true);
+  });
+
+  const popOutPaths: Array<{ name: string; change: (desktop: Desktop) => Promise<void> | void; byGloom?: true }> = [
+    { name: "the person switches the main window's tab", change: (desktop) => desktop.mainDoes({ type: "SWITCH_LAYOUT", index: 1 }) },
+    {
+      name: "the main window sends a state built before it took the switch back",
+      change: (desktop) => {
+        desktop.mainDoes({ type: "SWITCH_LAYOUT", index: 1 }, { take: false });
+        desktop.mainDoes({ type: "UPDATE_PANE_STATE", paneId: "help:macro", patch: { cursorSymbol: "SPY" } });
+      },
+    },
+    { name: "Ask Gloom switches layout from its window", change: (desktop) => desktop.popOut.tool("layout.switch", { index: 1 }), byGloom: true },
+    {
+      name: "another window shows a pane on the Macro tab",
+      change: (desktop) => {
+        desktop.workspace.activateLayout(MAIN_WINDOW_ID, tabId(desktop.workspace, "Macro"));
+        desktop.takeState();
+      },
+    },
+    { name: "the main window deletes the tab it popped out of", change: (desktop) => desktop.mainDoes({ type: "DELETE_LAYOUT", index: 0 }) },
+  ];
+
+  for (const path of popOutPaths) {
+    test(`popped out, ${path.name}: its window and the answer stay, in the tab shown`, async () => {
+      const desktop = poppedOutDesktop();
+      const { popOut } = desktop;
+      await popOut.ask("Make a clean macro tracking screen");
+      const session = popOut.session!;
+
+      await path.change(desktop);
+      await popOut.wait();
+
+      expect(popOut.stream!.signal.aborted).toBe(false);
+      expect(session.controller.getState().turns[0]!.status).toBe("streaming");
+      // The window stayed open: popped out of the tab shown now, and in that tab only.
+      expect(shownTab(desktop.workspace)).toBe("Macro");
+      expect(isPaneDetached(desktop.workspace.getSnapshot().config.layout, ASKG)).toBe(true);
+      expect(tabsHolding(desktop.workspace, ASKG)).toEqual(["Macro"]);
+      expect(isPaneDetached(desktop.main.config.layout, ASKG)).toBe(true);
+      expect(popOut.session).toBe(session);
+      await popOut.finish();
+
+      const turn = session.controller.getState().turns[0]!;
+      expect(turn.status).toBe("complete");
+      expect(turn.tools.map((row) => row.status)).toEqual(path.byGloom ? ["ok"] : []);
+    });
+  }
+
+  test("closing the popped-out window stops its answer and lets it go; an idle one stays with its tab", async () => {
+    const desktop = poppedOutDesktop();
+    await desktop.popOut.ask("Make a clean macro tracking screen");
+    // The person closes the window: the desktop process closes its pane.
+    desktop.workspace.closeDetachedPane(ASKG);
+    desktop.takeState();
+    desktop.mainDoes({ type: "SWITCH_LAYOUT", index: 1 });
+
+    expect(desktop.popOut.stream!.signal.aborted).toBe(true);
+    expect(tabsHolding(desktop.workspace, ASKG)).toEqual([]);
+    expect(released()).toBe(true);
+
+    const idle = poppedOutDesktop();
+    idle.mainDoes({ type: "SWITCH_LAYOUT", index: 1 });
+    expect(tabsHolding(idle.workspace, ASKG)).toEqual(["Main"]);
+    expect(idle.popOut.session).toBeNull();
     expect(released()).toBe(true);
   });
 });

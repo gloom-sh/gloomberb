@@ -1,4 +1,4 @@
-import { findDockLeaf, floatAtRect, insertAtRootEdge, isPaneInLayout, removePane } from "../../../layout/pane-manager";
+import { detachPaneToFrame, floatAtRect, insertAtRootEdge, isPaneInLayout, removePane } from "../../../layout/pane-manager";
 import { findPaneInstance, type LayoutConfig, type SavedLayout } from "../../../types/config";
 import { withFocusedPane } from "./layout";
 import type { AppAction, AppState } from "./types";
@@ -15,8 +15,12 @@ import type { AppAction, AppState } from "./types";
  *
  * Only a change that puts another layout on screen takes it along (a switch,
  * a new, deleted, copied or pulled layout, undo and redo, a whole config
- * replaced). An edit of the layout on screen (`UPDATE_LAYOUT`) does not: that
- * is how a pane is closed, and closing it still ends its work.
+ * replaced, another of a desktop window's tabs shown from another window). An
+ * edit of the layout on screen (`UPDATE_LAYOUT`) does not: that is how a pane
+ * is closed, and closing it still ends its work. A pane popped out into a
+ * desktop window of its own goes along popped out in that window's copy, and
+ * the desktop app keeps the window (`keepBusyPopOuts` in
+ * `renderers/desktop/window-layouts.ts`).
  */
 
 /**
@@ -47,20 +51,25 @@ function outgoingLayoutIndex(before: AppState, action: AppAction, after: AppStat
       const index = id ? after.config.layouts.findIndex((entry) => entry.id === id) : -1;
       return index >= 0 ? index : null;
     }
+    case "HYDRATE_DESKTOP_SNAPSHOT": {
+      // The desktop app showed another of this window's tabs: a pane on it was
+      // focused from another window. A tab no longer among this window's went
+      // to another window with its panes, and a pane is never in two windows.
+      const id = before.config.layouts[active]?.id;
+      if (!id || after.config.layouts[after.config.activeLayoutIndex]?.id === id) return undefined;
+      const index = after.config.layouts.findIndex((entry) => entry.id === id);
+      return index >= 0 ? index : undefined;
+    }
     default:
       return undefined;
   }
 }
 
-/** Drawn in this window: docked or floating, not in a desktop window of its own. */
-function shownIn(layout: LayoutConfig, paneId: string): boolean {
-  return !!findDockLeaf(layout, paneId) || layout.floating.some((entry) => entry.instanceId === paneId);
-}
-
 /**
  * `into` with the pane of `from` added in front: a floating window at the
  * rect it has, a docked pane where it last floated, or along the right edge
- * if it never floated.
+ * if it never floated. A pane popped out into a desktop window of its own
+ * stays popped out: only that window runs it, and this is its copy.
  */
 function carryPane(from: LayoutConfig, into: LayoutConfig, paneId: string): LayoutConfig | null {
   const instance = findPaneInstance(from, paneId);
@@ -70,6 +79,8 @@ function carryPane(from: LayoutConfig, into: LayoutConfig, paneId: string): Layo
     ...into,
     instances: [...into.instances.filter((entry) => entry.instanceId !== paneId), instance],
   };
+  const popOut = from.detached.find((entry) => entry.instanceId === paneId);
+  if (popOut) return detachPaneToFrame(withInstance, paneId, popOut);
   const rect = from.floating.find((entry) => entry.instanceId === paneId) ?? instance.placementMemory?.floating;
   return rect
     ? floatAtRect(withInstance, paneId, { x: rect.x, y: rect.y, width: rect.width, height: rect.height })
@@ -108,7 +119,7 @@ export function keepBusyPanes(before: AppState, after: AppState, action: AppActi
   let layout = after.config.layout;
   const carried: string[] = [];
   for (const paneId of busy) {
-    if (!shownIn(from, paneId) || isPaneInLayout(layout, paneId)) continue;
+    if (!isPaneInLayout(from, paneId) || isPaneInLayout(layout, paneId)) continue;
     const next = carryPane(from, layout, paneId);
     if (!next) continue;
     layout = next;

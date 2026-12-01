@@ -27,6 +27,8 @@ import { resolvePaneBodyFrame, shouldReservePaneFooter } from "../../pane/sizing
 import { captureStampFooter, usePaneCaptureStamp } from "../../pane/capture-stamp";
 import type { CombinedPaneFooter } from "../../pane/footer";
 import { useActionShortcut } from "../../../../ui";
+import { useAppSelector } from "../../../../state/app/context";
+import { keepsPaneLayer } from "../fullscreen";
 
 /**
  * The terminal's route to ticker search for a single-ticker pane, which the desktop takes from
@@ -711,6 +713,7 @@ export function ShellPaneLayers({
   windowModeDockResizePathKey,
   windowModePaneId,
 }: ShellPaneLayersProps) {
+  const busyPaneIds = useAppSelector((state) => state.busyPaneIds);
   // Panes whose every cell sits under floating windows. Their streams drop to
   // the off-screen cadence on every renderer; a transient focus unmounts the
   // other panes, so there is nothing to cover. The floating rects here are the
@@ -859,19 +862,20 @@ export function ShellPaneLayers({
   return (
     <>
       {dockLeafLayouts.flatMap((leaf) => {
-        if (transientFocusActive && leaf.instanceId !== transientFocusPaneId) return [];
         // Every tab of a stack has a layer of its own, keyed by its pane, so
         // each keeps its own state (a draft, a scroll, a failure) and never
         // another tab's. The hidden ones stay mounted out of sight, at the
-        // off-screen cadence, as a pane under a floating window does.
-        const members = transientFocusActive || !leaf.stack ? [leaf.instanceId] : leaf.stack;
-        const rect = transientFocusActive ? fullscreenRect : leaf.rect;
+        // off-screen cadence, as a pane under a floating window does. In
+        // fullscreen the others unmount, but for a pane at work.
+        const fullscreenLeaf = transientFocusActive && leaf.instanceId === transientFocusPaneId;
+        const members = (leaf.stack ?? [leaf.instanceId]).filter((memberId) => keepsPaneLayer(memberId, transientFocusPaneId, busyPaneIds));
+        const rect = fullscreenLeaf ? fullscreenRect : leaf.rect;
         const stackTabs = transientFocusActive ? undefined : stackTabsById.get(leaf.instanceId);
         return members.map((memberId) => {
           const pane = paneMap.get(memberId);
           if (!pane) return null;
           const props = layerProps(pane, rect);
-          const shown = memberId === leaf.instanceId;
+          const shown = memberId === leaf.instanceId && (!transientFocusActive || fullscreenLeaf);
           return (
             <DockedPaneLayer
               key={`dock:${memberId}`}
@@ -888,9 +892,11 @@ export function ShellPaneLayers({
 
       {floatingLayers.map(({ pane, rect }) => {
         const paneId = pane.instance.instanceId;
-        if (transientFocusActive && paneId !== transientFocusPaneId) return null;
-        const props = layerProps(pane, transientFocusActive ? fullscreenRect : rect);
-        const hiddenTab = !transientFocusActive && hiddenFloatingTabs.has(paneId);
+        if (!keepsPaneLayer(paneId, transientFocusPaneId, busyPaneIds)) return null;
+        const fullscreen = transientFocusActive && paneId === transientFocusPaneId;
+        const props = layerProps(pane, fullscreen ? fullscreenRect : rect);
+        // Hidden: a stack's other tab, or a pane at work under the fullscreen one.
+        const hiddenTab = transientFocusActive ? !fullscreen : hiddenFloatingTabs.has(paneId);
         return (
           <FloatingPaneLayer
             key={`float:${paneId}`}
@@ -898,7 +904,7 @@ export function ShellPaneLayers({
             hidden={props.hidden || hiddenTab}
             inView={props.inView && !hiddenTab}
             stackTabs={transientFocusActive ? undefined : stackTabsById.get(paneId)}
-            rect={transientFocusActive ? fullscreenRect : rect}
+            rect={fullscreen ? fullscreenRect : rect}
             zIndex={pane.floating?.zIndex ?? 50}
             live={live}
             width={width}

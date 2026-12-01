@@ -211,6 +211,8 @@ export class DesktopDetachedWindowManager {
   }
 
   private cleanupState(instanceId: string): void {
+    // Whatever the pane was doing went with its window.
+    this.backend.workspace?.setPaneBusy(instanceId, false);
     this.backend.disposeWindowResources(detachedRpcKey(instanceId));
     this.windows.delete(instanceId);
     this.clearTimer(this.frameTimers, instanceId);
