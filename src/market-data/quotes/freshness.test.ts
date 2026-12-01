@@ -562,6 +562,8 @@ test("a delayed quote states its venue's own lag: CME Group futures ten minutes,
   const cloud = (venue: string) => quote({ providerId: "gloomberb-cloud", listingExchangeName: venue, exchangeName: venue });
   expect(["CBOT", "CME", "NY MERCANTILE", "COMEX"].map((venue) => quoteFeedDelayMinutes(cloud(venue)))).toEqual([10, 10, 10, 10]);
   expect(quoteFeedDelayMinutes(cloud("NYBOT"))).toBe(20);
+  // Cotton trades on ICE Futures U.S. and arrives twenty minutes late, though its quote names NYMEX; crude there is ten.
+  expect(["CT=F", "CTZ26", "CL=F"].map((symbol) => quoteFeedDelayMinutes({ ...cloud("NY MERCANTILE"), symbol }))).toEqual([20, 20, 10]);
   expect(quoteFeedDelayMinutes(cloud("NYSE"))).toBe(15);
   expect(quoteFeedDelayMinutes({ ...cloud("CBOT"), dataSource: "live" })).toBeNull();
 });

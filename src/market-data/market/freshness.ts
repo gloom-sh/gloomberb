@@ -9,6 +9,7 @@ import { getPublishedUsEquityCalendarDay, getPublishedUsEquityCalendarYears, get
 import { quoteFutureToleranceMs } from "../quotes/clock";
 import { zonedDateKey, zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
 import { isPerpetualExchange, PERPETUAL_EXCHANGES } from "../../tickers/perpetual-listing";
+import { futuresRootVenue } from "../../utils/futures-generic";
 
 const ALWAYS_OPEN_EXCHANGES = new Set(["CCC", ...PERPETUAL_EXCHANGES]);
 
@@ -228,7 +229,8 @@ const DELAYED_FEED_LAG_MS = 15 * 60_000;
 const SLOWER_DELAYED_FEED_LAG_MS = 20 * 60_000;
 // ICE Futures U.S. (NYB) trades reach the delayed feed twenty minutes late, as Gloom Cloud holds them.
 const SLOWER_DELAYED_FEEDS = new Set(["ASX", "KRX", "KOSDAQ", "TWSE", "TPEX", "SGX", "NZX", "NYB"]);
-// CME Group's futures venues (CME, CBOT, NYMEX, COMEX) are held ten minutes, the exchange's own delayed-data policy.
+// CME Group's futures venues (CME, CBOT, NYMEX, COMEX) are held ten minutes, as Gloom Cloud holds them: their quotes
+// read on 1 December 2026 were 10.0 to 11.3 minutes behind.
 const FASTER_DELAYED_FEED_LAG_MS = 10 * 60_000;
 const FASTER_DELAYED_FEEDS = new Set(["CME", "CBT", "NYM", "CMX"]);
 const exchangeLocalTimeFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -632,10 +634,18 @@ export function previousPublishedSession(
   return null;
 }
 
-/** How far the delayed feed runs behind the venue's trades. */
-export function delayedFeedLagMs(exchange: string | undefined): number {
+/**
+ * How far the delayed feed runs behind the venue's trades. Given the listing's
+ * symbol, a future goes by its root's own venue where the quote names a CME
+ * Group one: cotton (`CT=F`) trades on ICE Futures U.S. and is held twenty
+ * minutes, though its quote says NYMEX.
+ */
+export function delayedFeedLagMs(exchange: string | undefined, symbol?: string): number {
   const venue = canonicalExchange(exchange);
-  if (FASTER_DELAYED_FEEDS.has(venue)) return FASTER_DELAYED_FEED_LAG_MS;
+  if (FASTER_DELAYED_FEEDS.has(venue)) {
+    const own = symbol ? futuresRootVenue(symbol) : null;
+    return !own || FASTER_DELAYED_FEEDS.has(own) ? FASTER_DELAYED_FEED_LAG_MS : delayedFeedLagMs(own);
+  }
   return SLOWER_DELAYED_FEEDS.has(venue) ? SLOWER_DELAYED_FEED_LAG_MS : DELAYED_FEED_LAG_MS;
 }
 
@@ -649,12 +659,12 @@ const CLOUD_PROVIDER_ID = "gloomberb-cloud";
  * than held back. The quote's footer and its delayed mark both say this.
  */
 export function quoteFeedDelayMinutes(
-  quote: Pick<Quote, "dataSource" | "providerId" | "listingExchangeName" | "exchangeName">,
+  quote: Pick<Quote, "dataSource" | "providerId" | "listingExchangeName" | "exchangeName"> & Partial<Pick<Quote, "symbol">>,
 ): number | null {
   if (quote.dataSource !== "delayed" || quote.providerId !== CLOUD_PROVIDER_ID) return null;
   const exchange = quote.listingExchangeName || quote.exchangeName;
   if (isPerpetualExchange(exchange)) return null;
-  return Math.round(delayedFeedLagMs(exchange) / 60_000);
+  return Math.round(delayedFeedLagMs(exchange, quote.symbol) / 60_000);
 }
 
 /**
