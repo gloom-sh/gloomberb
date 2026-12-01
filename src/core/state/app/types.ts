@@ -125,6 +125,13 @@ export interface AppState {
    * saved and never sent to another window.
    */
   paneChoices?: Record<string, Readonly<Record<string, true>>>;
+  /**
+   * Panes at work that a layout change must not cut off: an Ask Gloom answer
+   * still coming in, with the tool calls it runs. A layout that takes the
+   * screen takes them along (`busy-panes.ts`). Session only: never saved and
+   * never sent to another window.
+   */
+  busyPaneIds?: ReadonlySet<string>;
 }
 
 export type AppAction =
@@ -235,4 +242,6 @@ export type AppAction =
   | { type: "REPLACE_PANE_STATE"; paneId: string; state: PaneRuntimeState }
   /** The user chose this pane-state value now, even if it already holds what they chose (see `pane-choices.ts`). */
   | { type: "CHOOSE_PANE_STATE"; paneId: string; key: string }
-  | { type: "UPDATE_PANE_STATE"; paneId: string; patch: Partial<PaneRuntimeState> };
+  | { type: "UPDATE_PANE_STATE"; paneId: string; patch: Partial<PaneRuntimeState> }
+  /** The pane started or finished work a layout change must not cut off (`AppState.busyPaneIds`). */
+  | { type: "SET_PANE_BUSY"; paneId: string; busy: boolean };
