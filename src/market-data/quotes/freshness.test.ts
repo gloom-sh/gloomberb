@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Quote } from "../../types/financials";
 import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
   noPrintsTodayText, withVerifiedIndexClose } from "./freshness";
+import { quoteFeedDelayMinutes } from "../market/freshness";
 import { quoteSessionLabel } from "../market/status";
 import { venueSessionNow } from "../market/venue-session";
 import { createDailyNavQuote } from "../../test-support/daily-nav";
@@ -555,6 +556,14 @@ test("a venue open by its calendar before its delayed feed's first print reads o
   expect(awaitingFirstDelayedPrint(vod, Date.parse("2026-11-06T07:55:00Z"))).toBeNull();
   expect(awaitingFirstDelayedPrint(vod, Date.parse("2026-11-06T09:00:00Z"))).toBeNull();
   expect(awaitingFirstDelayedPrint({ ...vod, lastUpdated: Date.parse("2026-11-06T08:01:00Z") }, at)).toBeNull();
+});
+
+test("a delayed quote states its venue's own lag: CME Group futures ten minutes, ICE Futures U.S. twenty, stocks fifteen", () => {
+  const cloud = (venue: string) => quote({ providerId: "gloomberb-cloud", listingExchangeName: venue, exchangeName: venue });
+  expect(["CBOT", "CME", "NY MERCANTILE", "COMEX"].map((venue) => quoteFeedDelayMinutes(cloud(venue)))).toEqual([10, 10, 10, 10]);
+  expect(quoteFeedDelayMinutes(cloud("NYBOT"))).toBe(20);
+  expect(quoteFeedDelayMinutes(cloud("NYSE"))).toBe(15);
+  expect(quoteFeedDelayMinutes({ ...cloud("CBOT"), dataSource: "live" })).toBeNull();
 });
 
 describe("whether a quote's market could have printed while its stream was down", () => {

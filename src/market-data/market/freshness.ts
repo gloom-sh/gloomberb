@@ -226,7 +226,11 @@ const MIDDAY_BREAK_MARGIN_MS = 5 * 60_000;
 // How far the delayed feed runs behind each venue's trades.
 const DELAYED_FEED_LAG_MS = 15 * 60_000;
 const SLOWER_DELAYED_FEED_LAG_MS = 20 * 60_000;
-const SLOWER_DELAYED_FEEDS = new Set(["ASX", "KRX", "KOSDAQ", "TWSE", "TPEX", "SGX", "NZX"]);
+// ICE Futures U.S. (NYB) trades reach the delayed feed twenty minutes late, as Gloom Cloud holds them.
+const SLOWER_DELAYED_FEEDS = new Set(["ASX", "KRX", "KOSDAQ", "TWSE", "TPEX", "SGX", "NZX", "NYB"]);
+// CME Group's futures venues (CME, CBOT, NYMEX, COMEX) are held ten minutes, the exchange's own delayed-data policy.
+const FASTER_DELAYED_FEED_LAG_MS = 10 * 60_000;
+const FASTER_DELAYED_FEEDS = new Set(["CME", "CBT", "NYM", "CMX"]);
 const exchangeLocalTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
 type UsSessionState = Exclude<MarketState, never>;
@@ -630,14 +634,16 @@ export function previousPublishedSession(
 
 /** How far the delayed feed runs behind the venue's trades. */
 export function delayedFeedLagMs(exchange: string | undefined): number {
-  return SLOWER_DELAYED_FEEDS.has(canonicalExchange(exchange)) ? SLOWER_DELAYED_FEED_LAG_MS : DELAYED_FEED_LAG_MS;
+  const venue = canonicalExchange(exchange);
+  if (FASTER_DELAYED_FEEDS.has(venue)) return FASTER_DELAYED_FEED_LAG_MS;
+  return SLOWER_DELAYED_FEEDS.has(venue) ? SLOWER_DELAYED_FEED_LAG_MS : DELAYED_FEED_LAG_MS;
 }
 
 const CLOUD_PROVIDER_ID = "gloomberb-cloud";
 
 /**
  * The minutes a quote's own feed runs behind its venue: a delayed Gloom Cloud
- * quote by its venue's lag (`delayedFeedLagMs`: 20 for SGX, 15 for New York).
+ * quote by its venue's lag (`delayedFeedLagMs`: 20 for SGX, 15 for New York, 10 for CME Group's futures).
  * Null for a quote that states no lag of its own: a live one, another
  * source's, or a perpetual's, whose venue is read about once a minute rather
  * than held back. The quote's footer and its delayed mark both say this.
