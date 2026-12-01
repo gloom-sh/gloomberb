@@ -76,10 +76,30 @@ function firstElement(xml: string, name: string): XmlElement | null {
   return null;
 }
 
-/** The text of an element's `<t>` runs: a shared string or an inline string, rich text joined. */
+/** `xml` less its phonetic runs (`<rPh>`, the reading Excel keeps beside Japanese text), which are not the cell's text. */
+function withoutPhonetics(xml: string): string {
+  let kept = "";
+  let at = 0;
+  for (;;) {
+    const start = xml.indexOf("<rPh", at);
+    if (start < 0) return kept + xml.slice(at);
+    kept += xml.slice(at, start);
+    const tagEnd = xml.indexOf(">", start);
+    if (tagEnd < 0) return kept;
+    if (xml.charCodeAt(tagEnd - 1) === 47) {
+      at = tagEnd + 1;
+      continue;
+    }
+    const end = xml.indexOf("</rPh>", tagEnd);
+    if (end < 0) return kept;
+    at = end + "</rPh>".length;
+  }
+}
+
+/** The text of an element's `<t>` runs: a shared string or an inline string, rich text joined, phonetic readings left out. */
 function runText(xml: string): string {
   let text = "";
-  for (const run of xmlElements(xml, "t")) text += decodeXml(run.body ?? "");
+  for (const run of xmlElements(withoutPhonetics(xml), "t")) text += decodeXml(run.body ?? "");
   return text;
 }
 

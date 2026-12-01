@@ -322,7 +322,8 @@ export function PositionsImportDialog({ resolve, dialogId, preview, lookUp, conf
   const renderChoice = useCallback((choice: PositionsImportChoice, column: ChoiceColumn): DataTableCell => {
     switch (column.id) {
       case "line": return { text: String(choice.line), color: colors.textMuted, value: choice.line };
-      case "row": return { text: choice.label, color: colors.textBright };
+      // One ISIN on two listings: a cut keeps the end that tells the two apart (@EUR).
+      case "row": return { text: choice.label, keepEnd: choice.label.includes("@") ? choice.label.slice(choice.label.indexOf("@")) : undefined, color: colors.textBright };
       case "name": return { text: choice.description ?? "", color: colors.text };
       case "shares": return { text: formatMarketQuantity(choice.shares), color: colors.text, value: choice.shares };
       case "listing":

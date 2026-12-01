@@ -1122,7 +1122,7 @@ export const portfolioCliCommand: CliCommandDef = {
       { flags: "--name <portfolio>", description: "portfolio import: the portfolio to create or fill (default: the broker's name for a file, the manager's name and 13F for --13f)" },
       { flags: "--notional <amount>", description: "portfolio import: the USD total the shares add up to at the filing's prices (default 100,000)" },
       { flags: "--merge", description: "portfolio import <file>: update a portfolio that holds tickers with the file's positions, keeping the rest" },
-      { flags: "--listing <ISIN=listing>", description: "portfolio import <file>: the listing to use for a position the file names by that ISIN or symbol (IE00B4L5Y983=IWDA:AMS); repeat it for each" },
+      { flags: "--listing <ISIN=listing>", description: "portfolio import <file>: the listing to use for a position the file names by that ISIN or symbol, or by the key the output gives it (IE00B4L5Y983=IWDA:AMS); repeat it for each" },
       { flags: "--replace", description: "portfolio import: replace the positions of an existing portfolio of that name (a file's: remove holdings it does not list)" },
       { flags: "--currency <code>", description: "portfolio create: the currency the portfolio totals in, whatever the base currency (a name's last word in capitals, such as THB, is read as one too)" },
       { flags: "--date <purchase date>", description: `position set: the day it was bought, as ${DATE_OPTION_EXAMPLES}; a holding in another currency converts its cost at that day's FX close` },

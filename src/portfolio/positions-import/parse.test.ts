@@ -263,17 +263,21 @@ describe("European headers and numbers", () => {
     ].join("\n"), NOW);
     expect(file.positions.map((position) => [position.lookupSymbol, position.symbol, position.shares, position.exchange, position.lines])).toEqual([
       // The third row names no ticker or venue: it is the first listing's.
-      ["IE00B4L5Y983@IWDA AMS EUR", "IWDA", 12, "AMS", [2, 4]],
-      ["IE00B4L5Y983@EUNL XETRA EUR", "EUNL", 5, "XETRA", [3]],
+      ["IE00B4L5Y983@IWDA/AMS/EUR", "IWDA", 12, "AMS", [2, 4]],
+      ["IE00B4L5Y983@EUNL/XETRA/EUR", "EUNL", 5, "XETRA", [3]],
       // Xetra and XETRA are one venue.
       ["DE0007164600", "SAP", 7, "Xetra", [5, 6]],
     ]);
-    // A symbol on two venues is two positions too.
-    const shell = parsePositionsFile("Symbol,Quantity,Exchange\nSHEL,10,AMS\nSHEL,4,LSE\n", NOW);
+    // A symbol on two venues is two positions too. Keys have no spaces, so --listing can name each: a venue's
+    // own spaces become dashes, and two that would read alike take their line.
+    const shell = parsePositionsFile("Symbol,Quantity,Exchange\nSHEL,10,Euronext Amsterdam\nSHEL,4,LSE\nSHEL,2,London Stock Exchange\n", NOW);
     expect(shell.positions.map((position) => [position.lookupSymbol, position.ticker, position.shares])).toEqual([
-      ["SHEL@SHEL AMS", "SHEL", 10],
-      ["SHEL@SHEL LSE", "SHEL", 4],
+      ["SHEL@SHEL/EURONEXT-AMSTERDAM", "SHEL", 10],
+      ["SHEL@SHEL/LSE", "SHEL", 4],
+      ["SHEL@SHEL/LONDON-STOCK-EXCHANGE", "SHEL", 2],
     ]);
+    const currencies = parsePositionsFile("ISIN;Quantity;Currency\nIE00B4L5Y983;10;GBP\nIE00B4L5Y983;5;EUR\nIE00B4L5Y983;1;CHF\n", NOW);
+    expect(currencies.positions.map((position) => position.lookupSymbol)).toEqual(["IE00B4L5Y983@GBP", "IE00B4L5Y983@EUR", "IE00B4L5Y983@CHF"]);
   });
 
   test("a Currency column after the price or the value is the cost's currency too, and dates the file", () => {
@@ -285,10 +289,12 @@ describe("European headers and numbers", () => {
     expect(read("Symbol,Quantity,Avg Cost,Currency,Price,Price Currency\nAPC,2,155,EUR,201,USD\n")).toEqual({ APC: [2, 155, "EUR", null] });
   });
 
-  test("a security named Total is a holding when it has an ISIN; the total row without one is not", () => {
+  test("a security named Total is a holding when it has an ISIN, and skipped by its reason with only a WKN; the total row is neither", () => {
     const file = parsePositionsFile("Libellé;Code ISIN;Quantité;PRU\nTOTAL SE;FR0000120271;10;50\nTotal;;;500\n", NOW);
     expect(positions(file)).toEqual({ FR0000120271: [10, 50, null, null] });
     expect(file.skipped).toEqual([]);
+    const wkn = parsePositionsFile("Bezeichnung;WKN;Stück\nTOTAL SE;850727;10\nSumme;;10\n", NOW);
+    expect(skipped(wkn)).toEqual([["TOTAL SE", SKIP_REASONS.wknOnly]]);
   });
 
   test("a bare Quote column is a price, never the share count; Italian fund units read by their own names", () => {
@@ -324,10 +330,14 @@ describe("European headers and numbers", () => {
       "</sheetData></worksheet>",
     ].join("");
     const strings = ["Instrument", "ISIN", "Quantity", "Open price", "Currency", "Open date", "US0378331005", "USD"];
+    // A phonetic reading (<rPh>, as Excel keeps beside Japanese text) is not the string's text.
+    const sharedStrings = strings.map((text) => text === "Quantity"
+      ? "<si><r><t>Quan</t></r><r><t>tity</t></r><rPh sb=\"0\" eb=\"2\"><t>kwonteti</t></rPh><phoneticPr fontId=\"1\"/></si>"
+      : `<si><t>${text}</t></si>`);
     const workbook = zipSync({
       "xl/workbook.xml": strToU8("<workbook><sheets><sheet name=\"Positions\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"),
       "xl/_rels/workbook.xml.rels": strToU8("<Relationships><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/></Relationships>"),
-      "xl/sharedStrings.xml": strToU8(`<sst>${strings.map((text) => `<si><t>${text}</t></si>`).join("")}</sst>`),
+      "xl/sharedStrings.xml": strToU8(`<sst>${sharedStrings.join("")}</sst>`),
       "xl/styles.xml": strToU8("<styleSheet><cellXfs count=\"2\"><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/></cellXfs></styleSheet>"),
       "xl/worksheets/sheet1.xml": strToU8(sheet),
     });

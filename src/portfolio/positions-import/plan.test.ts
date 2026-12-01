@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { AppPersistence } from "../../data/app-persistence";
+import { TickerRepository } from "../../data/ticker-repository";
+import { lookUpFilePositions } from "../../plugins/builtin/portfolio-list/positions-import/lookup";
+import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createDefaultConfig } from "../../types/config";
 import type { InstrumentSearchResult } from "../../types/instrument";
-import type { Portfolio } from "../../types/ticker";
+import type { Portfolio, TickerRecord } from "../../types/ticker";
 import { createTestTicker } from "../../test-support/ticker";
 import { parsePositionsFile } from "./parse";
 import { positionsImportStatus } from "./describe";
@@ -172,20 +176,56 @@ describe("the listing of a position named by ISIN", () => {
     expect(replaceRefusal(skippedIt)).toBe("Replace needs every position in the file, and 1 of the file's positions could not be imported (IE00B4L5Y983). Merge instead, or choose a listing for it rather than skip it.");
   });
 
-  test("one ISIN held on two listings is two positions: a merge counts the held one once, a replace keeps it", () => {
-    const iwda = createTestTicker("IWDA", "iShares Core MSCI World", { exchange: "AMS", currency: "EUR", isin: WORLD });
-    const eunl = createTestTicker("EUNL", "iShares Core MSCI World", { exchange: "XETRA", currency: "EUR", isin: WORLD, portfolios: ["main"], positions: [lot(5, 70, "EUR")] });
-    const file = parsePositionsFile("Ticker;ISIN;Quantity;Avg Cost;Exchange\nIWDA;IE00B4L5Y983;10;80;AMS\nEUNL;IE00B4L5Y983;5;70;XETRA\n", NOW);
-    const [first, second] = file.positions;
-    const resolutions = new Map<string, ImportSymbolResolution>([[first!.lookupSymbol, { ticker: iwda }], [second!.lookupSymbol, { ticker: eunl }]]);
-    const merge = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [eunl], mode: "merge" });
-    expect(merge.rows.map((row) => [row.ticker.metadata.ticker, row.shares, row.avgCost, row.heldShares])).toEqual([["IWDA", 10, 80, null], ["EUNL", 5, 70, 5]]);
-    const replace = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [eunl], mode: "replace" });
-    expect([replace.removed, replaceRefusal(replace)]).toEqual([[], null]);
+  test("one ISIN on two listings stays two positions through lookup, merge and replace; a bare --listing goes only to the one waiting", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const listed = [listing("SWDA", "LSE", "GBP"), listing("IWDA", "AMS", "EUR"), listing("EUNL", "XETRA", "EUR")];
+      const dataProvider = createTestDataProvider({
+        search: async (query) => query === WORLD ? listed
+          : listed.filter((row) => [row.symbol, `${row.symbol}:${row.exchange}`].includes(query.toUpperCase())),
+        getQuote: async (symbol, exchange) => createTestQuote({ symbol, listingExchangeName: exchange, currency: listed.find((row) => row.symbol === symbol)?.currency }),
+      });
+      const lookUp = (file: ReturnType<typeof parsePositionsFile>, listings: Record<string, string>) =>
+        lookUpFilePositions(file.positions, { store, dataProvider, listings: new Map(Object.entries(listings)) });
+
+      // SWDA in pounds resolves by its ticker; the euro line could be IWDA or EUNL, so it waits.
+      const file = parsePositionsFile("Symbol,ISIN,Quantity,Currency,Avg Cost\nSWDA,IE00B4L5Y983,10,GBP,60\n,IE00B4L5Y983,5,EUR,70\n", NOW);
+      expect(file.positions.map((position) => position.lookupSymbol)).toEqual([`${WORLD}@SWDA/GBP`, `${WORLD}@EUR`]);
+      const waiting = buildPositionsImportPlan({ file, resolutions: (await lookUp(file, {})).resolutions, portfolio, holdings: [], mode: "merge" });
+      expect(waiting.choices.map((choice) => [choice.key, choice.label])).toEqual([[`${WORLD}@EUR`, `${WORLD}@EUR`]]);
+
+      const swda = createTestTicker("SWDA.L", "iShares Core MSCI World", { exchange: "LSE", currency: "GBP", isin: WORLD, portfolios: ["main"], positions: [lot(10, 60, "GBP")] });
+      for (const key of [WORLD, `${WORLD}@eur`]) {
+        const { resolutions, conflicts } = await lookUp(file, { [key]: "EUNL:XETRA" });
+        expect(conflicts).toEqual([]);
+        const listingOf = (lookupSymbol: string) => {
+          const resolution = resolutions.get(lookupSymbol);
+          return resolution && "ticker" in resolution ? resolution.ticker.metadata.exchange : resolution;
+        };
+        expect(file.positions.map((position) => listingOf(position.lookupSymbol))).toEqual(["LSE", "XETRA"]);
+        const held = [{ ...swda, metadata: { ...swda.metadata, ticker: (resolutions.get(`${WORLD}@SWDA/GBP`) as { ticker: TickerRecord }).ticker.metadata.ticker } }];
+        for (const mode of ["merge", "replace"] as const) {
+          const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: held, mode });
+          expect(plan.rows.map((row) => [row.ticker.metadata.exchange, row.shares, row.avgCost, row.heldShares])).toEqual([["LSE", 10, 60, 10], ["XETRA", 5, 70, null]]);
+          expect([plan.removed, replaceRefusal(plan)]).toEqual([[], null]);
+        }
+      }
+
+      // Two lines waiting (euros and francs, which no listing trades in), or none (a symbol on two venues): refused, naming each one's key.
+      const twoWaiting = parsePositionsFile("ISIN,Quantity,Currency\nIE00B4L5Y983,10,GBP\nIE00B4L5Y983,5,EUR\nIE00B4L5Y983,1,CHF\n", NOW);
+      expect((await lookUp(twoWaiting, { [WORLD]: "EUNL:XETRA" })).conflicts)
+        .toEqual([{ key: WORLD, listing: "EUNL:XETRA", keys: [`${WORLD}@EUR`, `${WORLD}@CHF`], waiting: true }]);
+      const twoVenues = parsePositionsFile("Symbol,Quantity,Exchange\nSWDA,10,LSE\nSWDA,4,Xetra\n", NOW);
+      expect((await lookUp(twoVenues, { SWDA: "SWDA:LSE" })).conflicts)
+        .toEqual([{ key: "SWDA", listing: "SWDA:LSE", keys: ["SWDA@SWDA/LSE", "SWDA@SWDA/XETRA"], waiting: false }]);
+    } finally {
+      persistence.close();
+    }
   });
 
   test("a listing named for a key the file never mentions is reported, any case", () => {
     const file = parsePositionsFile("Ticker;ISIN;Quantity;Exchange\nIWDA;IE00B4L5Y983;10;AMS\nEUNL;IE00B4L5Y983;5;XETRA\nSAP;DE0007164600;3;\n", NOW);
-    expect(unmatchedListingKeys(file.positions, ["ie00b4l5y983", "IE00B4L5Y983@EUNL XETRA", "sap", "DE0007164601", "AAPL"])).toEqual(["DE0007164601", "AAPL"]);
+    expect(unmatchedListingKeys(file.positions, ["ie00b4l5y983", "IE00B4L5Y983@eunl/xetra", "sap", "DE0007164601", "AAPL"])).toEqual(["DE0007164601", "AAPL"]);
   });
 });

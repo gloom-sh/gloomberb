@@ -50,7 +50,8 @@ export interface FilePosition {
   /**
    * The position's key, one per position: the ISIN when the file has one, else the symbol's
    * unambiguous spelling (a broker's DUAL/N is class N, not the Reuters code DUAL.N). Rows of one
-   * ISIN or symbol on different listings are positions of their own, keyed `IE00B4L5Y983@EUNL XETRA`.
+   * ISIN or symbol on different listings are positions of their own, each keyed by what tells it
+   * apart, without spaces so --listing can name it: `IE00B4L5Y983@EUNL/XETRA`, `IE00B4L5Y983@EUR`.
    */
   lookupSymbol: string;
   /** The ticker as it is looked up (the file's own beside an ISIN, to tell its listings apart); null when it writes none. */
@@ -772,8 +773,8 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const wkn = readWkn(cell("wkn")) ?? (isin ? null : readWkn(cell("isin")));
   const tickerCell = readIsin(rawSymbol) ? "" : rawSymbol;
   const lead = rawSymbol || filled[0]!.trim();
-  // A security named Total (TotalEnergies' old "TOTAL SE") is no total row when it has an ISIN.
-  if (!isin && (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description)))) return { kind: "ignored" };
+  // A security named Total (TotalEnergies' old "TOTAL SE") is no total row when it has an ISIN or a WKN.
+  if (!isin && !wkn && (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description)))) return { kind: "ignored" };
   const cleaned = cleanSymbol(tickerCell);
   const ticker = cleaned.replace(/\//g, ".");
   const label = clip((ticker ? tickerCell : isin ?? (wkn && !description ? wkn : description)) || lead);
@@ -855,9 +856,16 @@ function sameListing(left: ReadRow, right: ReadRow): boolean {
     && agree(listingPart(left.listingCurrency, true), listingPart(right.listingCurrency, true));
 }
 
-/** What tells one position apart from another of its ISIN or symbol: its ticker, venue and listing currency, as the file writes them. */
+/**
+ * What tells one position apart from another of its ISIN or symbol: its
+ * ticker, venue and listing currency as the file writes them, upper case and
+ * without spaces (SWDA/LSE/GBP, EURONEXT-AMSTERDAM), so a shell can pass it.
+ */
 function listingTag(position: FilePosition): string {
-  return [position.ticker, position.exchange, position.listingCurrency].filter(Boolean).join(" ") || `line ${position.lines[0]}`;
+  return [position.ticker, position.exchange, position.listingCurrency]
+    .map((part) => fold(part ?? "").toUpperCase().replace(/[^A-Z0-9.]+/g, "-").replace(/^-+|-+$/g, ""))
+    .filter(Boolean)
+    .join("/");
 }
 
 /** Drops the float noise of a sum (0.1 + 0.2) without losing a digit the file wrote. */
@@ -1076,7 +1084,7 @@ export function parsePositionsBytes(bytes: Uint8Array, now = new Date()): Positi
  * a share count, or only an activity history.
  */
 export function parsePositionsFile(text: string, now = new Date()): PositionsFile {
-  const { records } = pickDelimiter(text.replace(/^﻿/, ""));
+  const { records } = pickDelimiter(text.replace(/^\uFEFF/, ""));
   return parsePositionsRecords(records, now);
 }
 
@@ -1128,8 +1136,9 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       // One ISIN on two listings is two positions, each looked up on its own under a key of its own.
       if (groups.length > 1) {
         const tag = listingTag(merged.position);
-        merged.position.lookupSymbol = `${key}@${tags.has(tag) ? `${tag} line ${merged.position.lines[0]}` : tag}`;
-        tags.add(tag);
+        const own = tag && !tags.has(tag) ? tag : [tag, `LINE${merged.position.lines[0]}`].filter(Boolean).join("/");
+        merged.position.lookupSymbol = `${key}@${own}`;
+        tags.add(own);
       }
       positions.push(merged.position);
     }

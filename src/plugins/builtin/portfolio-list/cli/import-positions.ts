@@ -31,6 +31,7 @@ import {
   replaceRefusal,
   summarizePositionsImport,
   unmatchedListingKeys,
+  type ListingConflict,
   type PositionsImportMode,
   type PositionsImportPlan,
 } from "../../../../portfolio/positions-import/plan";
@@ -46,7 +47,7 @@ export const POSITIONS_IMPORT_HELP = {
   title: "Importing a broker's positions",
   lines: [
     `portfolio import <file> reads the positions export (CSV, or an Excel .xlsx) a brokerage's positions or holdings page downloads: ${POSITIONS_EXPORT_BROKERS.join(", ")}, or any table with a Symbol (or Ticker, or ISIN) and a Quantity (or Shares) column, and a cost in total (Cost Basis) or per share (Avg Cost, Price Paid), a purchase date (Date Acquired), a Currency and an Exchange where it has them. Headers in French, German, Italian, Spanish and Dutch read too (Quantité, Stück, PRU, Einstandskurs, prezzo medio, precio medio, aankoopkoers), with numbers such as 1.234,56. US brokers' exports are in USD. A file takes at most ${MAX_IMPORT_POSITIONS.toLocaleString("en-US")} positions; a trade or activity history is refused.`,
-    "An ISIN is looked up to its listings and takes the one on the exchange the file names, else in the currency it names, else the company's home listing. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. A row with only a WKN is skipped.",
+    "An ISIN is looked up to its listings and takes the one on the exchange the file names, else in the currency it names, else the company's home listing. When those leave several, the row is skipped and lists them: --listing <ISIN>=<listing> (IE00B4L5Y983=IWDA:AMS) picks one, as it can for any row by its ISIN or symbol. An ISIN the file holds on several listings is a position on each, with a key of its own (IE00B4L5Y983@EUR); its bare ISIN goes only to the one waiting for a choice. A row with only a WKN is skipped.",
     "Each symbol becomes a position of shares at its cost per share; rows of one symbol or ISIN on one listing (several accounts or lots) are added up, dated by the earliest. Totals, footers and account headings are left out. Ended listings, unresolved symbols, cash and money market sweeps, pending activity, options, bonds and CDs, and rows without a ticker are listed as skipped, each with the reason.",
     "The portfolio is named after the broker (or the file) unless --name says otherwise, and is created when it does not exist. One that holds tickers needs --merge (the file's positions replace those of the same listings, a holding's lots becoming one position; the rest stay) or --replace (holdings the file does not list are removed, with their targets). A replace is refused while any of the file's stock or fund rows could not be imported, and never removes a holding the file names on a skipped row. A position the file gives no cost for keeps the holding's own cost, else it has none.",
     "--dry-run looks every symbol up and prints the same table without saving. In the app, Import Positions… in the PF pane menu shows the same preview before it saves.",
@@ -89,16 +90,30 @@ async function readPositionsBytes(path: string, readStdin: () => Promise<Uint8Ar
   }
 }
 
-/** The positions whose listing is still to choose, each with the listings it can be: `IE00B4L5Y983  IWDA:AMS (Euronext Amsterdam · EUR), …`. */
+/**
+ * The positions whose listing is still to choose, each by the key --listing
+ * takes and with the listings it can be: `IE00B4L5Y983  IWDA:AMS (Euronext
+ * Amsterdam · EUR), …`; one ISIN held on two listings reads `IE00B4L5Y983@EUR`.
+ */
 function choiceLines(plan: PositionsImportPlan): string[] {
   return plan.choices.filter((choice) => !choice.picked).slice(0, PREVIEW_ROWS_SHOWN).map((choice) =>
-    `${choice.label}  ${choice.options.map((option) => `${savedListingName(option.ticker).key} (${option.detail})`).join(", ")}`);
+    `${choice.key}  ${choice.options.map((option) => `${savedListingName(option.ticker).key} (${option.detail})`).join(", ")}`);
 }
 
 /** How to choose one: --listing with the first position's first listing as the example. */
 function choiceHint(plan: PositionsImportPlan): string | null {
   const first = plan.choices.find((choice) => !choice.picked);
-  return first ? `Choose each one's listing with --listing, as in --listing ${first.label}=${savedListingName(first.options[0]!.ticker).key}:` : null;
+  return first ? `Choose each one's listing with --listing, as in --listing ${first.key}=${savedListingName(first.options[0]!.ticker).key}:` : null;
+}
+
+/** A --listing that several positions answer to and names no one of them: refused, with each one's own key. */
+function listingConflictError(conflicts: readonly ListingConflict[]): PortfolioCliError {
+  const first = conflicts[0]!;
+  const example = `as in --listing ${first.keys[0]}=${first.listing}`;
+  return new PortfolioCliError(conflicts.length === 1
+    ? `--listing ${first.key} could be any of ${first.keys.length} positions${first.waiting ? " waiting for a listing" : ", none of them waiting for one"}: name one by its own key, ${example}.`
+    : `${conflicts.length} --listing keys could each be any of several positions: name one by its own key, ${example}.`,
+  conflicts.map((conflict) => `${conflict.key}: ${conflict.keys.join(", ")}`).join("\n"));
 }
 
 function importHeadline(plan: PositionsImportPlan, portfolio: Portfolio, created: boolean, dryRun: boolean, path: string): string {
@@ -152,8 +167,9 @@ export async function importPositionsFileCommand(
       const portfolio = existing ?? created!.portfolio;
 
       // Looked up as `portfolio add` looks a list up; listings found are kept in memory until the import is saved.
-      const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider, listings: options.listings },
+      const { resolutions, conflicts } = await lookUpFilePositions(file.positions, { store, dataProvider, listings: options.listings },
         { onRetry: retryNotice(ctx), onProgress: progressNotice(ctx) });
+      if (conflicts.length > 0) throw listingConflictError(conflicts);
       // A portfolio that holds nothing has nothing to replace: the file goes into it either way.
       const mode = options.mode === "replace" && holdings.length > 0 ? "replace" : "merge";
       const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings, mode, baseCurrency: config.baseCurrency });

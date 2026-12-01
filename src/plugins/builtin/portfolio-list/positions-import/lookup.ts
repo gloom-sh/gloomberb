@@ -4,7 +4,7 @@ import { StagedTickerRepository } from "../../../../cli/staged-tickers";
 import { resolveTickersForCli } from "../../../../cli/ticker-resolution";
 import { brokerVenueCodes, chooseIsinListing, listingChoiceDetail } from "../../../../portfolio/positions-import/listing";
 import type { FilePosition } from "../../../../portfolio/positions-import/parse";
-import { positionListingKeys, type ImportSymbolResolution, type ListingOption } from "../../../../portfolio/positions-import/plan";
+import { listingTargets, type ImportSymbolResolution, type ListingConflict, type ListingOption } from "../../../../portfolio/positions-import/plan";
 import { tickerHasListingSuffix } from "../../../../sources/listing-symbols";
 import { movedAwayChange, tickerChangeLine } from "../../../../tickers/ticker-changes";
 import { upsertTickerFromSearchResult } from "../../../../tickers/search/upsert";
@@ -19,6 +19,8 @@ export interface PositionSymbolLookup {
   resolutions: Map<string, ImportSymbolResolution>;
   /** Listings the lookup found that are not saved yet, by key: the import saves them, a cancel drops them. */
   unsaved: Set<string>;
+  /** Each `listings` key several positions answer to that names no one of them: the import is refused over it. */
+  conflicts: ListingConflict[];
 }
 
 /** The rows one ISIN search returns: every listing of a security fits well within it. */
@@ -66,7 +68,10 @@ async function searchIsins(isins: readonly string[], dataProvider: DataProvider)
  * knows it), an ISIN by searching it and taking the listing the file's
  * venue, ticker or currency names (`chooseIsinListing`), or offering its
  * listings to choose from. `listings` names the listing to use for a
- * position by its ISIN or symbol (the CLI's --listing). A current snapshot
+ * position by its own key, ISIN or symbol (the CLI's --listing); a key that
+ * several positions answer to (one ISIN on two listings) goes only to the one
+ * of them still waiting for a choice, and is a conflict when none or several
+ * are, so a listing that resolved on its own never moves. A current snapshot
  * is read: a position never moves to a successor ticker, though a historical
  * lookup can still resolve the old listing.
  */
@@ -89,8 +94,9 @@ export async function lookUpFilePositions(
   const queries = new Map<string, string[]>();
   const ask = (query: string, key: string) => queries.set(query, [...queries.get(query) ?? [], key]);
   const byIsin: FilePosition[] = [];
+  const targets = listings?.size ? listingTargets(positions, listings) : null;
   for (const position of positions) {
-    const chosen = listings ? positionListingKeys(position).map((key) => listings.get(key)).find(Boolean) : undefined;
+    const chosen = targets?.picked.get(position.lookupSymbol);
     if (chosen) ask(chosen, position.lookupSymbol);
     else if (position.isin) byIsin.push(position);
     // The ticker as `portfolio add` reads it; the lookup key can carry the venue that tells two rows of it apart.
@@ -134,7 +140,25 @@ export async function lookUpFilePositions(
     }
   }
 
-  if (queries.size === 0) return { resolutions, unsaved };
+  const conflicts: ListingConflict[] = [];
+  const answered = new Set<string>();
+  for (const [key, { listing, positions: named }] of targets?.shared ?? []) {
+    const waiting = named.filter((position) => {
+      const resolution = resolutions.get(position.lookupSymbol);
+      return !!resolution && "choices" in resolution && !answered.has(position.lookupSymbol);
+    });
+    if (waiting.length === 1) {
+      const position = waiting[0]!;
+      answered.add(position.lookupSymbol);
+      resolutions.delete(position.lookupSymbol);
+      ask(listing, position.lookupSymbol);
+    } else {
+      conflicts.push({ key, listing, keys: (waiting.length > 1 ? waiting : named).map((position) => position.lookupSymbol), waiting: waiting.length > 1 });
+    }
+  }
+
+  // A conflict refuses the import: the symbols are not looked up for nothing.
+  if (queries.size === 0 || conflicts.length > 0) return { resolutions, unsaved, conflicts };
   for (const lookup of await resolveTickersForCli([...queries.keys()], staging, dataProvider, undefined, { ...options, currentSnapshot: true })) {
     const keys = queries.get(lookup.input) ?? [lookup.input];
     const set = (resolution: ImportSymbolResolution) => { for (const key of keys) resolutions.set(key, resolution); };
@@ -153,5 +177,5 @@ export async function lookUpFilePositions(
     noteUnsaved(ticker);
     set({ ticker, notes: change ? [change] : [] });
   }
-  return { resolutions, unsaved };
+  return { resolutions, unsaved, conflicts };
 }
