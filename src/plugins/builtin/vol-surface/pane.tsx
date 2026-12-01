@@ -473,8 +473,10 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   // its footer, `fn OVDV --date` and a capture's status line all say it, never the live quote of the underlying.
   const storedDate = snapshot?.stored?.sessionDate ?? null;
   const storedSource = useShownObservationFooter(storedDate ? { freshness: storedSurfaceFreshness(storedDate), options: { date: storedDate } } : null);
-  // A live chain is dated by its quotes, the oldest loaded expiry's, as every view of it is: the smile's report and OMON's.
-  const liveFeed = snapshot && !snapshot.stored ? surfaceFeedFreshness(snapshot, CLOUD_QUOTE_DELAY_MINUTES) : null;
+  // A live chain is dated by the oldest quote the view shows, as its report is: the oldest loaded expiry's, the smile's
+  // own expiry's.
+  const liveFeed = snapshot && !snapshot.stored
+    ? surfaceFeedFreshness(activeTab === "smile" && selectedExpiry ? { expiries: [selectedExpiry] } : snapshot, CLOUD_QUOTE_DELAY_MINUTES) : null;
   useRemoteUiNode(liveFeed ? { role: "report-freshness", label: "Surface freshness", getMetadata: () => ({ ...liveFeed }) } : null);
   // The cell under the cursor on the views that have one: the quoted contract it came from, or the fitted value.
   const selectionStatus = !snapshot || !["surface", "table", "smile"].includes(activeTab) ? null

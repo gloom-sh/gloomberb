@@ -203,6 +203,11 @@ export function currentIvCoverageNote(symbol: string, exchange?: string | null):
  */
 const COIN_OPTION_UNDERLYINGS: Readonly<Record<string, string>> = { BTC: "BTC-USD", ETH: "ETH-USD" };
 
+/** The exchange that lists a coin's options (BTC-USD's, ETH-USD's), as a chain names its venue; null for any other listing. */
+export function coinOptionsExchange(symbol: string): string | null {
+  return listedCoinOptions(symbol) ? "Deribit" : null;
+}
+
 /** BTC-USD or ETH-USD for a coin pair whose options are listed (on the coin board or bare); null otherwise. */
 export function listedCoinOptions(symbol: string): string | null {
   const parsed = parsePublicTickerKey(symbol.trim().toUpperCase());
@@ -223,7 +228,7 @@ export function isCoinWithoutOptions(symbol: string): boolean {
  * each as the command that reads it (`options`, or `fn OPX`).
  */
 export function coinOptionsAlternativesText(command = "options"): string {
-  const run = (symbol: string) => `gloomberb ${command} ${symbol}`;
+  const run = (symbol: string) => `gloom ${command} ${symbol}`;
   return `Listed crypto options cover BTC and ETH: ${run("BTC-USD")}, ${run("ETH-USD")}.`
     + ` Bitcoin-linked US listings have their own: ${run("IBIT")}.`;
 }
@@ -242,7 +247,7 @@ export function coinWithoutOptionsRefusal(code: string) {
 }
 
 /**
- * A CLI options function's `symbolAlias` (`gloomberb fn OPX BTC`, `shot`): a
+ * A CLI options function's `symbolAlias` (`gloom fn OPX BTC`, `shot`): a
  * bare BTC or ETH is read as the coin, with a note naming the Grayscale fund's
  * listing (BTC:ARCA) for its own options (`code` is the function, OPX). The
  * command bar and panes keep a bare BTC as the fund, as everywhere else.
@@ -251,7 +256,7 @@ export function coinOptionsAlias(code: string) {
   return (typed: string): { symbol: string; note: string } | null => {
     const key = typed.trim().toUpperCase();
     const pair = COIN_OPTION_UNDERLYINGS[key];
-    return pair ? { symbol: pair, note: `${key} read as ${pair}, the coin's options. For the US fund that trades as ${key}: gloomberb fn ${code} ${key}:ARCA` } : null;
+    return pair ? { symbol: pair, note: `${key} read as ${pair}, the coin's options. For the US fund that trades as ${key}: gloom fn ${code} ${key}:ARCA` } : null;
   };
 }
 
