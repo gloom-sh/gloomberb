@@ -4,7 +4,7 @@ import { type CompanyFrom, companyFromLabel } from "../../../../types/company-fr
 import { displayWidth } from "../../../../utils/format";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { readableStatus } from "../../../../utils/reason-codes";
-import { statesStatus, statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
+import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
 
@@ -576,13 +576,16 @@ function partsDrawing(segment: PaneFooterSegment, text: string): PaneFooterPart[
 /**
  * A status cut to `width` (statusLineShortenings): its date and what qualifies it stay whole, and what names the date
  * goes before them, never the date (`Sun 22 Nov` for `IMF PortWatch · Sun 22 Nov`, not `IMF PortWatch…`). Undefined
- * for a segment that states no date, time or qualifier, or whose parts cannot draw the shorter form, which is cut at
- * a word instead (clipSegment); null for a status none of whose forms fit.
+ * for a segment with no such shorter form (one that states no date, time or qualifier, or a hint like `3 not shown`
+ * whose only cut would leave a stub, `3…`) or whose parts cannot draw it, which is cut as other text is (clipSegment):
+ * half of it or none. Null for a status none of whose forms fit.
  */
 function statusCut(segment: PaneFooterSegment, width: number): PaneFooterSegment | null | undefined {
   const full = segment.parts.map((part) => part.text).join(" ");
-  if (!statesStatus(full)) return undefined;
-  const form = statusLineShortenings(full).find((text) => displayWidth(text) <= width);
+  const forms = statusLineShortenings(full);
+  // A hint whose only kept words leave no shorter form (`3 not shown`) is cut as any text is: half of it, or none.
+  if (forms.length === 0) return undefined;
+  const form = forms.find((text) => displayWidth(text) <= width);
   if (!form) return null;
   const parts = partsDrawing(segment, form);
   return parts ? { ...segment, title: segment.title ?? full, parts } : undefined;

@@ -282,6 +282,15 @@ function domRowUnits(table: DomTable): { rows: Array<string | undefined>; column
   };
 }
 
+/**
+ * The tables a rendered view's rows export as (`--csv`, `--json`), every row read: one per table the pane drew, a
+ * section header as its rows' `Group`, each row's unit in `currency_or_unit` (domRowUnits). `rows` as the capture
+ * published them (`reportRows`).
+ */
+export function renderedRowTables(rows: readonly DesktopPaneShotRenderedRow[], title: string): CliReportTables["tables"] {
+  return domReportTables(domTables(rowsByTable(groupedRows(rows))), title, null, false, []).tables;
+}
+
 /** The rendered tables as `--csv` writes them, with the instant behind a shortened time. */
 function domReportTables(
   tables: DomTable[],

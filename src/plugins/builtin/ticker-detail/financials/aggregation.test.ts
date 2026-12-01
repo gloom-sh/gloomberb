@@ -5,6 +5,8 @@ import { computeTTM, trailingFourQuarters } from "./aggregation";
 import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../components/ui";
+import { renderedRowTables } from "../../../../cli/pane-functions/dom";
+import { rowAndColumnUnits } from "../../../../utils/display-number";
 
 const dates = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"];
 const filed = ["2025-05-01", "2025-08-01", "2025-11-01", "2026-02-01"];
@@ -129,7 +131,34 @@ test("a report reads each statement figure as the number its cell draws, in the 
   const [perColumnHeader, ...perColumnRows] = perColumn.replace(/^\uFEFF/, "").split("\n").map((line) => line.split(","));
   expect(perColumnHeader).toEqual(["Income Statement", "Q4 FY25 (USD)", "Q4 FY26 (CNY)", "currency_or_unit"]);
   // CNY bn and USD bn are bn, CNY and USD per share per share; bn shares and % as they were.
-  expect(perColumnRows.map((row) => row.at(-1))).toEqual(lines.map((row) => financialReportFigure(row, statement, "CNY").unit.replace(/^CNY /, "")));
+  const perColumnUnits = lines.map((row) => financialReportFigure(row, statement, "CNY").unit.replace(/^CNY /, ""));
+  expect(perColumnRows.map((row) => row.at(-1))).toEqual(perColumnUnits);
+
+  // `fn DES --tab financials --csv` reads the same table as the pane drew it, and names the same headers and units.
+  const rendered = renderedRowTables(lines.map((row, rowIndex) => ({
+    tableIndex: 0, rowIndex, selected: false,
+    cells: [{ columnId: "line", columnLabel: "Income Statement", text: row.label },
+      ...([["earlier", "Q4 FY25", earlier, "USD"], ["period", "Q4 FY26", statement, "CNY"]] as const).map(([columnId, columnLabel, period, currency]) => {
+        const { value, unit } = financialReportFigure(row, period, currency);
+        return { columnId, columnLabel, text: String(value), value, unit };
+      })],
+  })), "Financials")[0]!;
+  expect(rendered.columns).toContain("Q4 FY25 (USD)");
+  expect(rendered.columns).toContain("Q4 FY26 (CNY)");
+  expect(rendered.rowIdentities?.map((identity) => identity?.currencyOrUnit ?? "")).toEqual(perColumnUnits);
+});
+
+test("a currency code alone is its column's currency, never a scale another column's figures are read in", () => {
+  // A line not scaled (`USD`) under one period, scaled (`CNY k`) under the other, and lines in one unit across both.
+  const split = rowAndColumnUnits([["USD", "CNY"], ["USD k", "CNY k"], ["USD", "CNY k"], ["%", "%"], ["USD per share", "CNY per share"]]);
+  expect(split.columns).toEqual(["USD", "CNY"]);
+  // The headers name each column's currency: a line not scaled says nothing more, and one scaled differently by
+  // column says no one scale, never `k` for USD figures that are not in thousands.
+  expect(split.rows).toEqual([undefined, "k", undefined, "%", "per share"]);
+  // With the codes alone as each column's only currency, the columns still name theirs.
+  expect(rowAndColumnUnits([["USD", "CNY"], ["%", "%"]])).toEqual({ rows: [undefined, "%"], columns: ["USD", "CNY"] });
+  // Columns in one currency keep it on each row, as before.
+  expect(rowAndColumnUnits([["USD", "USD"], ["USD bn", "USD bn"], ["", "%"]])).toEqual({ rows: ["USD", "USD bn", "%"], columns: [undefined, undefined] });
 });
 
 test("TTM share growth survives different currency windows while monetary growth stays unavailable", () => {
