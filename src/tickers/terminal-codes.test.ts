@@ -181,6 +181,9 @@ test.each([
   ["6758.JP", "6758.T"],
   ["BRK/B", "BRK-B"],
   ["MC.FP", "MC.PA"],
+  // No venue's suffix is .US, which data sites put after a US listing.
+  ["shy.us", "SHY"],
+  ["BRK-B.US", "BRK-B"],
 ])("%s, written nearly as a listing, reads as %s", (typed, symbol) => {
   expect(readNearMissListing(typed)?.symbol).toBe(symbol);
   expect(parseListingArg(typed)).toMatchObject({ key: symbol, readAs: `Read ${typed} as ${symbol}.` });

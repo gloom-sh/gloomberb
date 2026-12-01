@@ -34,10 +34,11 @@ import type { MarketContext } from "../types";
 import type { CliCommandContext, GloomPlugin } from "../../types/plugin";
 import { indexRootTryLine } from "../index-roots";
 import { indexRootFor } from "../../tickers/index-roots";
+import { readNearMissListing } from "../../tickers/terminal-codes";
 import { isTitleCaseWord, readBrokerIndexCode } from "../listing-arg";
 import { knownGapMessage, commandPointer } from "../known-gaps";
 import { instrumentTypeLabel } from "../../tickers/instrument-kind";
-import { canonicalExchange, isKnownExchangeCode, isUsListingExchange } from "../../utils/exchanges";
+import { canonicalExchange, isKnownExchangeCode, isUsEquityExchange, isUsListingExchange } from "../../utils/exchanges";
 import { addedCompanyWords, companyLines, companyNameExtraWords, groupByCompany, namedByService, sameCompany, sameCompanyName } from "../../tickers/company-name";
 import { isDebtLine } from "../../tickers/company-name-listing";
 import { isLowQualityTickerName } from "../../tickers/search/result";
@@ -620,17 +621,37 @@ function renderStoppedListing(stopped: StoppedListing): string {
 
 /**
  * A line as `quote` takes it. A code of digits names listings on several Asian venues (9042 is a JPX stock and an
- * HKEX fund, and `quote 9042` asks which), so it carries its venue: 9042:HKEX. Any other symbol is printed as listed.
+ * HKEX fund, and `quote 9042` asks which), so it carries its venue: 9042:HKEX. So does a symbol another row of the
+ * results lists too (`sharedLabels`): IEF on BMV is IEF:BMV, as bare IEF quotes the US line. Any other symbol is
+ * printed as listed.
  */
-function quotableSearchSymbol(candidate: Pick<TickerSearchCandidate, "label" | "result" | "ticker" | "right">): string {
+function quotableSearchSymbol(
+  candidate: Pick<TickerSearchCandidate, "label" | "result" | "ticker" | "right">,
+  shared: ReadonlySet<string> = new Set(),
+): string {
   const exchange = candidateExchange(candidate as TickerSearchCandidate);
-  return /^\d+$/.test(candidate.label) && isKnownExchangeCode(exchange) && !isUsListingExchange(exchange) ? `${candidate.label}:${exchange}` : candidate.label;
+  if (/^\d+$/.test(candidate.label) && isKnownExchangeCode(exchange) && !isUsListingExchange(exchange)) return `${candidate.label}:${exchange}`;
+  // A venue Gloom Cloud quotes that the app has no code of (Santiago's BVS) still names the line; a US venue's is the bare symbol's.
+  return shared.has(candidate.label.toUpperCase()) && exchange && !isUsEquityExchange(exchange) ? `${candidate.label}:${exchange}` : candidate.label;
+}
+
+/** The symbols more than one row lists, in capitals: IEF on NASDAQ, BMV and BVS. */
+function sharedLabels(candidates: readonly Pick<TickerSearchCandidate, "label">[]): Set<string> {
+  const seen = new Set<string>();
+  const shared = new Set<string>();
+  for (const { label } of candidates) {
+    const upper = label.toUpperCase();
+    if (seen.has(upper)) shared.add(upper);
+    seen.add(upper);
+  }
+  return shared;
 }
 
 function searchCandidateRows(candidates: TickerSearchCandidate[]) {
+  const shared = sharedLabels(candidates);
   return candidates.map((candidate) => ({
     category: candidate.category,
-    symbol: quotableSearchSymbol(candidate),
+    symbol: quotableSearchSymbol(candidate, shared),
     name: resolveSearchName(candidate),
     exchange: candidate.result?.exchange
       || candidate.result?.primaryExchange
@@ -797,6 +818,7 @@ export function buildSearchReport({
   }
 
   const categories = Array.from(new Set(candidates.map((candidate) => candidate.category)));
+  const shared = sharedLabels(candidates);
   // Where a row came from, only when one is saved or from a broker.
   const showSource = candidates.some((candidate) => searchSourceLabel(candidate));
   for (const category of categories) {
@@ -812,7 +834,7 @@ export function buildSearchReport({
         ...(showSource ? [{ header: "Source" }] : []),
       ],
       categoryRows.map((candidate) => [
-        quotableSearchSymbol(candidate),
+        quotableSearchSymbol(candidate, shared),
         resolveSearchName(candidate),
         candidate.result?.exchange
           || candidate.result?.primaryExchange
@@ -896,7 +918,10 @@ export async function search(query: string, dependencies: SearchCommandDependenc
     const { store, dataProvider } = context;
     const tickers = await store.loadAllTickers();
     // A broker's code for an index (VIX.X, $VIX) searches for the index, as `quote` reads it.
-    const index = await readBrokerIndexCode(trimmedQuery, context);
+    // So does a symbol written nearly as a listing is (SHY.US, MC.FP, 700.HK): the listing `quote` reads it as.
+    const brokerIndex = await readBrokerIndexCode(trimmedQuery, context);
+    const nearMiss = brokerIndex ? null : readNearMissListing(trimmedQuery);
+    const index = brokerIndex ?? (nearMiss ? { symbol: nearMiss.symbol, readAs: `Read ${nearMiss.typed} as ${nearMiss.symbol}.` } : null);
     const symbol = (index?.symbol ?? trimmedQuery).toUpperCase();
     // A bare symbol's quote and whether it changed (FB is now META) are asked beside the search, so they cost no wait.
     const bare = BARE_SYMBOL.test(symbol);

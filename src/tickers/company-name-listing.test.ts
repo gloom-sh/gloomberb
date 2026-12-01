@@ -147,7 +147,8 @@ test("a company's name opens the listing search calls its primary, not a one-off
   await search("lufthansa", { initMarketData, printResult: (result) => { printed.push(result); } });
   const primary = (printed[0]!.data as Array<{ category: string; symbol: string; exchange: string }>)
     .find((item) => item.category === "Primary Listing");
-  expect(primary).toMatchObject({ symbol: "LHA", exchange: "XETRA" });
+  // Frankfurt's floor lists LHA too, so the line carries its venue, as `quote` takes it.
+  expect(primary).toMatchObject({ symbol: "LHA:XETRA", exchange: "XETRA" });
   for (const [typed, options] of [["lufthansa", { oneWord: true }], ["Lufthansa", {}], ["Deutsche Lufthansa", {}]] as const) {
     expect(await findListingOfCompanyName(service, typed, options), typed).toMatchObject({ symbol: "LHA", exchange: "XETRA" });
   }
