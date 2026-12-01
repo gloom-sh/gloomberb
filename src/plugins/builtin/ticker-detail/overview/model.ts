@@ -222,9 +222,8 @@ function overviewTrailingIncome(statements: OverviewStatements, fundamentals: Ti
   if (summaryEnd && summaryEnd !== end) {
     return { difference: ["Different period from Financials", "Different period"] };
   }
-  if (!summaryEnd && statements.quarterlyStatements.some((quarter) => quarter.date > end)) {
-    return { difference: ["Overview period unverified", "Period unverified"] };
-  }
+  // An undated summary is Financials' TTM, dated, even with a newer quarter on file that is not in yet: NVDA's
+  // undated 361.81B revenue sat beside Financials' 303.0B TTM to Q2 FY27, Q3 FY27 then only its EPS.
   const reportingCurrency = financialStatementCurrency(statements, [trailing])?.trim();
   if (!currency || !reportingCurrency || currency !== reportingCurrency || fundamentals?.ttmConversion) {
     return { difference: ["Different currency basis from Financials", "Currency basis differs"] };
@@ -462,7 +461,9 @@ export function buildOverviewStats({
     const revenue = money(revenueValue);
     const through = end && ISO_DATE.test(end) && !revenue.detail ? [formatDay(end), formatDay(end, "no-year")] : null;
     stats.push({ label: "Revenue", ...revenue, ...(through ? { detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] }
-      : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] } : {}) });
+      : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] }
+        // A figure Financials' TTM does not back says why, as the net income under it does.
+        : !revenue.detail && difference ? { detail: difference } : {}) });
   }
   if (netIncome != null) {
     const net = money(netIncome);

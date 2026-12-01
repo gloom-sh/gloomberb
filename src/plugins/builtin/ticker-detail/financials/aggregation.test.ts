@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { FinancialStatement } from "../../../../types/financials";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
+import { buildOverviewStats } from "../overview/model";
 import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../components/ui";
@@ -222,6 +223,28 @@ test("a TTM over complete quarters runs to the latest four that pass, past a new
   expect(computeTTM(quarters)!.totalRevenue).toBeUndefined();
   // Fewer than four complete quarters make no TTM.
   expect(computeTTM(quarters.slice(2), [], complete)).toBeNull();
+});
+
+test("DES Overview's revenue and net income are Financials' dated TTM, not an undated summary past a quarter not in yet", () => {
+  // NVDA: Q3 FY27 had only its EPS on file, so Financials' TTM ran to Q2 FY27 while Overview printed the summary's
+  // undated 361.81B beside it.
+  const quarterlyStatements: FinancialStatement[] = [
+    ...["2025-07-27", "2025-10-26", "2026-01-25", "2026-04-26", "2026-07-26"].map((date, index) => ({
+      date, currency: "USD", totalRevenue: (index + 1) * 10e9, netIncome: (index + 1) * 6e9, operatingIncome: (index + 1) * 7e9, eps: 1,
+    })),
+    { date: "2026-10-25", currency: "USD", eps: 2.7, dilutedShares: 24.19e9 },
+  ];
+  const annualStatements: FinancialStatement[] = [{ date: "2026-01-25", currency: "USD", totalRevenue: 100e9, netIncome: 60e9, operatingIncome: 70e9 }];
+  const stats = buildOverviewStats({
+    quote: undefined,
+    fundamentals: { revenue: 361.81e9, netIncome: 226.26e9, financialCurrency: "USD" },
+    statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
+    quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value,
+  });
+  const stat = (label: string) => stats.find((field) => field.label === label);
+  expect(stat("Revenue")).toMatchObject({ value: "140B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
+  expect(stat("Net Income")?.value).toBe("84B USD");
+  expect(stat("Profit Marg")?.value).toBe("60.00%");
 });
 
 test.each(["mops", "nse"] as const)("TTM skips a mix of %s and vendor quarters with different definitions", (source) => {
