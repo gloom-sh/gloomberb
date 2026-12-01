@@ -223,19 +223,17 @@ function periodStakeBasis(source: readonly HolderRecord[], period: string, secur
  * the source's rows keeps that row's value, so the largest holders read as
  * they did; the others are valued at the same price. A share count is no
  * filer: two filers can report the same one, and a name is no CIK. Every
- * row takes the period's stake basis for the listing's own security
- * (`security`, the unit of the listing both lists are of) when the source
- * states one; otherwise its stake is left blank.
+ * row takes the period's stake `basis` (indexedStakeBasis); without one its
+ * stake is left blank.
  */
 function indexedHolderRecords(
   rows: readonly IndexedHolder[],
   period: string,
   units: IndexedHolderUnits,
   source: readonly HolderRecord[] = [],
-  security: ShareBasis | null = null,
+  basis?: HolderPercentBasis,
 ): HolderRecord[] {
   const known = sourceRowsByShares(source, period);
-  const basis = periodStakeBasis(source, period, security);
   return rows.map((row) => {
     const change = row.previousShares == null ? undefined : row.shares - row.previousShares;
     const same = known.get(row.shares);
@@ -259,12 +257,18 @@ function indexedHolderRecords(
 }
 
 /**
- * The unit of the security both lists hold, when the source's list is of the
- * listing the index was read for (not its company's other line) and states
- * it: the index's rows are positions in that listing's own shares.
+ * The stake basis of the index's quarter, when the source's list is of the
+ * listing the index was read for (not its company's other line), whose own
+ * shares the index's rows are positions in: the issuer's filed count the
+ * service states for that quarter (`percentHeldBases`), in the list's unit,
+ * else the one the source's rows of that quarter carry in it. The index
+ * often lists an earlier quarter's filers than the source's rows are of.
  */
-function indexedSecurity(data: HolderData | null | undefined, symbol: string): ShareBasis | null {
-  return data && !data.companyFrom && indexHolderTicker(data.symbol) === symbol ? data.shareBasis ?? null : null;
+function indexedStakeBasis(data: HolderData | null | undefined, symbol: string, period: string): HolderPercentBasis | undefined {
+  if (!data || data.companyFrom || indexHolderTicker(data.symbol) !== symbol) return undefined;
+  const stated = data.percentHeldBases?.[period];
+  if (stated) return (data.shareBasis ?? stated.shareBasis) === stated.shareBasis ? stated : undefined;
+  return periodStakeBasis(data.holders, period, data.shareBasis ?? null);
 }
 
 /**
@@ -281,7 +285,7 @@ export function withIndexedHolders(
   return {
     ...(data ?? { symbol, currency: "USD" }),
     asOf: list.period,
-    holders: indexedHolderRecords(list.rows, list.period, units, data?.holders, indexedSecurity(data, symbol)),
+    holders: indexedHolderRecords(list.rows, list.period, units, data?.holders, indexedStakeBasis(data, symbol, list.period)),
     summary: { ...data?.summary, institutionsCount: list.holderCount },
     ...(units.price != null ? { valueBasis: "latest_price" as const } : {}),
   };

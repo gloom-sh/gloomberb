@@ -68,3 +68,30 @@ test("every index row of the period takes the source's stake basis for the listi
   expect(held(listing({ ...verified, cik: "1067983" }, { shareBasis: undefined }))).toEqual([null, null, null]);
   expect(held(listing({ ...verified, cik: "1067983" }, { symbol: "CB.PR" }))).toEqual([null, null, null]);
 });
+
+test("the index's filers read the stated count of the index's own quarter, not the source rows' quarter", () => {
+  const basis = (asOf: string, sharesOutstanding: number) => ({ asOf, sharesOutstanding, shareBasis: "ordinary" as const, filingUrl: "https://www.sec.gov/Archives/edgar/data/1/1-index.htm" });
+  // The source's rows are of 2026-09-30, without a stated unit; the index lists 2026-06-30's filers.
+  const listing = (symbol: string, bases: HolderData["percentHeldBases"], extra: Partial<HolderData> = {}): HolderData => ({
+    symbol, currency: "USD", percentHeldBases: bases, ...extra,
+    holders: [{ name: "Source", ownerType: "institution", reportDate: "2026-09-30", shares: 1000, shareBasis: "ordinary", percentHeldBasis: bases?.["2026-09-30"] }],
+  });
+  const indexed = (data: HolderData, shares = 1_160_000_000) => withIndexedHolders(data, data.symbol, {
+    period: "2026-06-30", rows: [{ cik: "1", name: "Filer", shares }], holderCount: 1, hasMore: false, nextOffset: 1,
+  }, {});
+  const apple = indexed(listing("AAPL", { "2026-06-30": basis("2026-06-27", 14_608_963_000), "2026-09-30": basis("2026-09-26", 14_532_259_000) }));
+  expect(holderReportRows(apple)[0]?.percentHeld).toBe(7.94033);
+  expect(holderStakeFooterText(apple.holders)).toBe("HELD on shares out 2026-06-27");
+  for (const [symbol, count, held] of [["PLPC", 4_880_701, 0.0204889], ["DWSN", 31_055_618, 0.00322003]] as const) {
+    const data = indexed(listing(symbol, { "2026-06-30": basis("2026-06-30", count) }), 1000);
+    expect(holderReportRows(data)[0]?.percentHeld).toBe(held);
+    expect(holderStakeFooterText(data.holders)).toBeNull();
+  }
+  // No count for a receipt's or a two-class company's line: the column goes, and the pane says why once.
+  const receipt = indexed(listing("TSM", { "2026-06-30": basis("2026-06-30", 5_000_000_000) }, { shareBasis: "depositary_receipt" }));
+  const twoClass = indexed(listing("GOOGL", undefined));
+  for (const data of [receipt, twoClass]) {
+    expect(holderReportRows(data).map(({ percentHeld }) => percentHeld)).toEqual([null]);
+    expect(holderStakeFooterText(data.holders)).toBe("no HELD: no filed share count near the period");
+  }
+});

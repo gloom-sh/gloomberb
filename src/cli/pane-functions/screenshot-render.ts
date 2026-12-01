@@ -114,9 +114,14 @@ function shotFreshness(
     : quotesFreshness(quotes, { ...declared.source ? { source: declared.source } : {}, datesEachVenue: true }, now, sourceName);
   // The footer such a view keeps says what its note would.
   const { note: _note, noteVariants: _noteVariants, ...unnoted } = declared;
+  // A pane that publishes only a word on its view (HDS's on HELD) leaves the dating to its report, which says it too:
+  // `Source: SEC EDGAR · Tue 30 Jun 2026 · not a live feed (13F filings) · no HELD: ...`.
+  const { note, noteVariants, ...dating } = published;
+  const noted = note && report && !report.freshness.note && !ownStatus && Object.keys(dating).length === 0 && observed.length === 0
+    ? { ...report, freshness: { ...report.freshness, note: note.trim(), ...(noteVariants ? { noteVariants } : {}) } } : null;
   const line = captureStatusLine({
-    report,
-    selfDated: Object.keys(published).length > 0 || observed.length > 0,
+    report: noted ?? report,
+    selfDated: !noted && (Object.keys(published).length > 0 || observed.length > 0),
     quoted,
     rendered: () => deriveRenderedFreshness(ownStatus ? unnoted : declared, {
       footerText: render.footerText ?? "",
