@@ -256,7 +256,7 @@ const BAR_NAMES: Record<string, string> = { "1d": "daily", "1wk": "weekly", "1mo
  * weekly bars; the newest is the week of Mon 30 Nov 2026, to date, its volume that week's so far.` Null without
  * loaded market bars.
  */
-export function chartBarsNotice(
+function chartBarsNotice(
   spec: Pick<ChartSpec, "viewport">,
   series: readonly Pick<ResolvedSeries, "historyResolution" | "barSize" | "points">[],
   now = Date.now(),

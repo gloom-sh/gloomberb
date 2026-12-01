@@ -153,7 +153,7 @@ export function withStatementsOnTradingBasis<T extends Inputs>(
 }
 
 /** The splits the rows were moved across, or withheld for, with how; null when none were. */
-export function statementTradingBasis(statements: readonly Pick<FinancialStatement, "tradingBasis">[]): StatementTradingBasis | null {
+function statementTradingBasis(statements: readonly Pick<FinancialStatement, "tradingBasis">[]): StatementTradingBasis | null {
   const withheld = statements.find((row) => row.tradingBasis?.status === "withheld")?.tradingBasis;
   return withheld ?? statements.find((row) => row.tradingBasis)?.tradingBasis ?? null;
 }

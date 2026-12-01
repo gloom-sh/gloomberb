@@ -78,7 +78,7 @@ export function regularSessionValuationStamp(quote: Quote | null | undefined): V
 }
 
 /** "the 2026-12-01 19:45 UTC price (15 min delayed)", "the 2026-11-30 21:00 UTC close". */
-export function valuationPriceText(stamp: ValuationPriceStamp): string {
+function valuationPriceText(stamp: ValuationPriceStamp): string {
   return stamp.close ? `the ${stamp.at} close` : `the ${stamp.at} price${stamp.feed ? ` (${stamp.feed})` : ""}`;
 }
 
