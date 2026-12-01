@@ -110,7 +110,7 @@ The Weekdays tab reads daily bars instead: every session of the last five years,
 
 ## ADR vs home
 
-`ADR <ticker>` opens DES on **ADR vs Home**, under Financials, which a listing has only when Gloom Cloud pairs it with a depositary receipt (GGAL and GGAL.BA, TSM and 2330.TW, BHP and BHP.AX). Either side works: the receipt compares with its first home line, a home line with its receipt.
+`ADR <ticker>` opens DES on **Cross-Listings**, under Financials, which a listing has when Gloom Cloud pairs it with a depositary receipt (GGAL and GGAL.BA, TSM and 2330.TW, BHP and BHP.AX) or China A/H/D multi-class lines (1088:HKEX, 601088:SSE, 690D:XETRA). Either side works: a receipt compares with its first home line, and China share classes compare at FX spot.
 
 - **Ratio.** How many home shares one receipt holds, from Gloom Cloud's depositary reference, which checks each ratio against the depositary's notice and both lines' prices. `ticker`, `quote` and DES's Overview state it on both sides: `1 ADR = 10 shares of GGAL.BA` on the receipt, `1 GGAL ADR = 10 of these shares` on the home line. Where the home line's code says its class, the receipt names it: preferred shares and units on B3 (`1 ADR = 2 preferred shares of PETR4.SA`), units and CPOs on the BMV, preferred shares in Korea, and ordinary shares for any other line on those three markets. Anywhere else the code does not say, so it is plain shares (Bancolombia's PFBCOLOM, a preferred line, included).
 - **Prices.** Each line's regular-session price through the same quote path as `quote` (an after-hours print never moves it), dated by its last trade, or by the close once the session is over. A price in a minor unit (pence) is read in its currency.

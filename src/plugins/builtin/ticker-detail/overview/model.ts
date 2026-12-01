@@ -85,7 +85,7 @@ const DIVIDENDS: OverviewFunctionLink = { name: "Dividends", tabId: "dividend-yi
 const FUND_FACTS: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
 /** The company's statements: Financials' first view in this pane, otherwise FA. */
 export const FINANCIALS: OverviewFunctionLink = { name: "Financials", tabId: "financials", templateId: "financial-analysis-pane" };
-const ADR_PAIR: OverviewFunctionLink = { name: "ADR vs Home", tabId: ADR_PAIR_TAB_ID, templateId: ADR_PAIR_TEMPLATE_ID };
+const ADR_PAIR: OverviewFunctionLink = { name: "Cross-Listings", tabId: ADR_PAIR_TAB_ID, templateId: ADR_PAIR_TEMPLATE_ID };
 
 /** A bond fund's sponsor figures in a narrow grid: `SEC Yield 4.04% 2026-10-15`. */
 const BOND_STAT_LABELS = { secYield: "SEC Yield", yieldToWorst: "Yld to Worst" } as const;
@@ -223,7 +223,7 @@ export function buildOverviewStats({
   nextEarnings,
   depositaryReceipt = false,
   depositaryPair = null,
-  ahPair = null,
+  ahPairs = [],
   cedearRatio = null,
   boardLot = null,
   today,
@@ -250,10 +250,11 @@ export function buildOverviewStats({
   /** The receipt pair the listing is a side of, as Gloom Cloud serves it; `receiptSide` when the listing is the receipt. */
   depositaryPair?: { pair: DepositaryPair; receiptSide: boolean } | null;
   /**
-   * An A+H company's other line (`useAhPair`): the A share on the H line's DES, the H share on the A line's, with
-   * the H price over the A price at spot. The row opens that line's DES.
+   * Peer share-class lines of a China multi-class issuer (`useAhPair`): A, H,
+   * and CEINEX D shares with their spot premium/discount. Each row opens the
+   * Cross-Listings tab (or that peer listing's DES).
    */
-  ahPair?: { other: string; side: "h" | "a"; premiumPercent: number | null } | null;
+  ahPairs?: readonly { label: "A Share" | "H Share" | "D Share"; other: string; basis: "H" | "D"; premiumPercent: number | null }[];
   /** A Buenos Aires CEDEAR's ratio in its company's shares, as Gloom Cloud serves it. */
   cedearRatio?: CedearRatio | null;
   /** The shares one lot of the listing trades in, as its exchange states it (an HKEX or SGX line). */
@@ -342,14 +343,14 @@ export function buildOverviewStats({
       ? { label: "ADR Ratio", value: `1:${count}`, detail: [adrRatioText(pair.ratio, pair.ordinary[0])!, `${count} sh per ADR`], link: ADR_PAIR }
       : { label: "ADR", value: pair.receipt, detail: [`1 ADR = ${count} of these shares`, `1:${count}`], link: ADR_PAIR });
   }
-  // An A+H company's other line, and the H price over the A price at spot, as ADR vs Home shows them; the row opens that line.
-  if (ahPair) {
-    const premium = ahPair.premiumPercent == null ? null : premiumText(ahPair.premiumPercent);
+  // Peer share classes of a China A/H/D issuer with spot discount/premium; each row opens that line's DES.
+  for (const peer of ahPairs) {
+    const premium = peer.premiumPercent == null ? null : premiumText(peer.premiumPercent);
     stats.push({
-      label: ahPair.side === "h" ? "A Share" : "H Share",
-      value: ahPair.other,
-      ...(premium ? { detail: [`H ${premium} at spot`, `H ${premium.replace(/ (?:premium|discount|at par)$/, "")}`] } : {}),
-      opens: ahPair.other,
+      label: peer.label,
+      value: peer.other,
+      ...(premium ? { detail: [`${peer.basis} ${premium} at spot`, `${peer.basis} ${premium.replace(/ (?:premium|discount|at par)$/, "")}`] } : {}),
+      opens: peer.other,
     });
   }
   if (cedearRatio) {

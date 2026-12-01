@@ -4,40 +4,63 @@ import { useFxRateObservations, useQuoteEntry } from "../../../../market-data/ho
 import { resolveEntryData } from "../../../../market-data/selectors";
 import { pairPriceInput } from "../../../../market-data/depositary-pair";
 import {
-  ahListingKey, ahPairOf, ahPairSide, ahSpotFromUsdValues, compareAhPair, type AhComparison, type AhPair,
+  ahListingKey, ahPairOf, ahPairSide, ahSpotFromUsdValues, compareAhPair, compareDSharePair,
+  type AhComparison, type AhPair, type DShareComparison,
 } from "../../../../market-data/ah-pair";
 import type { Quote } from "../../../../types/financials";
 import { canonicalExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { useAssetData } from "../../../runtime";
 
-/** Venues an A+H company's lines trade on. */
-const AH_VENUES = new Set(["HKEX", "SSE", "SZSE"]);
+/** Venues where China multi-class shares (A, H, and CEINEX D shares) trade. */
+const AH_VENUES = new Set(["HKEX", "SSE", "SZSE", "XETRA"]);
+const NO_FX: string[] = [];
+const AH_FX = ["CNY", "HKD"];
+const AD_FX = ["CNY", "EUR"];
+const AHD_FX = ["CNY", "HKD", "EUR"];
 
-/** Whether a listing is on a venue an A+H company's line trades on, so its company's lines are worth reading. */
+/** Whether a listing is on a venue where an A+H or CEINEX D-share line trades, so its issuer lines are worth reading. */
 export function mayBeAhLine(symbol: string | null | undefined, exchange?: string | null): boolean {
   if (!symbol) return false;
   const venue = parsePublicTickerKey(ahListingKey(symbol, exchange)).exchange;
   return AH_VENUES.has(canonicalExchange(venue ?? ""));
 }
 
-/** The listing's A+H pair and how its two prices compare, as the ADR tab and DES read it. */
+/** Lightweight presence check for DES tab visibility without subscribing to peer quotes. */
+export function useCrossListingTabPresence(
+  symbol: string | null | undefined,
+  exchange: string | null | undefined,
+): { hasPair: boolean; loading: boolean } {
+  const dataProvider = useAssetData();
+  const reads = mayBeAhLine(symbol, exchange) && !!dataProvider?.getIssuerListings;
+  const loader = useCallback(
+    () => dataProvider!.getIssuerListings!(symbol!, exchange ?? undefined),
+    [dataProvider, exchange, symbol],
+  );
+  const issuer = useAsyncResource(reads ? loader : null);
+  if (!reads) return { hasPair: false, loading: false };
+  const pair = ahPairOf(issuer.data);
+  const hasPair = !!(pair && symbol && ahPairSide(pair, symbol, exchange));
+  return { hasPair, loading: !issuer.data && issuer.loading };
+}
+
+/** The listing's China share-class set (A, H, and optional D share) and how their prices compare at FX spot. */
 export interface AhPairState {
   pair: AhPair;
-  /** Which line the listing is. */
-  side: "h" | "a";
-  quotes: { h: Quote | null; a: Quote | null };
-  /** Null while a price is missing. */
+  /** Which share class the open listing is. */
+  side: "h" | "a" | "d";
+  quotes: { h: Quote | null; a: Quote | null; d: Quote | null };
+  /** H vs A comparison, null when no H line exists or a price is missing. */
   comparison: AhComparison | null;
-  /** The other line's price is still being read. */
+  /** D vs A (and D vs H) comparison, null when no D line exists or a price is missing. */
+  dComparison: DShareComparison | null;
+  /** True while issuer lines or a peer share class's quote is still loading. */
   loading: boolean;
 }
 
 /**
- * The A+H pair of the listing `symbol` (on `exchange`), from the company's
- * lines Gloom Cloud holds (`getIssuerListings`), with the other line's price
- * read through the quote path, both dollar rates, and the comparison. Null for
- * a listing off those venues or of a company that is no A+H pair. `ownQuote`
- * is the listing's own price as the pane already shows it.
+ * The A+H (and optional CEINEX D-share) lines of `symbol` (on `exchange`),
+ * from Gloom Cloud's company universe (`getIssuerListings`), with each peer
+ * line quoted through the standard quote path and compared at spot FX.
  */
 export function useAhPair(symbol: string | null | undefined, exchange: string | null | undefined, ownQuote: Quote | null | undefined): AhPairState | null {
   const dataProvider = useAssetData();
@@ -49,14 +72,40 @@ export function useAhPair(symbol: string | null | undefined, exchange: string | 
   const issuer = useAsyncResource(reads ? loader : null);
   const pair = reads ? ahPairOf(issuer.data) : null;
   const side = pair && symbol ? ahPairSide(pair, symbol, exchange) : null;
-  const other = pair && side ? (side === "h" ? pair.a : pair.h) : null;
-  const otherEntry = useQuoteEntry(other, null);
-  const rates = useFxRateObservations(other ? ["CNY", "HKD"] : []);
+  const hEntry = useQuoteEntry(pair && side !== "h" ? pair.h : null, null);
+  const aEntry = useQuoteEntry(pair && side !== "a" ? pair.a : null, null);
+  const dEntry = useQuoteEntry(pair && side !== "d" ? pair.d : null, null);
+  const fxList = !pair || !side ? NO_FX : pair.h && pair.d ? AHD_FX : pair.d ? AD_FX : AH_FX;
+  const rates = useFxRateObservations(fxList);
   if (!pair || !side) return null;
-  const otherQuote = resolveEntryData(otherEntry) ?? null;
-  const quotes = side === "h" ? { h: ownQuote ?? null, a: otherQuote } : { h: otherQuote, a: ownQuote ?? null };
-  const spot = ahSpotFromUsdValues(rates.get("CNY") ?? null, rates.get("HKD") ?? null);
-  const comparison = compareAhPair(pairPriceInput(pair.h, quotes.h), pairPriceInput(pair.a, quotes.a), spot);
-  const loading = !otherQuote && (!otherEntry || otherEntry.phase === "loading" || otherEntry.phase === "idle");
-  return { pair, side, quotes, comparison, loading };
+
+  const hQuote = side === "h" ? (ownQuote ?? null) : (resolveEntryData(hEntry) ?? null);
+  const aQuote = side === "a" ? (ownQuote ?? null) : (resolveEntryData(aEntry) ?? null);
+  const dQuote = side === "d" ? (ownQuote ?? null) : (resolveEntryData(dEntry) ?? null);
+  const quotes = { h: hQuote, a: aQuote, d: dQuote };
+
+  const cny = rates.get("CNY") ?? null;
+  const hkd = rates.get("HKD") ?? null;
+  const eur = rates.get("EUR") ?? null;
+
+  const hInput = pair.h ? pairPriceInput(pair.h, hQuote) : null;
+  const aInput = pairPriceInput(pair.a, aQuote);
+  const dInput = pair.d ? pairPriceInput(pair.d, dQuote) : null;
+
+  const ahSpot = pair.h ? ahSpotFromUsdValues(cny, hkd) : null;
+  const comparison = pair.h ? compareAhPair(hInput, aInput, ahSpot) : null;
+  const dComparison = pair.d
+    ? compareDSharePair(dInput, aInput, hInput, {
+      eurCny: ahSpotFromUsdValues(eur, cny),
+      eurHkd: pair.h ? ahSpotFromUsdValues(eur, hkd) : null,
+    })
+    : null;
+
+  const pending = (key: string | null, quote: Quote | null, entry: typeof hEntry) =>
+    !!key && !quote && (!entry || entry.phase === "loading" || entry.phase === "idle");
+  const loading = (side !== "h" && pending(pair.h, hQuote, hEntry))
+    || (side !== "a" && pending(pair.a, aQuote, aEntry))
+    || (side !== "d" && pending(pair.d, dQuote, dEntry));
+
+  return { pair, side, quotes, comparison, dComparison, loading };
 }

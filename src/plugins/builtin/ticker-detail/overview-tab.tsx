@@ -528,8 +528,22 @@ function ResolvedOverviewTab({
   const contractFields = futuresFields.length > 0 ? futuresFields : optionFields;
   const contractGridColumns = futuresFields.length > 0 ? contractColumns : textGridColumns(optionFields, contentWidth);
   const depositaryPair = listingDepositaryPair(financials);
+  const ahPairs = !ah ? [] : [
+    ...(ah.side === "h" ? [
+      { label: "A Share" as const, other: ah.pair.a, basis: "H" as const, premiumPercent: ah.comparison?.premiumPercent ?? null },
+      ...(ah.pair.d ? [{ label: "D Share" as const, other: ah.pair.d, basis: "D" as const, premiumPercent: ah.dComparison?.vsHPercent ?? null }] : []),
+    ] : []),
+    ...(ah.side === "a" ? [
+      ...(ah.pair.h ? [{ label: "H Share" as const, other: ah.pair.h, basis: "H" as const, premiumPercent: ah.comparison?.premiumPercent ?? null }] : []),
+      ...(ah.pair.d ? [{ label: "D Share" as const, other: ah.pair.d, basis: "D" as const, premiumPercent: ah.dComparison?.vsAPercent ?? null }] : []),
+    ] : []),
+    ...(ah.side === "d" ? [
+      { label: "A Share" as const, other: ah.pair.a, basis: "D" as const, premiumPercent: ah.dComparison?.vsAPercent ?? null },
+      ...(ah.pair.h ? [{ label: "H Share" as const, other: ah.pair.h, basis: "D" as const, premiumPercent: ah.dComparison?.vsHPercent ?? null }] : []),
+    ] : []),
+  ];
   const stats = buildOverviewStats({
-    ahPair: ah ? { other: ah.side === "h" ? ah.pair.a : ah.pair.h, side: ah.side, premiumPercent: ah.comparison?.premiumPercent ?? null } : null,
+    ahPairs,
     quote,
     fundamentals: shownFundamentals,
     coin,

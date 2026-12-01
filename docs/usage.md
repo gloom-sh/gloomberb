@@ -301,7 +301,7 @@ When Gloom Cloud is too busy to search, the list says `Search is busy` rather th
 | `HVT <ticker>` | Volatility cone, current estimates and historical percentiles |
 | `SEAS <ticker>` | Seasonality: monthly returns by year, average and hit rate, year overlays, weekday and turn-of-month returns |
 | `RIPL [tickers]` | Earnings Ripple: customers, suppliers and partners of your holdings (or the named tickers) reporting in the next 30 days, with the revenue share where disclosed. Pro adds companies two hops away |
-| `ADR <ticker>` | A depositary receipt beside its home listing (GGAL and GGAL.BA, TSM and 2330.TW): the ratio, both prices with their times, the implied dollar rate (home × ratio / ADR, the CCL rate for an Argentine pair), spot and the premium or discount. A line of an A+H company (1088:HKEX, 601088:SSE) adds its other line and the H price over the A price at spot. Opens DES on ADR vs Home, under Financials, which shows for listings with a known pair |
+| `ADR <ticker>` | Cross-listing spreads at spot FX: a depositary receipt beside its home listing (GGAL and GGAL.BA, TSM and 2330.TW) with ratio, implied dollar/CCL rate and premium/discount, plus China A/H and Frankfurt CEINEX D-share spreads (1088:HKEX, 601088:SSE, 690D:XETRA) at spot. Opens DES on Cross-Listings, under Financials, which shows for listings with a known depositary receipt or multi-class pair |
 | `RDCF <ticker>` | Reverse DCF: the ten-year free cash flow growth the enterprise value prices in, against past growth, by discount rate |
 | `PEB <ticker>` | P/E band: weekly price against round multiples of trailing EPS, today's P/E and its percentile |
 | `MDAY <ticker[,ticker…]>` | Macro-day reaction: daily close-to-close moves on CPI, jobs and policy days, side by side for up to four tickers or FRED series; one ticker also shows statistics against a normal day |
@@ -348,7 +348,7 @@ A company's page has eleven tabs, and a tab with several views shows them as cho
 |-----|-------|
 | Overview | Overview |
 | Chart | Chart, Trade (with a connected broker) |
-| Financials | Statements, Revenue, Diagnostic, Dividend Yield, ADR vs Home (for a listing with a known receipt pair) |
+| Financials | Statements, Revenue, Diagnostic, Dividend Yield, Cross-Listings (for a listing with a depositary receipt or China A/H/D pair) |
 | Analysts | Coverage, Calls |
 | Options | Options |
 | Events | Earnings, Dividends, Catalysts, M&A |

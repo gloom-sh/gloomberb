@@ -208,6 +208,7 @@ export function buildVisibleTickerResearchTabs(
   options: {
     config: AppConfig;
     hasOptionsChain: boolean;
+    hasCrossListing?: boolean;
   },
 ): TickerResearchTabSummary[] {
   const tabs: TickerResearchTabSummary[] = [];
@@ -220,6 +221,7 @@ export function buildVisibleTickerResearchTabs(
       ticker,
       financials,
       hasOptionsChain: options.hasOptionsChain,
+      hasCrossListing: options.hasCrossListing,
       instrumentKind,
     })) continue;
     tabs.push({ id: tab.id, name: tab.name, order: tab.order });
