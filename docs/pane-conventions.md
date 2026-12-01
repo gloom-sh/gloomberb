@@ -1203,6 +1203,9 @@ header, with the detail's height.
   layout change (an answer coming in, the tool calls it runs) reports itself
   with `SET_PANE_BUSY` while it runs: the layout change then takes the pane
   along (`src/core/state/app/busy-panes.ts`), and only closing it ends the work.
+  The same report keeps the pane mounted under another pane made fullscreen
+  (`keepsPaneLayer`), and on the desktop keeps a popped-out pane's window open
+  whatever tab the main window shows (`keepBusyPopOuts`).
 - Live data: gate timers, polls and streams on `usePaneVisible()` (app
   visible and pane not covered), not on focus; `useAppVisible()` is for work
   that must continue while the pane is covered. A covered pane keeps its

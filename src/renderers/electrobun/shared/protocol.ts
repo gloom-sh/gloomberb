@@ -211,6 +211,8 @@ interface DesktopBackendRequestMap {
     request: { paneId: string; paneState: PaneRuntimeState };
     response: null;
   };
+  /** From a popped-out pane's window: whether its pane is at work, so it keeps the window across tab changes. */
+  "desktop.setPaneBusy": { request: { busy: boolean }; response: null };
   "desktop.popOutPane": { request: { paneId: string }; response: null };
   "desktop.dockDetachedPane": {
     request: { paneId: string; edge?: "left" | "right" | "top" | "bottom" };

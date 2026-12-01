@@ -98,6 +98,8 @@ export interface DesktopWindowBridge {
   syncMainState?(snapshot: DesktopSharedStateSnapshot, baseSeq?: number | null): Promise<void>;
   syncThemePreview?(preview: DesktopThemePreviewState): Promise<void>;
   replaceDetachedPaneState?(paneId: string, paneState: PaneRuntimeState): Promise<void>;
+  /** A popped-out pane's window: its pane is at work, so it keeps the window when the main window shows another tab. */
+  setPaneBusy?(busy: boolean): Promise<void>;
   popOutPane?(paneId: string): Promise<void>;
   dockDetachedPane?(paneId: string): Promise<void>;
   closeDetachedPane?(paneId: string): Promise<void>;

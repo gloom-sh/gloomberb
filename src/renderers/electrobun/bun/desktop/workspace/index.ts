@@ -10,6 +10,7 @@ import {
   closeWindow,
   createWindowLayouts,
   extraWindowRecords,
+  keepBusyPopOuts,
   layoutMoveBlock,
   locatePane,
   mergeWindowSnapshot,
@@ -201,6 +202,12 @@ export interface DesktopWorkspace {
   movePaneToWindow(paneId: string, windowId: string): DesktopSharedStateSnapshot | null;
   /** Shows one of a window's tabs there. */
   activateLayout(windowId: string, layoutId: string): DesktopSharedStateSnapshot;
+  /**
+   * A popped-out pane's window says whether its pane is at work (an Ask Gloom
+   * answer coming in). While it is, the pane keeps its window whatever tab the
+   * main window shows (`keepBusyPopOuts`). Nothing anyone draws changes.
+   */
+  setPaneBusy(paneId: string, busy: boolean): void;
 }
 
 export function createDesktopWorkspace(
@@ -233,6 +240,13 @@ export function createDesktopWorkspace(
    * where it differs from these, so an edit made since in its own window stays.
    */
   let otherTabsTold: SavedLayout[] = [];
+  /** Popped-out panes at work, as their windows report them. */
+  const busyPopOuts = new Set<string>();
+
+  /** Takes a changed state, with each popped-out pane at work kept in the main window's shown tab. */
+  const change = (next: WindowLayouts) => {
+    state = keepBusyPopOuts(state, next, busyPopOuts);
+  };
 
   const mainView = () => state.views[MAIN_WINDOW_ID]!;
 
@@ -259,15 +273,15 @@ export function createDesktopWorkspace(
 
   /** Takes a whole config the backend built from the shared state, keeping the main window's pane state. */
   const updateConfig = (nextConfig: AppConfig, options?: { layoutChanged?: boolean }) => {
-    const view = mainView();
-    state = replaceSharedConfig(state, nextConfig, view);
-    state = {
-      ...state,
+    const next = replaceSharedConfig(state, nextConfig, mainView());
+    const view = next.views[MAIN_WINDOW_ID]!;
+    change({
+      ...next,
       views: {
-        ...state.views,
-        [MAIN_WINDOW_ID]: { ...mainView(), paneState: filterPaneState(state.config.layout, mainView().paneState) },
+        ...next.views,
+        [MAIN_WINDOW_ID]: { ...view, paneState: filterPaneState(next.config.layout, view.paneState) },
       },
-    };
+    });
     layoutChanged = options?.layoutChanged;
     return getSnapshot();
   };
@@ -288,9 +302,8 @@ export function createDesktopWorkspace(
     }
     if (!state.views[windowId]) return getSnapshot();
     const base = baseFor(windowId, baseSeq);
-    const detachedBefore = state.config.layout;
-    state = mergeWindowSnapshot(state, windowId, base, snapshot);
-    if (windowId === MAIN_WINDOW_ID) state = keepMainDetachedFrames(state, detachedBefore);
+    const merged = mergeWindowSnapshot(state, windowId, base, snapshot);
+    change(windowId === MAIN_WINDOW_ID ? keepMainDetachedFrames(merged, state.config.layout) : merged);
     revisions.set(windowId, snapshot.mainStateRevision ?? currentRevision);
     received.set(windowId, snapshot);
     // The states it was sent before the one it built on will not be built on again.
@@ -347,15 +360,14 @@ export function createDesktopWorkspace(
         const own = base ?? projectWindow(state, MAIN_WINDOW_ID)!;
         base = { ...own, config: { ...own.config, layouts: [...own.config.layouts, ...otherTabsTold] } };
       }
-      const detachedBefore = state.config.layout;
-      state = mergeWindowSnapshot(state, windowId, base, {
+      const merged = mergeWindowSnapshot(state, windowId, base, {
         config: nextConfig,
         paneState: base?.paneState ?? view.paneState,
         focusedPaneId: base?.focusedPaneId ?? view.focusedPaneId,
         statusBarVisible: base?.statusBarVisible ?? view.statusBarVisible,
         brokerSyncErrors: base?.brokerSyncErrors ?? state.brokerSyncErrors,
       });
-      if (windowId === MAIN_WINDOW_ID) state = keepMainDetachedFrames(state, detachedBefore);
+      change(windowId === MAIN_WINDOW_ID ? keepMainDetachedFrames(merged, state.config.layout) : merged);
       layoutChanged = true;
       return getSnapshot();
     },
@@ -372,20 +384,19 @@ export function createDesktopWorkspace(
       const layout = sameTab
         ? takeOwnPaneInstance(current.config.layout, nextConfig.layout, paneId)
         : nextConfig.layout;
-      const detachedBefore = state.config.layout;
-      state = mergeWindowSnapshot(state, MAIN_WINDOW_ID, current, {
+      const merged = mergeWindowSnapshot(state, MAIN_WINDOW_ID, current, {
         ...current,
         config: { ...nextConfig, layout },
         paneState: sameTab ? current.paneState : nextConfig.layouts[nextConfig.activeLayoutIndex]?.paneState ?? {},
       });
-      state = keepMainDetachedFrames(state, detachedBefore);
+      change(keepMainDetachedFrames(merged, state.config.layout));
       layoutChanged = true;
       return getSnapshot();
     },
     replaceDetachedPaneState(paneId, paneState) {
       const view = mainView();
       const nextPaneState = filterPaneState(state.config.layout, { ...view.paneState, [paneId]: { ...paneState } });
-      state = replaceSharedConfig(state, state.config, { ...view, paneState: nextPaneState });
+      change(replaceSharedConfig(state, state.config, { ...view, paneState: nextPaneState }));
       return getSnapshot();
     },
     updateDetachedFrame(paneId, frame) {
@@ -410,6 +421,8 @@ export function createDesktopWorkspace(
       }, { layoutChanged: true });
     },
     closeDetachedPane(paneId) {
+      // Closing its window ends what it was doing.
+      busyPopOuts.delete(paneId);
       const nextLayout = removePane(state.config.layout, paneId);
       return updateConfig({
         ...state.config,
@@ -424,13 +437,15 @@ export function createDesktopWorkspace(
       if (paneId) {
         if (paneMoveBlock(next, paneId, windowId)) return null;
         next = movePaneToWindow(next, paneId, windowId);
+        // Moved by the person into a window of its own, a popped-out pane goes where it was put.
+        busyPopOuts.delete(paneId);
       }
-      state = next;
+      change(next);
       layoutChanged = true;
       return getSnapshot();
     },
     closeWindow(windowId) {
-      state = closeWindow(state, windowId);
+      change(closeWindow(state, windowId));
       sent.delete(windowId);
       received.delete(windowId);
       revisions.delete(windowId);
@@ -439,19 +454,25 @@ export function createDesktopWorkspace(
     },
     moveLayoutToWindow(layoutId, windowId) {
       if (layoutMoveBlock(state, layoutId, windowId)) return null;
-      state = moveLayoutToWindow(state, layoutId, windowId);
+      change(moveLayoutToWindow(state, layoutId, windowId));
       layoutChanged = true;
       return getSnapshot();
     },
     movePaneToWindow(paneId, windowId) {
       if (paneMoveBlock(state, paneId, windowId)) return null;
-      state = movePaneToWindow(state, paneId, windowId);
+      // Moved by the person into a window of its own, a popped-out pane goes where it was put.
+      busyPopOuts.delete(paneId);
+      change(movePaneToWindow(state, paneId, windowId));
       layoutChanged = true;
       return getSnapshot();
     },
     activateLayout(windowId, layoutId) {
-      state = activateLayout(state, windowId, layoutId);
+      change(activateLayout(state, windowId, layoutId));
       return getSnapshot();
+    },
+    setPaneBusy(paneId, busy) {
+      if (busy) busyPopOuts.add(paneId);
+      else busyPopOuts.delete(paneId);
     },
   };
 }
