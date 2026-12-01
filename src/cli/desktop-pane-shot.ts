@@ -276,7 +276,7 @@ export interface DesktopPaneShotRenderResult {
   footerText?: string;
   /** How each 3D surface in the view was drawn: `webgl`, `software` (a CPU raster) or `grid` (the 2D stand-in), and its last frame's state. */
   surfaces?: DesktopPaneShotSurface[];
-  visibleKeyValues?: Array<{ label: string; text: string }>;
+  visibleKeyValues?: Array<{ label: string; text: string; value?: string; detail?: string }>;
   rows: DesktopPaneShotRenderedRow[];
   truncated: boolean;
   truncationReasons: string[];
@@ -1369,7 +1369,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         fieldValues?: unknown;
         footerText?: string;
         footerNotes?: unknown;
-        visibleKeyValues?: Array<{ label: string; text: string }>;
+        visibleKeyValues?: Array<{ label: string; text: string; value?: string; detail?: string }>;
         readerLines?: unknown;
         surfaces?: DesktopPaneShotSurface[];
         error?: string;

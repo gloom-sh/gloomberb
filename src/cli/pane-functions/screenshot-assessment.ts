@@ -436,7 +436,7 @@ function liveDomRowCount(render: Pick<DesktopPaneShotRenderResult, "rows" | "vis
 
 /** Labeled values that hold data. A grid of labels over "-" placeholders,
  * as for a ticker without fundamentals, is an empty pane. */
-function filledKeyValueCount(rows: DesktopPaneShotRenderResult["visibleKeyValues"]): number {
+export function filledKeyValueCount(rows: DesktopPaneShotRenderResult["visibleKeyValues"]): number {
   return (rows ?? []).filter(({ label, text }) => {
     const value = text.startsWith(label) ? text.slice(label.length) : text;
     return !PLACEHOLDER_VALUE.test(value.trim());
