@@ -9,6 +9,9 @@ import { createTickerSurfacePaneTemplate } from "../shared/ticker-surface";
 import { futuresContractCache } from "./overview/futures-contract";
 import { offeringFilingsCache } from "./financials/offerings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
+import { researchTabChoices } from "./research-groups";
+import { knownResearchTabs } from "../../registry/shared";
+import { matchOptionChoice, optionChoiceNames } from "../../../utils/option-choice";
 import { financialStatementsHeadless, historicalPricesHeadless, quoteComparisonHeadless, returnsHeadless } from "./headless";
 import { FINANCIAL_STATEMENT_OPTION } from "./headless-schema";
 import { FINANCIAL_PERIOD_OPTION } from "../shared/headless-options";
@@ -37,7 +40,15 @@ import {
 const RESEARCH_VIEW_REPORT_OPTIONS: PaneReportOptionDef[] = [
   { key: "tab", aliases: ["activeTab", "activeTabId", "paneTab"], type: "string", placeholder: "view",
     description: "Tab or view to open, by label or id (Events, Corporate Actions, risk-factors); an unknown tab lists the available choices.",
-    example: "--tab risk-factors" },
+    example: "--tab risk-factors",
+    // A name no ticker's tabs have fails before the pane opens; a tab this ticker lacks, the pane names.
+    normalize(value) {
+      const tabs = knownResearchTabs();
+      if (tabs.length === 0) return value;
+      const choices = researchTabChoices(tabs);
+      if (matchOptionChoice(choices, value)) return value;
+      throw new Error(`Invalid --tab value "${value}". Use one of: ${optionChoiceNames(choices)}.`);
+    } },
   { ...FINANCIAL_STATEMENT_OPTION,
     description: "Financials statement or ratio tab to open; opens the financials tab." },
   { key: "period", aliases: ["financialPeriod"], type: "enum", values: FINANCIAL_PERIOD_OPTION.values,
