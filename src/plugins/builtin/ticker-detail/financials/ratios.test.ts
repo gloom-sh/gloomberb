@@ -296,14 +296,24 @@ describe("financial ratios", () => {
     // Valuation's EV is market cap plus the same net debt.
     const valuation = ratioTableForFinancials(iag, RATIO_TABS.find((tab) => tab.key === "valuation")!, "annual", [day("2025-12-31", 4)]);
     expect(valuation.cells.get("ev-ebitda")![0]!.inputs[0] as number / B).toBeCloseTo(4 * 4.9 + 7.272 + 6.995 - 8.29);
-    // Delta's statements are dated by its 10-Q: finance leases are in total debt, operating leases are not added.
-    const delta = annual({
-      date: "2026-09-30", currency: "USD", dateSource: "sec", totalDebt: 12.851 * B, capitalLeaseObligations: 5.984 * B,
-      cashCashEquivalentsAndShortTermInvestments: 3.787 * B, ebitda: 9.3 * B,
+    // Teradata's statements are dated by its 10-Q: its finance leases are its whole total debt (89M over no
+    // borrowings), and the row under net debt names the 7M of operating leases left out, never the 96M lease line.
+    const M = 1_000_000;
+    const teradata = annual({
+      date: "2026-09-30", currency: "USD", dateSource: "sec", totalDebt: 89 * M, longTermDebt: 0, currentDebt: 0,
+      capitalLeaseObligations: 96 * M, longTermCapitalLeaseObligation: 48 * M, currentDebtAndCapitalLeaseObligation: 48 * M,
+      cashCashEquivalentsAndShortTermInvestments: 432 * M, ebitda: 216 * M,
     });
-    const gaap = ratioTableForFinancials(delta, leverage, "annual");
-    expect(gaap.cells.get("net-debt-ebitda")![0]).toEqual({ value: (12.851 - 3.787) / 9.3, inputs: [(12.851 - 3.787) * B, 5.984 * B, 9.3 * B] });
-    expect(gaap.rows.find((row) => row.id === "net-debt-ebitda:1")!.label).toBe("excl. op. leases");
+    const gaap = ratioTableForFinancials(teradata, leverage, "annual");
+    expect(gaap.cells.get("net-debt-ebitda")![0]).toEqual({ value: (89 - 432) / 216, inputs: [(89 - 432) * M, 7 * M, 216 * M] });
+    expect(gaap.rows.find((row) => row.id === "net-debt-ebitda:1")!.label).toBe("leases not in debt");
+    // Without a borrowing line beside the total, or with only the non-current lease line, what it leaves out is unknown.
+    const delta = annual({ date: "2026-09-30", currency: "USD", dateSource: "sec", totalDebt: 12.851 * B, capitalLeaseObligations: 5.984 * B,
+      cashCashEquivalentsAndShortTermInvestments: 3.787 * B, ebitda: 9.3 * B });
+    expect(ratioTableForFinancials(delta, leverage, "annual").cells.get("net-debt-ebitda")![0]!.inputs[1]).toBe("not-reported");
+    const sandisk = annual({ date: "2026-07-03", currency: "USD", dateSource: "sec", totalDebt: 0, longTermDebt: 0, currentDebt: 0,
+      capitalLeaseObligations: 177 * M, longTermCapitalLeaseObligation: 177 * M, cashCashEquivalentsAndShortTermInvestments: 1.5 * B, ebitda: 12.5 * B });
+    expect(ratioTableForFinancials(sandisk, leverage, "annual").cells.get("net-debt-ebitda")![0]!.inputs[1]).toBe("not-reported");
     // The basis follows the standard the issuer reports in, not the form: Alibaba's 20-F is US GAAP, though no
     // 10-K or 10-Q dates its rows.
     const alibaba = annual({
@@ -311,7 +321,7 @@ describe("financial ratios", () => {
       capitalLeaseObligations: 21 * B, cashCashEquivalentsAndShortTermInvestments: 500 * B, ebitda: 190 * B,
     });
     expect(ratioTableForFinancials(alibaba, leverage, "annual").rows.find((row) => row.id === "net-debt-ebitda:1")!.label)
-      .toBe("excl. op. leases");
+      .toBe("leases not in debt");
     // No lease line anywhere: no row about them.
     expect(ratioTableForFinancials(annual(year("2025-12-31", 7.272, undefined, 8.29, 7.951)), leverage, "annual")
       .rows.filter((row) => row.def.id === "net-debt-ebitda").map((row) => row.label)).toEqual(["Net Debt / EBITDA", "Net Debt", "\u00f7 EBITDA"]);

@@ -1,4 +1,6 @@
 import { formatDay } from "../../../../utils/day-format";
+import { statementTradingBasisNote } from "../../../../market-data/statement-split-basis";
+import { regularSessionValuationStamp, valuationPriceText } from "../../../../market-data/quotes/regular-session-valuation";
 import { Box, Text, useRendererHost, useUiCapabilities } from "../../../../ui";
 import { useOptionalDialog } from "../../../../ui/dialog";
 import { choiceDialog } from "../../../../components/ui";
@@ -662,9 +664,15 @@ export function ResolvedFinancialsTab({
     [displayStatements, notInYet, resolvedPeriod, subTab, trailingNotInYet, yearEndMonth],
   );
   const blankRatioLine = ratioModel ? blankRatioPeriodsNote(ratioModel, resolvedPeriod, yearEndMonth) : null;
+  // EPS and share counts moved across a split no filing reflects yet, and when the first valuation column is priced.
+  const tradingBasisLine = useMemo(() => statementTradingBasisNote(displayStatements), [displayStatements]);
+  const priceStamp = isValuation && ratioModel?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials?.quote) : null;
+  const priceLine = priceStamp ? `The first column is priced at ${valuationPriceText(priceStamp)}; the others at the close on or before each period end.` : null;
   usePaneNoticeFooter({
     registrationId: "financials-notices",
     notices: showExchange ? [] : [
+      ...(tradingBasisLine ? [tradingBasisLine] : []),
+      ...(priceLine ? [priceLine] : []),
       ...(notInYetLine ? [notInYetLine] : []),
       ...(blankRatioLine ? [blankRatioLine] : []),
       ...exchangeResults,

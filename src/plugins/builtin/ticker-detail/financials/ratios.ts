@@ -5,11 +5,12 @@ import { pricePointIntegrity } from "../../../../utils/price-history-integrity";
 import { viewMarketCapitalization } from "../../../../utils/market-capitalization";
 import { resolveCurrencyUnit } from "../../../../utils/currency-units";
 import { regularSessionValuationPrice } from "../../../../market-data/quotes/regular-session-valuation";
+import { listingEnterpriseValue } from "../../../../market-data/quotes/listing-enterprise-value";
 import { formatPerShareNumber } from "../../../../utils/reported-money";
 import { normalizeLookupToken } from "../../../../utils/lookup-token";
 import { hasStatementGap } from "../../../../utils/statement-gaps";
 import { statementNopat } from "./nopat";
-import { debtAndLeases, leaseBasis, type LeaseBasis } from "../../../../utils/lease-liabilities";
+import { debtAndLeases, leaseBasis, leasesOutsideDebt, type LeaseBasis } from "../../../../utils/lease-liabilities";
 import { cashAndShortTermInvestments, cashFlowAfterCapex, excludesCashRunway, formatRunwayMonths, SHORT_RUNWAY_HISTORY, monthlyOperatingBurn, netProceedsAfter, QUARTER_MONTHS, reportsShortTermTotal, runwayMonths, YEAR_MONTHS, type OfferingFiling } from "../../../../utils/cash-runway";
 import {
   buildPreviousStatementMap,
@@ -69,6 +70,8 @@ export interface RatioPeriod {
   price: RatioAmount;
   /** The newest column's market cap: today's, the one RV and the screener divide by (todaysRatioPricing). */
   marketCap?: RatioAmount;
+  /** The newest column's enterprise value: the listing's today, the one DES and RV show (todaysRatioPricing). */
+  enterpriseValue?: RatioAmount;
   /** The filer reports cash and short-term investments as a total in some period on file (utils/cash-runway). */
   shortTermTotalOnFile?: boolean;
   /** The filer reports receivables in some period on file, so a period without them is a missing line. */
@@ -311,14 +314,18 @@ function netDebt(period: RatioPeriod): RatioAmount {
 }
 
 function enterpriseValue(period: RatioPeriod): RatioAmount {
+  if (period.enterpriseValue !== undefined) return period.enterpriseValue;
   const debt = netDebt(period);
   if (isGap(debt)) return debt;
   const cap = marketCap(period);
   return isGap(cap) ? cap : cap + debt;
 }
 
-/** The lease liabilities net debt includes, or a US GAAP filer's operating leases it leaves out. */
-const LEASE_ROW_LABEL: Record<LeaseBasis, string> = { included: "of which leases", excluded: "excl. op. leases" };
+/**
+ * The lease liabilities net debt includes, or those a US GAAP filer's leaves out: its operating leases, the lease line
+ * less the finance leases total debt holds already (leasesOutsideDebt), so none is counted twice.
+ */
+const LEASE_ROW_LABEL: Record<LeaseBasis, string> = { included: "of which leases", excluded: "leases not in debt" };
 
 /** The ratio with a row naming the listing's lease liabilities under its net debt, when it reports any. */
 function withLeaseRow(def: RatioDef, basis: LeaseBasis | undefined): RatioDef {
@@ -328,7 +335,7 @@ function withLeaseRow(def: RatioDef, basis: LeaseBasis | undefined): RatioDef {
     label: LEASE_ROW_LABEL[basis],
     format: "money",
     memo: true,
-    value: ({ statement }) => reported(finite(statement.capitalLeaseObligations)),
+    value: ({ statement }) => reported(basis === "included" ? finite(statement.capitalLeaseObligations) : leasesOutsideDebt(statement)),
   };
   return { ...def, inputs: [...def.inputs.slice(0, at + 1), row, ...def.inputs.slice(at + 1)] };
 }
@@ -982,9 +989,13 @@ export interface TodaysRatioPricing {
   price: number;
   /** Today's market cap in the statement's units. */
   marketCap: number;
+  /** The listing's enterprise value today in the statement's units (listingEnterpriseValue), where it has one. */
+  enterpriseValue?: number;
 }
 
-const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && { price: pricing.price, marketCap: pricing.marketCap };
+const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && {
+  price: pricing.price, marketCap: pricing.marketCap, ...pricing.enterpriseValue !== undefined ? { enterpriseValue: pricing.enterpriseValue } : {},
+};
 
 /**
  * The newest column's price and market cap (TTM, else the latest year or quarter with its trailing year): today's
@@ -999,7 +1010,7 @@ const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && { p
  * reads loading for the column, as every other column does.
  */
 export function todaysRatioPricing(
-  financials: Pick<TickerFinancials, "quote" | "fundamentals">,
+  financials: Pick<TickerFinancials, "quote" | "fundamentals"> & Partial<Pick<TickerFinancials, "profile" | "annualStatements" | "quarterlyStatements" | "balanceSheetRate">>,
   currencies: ValuationCurrencyContext,
   statement: FinancialTableStatement,
   today = new Date().toISOString().slice(0, 10),
@@ -1012,7 +1023,12 @@ export function todaysRatioPricing(
   if (!cap || !positive(cap.value) || resolveCurrencyUnit(cap.currency).divisor !== 1) return undefined;
   const price = currencies.priceInStatementUnits(statement, quoted, today);
   const marketCap = currencies.amountInStatementUnits(statement, cap.value, cap.currency, today);
-  return positive(price) && positive(marketCap) ? { price, marketCap } : undefined;
+  if (!positive(price) || !positive(marketCap)) return undefined;
+  // One EV for the listing today: the one DES, RV and the reverse DCF show, on the cap above (listingEnterpriseValue).
+  const listing = listingEnterpriseValue({ profile: undefined, ...financials, quote });
+  const enterpriseValue = listing.kind === "value" && resolveCurrencyUnit(listing.currency).divisor === 1
+    ? currencies.amountInStatementUnits(statement, listing.value, listing.currency, today) : null;
+  return { price, marketCap, ...positive(enterpriseValue) ? { enterpriseValue } : {} };
 }
 
 const positive = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;

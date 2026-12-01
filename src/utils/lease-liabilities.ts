@@ -19,6 +19,8 @@ import type { FinancialStatement } from "../types/financials";
 export type LeaseBasis = "included" | "excluded";
 
 type LeaseLines = Pick<FinancialStatement, "capitalLeaseObligations" | "dateSource" | "accountingStandard">;
+type DebtLines = Pick<FinancialStatement, "totalDebt" | "capitalLeaseObligations" | "longTermDebt" | "currentDebt"
+  | "longTermDebtAndCapitalLeaseObligation" | "currentDebtAndCapitalLeaseObligation" | "longTermCapitalLeaseObligation">;
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
@@ -63,4 +65,23 @@ export function debtAndLeases(
   const { longTermDebt: long, currentDebt: current } = statement;
   const holds = leases > 0 && (finite(long) || finite(current)) && close(total, (long ?? 0) + (current ?? 0) + leases);
   return { totalDebt: holds ? total - leases : total, leases };
+}
+
+/**
+ * The lease liabilities net debt leaves out where a listing's are `excluded` (a US GAAP filer): the lease line less the
+ * finance leases its total debt already holds, which are what that total holds over its borrowing lines (long-term and
+ * current debt). Teradata's 30 Sep 2026 sheet: 96M of leases, 89M of total debt over no borrowings, so 7M is left out,
+ * not 96M beside a total debt that counts 89M of them; HF Sinclair's: 480M of leases, 2.864bn of debt over 2.774bn of
+ * borrowings, so 390M. Undefined where that cannot be read: no borrowing line beside the total, a finance part outside
+ * 0 to the lease line, or a lease line that is its non-current part alone (equal to the long-term lease line, with no
+ * current line beside it: Sandisk's 178M of 201M).
+ */
+export function leasesOutsideDebt(statement: DebtLines): number | undefined {
+  const { capitalLeaseObligations: leases, totalDebt: total, longTermDebt: long, currentDebt: current } = statement;
+  if (!finite(leases) || leases < 0 || !finite(total) || (!finite(long) && !finite(current))) return undefined;
+  const nonCurrent = statement.longTermCapitalLeaseObligation;
+  if (leases > 0 && finite(nonCurrent) && close(nonCurrent, leases) && !finite(statement.currentDebtAndCapitalLeaseObligation)) return undefined;
+  const finance = total - (finite(long) ? long : 0) - (finite(current) ? current : 0);
+  if ((finance < 0 && !close(finance, 0)) || (finance > leases && !close(finance, leases))) return undefined;
+  return Math.max(0, leases - Math.max(0, finance));
 }

@@ -99,7 +99,16 @@ export function listingEnterpriseValue(financials: EnterpriseValueInputs, now = 
   const served = reportedEnterpriseValue(fundamentals);
   const currency = check?.currency ?? fundamentals?.marketCapCurrency ?? priced.quote?.currency;
   const fx = check?.fx && check.fx.from && finite(check.fx.rate) && check.fx.rate > 0 ? { fx: check.fx } : {};
-  if (served != null) return currency ? { kind: "value", value: served, currency, basis: "served", ...fx } : { kind: "unavailable" };
+  if (served != null) {
+    if (!currency) return { kind: "unavailable" };
+    // The EV's equity part is the cap it was measured on. A view that shows another (the shares shown times the price,
+    // viewMarketCapitalization) moves it by as much, so the EV and EV/EBITDA beside that cap rest on it: HF Sinclair's
+    // 14.3B on a 14.7B cap is 15.4B beside the 15.83B of its 171.37M shares at 92.35.
+    const measured = finite(check?.marketCap) && check.currency?.toUpperCase() === currency.toUpperCase() ? check.marketCap
+      : fundamentals?.marketCapCurrency?.toUpperCase() === currency.toUpperCase() && finite(fundamentals.marketCap) ? fundamentals.marketCap : undefined;
+    const value = measured != null && measured > 0 ? served + shownMarketCap(priced, currency.toUpperCase(), measured) - measured : served;
+    return value > 0 || value === served ? { kind: "value", value, currency, basis: "served", ...fx } : { kind: "unavailable" };
+  }
   if (!enterpriseValueWithdrawn(fundamentals)) return { kind: "unavailable" };
   if (check?.status === "withdrawn" && finite(check.computed) && check.currency) {
     const served = checkBridge(check, financials);

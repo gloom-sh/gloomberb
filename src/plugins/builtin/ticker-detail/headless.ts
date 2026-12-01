@@ -76,6 +76,8 @@ import { barCloseSession } from "../../../market-data/market/bar-period";
 import { periodBaseText } from "../../../market-data/market/period-return";
 import { loadReturnSeries } from "./data-panes/returns-history";
 import { CLOSING_PRINT_PENDING_TEXT } from "../../../time-series/official-close";
+import { statementTradingBasisNote } from "../../../market-data/statement-split-basis";
+import { regularSessionValuationStamp, valuationPriceText } from "../../../market-data/quotes/regular-session-valuation";
 import {
   closedHistoryBarDay, formingHistoryBar, HISTORY_DEFAULT_RANGE, historyBarDate, historyBarSize, historyBarSizeWord, historyDateHeader, isDailyOrLongerBar,
   type HistoryBarSize,
@@ -405,6 +407,8 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     : allReceipts
       ? `Share counts are in ADRs and EPS is per ADR${ratio ? `; ${ratio}` : ""}.`
       : `Share counts are in ADRs and EPS is per ADR for ${receiptPeriods.join(", ")}${ratio ? ` (${ratio})` : ""}; other periods as reported.`;
+  // EPS and share counts moved across a split no filing reflects yet, or withheld (statement-split-basis).
+  const tradingBasisNotice = table?.rows.some(isPerShareFinancialRow) ? statementTradingBasisNote(table.statements) : null;
   const annualDates = new Set(financials.annualStatements.map(({ date }) => date));
   const dates = table?.statements.map((statement) => {
     const { date, dateSource, providerDate, dateEvidence, availableAt, fieldAvailability, fieldSources, unavailableFields, epsBasis, unavailableEarnings, aggregation, shareBasis, filledFrom } = statement;
@@ -488,7 +492,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   const basis = financialReportBasis(financials, rows.length);
   const basisNote = financialReportNote(basis);
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, financialGrowthNotice(requestedPeriod, table?.statements ?? []),
-    ...(shareBasisNotice ? [shareBasisNotice] : [])] : [];
+    ...(shareBasisNotice ? [shareBasisNotice] : []), ...(tradingBasisNotice ? [tradingBasisNotice] : [])] : [];
   return {
     rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
@@ -689,7 +693,14 @@ async function loadRatioReport(
   const missing = rows.length ? null : await missingPeriodsError(ctx, symbol, financials, period, hasRequestedStatements, tab.key);
   const basis = financialReportBasis(financials, rows.length, tab.key === "valuation");
   const basisNote = financialReportNote(basis);
-  const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE] : [];
+  // A price set beside EPS or a share count moved across a split no filing reflects yet says so (statement-split-basis).
+  const tradingBasisNotice = tab.key === "valuation" && table ? statementTradingBasisNote(table.periods.map(({ statement }) => statement)) : null;
+  // The newest column is priced today, not at its period end: when, and on what feed, apart from the period it divides.
+  const priceStamp = tab.key === "valuation" && table?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials.quote) : null;
+  const priceNote = priceStamp
+    ? `The first column is priced at ${valuationPriceText(priceStamp)}; the others at the close on or before each period end.`
+    : null;
+  const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : []] : [];
   return {
     rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
@@ -700,7 +711,9 @@ async function loadRatioReport(
     ...(tab.key === "valuation" && hasRequestedStatements && !history?.length ? { complete: false } : {}),
     // Each exported row names its unit, the statements' period and the newest period end it runs to.
     rowUnitKey: "unit", rowAsOfKey: "periodEnd", interval: period,
+    ...priceStamp ? { freshness: { note: `price ${priceStamp.close ? "close " : ""}${priceStamp.at}${priceStamp.feed ? `, ${priceStamp.feed}` : ""}` } } : {},
     notes: [
+      ...priceNote ? [priceNote] : [],
       ...[table ? notInYetNote(table.notInYet ?? [], FINANCIAL_SUB_TABS[0]!, period, yearEndMonth)
         ?? trailingNotInYetNote(table.periods.map(({ statement }) => statement), table.trailingNotInYet ?? [], FINANCIAL_SUB_TABS[0]!, yearEndMonth) : null,
         table ? blankRatioPeriodsNote(table, period, yearEndMonth) : null].filter((note): note is string => !!note),
