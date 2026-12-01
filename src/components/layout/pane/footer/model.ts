@@ -407,7 +407,8 @@ function holdsItsPlace(segment: PaneFooterSegment): boolean {
  * 12h t[x] put"): the last segment that does not fit ends in an ellipsis (a
  * column short of the hints when it ends the row), or is left out when less
  * than half of it would show, until the row fits or only the first `keep`
- * segments are left to give way. A warning, an icon or a pressable segment
+ * segments are left to give way. One that states a date or a qualifier takes
+ * its shorter form instead (statusCut), at any width the date fits. A warning, an icon or a pressable segment
  * holds its place, clipped by the row if it must be; in the terminal
  * (`pastHeld`) the text before it gives way instead (a delay clock after the
  * count it qualifies), where the desktop stops there.
@@ -558,14 +559,15 @@ function partsDrawing(segment: PaneFooterSegment, text: string): PaneFooterPart[
   const [first] = segment.parts;
   if (!first) return null;
   if (segment.parts.every((part) => sameStyle(part, first))) return [{ ...first, text }];
-  const start = segment.parts.map((part) => part.text).join(" ").indexOf(text);
+  const full = segment.parts.map((part) => part.text).join(" ");
+  const start = full.indexOf(text);
   if (start < 0) return null;
   const end = start + text.length;
   const parts: PaneFooterPart[] = [];
   let offset = 0;
   for (const part of segment.parts) {
     const from = Math.max(start, offset), to = Math.min(end, offset + part.text.length);
-    if (from < to) parts.push({ ...part, text: segment.parts.map((each) => each.text).join(" ").slice(from, to) });
+    if (from < to) parts.push({ ...part, text: full.slice(from, to) });
     offset += part.text.length + 1;
   }
   return parts;
