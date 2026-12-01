@@ -11,6 +11,7 @@ import { createTestTicker } from "../../test-support/ticker";
 import { createDefaultConfig } from "../../types/config";
 import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../types/headless";
 import { ListingArgError } from "../listing-arg";
+import { isIndexWithoutOptions, resolveOptionsTarget } from "../../utils/options";
 
 const headlessArgs = (overrides: Partial<HeadlessPaneLoadArgs> = {}): HeadlessPaneLoadArgs => ({
   rawArgument: "", argument: null, symbols: [], options: {}, ...overrides,
@@ -80,6 +81,14 @@ test("OMON receives the same foreign routing in both spellings without rekeying 
   expect((await apply("OMON", "PIRC")).listing?.request).toEqual(explicit.listing?.request);
   expect((await apply("OMON", "AAPL")).listing?.request).toEqual({ symbol: "AAPL", exchange: "" });
   expect((await apply("OMON", "AAPL:NASDAQ")).arg).toBe("AAPL:NASDAQ");
+});
+
+test("^GSPC reads SPX's chain, and an index with no chain here offers no options", () => {
+  expect(resolveOptionsTarget(createTestTicker("^GSPC", "S&P 500", { exchange: "SNP" }))).toMatchObject({ effectiveTicker: "^SPX", effectiveExchange: "" });
+  expect(resolveOptionsTarget(createTestTicker("AAPL"))).toMatchObject({ effectiveTicker: "AAPL", effectiveExchange: "NASDAQ" });
+  expect(["^GSPC", "^SPX", "^NDX", "^RUT", "^VIX", "AAPL"].filter(isIndexWithoutOptions)).toEqual([]);
+  // The Dow's options (DJX) are on a hundredth of it, so ^DJI is not DJX's.
+  expect(["^DJI", "^IXIC", "^STI", "^HSI"].every(isIndexWithoutOptions)).toBe(true);
 });
 
 test.each(["HVT", "HVG"])("%s still shows foreign HV and only skips the IV request", async (code) => {

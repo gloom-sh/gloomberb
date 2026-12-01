@@ -389,6 +389,37 @@ export function FunctionLinkRow({ link, onOpen }: { link: OverviewFunctionLink; 
   return <ActionRow label={label} onPress={() => onOpen(link)} />;
 }
 
+function fundamentalsGridWidths(width: number, columns?: number): number[] {
+  const columnCount = columns ?? fundamentalsGridColumns(width);
+  const availableWidth = width - STAT_COLUMN_GAP * (columnCount - 1);
+  const baseColWidth = Math.floor(availableWidth / columnCount);
+  const extraWidth = availableWidth - baseColWidth * columnCount;
+  return Array.from({ length: columnCount }, (_, index) => baseColWidth + (index === columnCount - 1 ? extraWidth : 0));
+}
+
+/** The detail a field of the grid shows in a column that wide: the first of its forms with room, else none (""). */
+function shownStatDetail(field: StatField, colWidth: number, nativePaneChrome: boolean): string {
+  const valueWidth = Math.max(1, colWidth - gridLabelWidth(colWidth));
+  // A long value (an industry, a SIC title) is cut from the end, never from the label side:
+  // ColumnGridPair cuts it, and its detail, in cells or by CSS. This is the room the cut value leaves.
+  const valueCells = nativePaneChrome ? Math.min(displayWidth(field.value), valueWidth) : displayWidth(truncateToDisplayWidth(field.value, valueWidth));
+  const detailRoom = valueWidth - valueCells - 1;
+  const details = typeof field.detail === "string" ? [field.detail] : field.detail ?? [];
+  // A cut "in 4..." misleads; a title cut to "Semicond..." still names it.
+  return details.find((text) => displayWidth(text) <= detailRoom)
+    ?? (field.clipDetail && details[0] && detailRoom >= 4 ? nativePaneChrome ? details[0] : truncateToDisplayWidth(details[0], detailRoom) : "");
+}
+
+/**
+ * Whether the grid at that width shows any field's base-currency figure (`convertedDetail`): the rate note
+ * that explains it is said only then, never under a pane whose cells are too narrow to show one.
+ */
+export function fundamentalsGridShowsConverted(fields: readonly StatField[], width: number, nativePaneChrome: boolean, columns?: number): boolean {
+  const colWidths = fundamentalsGridWidths(width, columns);
+  return fields.some((field, index) => field.convertedDetail === true
+    && shownStatDetail(field, colWidths[index % colWidths.length]!, nativePaneChrome) !== "");
+}
+
 export function FundamentalsGrid({
   fields,
   width,
@@ -406,11 +437,9 @@ export function FundamentalsGrid({
   onOpenListing?: (ticker: string) => void;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
-  const columnCount = columns ?? fundamentalsGridColumns(width);
-  const availableWidth = width - STAT_COLUMN_GAP * (columnCount - 1);
-  const baseColWidth = Math.floor(availableWidth / columnCount);
-  const extraWidth = availableWidth - baseColWidth * columnCount;
-  const colWidths = Array.from({ length: columnCount }, (_, index) => baseColWidth + (index === columnCount - 1 ? extraWidth : 0));
+  const colWidths = fundamentalsGridWidths(width, columns);
+  const columnCount = colWidths.length;
+  const baseColWidth = colWidths[0]!;
   // Equal columns on the desktop too, sharing the pane's width there.
   // A column never gets narrower than its labels, so a label cannot reach the next column.
   const gridColumns: ColumnGridColumn[] = colWidths.map((colWidth, index) => ({
@@ -425,15 +454,7 @@ export function FundamentalsGrid({
       if (!field) return null;
       const colWidth = colWidths[offset] ?? baseColWidth;
       const labelWidth = gridLabelWidth(colWidth);
-      const valueWidth = Math.max(1, colWidth - labelWidth);
-      // A long value (an industry, a SIC title) is cut from the end, never from the label side:
-      // ColumnGridPair cuts it, and its detail, in cells or by CSS. This is the room the cut value leaves.
-      const valueCells = nativePaneChrome ? Math.min(displayWidth(field.value), valueWidth) : displayWidth(truncateToDisplayWidth(field.value, valueWidth));
-      const detailRoom = valueWidth - valueCells - 1;
-      const details = typeof field.detail === "string" ? [field.detail] : field.detail ?? [];
-      // A cut "in 4..." misleads; a title cut to "Semicond..." still names it.
-      const detail = details.find((text) => displayWidth(text) <= detailRoom)
-        ?? (field.clipDetail && details[0] && detailRoom >= 4 ? nativePaneChrome ? details[0] : truncateToDisplayWidth(details[0], detailRoom) : "");
+      const detail = shownStatDetail(field, colWidth, nativePaneChrome === true);
       const content = (
         <ColumnGridPair
           label={t(field.label)}

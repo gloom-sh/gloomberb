@@ -117,8 +117,9 @@ function financialGroupNameCell(
   const marker = row.toggleable ? (row.expanded ? "\u25be" : "\u25b8") : " ";
   return {
     text: `${indent}${marker} ${row.unitLabel}`,
-    // A report reads the line's name; the marker is a control drawn beside it.
-    reportText: row.unitLabel,
+    // A report reads the line's name; the marker is a control drawn beside it. A folded group says which line its
+    // figures are (Per Share (Diluted EPS)), which the row drawn closed leaves to the eye.
+    reportText: row.summaryLabel ? `${row.unitLabel} (${row.summaryLabel})` : row.unitLabel,
     contentWidth: Math.max(1, displayWidth(indent)) + 1 + displayWidth(marker) + 1 + displayWidth(row.unitLabel),
     content: (
       <Box flexDirection="row" alignItems="center" gap={1}>

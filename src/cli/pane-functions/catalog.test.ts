@@ -20,7 +20,7 @@ import { parsePaneCatalogArgs } from "./options";
 import { parseViewSpec } from "../../plugins/builtin/custom-view/view-spec";
 import { findPaneFunction } from "./resolver";
 import { normalizeCapabilityOptions } from "./capabilities";
-import { appCommandPointer, commandPointer, commandPointerLeads } from "../known-gaps";
+import { appCommandPointer, appCommandStop, commandPointer, commandPointerLeads } from "../known-gaps";
 import { buildRegistryHelpIndex, parseHelpArgument } from "../../plugins/builtin/help/function-index";
 import { resolveCommandShortcuts } from "../../plugins/builtin/help/shortcut-model";
 import { matchesFunctionSearch } from "../../utils/function-search";
@@ -247,6 +247,10 @@ test("a function with no code is listed by its name when the command line runs i
     expect(paneFunctionCode(registry.paneTemplates.get("news-story-pane"), registry.panes.get("news-story")!, withTwin)).toBe("story");
     const listed = await buildPaneCatalogEntries(withTwin, context);
     expect(listed.filter((entry) => entry.paneId === "news-story").map((entry) => entry.token)).toEqual(["story", "story-twin"]);
+    // The whole list names a function under each code it answers to: DES among the D's, as well as T.
+    const full = renderPaneCatalogReport(await buildPaneCatalogEntries(registry, context), parsePaneCatalogArgs(["--all"])).replace(/\x1b\[[0-9;]*m/g, "");
+    expect(full).toMatch(/^DES +Ticker Research .*Same as T: /m);
+    expect(full).toMatch(/^T +Ticker Research /m);
   } finally {
     registry.destroy();
     channels.mockRestore();
@@ -491,4 +495,7 @@ test("the command bar's list commands setup names are answered by catalog, never
   expect(appCommandPointer("AP")).toBe("Add to Portfolio: in the app, run it from the command bar (Ctrl+P, then AP <ticker>); from the shell, gloom portfolio add <portfolio> <ticker>.");
   expect(appCommandPointer("aw")).toContain("gloom watchlist add <watchlist> <ticker>");
   expect(appCommandPointer("APPS")).toBeNull();
+  // VF acts at once in the app: the shell is told what it does and the setting that does the same.
+  expect(appCommandStop("vf")?.message).toBe("VF turns quote flashing on or off in the app; it is not a function the command line runs.");
+  expect(appCommandStop("VF")?.details).toContain("gloom config set valueFlashingEnabled false (or true)");
 });

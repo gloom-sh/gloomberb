@@ -1091,7 +1091,16 @@ function optionValueCommand(entry: PaneCatalogEntry, query: string): string | nu
 }
 
 /** The functions a search lists, one row each. */
-function renderMatchesTable(shown: readonly PaneCatalogEntry[]): string {
+/**
+ * The functions as a table, a row each; `withCodes` adds a row in code order for each other code a function answers
+ * to (DES for T, Ticker Research), so the whole list finds a function under every code it is typed by.
+ */
+function renderMatchesTable(shown: readonly PaneCatalogEntry[], withCodes = false): string {
+  const rows = shown.flatMap((entry) => [
+    { code: entry.token, entry, alias: false },
+    ...withCodes ? entry.aliases.map((code) => ({ code, entry, alias: true })) : [],
+  ]);
+  if (withCodes) rows.sort((left, right) => left.code.localeCompare(right.code));
   return renderTable(
     [
       { header: "Function", shrink: false },
@@ -1101,12 +1110,12 @@ function renderMatchesTable(shown: readonly PaneCatalogEntry[]): string {
       // A scan list: the description is cut where it does not fit, and `catalog <function>` prints it whole.
       { header: "Description", shrink: true, minWidth: 20 },
     ],
-    shown.map((entry) => [
-      cliStyles.command(entry.token),
+    rows.map(({ code, entry, alias }) => [
+      cliStyles.command(code),
       entry.label,
       argumentHint(entry),
       reportCell(entry),
-      entry.description,
+      alias ? `Same as ${entry.token}: ${entry.description}` : entry.description,
     ]),
   );
 }
@@ -1220,7 +1229,8 @@ export function renderPaneCatalogReport(
   const runs = args.query ? shown.flatMap((entry) => optionValueCommand(entry, args.query) ?? []).slice(0, 3) : [];
   const lines = [
     `${renderSection(title)} ${cliStyles.muted(`(${count})`)}`,
-    renderMatchesTable(shown),
+    // The whole list, read by code, lists each function under its other codes too.
+    renderMatchesTable(shown, !args.query && hidden === 0),
     "",
     ...runs.length > 0 ? [note(`"${args.query.trim()}": ${runs.join("; ")}`)] : [],
     note([

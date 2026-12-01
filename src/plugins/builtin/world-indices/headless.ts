@@ -7,7 +7,9 @@ import type {
 import { MISSING_VALUE, formatNumber, formatPercentRaw } from "../../../utils/format";
 import { getQuoteSessionFields, marketStateLabel, type ExtendedSession } from "../../../market-data/market/status";
 import { extendedPriceColumn } from "../shared/extended-print";
-import type { MarketState } from "../../../types/financials";
+import type { MarketState, Quote } from "../../../types/financials";
+import { calendarVenue } from "../../../market-data/market/change-basis";
+import { venueSessionNow, type VenueSessionPhase } from "../../../market-data/market/venue-session";
 import { loadWorldIndexQuotes, NOT_IN_FEED, type WorldIndexQuoteResult } from "./client";
 import {
   getIndicesByRegion,
@@ -35,8 +37,11 @@ const COLUMNS = [
   textCol("marketState", "Session", (value, row) => {
     if (isGap(row)) return "";
     const dollarIndex = row.symbol === DOLLAR_INDEX_SYMBOL && row.price != null;
-    const session = typeof value === "string" && value ? marketStateLabel(value as MarketState) : dollarIndex ? "UNKNOWN" : MISSING_VALUE;
-    return row.stale !== true ? session : dollarIndex ? `${session} · STALE` : "STALE";
+    const state = typeof value === "string" && value ? value as MarketState : null;
+    const session = state ? marketStateLabel(state) : dollarIndex ? "UNKNOWN" : MISSING_VALUE;
+    if (row.stale !== true) return session;
+    // A stale row says where its market stands, as the dollar index's does (OPEN · STALE), where anything says.
+    return state || dollarIndex ? `${session} · STALE` : "STALE";
   }, { shrink: false }),
   textCol("lastUpdated", "Updated", (value, row) => {
     const time = value == null ? Number.NaN : Number(value);
@@ -55,6 +60,26 @@ const extendedColumn = (session: ExtendedSession) => extendedPriceColumn(
 function sectionColumns(rows: readonly Record<string, unknown>[]) {
   const sessions = (["PRE", "POST"] as const).filter((session) => rows.some((row) => row.extendedSession === session));
   return sessions.length === 0 ? COLUMNS : [...COLUMNS.slice(0, 5), ...sessions.map(extendedColumn), ...COLUMNS.slice(5)];
+}
+
+/** Each phase of a venue's day as the Session column reads it. */
+const PHASE_STATES: Record<VenueSessionPhase, MarketState> = {
+  open: "REGULAR",
+  lunch: "PRE",
+  "pre-market": "PRE",
+  "after-hours": "POST",
+  closed: "CLOSED",
+  holiday: "CLOSED",
+};
+
+/**
+ * Where a stale index's market stands now, by the calendar of the venue it follows (calendarVenue): the Nikkei's
+ * JPX open while its delayed feed has not printed today's first level. Null where no calendar says.
+ */
+function staleRowSession(quote: Quote | null | undefined, now = Date.now()): MarketState | null {
+  if (!quote) return null;
+  const session = venueSessionNow(calendarVenue(quote), now);
+  return session ? PHASE_STATES[session.phase] : null;
 }
 
 function projectWorldIndicesHeadless(
@@ -84,7 +109,8 @@ function projectWorldIndicesHeadless(
           change,
           changePercent,
           ...extended,
-          marketState: freshness.stale ? null : freshness.marketState ?? quote?.marketState ?? null,
+          // A stale quote's own session is its last print's; where its market stands now is its venue calendar's.
+          marketState: freshness.stale ? staleRowSession(quote) : freshness.marketState ?? quote?.marketState ?? null,
           ...dollarIndex,
           // Dated as the pane's TIME column dates the row: the headline price's time, a closed session's at its close.
           lastUpdated: worldIndexRowQuote(entry.symbol, quote)?.lastUpdated ?? null,

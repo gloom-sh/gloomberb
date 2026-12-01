@@ -58,6 +58,20 @@ export const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
   [ADR_PAIR_TAB_ID]: ["ADR vs Home"],
 };
 
+/**
+ * Every name `--tab` opens on some ticker: a registered view by id, name or
+ * former name, a group (Ownership), and Dividends. A command checks a typed
+ * tab against them before a pane opens, so one no ticker has fails at once;
+ * which of them a ticker shows, the pane says.
+ */
+export function researchTabChoices(tabs: readonly { id: string; name: string }[]): Array<{ value: string; label: string; aliases?: readonly string[] }> {
+  return [
+    ...tabs.map((tab) => ({ value: tab.id, label: tab.name, ...(FORMER_VIEW_NAMES[tab.id] ? { aliases: FORMER_VIEW_NAMES[tab.id] } : {}) })),
+    ...TICKER_RESEARCH_GROUPS.filter((group) => !tabs.some((tab) => tab.id === group.id)).map((group) => ({ value: group.id, label: group.name })),
+    ...(tabs.some((tab) => tab.name === "Dividends") ? [] : [{ value: "Dividends", label: "Dividends" }]),
+  ];
+}
+
 /** One top tab: a group with the views this ticker has, or a view of its own. */
 export interface TickerResearchTabGroup {
   id: string;

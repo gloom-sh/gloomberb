@@ -96,6 +96,11 @@ export type FinancialTableRow =
     depth: number;
     expanded: boolean;
     toggleable: boolean;
+    /**
+     * The line its figures are, when it is folded and its name says less (Per Share shows Diluted EPS): a report
+     * names that line beside the group's, as the drawn row cannot.
+     */
+    summaryLabel?: string;
   };
 
 function statementMetricValue(
@@ -682,10 +687,13 @@ export function buildFinancialRows(
       : { unitLabel: def.label, moneyUnit: null, divisor: 1, format: def.format ?? "compact" };
 
     if (def.summaryKey) shown.push({ key: def.summaryKey, format: def.format ?? "compact" });
+    const summaryLine = def.summaryKey && !expanded
+      ? def.children.find((child) => !isFinancialGroup(child) && child.key === def.summaryKey) : undefined;
     rows.push({
       kind: "group",
       id: def.id,
       label: def.label,
+      ...(summaryLine && summaryLine.label !== def.label ? { summaryLabel: summaryLine.label } : {}),
       unitLabel: metricUnit.unitLabel,
       moneyUnit: metricUnit.moneyUnit,
       summaryKey: def.summaryKey,

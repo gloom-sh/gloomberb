@@ -623,7 +623,9 @@ export function quoteBoardStatus(quotes: BoardQuoteMap): QuoteBoardStatus {
   let latestTs = 0;
   for (const [symbol, state] of quotes) {
     if (state.loading) loading += 1;
-    if (state.stale) {
+    // A row still waiting on its own read shows the batch's price meanwhile: it is loading, not stale, so a
+    // picture taken before every read answers counts stale rows as the board's report does.
+    if (state.stale && !state.loading) {
       stale += 1;
       staleSymbol = stale === 1 ? state.quote?.symbol ?? symbol : null;
     }

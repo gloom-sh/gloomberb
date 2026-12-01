@@ -45,6 +45,7 @@ import { useOnboardingBrokerSync } from "./wizard-broker-sync";
 import { useOnboardingPositions } from "./wizard-positions";
 import { DesksStep, toggleDeskChoice } from "./desks-step";
 import { TickersStep } from "./tickers-step";
+import { COMPACT_HOME_LIST_SHARE } from "./first-run-workspace";
 import { useOnboardingTickers } from "./wizard-tickers";
 import { getOnboardingProgress, isOnboardingWorkspaceBuilt, previousOnboardingStage } from "./wizard-model";
 import {
@@ -417,6 +418,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     const ticker = progress.tickerSymbol ?? t("your company");
     return <OnboardingCoach step={t("YOUR WORKSPACE")}
       title={tf("Built around {ticker}", { ticker })}
+      clearOfLeft={COMPACT_HOME_LIST_SHARE}
       actions={<>
         {/* Each button shows its key, as Connect shows Alt+Enter; in the
             terminal the second wraps under the first where the row is short.
@@ -616,9 +618,9 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
             <OnboardingButton
               label="Skip"
               variant="ghost"
-              // The terminal's first run: Skip is F10 on every step, in the Ticker field or not (s still skips
-              // outside it). From Settings F10 leaves setup, so in the field Skip shows no key (Tab reaches it).
-              // On a Mac's keyboard F10 is a media key: the desktop's Skip is pressed by its letter or a click.
+              // The first run: Skip is Esc on every step, in the Ticker field or not (s still skips outside it,
+              // and F10 anywhere). From Settings Esc only leaves the field, so there Skip shows no key (Tab
+              // reaches it). Outside the field the desktop's Skip shows its letter.
               shortcut={rerun || desktop ? (editingField ? (rerun ? undefined : SKIP_KEY) : SKIP_PORTFOLIO_KEY) : SKIP_KEY}
               active={activePositionsButton === "skip"}
               disabled={positions.submitting}

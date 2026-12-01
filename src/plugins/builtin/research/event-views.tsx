@@ -6,6 +6,7 @@ import {
   DataTableView,
   spanAxisFormatter,
   useChartTableSelection,
+  usePaneNoticeFooter,
   usePaneStatusFooter,
   usePaneTabs,
   type ChartTableChart,
@@ -30,7 +31,7 @@ import { loadCatalysts } from "../catalysts/client";
 import type { TickerResearchTabProps } from "../../../types/plugin-contributions";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { beatMissSeries, slotAxis, slotPoints } from "../shared/beat-miss-chart";
-import type { EpsBasisName } from "../shared/earnings-report";
+import { SURPRISE_BASIS_NOTE, type EpsBasisName } from "../shared/earnings-report";
 import { useEventData } from "./event-data";
 import { useEventRowDetail } from "./event-detail";
 import { buildEarningsHeader, buildNextUp, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
@@ -193,6 +194,10 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
 
   usePaneStatusFooter({ registrationId: footerPaneId, loading: data.loading,
     error: data.error ?? (data.sourceNotice?.failed ? data.sourceNotice.text : null) ?? catalystError });
+  // A quarter with both figures and no surprise compared nothing: its EPS is not known to be on its estimate's basis.
+  const blankSurprise = quarters.some((quarter) => !quarter.upcoming && !quarter.withoutConsensus && !quarter.surpriseNotMeaningful
+    && quarter.surprisePercent == null && quarter.eps != null && quarter.estimate != null);
+  usePaneNoticeFooter({ registrationId: `${footerPaneId}:surprise`, notices: blankSurprise ? [SURPRISE_BASIS_NOTE] : [], focused, enabled: !openRow });
   // A refresh asks the catalyst calendar again too, so a failed read does not outlast it.
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, () => { data.reload(); reloadCatalyst(); }, { stopPropagation: true }),
     [data.reload, reloadCatalyst]);

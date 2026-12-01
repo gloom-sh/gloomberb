@@ -1,5 +1,7 @@
 import { isFigure, isNumberCell, protectFigureCommas, restoreFigureCommas } from "./symbol-cells";
 import { readTerminalListingCode, unknownBloombergMarket } from "../tickers/terminal-codes";
+import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey } from "../utils/exchanges";
+import { listingSuffixExchange, listingSuffixVenue } from "../sources/listing-symbols";
 
 /** The quote marks a pasted list wraps its entries in: "AAPL", 'MSFT', “NVDA”. */
 const QUOTE_MARKS = "\"'`\u2018\u2019\u201C\u201D";
@@ -142,6 +144,21 @@ export function symbolInputKey(symbol: string): string {
  */
 export function securityInputKey(symbol: string): string {
   return symbolInputKey(symbol).replace(/-/g, ".").replace(/^([A-Z]{2,5})\/([A-Z])$/, "$1.$2");
+}
+
+/**
+ * One listing however it is written: by the venue a suffix names (D05.SI is D05 on SGX, VOD.L VOD on LSE), a share
+ * class by its dot (BRK-B and BRK/B are BRK.B), the venue by its canonical code.
+ */
+export function sameListingKey(typed: string, exchange: string | null | undefined): string {
+  // A request names a listing by its key (D05:SGX), a quote by its symbol and venue.
+  const parsed = parsePublicTickerKey(typed);
+  const symbol = parsed.exchange && isKnownExchangeCode(parsed.exchange) ? parsed.symbol : typed;
+  const venue = canonicalExchange((symbol === typed ? null : parsed.exchange) || exchange || "");
+  // A one-letter suffix may be a share class unless its venue is known: VOD.L is LSE's by the suffix alone.
+  const suffixed = listingSuffixVenue(symbol, venue || listingSuffixExchange(symbol));
+  const listing = suffixed ?? { symbol, exchange: venue };
+  return `${securityInputKey(listing.symbol)}:${listing.exchange}`;
 }
 
 /** The securities of a symbol list, each once, in the first spelling typed: `AAPL aapl BRK.B BRK-B` is AAPL and BRK.B. */

@@ -470,6 +470,8 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const chartHeight = Math.max(1, height - tabRows - (nativePaneChrome ? 1 : 0));
   // A line abroad lists US 13F filers, not its own market's register: the table says so above the holders.
   const registerCaveat = listData && sortedRows.length > 0 ? nonUsHolderCaveat(exchange || listData.exchange, listData.currency ?? "USD") : null;
+  // A report of the table (`fn DES D05:SGX --tab holders`) reads its rows, so it says the same above them.
+  useRemoteUiNode(registerCaveat && viewMode === "table" ? { role: "report-notice", label: "Holder list", getMetadata: () => ({ text: registerCaveat }) } : null);
 
   // A list shorter than the table cannot scroll to load more, so it pages on
   // until it fills the table, as a scroll would; a failed page waits for one.

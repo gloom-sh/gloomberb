@@ -21,6 +21,7 @@ import type { PaneAccessGate } from "./pane-functions/access-gate";
 import { countContentFigures } from "./content-figures";
 import { retrievedAtOf, savedCopyAt, savedCopyShownAt } from "../data/saved-copies";
 import { readVisibleKeyValues } from "./visible-key-values";
+import { readReaderLines } from "./reader-lines";
 import { readRenderedTableRows, semanticTableFor } from "./rendered-table-rows";
 import { bottomEdgeCuts, rowViewportVisibility, scrollTruncationReasons } from "./scroll-truncation";
 import {
@@ -251,6 +252,12 @@ export interface DesktopPaneShotRenderResult {
    * and not a table, to be read as paragraphs. Absent in a capture that did not read it.
    */
   visibleLines?: string[];
+  /**
+   * The words a reader takes from the pane, a line each, without its chrome
+   * (readReaderLines): a rendered-view report of a pane that is not a table
+   * prints these. Absent in a capture that did not read them.
+   */
+  readerLines?: string[];
   /**
    * The rows a report reads, when a table reports every row (an option chain's
    * strike window) rather than those in the viewport; `rows` stays what the
@@ -1288,6 +1295,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
           .map((note) => normalize(note.innerText))
           .filter(Boolean),
         visibleKeyValues: (${readVisibleKeyValues.toString()})(root),
+        readerLines: (${readReaderLines.toString()})(root),
         surfaces: [...root.querySelectorAll('[data-gloom-surface-renderer]')].filter(isVisible).map((element) => ({
           renderer: element.getAttribute("data-gloom-surface-renderer") || "",
           state: element.getAttribute("data-gloom-surface-state") || "",
@@ -1362,6 +1370,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         footerText?: string;
         footerNotes?: unknown;
         visibleKeyValues?: Array<{ label: string; text: string }>;
+        readerLines?: unknown;
         surfaces?: DesktopPaneShotSurface[];
         error?: string;
         loadingStateDetected?: boolean;
@@ -1410,6 +1419,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
     visibleText,
     ...(fieldValues.length > 0 ? { fieldValues } : {}),
     visibleLines,
+    ...(Array.isArray(value?.readerLines) ? { readerLines: value.readerLines.filter((line): line is string => typeof line === "string" && line.trim() !== "") } : {}),
     footerText: typeof value?.footerText === "string" ? value.footerText : "",
     visibleKeyValues: Array.isArray(value?.visibleKeyValues) ? value.visibleKeyValues : [],
     ...(Array.isArray(value?.surfaces) && value.surfaces.length > 0 ? { surfaces: value.surfaces } : {}),

@@ -95,6 +95,27 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const finite = (value: number | undefined): value is number => value != null && Number.isFinite(value);
 
+/**
+ * A float on another count than the shares outstanding beside it: above them by more than a count read a few days
+ * apart explains, or under 1% of them, where a dual-class issuer's float is one class's count (BRK.B's 1.23M class A
+ * float beside 2.13B class B-equivalent shares). A free float that small is a listing almost nobody can trade; the
+ * gap is a basis, not a fact.
+ */
+const FLOAT_ABOVE_SHARES = 1.05;
+const FLOAT_BELOW_SHARES = 0.01;
+
+/** Why a float is withheld beside its shares outstanding, or null when the two agree (`FLOAT_ABOVE_SHARES`). */
+export function implausibleFloatNote(
+  fundamentals: { floatShares?: number; sharesOutstanding?: number } | null | undefined,
+): string | null {
+  const float = fundamentals?.floatShares;
+  const shares = fundamentals?.sharesOutstanding;
+  if (!finite(float) || float <= 0 || !finite(shares) || shares <= 0) return null;
+  if (float <= shares * FLOAT_ABOVE_SHARES && float >= shares * FLOAT_BELOW_SHARES) return null;
+  const relation = float > shares ? "more than" : "under 1% of";
+  return `Float withheld: ${formatCompact(float)} is ${relation} the ${formatCompact(shares)} shares outstanding, a count of another share class or basis.`;
+}
+
 /** Whole calendar days from `today` to `date`, both YYYY-MM-DD. */
 function daysUntil(date: string, today: string): number {
   return Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
@@ -310,10 +331,12 @@ export function buildOverviewStats({
   const capitalization = regularSessionMarketCapitalization({ quote, fundamentals })
     ?? (coin?.marketCap == null ? null : { value: coin.marketCap, currency: "USD" });
   if (capitalization) {
+    const detail = inBase(capitalization.value, capitalization.currency);
     stats.push({
       label: "Market Cap",
       value: formatCompactCurrency(capitalization.value, capitalization.currency, { fixedDecimals: true }),
-      detail: inBase(capitalization.value, capitalization.currency),
+      detail,
+      ...(detail ? { convertedDetail: true } : {}),
     });
   }
   if (coin?.circulatingSupply != null) stats.push({ label: "Circ Supply", value: formatCompact(coin.circulatingSupply) });
@@ -328,7 +351,7 @@ export function buildOverviewStats({
       ...(depositaryReceipt ? { detail: ["ADR equivalent", "in ADRs"] } : counted(fundamentals.sharesOutstandingAsOf)),
     });
   }
-  if (finite(fundamentals?.floatShares) && fundamentals.floatShares > 0) {
+  if (finite(fundamentals?.floatShares) && fundamentals.floatShares > 0 && !implausibleFloatNote(fundamentals)) {
     stats.push({ label: "Float", value: formatCompact(fundamentals.floatShares), ...counted(fundamentals.floatSharesAsOf) });
   }
   // The shares one lot trades in, which an order on the venue is sized by.
@@ -477,13 +500,16 @@ export function buildOverviewStats({
     const minority = (check?.minorityAndPreferred ?? 0) > 0 ? " + minority" : "";
     const leases = enterpriseValue.bridge?.leases ?? check?.leases ?? 0;
     const computedDetail = leases > 0 ? "computed" : [`cap + debt - cash${minority}`, "computed"];
+    // An insurer's: its investment book is not netted as cash. How it was reached comes before the base figure.
+    const reached = enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
+      ? computedDetail
+      : check?.investmentsKept ? ["investments in", "inv. in"] : undefined;
+    const converted = reached ? undefined : inBase(enterpriseValue.value, enterpriseValue.currency);
     stats.push({
       label: "EV",
       value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency),
-      // An insurer's: its investment book is not netted as cash. How it was reached comes before the base figure.
-      detail: enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
-        ? computedDetail
-        : check?.investmentsKept ? ["investments in", "inv. in"] : inBase(enterpriseValue.value, enterpriseValue.currency),
+      detail: reached ?? converted,
+      ...(converted ? { convertedDetail: true } : {}),
     });
   } else if (fundamentals?.unavailableFields?.includes("enterpriseValue")) {
     stats.push({ label: "EV", value: MISSING_VALUE });

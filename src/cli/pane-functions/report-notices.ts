@@ -24,16 +24,23 @@ export interface RenderedReportNotices {
 
 /**
  * What a rendered pane says about the rows it lists, from the `report-notice`
- * nodes it publishes: `{ text, key?, value? }`. The pane knows what its view
- * leaves out (the option chain's strike window); the report repeats it.
+ * nodes it publishes: `{ text, key?, value? }`, or `{ texts }` for the
+ * warnings behind its footer's ⚠ (usePaneNoticeFooter). The pane knows what
+ * its view leaves out (the option chain's strike window) and what its figures
+ * cannot be read without (a filing conflict, the rate a figure was converted
+ * at); the report repeats it, each line once.
  */
 export function renderedReportNotices(semanticUi: readonly RemoteUiNodeSnapshot[]): RenderedReportNotices {
   const notices: string[] = [];
   const facts: Record<string, unknown> = {};
+  const add = (text: unknown) => {
+    if (typeof text === "string" && text.trim() && !notices.includes(text.trim())) notices.push(text.trim());
+  };
   for (const node of semanticUi) {
     if (node.role !== "report-notice" || !node.metadata) continue;
-    const { text, key, value } = node.metadata as { text?: unknown; key?: unknown; value?: unknown };
-    if (typeof text === "string" && text.trim() && !notices.includes(text.trim())) notices.push(text.trim());
+    const { text, texts, key, value } = node.metadata as { text?: unknown; texts?: unknown; key?: unknown; value?: unknown };
+    add(text);
+    if (Array.isArray(texts)) texts.forEach(add);
     if (typeof key === "string" && key && value !== undefined) facts[key] = value;
   }
   return { notices, facts };

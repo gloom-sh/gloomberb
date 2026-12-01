@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { groupTickerResearchTabs, tickerResearchGroupView } from "./research-groups";
+import { groupTickerResearchTabs, researchTabChoices, tickerResearchGroupView } from "./research-groups";
+import { matchOptionChoice } from "../../../utils/option-choice";
 
 const tab = (id: string, name: string, order: number) => ({ id, name, order });
 
@@ -19,4 +20,13 @@ test("a group opens on its remembered view, Chart never on Trade, and Notes on i
   expect(tickerResearchGroupView(notes!, undefined, false)).toBe("notes");
   // Thesis picked without an account is still where the group goes back to.
   expect(tickerResearchGroupView(notes!, "thesis", false)).toBe("thesis");
+});
+
+// `fn DES D05:SGX --tab zz` opened a browser for 5 s before saying no tab had that name.
+test("--tab is checked against every view, group and former name before a pane opens", () => {
+  const choices = researchTabChoices([tab("overview", "Overview", 0), tab("analyst-research", "Coverage", 20), tab("risk-factors", "Risks", 50)]);
+  for (const typed of ["overview", "Coverage", "analyst", "risk factors", "Risks", "Ownership", "dividends"]) {
+    expect(matchOptionChoice(choices, typed)).toBeDefined();
+  }
+  expect(matchOptionChoice(choices, "__list__")).toBeUndefined();
 });

@@ -54,6 +54,8 @@ export interface MarketSummary {
   marketLabels: Record<MarketStateForm, string>;
   /** When that changes, read on the venue's clock (`opens 9:30 ET`, `2h10 left`); null when nothing says. */
   marketDetail: string | null;
+  /** The venue is in its regular session, where a level and its move read as what they are without the state. */
+  marketOpen: boolean;
   marketColor: string;
   /** What the quote is: a benchmark's name (`S&P 500`), or a listing's symbol. */
   quoteLabel: string;
@@ -82,9 +84,13 @@ const STATE_FORMS: readonly MarketStateForm[] = ["full", "short", "bare"];
  * the detail (the opening time or countdown) that widens the state. A
  * narrowing header therefore sheds the detail, then shortens the state
  * (`NYSE pre-market`, `NYSE pre`, `pre`) before it lets it go, and keeps the
- * quote longest, giving up its move before it gives way. Each width includes
- * the gap after its part; `detailWidth` is what the detail adds to the full
- * state, and `quoteMoveWidth` what the move adds to the quote.
+ * quote longest, giving up its move before it gives way. With
+ * `stateOverMove` the quote gives up its move first, and the bare state
+ * (`closed`) stays beside the price longest: a price with a move and no state
+ * reads as live while the market is shut (`Hang Seng 22,902 +0.92%` before
+ * HKEX opens). Each width includes the gap after its part; `detailWidth` is
+ * what the detail adds to the full state, and `quoteMoveWidth` what the move
+ * adds to the quote.
  */
 export function resolveMarketSummaryFit(options: {
   available: number;
@@ -92,6 +98,7 @@ export function resolveMarketSummaryFit(options: {
   quoteMoveWidth: number;
   stateWidths: Record<MarketStateForm, number>;
   detailWidth: number;
+  stateOverMove?: boolean;
 }): MarketSummaryFit {
   let remaining = options.available;
   const take = (width: number): boolean => {
@@ -99,9 +106,20 @@ export function resolveMarketSummaryFit(options: {
     remaining -= width;
     return true;
   };
-  const showQuoteMove = take(options.quoteWidth);
-  const showQuote = showQuoteMove || (options.quoteMoveWidth > 0 && take(options.quoteWidth - options.quoteMoveWidth));
-  const state = showQuote ? STATE_FORMS.find((form) => take(options.stateWidths[form])) ?? null : null;
+  const priceWidth = options.quoteWidth - Math.max(0, options.quoteMoveWidth);
+  const showQuote = take(priceWidth);
+  if (!showQuote) return { showQuote: false, showQuoteMove: false, state: null, showDetail: false };
+  // The move, then the bare state, then a longer form of the state in the room the bare one held; with
+  // `stateOverMove` the bare state before the move.
+  const takeMove = () => options.quoteMoveWidth <= 0 || take(options.quoteMoveWidth);
+  const moveFirst = options.stateOverMove !== true && takeMove();
+  const bare = take(options.stateWidths.bare);
+  const showQuoteMove = moveFirst || (options.stateOverMove === true && takeMove());
+  let state: MarketStateForm | null = bare ? "bare" : null;
+  if (bare) {
+    remaining += options.stateWidths.bare;
+    state = STATE_FORMS.find((form) => take(options.stateWidths[form])) ?? "bare";
+  }
   const showDetail = state === "full" && take(options.detailWidth);
   return { showQuote, showQuoteMove: showQuote && showQuoteMove, state, showDetail };
 }
@@ -256,10 +274,10 @@ function headerMarketState(
   quote: Quote | null | undefined,
   now: number,
   colors: ThemeColors,
-): Pick<MarketSummary, "marketColor" | "marketDetail" | "marketLabels"> {
+): Pick<MarketSummary, "marketColor" | "marketDetail" | "marketLabels" | "marketOpen"> {
   const venue = target.venue
     ?? canonicalExchange(quote?.listingExchangeName || quote?.exchangeName || target.exchange);
-  const none = { marketColor: colors.textDim, marketDetail: null, marketLabels: { full: "", short: "", bare: "" } };
+  const none = { marketColor: colors.textDim, marketDetail: null, marketLabels: { full: "", short: "", bare: "" }, marketOpen: false };
   if (!venue || isAlwaysOpenExchange(venue)) return none;
   const session = venueSessionNow(venue, now);
   if (session) {
@@ -267,13 +285,16 @@ function headerMarketState(
       marketColor: marketStateColor(PHASE_STATES[session.phase], colors),
       marketDetail: venueSessionDetail(session, now),
       marketLabels: phaseLabels(session.phase, venue),
+      marketOpen: session.phase === "open",
     };
   }
   const phase = quote?.stale === true ? null : quotedPhase(quote?.marketState);
   if (!phase) return none;
   const name = target.venue
     ?? (exchangeShortName(quote?.listingExchangeName || quote?.exchangeName, quote?.fullExchangeName) || venue);
-  return { marketColor: marketStateColor(PHASE_STATES[phase], colors), marketDetail: null, marketLabels: phaseLabels(phase, name) };
+  return {
+    marketColor: marketStateColor(PHASE_STATES[phase], colors), marketDetail: null, marketLabels: phaseLabels(phase, name), marketOpen: phase === "open",
+  };
 }
 
 /** Cells the cluster's parts take, each with the gap after it, as `resolveMarketSummaryFit` reads them. */

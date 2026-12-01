@@ -82,6 +82,31 @@ export function optionContractIdentity(contract: BrokerContractRef): string | nu
   return `${contract.symbol.trim().toUpperCase()}|${date}|${contract.right}|${contract.strike}`;
 }
 
+/**
+ * The indices whose option chains Gloom serves, by the index's symbol: the
+ * cash-settled US index chains (SPX and its mini XSP, NDX and XND, RUT, RUI,
+ * OEX and XEO, DJX on a hundredth of the Dow, VIX). An index another symbol
+ * names reads the chain of the one its options are listed on
+ * (INDEX_OPTION_CHAIN_ALIASES).
+ */
+const INDEX_OPTION_CHAINS: ReadonlySet<string> = new Set([
+  "^SPX", "^XSP", "^NDX", "^XND", "^RUT", "^RUI", "^OEX", "^XEO", "^DJX", "^VIX",
+]);
+
+/** ^GSPC is the S&P 500 under another symbol: its options are SPX's. The Dow (^DJI) is not DJX, which is a hundredth of it. */
+const INDEX_OPTION_CHAIN_ALIASES: Readonly<Record<string, string>> = { "^GSPC": "^SPX" };
+
+/** The symbol whose chain answers for `symbol`: ^SPX for ^GSPC, the symbol itself for anything else. */
+export function optionsChainSymbol(symbol: string): string {
+  return INDEX_OPTION_CHAIN_ALIASES[symbol.trim().toUpperCase()] ?? symbol;
+}
+
+/** Whether `symbol` is an index (^DJI, ^STI) with no option chain here, so a view offers no Options for it. */
+export function isIndexWithoutOptions(symbol: string): boolean {
+  const index = symbol.trim().toUpperCase();
+  return index.startsWith("^") && !INDEX_OPTION_CHAINS.has(optionsChainSymbol(index).toUpperCase());
+}
+
 export interface ResolvedOptionsTarget {
   isOptionTicker: boolean;
   parsedOption: ReturnType<typeof parseOptionSymbol>;
@@ -109,11 +134,13 @@ export function resolveOptionsTarget(ticker: TickerRecord | null | undefined): R
 
   const isOptionTicker = ticker.metadata.assetCategory === "OPT";
   const parsedOption = isOptionTicker ? parseOptionTicker(ticker.metadata.ticker) : null;
-  const effectiveTicker = parsedOption?.underlying ?? ticker.metadata.ticker;
+  const underlying = parsedOption?.underlying ?? ticker.metadata.ticker;
+  // An index under another symbol than its options' (^GSPC) reads their chain (^SPX), which no venue of its own names.
+  const effectiveTicker = underlying ? optionsChainSymbol(underlying) : underlying;
 
   if (!effectiveTicker) return null;
 
-  const effectiveExchange = isOptionTicker ? "" : (ticker.metadata.exchange ?? "");
+  const effectiveExchange = isOptionTicker || effectiveTicker !== underlying ? "" : (ticker.metadata.exchange ?? "");
   const instrument = ticker.metadata.broker_contracts?.[0] ?? null;
 
   return {

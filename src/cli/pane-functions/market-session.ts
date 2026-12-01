@@ -1,4 +1,4 @@
-import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
+import { canonicalExchange, isUsListingExchange, usIndexPublisherMarket } from "../../utils/exchanges";
 import {
   activeUsMarketSession,
   closingPriceTime,
@@ -216,7 +216,7 @@ function closeMarketOf(exchange: string, session: VenueSession): string | null {
   if (!session.last || !session.timeZone) return null;
   // An index publisher's name is no market: a session dated in New York is the US's, any other is a bare date.
   if (session.quoted) return session.timeZone === US_EXCHANGE_TIME_ZONE ? "US" : null;
-  return isUsListingExchange(exchange) ? "US" : exchange;
+  return isUsListingExchange(exchange) || usIndexPublisherMarket(exchange) ? "US" : exchange;
 }
 
 /**
@@ -259,7 +259,8 @@ export function reportVenueSessionDates(observations: readonly SessionObservatio
     if (!exchange || !time) continue;
     const session = venueSession(exchange, observation.marketState, now);
     if (!session || session.state === "always") continue;
-    const market = exchange === FX_VENUE ? "FX" : isUsListingExchange(exchange) ? "US" : exchange;
+    // An index quoted under its publisher's feed (SNP, DJI) is the US market's, never named by the feed's code.
+    const market = exchange === FX_VENUE ? "FX" : isUsListingExchange(exchange) || usIndexPublisherMarket(exchange) ? "US" : exchange;
     const current = newestByMarket.get(market);
     if (!current || time.time > current.observation.time.time) newestByMarket.set(market, { observation: { ...observation, time }, session });
   }
