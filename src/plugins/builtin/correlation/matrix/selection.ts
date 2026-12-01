@@ -48,15 +48,16 @@ function matrixChartRows(width: number, height: number, count: number, matrixWid
 
 /**
  * The matrix's and the pair chart's rows in the pane (matrixChartRows): the
- * chart, with its read line, takes what the matrix's header and rows leave
- * after the query bar and the notes, so a note line never comes out of the
- * matrix's last row.
+ * chart, with its read line (`readRows` lines where a narrow pane wraps it),
+ * takes what the matrix's header and rows leave after the query bar and the
+ * notes, so a note line never comes out of the matrix's last row.
  */
 export function matrixPaneRows(
-  width: number, height: number, count: number, matrixWidth: number, noteRows: number, charted: boolean,
+  width: number, height: number, count: number, matrixWidth: number, noteRows: number, charted: boolean, readRows = 1,
 ): { matrixHeight: number; chartRows: number } {
-  const chartRows = charted ? matrixChartRows(width, height, count, matrixWidth, noteRows) : 0;
-  return { chartRows, matrixHeight: Math.max(1, height - 1 - noteRows - (chartRows > 0 ? chartRows + 1 : 0)) };
+  const extraReadRows = Math.max(0, readRows - 1);
+  const chartRows = charted ? matrixChartRows(width, height, count, matrixWidth, noteRows + extraReadRows) : 0;
+  return { chartRows, matrixHeight: Math.max(1, height - 1 - noteRows - (chartRows > 0 ? chartRows + 1 + extraReadRows : 0)) };
 }
 
 export function buildMatrixPairHistory(

@@ -1,4 +1,4 @@
-import { resolveAssetDisplayKind } from "../market-data/market/format";
+import { quoteFormatOptions, resolveAssetDisplayKind } from "../market-data/market/format";
 import { hasValidQuoteObservationTime } from "../market-data/quotes/freshness";
 import { getActiveQuoteDisplay, getRegularSessionDisplay } from "../market-data/market/status";
 import type { HistorySession } from "../types/price-history";
@@ -293,6 +293,9 @@ export function baseSecuritySeries(
   const fieldLabel = field.id === "market.volume" && volumeBasis ? INDEX_MEMBERS_VOLUME_LABEL
     : yieldIndex ? field.id === "market.ohlcv" ? "Yield" : `${field.shortLabel} Yield` : field.seriesLabel ?? field.shortLabel;
   const priceIssues = valuationPriceIssues(financials, spec.source, currencies);
+  // A listing whose tick is finer than its currency's minor unit (an HKEX fund's 0.002) prints its prices to the tick.
+  const listingTickTable = marketField && field.unitGroup === "price" && !unknownBondBasis
+    ? quoteFormatOptions(financials.quote).listingTickTable : undefined;
   // A source with closes only, such as a generic future, has flat bars (open,
   // high and low filled from the close): nothing to draw as candles.
   const closesOnly = marketField && points.length > 1
@@ -308,6 +311,7 @@ export function baseSecuritySeries(
     ...(statedUnit ? { statedUnit } : {}),
     priceAssetCategory: marketField && field.unitGroup === "price" && !unknownBondBasis
       ? financials.quote?.instrumentType || quoteMetadata?.instrumentType : undefined,
+    ...(listingTickTable ? { priceListingTickTable: listingTickTable } : {}),
     volumeUnit,
     ...(volumeBasis ? { volumeBasis } : {}),
     ...(priceIssues.length ? { valuationPriceIssues: priceIssues } : {}),

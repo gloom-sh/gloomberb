@@ -968,7 +968,11 @@ legend runs short of width, a curve's caption gives way before any series
 name does. A series read against the right axis of a panel whose other
 series read against the left says so after its value, dim: `51.57 USD / troy
 oz -2.13% (right axis)`; names lose words before the note goes, and it gives
-way, to the tooltip, only where every name is down to its first word. In G, prices in one unit an order of magnitude apart (silver beside
+way, to the tooltip, only where every name is down to its first word. A
+price axis leads each label with its currency's sign (`$5K`, `HK$12`), so
+two scales in different currencies tell themselves apart without the note
+or their colours; a currency whose sign is its code (CHF) stays bare. A line
+drawn beside candles shows a line in the legend, not the candles' dot. In G, prices in one unit an order of magnitude apart (silver beside
 gold) take an axis each: the smaller goes right, with what is drawn in its
 price. Each is read at the median of its loaded bars, and the split is kept
 for that set of prices, so the axes never trade places on a new high or a
@@ -1061,6 +1065,10 @@ header, with the detail's height.
   ticker or portfolio yet, or a detail that replaces the tabs by design.
   A conditional strip is listed with its reason in
   `src/architecture/pane-tabs-allowlist.json`, which a test holds.
+- In the terminal the active tab and the chosen segment are written between
+  brackets (`[DeFi]`, `[1Y]`) besides their weight and colour, so a plain
+  copy of the screen or a screen reader says which is open. `Tabs` and
+  `SegmentedControl` do it; a pane drawing its own choice row does the same.
 - A tab or filter change that reloads keeps the query bar and figures where
   they are; only the body below them waits. Pass the state to the table
   (`DataTableView`/`DataTableStackView` `status`) instead of wrapping the

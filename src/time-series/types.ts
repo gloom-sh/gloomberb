@@ -244,6 +244,12 @@ export interface ResolvedSeries {
   /** Source instrument category used only for monetary market-price precision. */
   priceAssetCategory?: string;
   /**
+   * The tick table the price's listing trades on, where its tick is finer than
+   * its currency's minor unit (`AssetDisplayContext.listingTickTable`): an HKEX
+   * fund's HK$3.978 keeps its third decimal in the legend and on the axis.
+   */
+  priceListingTickTable?: "hkex-reduced" | "hkex";
+  /**
    * The decimals a value worked out from prices (a formula, a spread, a price
    * over an FX rate) prints at: the most its legs print, from two to four.
    */

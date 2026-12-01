@@ -2,7 +2,7 @@ import type { PricePoint, Quote } from "../types/financials";
 import { pricePointIntegrity, pricePointOpenWithheld } from "../utils/price-history-integrity";
 import { isQuoteStaleForCurrentSession } from "../market-data/quotes/freshness";
 import { getRegularSessionBarClose } from "../market-data/market/status";
-import { activeUsMarketSession, latestRegularSessionClose, sessionCalendarTimeZone } from "../market-data/market/freshness";
+import { activeUsMarketSession, latestRegularSessionClose, regularSessionCloseOn, sessionCalendarTimeZone } from "../market-data/market/freshness";
 import { quoteTradingDay } from "../market-data/quotes/day-range";
 import { quoteFutureToleranceMs } from "../market-data/quotes/clock";
 import { hasLikelyQuoteUnitMismatch } from "../utils/currency-units";
@@ -308,6 +308,18 @@ export function liveQuoteObservation(
   return { time: quoteTime, price: quotePrice };
 }
 
+/**
+ * A quote at its venue's nominal price (Quote.nominalPrice, an HKEX counter
+ * nothing traded on): that session's close, at its bell, though its last trade
+ * was days before. Null for any other quote, and before that bell.
+ */
+function nominalSessionClose(quote: Quote, venue: string | undefined, now: number): { time: number; sessionStart: number; price: number } | null {
+  const session = quote.nominalPrice?.session;
+  if (!session || !Number.isFinite(quote.price) || quote.price <= 0) return null;
+  const time = regularSessionCloseOn(venue, session);
+  return time != null && time <= now ? { time, sessionStart: Date.parse(`${session}T00:00:00Z`), price: quote.price } : null;
+}
+
 export function appendLiveQuotePoint(
   points: PricePoint[],
   quote: Quote | null | undefined,
@@ -326,6 +338,18 @@ export function appendLiveQuotePoint(
     ? CHART_RESOLUTION_STEP_MS[options.resolution] >= DAY_MS
     : latestInterval >= MIN_CALENDAR_BAR_INTERVAL_MS;
   const venue = (options.mode === "ohlc" ? options.exchange : undefined) || quote.listingExchangeName || quote.exchangeName;
+  // A nominal price is its session's close: a daily or longer chart ends on it, as `quote` and history read the
+  // session, unless a bar of that session or later already holds it. Its last trade is no live price.
+  const nominal = calendarBars ? nominalSessionClose(quote, venue, now) : null;
+  if (nominal) {
+    if (latestTime >= nominal.sessionStart) return points;
+    if (hasLikelyQuoteUnitMismatch({ currency: quote.currency, price: latest.close }, { currency: quote.currency, price: nominal.price })) return points;
+    // A candle of the week or month the session is in closes on it; any other chart takes it as a point of its own.
+    if (options.mode === "ohlc" && quoteBelongsToLatestBar(latestTime, nominal.time, options.resolution, venue)) {
+      return [...points.slice(0, -1), mergeQuoteIntoLatestBar(latest, nominal.price)];
+    }
+    return [...points, { date: new Date(nominal.time), close: nominal.price, sessionClose: true }];
+  }
   const membership = !calendarBars && options.mode === "ohlc"
     ? intradayQuoteMembership(quote, venue, options.extendedHours === true) : { time: quote.lastUpdated };
   if (!membership) return points;

@@ -281,7 +281,7 @@ export async function renderDesktopShot({
   watermark?: string | null;
   /** Draw the dated status line in the capture's footer. Reports and `--no-status` leave it out. */
   statusLine?: boolean;
-  /** No `--height` was asked for: a pane that fits its rows (FUT) grows to show them all. */
+  /** No `--height` was asked for: a pane that fits its rows (FUT) grows to show them all, and any pane a chart the bottom edge cuts. */
   fitRows?: boolean;
   /** A pane whose reader has a page open grows to show all of its text (a report's, which saves no image). */
   fitReader?: boolean;
@@ -367,6 +367,8 @@ export async function renderDesktopShot({
       payload.maxHeightCells = maxHeightCells ?? shotMaxHeightCells(scale ?? 1);
       payload.fitRoles = fitRoles;
     }
+    // A chart the body's bottom edge would cut grows a picture of any pane by the rows it needs.
+    if (fitRows && captureImage) payload.fitChartsHeightCells = maxHeightCells ?? shotMaxHeightCells(scale ?? 1);
     // Loads while the page renders.
     const report = payload.statusLine ? reportShotFreshness(resolved, loadModel) : undefined;
     // The same load says whether the report is complete, with or without a status line.

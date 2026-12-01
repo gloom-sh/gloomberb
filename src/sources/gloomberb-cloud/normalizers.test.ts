@@ -73,6 +73,42 @@ test("an HKEX stock's half-cent close prints whole in its quote, its move and it
   expect([price(5.33), price(25.32)]).toEqual(["HK$5.33", "HK$25.32"]);
 });
 
+test("a price nothing traded at stays nominal through the merge and the canonical quote, and a quote after a trade drops it", () => {
+  // 9046:HKEX at Mon 30 Nov's nominal close: DES read STALE where `quote` read NO TRADES.
+  const raw: CloudQuotePayload = {
+    symbol: "9046", currency: "USD", instrumentType: "ETF", exchangeName: "HKEX", listingExchangeName: "HKEX",
+    price: 0.4979, previousClose: 0.516, change: -0.0181, changePercent: -3.5078, changeSessionDate: "2026-11-30",
+    lastUpdated: Date.parse("2026-11-13T08:08:00Z"), stale: true, marketState: "CLOSED",
+    nominalPrice: { session: "2026-11-30", lastTraded: "2026-11-13" },
+    providerId: "gloomberb-cloud", dataSource: "delayed", sessionConfidence: "explicit",
+  };
+  const now = Date.parse("2026-12-01T09:00:00Z");
+  const contribution = normalizeQuoteContribution(JSON.parse(JSON.stringify(mapQuote(raw))))!;
+  const nominal = { session: "2026-11-30", lastTraded: "2026-11-13" };
+  expect(resolveCanonicalQuote({ "gloomberb-cloud": contribution }, now).quote?.nominalPrice).toEqual(nominal);
+  const merged = mergeQuoteContribution(contribution, { ...contribution, lastUpdated: contribution.lastUpdated + 1 });
+  expect(resolveCanonicalQuote({ "gloomberb-cloud": merged }, now).quote?.nominalPrice).toEqual(nominal);
+  const { nominalPrice: _nominal, ...traded } = contribution;
+  expect(mergeQuoteContribution(contribution, { ...traded, price: 0.51, lastUpdated: now }).nominalPrice).toBeUndefined();
+  // A malformed one is none.
+  expect(mapQuote({ ...raw, nominalPrice: { session: "30 Nov", lastTraded: null } } as unknown as CloudQuotePayload).nominalPrice).toBeUndefined();
+});
+
+test("a coin's move prints at its price's decimals, never the float tail of a computed difference", () => {
+  // TON-USD at $0.9872 moved +0.01000001 between two composite prices: DES printed it whole.
+  const quote = mapQuote({
+    symbol: "TON-USD", currency: "USD", instrumentType: "CRYPTOCURRENCY", price: 0.9872, previousClose: 0.9772,
+    change: 0.01000001, changePercent: 1.0233, lastUpdated: Date.parse("2026-12-01T06:02:00Z"),
+    providerId: "gloomberb-cloud", dataSource: "live", stale: false, sessionConfidence: "explicit",
+  });
+  const live = liveQuoteFormatOptions(quote, "USD");
+  expect([formatMarketPriceWithCurrency(quote.price, "USD", live), formatMarketChangeWithCurrency(quote.change, "USD", live, quote.price)])
+    .toEqual(["$0.9872", "+$0.0100"]);
+  // A half-yen trade after whole-yen closes keeps its half yen in the move: only a coin's move is held to its price's decimals.
+  const yen = { ...liveQuoteFormatOptions({ instrumentType: "EQUITY", price: 1234.5, previousClose: 1234 }, "JPY") };
+  expect(formatMarketChangeWithCurrency(0.5, "JPY", yen, 1234.5)).toBe("+¥0.5");
+});
+
 test("intraday boundaries use venue time or explicit UTC while daily dates stay UTC calendar dates", () => {
   const winter = new Date("2026-01-15T01:02:03.456Z");
   const summer = new Date("2026-07-15T01:02:03.456Z");

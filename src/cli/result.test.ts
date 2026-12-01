@@ -539,6 +539,44 @@ test("plain text keeps every column with a dash in the empty cells, and JSON, CS
     "Banxico Interest Rate Decision  —         6.50%",
   ]);
   for (const format of ["json", "csv", "ndjson"] as const) expect(print(true, format)).toBe(print(false, format));
+
+  // A narrow table leaves a `stackRows: 0` and an `optional` column out: it names them under itself, and plain prints them under every row.
+  const protocols = [{ name: "Aave", tvl: "26.1B", fees: "1.13M", chain: "Ethereum" }, { name: "Lido", tvl: "24.0B", fees: "2.40M", chain: "Multi" }];
+  const narrow = {
+    columns: [
+      { key: "name", header: "Protocol" },
+      { key: "tvl", header: "TVL USD", align: "right" as const },
+      { key: "fees", header: "Fees 24h USD", align: "right" as const, stackRows: 0 },
+      { key: "chain", header: "Chain", optional: true },
+    ],
+    rows: (data: typeof protocols) => data,
+  };
+  const printNarrow = (plain: boolean) => {
+    setCliPlainOverride(plain);
+    setCliColorEnabledOverride(false);
+    setCliWidthOverride(24);
+    try {
+      return serializeCliResult({ data: protocols }, baseOptions, narrow).split("\n");
+    } finally {
+      setCliPlainOverride(null);
+      setCliColorEnabledOverride(null);
+      setCliWidthOverride(null);
+    }
+  };
+  expect(printNarrow(false)).toEqual([
+    "Protocol  TVL USD",
+    "────────  ───────",
+    "Aave        26.1B",
+    "Lido        24.0B",
+    "Not shown at this width:",
+    "Fees 24h USD, Chain",
+    "(--plain lists every",
+    "column)",
+  ]);
+  const plainLines = printNarrow(true);
+  expect(plainLines.filter((line) => line.includes("Fees 24h USD"))).toHaveLength(2);
+  expect(plainLines.filter((line) => line.includes("Chain"))).toHaveLength(2);
+  expect(plainLines.join("\n")).not.toContain("Not shown");
 });
 
 test("a CSV or NDJSON export a --limit cut says so: CSV in a closing note line, NDJSON on stderr, rows alone on stdout", async () => {

@@ -1,9 +1,10 @@
 import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
 import { TrendingSummary } from "../attention/trending";
 import { fundFactOverviewFields } from "../sec/fund-facts";
+import { fundFactsKey } from "../sec/fund-abroad";
+import { mayBeUsEquityOrFundTicker } from "../../../utils/sec";
 import { useFundFacts } from "../sec/fund-facts-view";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
-import { mayBeUsEquityOrFundTicker } from "../../../utils/sec";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../shared/research-trading";
 import { instrumentFromTicker } from "../../../market-data/request-types";
 import { useCallback, useMemo, type ReactNode } from "react";
@@ -15,7 +16,7 @@ import { PriceReturnStrip } from "../../../components/price-performance";
 import { t } from "../../../i18n";
 import { useChartQueries, useFxRateObservations, useNoQuoteEnding, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../market-data/hooks";
 import { noQuoteLastTradeNote } from "../../../tickers/listing-fate";
-import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
+import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions, quoteFormatOptions } from "../../../market-data/market/format";
 import { priceSeriesUnit } from "../../../market-data/market/index-level";
 import {
   exchangeShortName,
@@ -275,19 +276,22 @@ function ResolvedOverviewTab({
     routingVenue && routingVenue !== listingVenue ? `route ${routingVenue}` : "",
   ].filter((part) => part.length > 0);
 
-  // A US-listed fund's facts (fee, NAV, premium, net assets) stand where a company's fundamentals would; each opens ETF.
+  // A fund's facts (fee, NAV, premium, net assets) stand where a company's fundamentals would; each opens ETF. They are
+  // asked for as ETF asks: a US-listed fund by its ticker, one abroad that Gloom has facts for (3046:HKEX) by its listing.
   const instrumentKind = resolveTickerInstrumentKind(ticker, financials);
-  const fundFactsSymbol = instrumentKind === "fund" && mayBeUsEquityOrFundTicker(ticker) ? ticker.metadata.ticker : null;
+  const fundFactsSymbol = instrumentKind === "fund" ? fundFactsKey(ticker) : null;
+  // Bond figures (SEC yield, duration) are a US-listed fund's.
+  const usFund = !!fundFactsSymbol && mayBeUsEquityOrFundTicker(ticker);
   const fundFactsResource = useFundFacts(fundFactsSymbol);
   const fundFacts = fundFactsResource.data?.payload;
   // With --tax-rate: on the sponsor's SEC yield, else the distribution yield fundamentals states, as `fundamentals` reads it.
   const taxEquivalent = useOverviewTaxEquivalent({
     symbol: ticker.metadata.ticker,
     tax,
-    bond: !fundFactsSymbol ? null : fundFacts ? (fundFacts.covered ? fundFacts.bond ?? null : null)
+    bond: !usFund ? null : fundFacts ? (fundFacts.covered ? fundFacts.bond ?? null : null)
       : fundFactsResource.loading ? undefined : null,
     // A stock, or a fund listed abroad, has no bond figures to read, and says why once its quote says what it is.
-    noBondFigures: !financials?.quote ? null : instrumentKind !== "fund" ? "not-a-fund" : !fundFactsSymbol ? "listed-abroad" : null,
+    noBondFigures: !financials?.quote ? null : instrumentKind !== "fund" ? "not-a-fund" : !usFund ? "listed-abroad" : null,
     distribution: distributionBasis(financials?.fundamentals?.dividendYield, financials?.fundamentals?.dividendYieldBasis === "trailing" ? "trailing" : "forward"),
   });
   const taxFields = taxEquivalent ? taxEquivalentFields(taxEquivalent) : [];
@@ -327,6 +331,8 @@ function ResolvedOverviewTab({
     axis: "right",
     panelId: "price",
     timeBasis: chartTimeZone ? { kind: "market", timeZone: chartTimeZone } : undefined,
+    // Its labels keep the listing's tick, as the quote above does (HK$3.978 for an HKEX fund).
+    ...(yieldIndex || unknownHistoryBasis ? {} : { priceListingTickTable: quoteFormatOptions(quote).listingTickTable }),
   });
   // Each horizon runs from the daily close on its start date to the headline's close, as CMP and `history` measure
   // it; the chart's weekly bars stand in until the daily ones are in. Bars and the quote are dated on the listing's clock.

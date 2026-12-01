@@ -303,6 +303,18 @@ function resolveTabValue(input: unknown, tabs: TabItem[]): string | null {
   return null;
 }
 
+/**
+ * A terminal tab's text: its label between blanks, the active one between
+ * brackets, so the strip says which tab is open in its words as well as its
+ * weight and colour (a screen reader or a plain copy of the screen has only
+ * the words). A dense tab has no blank before its label, so its brackets take
+ * two more cells.
+ */
+function terminalTabText(label: string, active: boolean, dense: boolean): string {
+  if (active) return dense ? `[${label}] ` : `[${label}]`;
+  return dense ? `${label} ` : ` ${label} `;
+}
+
 function tabWidth(
   tab: TabItem,
   active: boolean,
@@ -310,7 +322,7 @@ function tabWidth(
   dense = false,
 ): number {
   const showClose = !!tab.onClose && (closeMode === "always" || active);
-  return displayWidth(tab.label) + (dense ? 1 : 2) + (showClose ? 2 : 0);
+  return displayWidth(terminalTabText(tab.label, active, dense)) + (showClose ? 2 : 0);
 }
 
 function OpenTuiTabs({
@@ -575,7 +587,7 @@ function OpenTuiTabs({
         const active = tab.value === activeValue;
         const hovered = (hoveredValue === tab.value || dragTargetValue === tab.value) && !tab.disabled;
         const focusedActive = focused && active;
-        const tabWidth = tabWidths[index] ?? displayWidth(tab.label) + 2;
+        const tabWidth = tabWidths[index] ?? displayWidth(terminalTabText(tab.label, active, dense));
         const showClose = !!tab.onClose && (closeMode === "always" || active);
         const attributes = (active ? TextAttributes.BOLD : 0)
           | (
@@ -634,7 +646,7 @@ function OpenTuiTabs({
               onMouseDown={selectTab}
               selectable={onReorder ? false : undefined}
             >
-              {dense ? `${tab.label} ` : ` ${tab.label} `}
+              {terminalTabText(tab.label, active, dense)}
             </Text>
             {showClose && (
               <Text

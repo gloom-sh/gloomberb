@@ -422,7 +422,7 @@
           {
             "code": "CRYP",
             "name": "Crypto",
-            "description": "Top crypto assets by market cap with live prices, 7D, 30D and 1Y returns, volume and market cap, stablecoin supply, and DeFi TVL by protocol and chain."
+            "description": "Top crypto assets by market cap with live prices, 7D, 30D and 1Y returns, volume and market cap, stablecoin supply, DeFi TVL by protocol and chain, and each protocol's fees and revenue."
           },
           {
             "code": "ETFF",
@@ -627,7 +627,7 @@
           {
             "code": "ETF",
             "name": "Fund Facts",
-            "description": "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT."
+            "description": "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT. Hong Kong's spot bitcoin and ether ETFs get their issuers' figures; another fund listed abroad, its issuer's page."
           },
           {
             "code": "DISC",

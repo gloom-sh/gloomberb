@@ -19,6 +19,7 @@ import {
   formatCompositeAxisValue,
   formatCompositeCursorValue,
   formatCompositePinnedStamp,
+  formatCompositeSeriesValue,
 } from "./format";
 import { compositeAxisLabelWidth } from "./panel-labels";
 import { renderCompositeAxisText } from "./text-renderer";
@@ -480,6 +481,27 @@ describe("composite chart scene", () => {
     expect(main?.lastPrice?.yRatio)
       .toBe(projectCompositeValue(102, main!.axes.left!));
     expect(volumePanel?.lastPrice).toBeUndefined();
+  });
+
+  test("a listing that trades on a finer tick than its currency's keeps it in the legend, the cursor and the last-price tag", () => {
+    // 3046:HKEX trades in steps of HK$0.002 under HK$10, as its quote prints it: HK$3.978, never HK$3.98.
+    const hkFund = (priceListingTickTable?: "hkex-reduced") => series({
+      id: "price",
+      unit: "HKD",
+      unitGroup: "currency",
+      dataShape: "ohlcv",
+      observationKind: "market",
+      ...(priceListingTickTable ? { priceListingTickTable } : {}),
+      points: [point("2026-11-27", 3.892), point("2026-11-30", 3.978)],
+    });
+    const axis = (price: ReturnType<typeof hkFund>) => buildCompositeChartScene([price], [{ id: "main" }], { width: 80, height: 12 })!.panels[0]!.axes.left!;
+    const ticked = hkFund("hkex-reduced");
+    expect(formatCompositeSeriesValue(3.978, ticked)).toBe("HK$3.978");
+    expect(formatCompositeCursorValue(3.978, axis(ticked))).toBe("HK$3.978");
+    // A line on its currency's cents alone keeps two decimals.
+    const cents = hkFund();
+    expect(formatCompositeSeriesValue(3.978, cents)).toBe("HK$3.98");
+    expect(formatCompositeCursorValue(3.978, axis(cents))).toBe("HK$3.98");
   });
 
   test("uses as-of values across mixed-frequency dates without looking ahead", () => {

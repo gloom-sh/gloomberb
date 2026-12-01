@@ -11,6 +11,8 @@ export interface RealizedChartInput {
   windows: readonly number[];
   /** What the price panel reads in: the quote's currency, or points for an index (`priceSeriesUnit`). */
   priceUnit: string;
+  /** The tick table the listing trades on, so its prices print to the tick as its quote does (`quoteFormatOptions`). */
+  priceListingTickTable?: ResolvedSeries["priceListingTickTable"];
   iv: IvChartReference | null;
 }
 
@@ -30,6 +32,7 @@ export function realizedChartSeries(input: RealizedChartInput, colors: readonly 
   series.push(pricePointsToResolvedSeries(input.history, {
     id: "price", label: "Price", unit: input.priceUnit, color: priceColor, panelId: "price", style: "line",
     timeBasis: { kind: "market", timeZone: "UTC", cadenceMs: 86_400_000 },
+    ...(input.priceListingTickTable ? { priceListingTickTable: input.priceListingTickTable } : {}),
   }));
   return series;
 }

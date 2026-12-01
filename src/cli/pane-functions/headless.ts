@@ -26,7 +26,7 @@ import type {
   HeadlessSeriesResult,
   HeadlessSnapshotResult,
 } from "../../types/plugin";
-import { cliStyles, renderSection, renderStats, renderTable, wrapToTerminal } from "../../utils/cli-output";
+import { cliPlainEnabled, cliStyles, renderSection, renderStats, renderTable, wrapToTerminal } from "../../utils/cli-output";
 import { humanizeCliKey } from "../result";
 import {
   exportEntriesTable,
@@ -583,13 +583,16 @@ function seriesValue(series: HeadlessSeries, value: number | null): string {
 
 const blankText = (text: string) => text === "" || text === MISSING_VALUE;
 
-/** The columns the text prints: an `omitWhenEmpty` one blank in every row, or an `omitWhenSame` one every row prints alike, leaves. */
+/**
+ * The columns the text prints: an `omitWhenEmpty` one blank in every row, or an `omitWhenSame` one every row prints alike, leaves.
+ * Plain output keeps every column (`--plain` promises it), a blank one with its dashes.
+ */
 function withoutFillerColumns(
   rows: readonly HeadlessPaneRow[],
   columns: HeadlessPaneColumn[],
   cell: (row: HeadlessPaneRow, column: HeadlessPaneColumn) => string,
 ): HeadlessPaneColumn[] {
-  if (!columns.some((column) => column.omitWhenEmpty || column.omitWhenSame)) return columns;
+  if (cliPlainEnabled() || !columns.some((column) => column.omitWhenEmpty || column.omitWhenSame)) return columns;
   return columns.filter((column) => {
     if (!column.omitWhenEmpty && !column.omitWhenSame) return true;
     const texts = rows.map((row) => cell(row, column).trim());

@@ -316,10 +316,10 @@ function createFundHeadless(dependencies: FundHeadlessDependencies = defaultFund
   return {
     shape: "bundle",
     freshness: { source: "Fund sponsors and SEC EDGAR", status: "not-a-feed", basis: "published fund data" },
-    argument: { kind: "ticker", placeholder: "ticker", description: "US-listed fund ticker. A fund listed abroad gets its issuer's page.",
+    argument: { kind: "ticker", placeholder: "ticker", description: "Fund ticker: US-listed, or Hong Kong's spot bitcoin and ether ETFs (3046:HKEX), which get their issuers' figures. Another fund listed abroad gets its issuer's page.",
       examples: TAX_RATE_EXAMPLES.slice(0, 2) },
     options: [limitOption({ aliases: ["count", "rows"], description: "Maximum recent fund filings.", defaultValue: 50, maximum: 200 }), ...TAX_RATE_OPTIONS],
-    discovery: { limitations: ["Fund facts cover the sponsors Gloom collects; other funds point to their SEC filings."] },
+    discovery: { limitations: ["Fund facts cover the sponsors Gloom collects and Hong Kong's spot bitcoin and ether ETFs; other funds point to their SEC filings or issuer's page."] },
     describe: (args) => `ETF | ${args.symbols[0]}`,
     async load(args, ctx) {
       const symbol = args.symbols[0]!;

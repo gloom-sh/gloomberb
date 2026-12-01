@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../utils/format";
 import { formatDay } from "../../../components/ui/day-cell";
 import type { CryptoAssetKind, CryptoMarketAsset, CryptoPeg } from "../../../api-client/crypto-markets";
 import type { DataTableColumn } from "../../../components";
-import { getTableWidth } from "../../../components/ui/table-layout";
+import { getTableWidth, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
 import { delayedFeedLagMs } from "../../../market-data/market/freshness";
 import { quoteSourceName } from "../../../market-data/quotes/export-identity";
@@ -125,7 +125,7 @@ export interface CryptoRow extends CryptoRowSupply {
 /** The board's price that is no one exchange's: several blended by the source. */
 const COMPOSITE_PRICE_VENUE = "composite";
 /** An extreme whose exchanges' own candles the server is still reading: the board's refresh brings them. */
-const CHECKING_EXCHANGES = "checking";
+export const CHECKING_EXCHANGES = "checking";
 /** An extreme none of the exchanges read reached. */
 const OTHER_EXCHANGE = "other exchange";
 
@@ -614,7 +614,8 @@ const MAX_NAME_WIDTH = 24;
  * Optional columns leave in a fixed order as the pane narrows (1Y, then the
  * sparkline, 30D, volume and the name); the name takes what width is left.
  * The stablecoin tab adds the supply columns only `withSupply`, so a supply
- * outage leaves the price columns as they are.
+ * outage leaves the price columns as they are. The table names the columns
+ * left out above its header.
  */
 export function buildCryptoColumns(width: number, kind: CryptoAssetKind = "coin", withSupply = false): CryptoColumn[] {
   const specs = kind !== "stablecoin" ? COLUMN_SPECS : withSupply ? STABLECOIN_SUPPLY_COLUMN_SPECS : STABLECOIN_COLUMN_SPECS;
@@ -630,8 +631,9 @@ export function buildCryptoColumns(width: number, kind: CryptoAssetKind = "coin"
   }
   const columns = visible();
   const spare = Math.max(0, width - getTableWidth(columns));
-  return columns.map(({ optional: _optional, ...column }) =>
-    column.id === "name"
-      ? { ...column, width: Math.min(MAX_NAME_WIDTH, column.width + spare) }
-      : column);
+  const column = ({ optional: _optional, ...rest }: CryptoColumnSpec): CryptoColumn => rest;
+  return markHiddenTableColumns(specs.map(column), columns.map(column).map((entry) =>
+    entry.id === "name"
+      ? { ...entry, width: Math.min(MAX_NAME_WIDTH, entry.width + spare) }
+      : entry));
 }
