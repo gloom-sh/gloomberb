@@ -20,9 +20,11 @@ on:
       - "electrobun.config.ts"
       - "patches/electrobun-devkit@*.patch"
       - "scripts/electrobun-toolchain.*"
+      - "scripts/electrobun-url-open-relay.ts"
       - "scripts/patch-electrobun-devkit.ts"
       - "scripts/desktop-measure/**"
       - "src/renderers/electrobun/bun/window/**"
+      - "src/renderers/electrobun/native/**"
 
 concurrency:
   group: desktop-shell-check-${{ github.ref }}

@@ -370,7 +370,7 @@ index 807fd20e2..9f8bc899e 100644
  	type?: "normal";
  	label?: string;
 diff --git a/api/sdks/main/proc/native.ts b/api/sdks/main/proc/native.ts
-index 449853c5b..1a5cee413 100644
+index 449853c5b..70ce1929e 100644
 --- a/api/sdks/main/proc/native.ts
 +++ b/api/sdks/main/proc/native.ts
 @@ -74,9 +74,11 @@ import {
@@ -494,7 +494,102 @@ index 449853c5b..1a5cee413 100644
  	},
  	{
  		args: [FFIType.u32],
-@@ -3707,23 +3738,6 @@ const contextMenuHandler = new JSCallback(
+@@ -3032,18 +3063,84 @@ if (native) native_.symbols.setJSUtils(getMimeType, getHTMLForWebviewSync);
+ // Skipped when running without FFI (carrot mode).
+ const globalShortcutHandlers = new Map<string, () => void>();
+ 
+-if (native) {
+-	const urlOpenCallback = new JSCallback(
+-		(urlPtr) => {
+-			const url = ffiCStringToString(urlPtr);
+-			const handler = electrobunEventEmitter.events.app.openUrl;
+-			const event = handler({ url });
+-			electrobunEventEmitter.emitEvent(event);
+-		},
+-		{ args: [FFIType.cstring], returns: "void", threadsafe: true },
++// An open-url that comes before anything listens, as the link that started
++// the app can, is held for the first listener instead of being lost.
++const heldOpenUrls: string[] = [];
++
++function emitOpenUrl(url: string) {
++	if (electrobunEventEmitter.listenerCount("open-url") === 0) {
++		heldOpenUrls.push(url);
++		return;
++	}
++	const handler = electrobunEventEmitter.events.app.openUrl;
++	electrobunEventEmitter.emitEvent(handler({ url }));
++}
++
++electrobunEventEmitter.on("newListener", (eventName: string | symbol) => {
++	if (eventName !== "open-url" || heldOpenUrls.length === 0) return;
++	// Once the listener being added is in place.
++	queueMicrotask(() => {
++		for (const url of heldOpenUrls.splice(0)) emitOpenUrl(url);
++	});
++});
++
++/**
++ * The native wrapper hands its URL handler a string it frees as soon as the
++ * handler returns, and a threadsafe callback reads its arguments later, on
++ * this thread: the link that started the app (kept in a list that is freed
++ * when setURLOpenHandler returns) arrived as whatever had reused the memory.
++ * The app builds a relay beside the wrapper that copies the string before
++ * returning; this callback reads the copy and frees it.
++ */
++const URL_OPEN_RELAY_LIBRARY = "liburl-open-relay.dylib";
++// Both stay referenced for as long as the native side may call them.
++let urlOpenRelay: ReturnType<typeof loadURLOpenRelay> | null = null;
++let urlOpenCallback: JSCallback | null = null;
++
++function registerURLOpenHandler() {
++	try {
++		urlOpenRelay = loadURLOpenRelay();
++	} catch (error) {
++		console.error(
++			`[electrobun] ${URL_OPEN_RELAY_LIBRARY} did not load, so a link that starts the app may arrive unreadable:`,
++			error instanceof Error ? error.message : String(error),
++		);
++	}
++	const relay = urlOpenRelay;
++	const handlerAddress = relay?.symbols.url_open_relay_handler_address() ?? null;
++	if (!relay || !handlerAddress) {
++		urlOpenCallback = new JSCallback(
++			(urlPtr) => emitOpenUrl(ffiCStringToString(urlPtr)),
++			{ args: [FFIType.cstring], returns: "void", threadsafe: true },
++		);
++		native_.symbols.setURLOpenHandler(urlOpenCallback);
++		return;
++	}
++	const { symbols } = relay;
++	urlOpenCallback = new JSCallback(
++		(copy) => {
++			if (!copy) return;
++			const url = new CString(copy).toString();
++			symbols.url_open_relay_free(copy);
++			emitOpenUrl(url);
++		},
++		{ args: [FFIType.ptr], returns: "void", threadsafe: true },
+ 	);
++	symbols.url_open_relay_set_target(urlOpenCallback);
++	native_.symbols.setURLOpenHandler(handlerAddress);
++}
++
++function loadURLOpenRelay() {
++	return tryDlopenCandidates(URL_OPEN_RELAY_LIBRARY, {
++		url_open_relay_set_target: { args: [FFIType.function], returns: FFIType.void },
++		url_open_relay_handler_address: { args: [], returns: FFIType.ptr },
++		url_open_relay_free: { args: [FFIType.ptr], returns: FFIType.void },
++	});
++}
++
++if (native) {
+ 	if (process.platform === "darwin") {
+-		native_.symbols.setURLOpenHandler(urlOpenCallback);
++		registerURLOpenHandler();
+ 	}
+ 
+ 	const appReopenCallback = new JSCallback(
+@@ -3707,23 +3804,6 @@ const contextMenuHandler = new JSCallback(
  	},
  );
  

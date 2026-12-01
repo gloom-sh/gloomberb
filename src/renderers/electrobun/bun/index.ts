@@ -81,11 +81,9 @@ void ensureInstallRecords({
   channelRoot: () => Updater.appDataFolder(),
 });
 
-function readOpenUrlEvent(event: unknown): string | null {
+function readOpenUrlEvent(event: unknown): unknown {
   const data = event && typeof event === "object" ? (event as { data?: unknown }).data : null;
-  if (!data || typeof data !== "object") return null;
-  const url = (data as { url?: unknown }).url;
-  return typeof url === "string" && url ? url : null;
+  return data && typeof data === "object" ? (data as { url?: unknown }).url : undefined;
 }
 
 const backend = new DesktopBackend();
@@ -96,10 +94,11 @@ Electrobun.events.on("context-menu-clicked", (event: unknown) => {
   backend.selectContextMenuItem(message);
 });
 
+// The SDK holds a link that comes before this listener, such as the one that
+// started the app, and hands it over now; the backend keeps it until the main
+// window can show it.
 Electrobun.events.on("open-url", (event: unknown) => {
-  const url = readOpenUrlEvent(event);
-  if (!url) return;
-  backend.openDeepLink(url);
+  backend.openDeepLink(readOpenUrlEvent(event));
 });
 
 const applicationMenuMayRun = createApplicationMenuGate();
