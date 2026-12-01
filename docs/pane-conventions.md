@@ -1194,7 +1194,11 @@ header, with the detail's height.
   saved with the pane or travel in a shared layout (a live conversation with
   an answer coming in, a transcript, a draft) goes in `usePaneSession` or
   `usePaneSessionState` (`src/state/pane-session.ts`): in memory, per pane,
-  released a moment after the pane closes.
+  released a moment after the pane closes. Another layout taking the screen
+  unmounts the pane and releases that memory too, so work that must outlive a
+  layout change (an answer coming in, the tool calls it runs) reports itself
+  with `SET_PANE_BUSY` while it runs: the layout change then takes the pane
+  along (`src/core/state/app/busy-panes.ts`), and only closing it ends the work.
 - Live data: gate timers, polls and streams on `usePaneVisible()` (app
   visible and pane not covered), not on focus; `useAppVisible()` is for work
   that must continue while the pane is covered. A covered pane keeps its

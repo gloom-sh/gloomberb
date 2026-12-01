@@ -2644,7 +2644,7 @@ The sources stay in the app until you share them. **Copy Answer with Source Link
 | `n` | Start a new conversation |
 | Left (or Left in an empty field) | List earlier conversations |
 
-Closing the pane keeps the conversation (opening it with a question starts a new one). The remaining daily questions show in the footer once 20 or fewer are left. At the limit the answer says how many questions you used and when the count resets, and on the free plan **Upgrade to Pro** (`$`) is beside it, for Pro's higher daily limit.
+Closing the pane keeps the conversation (opening it with a question starts a new one). An answer still coming in goes with you to another layout: switching layout tabs, a new or deleted layout, undo and redo, and Ask Gloom changing layouts itself take the Ask Gloom window along, with its conversation, draft and selection, so the answer keeps arriving and its tools act on the layout you are in. The window stays in that layout once the answer is done. Closing the window stops the answer, and Ask Gloom closing the floating windows leaves its own open. The remaining daily questions show in the footer once 20 or fewer are left. At the limit the answer says how many questions you used and when the count resets, and on the free plan **Upgrade to Pro** (`$`) is beside it, for Pro's higher daily limit.
 
 ### Asking about a pane
 

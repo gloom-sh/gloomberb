@@ -1,10 +1,11 @@
 import { apiClient } from "../../../../api-client";
 import type { RemoteControlHandler } from "../../../../remote/app-host";
-import type { AppState } from "../../../../state/app/context";
+import type { AppAction, AppState } from "../../../../state/app/context";
 import type { AppConfig } from "../../../../types/config";
 import { getCurrentPluginTarget } from "../../../current-target";
-import { ASKGSessionController, type ASKGControllerManifest } from "./controller";
+import { ASKGSessionController, type ASKGControllerManifest, type ASKGControllerOptions } from "./controller";
 import { createASKGRendererToolExecutor, loadASKGClientManifest } from "./host";
+import { isTurnRunning } from "./model";
 import { attachedPaneContext, type ASKGAttachedPane } from "./pane-attachment";
 import { ASKGUndoManager } from "./undo";
 import { buildASKGUserData } from "./user-data";
@@ -21,6 +22,8 @@ export interface ASKGPaneBindings {
   config: AppConfig;
   remoteHandler: RemoteControlHandler | null;
   getAppState: () => AppState;
+  /** The app's dispatch: an answer coming in is reported with it (`SET_PANE_BUSY`). */
+  dispatch: (action: AppAction) => void;
   /** The ticker open beside the pane and the pane's own id, read when a question is sent. */
   context: { symbol: string | null; paneId: string };
 }
@@ -38,9 +41,21 @@ export interface ASKGPaneSession {
   attached: { current: ASKGAttachedPane | null };
   /** Whether this pane has already looked for the conversation it showed before. */
   restored: boolean;
+  /** Whether the app was last told an answer is coming in (`SET_PANE_BUSY`). */
+  busy: boolean;
 }
 
-export function createASKGPaneSession(initial: ASKGPaneBindings): ASKGPaneSession {
+function reportBusy(session: ASKGPaneSession, busy: boolean): void {
+  if (session.busy === busy) return;
+  session.busy = busy;
+  session.bindings.dispatch({ type: "SET_PANE_BUSY", paneId: session.bindings.context.paneId, busy });
+}
+
+/** `controllerOptions` stands in for the cloud transport, the tool manifest or the executor. */
+export function createASKGPaneSession(
+  initial: ASKGPaneBindings,
+  controllerOptions: Partial<ASKGControllerOptions> = {},
+): ASKGPaneSession {
   const bindings = { ...initial };
   const attached: ASKGPaneSession["attached"] = { current: null };
   // Each call and each undo gets a fresh executor, so the tokens live here:
@@ -85,10 +100,17 @@ export function createASKGPaneSession(initial: ASKGPaneBindings): ASKGPaneSessio
         ...(userData ? { userData } : {}),
       };
     },
+    ...controllerOptions,
   });
-  return { controller, bindings, attached, restored: false };
+  const session: ASKGPaneSession = { controller, bindings, attached, restored: false, busy: false };
+  // While an answer comes in the pane is at work: a layout change takes it
+  // along rather than leaving it to be released with the answer in it.
+  controller.subscribe(() => reportBusy(session, isTurnRunning(controller.getState())));
+  return session;
 }
 
+/** The pane was closed: the answer coming in stops with it. */
 export function disposeASKGPaneSession(session: ASKGPaneSession): void {
   session.controller.dispose();
+  reportBusy(session, false);
 }
