@@ -124,9 +124,12 @@ export async function currencySeries(
   if (fromCloses === undefined) return { series, notice: `${unit.currency}/${target} daily closes unavailable; left in ${unit.currency}.` };
   const { points, missing } = convertPricePoints(series.points, { dayOf, divisor: unit.divisor, fromCloses, toCloses: toCloses ?? null });
   const raw = priceCurrency!.trim();
+  // A listing's tick table prices it in its own currency (an HKEX fund's HK$0.002): converted out of it, the
+  // prices take the target currency's usual decimals, never the listing's tick.
+  const { priceListingTickTable: _listingTick, ...converted } = series;
   return {
     series: {
-      ...series,
+      ...converted,
       points,
       unit: unitIn(series.unit, raw, target),
       ...series.rawUnit !== undefined ? { rawUnit: unitIn(series.rawUnit, raw, target) } : {},

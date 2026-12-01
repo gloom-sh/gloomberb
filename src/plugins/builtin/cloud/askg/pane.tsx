@@ -353,6 +353,7 @@ function AnswerFeedback({
                   variant="ghost"
                   compact
                   active={feedback?.reason === entry.reason}
+                  selected={feedback?.reason === entry.reason}
                   shortcut={entry.key}
                   onPress={() => onReason(entry.reason)}
                 />

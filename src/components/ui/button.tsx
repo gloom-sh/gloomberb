@@ -38,6 +38,14 @@ export interface ButtonProps {
   /** What it says while pending, such as "Retrying...". Without it the label stays. */
   pendingLabel?: string;
   active?: boolean;
+  /**
+   * One of a row of buttons that offers a choice, and whether it is the one
+   * chosen. The terminal writes the chosen one between brackets and every
+   * other one between blanks, so the row says which in its words, not only
+   * its fill, and keeps its width when the choice moves; the desktop says it
+   * to assistive technology. Leave it out on a button that is not a choice.
+   */
+  selected?: boolean;
   shortcut?: string;
   /**
    * The key that presses it, as a keycap on the desktop and the web only: for
@@ -109,6 +117,16 @@ function resolveButtonColors(variant: ButtonVariant, active: boolean, disabled: 
 }
 
 /**
+ * A terminal button's text: its label, between blanks unless compact. One of a
+ * row of choices (`selected` set) always has the two cells, the chosen one's
+ * as brackets.
+ */
+function terminalButtonText(label: string, compact: boolean, selected: boolean | undefined): string {
+  if (selected) return `[${label}]`;
+  return compact && selected === undefined ? label : ` ${label} `;
+}
+
+/**
  * A terminal button's label: bold when focused, and underlined too on a
  * filled button, whose fill does not change with focus.
  */
@@ -158,6 +176,7 @@ export function Button({
   pending = false,
   pendingLabel,
   active = false,
+  selected,
   shortcut,
   desktopShortcut,
   width,
@@ -185,7 +204,7 @@ export function Button({
         if (!inert) onPress?.();
       },
     },
-    metadata: { variant, active, shortcut, expanded, ...(remoteScope ? { scope: remoteScope } : {}) },
+    metadata: { variant, active, shortcut, expanded, ...(selected !== undefined ? { selected } : {}), ...(remoteScope ? { scope: remoteScope } : {}) },
   });
   const HostButton = useUiHost().Button as ComponentType<ButtonProps> | undefined;
   if (HostButton) {
@@ -200,6 +219,7 @@ export function Button({
         disabled={inert}
         pending={pending}
         active={active}
+        selected={selected}
         shortcut={shortcut ?? desktopShortcut}
         title={title}
         width={width}
@@ -234,7 +254,7 @@ export function Button({
         // A filled button's fill does not change with focus: its content carries the mark a label would.
         ? isFilledVariant(variant) ? markButtonContent(children, buttonLabelAttributes(variant, active, inert)) : children
         : <Text fg={palette.fg} attributes={buttonLabelAttributes(variant, active, inert)}>
-        {compact ? displayLabel ?? label : ` ${displayLabel ?? label} `}
+        {terminalButtonText(displayLabel ?? label, compact, selected)}
       </Text>}
       {shortcut && (
         <Text fg={buttonShortcutColor(palette, inert, colors)}>

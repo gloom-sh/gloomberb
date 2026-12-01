@@ -1068,7 +1068,11 @@ header, with the detail's height.
 - In the terminal the active tab and the chosen segment are written between
   brackets (`[DeFi]`, `[1Y]`) besides their weight and colour, so a plain
   copy of the screen or a screen reader says which is open. `Tabs` and
-  `SegmentedControl` do it; a pane drawing its own choice row does the same.
+  `SegmentedControl` do it, a row of `Button`s offering a choice does it
+  with `selected`, and a pressed `IconButton` reads `[+1]`; a pane drawing
+  its own choice row does the same. The brackets take the cells of the
+  blanks either side of the label, so a strip, dense or not, never moves
+  when the choice does.
 - A tab or filter change that reloads keeps the query bar and figures where
   they are; only the body below them waits. Pass the state to the table
   (`DataTableView`/`DataTableStackView` `status`) instead of wrapping the

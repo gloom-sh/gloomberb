@@ -43,6 +43,7 @@ export function WebButton({
   disabled = false,
   pending = false,
   active = false,
+  selected,
   shortcut,
   width,
   height,
@@ -62,6 +63,7 @@ export function WebButton({
       aria-keyshortcuts={ariaKeyShortcut(shortcut)}
       title={title}
       aria-expanded={expanded}
+      aria-pressed={selected}
       aria-busy={pending || undefined}
       disabled={disabled}
       onMouseDown={(event) => {

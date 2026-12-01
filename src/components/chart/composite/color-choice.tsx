@@ -183,7 +183,8 @@ export function ChartColorChoice({
             fg={disabled ? colors.textMuted : auto ? colors.selectedText : colors.textDim}
             attributes={auto ? TextAttributes.BOLD : 0}
           >
-            {" Auto "}
+            {/* Chosen, between brackets in the blanks' cells, as a segmented control writes its choice. */}
+            {auto ? "[Auto]" : " Auto "}
           </Text>
         </Box>
       )}

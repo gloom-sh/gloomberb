@@ -442,14 +442,16 @@ export function CriterionEditor({
           onMouseDown={() => setActive("value")}
           onSubmit={save}
         />
+        {/* The terminal's choices carry their own blank either side (the chosen one's as brackets), so they need no gap. */}
         {presets.length > 0 ? (
-          <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={isDesktopWeb ? 1 : 0} alignItems="center">
+          <Box flexDirection="row" flexWrap="wrap" columnGap={isDesktopWeb ? 1 : 0} rowGap={isDesktopWeb ? 1 : 0} alignItems="center">
             <Text fg={colors.textDim}>Quick:</Text>
             {presets.map((preset) => (
               <Button
                 key={preset.value}
                 label={preset.label}
                 variant={text.trim().toLowerCase() === preset.value.toLowerCase() ? "primary" : "ghost"}
+                selected={text.trim().toLowerCase() === preset.value.toLowerCase()}
                 compact
                 onPress={() => {
                   setText(preset.value);
@@ -460,13 +462,14 @@ export function CriterionEditor({
           </Box>
         ) : null}
         {field.id === "symbol" && watchlistNames.length > 0 ? (
-          <Box flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={isDesktopWeb ? 1 : 0} alignItems="center">
+          <Box flexDirection="row" flexWrap="wrap" columnGap={isDesktopWeb ? 1 : 0} rowGap={isDesktopWeb ? 1 : 0} alignItems="center">
             <Text fg={colors.textDim}>Watchlists:</Text>
             {watchlistNames.slice(0, 6).map((list) => (
               <Button
                 key={list}
                 label={list}
                 variant={text.trim().toLowerCase() === list.toLowerCase() ? "primary" : "ghost"}
+                selected={text.trim().toLowerCase() === list.toLowerCase()}
                 compact
                 onPress={() => {
                   setText(list);
