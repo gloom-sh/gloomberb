@@ -968,11 +968,16 @@ export interface ResultsStatementFill {
   fields: ResultsFillField[];
   /** The documents, the one each line was read from first: the row is dated by the earliest publication. */
   documents: StatementFilingDocument[];
-  /** Per line, its document index and location in the original document. */
+  /**
+   * Per line, its document index and location in the original document, and the figure as that document
+   * gives it (`value`): a derived line's later year to date, with the earlier one subtracted from it
+   * (`subtract`, or `subtractDocument` alone from a server that does not give its page and figure).
+   */
   lines: Partial<Record<ResultsFillField, {
     document: number;
     page: number | null;
-    subtract?: { document: number; page: number | null };
+    value?: number;
+    subtract?: { document: number; page: number | null; value?: number };
     xbrl?: { concept: string; context: string };
     subtractDocument?: number;
     location?: { sheet: string; cell: string };
@@ -981,6 +986,8 @@ export interface ResultsStatementFill {
   periodMonths?: number;
   /** A quarter derived as the difference of two year-to-date periods ("6 months to 2026-06-30 − 3 months to 2026-03-31"). */
   derived?: string;
+  /** The lines `derived` gives, where the row's other flows are its own quarter's; absent when every filled flow is. */
+  derivedFields?: ResultsFillField[];
   /**
    * Filled lines whose change over a year can be read against the statements source's row a year
    * earlier: the document restates that period's figure as the source has it.
