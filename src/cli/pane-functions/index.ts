@@ -36,6 +36,7 @@ import { buildFunctionReport, resolvePaneFunctionReportSource } from "./report";
 import { expandResolvedArgument } from "./headless";
 import { defaultScreenshotPath, shotSizeWarnings } from "./screenshot-payload";
 import { renderDesktopShot } from "./screenshot-render";
+import { shotLeftReadsBehind } from "../desktop-pane-shot";
 import { shotCutColumnsWarning, shotStatusIssues } from "./screenshot-assessment";
 import { PANE_SWEEP_EVIDENCE_PATH } from "./screenshot-types";
 import {
@@ -58,7 +59,7 @@ import { isTickerLinkPeer } from "../../layout/ticker-navigation";
 import { appCommandPointer, knownGapMessage, commandPointer, commandPointerLeads, topicPointer } from "../known-gaps";
 import { selectReportTables, splitCsvFooter, withRefusedRows, type CliReportTables } from "../report-tables";
 import { portableCsv } from "../csv-export";
-import { cliOutputWritten, printCliResult, serializeCliResult, type CliErrorObject } from "../result";
+import { cliOutputWritten, exitLeavingReadsBehind, printCliResult, serializeCliResult, type CliErrorObject } from "../result";
 import { checkOutputPath, resolveOutputPath, writeOutputFile } from "../output-file";
 import type { CatalogCommandHit } from "../unknown-command";
 import { CLI_EXIT_CODES } from "../exit-codes";
@@ -433,6 +434,15 @@ export function reportFailure(
 }
 
 export async function runPaneFunction(args: string[], ctx: CliCommandContext) {
+  try {
+    await reportPaneFunction(args, ctx);
+  } finally {
+    // A report read from a capture that stopped waiting for reads (the quotes a pane streams) is out without them.
+    if (shotLeftReadsBehind()) exitLeavingReadsBehind();
+  }
+}
+
+async function reportPaneFunction(args: string[], ctx: CliCommandContext) {
   await runPaneCliCommand(ctx, async () => {
     await withPaneRuntime(ctx, args, async ({ parsed, context, registry, resolved }) => {
       if (parsed.strict) {
@@ -657,10 +667,11 @@ export async function runPaneScreenshot(args: string[], ctx: CliCommandContext) 
   try {
     await capturePaneScreenshot(args, ctx, () => { stalledReport = true; });
   } finally {
-    // The capture is written and dated without the report it stopped waiting
-    // for; a loader that ignores its abort must not hold the process open
-    // until it settles. Unref'd, so a process with nothing left exits first.
-    if (stalledReport) setTimeout(() => void cliOutputWritten().then(() => process.exit()), STALLED_REPORT_EXIT_MS).unref();
+    // The capture is written and dated without the report or the reads it
+    // stopped waiting for; a loader that ignores its abort must not hold the
+    // process open until it settles. Unref'd, so a process with nothing left
+    // exits first.
+    if (stalledReport || shotLeftReadsBehind()) setTimeout(() => void cliOutputWritten().then(() => process.exit()), STALLED_REPORT_EXIT_MS).unref();
   }
 }
 
