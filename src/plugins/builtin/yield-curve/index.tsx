@@ -403,7 +403,7 @@ function CurveTab({ curve, onCurveChange, focused, width, height }: {
               render: (size) => <CurveSurface series={series} width={size.width} height={size.height} display="chart"
                 caption={caption} xScale={differenceView ? "even" : "log"} formatValue={formatValue} formatChange={formatYieldChange}
                 formatAxisValue={differenceView ? formatBpDifferenceAxis : formatPercentAxis} selectedPointId={selectedId}
-                onSelectedPointChange={(id) => setSelectedTenor(id)} />,
+                selectionPicked={selectedId === selectedTenor} onSelectedPointChange={(id) => setSelectedTenor(id)} />,
               minRows: curveSurfaceMinRows({ series, width, caption }),
               strip,
             } : null} />}

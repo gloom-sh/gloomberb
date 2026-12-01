@@ -79,7 +79,6 @@ export function CompositePanelSurface({
   onActivate,
   onCursorDateChange,
   sharedCursor,
-  cursorValueTags,
   onPanViewport,
   onZoomViewport,
   onSetViewport,
@@ -113,7 +112,7 @@ export function CompositePanelSurface({
   // the keyboard draws and reads out exactly like one.
   const keyboardDrag = toolDrag ? null : keyboardToolDrag;
   const activeDrag = toolDrag ?? keyboardDrag?.drag ?? null;
-  const cursorView = { panel, cursor, pointerY, keyboardDrag, sharedCursor, cursorValueTags };
+  const cursorView = { panel, cursor, pointerY, keyboardDrag, sharedCursor };
   // The plot's box as the browser lays it out: on the desktop a chart that
   // fills its box has it a fraction of a cell past its columns and rows. The
   // bitmap is drawn at that size, so it is 1:1 at rest, and the pointer is

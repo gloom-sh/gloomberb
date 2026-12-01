@@ -351,12 +351,6 @@ export interface CompositeChartProps {
    */
   cursorDate?: Date | null;
   /**
-   * Whether each series' value at the cursor sits on the value axis. A curve whose cursor rests on the maturity
-   * its table selected (the front month, the 1M tenor) reads it under the chart instead, so it tags them only
-   * while the pointer is on the plot: tags at the right edge for a point at the left read as where the curve ends.
-   */
-  cursorValueTags?: boolean;
-  /**
    * A crosshair shared with other charts. By default an interactive chart
    * with a time axis in a pane shares its layout tab's; null keeps it out.
    */

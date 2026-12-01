@@ -29,6 +29,13 @@ export interface CurveSurfaceProps {
   focused?: boolean;
   primarySeriesId?: string;
   selectedPointId?: string | null;
+  /**
+   * Whether `selectedPointId` was picked (in the table, by a key or on the chart) rather than being the row a pane
+   * falls back to while nothing is picked (its first maturity). A picked row, the pointer and a key step each put
+   * the crosshair on the chart, with every curve's value there tagged on its axis in its colour; a fallback row is
+   * named in the readout alone, so the axis never shows the leftmost point's values at its right edge.
+   */
+  selectionPicked?: boolean;
   onSelectedPointChange?: (id: string, point: CurvePoint) => void;
   /** "auto" draws the chart and falls back to the table when the chart has no
    * room; "chart" draws nothing then, for callers that list the points below. */
@@ -67,7 +74,7 @@ function isConstant(entry: CurveSeries): boolean {
 /** One numeric-axis curve surface across terminal bitmap, text and desktop.
  * Each ghost owns its coordinates and nulls, so missing months stay gaps. */
 export function CurveSurface({ series, width, height, focused = false, primarySeriesId, selectedPointId,
-  onSelectedPointChange, display = "auto", caption, xScale, formatValue = formatNumber, formatChange, formatAxisValue,
+  selectionPicked = true, onSelectedPointChange, display = "auto", caption, xScale, formatValue = formatNumber, formatChange, formatAxisValue,
   valueGrid, slope }: CurveSurfaceProps) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
@@ -188,11 +195,13 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
     queueMicrotask(() => { pressRef.current = false; });
   }, [rows, select]);
   const hovered = rows.find((row) => row.id === hoverId) ?? null;
-  const cursorTarget = hovered ?? selected ?? null;
+  // The crosshair, and each curve's value tagged on the axis, sit on the pointer's row or the one picked; a row
+  // the pane falls back to puts no cursor on the chart (`selectionPicked`).
+  const cursorTarget = hovered ?? (selectionPicked ? selected : null) ?? null;
   const cursorDate = cursorTarget ? chart.toDate(cursorTarget.x) : null;
-  // With nothing hovered or selected, the readout shows the primary curve's
-  // last point rather than a blank row.
-  const cursorRow = cursorTarget
+  // The readout names the row the table selects, picked or not; with none, the
+  // primary curve's last point rather than a blank row.
+  const cursorRow = hovered ?? selected
     ?? rows.findLast((row) => primary != null && row.points[primary.id]?.value != null) ?? null;
   const xAxis = useMemo(() => ({
     ticks: chart.ticksAt(plotWidth),
@@ -268,9 +277,6 @@ export function CurveSurface({ series, width, height, focused = false, primarySe
     {showChart ? <CompositeChart series={drawnSeries} panels={PANELS} width={totalWidth} height={chartHeight}
       navigable={false} showLegend={false} showTimeAxis xAxis={xAxis}
       formatAxisValue={axisFormat} cursorDate={cursorDate} onCursorDateChange={onCursorDateChange}
-      // The selected row's values are the readout under the chart; on the axis they sit only under the pointer,
-      // never at the right edge for a maturity at the left.
-      cursorValueTags={hovered != null}
       onActivate={onActivate} remoteKind="curve-chart" /> : null}
     {showChart ? <Box height={1} flexShrink={0} paddingX={1} flexDirection="row" overflow="hidden">
       {shownReadout.length ? shownReadout.map((part, index) => <Box key={index} flexDirection="row" flexShrink={index ? 0 : 1}>

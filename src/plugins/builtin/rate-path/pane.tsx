@@ -160,7 +160,8 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
   const pathChart = strip ? {
     render: (size: { width: number; height: number }) => <CurveSurface series={curves} width={size.width} height={size.height} display="chart"
       caption={CAPTION} xScale="linear" formatValue={rateText} formatChange={rateChangeText}
-      formatAxisValue={formatPercentAxis} selectedPointId={selectedId} onSelectedPointChange={setSelected} />,
+      formatAxisValue={formatPercentAxis} selectedPointId={selectedId} selectionPicked={selectedId === selected}
+      onSelectedPointChange={setSelected} />,
     minRows: curveSurfaceMinRows({ series: curves, width, caption: CAPTION }),
     strip,
   } : null;
