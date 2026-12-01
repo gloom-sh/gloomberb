@@ -171,7 +171,8 @@ export function stalePeriodNote(
 }
 
 const FILL_SOURCES: Record<StatementFill["source"], string> = { asx: "ASX key statistics", results: "the company's results announcements" };
-const FILL_FIELDS: Record<StatementFillField | ResultsFillField, string> = {
+/** The words a filled line is named by in a note or its source ("operating cash flow"). */
+export const FILL_FIELDS: Record<StatementFillField | ResultsFillField, string> = {
   totalRevenue: "revenue", netIncome: "net income", totalAssets: "total assets", totalLiabilities: "total liabilities",
   grossProfit: "gross profit", operatingIncome: "operating income", basicEps: "EPS", eps: "diluted EPS",
   operatingCashFlow: "operating cash flow", capitalExpenditure: "capex", freeCashFlow: "free cash flow",

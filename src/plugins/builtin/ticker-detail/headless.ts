@@ -1,9 +1,10 @@
 import { formatDay } from "../../../utils/day-format";
 import {
-  FINANCIAL_VINTAGE_NOTICE, fillDate, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, reportsHalfYearly, stalePeriodNote,
+  FILL_FIELDS, FINANCIAL_VINTAGE_NOTICE, fillDate, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, reportsHalfYearly, stalePeriodNote,
   statementHistoryNotes,
 } from "../../../utils/financial-statements";
 import { hasEarlierGfRevenue } from "../../../time-series/fundamentals/history-link";
+import { filedFigureSource, filedFigureSourceText } from "../../../utils/filed-figure-source";
 import { canonicalExchange, isUsEquityExchange } from "../../../utils/exchanges";
 import { hasValidQuoteObservationTime } from "../../../market-data/quotes/freshness";
 import { quotesSourceName } from "../../../market-data/quotes/export-identity";
@@ -432,16 +433,32 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     };
   }) ?? [];
   const asOf = newestPeriodEnd(dates);
+  // A figure read from the company's own filings carries where: the filing at its page, or a quarter's two years to date.
+  const figureSources: string[] = [];
+  const sourceOf = (field: string | undefined, index: number) => {
+    const statement = table?.statements[index];
+    if (!field || !statement) return null;
+    return filedFigureSource(statement, field, financialColumnPeriod(statement, requestedPeriod, annualDates) === "annual" ? 12 : 3);
+  };
   const rows = table?.rows.map((row) => {
     const figure = statementFigure(row);
+    const field = row.key ?? row.summaryKey;
     return {
       id: row.id, kind: row.kind, metric: allReceipts ? receiptShareCountLabel(row) : row.unitLabel, label: row.label,
       // What the figures are in, which exports name in `currency_or_unit`, and the newest period they run to.
       figure, divisor: row.divisor, unit: figureUnit(figure, statementCurrency ?? null, row.divisor, allReceipts ? "ADRs" : "shares"), periodEnd: asOf,
-      cells: row.cells.map((cell, index) => ({
-        date: dates[index]?.date ?? "", value: cell.value ?? null,
-        growth: cell.growth ?? null, formatted: cell.valueText.trim(), growthFormatted: cell.growthText.trim(),
-      })),
+      cells: row.cells.map((cell, index) => {
+        const source = sourceOf(field, index);
+        if (source && dates[index]) {
+          const line = (FILL_FIELDS as Record<string, string>)[source.field] ?? row.label.toLowerCase();
+          figureSources.push(filedFigureSourceText(source, dates[index]!.period, line, dates[index]!.currency));
+        }
+        return {
+          date: dates[index]?.date ?? "", value: cell.value ?? null,
+          growth: cell.growth ?? null, formatted: cell.valueText.trim(), growthFormatted: cell.growthText.trim(),
+          ...(source ? { source } : {}),
+        };
+      }),
       ...Object.fromEntries(row.cells.map((cell, index) => [dates[index]!.date, cell.value ?? null])),
     };
   }) ?? [];
@@ -477,7 +494,8 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     // Each exported row names its unit, the statements' period and the newest period end it runs to.
     rowUnitKey: "unit", rowAsOfKey: "periodEnd", interval: requestedPeriod,
     // The report closes with how old its latest period is, how far back its periods go, and how to read further.
-    notes: [...notInYet ? [notInYet] : [], ...newerRelease ? [newerRelease] : [], ...announced, ...stale ? [stale] : [], ...filled ? [filled] : [], ...offering ? [offering] : [],
+    notes: [...notInYet ? [notInYet] : [], ...newerRelease ? [newerRelease] : [], ...announced, ...stale ? [stale] : [], ...filled ? [filled] : [],
+      ...new Set(figureSources), ...offering ? [offering] : [],
       ...statementHistoryNotes(requestedPeriod, periodDates, symbol, await reportOlderStatements(ctx, symbol, requestedPeriod, periodDates)),
       ...table?.subTab.key === "cashflow" ? [CASH_FLOW_NOTE] : [], ...dateSourceNotes(dates)],
     metadata: {
