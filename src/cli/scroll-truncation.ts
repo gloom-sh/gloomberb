@@ -57,7 +57,8 @@ export interface BottomEdgeCut {
  * lines it shows whole, and a chart, a picture, a bar or a table row is drawn
  * whole or not at all, so a capture never ends on half a line or on the top
  * slice of a chart. A box whose content fits cuts nothing, and an element that
- * starts above its box (taller than the box) keeps what shows. A table's own
+ * starts above its box or is as tall as it, which no scroll shows whole, keeps
+ * what shows. A table's own
  * scrolling body is left to its rows' rule (hideCutRows). Self-contained so the
  * screenshot runner can evaluate it in the browser.
  */
@@ -88,7 +89,8 @@ export function bottomEdgeCuts(root: Element): BottomEdgeCut[] {
         return;
       }
       seen.add(element);
-      if (rect.top < top - 1) return;
+      // No scroll shows it whole: it keeps what shows.
+      if (rect.top < top - 1 || (whole && rect.height >= box.clientHeight - 1)) return;
       const line = text ? Number.parseFloat(getComputedStyle(element).lineHeight) || rect.height : rect.height;
       const lines = Math.floor((bottom - rect.top + 1) / line);
       cuts.push({ element, over: rect.bottom - bottom, keep: Math.min(rect.height, Math.max(0, lines * line)) });

@@ -731,8 +731,8 @@ export function ResolvedFinancialsTab({
           emptyStateTitle="No financial data"
           getExportMetadata={() => [
             ...(financials.statementScope ? [["Statement basis", financials.statementScope.label]] : []),
+            // Each row's figures are in its own unit (CNY bn, CNY per share, %), which its currency_or_unit says.
             ["Currency", comparisonCurrency ?? "per column"],
-            ...(unit ? [["Unit", unit]] : []),
             ["Growth", growthBasis],
             ...(periodEnd ? [["As of", periodEnd]] : []),
             ...columns.flatMap((column) => column.kind === "statement" && column.filingUrl

@@ -100,7 +100,7 @@ export interface DataTableCell {
    * header: MCAP (USD).
    */
   valueUnit?: string;
-  /** A rendered-view report must export this cell's numeric value (or null) in this unit, rather than interpreting its text. */
+  /** A rendered-view report and the pane's Export CSV export this cell's numeric value (or null) in this unit, rather than interpreting its text. */
   reportValueUnit?: string;
   /**
    * This row owes no value here, with nothing missing: it comes after an event
@@ -458,8 +458,9 @@ export interface DataTableProps<
    * Columns a rendered-view report's JSON and CSV carry after the drawn ones,
    * which the table never draws and its text report leaves out: figures a
    * script reads that the view has no room for (FUT's 3M, 6M and 1Y
-   * returns). `renderCell` renders them like any column. Read only with
-   * `reportEveryRow`.
+   * returns). `renderCell` renders them like any column. A report reads them
+   * only with `reportEveryRow`; the pane's Export CSV writes them after the
+   * drawn columns.
    */
   reportColumns?: readonly C[];
   scrollToIndex?: number | null;

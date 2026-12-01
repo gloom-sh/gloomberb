@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import type { FinancialStatement } from "../../../../types/financials";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
-import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit } from "./model";
+import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
+import { createDataTableCsv } from "../../../../components/data-table/export";
+import type { DataTableColumn } from "../../../../components/ui";
 
 const dates = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"];
 const filed = ["2025-05-01", "2025-08-01", "2025-11-01", "2026-02-01"];
@@ -84,6 +86,32 @@ test("a report reads each statement figure as the number its cell draws, in the 
   const margin = financialReportFigure(rows.find((row) => row.format === "percent")!, statement, "CNY");
   expect(margin.unit).toBe("%");
   expect(margin.value).toBeCloseTo(40.147, 3);
+
+  // The pane's own Export CSV writes the same figures: each row's unit beside them, each period's growth after them.
+  type Column = DataTableColumn & { kind: "line" | "period" | "growth" };
+  const lines = [...rows.filter((row) => ["totalRevenue", "eps", "basicShares"].includes((row.kind === "group" ? row.summaryKey : row.key) ?? "")),
+    rows.find((row) => row.format === "percent")!];
+  const csv = createDataTableCsv<FinancialTableRow, Column>({
+    columns: [{ id: "line", label: "Income Statement", width: 20, kind: "line" }, { id: "period", label: "Q4 FY26", width: 12, align: "right", kind: "period" }],
+    reportColumns: [{ id: "growth", label: "Q4 FY26 YoY", width: 8, align: "right", kind: "growth" }],
+    items: lines,
+    renderCell: (row, column) => {
+      if (column.kind === "line") return { text: row.label };
+      if (column.kind === "growth") return { text: "+13%", value: 13, reportValueUnit: "%" };
+      const { value, unit } = financialReportFigure(row, statement, "CNY");
+      // As the pane draws them: 996.4, 6.75, 40.1%, 19.0.
+      return { text: unit === "%" ? `${value!.toFixed(1)}%` : value!.toFixed(value! < 10 ? 2 : 1), value, reportValueUnit: unit };
+    },
+    getExportMetadata: () => [["Currency", "CNY"]],
+  });
+  const [header, ...table] = csv.replace(/^\uFEFF/, "").split("\n").map((line) => line.split(","));
+  expect(header).toEqual(["Income Statement", "Q4 FY26", "Q4 FY26 YoY (%)", "currency_or_unit"]);
+  const byUnit = new Map(lines.map((row, index) => [financialReportFigure(row, statement, "CNY").unit, table[index]!]));
+  expect(byUnit.get("CNY bn")!.slice(1)).toEqual(["996.35", "13", "CNY bn"]);
+  expect(byUnit.get("CNY per share")!.slice(1)).toEqual(["6.75", "13", "CNY per share"]);
+  expect(byUnit.get("bn shares")!.slice(1)).toEqual(["19", "13", "bn shares"]);
+  expect(Number(byUnit.get("%")![1])).toBeCloseTo(40.147, 3);
+  expect(byUnit.get("%")!.slice(2)).toEqual(["13", "%"]);
 });
 
 test("TTM share growth survives different currency windows while monetary growth stays unavailable", () => {

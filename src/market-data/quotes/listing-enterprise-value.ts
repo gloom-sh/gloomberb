@@ -1,5 +1,5 @@
 import type { BalanceSheetRate, EnterpriseValueCheck, FinancialStatement, TickerFinancials } from "../../types/financials";
-import { cashAndShortTermInvestments, reportsShortTermTotal } from "../../utils/cash-runway";
+import { cashAndShortTermInvestments, holdsShortTermInvestments } from "../../utils/cash-runway";
 import { formatShortDate } from "../../utils/datetime-format";
 import { formatCompact } from "../../utils/format";
 import {
@@ -174,8 +174,8 @@ function bridgeSheet(financials: Pick<TickerFinancials, "annualStatements" | "qu
  * none: one older than 550 days, one that states no currency, or one in
  * another currency without the close on its date (balanceSheetRate) is
  * refused, saying why. A line the sheet does not report is named, never
- * taken as zero (cash alone, where the listing reports cash with short-term
- * investments elsewhere, among them); minority interest without its lines is
+ * taken as zero (cash alone, where the listing's other sheets show short-term
+ * investments, among them); minority interest without its lines is
  * named in the note. Leases are added by the listing's basis (leaseBasis): a
  * home line abroad of a US GAAP filer states its US line's standard on its
  * rows, so both leave operating leases out.
@@ -196,8 +196,9 @@ function statementBridge(
   if (!from) return { needs: `the currency of the ${day} balance sheet, which states none` };
   const debt = leaseBasis(sheets) === "included" ? debtAndLeases(latest)
     : finite(latest.totalDebt) ? { totalDebt: latest.totalDebt, leases: 0 } : undefined;
-  // A listing that reports cash with its short-term investments on any sheet holds them: cash alone is a missing line.
-  const cash = cashAndShortTermInvestments(latest, reportsShortTermTotal(sheets));
+  // A listing whose sheets show short-term investments holds them: cash alone is a missing line. One whose total is
+  // its cash holds none, so cash alone is all there is.
+  const cash = cashAndShortTermInvestments(latest, holdsShortTermInvestments(sheets));
   const absent = [...!debt ? [finite(latest.totalDebt) ? "lease liabilities" : "total debt"] : [], ...!cash ? ["cash"] : []];
   if (absent.length) return { needs: `${listed(absent)} on the ${day} balance sheet` };
   const stored = fundamentals?.marketCap;

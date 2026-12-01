@@ -44,8 +44,9 @@ function tokensFor(args: { argument: unknown; options: Record<string, unknown> }
   const text = typeof args.argument === "string" ? args.argument.trim() : "";
   const preset = parseMapPreset(text, catalog);
   if (preset?.layers.length) return preset.layers;
-  // `MAP venues` asks for the venues alone. A bare MAP, or one with only a place, lists what the pane draws: its
-  // default layers (the chokepoints today), dated as they are; the venues where the service names none.
+  // A bare MAP lists what a plain pane draws: its default layers (the chokepoints today), dated as they are; the venues
+  // where the service names none. `MAP venues` and a MAP with only a place (`MAP Singapore`) list the venues, as their
+  // panes (`Map · Venues · Singapore`) draw them: their settings say venues.
   const typedVenues = !!preset && preset.place !== text;
   return typedVenues ? [] : activeLayerTokens(settings, catalog);
 }

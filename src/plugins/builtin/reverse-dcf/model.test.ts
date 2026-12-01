@@ -168,8 +168,12 @@ describe("an EV the source withdrew", () => {
     // Rows stating no standard read as IFRS, and the newest sheet without its lease line is no bridge.
     expect(listingEnterpriseValue(homeLine(sheet))).toEqual({ kind: "unavailable", needs: "lease liabilities on the 30 Jun 2026 balance sheet" });
     // Cash alone where an earlier sheet reports cash with investments is a missing line, never the cash total.
-    expect(listingEnterpriseValue(homeLine({ totalDebt: 1_000, cashAndCashEquivalents: 9_000 }, "us-gaap")))
-      .toEqual({ kind: "unavailable", needs: "cash on the 30 Jun 2026 balance sheet" });
+    const cashOnly = homeLine({ totalDebt: 1_000, cashAndCashEquivalents: 9_000 }, "us-gaap");
+    expect(listingEnterpriseValue(cashOnly)).toEqual({ kind: "unavailable", needs: "cash on the 30 Jun 2026 balance sheet" });
+    // An earlier total that is its cash, as for a filer with no short-term investments, makes cash alone the line:
+    // 195,000 + (1,000 - 9,000) x 1.2 = 185,400.
+    cashOnly.quarterlyStatements[0] = { ...cashOnly.quarterlyStatements[0]!, cashAndCashEquivalents: 12_000 };
+    expect(listingEnterpriseValue(cashOnly)).toMatchObject({ kind: "value", value: 185_400, bridge: { cash: 10_800, cashBasis: "cash" } });
   });
 
   test("refuses a sheet without our close on its date, one that states no currency, and one older than 550 days, saying why", () => {

@@ -315,15 +315,27 @@ describe("serializeCliResult", () => {
     // MAP's reference data: what it is goes, the date and that it is no live feed stay.
     const reference = variants({ source: "Gloom Cloud", status: "not-a-feed", basis: "reference data", retrievedAt });
     expect(reference).toContain("Retrieved Mon 30 Nov 2026 · not a live feed");
-    // Narrower still, a line is cut by whole segments: never `Mon … close` or `… feed`.
+    // Narrower still, a line is cut by whole segments: never `Mon … close` or `… feed`, and never without its delay or negation.
     for (const line of [...hk, ...board, ...reference]) {
+      const qualifier = line.match(/\d+(?:-\d+)? min delayed|not a live feed/)?.[0];
       for (const cut of statusLineCuts(line)) {
         expect(cut).toMatch(/\b30 Nov 2026\b/);
         expect(cut).not.toMatch(/…|(?<!not a live )feed/);
+        if (qualifier) expect(cut).toContain(qualifier);
       }
     }
+    // The weekday goes, then the time, then the other dated parts; the delay and the negation stay with the date.
+    expect(statusLineCuts("HKEX trading day Mon 30 Nov 2026 close · 15 min delayed · markets closed · regular session opens Tue 01:30 UTC, 09:30 HKT")).toEqual([
+      "Mon 30 Nov 2026 close · 15 min delayed · markets closed · regular session opens Tue 01:30 UTC, 09:30 HKT",
+      "Mon 30 Nov 2026 close · 15 min delayed · regular session opens Tue 01:30 UTC, 09:30 HKT",
+      "30 Nov 2026 close · 15 min delayed · regular session opens Tue 01:30 UTC, 09:30 HKT",
+      "30 Nov 2026 close · 15 min delayed",
+      "30 Nov 2026 · 15 min delayed",
+    ]);
+    expect(statusLineCuts("Retrieved Mon 30 Nov 2026 19:03 UTC · not a live feed"))
+      .toEqual(["Retrieved 30 Nov 2026 19:03 UTC · not a live feed", "Retrieved 30 Nov 2026 · not a live feed", "30 Nov 2026 · not a live feed"]);
     expect(statusLineCuts("Source: IMF PortWatch · Sun 22 Nov 2026 · not a live feed (daily data)"))
-      .toEqual(["Source: IMF PortWatch · Sun 22 Nov 2026 · not a live feed", "Sun 22 Nov 2026 · not a live feed", "22 Nov 2026 · not a live feed", "22 Nov 2026"]);
+      .toEqual(["Source: IMF PortWatch · Sun 22 Nov 2026 · not a live feed", "Sun 22 Nov 2026 · not a live feed", "22 Nov 2026 · not a live feed"]);
     // A footer status cut beside the hints ends before a date it cannot keep whole, never inside it.
     const footer = fitPaneFooterInfo([{ id: "count", parts: [{ text: "429 names" }] }, { id: "source", parts: [{ text: "IMF PortWatch · Sun 22 Nov" }] }], 30);
     expect(footer.map((segment) => segment.parts.map((part) => part.text).join(" ")).join(" ")).toBe("429 names IMF PortWatch…");

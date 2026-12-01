@@ -13,8 +13,8 @@ test("an empty table keeps room for its message under the chart, and a chart wit
   expect(20 - overEmptyTable.chartRows).toBe(1 + 3);
 });
 
-// A stat cell's figure shows whole or not at all, at any width and on either renderer (review, 1 Dec 2026: a 720px
-// capture at 2x drew `In CCASS 82.79% 16` for 16.48B shares).
+// A stat cell's figure shows whole or not at all, at any width and on either renderer: a 720px capture at 2x drew
+// `In CCASS 82.79% 16` for 16.48B shares.
 test("a stat cell never cuts a figure short: its value stays whole and its detail shows whole, at a word, or not at all", () => {
   const cell = { label: "In CCASS", value: "82.79%", detail: "16.48B sh" };
   for (const nativePaneChrome of [false, true]) {

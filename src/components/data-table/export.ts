@@ -16,6 +16,11 @@ function rawExportValue(value: NonNullable<DataTableCell["value"]> | null): unkn
   return value;
 }
 
+/** The unit a cell's `value` is in, where its text does not say it: a market cap in the base currency, a statement line's `CNY bn`. */
+function cellValueUnit(cell: DataTableCell | undefined): string | undefined {
+  return cell?.valueUnit ?? cell?.reportValueUnit;
+}
+
 /**
  * A right-aligned column whose cells all read as numbers in one unit exports
  * bare numbers and moves the unit into the header. Anything else exports what
@@ -23,7 +28,7 @@ function rawExportValue(value: NonNullable<DataTableCell["value"]> | null): unkn
  */
 function exportColumn(column: DataTableColumn, cells: readonly DataTableCell[]): { label: string; values: unknown[] } {
   // Values in a unit their text leaves out (a market cap in the base currency) name it in the header, when they share one.
-  const valueUnits = new Set(cells.flatMap((cell) => cell.value != null && cell.valueUnit ? [cell.valueUnit] : []));
+  const valueUnits = new Set(cells.flatMap((cell) => cell.value != null && cellValueUnit(cell) ? [cellValueUnit(cell)!] : []));
   const label = valueUnits.size === 1 ? labelWithUnit(column.label.trim(), [...valueUnits][0]!) : column.label.trim();
   // A day drawn day first (`21 Aug 2026`) with no value of its own still exports as ISO, as `report --csv` writes it.
   const shown = (cell: DataTableCell) => cell.value !== undefined
@@ -51,17 +56,38 @@ function orderMetadata(rows: readonly (readonly unknown[])[]): readonly (readonl
   return [...rows.filter(isAsOf), ...rows.filter((row) => !isAsOf(row))];
 }
 
+/**
+ * The unit each row's figures are in, where a column's figures are in units that differ by row (a statement's money,
+ * per-share and percent lines): the one the row's figures in those columns share, empty where they do not share one.
+ * Null where every column's figures share one unit, which its header names. `--csv` of a rendered table writes the
+ * same `currency_or_unit` (domRowUnits).
+ */
+function rowValueUnits(cells: readonly (readonly DataTableCell[])[], columns: readonly number[]): string[] | null {
+  const unitsOf = (list: readonly (DataTableCell | undefined)[]) => new Set(list.flatMap((cell) => cellValueUnit(cell) ? [cellValueUnit(cell)!] : []));
+  const mixed = columns.filter((index) => unitsOf(cells.map((row) => row[index])).size > 1);
+  if (mixed.length === 0) return null;
+  return cells.map((row) => {
+    const units = unitsOf(mixed.map((index) => row[index]));
+    return units.size === 1 ? [...units][0]! : "";
+  });
+}
+
+const ROW_UNIT_HEADER = "currency_or_unit";
+
 export function createDataTableCsv<
   T,
   C extends DataTableColumn = DataTableColumn,
 >({
-  columns,
+  columns: drawnColumns,
+  reportColumns,
   items,
   renderCell,
   renderSectionHeader,
   getExportMetadata,
   exportIdentity,
-}: Pick<DataTableProps<T, C>, "columns" | "items" | "renderCell" | "renderSectionHeader" | "getExportMetadata" | "exportIdentity">): string {
+}: Pick<DataTableProps<T, C>, "columns" | "reportColumns" | "items" | "renderCell" | "renderSectionHeader" | "getExportMetadata" | "exportIdentity">): string {
+  // The figures a report carries beside the drawn ones (each period's growth beside a statement's) export after them.
+  const columns = reportColumns?.length ? [...drawnColumns, ...reportColumns] : drawnColumns;
   // A pane that exports a table it does not draw (all its columns) reads the figures as the table draws them.
   const cell = figureColumnCells(renderCell);
   const records = items.flatMap((item, index) => renderSectionHeader?.(item, index) ? [] : [{ item, index }]);
@@ -71,16 +97,19 @@ export function createDataTableCsv<
     ? records.map(({ item }) => exportIdentity.cells(item) ?? exportIdentity.headers.map(() => ""))
     : null;
   // A column drawn only as graphics (a bar, a sparkline) has no value to export.
-  const exported = columns.flatMap((column, index) => (
+  const exportedIndexes = columns.flatMap((_, index) => (
     cells.length && cells.every((row) => row[index]!.content != null && !row[index]!.text && row[index]!.value === undefined)
       ? []
-      : [exportColumn(column, cells.map((row) => row[index]!))]
+      : [index]
   ));
+  const exported = exportedIndexes.map((index) => exportColumn(columns[index]!, cells.map((row) => row[index]!)));
+  // Bare numbers whose unit changes by row say it in a column of their own, unless the pane's identity already does.
+  const rowUnits = exportIdentity?.headers.includes(ROW_UNIT_HEADER) ? null : rowValueUnits(cells, exportedIndexes);
   const metadata = orderMetadata(getExportMetadata?.() ?? []);
   // Notes go under the table after a blank row, so the first line stays the header.
   return serializeCsv([
-    [...exported.map((column) => column.label), ...exportIdentity?.headers ?? []],
-    ...cells.map((_, row) => [...exported.map((column) => column.values[row]), ...identity?.[row] ?? []]),
+    [...exported.map((column) => column.label), ...rowUnits ? [ROW_UNIT_HEADER] : [], ...exportIdentity?.headers ?? []],
+    ...cells.map((_, row) => [...exported.map((column) => column.values[row]), ...rowUnits ? [rowUnits[row]] : [], ...identity?.[row] ?? []]),
     ...(metadata.length ? [[], ...metadata] : []),
   ], { excelCompatible: true });
 }

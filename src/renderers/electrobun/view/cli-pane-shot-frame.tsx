@@ -83,9 +83,10 @@ function nextFrames(count: number): Promise<void> {
  * The first variant that fits; else, when the footer can make room (the
  * pane's own `as of` gives way), the first that fits then; else the first of
  * the last variant's shorter forms that fits (statusLineCuts): what names the
- * date and the segments that state no date go first, and a date, a time or a
- * negation (`not a live feed`) is never cut, so the line never reads `Mon …
- * close` or `… feed`. The shortest of them is shown where none fits. A note
+ * date and the segments that state no date go first, and a date, a time, a
+ * delay or a negation (`not a live feed`) is never cut, so the line never
+ * reads `Mon … close` or `… feed`; its shortest is the date with its delay or
+ * negation. The shortest of them is shown where none fits. A note
  * line keeps its share of the row (fitPaneFooterInfo): its first words say
  * more than the rest of a status line. `show` puts a text on screen and
  * resolves once it is drawn.
