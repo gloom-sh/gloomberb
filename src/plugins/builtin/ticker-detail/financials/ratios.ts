@@ -989,8 +989,8 @@ export interface TodaysRatioPricing {
   price: number;
   /** Today's market cap in the statement's units. */
   marketCap: number;
-  /** The listing's enterprise value today in the statement's units (listingEnterpriseValue), where it has one. */
-  enterpriseValue?: number;
+  /** The listing's enterprise value today in the statement's units (listingEnterpriseValue), where it has one; N/M where it says so. */
+  enterpriseValue?: number | "not-meaningful";
 }
 
 const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && {
@@ -1026,6 +1026,8 @@ export function todaysRatioPricing(
   if (!positive(price) || !positive(marketCap)) return undefined;
   // One EV for the listing today: the one DES, RV and the reverse DCF show, on the cap above (listingEnterpriseValue).
   const listing = listingEnterpriseValue({ profile: undefined, ...financials, quote });
+  // N/M for the listing (a bank's, or one at or below zero on the cap shown) is N/M here too, never cap plus net debt.
+  if (listing.kind === "not-meaningful") return { price, marketCap, enterpriseValue: "not-meaningful" };
   const enterpriseValue = listing.kind === "value" && resolveCurrencyUnit(listing.currency).divisor === 1
     ? currencies.amountInStatementUnits(statement, listing.value, listing.currency, today) : null;
   return { price, marketCap, ...positive(enterpriseValue) ? { enterpriseValue } : {} };

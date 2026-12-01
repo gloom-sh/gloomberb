@@ -3,6 +3,8 @@ import { sessionQuotes } from "../../../test-support/test-fixture-session-quotes
 import { balanceSheetRateWanted, listingEnterpriseValue } from "../../../market-data/quotes/listing-enterprise-value";
 import type { FinancialStatement, TickerFinancials } from "../../../types/financials";
 import { matchExchangeResults, type ExchangeResults } from "../../../utils/exchange-results";
+import { todaysRatioPricing } from "../ticker-detail/financials/ratios";
+import { createValuationCurrencyContext } from "../../../time-series/valuation-currency";
 import { DEFAULT_FCF_MARGIN, dcfValue, describeFcfMargin, FORECAST_YEARS, missingInputsNote, pastGrowthBasis, projectReverseDcf, solveImpliedGrowth,
   ttmBaseNote } from "./model";
 
@@ -78,7 +80,7 @@ test("an insurer's or a bank's EV is n/m for it, with no growth rate priced; a c
   expect(adviser.implied).not.toBeNull();
 });
 
-test("a served EV moves by the market cap the views show in place of the one it was measured on, never to zero or below", () => {
+test("a served EV moves by the market cap the views show in place of the one it was measured on, and is N/M at or below zero", () => {
   // HF Sinclair: a 14,300 EV on a 14,700 cap, beside the 171.37 shares shown x 92.35 = 15,826.
   const quote = { ...sessionQuotes("DINO", { listingExchangeName: "NYSE" }).regular, price: 92.35, currency: "USD" };
   const served = (enterpriseValue: number): TickerFinancials => ({ ...financials({ enterpriseValue, marketCap: 14_700, sharesOutstanding: 171.37,
@@ -86,8 +88,12 @@ test("a served EV moves by the market cap the views show in place of the one it 
   const read = listingEnterpriseValue(served(14_300));
   expect(read).toMatchObject({ kind: "value", basis: "served", currency: "USD" });
   expect(read.kind === "value" ? read.value : NaN).toBeCloseTo(14_300 + 15_826 - 14_700, 0);
-  // Net cash: a 300 EV on that 14,700 cap is below zero at 80, where 171.37 shares are 13,710, so it is not priced.
-  expect(listingEnterpriseValue({ ...served(300), quote: { ...quote, price: 80 } })).toEqual({ kind: "unavailable" });
+  // Net cash: a 300 EV on that 14,700 cap is below zero at 80, where 171.37 shares are 13,710: N/M, as the screener says it,
+  // and FA's newest column says N/M too rather than reading cap plus net debt in its place.
+  const negative = { ...served(300), quote: { ...quote, price: 80 } };
+  expect(listingEnterpriseValue(negative)).toEqual({ kind: "not-meaningful", reason: "Enterprise value at the market cap shown is not positive" });
+  const ttm = { date: "TTM", currency: "USD", ebitda: 2_000, totalDebt: 5_000, cashAndCashEquivalents: 100, ordinarySharesNumber: 171.37 } as FinancialStatement;
+  expect(todaysRatioPricing(negative, createValuationCurrencyContext(negative), ttm, "2026-12-01")).toMatchObject({ enterpriseValue: "not-meaningful" });
 });
 
 describe("an EV the source withdrew", () => {

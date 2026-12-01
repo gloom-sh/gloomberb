@@ -76,6 +76,8 @@ function shownMarketCap(priced: Pick<TickerFinancials, "quote" | "fundamentals">
   const shown = viewMarketCapitalization(priced.quote, priced.fundamentals, regularSessionValuationPrice(priced.quote));
   return shown && !shown.otherBasis && shown.currency.toUpperCase() === currency && shown.value > 0 ? shown.value : stored;
 }
+/** Why a served EV moved onto the cap a view shows is N/M: the words the screener uses for it. */
+const ENTERPRISE_VALUE_ON_CAP_NOT_POSITIVE = "Enterprise value at the market cap shown is not positive";
 /** A balance sheet older than this does not price today's EV, as Gloom Cloud's bridge holds. */
 const BALANCE_SHEET_MAX_AGE_DAYS = 550;
 
@@ -109,7 +111,9 @@ export function listingEnterpriseValue(financials: EnterpriseValueInputs, now = 
     // A shown cap that differs from the measured one only by rounding moves nothing, so the served EV stays to the last bit.
     const move = measured != null && measured > 0 ? shownMarketCap(priced, currency.toUpperCase(), measured) - measured : 0;
     const value = Math.abs(move) <= (measured ?? 0) * 1e-9 ? served : served + move;
-    return value > 0 || value === served ? { kind: "value", value, currency, basis: "served", ...fx } : { kind: "unavailable" };
+    // At or below zero on the cap shown it is N/M on every view, as the screener says it, never a bridge read in its place.
+    return value > 0 || value === served ? { kind: "value", value, currency, basis: "served", ...fx }
+      : { kind: "not-meaningful", reason: ENTERPRISE_VALUE_ON_CAP_NOT_POSITIVE };
   }
   if (!enterpriseValueWithdrawn(fundamentals)) return { kind: "unavailable" };
   if (check?.status === "withdrawn" && finite(check.computed) && check.currency) {
