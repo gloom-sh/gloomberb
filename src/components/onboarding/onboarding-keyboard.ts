@@ -25,9 +25,9 @@ import type { TickerPick } from "./tickers-step-model";
  * is being typed in (Esc leaves the field first), and Tab from a field reaches
  * the buttons too. F10, the old skip key, leaves setup wherever it can be left
  * (a run from Settings, the later steps). On the first run's portfolio step,
- * holding nothing, and on its Desks step it presses Skip instead, the one key
- * that button shows on both (review, 12 Nov 2026: F10 on one step and s on
- * the next).
+ * holding nothing, and on its Desks step it presses Skip instead. The key
+ * Skip shows on both is Esc (review, 12 Nov 2026: F10 on one step and s on
+ * the next; 1 Dec 2026: F10 is a media key on a laptop without Fn).
  */
 export const SKIP_SETUP_KEY = "s";
 export const KEEP_FREE_KEY = "f";
@@ -41,8 +41,11 @@ export const SKIP_DESKS_KEY = "s";
  */
 export const SKIP_TICKERS_KEY = "Esc";
 export const SKIP_PORTFOLIO_KEY = "s";
-/** What presses the first run's Skip on its portfolio and Desks steps, in a field or not. */
-export const SKIP_KEY = "F10";
+/**
+ * What presses the first run's Skip on its portfolio and Desks steps, in the
+ * Ticker field or not (a typed ticker is left first). F10 still does too.
+ */
+export const SKIP_KEY = "Esc";
 /** The portfolio step's buttons Tab reaches from its fields, in the order they are drawn. */
 export type PositionsButton = "broker" | "skip" | "continue";
 /** Each step's primary button (Continue, Start exploring) and its Back. */
@@ -175,8 +178,11 @@ export function useOnboardingKeyboard({
 
     const handled = ((): boolean => {
       if (!chord && name === "escape" && stage === "portfolio" && portfolioSub === "positions" && !isBrokerCommitting) {
-        if (editingField) setEditingField(false);
-        else if (positionCount === 0 && !progress.rerun) skipPositions();
+        // The first run, holding nothing and nothing typed: Esc presses Skip from the Ticker field too, as it
+        // skips "Which tickers do you follow?" from its search. With a ticker typed it leaves the field first.
+        const firstRunEmpty = positionCount === 0 && !progress.rerun;
+        if (editingField && (!firstRunEmpty || positions.hasDraft || positions.submitting)) setEditingField(false);
+        else if (firstRunEmpty) skipPositions();
         else skipSetup();
         return true;
       }

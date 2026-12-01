@@ -144,11 +144,18 @@ export function OnboardingCoach({
   title,
   children,
   actions,
+  clearOfLeft,
 }: {
   step: string;
   title: string;
   children: ReactNode;
   actions: ReactNode;
+  /**
+   * The share of the width on the left the terminal card stays clear of while
+   * it can still be 40 columns wide: the Home's list column, whose footer
+   * (its delay clock) the card covered at 80 columns.
+   */
+  clearOfLeft?: number;
 }) {
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
@@ -198,7 +205,8 @@ export function OnboardingCoach({
   }
 
   const availableWidth = Math.max(1, viewport.width - 4);
-  const cardWidth = Math.min(Math.max(40, Math.min(54, availableWidth)), availableWidth);
+  const beside = clearOfLeft ? viewport.width - Math.ceil(viewport.width * clearOfLeft) - 2 : Infinity;
+  const cardWidth = Math.min(Math.max(40, Math.min(54, availableWidth, beside)), availableWidth);
   const cardHeight = Math.min(12, Math.max(1, viewport.height - 3));
   const right = viewport.width - cardWidth >= 2 ? 2 : 0;
 
