@@ -18,7 +18,7 @@ import { createDefaultConfig } from "../../types/config";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import type { HeadlessPaneDefinition, PaneDef, PaneTemplateDef } from "../../types/plugin";
 import type { MarketContext } from "../types";
-import { buildPaneCatalogEntries, type PaneFunctionCatalog } from "./catalog";
+import { buildPaneCatalogEntries, findFunctionCode, type PaneFunctionCatalog } from "./catalog";
 import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
@@ -400,6 +400,24 @@ test("a pane no template opens goes by its command-bar code, in the error that s
     expect(resolved.token).toBe("LAY");
     await expect(buildFunctionReport(resolved, context, "")).rejects.toThrow("LAY is an interactive pane with no data report; run `gloom shot LAY` to see it.");
   }
+});
+
+test("a function with no report is pointed at the command that works, by fn and by its code typed as a command alike", async () => {
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map([["data-catalog", pane("data-catalog")]]),
+    paneTemplates: new Map([["data-catalog-pane", { id: "data-catalog-pane", paneId: "data-catalog", label: "Data Catalog", description: "Data Catalog",
+      shortcut: { prefix: "CAT", argPlaceholder: "query", argKind: "text" } }]]),
+    destroy: () => {},
+  };
+  // `cat pmi` names `gloom catalog pmi`, never a `gloom fn CAT` that only says to run it.
+  expect(findFunctionCode(catalog, "cat")!.noReport("CAT", "pmi")).toEqual({
+    command: "gloom catalog pmi",
+    message: "CAT is the in-app data catalog, so it has no report. Search it from the terminal with `gloom catalog pmi`.",
+  });
+  const resolved = await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["CAT", "pmi"]));
+  await expect(buildFunctionReport(resolved, context, "pmi")).rejects.toThrow("Search it from the terminal with `gloom catalog pmi`.");
+  // A function with a report runs under fn.
+  expect(findFunctionCode(registry, "WEI")!.noReport("WEI", "")).toBeNull();
 });
 
 test("CMP of one ticker says it needs two or more and how to ask, before any chart is built", async () => {

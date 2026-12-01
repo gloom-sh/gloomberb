@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { statCellLine } from "../ui/stat-grid";
-import { chartTableLayout } from "./layout";
+import { hiddenTableColumnText } from "../ui/table-layout";
+import { chartTableLayout, fitChartTableColumns } from "./layout";
 
 // An empty table still draws its header and a line saying why, a blank row either side; no table draws nothing.
 test("an empty table keeps room for its message under the chart, and a chart with no table takes the whole body", () => {
@@ -11,6 +12,26 @@ test("an empty table keeps room for its message under the chart, and a chart wit
   expect(overEmptyTable).toMatchObject({ mode: "full", chartRows: 16 });
   // The header, the blank row, the message and the blank row under it.
   expect(20 - overEmptyTable.chartRows).toBe(1 + 3);
+});
+
+// A narrow pane's chart table says which columns it left out: a 45-column futures curve dropped seven without a word.
+test("a chart table that drops columns for width names them above its header, and says nothing when all fit", () => {
+  const columns = [
+    { id: "contract", label: "CONTRACT", width: 10 },
+    { id: "last", label: "LAST", width: 10 },
+    { id: "oi", label: "OPEN INT", width: 10 },
+    { id: "oiDate", label: "OI DATE", width: 10 },
+  ];
+  const narrow = fitChartTableColumns(columns, 30, [["oi", "oiDate"]]);
+  expect(narrow.map((column) => column.id)).toEqual(["contract", "last"]);
+  expect(hiddenTableColumnText(narrow)).toBe("2 hidden · OPEN INT, OI DATE");
+  // Short of cells, it names the columns that fit whole and ends on an ellipsis, down to the count alone.
+  expect(hiddenTableColumnText(narrow, 28)).toBe("2 hidden · OPEN INT, OI DATE");
+  expect(hiddenTableColumnText(narrow, 27)).toBe("2 hidden · OPEN INT…");
+  expect(hiddenTableColumnText(narrow, 19)).toBe("2 hidden");
+  const wide = fitChartTableColumns(columns, 60, [["oi", "oiDate"]]);
+  expect(wide.map((column) => column.id)).toEqual(columns.map((column) => column.id));
+  expect(hiddenTableColumnText(wide)).toBeNull();
 });
 
 // A stat cell's figure shows whole or not at all, at any width and on either renderer: a 720px capture at 2x drew

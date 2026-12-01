@@ -191,7 +191,7 @@ function isVouchedCurrentByService(quote: Quote, exchange: string | undefined, n
   // measures its silence against how often that pair prints: a pegged or
   // exotic pair such as SAR=X goes hours without a print while its feed is fine.
   if (canonicalExchange(exchange) === "CCY") return true;
-  const feedTime = now - delayedFeedLagMs(exchange);
+  const feedTime = now - delayedFeedLagMs(exchange, quote.symbol);
   if (isRegularSessionTime(exchange, feedTime) !== true) return false;
   const open = latestRegularSessionOpen(exchange, feedTime);
   return open != null && quote.lastUpdated >= open - OPENING_AUCTION_MS;
@@ -216,7 +216,7 @@ function isActiveProviderQuoteTooOld(quote: Quote, now = Date.now(), recentAnswe
   const maxAge = delayed ? ACTIVE_DELAYED_PROVIDER_QUOTE_MAX_AGE_MS : ACTIVE_PROVIDER_QUOTE_MAX_AGE_MS;
   if (now - quote.lastUpdated <= maxAge) return false;
   // While the venue pauses at midday, the morning's last print is the current price.
-  if (isMiddayBreakPrint(quote.lastUpdated, exchange, now, delayed ? delayedFeedLagMs(exchange) : 0)) return false;
+  if (isMiddayBreakPrint(quote.lastUpdated, exchange, now, delayed ? delayedFeedLagMs(exchange, quote.symbol) : 0)) return false;
   return !(recentAnswer && isVouchedCurrentByService(quote, exchange, now));
 }
 

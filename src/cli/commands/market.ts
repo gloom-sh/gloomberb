@@ -100,7 +100,7 @@ import {
   loadOptionModelInputs,
   loadOptionsChainOpenInterest,
   chainCoinCurrency,
-  chainHasFilledIv,
+  chainHasFilledIv, chainHasSolvedIv,
   formatCoinPremiumCell,
   formatOptionDeltaCell,
   formatOptionDollarCell,
@@ -4436,6 +4436,7 @@ async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
     const snapshot = optionSnapshotFreshness(chain, now, expiryVenue, result?.refreshError != null);
     const basis: OptionsChainBasis = { spot: modelSpot, dividendYield: inputs.dividendYield ?? null,
       openInterest: await loadOptionsChainOpenInterest(symbol, chain), ivFilled: chainHasFilledIv(chain),
+      ivUnsolved: !!modelSpot && [...chain.calls, ...chain.puts].length > 0 && !chainHasSolvedIv(chain),
       volumeSession: optionQuoteSession(chain, identity.exchange || undefined), staleSnapshot: snapshot.status === "stale" };
     const basisFields = optionsBasisFields(basis);
     const currency = [...chain.calls, ...chain.puts].find((contract) => contract.currency?.trim())?.currency.trim().toUpperCase()

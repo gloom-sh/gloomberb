@@ -11,6 +11,7 @@ import { changedThePage, createShotStabilityCheck, SHOT_MUTATION_OPTIONS } from 
 import { ChartSnapshotContext } from "../../../time-series/hooks";
 import { TableColumnFitContext } from "../../../components/ui/data-table/column-fit";
 import { decodeRpcValue } from "../shared/rpc-codec";
+import { ApiRequestError } from "../../../api-client/errors";
 import { createSnapshotDataProvider } from "../../../market-data/snapshot-provider";
 import { TickerSnapshotLoadTracker } from "../../../market-data/hooks";
 import { createAppRuntime } from "../../../core/app-runtime";
@@ -263,8 +264,11 @@ async function requestShotMarketReply<T>(operation: string, args: unknown[], sig
     const send = await shotSocket();
     return await send?.({ market: { operation, args } }, signal) ?? await viaFetch();
   })());
-  const result = await response.json() as { ok: boolean; data?: T; error?: string; savedAt?: number; retrievedAt?: number };
-  if (!result.ok) throw new Error(result.error ?? `Screenshot data request failed: ${operation}`);
+  const result = await response.json() as { ok: boolean; data?: T; error?: string; status?: number; retryAfterMs?: number; savedAt?: number; retrievedAt?: number };
+  if (!result.ok) {
+    const message = result.error ?? `Screenshot data request failed: ${operation}`;
+    throw typeof result.status === "number" ? new ApiRequestError(message, result.status, result.retryAfterMs) : new Error(message);
+  }
   return result;
 }
 

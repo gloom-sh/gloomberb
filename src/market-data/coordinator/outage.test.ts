@@ -8,6 +8,7 @@ import { MarketDataCoordinator } from "./index";
 import type { QuoteSubscriptionTarget } from "../../types/data-provider";
 import type { Quote } from "../../types/financials";
 import { DataServiceUnreachableError } from "../../utils/network-failure";
+import { ApiRequestError } from "../../api-client/errors";
 
 useRegularMarketSession();
 
@@ -263,6 +264,35 @@ describe("MarketDataCoordinator while the quote stream is down", () => {
     expect(stale()).toEqual([true, true]);
     stopListening();
     stopStreaming();
+    coordinator.destroy();
+  });
+});
+
+// A retired listing's filings read answered 404 "Unknown ticker STPP": nothing on record, which the SEC pane says as
+// such. An outage whose message reads alike, an auth wall or a timeout is a failure to answer and keeps its error.
+describe("a failed read's answer", () => {
+  it("keeps the service's status, so a 404 is told from a 503 or an auth wall", async () => {
+    const failures: Record<string, unknown> = {
+      STPP: new ApiRequestError("Unknown ticker STPP", 404),
+      DOWN: new ApiRequestError("Service unavailable", 503),
+      WALL: new ApiRequestError("Gloom Cloud requires signup and email verification", 401),
+      SLOW: Object.assign(new Error("Request timed out"), { name: "TimeoutError" }),
+    };
+    const coordinator = new MarketDataCoordinator(createTestDataProvider({
+      getSecFilings: async (symbol) => {
+        if (failures[symbol]) throw failures[symbol];
+        return [];
+      },
+    }));
+    const read = async (symbol: string) => {
+      const entry = await coordinator.loadSecFilings({ instrument: { symbol, exchange: "NYSE" } });
+      return [entry.error?.reasonCode, entry.error?.httpStatus, entry.attempts.at(-1)?.status];
+    };
+    expect(await read("STPP")).toEqual(["UPSTREAM_ERROR", 404, "fatal_error"]);
+    expect(await read("DOWN")).toEqual(["NOT_FOUND", 503, "retryable_error"]);
+    expect(await read("WALL")).toEqual(["UPSTREAM_ERROR", 401, "fatal_error"]);
+    expect(await read("SLOW")).toEqual(["TIMEOUT", undefined, "retryable_error"]);
+    expect((await read("NONE"))[0]).toBe("NO_DATA");
     coordinator.destroy();
   });
 });

@@ -124,7 +124,7 @@ export function MoneyMarketsPane({ width, height, focused }: PaneProps) {
   const chart: ChartTableChart | null = billsTab ? billsStrip ? {
     render: (size) => <CurveSurface series={curves} width={size.width} height={size.height} display="chart"
       caption={BILLS_CAPTION} xScale="log" formatValue={formatRate} formatChange={moneyMarketRateChange}
-      formatAxisValue={formatPercentAxis} selectedPointId={selectedTenor}
+      formatAxisValue={formatPercentAxis} selectedPointId={selectedTenor} selectionPicked={selectedRow?.id === selectedId}
       onSelectedPointChange={(tenor) => { const id = billRowOf(tenor); if (id) setSelectedId(id); }} />,
     minRows: curveSurfaceMinRows({ series: curves, width, caption: BILLS_CAPTION }),
     strip: billsStrip,

@@ -58,7 +58,9 @@ import {
   notInCalendarMessage,
   parseCountryFilter,
   listingEnd,
+  lowerImpactHidden,
   pastListingRows,
+  releaseClock,
   shortCalendarEnd,
   type CountryFilter,
   type ImpactFilter,
@@ -71,7 +73,7 @@ import { isoDate, rejectExtraArgs, requireArg, requireOneArg, takeFlag, takeFlag
 import { buildCorrelationSeries } from "../../plugins/builtin/correlation/matrix/model";
 import { correlateDailyCloses } from "../../plugins/builtin/correlation/compute";
 import { mixedSessionCloseNote } from "../../market-data/market/session-close-note";
-import { contradictoryBarsNote, CORRELATION_RETURN_BASIS, loadCorrelationHistory, thinCorrelationNote } from "../../plugins/builtin/correlation/history";
+import { contradictoryBarsNote, correlationBarFreshness, CORRELATION_RETURN_BASIS, loadCorrelationHistory, thinCorrelationNote } from "../../plugins/builtin/correlation/history";
 import { EXCHANGE_OPTION, failUnchosenListing, listingChoiceNotes, listingIdentity, loadBareVenues, loadForListing, loadListingQuoteAnswer, requireCliListing, type CliListing } from "../listing-arg";
 import { CLI_COMMAND_GROUPS } from "../help";
 import { formatChangePercentCell, formatCompactCell, roundedPercent } from "../helpers";
@@ -390,7 +392,7 @@ const DAY_MS = 86_400_000;
 
 /** The release's UTC day, for the Date column: text shows the event timestamp in UTC, never the host's zone. */
 const ECON_UTC_DATE_COLUMN: CliResultColumn = { key: "date", header: "Date", format: (value) => utcDateTimePart(value, "date") };
-/** Only rows a publisher times itself fill it, so the feeds' calendar prints as before. */
+/** Every timed release on its publisher's clock (`releaseClock`); a row with no release time leaves it blank. */
 const ECON_LOCAL_COLUMN: CliResultColumn = {
   key: "localTime", header: "Local", optional: true, dropPriority: 1, format: (value, row) => publisherClock(value, row.timeZone),
 };
@@ -708,9 +710,9 @@ async function runEcon(args: string[], ctx: Parameters<CliCommandDef["execute"]>
           // (no index a year before) says so, and the notes say why.
           actualStatus: cpiCalendarYearGapReason(event) ? NOT_PUBLISHED_TEXT
             : ((gap) => gap ? figureGapText(event, gap) : null)(figureGap(event, now, inWindow)),
-          // The publisher's own clock, for rows Gloom Cloud adds from a bank's or a statistics office's calendar.
-          localTime: event.localTime ?? null,
-          timeZone: event.timeZone ?? null,
+          // The publisher's own clock: the one a bank's or a statistics office's calendar states, else its country's.
+          localTime: releaseClock(event)?.localTime ?? event.localTime ?? null,
+          timeZone: releaseClock(event)?.timeZone ?? event.timeZone ?? null,
           timeNote: event.timeNote ?? null,
           priorAsOf: event.priorAsOf ?? null,
           // Who publishes the figure (Freddie Mac for the 30-year mortgage rate), the period it covers and its page.
@@ -743,8 +745,11 @@ async function runEcon(args: string[], ctx: Parameters<CliCommandDef["execute"]>
       const reason = cpiCalendarYearGapReason(event);
       return reason ? [`${isoDate(event.date).slice(0, 10)} ${econEventName(event)}: ${reason}.`] : [];
     });
+    // The releases High leaves out (most PMIs), counted with how to list them, as the ECO pane's footer counts them.
+    const hiddenLower = lowerImpactHidden(inWindow.filter((event) => search == null || matchesEventSearch(event, search)), impact, country);
+    const impactNote = hiddenLower > 0 ? `${hiddenLower.toLocaleString("en-US")} lower-impact ${hiddenLower === 1 ? "release" : "releases"} not listed; --impact all lists them` : null;
     const notes = [listedBefore, listedPast ?? listedAfter, ...(rows.length > 0 ? blankTimeNotes(rows) : []), ...unpublished,
-      rows.length > 0 && coverage ? coverage : null]
+      rows.length > 0 && coverage ? coverage : null, impactNote]
       .filter((note): note is string => !!note);
     const footnote = notes.join("\n");
     // The calendar as read, not its rows: those are scheduled, mostly ahead. One that could not be
@@ -1142,8 +1147,10 @@ async function runCorrelation(rawArgs: string[], ctx: Parameters<CliCommandDef["
           undefined, request),
         listingChoiceNotes(listing, services, quote, quote ? loadBareVenues(listing, services) : null),
       ]);
-      const closes = bars.filter((bar) => !bar.partial && !bar.unsettled);
-      return { ...buildCorrelationSeries(listing.key, closes), bars: closes.length, notes, quote };
+      // The bars as fn CORR and fn GR read them, the newest one kept and said for what it is (correlationBarFreshness),
+      // so the three end on the same day with the same number of returns.
+      return { ...buildCorrelationSeries(listing.key, bars), bars: bars.length, notes, quote, points: bars,
+        exchange: listingIdentity(listing, quote).exchange };
     };
     const [leftSeries, rightSeries] = await Promise.all([loadSeries(leftListing!), loadSeries(rightListing!)]);
     const { correlation, sampleSize, lastSharedDate } = correlateDailyCloses(leftSeries.prices, rightSeries.prices);
@@ -1161,9 +1168,11 @@ async function runCorrelation(rawArgs: string[], ctx: Parameters<CliCommandDef["
       { symbol: rightListing!.symbol, exchange: listingIdentity(rightListing!, rightSeries.quote).exchange, label: right },
       lastSharedDate ?? undefined,
     );
+    const legs = [leftSeries, rightSeries].map(({ symbol, exchange, points, quote }) => ({ symbol, exchange, points, quote }));
     const freshness = rowsFreshness([], {
       ...DAILY_CLOSES,
       asOf: lastSharedDate,
+      ...correlationBarFreshness(legs, lastSharedDate),
     });
     const warnings = [
       ...leftSeries.notes, ...rightSeries.notes,

@@ -51,7 +51,7 @@ import type { OptionContract } from "../../../types/financials";
 import { OPTIONS_CALCULATOR_TEMPLATE_ID } from "../options-calculator/model";
 import { buildChainCalcParams, resolveCalcSide } from "./calc-seed";
 import { useOptionsCatalogue } from "./expiry-catalogue";
-import { calculateOptionGreeks, calculateOptionsSummary, IV_FILLED_DETAIL, IV_FILLED_NOTE, IV_FILLED_SHORT, solveChainVolatilities, type OptionsSummary } from "./analytics";
+import { calculateOptionGreeks, calculateOptionsSummary, IV_FILLED_DETAIL, IV_FILLED_NOTE, IV_FILLED_SHORT, IV_UNSOLVED_NOTE, IV_UNSOLVED_SHORT, solveChainVolatilities, type OptionsSummary } from "./analytics";
 import {
   DEFAULT_OPTION_FIELD_IDS,
   OPTION_FIELD_DEFS,
@@ -757,12 +757,23 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       variants: [dated(volumeSessionShortText, openInterestShortText), ...(openInterestShown ? [] : [[]])],
     }] : [] };
   }, [openInterestDateText, openInterestShortText, openInterestShown, volumeSessionText, volumeSessionShortText]);
+  // A chain whose out-of-the-money side nobody bids (SHY's, a point between strikes) has no IV to solve: its blank
+  // IV and delta columns say why, in the footer and in a report of the pane.
+  const ivUnsolvedShown = shownFieldIds.includes("iv") && !marked && !!volatilities && greeksSpot != null
+    && rows.some((row) => row.call || row.put) && rows.every((row) => row.impliedVolatility == null);
+  useRemoteUiNode(ivUnsolvedShown ? {
+    role: "report-notice",
+    label: "IV unsolved",
+    getMetadata: () => ({ text: IV_UNSOLVED_NOTE, key: "ivUnsolved", value: true }),
+  } : null);
   usePaneFooter("options-basis", () => ({ info: [
     ...(basisText ? [{ id: "greeks-basis", parts: [{ text: basisText, tone: "muted" as const }],
       variants: [[{ text: shortBasisText, tone: "muted" as const }], []] }] : []),
     ...(ivFilledShown ? [{ id: "iv-filled", parts: [{ text: IV_FILLED_NOTE, tone: "muted" as const }],
       title: IV_FILLED_DETAIL, variants: [[{ text: IV_FILLED_SHORT, tone: "muted" as const }]] }] : []),
-  ] }), [basisText, shortBasisText, ivFilledShown]);
+    ...(ivUnsolvedShown ? [{ id: "iv-unsolved", capture: true, parts: [{ text: IV_UNSOLVED_NOTE, tone: "muted" as const }],
+      variants: [[{ text: IV_UNSOLVED_SHORT, tone: "muted" as const }]] }] : []),
+  ] }), [basisText, shortBasisText, ivFilledShown, ivUnsolvedShown]);
   // Fields the terminal chain gave up for width, counted so a narrow chain does
   // not read as all there is; hover names them. It leads the footer and holds
   // its place beside the open interest's date, so a crowded row gives up the

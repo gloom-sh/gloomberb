@@ -13,7 +13,8 @@ import { CompanyLogo, resolveCompanyLogoSrc } from "../../../components/company-
 import { bodyLineInk, FigureText, figureLineInk, useFigureCells } from "../../../components/ui/figure";
 import { PriceReturnStrip } from "../../../components/price-performance";
 import { t } from "../../../i18n";
-import { useChartQueries, useFxRateObservations, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../market-data/hooks";
+import { useChartQueries, useFxRateObservations, useNoQuoteEnding, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../market-data/hooks";
+import { noQuoteLastTradeNote } from "../../../tickers/listing-fate";
 import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
 import { priceSeriesUnit } from "../../../market-data/market/index-level";
 import {
@@ -43,7 +44,7 @@ import { appendLiveQuotePoint, hasUnknownBondHistoryBasis } from "../../../time-
 import type { TickerFinancials } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
 import { Box, ScrollBox, Text, useUiCapabilities } from "../../../ui";
-import { canonicalExchange, displayTickerKey, publicTickerKey, resolveExchangeTimeZone } from "../../../utils/exchanges";
+import { canonicalExchange, displayTickerKey, parsePublicTickerKey, publicTickerKey, resolveExchangeTimeZone } from "../../../utils/exchanges";
 import { continuousFuturesRoot } from "../../../utils/futures-generic";
 import { convertCurrency, displayWidth, formatPercentRaw } from "../../../utils/format";
 import {
@@ -368,12 +369,18 @@ function ResolvedOverviewTab({
   const capBasisNote = marketCapBasisNote(capitalization);
   // FB lists a fund now, and Meta trades as META: said for someone who typed FB meaning the company, as `quote FB` says it.
   const changeNote = useTickerChangeNote(ticker.metadata.ticker, ticker, quote);
+  // A listing with no quote that stopped trading says when, as `quote` and `ticker` say it, not that its quote is missing.
+  const noQuote = !quote && !!financials;
+  const { ended, pending: endedPending } = useNoQuoteEnding(ticker, noQuote);
+  const noQuoteNote = !noQuote || endedPending ? null
+    : ended ? `${noQuoteLastTradeNote(parsePublicTickerKey(ticker.metadata.ticker).symbol, ended)}.`
+    : t("Current quote unavailable. Other research data is still available.");
   const returnIntegrityNotice = priceReturnIntegrityNotice(performanceFields);
   usePaneNoticeFooter({
     registrationId: "overview-notices",
     notices: [
       ...(changeNote ? [changeNote] : []),
-      ...(!quote && financials ? [t("Current quote unavailable. Other research data is still available.")] : []),
+      ...(noQuoteNote ? [noQuoteNote] : []),
       ...(offering ? [offering] : []),
       // A bar with contradictory prices is said only where it leaves a shown return blank: on a chart of years one
       // bar's gap is a hairline that changes no figure, and a return reads only the bars at its ends.

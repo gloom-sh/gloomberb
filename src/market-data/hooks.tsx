@@ -27,7 +27,7 @@ import {
 } from "./selectors";
 import { instrumentIdentityKey } from "../utils/instrument-identity";
 import { createBaselineChartRequest } from "./coordinator/chart";
-import { fateListing, LATE_CHANGE_WAIT_MS, listingChangeLine, listingFateGate, tradingListing, type ListingFateGate } from "../tickers/listing-fate";
+import { fateListing, LATE_CHANGE_WAIT_MS, listingChangeLine, listingFateGate, tradingListing, type ListingFateGate, type NoQuoteLastTrade } from "../tickers/listing-fate";
 import { describeFormerIssuer, describeTickerChange, type TickerChangeLookup } from "../tickers/ticker-changes";
 import type { TickerChanges } from "../types/ticker-changes";
 
@@ -453,6 +453,30 @@ export function useTickerChangeNote(symbol: string | null | undefined, ticker: T
   if (!listing || !changes) return null;
   const now = tradingListing(quote);
   return listingChangeLine({ change: describeTickerChange(listing.symbol, changes, now), formerIssuer: describeFormerIssuer(listing.symbol, changes, now) });
+}
+
+/**
+ * When a listing a pane has no quote for last traded (`loadNoQuoteEnding`),
+ * read once `enabled` says the pane found no quote: `ended` is null for one
+ * that trades or cannot be told, and `pending` while the read is out, so a
+ * pane can hold its empty or failed state until it knows why.
+ */
+export function useNoQuoteEnding(ticker: TickerRecord | null | undefined, enabled: boolean): { ended: NoQuoteLastTrade | null; pending: boolean } {
+  const coordinator = getSharedMarketDataCoordinator();
+  const instrument = useTickerInstrument(ticker?.metadata.ticker, ticker);
+  const instrumentKey = instrument ? instrumentIdentityKey(instrument) : null;
+  const active = enabled && !!coordinator && !!instrument;
+  const [answer, setAnswer] = useState<{ key: string; ended: NoQuoteLastTrade | null } | null>(null);
+  useEffect(() => {
+    if (!active || !instrumentKey) return;
+    let current = true;
+    coordinator!.loadNoQuoteEnding(instrument!).then((ended) => {
+      if (current) setAnswer({ key: instrumentKey, ended });
+    }, logFailure("market-data.hooks", "Read a stopped listing's last trade failed"));
+    return () => { current = false; };
+  }, [active, instrumentKey]);
+  const settled = answer?.key === instrumentKey;
+  return { ended: active && settled ? answer.ended : null, pending: active && !settled };
 }
 
 /**

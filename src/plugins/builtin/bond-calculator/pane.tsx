@@ -1,5 +1,5 @@
 import { dayCell } from "../../../components/ui/day-cell";
-import { MISSING_VALUE } from "../../../utils/format";
+import { MISSING_VALUE, signedFixed } from "../../../utils/format";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Box, ScrollBox } from "../../../ui";
 import { DataTableView, FieldGrid, KeyValueRow, Notice, QueryBar, Section, usePaneNoticeFooter, usePaneTabs, type GridField, type SelectControl } from "../../../components";
@@ -145,7 +145,7 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
             {metricRows.map((row, index) => <Box key={index} flexDirection={paired ? "row" : "column"}>{row.map((metric) => <KeyValueRow key={metric.label} {...metric} width={metricWidth} color={index === 0 ? colors.textBright : undefined} />)}</Box>)}
           </Section>
           <Section title={result.spread ? `Treasury · as of ${result.spread.asOf}` : "Treasury"}>
-            <KeyValueRow label="Spread" value={result.spread ? `${result.spread.spreadBps >= 0 ? "+" : ""}${fixed(result.spread.spreadBps, 1)} bp` : "Unavailable"} width={availableWidth} color={result.spread ? colors.borderFocused : colors.textMuted} />
+            <KeyValueRow label="Spread" value={result.spread ? `${signedFixed(result.spread.spreadBps, 1)} bp` : "Unavailable"} width={availableWidth} color={result.spread ? colors.borderFocused : colors.textMuted} />
             {result.spread ? <KeyValueRow label="Par yield" value={`${fixed(result.spread.benchmarkPercent)}%`} width={availableWidth} /> : null}
           </Section>
         </Box> : null}

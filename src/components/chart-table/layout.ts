@@ -1,9 +1,11 @@
 import { statGridRows, type StatItem } from "../ui/stat-grid";
-import { getTableWidth, hasMeaningfulTableHorizontalOverflow, hiddenTableColumnRows, type TableWidthColumn } from "../ui/table-layout";
+import { getTableWidth, hasMeaningfulTableHorizontalOverflow, hiddenTableColumnRows, markHiddenTableColumns, type TableWidthColumn } from "../ui/table-layout";
 
 /**
  * Drop optional columns in priority order, using the same widths as the table. An entry that lists several ids drops
- * them together: a figure and the date it is read with never show apart.
+ * them together: a figure and the date it is read with never show apart. What it drops is marked on the columns
+ * (`markHiddenTableColumns`), so the table says so above its header (`2 hidden · OPEN INT, OI DATE`) instead of
+ * leaving a narrow pane's columns out without a word.
  */
 export function fitChartTableColumns<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
@@ -17,7 +19,7 @@ export function fitChartTableColumns<C extends TableWidthColumn & { id: string }
     const ids: readonly string[] = typeof entry === "string" ? [entry] : entry;
     kept = kept.filter((column) => !ids.includes(column.id));
   }
-  return kept;
+  return markHiddenTableColumns(columns, kept);
 }
 
 /** A readable kit chart: legend row, four plot rows, time axis. */

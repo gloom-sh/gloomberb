@@ -7,9 +7,9 @@ import { formatMarketPrice } from "../../../market-data/market/format";
 import { getRegularSessionDisplay } from "../../../market-data/market/status";
 import { regularSessionValuationTime } from "../../../market-data/quotes/regular-session-valuation";
 import { formatUtcTime } from "../../../utils/utc-time";
-import { formatPercentRaw } from "../../../utils/format";
+import { displayWidth, formatPercentRaw, truncateToDisplayWidth } from "../../../utils/format";
 import { Button, NumberField, Prose, TextField } from "../../ui";
-import { DelayedMark } from "../../ui/delayed-mark";
+import { DelayedMark, delayedMarkWidth } from "../../ui/delayed-mark";
 import { useFreeQuoteDelay } from "../../../api-client/plan-access";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { remoteStringValue } from "../../../remote/semantic-helpers";
@@ -52,9 +52,13 @@ function fieldPlaceholder(field: PositionFieldId, state: OnboardingPositionsStat
   return field === "currency" ? state.blankCurrency : t(FIELD_PLACEHOLDERS[field]);
 }
 
-/** Company name and last price for the symbol being typed, or why it will not resolve. */
-function PreviewLine({ preview, error }: Pick<OnboardingPositionsState, "preview" | "error">) {
+/**
+ * Company name and last price for the symbol being typed, or why it will not resolve. In the terminal the row is
+ * `width` cells (the card's note width), one line, as the card's height counts it (tuiPositionsPanelRows).
+ */
+function PreviewLine({ preview, error, width }: Pick<OnboardingPositionsState, "preview" | "error"> & { width?: number }) {
   const colors = useThemeColors();
+  const desktop = useUiCapabilities().nativePaneChrome === true;
   // Signed out or free, the price is the delayed one, and says so: setup covers the status bar's note.
   const delay = useFreeQuoteDelay(preview.status === "ready" ? preview.quote : null);
   if (error) return <Text fg={colors.negative} wrapText>{error}</Text>;
@@ -67,18 +71,26 @@ function PreviewLine({ preview, error }: Pick<OnboardingPositionsState, "preview
   const headline = getRegularSessionDisplay(preview.quote);
   const price = headline?.price;
   const change = headline?.changePercent;
-  // Only the name gives way to a narrow row, clipped on its right: the symbol, price and move keep every cell.
+  const priceText = price != null ? formatMarketPrice(price, { maxWidth: 12 }) : null;
+  const changeText = change != null ? formatPercentRaw(change) : null;
+  const duplicateText = preview.duplicate ? t("  already added") : null;
+  // Only the name gives way to a narrow row, cut on its right behind an ellipsis: the symbol, price and move keep
+  // every cell. The terminal cuts it to the cells the rest leaves; the desktop clips it at its box's edge.
+  const nameRoom = width == null || desktop ? null : width - displayWidth(preview.symbol) - 2
+    - (priceText ? 2 + displayWidth(priceText) : 0) - (changeText ? 1 + displayWidth(changeText) : 0)
+    - (priceText && delay != null ? 1 + delayedMarkWidth(delay, false) : 0) - (duplicateText ? displayWidth(duplicateText) : 0);
+  const name = preview.name && nameRoom != null ? truncateToDisplayWidth(preview.name, nameRoom) : preview.name;
   return (
     <Box flexDirection="column" minWidth={0} flexShrink={0}>
-      <Box flexDirection="row" alignItems="center" minWidth={0} overflow="hidden">
+      <Box flexDirection="row" alignItems="center" minWidth={0} overflow="hidden" height={desktop ? undefined : 1}>
         <Box flexShrink={0}><Text fg={colors.text} attributes={TextAttributes.BOLD}>{preview.symbol}</Text></Box>
-        {preview.name ? (
-          <Box flexShrink={1} minWidth={0} overflow="hidden" paddingLeft={2}><Text fg={colors.textDim}>{preview.name}</Text></Box>
+        {name ? (
+          <Box flexShrink={1} minWidth={0} overflow="hidden" paddingLeft={2}><Text fg={colors.textDim}>{name}</Text></Box>
         ) : null}
-        {price != null ? <Box flexShrink={0} paddingLeft={2}><Text fg={colors.text}>{formatMarketPrice(price, { maxWidth: 12 })}</Text></Box> : null}
-        {change != null ? <Box flexShrink={0} paddingLeft={1}><Text fg={shownPriceColor(change, 2, colors)}>{formatPercentRaw(change)}</Text></Box> : null}
-        {price != null && delay != null ? <Box flexShrink={0} paddingLeft={1}><DelayedMark minutes={delay} /></Box> : null}
-        {preview.duplicate ? <Box flexShrink={0}><Text fg={colors.textMuted}>{t("  already added")}</Text></Box> : null}
+        {priceText ? <Box flexShrink={0} paddingLeft={2}><Text fg={colors.text}>{priceText}</Text></Box> : null}
+        {changeText ? <Box flexShrink={0} paddingLeft={1}><Text fg={shownPriceColor(change!, 2, colors)}>{changeText}</Text></Box> : null}
+        {priceText && delay != null ? <Box flexShrink={0} paddingLeft={1}><DelayedMark minutes={delay} /></Box> : null}
+        {duplicateText ? <Box flexShrink={0}><Text fg={colors.textMuted}>{duplicateText}</Text></Box> : null}
       </Box>
       {price != null ? <Text fg={colors.textDim} wrapText>{previewTime(preview)}</Text> : null}
     </Box>
@@ -355,7 +367,7 @@ function TuiPositionsPanel({ state, inputRef, editing, selectedSymbol, shortcut,
       {POSITION_FIELDS.map((field, index) => (
         <TuiFieldRow key={field} field={field} index={index} state={state} inputRef={inputRef} editing={editing} />
       ))}
-      <PreviewLine preview={state.preview} error={null} />
+      <PreviewLine preview={state.preview} error={null} {...columns ? { width: tuiNoteWidth(columns) } : {}} />
       {/* Wraps in a narrow window (64 columns) rather than cutting how the step goes on, at the words the
           card's height counted (tuiPositionsPanelRows), so the card holds every line it draws. */}
       <Box flexShrink={0} flexDirection="column">

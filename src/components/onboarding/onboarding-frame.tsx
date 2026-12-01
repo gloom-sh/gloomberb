@@ -6,6 +6,7 @@ import { blendHex } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
 import { t } from "../../i18n";
 import { Button, ListView, type ListViewItem } from "../ui";
+import { wrapTextLines } from "../../utils/text-wrap";
 import type { ButtonProps } from "../ui/button";
 import { ListRowLines } from "../ui/list-row-lines";
 import { TITLEBAR_OVERLAY_HEIGHT_PX } from "../layout/titlebar-overlay";
@@ -239,9 +240,12 @@ export function OnboardingTitle({
   description,
   standalone = false,
   compact = false,
+  columns,
 }: {
   step?: string;
   title: string;
+  /** Terminal only: the card's content columns, which the description wraps at as `onboardingDescriptionExtraRows` counts it. */
+  columns?: number;
   /** No progress header above it, so it sits at the top of the card. */
   standalone?: boolean;
   /** Terminal only: no blank rows around the description, for a card with no rows to spare. */
@@ -310,13 +314,32 @@ export function OnboardingTitle({
       {description ? (
         <>
           {compact ? null : <Box height={1} />}
-          <Box minHeight={compact ? undefined : 2}>
-            <Text fg={colors.textDim} wrapText>{description}</Text>
+          <Box minHeight={compact ? undefined : 2} flexShrink={0} flexDirection="column">
+            {columns
+              ? onboardingDescriptionLines(description, columns).map((line, index) => (
+                <Box key={index} height={1}><Text fg={colors.textDim}>{line}</Text></Box>
+              ))
+              : <Text fg={colors.textDim} wrapText>{description}</Text>}
           </Box>
         </>
       ) : null}
     </Box>
   );
+}
+
+/**
+ * Rows a terminal card's description takes past the ones its title reserves (two, one when compact), wrapped at
+ * the card's content `columns`: a narrow window wraps it onto more, and the card grows by them instead of
+ * drawing what follows over it.
+ */
+export function onboardingDescriptionExtraRows(description: string | undefined, columns: number, compact = false): number {
+  if (!description) return 0;
+  return Math.max(0, onboardingDescriptionLines(description, Math.max(8, columns)).length - (compact ? 1 : 2));
+}
+
+/** A description's lines at `columns`: each of its own lines wrapped, with no blank row between them. */
+function onboardingDescriptionLines(description: string, columns: number): string[] {
+  return description.split("\n").flatMap((line) => wrapTextLines(line, columns));
 }
 
 export type OnboardingSectionId = "portfolio" | "cloud" | "pro";

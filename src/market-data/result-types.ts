@@ -37,7 +37,8 @@ export interface QueryEntry<T> {
   /** Exchange rates: how far the snapshot runs behind the market, in minutes; 0 for a real-time one. */
   delayMinutes?: number;
   staleAt: number | null;
-  error: { reasonCode: string; message: string } | null;
+  /** Why the last read failed; `httpStatus` is the service's own answer when it gave one (404: nothing under the key). */
+  error: { reasonCode: string; message: string; httpStatus?: number } | null;
   attempts: ProviderAttempt[];
 }
 

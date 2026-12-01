@@ -245,14 +245,18 @@ export async function functionCodeCommand(
   ctx: CliCommandContext,
   token: string,
   args: readonly string[],
-): Promise<{ code: string; command: string } | null> {
+): Promise<{ code: string; command: string; message?: string } | null> {
   const word = token.trim();
   if (!FUNCTION_CODE_WORD.test(word)) return null;
   try {
     const found = await withPaneCatalog(ctx, (registry) => findFunctionCode(registry, word));
     if (!found) return null;
     const code = word.replace(/^\$/, "").toUpperCase();
-    return { code, command: ["gloom fn", code, args.length > 0 ? args.map(commandWord).join(" ") : found.argument].filter(Boolean).join(" ") };
+    const argument = args.length > 0 ? args.map(commandWord).join(" ") : found.argument;
+    // A function with no report (CAT) points where `fn` would send the reader, not at a `gloom fn` that fails.
+    const noReport = found.noReport(code, args.join(" "));
+    if (noReport?.command) return { code, command: noReport.command, message: noReport.message };
+    return { code, command: ["gloom fn", code, argument].filter(Boolean).join(" ") };
   } catch (error) {
     logFailure("cli.pane-functions-index", "Resolve function code command failed")(error);
     return null;

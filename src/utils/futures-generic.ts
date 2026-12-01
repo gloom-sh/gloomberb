@@ -142,6 +142,16 @@ export function futuresListingVenue(symbol: string, exchange?: string | null): {
 }
 
 /**
+ * The venue that lists a contract's root, read from its symbol alone, whatever
+ * exchange its quote names: cotton's `CT=F` and `CTZ26` are ICE Futures U.S.'s
+ * (NYB) even when the quote says NYMEX. Null for any other symbol.
+ */
+export function futuresRootVenue(symbol: string): string | null {
+  const root = futuresListingVenue(parsePublicTickerKey(symbol).symbol)?.root;
+  return root ? ROOT_VENUES[root] ?? null : null;
+}
+
+/**
  * Whether two listings are the same generic under any roll rule or adjustment
  * (CL1 and CL1F5R, TY1 and ZN1). The chart's Roll and Adjust controls rewrite
  * the ticker, and what it follows must not rewrite it back.

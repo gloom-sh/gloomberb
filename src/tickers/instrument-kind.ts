@@ -182,6 +182,11 @@ const TYPE_CODE_WORDS: Record<string, string> = {
   OPTION: "Option",
 };
 
+/** Types that say only "a share", which a note's or fund's own name says more than. */
+const PLAIN_SHARE_TYPES = new Set(["COMMONSTOCK", "STOCK", "EQUITY"]);
+/** An exchange-traded note's or fund's own name, in capitals as issuers write it: a sponsor's ("Global X ETFs") is not one. */
+const EXCHANGE_TRADED_NAMES: readonly [RegExp, string][] = [[/\bETN\b/, "ETN"], [/\bETF\b/, "ETF"]];
+
 /**
  * A listing's type, in plain words: a provider's type code as the words the
  * others use, and where the type misleads (a perpetual typed as a coin), what
@@ -200,6 +205,9 @@ export function instrumentTypeLabel(
     return options.detail ? "Perpetual futures price (24/7 on crypto venues; not the listed future, not spot)" : "Perpetual futures price";
   }
   if (classifyInstrumentType(type) === "perpetual") return "Perpetual futures";
+  // A note or fund a source types as a plain share is what its own name says (STPP, "iPath US Treasury Steepener ETN").
+  const named = PLAIN_SHARE_TYPES.has(normalizeInstrumentType(type)) ? EXCHANGE_TRADED_NAMES.find(([pattern]) => pattern.test(name ?? ""))?.[1] : undefined;
+  if (named) return named;
   const written = type?.trim();
   // Only a code: a type written in words ("Equity Fund") stays as written.
   return (written && written === written.toUpperCase() ? TYPE_CODE_WORDS[written] : undefined) ?? (written || undefined);

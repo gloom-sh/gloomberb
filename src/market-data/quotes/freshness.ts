@@ -305,7 +305,7 @@ export function awaitingFirstDelayedPrint(quote: Quote | null | undefined, now =
   if (!venue || isUsListingExchange(venue) || isRegularSessionTime(venue, now) !== true) return null;
   const open = latestRegularSessionOpen(venue, now);
   if (open == null || quote.lastUpdated >= open) return null;
-  const expected = open + delayedFeedLagMs(venue);
+  const expected = open + delayedFeedLagMs(venue, quote.symbol);
   return now <= expected + FIRST_DELAYED_PRINT_GRACE_MS ? { open, expected } : null;
 }
 
@@ -386,7 +386,7 @@ export function couldQuoteHavePrintedSince(quote: Quote, since: number, now = Da
   if (!Number.isFinite(since) || !Number.isFinite(now)) return true;
   const venue = indexSessionVenue(quote.symbol) ?? canonicalExchange(quote.listingExchangeName || quote.exchangeName);
   if (isAlwaysOpenExchange(venue)) return true;
-  const lag = quote.dataSource === "delayed" ? delayedFeedLagMs(venue) : 0;
+  const lag = quote.dataSource === "delayed" ? delayedFeedLagMs(venue, quote.symbol) : 0;
   const from = Math.min(since, now) - lag;
   const to = now - lag;
 
