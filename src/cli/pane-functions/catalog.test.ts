@@ -12,7 +12,6 @@ import {
   paneFunctionCode, renderPaneCatalogReport, suggestedFunctionCodes, type PaneFunctionCatalog,
 } from "./catalog";
 import { GLOSSARY, lookupGlossary } from "../glossary";
-import { appCommandPointer } from "../known-gaps";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../components/command-bar/pane-templates/items";
 import type { PluginRegistry } from "../../plugins/registry";
 import { fuzzyFilter } from "../../utils/fuzzy-search";
@@ -21,6 +20,10 @@ import { parsePaneCatalogArgs } from "./options";
 import { parseViewSpec } from "../../plugins/builtin/custom-view/view-spec";
 import { findPaneFunction } from "./resolver";
 import { normalizeCapabilityOptions } from "./capabilities";
+import { appCommandPointer, commandPointer, commandPointerLeads } from "../known-gaps";
+import { buildRegistryHelpIndex, parseHelpArgument } from "../../plugins/builtin/help/function-index";
+import { resolveCommandShortcuts } from "../../plugins/builtin/help/shortcut-model";
+import { matchesFunctionSearch } from "../../utils/function-search";
 
 test("limitations read as sentences, so one does not run into the next", () => {
   const limitations = ["Daily medians of public DTCC prints on the on-the-run 5Y contract", "HY and EM quote in price"];
@@ -449,6 +452,37 @@ test("a risk term a function shows reaches it from catalog, fn's hint and the co
     registry.destroy();
     channels.mockRestore();
     geo.mockRestore();
+  }
+});
+
+test("font, text size, zoom and accessibility find the font size, FONT+ and FONT-, in catalog and in HELP", () => {
+  const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
+  const fontSize = commandPointer("font");
+  expect(fontSize).toStartWith("Font size: in the app (gloom), run FONT+ for larger text or FONT- for smaller from the command bar (Ctrl+P)");
+  for (const query of ["fonts", "font size", "text size", "accessibility", "a11y", "larger text", "increase font size"]) {
+    expect([query, commandPointer(query)]).toEqual([query, fontSize]);
+    expect(commandPointerLeads(query)).toBe(true);
+  }
+  // `catalog font` read "No functions match"; it now says where the setting is.
+  const report = plain(renderPaneCatalogReport([], parsePaneCatalogArgs(["font"]), lookupGlossary("font"), null, [], fontSize, true));
+  expect(report).toContain("FONT+");
+  expect(report).not.toContain("No functions match");
+  // "zoom" is the catalog's alone (appCommandPointer): in `search` it is Zoom Communications.
+  expect(commandPointer("zoom")).toBeNull();
+  expect(appCommandPointer("zoom")).toBe(fontSize);
+  expect(appCommandPointer("zoom in")).toBe(fontSize);
+  expect(appCommandPointer("chart zoom")).toBeNull();
+  expect(commandPointer("text")).toBeNull();
+  expect(commandPointer("position size")).toBeNull();
+
+  // `HELP zoom` in the command bar, and the Help pane's search, list FONT+ and FONT-.
+  const index = buildRegistryHelpIndex({ commands: new Map(), paneTemplates: new Map() });
+  const rows = resolveCommandShortcuts(null as never);
+  for (const query of ["font", "zoom", "accessibility", "text size"]) {
+    const request = parseHelpArgument(query, index);
+    expect([query, request.kind === "search" ? request.matches.map((fn) => fn.code) : []]).toEqual([query, expect.arrayContaining(["FONT+", "FONT-"])]);
+    const listed = rows.filter((row) => matchesFunctionSearch(query, [...row.badges, row.description, ...row.searchFields ?? []]));
+    expect([query, listed.map((row) => row.badges[0])]).toEqual([query, expect.arrayContaining(["FONT+", "FONT-"])]);
   }
 });
 

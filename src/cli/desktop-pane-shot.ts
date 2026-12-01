@@ -90,6 +90,11 @@ export interface DesktopPaneShotPayload {
    */
   readerTimeZone?: string;
   /**
+   * The zone the reader set, UTC included (`readerClockSetting`), for a
+   * picture too: news and footer times read on it while UTC times stay alone.
+   */
+  readerClockZone?: string;
+  /**
    * A report reads every column of a table, the ones past its right edge
    * too: no table leaves a column out for width, as a picture's does
    * (`DataTableProps.columnDropOrder`).

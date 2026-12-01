@@ -20,6 +20,7 @@ import {
   newsHeadlineCell,
   newsSourceCell,
   newsTimeCell,
+  newsTimeZoneLabel,
   type NewsRowCell,
 } from "./wire/news/row";
 import { tickerNewsQuery, tickerNewsStateKeys } from "./ticker-news";
@@ -51,7 +52,7 @@ function gridCell(cell: NewsRowCell, width: number, desktop: boolean): { text: s
 /**
  * A ticker's latest company news, newest first, as a short section of an
  * overview: the time, the source and the headline, as the news tables show a
- * story. A headline opens its story in the pane's News view, and in a story
+ * story, under a heading that names the zone of the times (`News · HKT`). A headline opens its story in the pane's News view, and in a story
  * pane where there is none. Nothing is drawn until there is a story to show:
  * not while the feed loads, nor for a company with none.
  */
@@ -102,7 +103,8 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: Tick
 
   return (
     <Box flexDirection="column" data-gloom-role="overview-news">
-      <SectionHeading title={t("News")} />
+      {/* The times are on the reader's clock, which the heading names: the quote rows above them are in UTC. */}
+      <SectionHeading title={`${t("News")} · ${newsTimeZoneLabel()}`} />
       <ColumnGrid columns={columns} rows={rows} width={width} role="news-headlines" />
       {children}
     </Box>
