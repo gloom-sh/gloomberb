@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import type { HolderData, HolderRecord } from "../../../types/financials";
+import { holderStakeFooterText } from "./format";
 import { indexedHolderUnits, withIndexedHolders } from "./index-holders";
-import { holderReportRows } from "./report-rows";
+import { holderPercentBasisNotes, holderReportColumns, holderReportRows } from "./report-rows";
+import { buildColumns } from "./table-model";
 
 const legacy: HolderRecord = {
   name: "BERKSHIRE HATHAWAY INC", ownerType: "institution", reportDate: "2026-06-30",
@@ -21,7 +23,28 @@ test("HDS and holders preserve the position while requiring a dated, matching de
   expect(rows[0]).toMatchObject({ shares: legacy.shares, percentHeldBasis: null });
 });
 
-test("an index row takes a stake basis only from the same filer's CIK and position in the listing's security", () => {
+test("a count filed a few days from the report date is a basis, and the pane and report say its date", () => {
+  // A fiscal quarter that ends days before the 13F quarter: the count is the issuer's at its own period end.
+  const fiscal: HolderRecord = { ...verified, reportDate: "2026-09-30", percentHeldBasis: { ...verified.percentHeldBasis!, asOf: "2026-09-26" } };
+  const rows = holderReportRows({ symbol: "CB", currency: "USD", holders: [fiscal] });
+  expect(rows[0]?.percentHeld).toBe(8.88127);
+  expect(holderStakeFooterText([fiscal])).toBe("HELD on shares out 2026-09-26");
+  expect(holderPercentBasisNotes(rows)).toEqual(["Held uses 385,634,049 common shares outstanding on 2026-09-26, as filed, for holdings at 2026-09-30."]);
+  expect(holderStakeFooterText([verified])).toBeNull();
+  // A count from another quarter is no basis.
+  expect(holderReportRows({ symbol: "CB", currency: "USD", holders: [{ ...fiscal, reportDate: "2026-12-31" }] })[0]?.percentHeld).toBeNull();
+});
+
+test("with no stake on any row, HELD is left out of the pane and the report and said once", () => {
+  const rows = holderReportRows({ symbol: "CB", currency: "USD", holders: [legacy] });
+  expect(holderReportColumns(rows, "USD").map(({ key }) => key)).not.toContain("percentHeld");
+  expect(holderPercentBasisNotes(rows)).toEqual(["Held is not shown: no share count filed for this security near the report date."]);
+  expect(holderStakeFooterText([legacy])).toBe("no HELD: no filed share count near the period");
+  expect(buildColumns(80, false, false).map(({ id }) => id)).not.toContain("percentHeld");
+  expect(holderReportColumns(holderReportRows({ symbol: "CB", currency: "USD", holders: [verified] }), "USD").map(({ key }) => key)).toContain("percentHeld");
+});
+
+test("every index row of the period takes the source's stake basis for the listing's own security", () => {
   const berkshire = { cik: "1067983", name: "BERKSHIRE HATHAWAY INC", shares: 34_249_183 };
   // Another filer with the same count, and one under the source's name without its CIK.
   const rows = [berkshire, { cik: "2", name: "Other", shares: berkshire.shares }, { cik: "3", name: verified.name, shares: 1000 }];
@@ -33,11 +56,42 @@ test("an index row takes a stake basis only from the same filer's CIK and positi
     return rows.map(({ cik }) => percents.get(cik));
   };
   const listing = (row: HolderRecord, extra: Partial<HolderData> = {}): HolderData => ({ symbol: "CB", currency: "USD", shareBasis: "ordinary", holders: [row], ...extra });
-  expect(held(listing({ ...verified, cik: "0001067983" }))).toEqual([8.88127, null, null]);
-  // Matched by count or name alone, a stake has no filer: nothing is inherited.
-  expect(held(listing(verified))).toEqual([null, null, null]);
+  // The issuer's count is the same for every filer: a row needs no CIK of its own in the source.
+  expect(held(listing({ ...verified, cik: "0001067983" }))).toEqual([8.88127, 8.88127, 0.000259313]);
+  expect(held(listing(verified))).toEqual([8.88127, 8.88127, 0.000259313]);
+  // Another quarter's basis, or two for one quarter: none.
+  expect(held(listing({ ...verified, reportDate: "2026-03-31" }))).toEqual([null, null, null]);
+  expect(held({ ...listing(verified), holders: [verified, { ...verified, percentHeldBasis: { ...verified.percentHeldBasis!, sharesOutstanding: 400_000_000 } }] }))
+    .toEqual([null, null, null]);
   // Not the listing's own security, or not its stated unit: no basis either.
   expect(held(listing({ ...verified, cik: "1067983" }, { shareBasis: "depositary_receipt" }))).toEqual([null, null, null]);
   expect(held(listing({ ...verified, cik: "1067983" }, { shareBasis: undefined }))).toEqual([null, null, null]);
   expect(held(listing({ ...verified, cik: "1067983" }, { symbol: "CB.PR" }))).toEqual([null, null, null]);
+});
+
+test("the index's filers read the stated count of the index's own quarter, not the source rows' quarter", () => {
+  const basis = (asOf: string, sharesOutstanding: number) => ({ asOf, sharesOutstanding, shareBasis: "ordinary" as const, filingUrl: "https://www.sec.gov/Archives/edgar/data/1/1-index.htm" });
+  // The source's rows are of 2026-09-30, without a stated unit; the index lists 2026-06-30's filers.
+  const listing = (symbol: string, bases: HolderData["percentHeldBases"], extra: Partial<HolderData> = {}): HolderData => ({
+    symbol, currency: "USD", percentHeldBases: bases, ...extra,
+    holders: [{ name: "Source", ownerType: "institution", reportDate: "2026-09-30", shares: 1000, shareBasis: "ordinary", percentHeldBasis: bases?.["2026-09-30"] }],
+  });
+  const indexed = (data: HolderData, shares = 1_160_000_000) => withIndexedHolders(data, data.symbol, {
+    period: "2026-06-30", rows: [{ cik: "1", name: "Filer", shares }], holderCount: 1, hasMore: false, nextOffset: 1,
+  }, {});
+  const apple = indexed(listing("AAPL", { "2026-06-30": basis("2026-06-27", 14_608_963_000), "2026-09-30": basis("2026-09-26", 14_532_259_000) }));
+  expect(holderReportRows(apple)[0]?.percentHeld).toBe(7.94033);
+  expect(holderStakeFooterText(apple.holders)).toBe("HELD on shares out 2026-06-27");
+  for (const [symbol, count, held] of [["PLPC", 4_880_701, 0.0204889], ["DWSN", 31_055_618, 0.00322003]] as const) {
+    const data = indexed(listing(symbol, { "2026-06-30": basis("2026-06-30", count) }), 1000);
+    expect(holderReportRows(data)[0]?.percentHeld).toBe(held);
+    expect(holderStakeFooterText(data.holders)).toBeNull();
+  }
+  // No count for a receipt's or a two-class company's line: the column goes, and the pane says why once.
+  const receipt = indexed(listing("TSM", { "2026-06-30": basis("2026-06-30", 5_000_000_000) }, { shareBasis: "depositary_receipt" }));
+  const twoClass = indexed(listing("GOOGL", undefined));
+  for (const data of [receipt, twoClass]) {
+    expect(holderReportRows(data).map(({ percentHeld }) => percentHeld)).toEqual([null]);
+    expect(holderStakeFooterText(data.holders)).toBe("no HELD: no filed share count near the period");
+  }
 });

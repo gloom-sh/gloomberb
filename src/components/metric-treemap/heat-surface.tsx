@@ -467,6 +467,8 @@ function DomHeader({ header, canvasWidth, canvasHeight }: { header: MetricTreema
       <Text
         style={{
           display: "block",
+          // A text box does not shrink by default: a sector name wider than its block ends in an ellipsis, not mid-word.
+          flexShrink: 1,
           minWidth: 0,
           overflow: "hidden",
           textOverflow: "ellipsis",

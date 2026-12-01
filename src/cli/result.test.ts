@@ -7,12 +7,13 @@ import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
 import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import type { CliGlobalOptions } from "./options";
-import type { ReportFreshness } from "./pane-functions/freshness";
+import { captureStatusLine, type ReportFreshness } from "./pane-functions/freshness";
+import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
 import { createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
-import { combinePaneFooterRegistrations, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
+import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
 import { displayTimeZone, setDisplayTimeZone, setReaderClockZone } from "../utils/utc-time";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/news/wire/news/row";
 import type { MarketNewsItem } from "../types/news-source";
@@ -347,6 +348,95 @@ describe("serializeCliResult", () => {
     } finally {
       setDisplayTimeZone(null);
     }
+  });
+
+  test("a narrow status line gives up what names its date before the date, and never cuts a date or a negation", async () => {
+    const retrievedAt = "2026-11-30T19:03:00.000Z";
+    const variants = (freshness: ReportFreshness) => captureStatusLine({ selfDated: false, quoted: freshness, rendered: () => freshness }).variants;
+    // DES 9988:HKEX at 720 px and twice the text: the venue's trading day goes, the date and the delay stay.
+    const hk = variants({ source: "Gloom Cloud", asOf: "2026-11-30T08:08:00.000Z", asOfClose: "2026-11-30", tradingDayMarket: "HKEX",
+      status: "delayed", delayMinutes: 15, retrievedAt, market: { state: "closed" } });
+    expect(hk[0]).toStartWith("HKEX trading day Mon 30 Nov 2026 close · 15 min delayed · markets closed");
+    expect(hk).toContain("Mon 30 Nov 2026 close · 15 min delayed");
+    expect(hk.at(-1)).toBe("30 Nov 2026 close · 15 min delayed");
+    // WEI: each session's markets go, its date stays.
+    const sessions = ["ASX", "BSE", "EPA", "FTSE INDEX"].map((market) => ({ market, date: "2026-11-30", close: true }));
+    const board = variants({ source: "Gloom Cloud", asOf: "2026-11-30T18:48:00.000Z", status: "delayed", delayMinutes: 20, minDelayMinutes: 15,
+      retrievedAt, venueSessions: [...sessions, { market: "DJI", date: "2026-11-30", close: false }] });
+    expect(board).toContain("Mon 30 Nov 2026 · 15-20 min delayed");
+    // MAP's reference data: what it is goes, the date and that it is no live feed stay.
+    const reference = variants({ source: "Gloom Cloud", status: "not-a-feed", basis: "reference data", retrievedAt });
+    expect(reference).toContain("Retrieved Mon 30 Nov 2026 · not a live feed");
+    // Narrower still, a line is cut by whole segments: never `Mon … close` or `… feed`, and never without its delay or negation.
+    for (const line of [...hk, ...board, ...reference]) {
+      const qualifier = line.match(/\d+(?:-\d+)? min delayed|not a live feed/)?.[0];
+      for (const cut of statusLineCuts(line)) {
+        expect(cut).toMatch(/\b30 Nov 2026\b/);
+        expect(cut).not.toMatch(/…|(?<!not a live )feed/);
+        if (qualifier) expect(cut).toContain(qualifier);
+      }
+    }
+    // The weekday goes, then the time, then the other dated parts; the delay and the negation stay with the date.
+    expect(statusLineCuts("HKEX trading day Mon 30 Nov 2026 close · 15 min delayed · markets closed · regular session opens Tue 01:30 UTC, 09:30 HKT")).toEqual([
+      "Mon 30 Nov 2026 close · 15 min delayed · markets closed · regular session opens Tue 01:30 UTC, 09:30 HKT",
+      "Mon 30 Nov 2026 close · 15 min delayed · regular session opens Tue 01:30 UTC, 09:30 HKT",
+      "30 Nov 2026 close · 15 min delayed · regular session opens Tue 01:30 UTC, 09:30 HKT",
+      "30 Nov 2026 close · 15 min delayed",
+      "30 Nov 2026 · 15 min delayed",
+    ]);
+    expect(statusLineCuts("Retrieved Mon 30 Nov 2026 19:03 UTC · not a live feed"))
+      .toEqual(["Retrieved 30 Nov 2026 19:03 UTC · not a live feed", "Retrieved 30 Nov 2026 · not a live feed", "30 Nov 2026 · not a live feed"]);
+    expect(statusLineCuts("Source: IMF PortWatch · Sun 22 Nov 2026 · not a live feed (daily data)"))
+      .toEqual(["Source: IMF PortWatch · Sun 22 Nov 2026 · not a live feed", "Sun 22 Nov 2026 · not a live feed", "22 Nov 2026 · not a live feed"]);
+    // Stale rows and a saved copy qualify the data as a delay does: they stay with the date to the last cut.
+    expect(statusLineCuts("Mon 30 Nov 2026 close · markets closed · 2 of 16 stale").at(-1)).toBe("30 Nov 2026 · 2 of 16 stale");
+    expect(statusLineCuts("Fri 27 Nov 2026 close · 15 min delayed, SMH stale · markets closed").at(-1)).toBe("27 Nov 2026 · 15 min delayed, SMH stale");
+    expect(statusLineCuts("Source: BIS · Sun 22 Nov 2026 · couldn't refresh; saved copy from 21:49 UTC · regular session opens Mon 13:30 UTC"))
+      .toEqual(["Sun 22 Nov 2026 · couldn't refresh; saved copy from 21:49 UTC · regular session opens Mon 13:30 UTC",
+        "22 Nov 2026 · couldn't refresh; saved copy from 21:49 UTC · regular session opens Mon 13:30 UTC",
+        "22 Nov 2026 · couldn't refresh; saved copy from 21:49 UTC"]);
+    // A dataset's lag is a delay: it stays beside the date with what else qualifies it.
+    expect(statusLineCuts("Sun 22 Nov 2026 · lag 2 days · stale")).toEqual(["22 Nov 2026 · lag 2 days · stale"]);
+    expect(statusLineCuts("Source: DTCC · observed Sun 4 Oct · lag 6d · markets closed").at(-1)).toBe("4 Oct · lag 6d");
+    // An aside goes only where it says what the data is: a delay or a negation in one stays.
+    expect(statusLineCuts("Sun 22 Nov 2026 close (15 min delayed) · markets closed").at(-1)).toBe("22 Nov 2026 close (15 min delayed)");
+    expect(statusLineCuts("Retrieved Sun 22 Nov 2026 · quotes (not live) · prices (daily data)"))
+      .toEqual(["Retrieved Sun 22 Nov 2026 · quotes (not live) · prices", "Retrieved Sun 22 Nov 2026 · quotes (not live)",
+        "Retrieved 22 Nov 2026 · quotes (not live)", "22 Nov 2026 · quotes (not live)"]);
+
+    // Too narrow for the date beside what qualifies it, the line is cut after a whole word of that, never left to overflow.
+    const hkLine = "HKEX trading day Mon 30 Nov 2026 close · 15 min delayed";
+    expect(statusLineWithin([hkLine], 28)).toBe("30 Nov 2026 · 15 min delayed");
+    expect(statusLineWithin([hkLine], 14)).toBe("30 Nov 2026…");
+    // A capture's footer measures what it draws: the same forms, the first it does not overflow.
+    const drawn: string[] = [];
+    let shown = "";
+    const captured = await fitStatusLine([hkLine], async (text) => {
+      drawn.push(text);
+      shown = text;
+    }, () => shown.length > 14);
+    expect(captured).toBe("30 Nov 2026…");
+    expect(drawn.at(-2)).toBe("30 Nov 2026 · 15 min delayed");
+
+    // A footer status cut beside the hints keeps its date and gives up the words before it, never the date.
+    const text = (segments: PaneFooterSegment[]) => segments.map((segment) => segment.parts.map((part) => part.text).join(" ")).join(" ");
+    const footer = fitPaneFooterInfo([{ id: "count", parts: [{ text: "429 names" }] }, { id: "source", parts: [{ text: "IMF PortWatch · Sun 22 Nov" }] }], 30);
+    expect(text(footer)).toBe("429 names Sun 22 Nov");
+    // The status the row keeps first takes its shorter form too, where the row would otherwise clip it mid-date.
+    const source = { id: "source", parts: [{ text: "Source: IMF PortWatch · Sun 22 Nov 2026 · not a live feed", tone: "muted" as const }] };
+    expect(text(fitPaneFooterInfo([source], 30))).toBe("22 Nov 2026 · not a live feed");
+    expect(text(fitPaneFooterInfo([source], 30, { terminal: true }))).toBe("22 Nov 2026 · not a live feed");
+    expect(fitPaneFooterInfo([source], 30)[0]!.title).toBe(source.parts[0]!.text);
+    // A board's stale rows stay with the date; text that states no date or qualifier still shows half or goes.
+    const staleBoard = fitPaneFooterInfo([{ id: "count", parts: [{ text: "16 names" }] }, { id: "source", parts: [{ text: "BIS, FRED and central banks · Mon 9 Nov · 2 of 16 stale" }] }], 34);
+    expect(text(staleBoard)).toBe("16 names 9 Nov · 2 of 16 stale");
+    expect(text(fitPaneFooterInfo([{ id: "count", parts: [{ text: "429 names" }] }, { id: "hint", parts: [{ text: "sorted by market value" }] }], 30)))
+      .toBe("429 names sorted by market…");
+    // A hint whose only kept words are a negation (`3 not shown`) is no status: no `3…` stub, it shows half or goes.
+    const hidden = (width: number) => text(fitPaneFooterInfo([{ id: "count", parts: [{ text: "429 names" }] }, { id: "hidden", parts: [{ text: "3 not shown" }] }], width));
+    expect(hidden(17)).toBe("429 names");
+    expect(hidden(24)).toBe("429 names 3 not shown");
+    expect(statusLineWithin(["3 not shown"], 4)).toBe("3 not shown");
   });
 
   test("a board mixing live and delayed quotes says both, and a delayed list says how far behind it is", () => {

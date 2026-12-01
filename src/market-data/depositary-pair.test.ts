@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Quote } from "../types/financials";
 import { cedearRatioText, compareDepositaryPair, depositaryPairText, listingCedearRatio, listingDepositaryPair, pairPriceInput, pesoImpliedRates, premiumText, type PairPriceInput } from "./depositary-pair";
+import { ahPairOf, ahPairSide, ahSpotFromUsdValues, compareAhPair, compareDSharePair } from "./ah-pair";
 
 const FRI_CLOSE = Date.UTC(2026, 9, 23, 20, 0);
 
@@ -95,4 +96,43 @@ test("a receipt names its home line's class: preferred on B3, units and CPOs on 
   expect(depositaryPairText({ receipt: "FMX", ratio: 10, ordinary: ["FEMSAUBD.MX"] }, true)).toBe("1 ADR = 10 units of FEMSAUBD:BMV");
   expect(depositaryPairText({ receipt: "TV", ratio: 5, ordinary: ["TLEVISACPO.MX"] }, true)).toBe("1 ADR = 5 CPOs of TLEVISACPO:BMV");
   expect(depositaryPairText({ receipt: "WMMVY", ratio: 10, ordinary: ["WALMEX.MX"] }, true)).toBe("1 ADR = 10 ordinary shares of WALMEX:BMV");
+});
+
+test("China A/H/D multi-class listings resolve sides and compute D-share discounts vs A and H at spot", () => {
+  const haier = ahPairOf({
+    listings: [
+      { symbol: "600690:SSE", exchange: "SSE", name: "HAIER SMART HOME", primary: true },
+      { symbol: "6690:HKEX", exchange: "HKEX", name: "HAIER SMARTHOME", primary: false },
+      { symbol: "690D:XETRA", exchange: "XETRA", name: "HAIER SMART HOME CO.D YC1", primary: false },
+    ],
+  })!;
+  expect(haier).toEqual({ a: "600690:SSE", h: "6690:HKEX", d: "690D:XETRA" });
+  expect(ahPairSide(haier, "690D:XETRA")).toBe("d");
+  expect(ahPairSide(haier, "6690", "HKEX")).toBe("h");
+  expect(ahPairSide(haier, "600690.SS")).toBe("a");
+  // Non-China Xetra issuer without an A-share does not form a China share-class pair.
+  expect(ahPairOf({ listings: [{ symbol: "SAP:XETRA", exchange: "XETRA", name: "SAP", primary: true }] })).toBeNull();
+
+  // USD per currency unit: EUR=1.05, CNY=0.14, HKD=0.128 -> EUR/CNY=7.5, EUR/HKD=8.203125, CNY/HKD=1.09375
+  const eurCny = ahSpotFromUsdValues({ rate: 1.05, asOf: FRI_CLOSE }, { rate: 0.14, asOf: FRI_CLOSE })!;
+  const eurHkd = ahSpotFromUsdValues({ rate: 1.05, asOf: FRI_CLOSE }, { rate: 0.128, asOf: FRI_CLOSE })!;
+  const cnyHkd = ahSpotFromUsdValues({ rate: 0.14, asOf: FRI_CLOSE }, { rate: 0.128, asOf: FRI_CLOSE })!;
+  expect(eurCny.rate).toBeCloseTo(7.5, 4);
+  expect(eurHkd.rate).toBeCloseTo(8.203125, 4);
+
+  const dComp = compareDSharePair(
+    input("690D:XETRA", 1.8, "EUR", FRI_CLOSE),
+    input("600690:SSE", 21.6, "CNY", FRI_CLOSE),
+    input("6690:HKEX", 21.0, "HKD", FRI_CLOSE),
+    { eurCny, eurHkd },
+    FRI_CLOSE,
+  )!;
+  expect(dComp.dInCny).toBeCloseTo(13.5, 4);
+  expect(dComp.vsAPercent).toBeCloseTo(-37.5, 2);
+  expect(dComp.dInHkd).toBeCloseTo(14.7656, 3);
+  expect(dComp.vsHPercent).toBeCloseTo(-29.69, 2);
+
+  const ahComp = compareAhPair(input("6690:HKEX", 21.0, "HKD", FRI_CLOSE), input("600690:SSE", 21.6, "CNY", FRI_CLOSE), cnyHkd, FRI_CLOSE)!;
+  expect(ahComp.aInHkd).toBeCloseTo(23.625, 3);
+  expect(ahComp.premiumPercent).toBeCloseTo(-11.11, 2);
 });

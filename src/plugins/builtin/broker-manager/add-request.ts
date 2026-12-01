@@ -34,10 +34,11 @@ export function openBrokerAddFlow(registry: BrokerAddLauncher): void {
 }
 
 /**
- * Whether a pane that only suggests adding a broker (an empty PF) should offer
- * Add Broker Account: the app has the Brokers pane it opens, which the web app
- * ships without, and the Broker plugin is on. With it off, the action would
- * only offer to turn the plugin back on.
+ * Whether a pane that only suggests adding a broker (a manual PF, in its empty
+ * state or its pane menu) should offer Add Broker Account: the app has the
+ * Brokers pane it opens, which the web app ships without, and the Broker
+ * plugin is on. With it off, the action would only offer to turn the plugin
+ * back on.
  */
 export function brokerAddOffered(
   disabledPlugins: readonly string[],
@@ -47,9 +48,10 @@ export function brokerAddOffered(
 }
 
 /**
- * Add Broker Account from another pane's empty state (Orders, Portfolio
- * Analytics, an empty PF): the command bar's own action, so a detached window
- * says to open it from the main window, as the command bar does there.
+ * Add Broker Account from another pane (the empty state of Orders, Portfolio
+ * Analytics and an empty PF, and a manual PF's pane menu): the command bar's
+ * own action, so a detached window says to open it from the main window, as
+ * the command bar does there.
  */
 export function startBrokerAdd(): void {
   getSharedRegistry()?.openBuiltInWorkflow("add-broker-account");

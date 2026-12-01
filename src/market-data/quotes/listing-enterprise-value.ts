@@ -1,5 +1,5 @@
 import type { BalanceSheetRate, EnterpriseValueCheck, FinancialStatement, TickerFinancials } from "../../types/financials";
-import { cashAndShortTermInvestments } from "../../utils/cash-runway";
+import { cashAndShortTermInvestments, holdsShortTermInvestments } from "../../utils/cash-runway";
 import { formatShortDate } from "../../utils/datetime-format";
 import { formatCompact } from "../../utils/format";
 import {
@@ -170,11 +170,29 @@ function bridgeSheet(financials: Pick<TickerFinancials, "annualStatements" | "qu
 }
 
 /**
+ * The sheets that say whether a listing holds short-term investments as of its bridge's sheet (`latest`): that
+ * period's and the period's before it that reports cash, quarterly and annual rows alike. A balance sheet a period
+ * back that shows short-term investments makes a total missing from the newest a missing line; one from years before
+ * says nothing of what the company holds now, so it never keeps the EV from being read (a filer that sold its last
+ * investments, or whose source stopped splitting them out).
+ */
+function recentCashSheets(sheets: readonly FinancialStatement[], latest: FinancialStatement): FinancialStatement[] {
+  const day = (row: FinancialStatement) => row.date.slice(0, 10);
+  const reportsCash = (row: FinancialStatement) => finite(row.cashAndCashEquivalents) || finite(row.cashCashEquivalentsAndShortTermInvestments);
+  const before = sheets.find((row) => day(row) < day(latest) && reportsCash(row));
+  return sheets.filter((row) => day(row) === day(latest) || (before != null && day(row) === day(before)));
+}
+
+/**
  * The bridge from the latest balance sheet here, where Gloom Cloud computed
  * none: one older than 550 days, one that states no currency, or one in
  * another currency without the close on its date (balanceSheetRate) is
  * refused, saying why. A line the sheet does not report is named, never
- * taken as zero; minority interest without its lines is named in the note.
+ * taken as zero (cash alone, where the sheet before shows short-term
+ * investments, among them: recentCashSheets); minority interest without its lines is
+ * named in the note. Leases are added by the listing's basis (leaseBasis): a
+ * home line abroad of a US GAAP filer states its US line's standard on its
+ * rows, so both leave operating leases out.
  */
 function statementBridge(
   financials: EnterpriseValueInputs & Pick<TickerFinancials, "annualStatements" | "quarterlyStatements">,
@@ -192,7 +210,9 @@ function statementBridge(
   if (!from) return { needs: `the currency of the ${day} balance sheet, which states none` };
   const debt = leaseBasis(sheets) === "included" ? debtAndLeases(latest)
     : finite(latest.totalDebt) ? { totalDebt: latest.totalDebt, leases: 0 } : undefined;
-  const cash = cashAndShortTermInvestments(latest);
+  // A listing whose recent sheets show short-term investments holds them: cash alone is a missing line. One whose total
+  // is its cash holds none, so cash alone is all there is; a line years old says nothing of today's (recentCashSheets).
+  const cash = cashAndShortTermInvestments(latest, holdsShortTermInvestments(recentCashSheets(sheets, latest)));
   const absent = [...!debt ? [finite(latest.totalDebt) ? "lease liabilities" : "total debt"] : [], ...!cash ? ["cash"] : []];
   if (absent.length) return { needs: `${listed(absent)} on the ${day} balance sheet` };
   const stored = fundamentals?.marketCap;

@@ -13,6 +13,7 @@ import type { Quote } from "../../../types/financials";
 import { Box, Text } from "../../../ui";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
 import { displayWidth, MISSING_VALUE } from "../../../utils/format";
+import { statusLineWithin } from "../../../utils/status-line-fit";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { loadPerpsCompare, loadPerpsEquity } from "./client";
@@ -153,7 +154,8 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
   const body = rows.map((entry) => columns.map((column) => cell(column, entry)));
   // Each venue's own time, as `fn PERP` gives it: the first form that fits.
   const status = freshnessLine(venueMarketsFreshness(rows.map(({ market }) => market), { now, streaming: live.liveMarkets, refreshFailed: !!resource.data?.stale }), now);
-  const statusText = status.variants.find((variant) => displayWidth(variant) <= width) ?? status.variants.at(-1);
+  // Too narrow for every form, the line keeps its venues' times and what is wrong with them, never their labels alone.
+  const statusText = statusLineWithin(status.variants, width);
   return (
     <Box flexDirection="column" data-gloom-role="perp-markets">
       <SectionHeading title={t("Perpetuals")} />

@@ -269,7 +269,8 @@ function reportedRows<T, C extends DataTableColumn>(props: DataTableProps<T, C>)
         const cell = props.renderCell(item, column, index, { selected });
         return {
           columnId: column.id,
-          columnLabel: column.label,
+          // A header padded to center it over its column (FA's periods) is read as its words.
+          columnLabel: normalize(column.label),
           text: normalize(cell.reportText ?? cell.text),
           ...(cell.value instanceof Date && Number.isFinite(cell.value.getTime()) ? { instant: cell.value.toISOString() } : {}),
           ...(typeof cell.value === "number" && Number.isFinite(cell.value) ? { value: cell.value } : {}),

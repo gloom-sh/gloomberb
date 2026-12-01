@@ -120,6 +120,7 @@ import {
 } from "./normalizers";
 import {
   cloudCdsHistoryPath,
+  cloudCdsLevelsPath,
   cloudCreditBoardPath,
   cloudCdsPath,
   cloudCongressHousePath,
@@ -1507,7 +1508,7 @@ export class CloudDataApi {
   getCloudCds(params: CloudCdsParams = {}): Promise<CloudCdsResponse> { return this.request(cloudCdsPath(params)); }
   getCloudCdsHistory(params: CloudCdsHistoryParams): Promise<CloudCdsHistoryResponse> { return this.request(cloudCdsHistoryPath(params), timeoutInit(30_000)); }
   /** Every listed issuer's latest 5Y level in one request. */
-  getCloudCdsLevels(): Promise<CloudCdsLevelsResponse> { return this.request("/cloud/credit/cds/levels", timeoutInit(30_000)); }
+  getCloudCdsLevels(): Promise<CloudCdsLevelsResponse> { return this.request(cloudCdsLevelsPath(), timeoutInit(30_000)); }
   getCloudCdxBoard(params: CloudCreditBoardParams = {}): Promise<CdxBoardPayload> { return this.request(cloudCreditBoardPath("cdx", params), timeoutInit(30_000)); }
   getCloudSovrBoard(params: CloudCreditBoardParams = {}): Promise<SovrBoardPayload> { return this.request(cloudCreditBoardPath("sovr", params), timeoutInit(30_000)); }
   getCloudCongressHouse(params: CloudCongressHouseParams = {}, options?: { signal?: AbortSignal }): Promise<CloudCongressHousePayload> {

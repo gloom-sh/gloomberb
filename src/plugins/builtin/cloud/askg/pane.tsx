@@ -658,6 +658,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       config,
       remoteHandler,
       getAppState,
+      dispatch,
       context: { symbol: activeSymbol, paneId },
     }),
     disposeASKGPaneSession,
@@ -667,6 +668,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   session.bindings.config = config;
   session.bindings.remoteHandler = remoteHandler;
   session.bindings.getAppState = getAppState;
+  session.bindings.dispatch = dispatch;
   session.bindings.context = { symbol: activeSymbol, paneId };
 
   // The pane the conversation on screen is about, read whenever a question

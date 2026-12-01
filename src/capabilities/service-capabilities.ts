@@ -6,6 +6,8 @@ import type { BrokerOrder } from "../types/trading";
 export const BROKER_CAPABILITY_ID = "broker.core";
 export const NOTES_FILES_CAPABILITY_ID = "notes.files";
 export const AI_RUNNER_CAPABILITY_ID = "ai.runner";
+/** The desktop Bun process's listener for a broker sign-in that comes back to the device. */
+export const BROKER_SIGN_IN_CAPABILITY_ID = "broker.sign-in";
 
 export type BrokerStatusEvent = {
   kind: "status";

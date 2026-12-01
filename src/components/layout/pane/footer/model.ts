@@ -4,6 +4,7 @@ import { type CompanyFrom, companyFromLabel } from "../../../../types/company-fr
 import { displayWidth } from "../../../../utils/format";
 import { readerStampParts } from "../../../../utils/datetime-format";
 import { readableStatus } from "../../../../utils/reason-codes";
+import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
 
@@ -404,7 +405,8 @@ function holdsItsPlace(segment: PaneFooterSegment): boolean {
  * 12h t[x] put"): the last segment that does not fit ends in an ellipsis (a
  * column short of the hints when it ends the row), or is left out when less
  * than half of it would show, until the row fits or only the first `keep`
- * segments are left to give way. A warning, an icon or a pressable segment
+ * segments are left to give way. One that states a date or a qualifier takes
+ * its shorter form instead (statusCut), at any width the date fits. A warning, an icon or a pressable segment
  * holds its place, clipped by the row if it must be; in the terminal
  * (`pastHeld`) the text before it gives way instead (a delay clock after the
  * count it qualifies), where the desktop stops there.
@@ -419,7 +421,9 @@ function trimTrailing(info: PaneFooterSegment[], width: number, keep: number, pa
     const segment = fitted[index]!;
     const own = infoTextWidth([segment]);
     const room = width - (infoTextWidth(fitted) - own) - (index === fitted.length - 1 ? 1 : 0);
-    const clipped = room * 2 >= own ? clipSegment(segment, room) : null;
+    // A status keeps its date and what qualifies it at any width they fit (statusCut); other text shows half or goes.
+    const status = statusCut(segment, room);
+    const clipped = status !== undefined ? status : room * 2 >= own ? clipSegment(segment, room) : null;
     if (clipped) return [...fitted.slice(0, index), clipped, ...fitted.slice(index + 1)];
     fitted = [...fitted.slice(0, index), ...fitted.slice(index + 1)];
   }
@@ -437,24 +441,15 @@ function isNoteLine(segment: PaneFooterSegment): boolean {
  */
 const NOTE_LINE_SHARE = 0.6;
 
-/** Punctuation a cut note does not end on before its ellipsis: "unreconciled,…" reads "unreconciled…", "depth 1.…" "depth 1…". */
-const TRAILING_PUNCTUATION = /[\s,.;:·\-–—(]+$/u;
-
 /**
  * `text` cut after its last whole word that fits `width` with an ellipsis,
- * never inside a word; empty when not even its first word fits.
+ * never inside a word; a status (`keepSpans`) never inside a date, a time or a
+ * qualifier either (`Sun 22…` would drop the month, `not a…` what is not): the
+ * cut goes before it then (wordCuts). Empty when not even its first word fits.
  */
-function cutAtWord(text: string, width: number): string {
+function cutAtWord(text: string, width: number, keepSpans = false): string {
   if (displayWidth(text) <= width) return text;
-  const ellipsis = "…";
-  let best = "";
-  for (const match of text.matchAll(/\s+/g)) {
-    const head = text.slice(0, match.index).replace(TRAILING_PUNCTUATION, "");
-    if (!head) continue;
-    if (displayWidth(head) + displayWidth(ellipsis) > width) break;
-    best = head;
-  }
-  return best ? `${best}${ellipsis}` : "";
+  return wordCuts(text, keepSpans).find((cut) => displayWidth(cut) <= width) ?? "";
 }
 
 /**
@@ -534,7 +529,64 @@ export function fitPaneFooterInfo(
     const trimmed = trimTrailing(info, width, lastWithVariants + 1, terminal);
     if (infoTextWidth(trimmed) <= width) return trimmed;
   }
-  return trimTrailing(stepDownTogether(info, width), width, 1, terminal);
+  return shortenKeptStatus(trimTrailing(stepDownTogether(info, width), width, 1, terminal), width);
+}
+
+/**
+ * A row still too wide once the rest gave way, its first text segment kept: a status there takes its shorter form
+ * (statusCut), so the row never clips it mid-date (`IMF PortWatch · Sun 2`).
+ */
+function shortenKeptStatus(info: PaneFooterSegment[], width: number): PaneFooterSegment[] {
+  if (infoTextWidth(info) <= width) return info;
+  const index = info.findIndex((segment) => !holdsItsPlace(segment));
+  if (index < 0) return info;
+  const segment = info[index]!;
+  const room = width - (infoTextWidth(info) - infoTextWidth([segment])) - (index === info.length - 1 ? 1 : 0);
+  const cut = statusCut(segment, room);
+  return cut ? [...info.slice(0, index), cut, ...info.slice(index + 1)] : info;
+}
+
+/** Whether two parts are drawn alike. */
+const sameStyle = (a: PaneFooterPart, b: PaneFooterPart) => a.tone === b.tone && a.color === b.color && a.bold === b.bold;
+
+/**
+ * The parts of `segment` that draw `text`, a shorter form of its text: one part where all are drawn alike, else the
+ * parts under `text` where it is a stretch of the segment's text. Null where neither holds.
+ */
+function partsDrawing(segment: PaneFooterSegment, text: string): PaneFooterPart[] | null {
+  const [first] = segment.parts;
+  if (!first) return null;
+  if (segment.parts.every((part) => sameStyle(part, first))) return [{ ...first, text }];
+  const full = segment.parts.map((part) => part.text).join(" ");
+  const start = full.indexOf(text);
+  if (start < 0) return null;
+  const end = start + text.length;
+  const parts: PaneFooterPart[] = [];
+  let offset = 0;
+  for (const part of segment.parts) {
+    const from = Math.max(start, offset), to = Math.min(end, offset + part.text.length);
+    if (from < to) parts.push({ ...part, text: full.slice(from, to) });
+    offset += part.text.length + 1;
+  }
+  return parts;
+}
+
+/**
+ * A status cut to `width` (statusLineShortenings): its date and what qualifies it stay whole, and what names the date
+ * goes before them, never the date (`Sun 22 Nov` for `IMF PortWatch · Sun 22 Nov`, not `IMF PortWatch…`). Undefined
+ * for a segment with no such shorter form (one that states no date, time or qualifier, or a hint like `3 not shown`
+ * whose only cut would leave a stub, `3…`) or whose parts cannot draw it, which is cut as other text is (clipSegment):
+ * half of it or none. Null for a status none of whose forms fit.
+ */
+function statusCut(segment: PaneFooterSegment, width: number): PaneFooterSegment | null | undefined {
+  const full = segment.parts.map((part) => part.text).join(" ");
+  const forms = statusLineShortenings(full);
+  // A hint whose only kept words leave no shorter form (`3 not shown`) is cut as any text is: half of it, or none.
+  if (forms.length === 0) return undefined;
+  const form = forms.find((text) => displayWidth(text) <= width);
+  if (!form) return null;
+  const parts = partsDrawing(segment, form);
+  return parts ? { ...segment, title: segment.title ?? full, parts } : undefined;
 }
 
 /**
@@ -544,7 +596,7 @@ export function fitPaneFooterInfo(
  */
 function clipSegment(segment: PaneFooterSegment, width: number): PaneFooterSegment | null {
   const full = segment.parts.map((part) => part.text).join(" ");
-  const clipped = cutAtWord(full, width);
+  const clipped = cutAtWord(full, width, true);
   if (!clipped) return null;
   if (clipped === full) return segment;
   const body = clipped.slice(0, -1);

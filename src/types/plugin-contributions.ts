@@ -21,6 +21,8 @@ interface TickerResearchTabVisibilityContext {
   ticker: TickerRecord | null;
   financials: TickerFinancials | null | undefined;
   hasOptionsChain: boolean;
+  /** True when the listing belongs to a multi-class issuer (such as China A/H/D shares). */
+  hasCrossListing?: boolean;
   /** Resolved from the quote, broker contract and saved type; `equity` when nothing says otherwise. */
   instrumentKind: TickerInstrumentKind;
 }

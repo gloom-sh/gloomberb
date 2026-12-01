@@ -20,6 +20,22 @@ export const HK_CCASS_BUCKET_SHORT: Readonly<Record<HkCcassBucket, string>> = {
   local_broker: "Local",
 };
 
+/**
+ * The Stock Connect link each of the two China clearing house participants holds for: both are named
+ * `CHINA SECURITIES DEPOSITORY AND CLEARING`, so without it the Shanghai and Shenzhen rows read as one
+ * participant moving two ways on the same day.
+ */
+const CONNECT_PARTICIPANTS: Readonly<Record<string, string>> = {
+  A00003: "Shanghai Connect",
+  A00004: "Shenzhen Connect",
+};
+
+/** What tells a participant apart where its name alone does not (`(Shanghai Connect)`), with its leading space; "" for none. */
+export function ccassParticipantSuffix(ccassId: string | null | undefined): string {
+  const link = ccassId ? CONNECT_PARTICIPANTS[ccassId.trim().toUpperCase()] : undefined;
+  return link ? ` (${link})` : "";
+}
+
 const ADR_TO_HK_CODE: Readonly<Record<string, string>> = {
   BABA: "9988",
   JD: "9618",

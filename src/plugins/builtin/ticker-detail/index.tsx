@@ -158,12 +158,12 @@ export const tickerDetailModule: PluginModule = {
       },
     },
     {
-      // DES on its ADR vs Home tab: no pane of its own.
+      // DES on its Cross-Listings tab: no pane of its own.
       ...withCommandTab({
         id: ADR_PAIR_TEMPLATE_ID,
         paneId: TICKER_RESEARCH_PANE_ID,
-        label: "ADR vs Home",
-        description: "A depositary receipt beside its home listing: the ratio, both prices, the dollar rate they imply (the CCL rate for an Argentine pair), spot, and the receipt's premium or discount.",
+        label: "Cross-Listings",
+        description: "Cross-listing spreads at spot FX: a depositary receipt beside its home listing (ratio, implied FX/CCL rate, premium or discount) and China multi-class shares (A/H and Frankfurt CEINEX D-shares).",
         keywords: [...ADR_PAIR_KEYWORDS],
         shortcut: { prefix: "ADR", argPlaceholder: "ticker", argKind: "ticker" },
         canCreate: (context, options) => normalizeTickerInput(context.activeTicker, options?.arg) !== null,

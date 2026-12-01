@@ -229,7 +229,7 @@ Chords use `Ctrl`, `Cmd`, `Alt`, `Shift` and `CmdOrCtrl` (Control in the termina
 
 ## Command Reference
 
-Use `HELP` inside Gloom for the live shortcut list. The common command-bar prefixes are listed here. The command bar leads with **Start Here** (common first tasks in plain words, each with its code) for its first ten opens, and Help's Basics tab starts with **Try These** (`DES AAPL`, `GP NVDA`, `CMP AAPL MSFT`), then one line on the search bar, **Start Here** and **About**: the app's version, whose notes `CHG` opens, and in the browser the desktop app for Mac or Windows (also **Download Desktop App** in the command bar). The command bar's keys and the layout notes are in the Reference tab, and every key table in Help shares one key column so the descriptions line up.
+Use `HELP` inside Gloom for the live shortcut list. The common command-bar prefixes are listed here. The command bar leads with **Start Here** (common first tasks in plain words, each with its code) for its first ten opens, and Help's Basics tab starts with **Try These** (`DES AAPL`, `GP NVDA`, `CMP AAPL MSFT`), then one line on the search bar, **Start Here** and **About**: the app's version, whose notes `CHG` opens, and in the browser the desktop app for Mac or Windows (also **Download Desktop App** in the command bar; signed in on a Mac or a Windows PC, **Open in Desktop App** continues there with the ticker on screen, see [Browser app](browser.md#links)). The command bar's keys and the layout notes are in the Reference tab, and every key table in Help shares one key column so the descriptions line up.
 
 ### Searching by asset class
 
@@ -301,7 +301,7 @@ When Gloom Cloud is too busy to search, the list says `Search is busy` rather th
 | `HVT <ticker>` | Volatility cone, current estimates and historical percentiles |
 | `SEAS <ticker>` | Seasonality: monthly returns by year, average and hit rate, year overlays, weekday and turn-of-month returns |
 | `RIPL [tickers]` | Earnings Ripple: customers, suppliers and partners of your holdings (or the named tickers) reporting in the next 30 days, with the revenue share where disclosed. Pro adds companies two hops away |
-| `ADR <ticker>` | A depositary receipt beside its home listing (GGAL and GGAL.BA, TSM and 2330.TW): the ratio, both prices with their times, the implied dollar rate (home × ratio / ADR, the CCL rate for an Argentine pair), spot and the premium or discount. A line of an A+H company (1088:HKEX, 601088:SSE) adds its other line and the H price over the A price at spot. Opens DES on ADR vs Home, under Financials, which shows for listings with a known pair |
+| `ADR <ticker>` | Cross-listing spreads at spot FX: a depositary receipt beside its home listing (GGAL and GGAL.BA, TSM and 2330.TW) with ratio, implied dollar/CCL rate and premium/discount, plus China A/H and Frankfurt CEINEX D-share spreads (1088:HKEX, 601088:SSE, 690D:XETRA) at spot. Opens DES on Cross-Listings, under Financials, which shows for listings with a known depositary receipt or multi-class pair |
 | `RDCF <ticker>` | Reverse DCF: the ten-year free cash flow growth the enterprise value prices in, against past growth, by discount rate |
 | `PEB <ticker>` | P/E band: weekly price against round multiples of trailing EPS, today's P/E and its percentile |
 | `MDAY <ticker[,ticker…]>` | Macro-day reaction: daily close-to-close moves on CPI, jobs and policy days, side by side for up to four tickers or FRED series; one ticker also shows statistics against a normal day |
@@ -348,7 +348,7 @@ A company's page has eleven tabs, and a tab with several views shows them as cho
 |-----|-------|
 | Overview | Overview |
 | Chart | Chart, Trade (with a connected broker) |
-| Financials | Statements, Revenue, Diagnostic, Dividend Yield, ADR vs Home (for a listing with a known receipt pair) |
+| Financials | Statements, Revenue, Diagnostic, Dividend Yield, Cross-Listings (for a listing with a depositary receipt or China A/H/D pair) |
 | Analysts | Coverage, Calls |
 | Options | Options |
 | Events | Earnings, Dividends, Catalysts, M&A |
@@ -2303,6 +2303,7 @@ A brokerage Gloom does not sync (Fidelity, Schwab, Vanguard, E*TRADE, Merrill, a
 
 - **In `PF`:** open the pane menu (`.`, or `...` in the title bar) and choose **Import Positions…**. The desktop and the web open the file dialog; the terminal asks for the file's path. A preview lists the positions the file adds, with their shares, average cost, purchase date and what changes (new, the shares held before, a new cost, lots made one), and the rows left out with the reason; past 100 of either it counts the rest. Nothing is saved until **Import**. On a manual portfolio's tab, the preview also asks whether the file makes a new portfolio, merges into that one or replaces what it holds (`←` and `→`). A replace asks once more before it saves: `y` or the **Replace** button goes ahead, Enter goes back.
 - **In an empty portfolio:** a manual portfolio with no holdings shows **Import CSV** under its empty table or grid (Enter presses it), the same import, and **Import from Broker**, which opens **Add Broker Account** in Brokers ([Broker position sync](#broker-position-sync)), in the terminal and the desktop app. Watchlists, broker and team portfolios, and setup do not offer them.
+- **In a portfolio you filled by hand:** once a manual portfolio holds positions, the pane menu lists **Import from Broker…** beside **Import Positions…**. It opens the same **Add Broker Account**, and nothing connects until you pick a broker there. The broker's holdings sync to portfolios of their own; the positions you typed stay as they are. Not on a watchlist, a broker or team portfolio, during setup, on the web, or while the Broker plugin is off.
 - **In a shell:** `portfolio import <file>`, beside the 13F import below.
 
 ```bash
@@ -2397,7 +2398,7 @@ Press `a` in the **Brokers** pane (`BR`), or run **Add Broker Account**, to conn
 
 - **SnapTrade** opens a browser sign-in page for your SnapTrade account, so link your brokerages there first (it is free, at [dashboard.snaptrade.com](https://dashboard.snaptrade.com)). Gloom asks you to sign in to your Gloom account first when you are signed out. It reads the accounts, balances, positions and orders of every brokerage you linked, and places stock and ETF orders from the order ticket (market, limit, stop and stop limit, Day or GTC) where the brokerage allows trading: see [Trading](trading.md). It runs in the terminal and the desktop app, not the browser version.
 - **Interactive Brokers** opens a browser sign-in page through Gloom and ends that sign-in seven days after you approve it, however often it syncs. A day before, the profile's status in `BR` shows when it ends. `c` signs in again and the seven days start over.
-- **Robinhood** opens a browser sign-in page and uses only the read-only account and equity-position tools of the Robinhood Trading MCP server.
+- **Robinhood** opens a browser sign-in page and uses only the read-only account and equity-position tools of the Robinhood Trading MCP server. After you allow Gloom, Robinhood sends the browser back to Gloom on the same computer, which finishes connecting. When the browser is on another computer (Gloom over SSH, say) or its last page does not load, press `p` in the connect step and paste the address the browser ended on.
 - **Public** needs an API secret from Public API settings, and only the account and portfolio endpoints are used.
 - **SimpleFIN** needs a one-time setup token from SimpleFIN Bridge and imports only accounts that contain holdings.
 
@@ -2644,7 +2645,7 @@ The sources stay in the app until you share them. **Copy Answer with Source Link
 | `n` | Start a new conversation |
 | Left (or Left in an empty field) | List earlier conversations |
 
-Closing the pane keeps the conversation (opening it with a question starts a new one). The remaining daily questions show in the footer once 20 or fewer are left. At the limit the answer says how many questions you used and when the count resets, and on the free plan **Upgrade to Pro** (`$`) is beside it, for Pro's higher daily limit.
+Closing the pane keeps the conversation (opening it with a question starts a new one). An answer still coming in goes with you to another layout: switching layout tabs, a new or deleted layout, undo and redo, and Ask Gloom changing layouts itself take the Ask Gloom window along, with its conversation, draft and selection, so the answer keeps arriving and its tools act on the layout you are in. The window stays in that layout once the answer is done. Making another pane fullscreen keeps the answer going out of sight, and on the desktop a popped-out Ask Gloom window stays open while the main window shows another tab, whether you switch, Ask Gloom switches, or another window brings up a pane there. Closing the window stops the answer, and Ask Gloom closing the floating windows leaves its own open. The remaining daily questions show in the footer once 20 or fewer are left. At the limit the answer says how many questions you used and when the count resets, and on the free plan **Upgrade to Pro** (`$`) is beside it, for Pro's higher daily limit.
 
 ### Asking about a pane
 

@@ -32,12 +32,12 @@ export const TICKER_RESEARCH_BUILTIN_TABS: TickerResearchTabDef[] = [
     isVisible: ({ financials }) => hasStatementFinancials(financials),
   },
   {
-    // Only a listing Gloom Cloud pairs with a receipt has it, so every other DES is unchanged.
+    // Shown for listings with a depositary receipt pair or China A/H/D multi-class lines.
     id: ADR_PAIR_TAB_ID,
-    name: "ADR vs Home",
+    name: "Cross-Listings",
     order: 21,
     component: AdrPairResearchTab,
-    isVisible: ({ financials }) => !!listingDepositaryPair(financials),
+    isVisible: ({ financials, hasCrossListing }) => !!listingDepositaryPair(financials) || !!hasCrossListing,
   },
   {
     // A drug developer's add-on that is not built yet: a no-charge waitlist, on no other listing.

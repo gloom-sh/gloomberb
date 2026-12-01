@@ -79,8 +79,9 @@ export function readRenderedTableRows(
         ...(semanticColumn.mayBeBlank === true || cell.getAttribute("data-gloom-cell-may-be-blank") === "true"
           ? { mayBeBlank: true as const }
           : {}),
+        // A header padded to center it over its column (FA's periods) is read as its words.
         columnLabel: typeof semanticColumn.label === "string"
-          ? semanticColumn.label
+          ? normalize(semanticColumn.label)
           : headers[cellIndex] || (values.length === 1 ? "Row" : String(cellIndex + 1)),
         text,
         ...(instant ? { instant } : {}),

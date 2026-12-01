@@ -41,6 +41,8 @@ import {
   formatHolderOwnershipPercent,
   formatMoneyCompact,
   formatSignedCompact,
+  holderStakeFooterText,
+  holderStakesShown,
   holderValueCurrency,
   resolveHolderOwnershipPercent,
 } from "./format";
@@ -226,10 +228,13 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const sharesOutstandingAsOf = classSharesAsOf(financials);
   const rows = useMemo(() => buildRows(listData), [listData]);
   const shortListShown = indexUnread && rows.length > 0;
-  // A report of the view says so after its date, which is the short list's.
-  useRemoteUiNode(shortListShown && viewMode !== "13dg" && viewMode !== "disclosures" ? {
+  const heldNote = useMemo(() => holderStakeFooterText(rows), [rows]);
+  // A report of the view says so after its date, which is the short list's, as it says what HELD is on:
+  // a capture's status line stands in for the footer, which carries both.
+  const reportNotes = [shortListShown ? INDEX_UNREAD : null, heldNote].filter((note): note is string => !!note);
+  useRemoteUiNode(reportNotes.length > 0 && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
     role: "report-freshness", label: "Holder list",
-    getMetadata: () => ({ note: INDEX_UNREAD, noteVariants: ["short list"] }),
+    getMetadata: () => ({ note: reportNotes.join(" · "), noteVariants: [[shortListShown ? "short list" : null, heldNote].filter(Boolean).join(" · ")] }),
   } : null);
   const periodsDiffer = useMemo(() => holderPeriodsDiffer(rows), [rows]);
   // The SEC index lists 13F filers only: a 13F mark on every row tells none apart, and Enter still opens each.
@@ -237,7 +242,8 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const sortedRows = useMemo(() => sortRows(rows, sortPreference), [rows, sortPreference]);
   // Change columns only when the source reports a change; otherwise every row would read as missing.
   const showChange = useMemo(() => hasHolderChanges(rows), [rows]);
-  const columns = useMemo(() => buildColumns(width, showChange), [showChange, width]);
+  const showHeld = useMemo(() => holderStakesShown(rows), [rows]);
+  const columns = useMemo(() => buildColumns(width, showChange, showHeld), [showChange, showHeld, width]);
   const selectedIdx = selectedId
     ? sortedRows.findIndex((row) => row.id === selectedId)
     : -1;
@@ -428,6 +434,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           ? [{ id: "more-error", parts: [{ text: "more holders could not be read", tone: "warning" as const }] }]
           : []),
         ...(fundMatching ? [{ id: "fund-matching", parts: [{ text: "13F matching", tone: "muted" as const }] }] : []),
+        ...(heldNote ? [{ id: "held", parts: [{ text: heldNote, tone: "muted" as const }] }] : []),
         ...(shortListShown ? [indexUnreadFooter(capture ? null : updatedAt, savedAt !== null)] : []),
       ],
       // The title-bar tabs (or the query bar inside Ticker Research) switch
@@ -437,7 +444,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         ...(selectedFundMatch ? [{ id: "fund", key: "o", label: "pen 13F", onPress: () => openFundDetail(selectedRow) }] : []),
       ],
     };
-  }, [capture, data, error, fundMatching, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
+  }, [capture, data, error, fundMatching, heldNote, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
 
   const selectView = useCallback((value: string) => pickView(value as ViewMode), [pickView]);
   // As a research tab, h/l move between research tabs; `s` switches the view.

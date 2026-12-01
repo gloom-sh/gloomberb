@@ -22,7 +22,7 @@ import { countContentFigures } from "./content-figures";
 import { retrievedAtOf, savedCopyAt, savedCopyShownAt } from "../data/saved-copies";
 import { readVisibleKeyValues } from "./visible-key-values";
 import { readRenderedTableRows, semanticTableFor } from "./rendered-table-rows";
-import { rowViewportVisibility, scrollTruncationReasons } from "./scroll-truncation";
+import { bottomEdgeCuts, rowViewportVisibility, scrollTruncationReasons } from "./scroll-truncation";
 import {
   SHOT_API_PROXY_PREFIX,
   SHOT_API_SOCKET_PATH,
@@ -909,11 +909,18 @@ async function growToFitRows(session: CdpPage, size: {
  * A capture draws whole rows beneath the sticky header and above the bottom
  * edge. It also draws the table's vertical scrollbar when rows scroll past
  * those edges. The live table keeps smooth scrolling and its partial rows.
+ * A scrolling body's bottom edge cuts no line of text in two and no chart
+ * (bottomEdgeCuts): a capture cannot scroll to the rest.
  */
 async function hideCutRows(session: CdpPage): Promise<void> {
   await session.send("Runtime.evaluate", {
     expression: `(() => {
       const root = document.getElementById("root") || document.body;
+      // A body the frame resized since the last pass cuts elsewhere: what that pass hid shows again first.
+      for (const element of root.querySelectorAll('[data-gloom-shot-cut-block]')) {
+        element.style.removeProperty('clip-path');
+        element.removeAttribute('data-gloom-shot-cut-block');
+      }
       const visibilityOf = (${rowViewportVisibility.toString()});
       const bodyRole = 'data-table-body-scroll';
       for (const body of root.querySelectorAll('[data-gloom-role="' + bodyRole + '"]')) {
@@ -964,6 +971,13 @@ async function hideCutRows(session: CdpPage): Promise<void> {
           row.style.visibility = 'hidden';
           row.setAttribute('data-gloom-shot-cut-row', '');
         }
+      }
+      // What the bottom edge of a scrolling body cuts: a text box keeps its whole lines, a chart or a row shows whole or not at all.
+      // A clip, not visibility: a chart's watermark sets its own visibility and would show through a hidden chart.
+      const cutsOf = (${bottomEdgeCuts.toString()});
+      for (const { element, keep } of cutsOf(root)) {
+        element.setAttribute('data-gloom-shot-cut-block', '');
+        element.style.clipPath = 'inset(0 0 ' + (element.getBoundingClientRect().height - keep) + 'px 0)';
       }
     })()`,
     returnByValue: true,

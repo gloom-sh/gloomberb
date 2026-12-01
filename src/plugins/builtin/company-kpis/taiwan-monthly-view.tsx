@@ -166,7 +166,7 @@ export function TaiwanMonthlyStockView({ code, width, height, focused }: { code:
       { id: "yoy", essential: true, label: "YoY %", value: fmtSignedPct(latest.yoyPct), detail: `Accel ${fmtSignedPct(latest.yoyAccelPp, "pp")}`, tone: signedTone(latest.yoyPct) },
       { id: "mom", essential: true, label: "MoM %", value: fmtSignedPct(latest.momPct), tone: signedTone(latest.momPct) },
       { id: "ytd-yoy", label: "YTD YoY", value: fmtSignedPct(latest.ytdYoyPct), tone: signedTone(latest.ytdYoyPct) },
-      { id: "streak", label: "3M Avg / Streak", value: fmtSignedPct(data.threeMonthAvgYoyPct), detail: `${data.consecutiveYoyGrowthMonths}m +YoY` },
+      { id: "streak", label: "3M Avg YoY", value: fmtSignedPct(data.threeMonthAvgYoyPct), detail: `${data.consecutiveYoyGrowthMonths}m +YoY streak`, detailVariants: [`${data.consecutiveYoyGrowthMonths}m +YoY`] },
       ...(company.linkedUsTickers.length > 0 ? [{ id: "us-links", label: "US Links", value: company.linkedUsTickers.slice(0, 4).join(", ") }] : []),
     ];
   }, [data]);

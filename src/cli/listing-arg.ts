@@ -18,7 +18,7 @@ import {
 import { findUsListingOfCompany, type UsListing } from "../tickers/us-listing";
 import { listingDepositaryPair } from "../market-data/depositary-pair";
 import {
-  findListingOfCompanyName, isCompanyNameInput, marksAnotherListing, readTerminalCodeArg, serviceMarkedListing, serviceMarkedOtherListing, type CompanyNameListing,
+  findListingOfCompanyName, isCompanyNameInput, marksAnotherListing, readTerminalCodeArg, serviceMarkedListing, serviceMarkedOtherListing, serviceRenamedLine, type CompanyNameListing,
 } from "../tickers/company-name-listing";
 import { movedAwayChange, startTickerChangeLookup, type MovedTickerChange } from "../tickers/ticker-changes";
 import { isVenueAbroad, lineMayHaveMoved, listingChangeLine, loadListingFate, MovedSymbolError, SUCCESSOR_CHANGE_WAIT_MS, type ListingFate } from "../tickers/listing-fate";
@@ -443,6 +443,10 @@ export async function notTradedMessage(
   if (withdrawn) return withdrawnListingMessage(listing, withdrawn);
   if (venues.length === 0 || venues.some((venue) => venue.exchange === listing.exchange)) return null;
   if (await quotedOnVenue(listing, deps)) return null;
+  // A code its venue renamed is named by the line it trades as now: ROG on SWX is Roche's ROP:SWX.
+  const renamed = await serviceRenamedLine(deps.dataProvider, listing.symbol, listing.exchange)
+    .catch(logFailure("cli.listing-arg", "Read a renamed code's line failed", null));
+  if (renamed) return `${listing.symbol}:${listing.exchange} now trades as ${renamed.symbol}:${renamed.exchange}${renamed.name ? ` (${renamed.name})` : ""}.`;
   return notTradedText(listing, venues, deps);
 }
 

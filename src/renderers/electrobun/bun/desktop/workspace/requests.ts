@@ -1,5 +1,5 @@
 import type { DesktopWorkspaceRequest } from "../../../shared/protocol";
-import { MAIN_WINDOW_RPC_KEY } from "../../window/focus";
+import { MAIN_WINDOW_RPC_KEY, paneIdFromDetachedRpcKey } from "../../window/focus";
 import type { DesktopBackend, DesktopRpc } from "../backend";
 
 type DockEdge = "left" | "right" | "top" | "bottom";
@@ -45,6 +45,12 @@ export async function handleDesktopWorkspaceRequest(
     case "desktop.replaceDetachedPaneState": {
       const paneId = requirePaneId(request.payload, request.method);
       stateBroadcaster.sendDesktopState(workspace.replaceDetachedPaneState(paneId, request.payload.paneState));
+      return null;
+    }
+    case "desktop.setPaneBusy": {
+      // Only a popped-out pane's own window speaks for it.
+      const paneId = paneIdFromDetachedRpcKey(backend.rpcs.getRpcWindowKey(rpc));
+      if (paneId) workspace.setPaneBusy(paneId, request.payload.busy === true);
       return null;
     }
     case "desktop.popOutPane": {

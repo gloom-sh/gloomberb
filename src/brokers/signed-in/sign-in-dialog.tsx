@@ -12,15 +12,17 @@ import { SignInCodePanel } from "../../components/sign-in-code-panel";
 import { Button } from "../../components/ui/button";
 import { DialogActions } from "../../components/ui/dialog-actions";
 import { FORM_DIALOG_WIDTH, DialogFrame } from "../../components/ui/frame";
+import { textPromptDialog } from "../../components/ui/text-prompt-dialog";
 import { t, tf } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
-import { useViewport } from "../../react/input";
+import { useShortcut, useViewport } from "../../react/input";
 import { colors } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../ui";
-import { useDialog, useDialogKeyboard, type DialogApi, type PromptContext } from "../../ui/dialog";
+import { useDialog, useDialogKeyboard, useOptionalDialog, type DialogApi, type PromptContext } from "../../ui/dialog";
 import { clickOutsideWhileClean } from "../../ui/dialog-stack";
 import { isPlainKey } from "../../utils/keyboard";
+import { logFailure } from "../../utils/log-failure";
 import { wrapTextLines } from "../../utils/text-wrap";
 import { promptDeviceSignIn } from "../../account/device-signin-dialog";
 import type { BrokerReplacePrompt, SignedInBroker } from "./client";
@@ -43,6 +45,10 @@ function brokerSignInStatus(snapshot: BrokerSignInSnapshot, broker: SignedInBrok
       return snapshot.error
         ? { text: t(snapshot.error), color: colors.warning }
         : { text: tf("Waiting for {broker}...", { broker: broker.name }), color: colors.textDim };
+    case "finishing":
+      return snapshot.error
+        ? { text: t(snapshot.error), color: colors.warning }
+        : { text: tf("Finishing the {broker} sign-in...", { broker: broker.name }), color: colors.textDim };
     default:
       return { text: t("Contacting Gloom..."), color: colors.textDim };
   }
@@ -83,7 +89,7 @@ export function useBrokerSignInAttempt(
   write: boolean,
   onOutcome: (outcome: "connected" | "signed-out") => void,
   options: BrokerSignInOptions = {},
-): { snapshot: BrokerSignInSnapshot; restart(): void; finish(): void } {
+): { snapshot: BrokerSignInSnapshot; restart(): void; finish(): void; submitAddress(address: string): void } {
   const controllerRef = useRef<BrokerSignInController | null>(null);
   if (!controllerRef.current) controllerRef.current = new BrokerSignInController(broker, write, {}, options);
   const controller = controllerRef.current;
@@ -113,11 +119,13 @@ export function useBrokerSignInAttempt(
   return {
     snapshot,
     restart: () => {
-      if (snapshot.phase !== "connected") controller.start();
+      // Not while Gloom finishes an answer already in: that would drop it.
+      if (snapshot.phase !== "connected" && snapshot.phase !== "finishing") controller.start();
     },
     finish: () => {
       if (snapshot.phase === "connected") onOutcomeRef.current("connected");
     },
+    submitAddress: (address) => controller.submitAddress(address),
   };
 }
 
@@ -159,8 +167,8 @@ function BrokerSignInDialog({
   const { width: termWidth, height: termHeight } = useViewport();
   // Close after a beat so "Connected" is visible; enter skips the wait. Signed
   // out closes at once, for the host to sign in to Gloom.
-  const { snapshot, restart, finish } = useBrokerSignInAttempt(broker, write, resolve, { renew });
-  const pending = snapshot.phase === "waiting" || snapshot.phase === "connected";
+  const { snapshot, restart, finish, submitAddress } = useBrokerSignInAttempt(broker, write, resolve, { renew });
+  const pending = snapshot.phase === "waiting" || snapshot.phase === "finishing" || snapshot.phase === "connected";
   useEffect(() => onCleanChange?.(!pending), [onCleanChange, pending]);
 
   useDialogKeyboard((event) => {
@@ -189,6 +197,7 @@ function BrokerSignInDialog({
             height={Math.max(4, termHeight - DESKTOP_DIALOG_ROWS)}
             width={FORM_DIALOG_WIDTH - DESKTOP_DIALOG_INSET}
             replace={replace}
+            onPasteAddress={submitAddress}
           />
           <Box style={{ marginTop: "var(--gloom-space-md)" }}>
             <DialogActions alignEnd hints={{ keys: [BROKER_CONNECT_NEW_LINK] }}>
@@ -210,6 +219,7 @@ function BrokerSignInDialog({
           height={Math.max(4, termHeight - TERMINAL_DIALOG_ROWS)}
           width={Math.max(10, termWidth - TERMINAL_DIALOG_INSET)}
           replace={replace}
+          onPasteAddress={submitAddress}
         />
       </Box>
     </DialogFrame>
@@ -223,6 +233,30 @@ function BrokerSignInDialog({
  */
 const NOTE_MEASURE = 56;
 
+/** Rows the paste button takes under the panel: a blank row, then the button. */
+const PASTE_ROWS = 2;
+
+/**
+ * Asks for the address the browser ended on, for a broker that comes back to
+ * this device when the browser could not reach it. Resolves undefined when
+ * dismissed.
+ */
+function promptSignInAddress(dialog: DialogApi, broker: SignedInBroker): Promise<string | undefined> {
+  return textPromptDialog(dialog, {
+    size: "large",
+    title: tf("Finish the {broker} sign-in", { broker: broker.name }),
+    body: [
+      tf("After you allow Gloom, {broker} sends your browser back to Gloom on this device.", { broker: broker.name }),
+      "If the browser is on another device, or its page did not load, copy the address it ended on and paste it here.",
+    ],
+    placeholder: "http://localhost:…/callback?code=…",
+    confirmLabel: "Finish",
+    footer: t("enter to finish · esc to cancel"),
+    logSource: "broker-signin",
+    logMessage: "The sign-in address prompt failed",
+  });
+}
+
 /**
  * One attempt at connecting a signed-in broker as the user sees it: the link,
  * QR code and status, with the broker's note wrapped under them. The connect
@@ -235,6 +269,7 @@ export function BrokerConnectView({
   width,
   browserKey = true,
   replace = null,
+  onPasteAddress,
 }: {
   broker: SignedInBroker;
   snapshot: BrokerSignInSnapshot;
@@ -246,14 +281,35 @@ export function BrokerConnectView({
   browserKey?: boolean;
   /** Whether the broker will or may ask to replace the Gloom connection it lists: the note says to choose that. */
   replace?: BrokerReplacePrompt | null;
+  /**
+   * Takes the address the browser ended on, for a broker that comes back to
+   * this device: `p` and a button ask for it while the link is out.
+   */
+  onPasteAddress?: (address: string) => void;
 }) {
   useAppLanguage();
   const colors = useThemeColors();
+  const dialog = useOptionalDialog();
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const note = brokerSignInNote(broker, replace);
   const noteLines = note ? wrapTextLines(note, Math.max(10, desktop ? Math.min(width, NOTE_MEASURE) : width)) : [];
-  // The note goes under the panel, which gets the rows left.
-  const noteRows = note ? 1 + noteLines.length : 0;
+  const canPaste = snapshot.paste && !!onPasteAddress && !!dialog;
+  // The note and the paste button go under the panel, which gets the rows left.
+  const noteRows = (note ? 1 + noteLines.length : 0) + (canPaste ? PASTE_ROWS : 0);
+  const askForAddress = () => {
+    if (!dialog || !onPasteAddress) return;
+    promptSignInAddress(dialog, broker)
+      .then((address) => {
+        if (address) onPasteAddress(address);
+      })
+      .catch(logFailure("broker-signin", "Pasting the sign-in address failed"));
+  };
+  useShortcut((event) => {
+    if (!isPlainKey(event, "p")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    askForAddress();
+  }, { scope: "broker-signin:paste", phase: "before", enabled: browserKey && canPaste });
 
   return (
     <Box flexDirection="column" alignItems="center">
@@ -265,6 +321,11 @@ export function BrokerConnectView({
         shortcutScope="broker-signin:browser"
         browserKey={browserKey}
       />
+      {canPaste && (
+        <Box marginTop={1} height={desktop ? undefined : 1}>
+          <Button label="Paste the address the browser ended on" shortcut="p" variant="secondary" onPress={askForAddress} />
+        </Box>
+      )}
       {note && (desktop
         ? (
           <Box marginTop={1} maxWidth={NOTE_MEASURE}>

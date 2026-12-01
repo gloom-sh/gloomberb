@@ -15,6 +15,7 @@ import {
   normalizeCdsTrades,
   sortIssuers,
   spreadLevelsOf,
+  spreadPoints,
   resolveIssuerQuery,
   spreadChartPoints,
   spreadFigures,
@@ -26,6 +27,8 @@ import {
   type IssuerSortPreference,
 } from "./model";
 import { debtIssuingEntity } from "../shared/debt-issuers";
+import { loadCdsSpreadHistory } from "./client";
+import { cloudCdsHistoryPath, cloudCdsLevelsPath } from "../../../api-client/paths";
 import { fetchBondTape, issuerFallbackText } from "../trace-bonds/client";
 import { setHttpFetchTransport } from "../../../utils/http-transport";
 
@@ -520,6 +523,36 @@ describe("5Y spread chart", () => {
     expect(headline.detailVariants?.[0]).toBe("11 Sep 2025 · stale: 440 days before the newest print, 83.9 pts on 25 Nov 2026");
     // A print within the days a level may trail it says nothing.
     expect(newerPrintThanLevel({ date: "2026-11-21", unit: "pts" }, trades)).toBeNull();
+  });
+
+  test("a distressed line runs on in points past what any spread prices, its days without a spread kept by their points", async () => {
+    // `/cloud/credit/cds/history?issuer=CSC Holdings LLC&upfrontDays=1` on 1 Dec 2026 (its last days): from May 2026 the
+    // prints are past what a spread prices at 40% recovery, or key the points with the coupon blank.
+    const answer = {
+      source: "DTCC PPD", issuer: "CSC Holdings LLC", tenor: "5Y", currency: "USD", asOf: "2026-11-30T23:39:33.000Z",
+      quote: "upfront" as const, couponBp: 500, upfrontPts: 82.96, change1W: null, change1M: null, change1WPts: 4.8, change1MPts: 7,
+      noLevelReason: null,
+      points: [
+        { date: "2025-09-11", spreadBp: 2669.3, prints: 2, reported: 0, maturity: "2030-06-20", kind: "traded" as const, upfrontPts: 39.71 },
+        { date: "2026-05-04", spreadBp: 9134, prints: 1, reported: 0, maturity: "2031-06-20", kind: "traded" as const, upfrontPts: 54.74 },
+        { date: "2026-11-20", spreadBp: null, prints: 2, reported: 0, maturity: "2031-12-20", kind: "traded" as const, upfrontPts: 80.15 },
+        { date: "2026-11-25", spreadBp: null, prints: 1, reported: 0, maturity: "2031-12-20", kind: "traded" as const, upfrontPts: 82.96 },
+      ],
+    };
+    expect(cloudCdsHistoryPath({ issuer: "CSC Holdings LLC", days: 730 })).toBe("/cloud/credit/cds/history?issuer=CSC+Holdings+LLC&days=730&upfrontDays=1");
+    // The board asks for the same days, so it lists CSC on the day its line ends.
+    expect(cloudCdsLevelsPath()).toBe("/cloud/credit/cds/levels?upfrontDays=1");
+    const line = await loadCdsSpreadHistory("CSC Holdings LLC", async () => answer);
+    expect(line.points.map((point) => point.date)).toEqual(["2025-09-11", "2026-05-04", "2026-11-20", "2026-11-25"]);
+    expect(spreadSummary(line)).toMatchObject({
+      unit: "pts", level: 82.96, date: "2026-11-25", spreadBp: null, couponBp: 500, change1w: 4.8, change1m: 7,
+      range: { low: 39.71, high: 82.96, since: "2025-09-11" },
+    });
+    // In bp, only the days with a spread.
+    expect(spreadPoints(line.points)).toEqual([{ date: "2025-09-11", value: 2669.3 }, { date: "2026-05-04", value: 9134 }]);
+    // A line quoted in spread keeps no day without one.
+    const spread = await loadCdsSpreadHistory("CSC Holdings LLC", async () => ({ ...answer, quote: "spread" as const, upfrontPts: null }));
+    expect(spread.points.map((point) => point.date)).toEqual(["2025-09-11", "2026-05-04"]);
   });
 
   test("a line's last day after every print dates the view as what it is, not as a trade", () => {

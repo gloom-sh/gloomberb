@@ -883,7 +883,12 @@ export function quotedPoints(line: CdsSpreadLine): CdsQuotedPoint[] {
     ? line.points.flatMap((point) => (
       typeof point.upfrontPts === "number" && Number.isFinite(point.upfrontPts) ? [{ date: point.date, value: point.upfrontPts }] : []
     ))
-    : line.points.map((point) => ({ date: point.date, value: point.spreadBp }));
+    : spreadPoints(line.points);
+}
+
+/** Each day's level in bp, leaving out a day only points upfront read (no spread). */
+export function spreadPoints(points: readonly CloudCdsHistoryPointPayload[]): CdsQuotedPoint[] {
+  return points.flatMap((point) => point.spreadBp == null ? [] : [{ date: point.date, value: point.spreadBp }]);
 }
 
 /** The figures of an issuer's 5Y line, the ones the pane heads its chart with and a report carries. */
@@ -894,8 +899,8 @@ export interface CdsSpreadSummary {
   date: string;
   /** The level is that day's settlement price, not its trades. */
   settlement: boolean;
-  /** The same level in bp. */
-  spreadBp: number;
+  /** The same level in bp; null on a day only points upfront read. */
+  spreadBp: number | null;
   /** The running coupon of a name quoted upfront, bp. */
   couponBp: number | null;
   /** Its moves over a week and a month in that unit, through the roll; null unless the level is current. */
@@ -918,11 +923,12 @@ export function spreadSummary(line: CdsSpreadLine): CdsSpreadSummary | null {
   const latest = line.points.at(-1);
   if (!latest) return null;
   const upfront = line.quote === "upfront" && line.upfrontPts != null;
-  const quoted = upfront ? quotedPoints(line) : line.points.map((point) => ({ date: point.date, value: point.spreadBp }));
+  if (!upfront && latest.spreadBp == null) return null;
+  const quoted = upfront ? quotedPoints(line) : spreadPoints(line.points);
   const values = quoted.map((point) => point.value);
   return {
     unit: upfront ? "pts" : "bp",
-    level: upfront ? line.upfrontPts! : latest.spreadBp,
+    level: upfront ? line.upfrontPts! : latest.spreadBp!,
     date: latest.date,
     settlement: latest.kind === "settlement",
     spreadBp: latest.spreadBp,

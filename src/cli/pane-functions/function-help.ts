@@ -136,8 +136,8 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     bloomberg: true,
   },
   ADR: {
-    summary: "What exchange rate does a receipt's price imply? A depositary receipt beside its home listing: the ratio, both prices with when each was set, the dollar rate they imply (the CCL rate for an Argentine pair) against spot, and the receipt's premium or discount. Opens DES on its ADR vs Home tab.",
-    usage: ["ADR GGAL", "ADR TSM", "ADR GGAL.BA"],
+    summary: "Cross-listing spreads at spot FX: a depositary receipt beside its home listing (ratio, implied FX/CCL rate, premium or discount) and China A/H/D multi-class share spreads. Opens DES on its Cross-Listings tab.",
+    usage: ["ADR GGAL", "ADR TSM", "ADR 690D:XETRA"],
     keys: [key("Enter", " open the listing")],
     data: QUOTES,
     // A tab of DES, filed under it.

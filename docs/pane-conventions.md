@@ -243,6 +243,9 @@ Free, pressed for the upgrade; `Pro trial 5d` on a trial; nothing on Pro) and
 Feedback. Sign-in and the upgrade never take a chip each. The version and the
 changelog are in Help's Basics tab (About), and so is the desktop download in
 the browser, which the command bar also lists (Download Desktop App).
+Continuing in the desktop app is a command too (Open in Desktop App, listed
+signed in on a Mac or a Windows PC with a ticker on screen), never a chip or a
+banner.
 
 **Pane chrome**, one per instance:
 
@@ -410,7 +413,11 @@ metadata keep the full line for their readers.
   and an icon (`⚠`, `◷15m`) with one column, so two segments never read as one
   sentence. A pane neither adds its own `·` between segments nor starts one
   with it; what reads as one fact (`close 2026-09-25`) is one segment. A row
-  too narrow cuts from its end.
+  too narrow cuts from its end. A status it cuts keeps its date and what
+  qualifies the data (a delay, `not a live feed`, `2 stale`, `saved copy from
+  14:37`) whole and gives up the words before them first (`Sun 22 Nov`, never
+  `IMF PortWatch…`): `statusLineCuts` in `src/utils/status-line-fit.ts`, the
+  same cuts a capture's status line takes.
 - A short status (up to 24 cells, as much as a warning keeps) is never cut
   against the hints: the hints that no longer fit go under More first. A
   longer one gives way to the hints. This is the footer's own layout
@@ -1194,7 +1201,14 @@ header, with the detail's height.
   saved with the pane or travel in a shared layout (a live conversation with
   an answer coming in, a transcript, a draft) goes in `usePaneSession` or
   `usePaneSessionState` (`src/state/pane-session.ts`): in memory, per pane,
-  released a moment after the pane closes.
+  released a moment after the pane closes. Another layout taking the screen
+  unmounts the pane and releases that memory too, so work that must outlive a
+  layout change (an answer coming in, the tool calls it runs) reports itself
+  with `SET_PANE_BUSY` while it runs: the layout change then takes the pane
+  along (`src/core/state/app/busy-panes.ts`), and only closing it ends the work.
+  The same report keeps the pane mounted under another pane made fullscreen
+  (`keepsPaneLayer`), and on the desktop keeps a popped-out pane's window open
+  whatever tab the main window shows (`keepBusyPopOuts`).
 - Live data: gate timers, polls and streams on `usePaneVisible()` (app
   visible and pane not covered), not on focus; `useAppVisible()` is for work
   that must continue while the pane is covered. A covered pane keeps its

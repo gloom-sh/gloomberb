@@ -825,22 +825,25 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     activePortfolio: currentPortfolio,
     onImported: setCurrentCollectionId,
   });
-  // An empty manual book of the user's own, once setup is done (setup has its own ways in, and its coach floats
-  // over a live PF), offers in its body the same file import and, where this app can add a broker, a broker's
-  // holdings. Watchlists, broker and team books and a book with holdings keep the plain empty state.
+  // A manual book of the user's own, once setup is done (setup has its own ways in, and its coach floats over a
+  // live PF), offers the file import and, where this app can add a broker, a broker's holdings: as buttons in its
+  // body while it is empty, in the pane menu once it holds positions. Watchlists and broker and team books keep the
+  // plain empty state and the file import alone.
   const setupDone = useAppSelector((state) => state.config.onboardingComplete === true && !state.config.onboardingProgress);
-  const offersImport = setupDone && removalCollection?.kind === "portfolio" && collectionTickers.length === 0;
-  const offersBroker = offersImport && brokerAddOffered(config.disabledPlugins);
+  const manualBook = setupDone && removalCollection?.kind === "portfolio";
+  const offersImport = manualBook && collectionTickers.length === 0;
+  const offersBroker = manualBook && brokerAddOffered(config.disabledPlugins);
   const emptyActions = offersImport ? (
     <>
       <Button label="Import CSV" onPress={positionsImport.start} />
       {offersBroker ? <Button label="Import from Broker" onPress={startBrokerAdd} /> : null}
     </>
   ) : undefined;
-  // The empty state's buttons are in the pane menu already, so the file import is not listed twice.
+  // The empty state's buttons are in the pane menu already, so neither import is listed twice.
   usePaneMenuItems("portfolio-list-import", () => offersImport ? null : [
     { id: "import-positions", label: t("Import Positions…"), onSelect: positionsImport.start },
-  ], [offersImport, positionsImport.start]);
+    ...(offersBroker ? [{ id: "import-from-broker", label: t("Import from Broker…"), onSelect: startBrokerAdd }] : []),
+  ], [offersBroker, offersImport, positionsImport.start]);
   useCollectionEarningsMenu({
     portfolio: currentPortfolio,
     watchlist: currentWatchlist,

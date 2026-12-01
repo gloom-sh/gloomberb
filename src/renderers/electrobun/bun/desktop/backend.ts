@@ -887,6 +887,7 @@ export class DesktopBackend {
       case "desktop.syncMainState":
       case "desktop.setThemePreview":
       case "desktop.replaceDetachedPaneState":
+      case "desktop.setPaneBusy":
       case "desktop.popOutPane":
       case "desktop.dockDetachedPane":
       case "desktop.closeDetachedPane":
