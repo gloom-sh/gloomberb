@@ -106,7 +106,9 @@ export function listingEnterpriseValue(financials: EnterpriseValueInputs, now = 
     // 14.3B on a 14.7B cap is 15.4B beside the 15.83B of its 171.37M shares at 92.35.
     const measured = finite(check?.marketCap) && check.currency?.toUpperCase() === currency.toUpperCase() ? check.marketCap
       : fundamentals?.marketCapCurrency?.toUpperCase() === currency.toUpperCase() && finite(fundamentals.marketCap) ? fundamentals.marketCap : undefined;
-    const value = measured != null && measured > 0 ? served + shownMarketCap(priced, currency.toUpperCase(), measured) - measured : served;
+    // A shown cap that differs from the measured one only by rounding moves nothing, so the served EV stays to the last bit.
+    const move = measured != null && measured > 0 ? shownMarketCap(priced, currency.toUpperCase(), measured) - measured : 0;
+    const value = Math.abs(move) <= (measured ?? 0) * 1e-9 ? served : served + move;
     return value > 0 || value === served ? { kind: "value", value, currency, basis: "served", ...fx } : { kind: "unavailable" };
   }
   if (!enterpriseValueWithdrawn(fundamentals)) return { kind: "unavailable" };
