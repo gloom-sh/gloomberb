@@ -5,6 +5,7 @@ import { join } from "path";
 import { parseCliGlobalArgs } from "./options";
 import { inferCliErrorOptions } from "./errors";
 import { cliPlainEnabled, plainByDefault, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
+import { dateOptionError, isoDateOption, readCalendarDate } from "../utils/calendar-date";
 
 describe("--decimal", () => {
   test("names a CSV's decimal mark for one run, and is refused without --csv", () => {
@@ -149,5 +150,16 @@ describe("parseCliGlobalArgs", () => {
     expect(() => parseCliGlobalArgs(["quote", "AAPL", "--limit=0"])).toThrow("--limit");
     expect(() => parseCliGlobalArgs(["history", "AAPL", "--tail", "x"])).toThrow("--tail must be a positive integer");
     expect(() => parseCliGlobalArgs(["history", "AAPL", "--tail", "2", "--limit", "2"])).toThrow("not both");
+  });
+});
+
+describe("date options", () => {
+  // `fn GC --date 27/11/2026` was refused with "type --date 2026-11-27 for 27/11/2026", the one date it can be.
+  test("a slashed date is read where one reading is a day of the calendar, and one that could be either is refused naming both", () => {
+    expect(["27/11/2026", "11/27/2026", "27-11-2026", "5/5/2026"].map(readCalendarDate)).toEqual(["2026-11-27", "2026-11-27", "2026-11-27", "2026-05-05"]);
+    expect(isoDateOption("20/11/2026", "from")).toBe("2026-11-20");
+    expect(readCalendarDate("1/11/2026")).toBeNull();
+    expect(readCalendarDate("31/02/2026")).toBeNull();
+    expect(dateOptionError("1/11/2026", "--date")).toContain("1/11/2026 is 1 Nov or 11 Jan; type --date 2026-11-01 for 1 Nov or --date 2026-01-11 for 11 Jan");
   });
 });

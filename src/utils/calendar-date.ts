@@ -79,7 +79,9 @@ function monthNumber(name: string): number | null {
  * first), and the month named on either side of the day (Oct 14 2026, 14
  * October 2026). Null for anything else, and for a day the calendar does not
  * have. A slash after the day or the month is written both ways round (10/14
- * in the US, 14/10 in Europe), so 10/14/2026 is never read as a date.
+ * in the US, 14/10 in Europe), so such a date is read only where one reading
+ * is a day of the calendar: 27/11/2026 and 11/27/2026 are 2026-11-27, and
+ * 1/11/2026, which is 1 Nov or 11 Jan, is no date (dateOptionHint names both).
  */
 export function readCalendarDate(value: string): string | null {
   const text = value.trim().replace(/\s+/g, " ");
@@ -101,7 +103,8 @@ export function readCalendarDate(value: string): string | null {
     const month = monthNumber(dayFirst[2]!);
     return month ? calendarDay(Number(dayFirst[3]), month, Number(dayFirst[1])) : null;
   }
-  return null;
+  const readings = isoDateReadings(text);
+  return readings.length === 1 ? readings[0]! : null;
 }
 
 /** Whether a word names a month, in full or in three letters (`Oct.`, `Sept`), as a date typed in words has it. */

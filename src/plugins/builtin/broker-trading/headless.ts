@@ -42,7 +42,10 @@ function createBrokerOrdersHeadless(
       const profiles = context.config.brokerInstances.filter((profile) => profile.enabled !== false)
         .map((instance) => ({ instance, broker: resolveBroker(instance.brokerType, context) }))
         .filter((row): row is { instance: typeof row.instance; broker: BrokerAdapter } => !!row.broker && !!(row.broker.listOpenOrders || row.broker.listExecutions));
-      if (!profiles.length) throw new Error("Connect a broker profile that reports orders in Brokers first.");
+      // Connecting one signs in to the broker, which only the app does; the CLI lists what is connected.
+      if (!profiles.length) {
+        throw new Error("No connected broker profile reports orders. Connect one in the app: run gloom and type BR (Brokers) in the command bar (Ctrl+P); gloom broker list shows the profiles connected.");
+      }
       const { instance, broker } = profiles[ordinal(args.options.profile, profiles.length, "profile")]!;
       if (!broker.listAccounts) throw new Error("This broker does not report account identities.");
       const accounts = accountsShownFor(context.config, instance, await broker.listAccounts(instance));
