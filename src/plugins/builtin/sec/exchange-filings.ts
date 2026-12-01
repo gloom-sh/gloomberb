@@ -1,7 +1,8 @@
 import type { ExchangeAnnouncementsPayload, ExchangeAnnouncementsRequest } from "../../../api-client/exchange-announcements";
 import type { HeadlessPaneRow } from "../../../types/plugin";
+import type { TickerRecord } from "../../../types/ticker";
 import { exchangeAnnouncementsPublisher, exchangeAnnouncementsVenue, issuerFilingSuffixVenue, isRoutineReturn } from "../../../utils/exchange-announcements";
-import { nonUsSecListingVenue } from "../../../utils/sec";
+import { mayBeSecEquityListing, nonUsSecListingVenue } from "../../../utils/sec";
 
 export const HKEX_FILING_HISTORY_LIMIT = 100;
 export const PRESENTATIONS_FORM = "presentations";
@@ -59,6 +60,16 @@ export function localFilingListing(symbol: string, exchange?: string) {
     ?? (!exchange ? issuerFilingSuffixVenue(symbol) : undefined));
   const publisher = exchangeAnnouncementsPublisher(venue);
   return venue && publisher ? { symbol, exchange: venue, publisher } : null;
+}
+
+/**
+ * Whether DES has an All Filings view of the ticker: a US equity (a REIT
+ * too), an equity listed abroad, looked up by its company, which files with
+ * the SEC (SAN:EPA's 6-Ks, as `filings SAN:EPA` lists them) or files nothing
+ * (`noSecReportsNotice`), and any listing whose exchange filings Gloom reads.
+ */
+export function showsAllFilings(ticker: TickerRecord | null | undefined): boolean {
+  return mayBeSecEquityListing(ticker) || Boolean(ticker && localFilingListing(ticker.metadata.ticker, ticker.metadata.exchange));
 }
 
 export function localFilingRows(payload: ExchangeAnnouncementsPayload, all: boolean) {
