@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import { apiClient } from "../../../api-client";
 import {
   HK_CCASS_BUCKET_SHORT,
+  ccassParticipantSuffix,
   type HkCcassBucket,
   type HkCcassHoldingRow,
 } from "../../../api-client/hk-ccass";
@@ -18,6 +19,7 @@ import {
 } from "../../../components";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../react/async-resource";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { colors } from "../../../theme/colors";
 import { Box, TextAttributes } from "../../../ui";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../utils/format";
@@ -25,6 +27,7 @@ import { isPlainKey } from "../../../utils/keyboard";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
 import { usePluginAppActions } from "../../runtime";
 import { CCASS_MARKET_TEMPLATE_ID } from "./ccass-market-pane";
+import { ccassSettlementFreshness } from "./ccass-moves";
 
 type DiffWindow = "1d" | "5d" | "30d";
 type CcassSortId = "partId" | "name" | "bucket" | "shares" | "pct" | "deltaShares" | "deltaPct" | "lastChanged";
@@ -62,6 +65,13 @@ function fmtSignedCompact(value: number | null | undefined): string {
   if (value == null) return MISSING_VALUE;
   if (value === 0) return "0";
   return `${value > 0 ? "+" : "-"}${formatCompact(Math.abs(value))}`;
+}
+
+/** A share count after a percentage, `16.48B sh`, else `16.48B` where that is what fits. */
+function sharesDetail(shares: number | null | undefined): Pick<StatItem, "detail" | "detailVariants"> {
+  if (shares == null) return {};
+  const count = formatCompact(shares);
+  return { detail: `${count} sh`, detailVariants: [count] };
 }
 
 function deltaColor(value: number | null | undefined): string {
@@ -166,6 +176,23 @@ export function CcassStockView({
     ],
   }), [error, loading, openBroker, openMarketScanner, payload, selectedRow, viaAdr]);
 
+  // A capture and `fn CCASS` are dated by the settlement day the holdings are of, not the quote the page loaded.
+  const settlement = ccassSettlementFreshness(payload?.asOfDate);
+  useRemoteUiNode(settlement ? { role: "report-freshness", label: "CCASS settlement", getMetadata: () => ({ ...settlement }) } : null);
+  // The figures above the table, which a report reads as no table: its lines under the heading say them.
+  const custodyLine = payload ? [
+    `In CCASS ${fmtPct(payload.ccassPct)} (${formatCompact(payload.ccassShares)} shares)`,
+    payload.outsideCcassPct != null ? `outside CCASS ${fmtPct(payload.outsideCcassPct)}${payload.outsideCcassShares != null ? ` (${formatCompact(payload.outsideCcassShares)} shares)` : ""}` : null,
+    `Southbound ${fmtPct(payload.southboundPct)} (${formatCompact(payload.southboundShares)} shares)`,
+  ].filter(Boolean).join(", ") : null;
+  const concentrationLine = payload ? [
+    `Top 10 participants ${fmtPct(payload.top10Pct)}`,
+    `Top 5 ${fmtPct(payload.top5Pct)}`,
+    `net CCASS change ${fmtSignedPct(payload.ccassDeltaPct)} (${fmtSignedCompact(payload.ccassDeltaShares)} shares)${payload.compareFromDate ? ` vs ${payload.compareFromDate}` : ""}`,
+  ].join(", ") : null;
+  useRemoteUiNode(custodyLine ? { role: "report-notice", label: "CCASS custody", metadata: { text: `${custodyLine}.` } } : null);
+  useRemoteUiNode(concentrationLine ? { role: "report-notice", label: "CCASS concentration", metadata: { text: `${concentrationLine}.` } } : null);
+
   const stats: StatItem[] = useMemo(() => {
     if (!payload) return [];
     const deltaTone = (payload.ccassDeltaShares ?? 0) > 0
@@ -179,18 +206,19 @@ export function CcassStockView({
         essential: true,
         label: "In CCASS",
         value: fmtPct(payload.ccassPct),
-        detail: `${formatCompact(payload.ccassShares)} sh`,
+        ...sharesDetail(payload.ccassShares),
       },
       {
         id: "outside",
         label: "Outside CCASS",
         value: fmtPct(payload.outsideCcassPct),
-        detail: payload.outsideCcassShares != null ? `${formatCompact(payload.outsideCcassShares)} sh` : undefined,
+        ...sharesDetail(payload.outsideCcassShares),
       },
       {
         id: "conc",
         essential: true,
-        label: "Top 10 / Top 5",
+        // The label names the value alone: Top 5 names itself in the detail, which a narrow cell leaves out.
+        label: "Top 10",
         value: fmtPct(payload.top10Pct),
         detail: `Top 5 ${fmtPct(payload.top5Pct)}`,
       },
@@ -199,7 +227,7 @@ export function CcassStockView({
         essential: true,
         label: "Southbound",
         value: fmtPct(payload.southboundPct),
-        detail: `${formatCompact(payload.southboundShares)} sh`,
+        ...sharesDetail(payload.southboundShares),
       },
       {
         id: "net-delta",
@@ -238,8 +266,11 @@ export function CcassStockView({
       switch (column.id) {
         case "partId":
           return { text: row.ccassId ?? "CIP", color: colors.textDim };
-        case "name":
-          return { text: row.name, color: colors.textBright, attributes: TextAttributes.BOLD };
+        case "name": {
+          // The two China clearing house rows share a name: the link each holds for tells them apart.
+          const suffix = ccassParticipantSuffix(row.ccassId);
+          return { text: `${row.name}${suffix}`, ...(suffix ? { keepEnd: suffix } : {}), color: colors.textBright, attributes: TextAttributes.BOLD };
+        }
         case "bucket":
           return { text: HK_CCASS_BUCKET_SHORT[row.bucket], color: colors.textMuted };
         case "shares":

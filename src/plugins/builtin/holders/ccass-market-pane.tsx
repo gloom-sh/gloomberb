@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../../api-client";
 import {
   HK_CCASS_BUCKET_SHORT,
+  ccassParticipantSuffix,
   type HkCcassBigChangeRow,
   type HkCcassConcentrationRow,
   type HkCcassMovesScope,
@@ -24,6 +25,7 @@ import {
 import { handleRefreshKey, loadingErrorFooterInfo, usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { usePaneSettingValue, usePluginPaneState } from "../../../public/react";
 import { useAsyncResource } from "../../../react/async-resource";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
@@ -35,6 +37,7 @@ import {
   CCASS_MIN_MOVE_OPTIONS,
   ccassCodeFilter,
   ccassMoveId,
+  ccassSettlementFreshness,
   createCcassMovesLoader,
   isCcassMinMove,
   readLatestCcassSession,
@@ -175,14 +178,24 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
     queryBarWidth: width,
   });
 
+  // The settlement day the tab's holdings are of; Big Changes over every session has none.
+  const settledOn = movesTab
+    ? sessionChoice === "latest" ? sessionDate : null
+    : activeTab === "concentration" ? concRes.data?.latestDate ?? null
+      : activeTab === "southbound" ? sbRes.data?.latestDate ?? null
+        : brokerRes.data?.asOfDate ?? null;
+  const settlement = ccassSettlementFreshness(settledOn);
+  useRemoteUiNode(settlement ? { role: "report-freshness", label: "CCASS settlement", getMetadata: () => ({ ...settlement }) } : null);
+
   usePaneFooter("ccass-market", () => ({
     info: [
       {
         id: "ccass-market-info",
         parts: [{
           text: activeTab === "broker" && brokerRes.data
-            ? `${brokerRes.data.participant.partId} ${brokerRes.data.participant.name} · ${brokerRes.data.participant.positionsCount} positions`
-            : "HKEX CCASS · Historical archive: Webb-site (CC BY 4.0)",
+            ? [`${brokerRes.data.participant.partId} ${brokerRes.data.participant.name}`, `${brokerRes.data.participant.positionsCount} positions`,
+              settledOn ? `CCASS ${settledOn}` : null].filter(Boolean).join(" · ")
+            : [settledOn ? `HKEX CCASS ${settledOn}` : "HKEX CCASS", "Historical archive: Webb-site (CC BY 4.0)"].join(" · "),
           tone: "muted" as const,
         }],
       },
@@ -192,7 +205,7 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
       ...(moreFailed ? [{ id: "more-error", parts: [{ text: "More moves did not load", tone: "warning" as const }] }] : []),
     ],
     hints: [{ id: "open", key: "Enter", label: "open CCASS" }],
-  }), [activeTab, brokerRes.data, footerError, footerLoading, loadingMore, moreFailed]);
+  }), [activeTab, brokerRes.data, footerError, footerLoading, loadingMore, moreFailed, settledOn]);
 
   const sessionDay = sessionDate ? formatDay(sessionDate) : null;
   const filtered = minMove !== CCASS_DEFAULT_MIN_MOVE || code !== null;
@@ -322,7 +335,11 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
         const r = row as HkCcassBigChangeRow;
         switch (col.id) {
           case "date": return { ...dayCell(r.date), color: colors.textDim };
-          case "participant": return { text: r.participantName, color: colors.textMuted };
+          case "participant": {
+            // The two China clearing house rows share a name: the link each holds for tells them apart.
+            const suffix = ccassParticipantSuffix(r.ccassId);
+            return { text: `${r.participantName}${suffix}`, ...(suffix ? { keepEnd: suffix } : {}), color: colors.textMuted };
+          }
           case "type": return {
             text: r.isDeposit ? "DEPOSIT" : r.isWithdrawal ? "WITHDRAW" : "TRANSFER",
             color: r.isDeposit ? colors.warning : r.isWithdrawal ? colors.borderFocused : colors.textDim,

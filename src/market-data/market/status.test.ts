@@ -22,6 +22,8 @@ import {
 import { parseListingDelisting } from "../quotes/delisting";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
+import { renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
+import { worldIndicesHeadless } from "../../plugins/builtin/world-indices/headless";
 
 test("active after-hours price keeps daily change against previous close, including a regular-only primary quote", () => {
   const quote = { symbol: "NVDA", currency: "USD", price: 218.36, change: -5.31, changePercent: -2.374,
@@ -467,4 +469,19 @@ test("a closed market's close stamped after the venue closed is dated at that cl
   expect(quoteHeadlineTime({ ...close, lastUpdated: intraday })).toBe(intraday);
   expect(quoteHeadlineTime({ ...close, marketState: "REGULAR" })).toBe(close.lastUpdated);
   expect(quoteHeadlineTime({ ...close, marketState: "POST" })).toBe(close.lastUpdated);
+});
+
+// KOSPI's close of Mon 30 Nov 2026 read 11:05 UTC in `fn WEI` and 07:00 in the WEI pane's TIME column.
+test("fn WEI dates each index row as the WEI pane's TIME column does", async () => {
+  const kospi = {
+    symbol: "^KS11", price: 5221.17, currency: "KRW", change: 305.49, changePercent: 6.21, previousClose: 4915.68,
+    changeSessionDate: "2026-11-30", marketState: "CLOSED", lastUpdated: Date.parse("2026-11-30T11:05:00Z"),
+    exchangeName: "KSC", listingExchangeName: "KSC",
+  } as Quote;
+  const marketData = { getQuotesBatch: async (targets: Array<{ symbol: string }>) => targets.map((target) => ({ target, quote: target.symbol === kospi.symbol ? kospi : null })) };
+  const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
+  const row = report.sections!.flatMap((section) => section.rows).find((entry) => entry.symbol === kospi.symbol)!;
+  const time = renderQuoteBoardCell("time", { quote: kospi, loading: false } as BoardQuoteState, { formatPrice: String, formatChange: String });
+  expect(row.lastUpdated).toBe(quoteHeadlineTime(kospi));
+  expect(time.value).toEqual(new Date(quoteHeadlineTime(kospi)));
 });

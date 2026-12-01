@@ -11,8 +11,10 @@ import type { FinancialStatement } from "../types/financials";
  *   leases stay out.
  *
  * The standard is the one Gloom Cloud reads from the issuer's latest annual report to the SEC
- * (`accountingStandard`), the signal its enterprise value check bridges by. Where no row states it, a row dated by
- * a 10-K or 10-Q (`dateSource: "sec"`) is US GAAP, and a company that files none with the SEC is IFRS.
+ * (`accountingStandard`), the signal its enterprise value check bridges by. A listing abroad of such an issuer
+ * states its US line's (9988 on HKEX, Alibaba's home line, states BABA's), so both listings net leases one way.
+ * Where no row states it, a row dated by a 10-K or 10-Q (`dateSource: "sec"`) is US GAAP, and a company that files
+ * none with the SEC is IFRS.
  */
 export type LeaseBasis = "included" | "excluded";
 

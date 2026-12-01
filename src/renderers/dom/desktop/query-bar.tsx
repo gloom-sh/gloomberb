@@ -410,9 +410,10 @@ export function WebQueryBar({ search, items, view, onClearAll, meta, asOf, leadi
   const searchRef = useRef<HTMLDivElement | null>(null);
   // When an inline choice or the view changes (a shortcut, the next expiry),
   // bring the new selection into a scrolled bar. On mount only a strip that
-  // scrolls by itself shows its choice: an expiry chosen far down the strip
-  // is what the pane shows, but scrolling the whole bar to a view at the right
-  // edge would hide the search when the pane opens.
+  // scrolls by itself, or a nested tab strip at the bar's start, shows its
+  // choice: an expiry chosen far down the strip is what the pane shows, but
+  // scrolling the whole bar to a view at the right edge would hide the search
+  // when the pane opens.
   const selectionKey = [
     ...items.filter((item) => item.inline).map((item) => `${item.id}=${item.options.find((option) => option.selected)?.value ?? ""}`),
     `view=${view?.value ?? ""}`,
@@ -431,7 +432,10 @@ export function WebQueryBar({ search, items, view, onClearAll, meta, asOf, leadi
       const group = id === "view"
         ? bar.querySelector(":scope > .gloom-qb-view")
         : [...bar.querySelectorAll("[data-item-id]")].find((item) => item.getAttribute("data-item-id") === id);
-      if (!before && group?.getAttribute("data-strip") !== "true") continue;
+      // A nested tab strip (the view that starts the bar) shows its choice from the start too, as a tab row does:
+      // a view at the bar's right would only take the search out of sight.
+      const startsBar = id === "view" && group?.getAttribute("data-placement") === "start";
+      if (!before && group?.getAttribute("data-strip") !== "true" && !startsBar) continue;
       group?.querySelector<HTMLElement>("button[data-active=true]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
   }, [selectionKey]);

@@ -4,6 +4,7 @@ import { type CompanyFrom, companyFromLabel } from "../../../../types/company-fr
 import { displayWidth } from "../../../../utils/format";
 import { formatShortDate } from "../../../../utils/datetime-format";
 import { readableStatus } from "../../../../utils/reason-codes";
+import { cutsKeptSpan } from "../../../../utils/status-line-fit";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
 
@@ -444,13 +445,16 @@ const TRAILING_PUNCTUATION = /[\s,.;:·\-–—(]+$/u;
 
 /**
  * `text` cut after its last whole word that fits `width` with an ellipsis,
- * never inside a word; empty when not even its first word fits.
+ * never inside a word; a status (`keepSpans`) never inside a date, a time or a
+ * negation either (`Sun 22…` would drop the month, `not a…` what is not): the
+ * cut goes before it then (keptSpans). Empty when not even its first word fits.
  */
-function cutAtWord(text: string, width: number): string {
+function cutAtWord(text: string, width: number, keepSpans = false): string {
   if (displayWidth(text) <= width) return text;
   const ellipsis = "…";
   let best = "";
   for (const match of text.matchAll(/\s+/g)) {
+    if (keepSpans && cutsKeptSpan(text, match.index!)) continue;
     const head = text.slice(0, match.index).replace(TRAILING_PUNCTUATION, "");
     if (!head) continue;
     if (displayWidth(head) + displayWidth(ellipsis) > width) break;
@@ -546,7 +550,7 @@ export function fitPaneFooterInfo(
  */
 function clipSegment(segment: PaneFooterSegment, width: number): PaneFooterSegment | null {
   const full = segment.parts.map((part) => part.text).join(" ");
-  const clipped = cutAtWord(full, width);
+  const clipped = cutAtWord(full, width, true);
   if (!clipped) return null;
   if (clipped === full) return segment;
   const body = clipped.slice(0, -1);

@@ -23,6 +23,21 @@ export function stockConnectListing(symbol: string, exchange?: string | null): {
   return code.test(line.symbol) ? { symbol: line.symbol, exchange: venue } : null;
 }
 
+/**
+ * What dates a route's status, longest first: a narrow column keeps the date in fewer words (`List dated 2026-11-30`,
+ * `listed 2026-11-30`, `2026-11-30`) rather than drop it.
+ */
+function stockConnectDetail(route: StockConnectReport["routes"][number], north: boolean): string[] | undefined {
+  if (route.publishedOn) {
+    return north
+      ? [`Session after ${route.publishedOn}`, `after ${route.publishedOn}`, route.publishedOn]
+      : [`List dated ${route.publishedOn}`, `listed ${route.publishedOn}`, route.publishedOn];
+  }
+  if (!route.checkedAt) return undefined;
+  const day = route.checkedAt.slice(0, 10);
+  return [`Checked ${route.checkedAt.slice(0, 16).replace("T", " ")} UTC`, `checked ${day}`, day];
+}
+
 export function StockConnectSection({ symbol, exchange, width }: { symbol: string; exchange: StockConnectVenue; width: number }) {
   const read = useCallback(() => apiClient.getStockConnect(symbol, exchange), [symbol, exchange]);
   const resource = useAsyncResource(read, { clearOnError: true });
@@ -31,8 +46,7 @@ export function StockConnectSection({ symbol, exchange, width }: { symbol: strin
   const fields: StatField[] = resource.data?.routes.map(route => ({
     label: route.venue === "SSE" ? "Shanghai" : "Shenzhen",
     value: statusText[route.status],
-    detail: route.publishedOn ? (north ? "Session after " : "List dated ") + route.publishedOn
-      : route.checkedAt ? "Checked " + route.checkedAt.slice(0, 16).replace("T", " ") + " UTC" : undefined,
+    detail: stockConnectDetail(route, north),
     url: route.sourceUrl,
   })) ?? [{ label: "Eligibility", value: resource.loading ? "Loading…" : "Unverified" }];
   return (

@@ -20,6 +20,7 @@ import {
 } from "../../../../components";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { FILL_REST } from "../../../../components/ui/fill";
+import { CHART_MIN_ROWS } from "../../../../components/chart-table/layout";
 import { CHART_RESOLUTIONS } from "../../../../time-series/range";
 import {
   getChartResolutionLabel,
@@ -363,12 +364,17 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
 
   if (chartView) {
     // Terminal rows: what the tab row, the query bar and the figures leave.
-    const chartRows = Math.max(1, height - tabRows - 1 - statGridRows(summary, width));
+    // The figures give way before the chart drops under a readable height: the
+    // view is the chart, and the table view keeps them.
+    const restRows = height - tabRows - 1;
+    const figureRows = statGridRows(summary, width);
+    const showFigures = restRows - figureRows >= CHART_MIN_ROWS;
+    const chartRows = Math.max(1, restRows - (showFigures ? figureRows : 0));
     return (
       <Box flexDirection="column" width={width} {...(nativePaneChrome ? FILL_REST : { height })}>
         {tabStrip}
         {queryBar}
-        {figures}
+        {showFigures ? figures : null}
         <Box flexDirection="column" width={width} {...(nativePaneChrome ? FILL_REST : { height: chartRows })}>
           <ReturnsChart
             bars={bars}

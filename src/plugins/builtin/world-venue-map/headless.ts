@@ -1,14 +1,15 @@
 import { MISSING_VALUE } from "../../../utils/format";
 /**
- * `gloom fn MAP`: the venue list, or with a layer (`MAP ships`,
- * `--layer vessels`) that layer's entity table with plain values and the
- * linked tickers, for JSON and CSV.
+ * `gloom fn MAP`: what a plain MAP pane draws (its default layer's table, the
+ * chokepoints today), the venue list with `MAP venues`, or with a layer
+ * (`MAP ships`, `--layer vessels`) that layer's entity table with plain
+ * values and the linked tickers, for JSON and CSV.
  */
 import { getGeoEntities, loadGeoCatalog, type GeoColumn, type GeoEntitiesPayload, type GeoLayerInfo, type GeoRequest } from "../../../api-client/geo";
 import type { HeadlessPaneColumn, HeadlessPaneContext, HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessPaneRow, HeadlessRowsResult } from "../../../types/headless";
 import { formatUtcDayTime } from "../../../utils/utc-time";
 import { REFERENCE_DATA } from "../shared/report-freshness";
-import { columnValue, formatGeoValue, isChangeColumn, layerCoverageNote, parseLayerTokens, parseMapPreset, plainGeoValue, resolveActiveLayers, tickerLinkKey } from "./layers";
+import { activeLayerTokens, columnValue, formatGeoValue, isChangeColumn, layerCoverageNote, parseLayerTokens, parseMapPreset, plainGeoValue, resolveActiveLayers, tickerLinkKey } from "./layers";
 import { filterWorldVenues, formatVenueCountdown, formatVenueLocalTime, venueRemainingSeconds, venueSession } from "./model";
 import { REPORT_FILTER, REPORT_ROWS } from "../shared/headless-options";
 import { rowWindowCutNote } from "../../../cli/row-window";
@@ -40,7 +41,14 @@ function tokensFor(args: { argument: unknown; options: Record<string, unknown> }
   if (fromOption.length) return fromOption;
   const fromSettings = parseLayerTokens(settings?.layers);
   if (fromSettings.length) return fromSettings;
-  return parseMapPreset(typeof args.argument === "string" ? args.argument : "", catalog)?.layers ?? [];
+  const text = typeof args.argument === "string" ? args.argument.trim() : "";
+  const preset = parseMapPreset(text, catalog);
+  if (preset?.layers.length) return preset.layers;
+  // A bare MAP lists what a plain pane draws: its default layers (the chokepoints today), dated as they are; the venues
+  // where the service names none. `MAP venues` and a MAP with only a place (`MAP Singapore`) list the venues, as their
+  // panes (`Map · Venues · Singapore`) draw them: their settings say venues.
+  const typedVenues = !!preset && preset.place !== text;
+  return typedVenues ? [] : activeLayerTokens(settings, catalog);
 }
 
 const VENUE_COLUMNS: HeadlessPaneColumn[] = [
@@ -182,7 +190,7 @@ function emptySearchNote(layer: GeoLayerInfo, query: string): string | null {
 
 export const mapHeadless = {
   shape: "rows",
-  description: "Trading venues with open status and local time, or one map layer's entities (ships, chokepoints, ports, airports, pipelines, fields, terminals) with their fields and linked tickers.",
+  description: "One map layer's entities (ships, chokepoints, ports, airports, pipelines, fields, terminals) with their fields and linked tickers, the default layer when none is named; or with venues, trading venues with open status and local time.",
   argument: {
     kind: "free-text",
     placeholder: "layers [place or lat,lon]",
@@ -200,7 +208,10 @@ export const mapHeadless = {
     screenshotReadiness: "ready",
   },
   describe: (args, result) => {
-    const tokens = parseLayerTokens(args.options.layer).length ? parseLayerTokens(args.options.layer) : parseMapPreset(typeof args.argument === "string" ? args.argument : "")?.layers ?? [];
+    const asked = parseLayerTokens(args.options.layer).length ? parseLayerTokens(args.options.layer) : parseMapPreset(typeof args.argument === "string" ? args.argument : "")?.layers ?? [];
+    // A bare MAP lists its default layer, which the result names.
+    const listed = typeof result?.metadata?.layer === "string" && result.metadata.layer !== "venues" ? [result.metadata.layer] : [];
+    const tokens = asked.length ? asked : listed;
     const place = result?.metadata?.place as { label?: string } | undefined;
     const near = place?.label ? ` | near ${place.label}` : "";
     if (!tokens.length) return `World Map | venues${near}`;
