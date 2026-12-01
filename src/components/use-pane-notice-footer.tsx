@@ -14,6 +14,7 @@ import { logFailure } from "../utils/log-failure";
 import { markPaneNoticesSeen, usePaneNoticesSeen } from "./pane-notice-seen";
 import { withoutCryptoVenueCode } from "../utils/crypto-pair";
 import { readableStatus } from "../utils/reason-codes";
+import { useRemoteUiNode } from "../remote/semantic-tree";
 
 export interface UsePaneNoticeFooterOptions {
   registrationId: string;
@@ -137,6 +138,13 @@ export function usePaneNoticeFooter({
     event.stopPropagation();
     open();
   }, { enabled: active && focused && !dialogOpen, scope: registrationId });
+
+  // A report of the pane (`fn`) says the same warnings under its title, as a picture prints them under the pane.
+  useRemoteUiNode(active ? {
+    role: "report-notice",
+    label: title,
+    getMetadata: () => ({ texts: currentNotices }),
+  } : null);
 
   usePaneFooter(registrationId, () => active ? {
     order: -10,

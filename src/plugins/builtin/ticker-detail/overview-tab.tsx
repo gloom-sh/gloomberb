@@ -73,7 +73,7 @@ import { useFuturesContractTerms } from "./overview/futures-contract";
 import type { OverviewDividendState } from "./overview/dividend";
 import { optionContractFields, useOptionContractRow } from "./overview/option-contract";
 import { resolveOptionsTarget } from "../../../utils/options";
-import { buildOverviewStats, buildPositionRows, buildProfileFields, FINANCIALS } from "./overview/model";
+import { buildOverviewStats, buildPositionRows, buildProfileFields, FINANCIALS, implausibleFloatNote } from "./overview/model";
 import { usePurchaseDateCostFx } from "../portfolio-list/pane/purchase-date-fx";
 import { hasStatementFinancials } from "./financials/model";
 import type { OverviewFunctionLink, StatField } from "./overview/types";
@@ -369,6 +369,8 @@ function ResolvedOverviewTab({
   // FB lists a fund now, and Meta trades as META: said for someone who typed FB meaning the company, as `quote FB` says it.
   const changeNote = useTickerChangeNote(ticker.metadata.ticker, ticker, quote);
   const returnIntegrityNotice = priceReturnIntegrityNotice(performanceFields);
+  // A float on another class's count than the shares outstanding beside it (BRK.B's class A float) is withheld.
+  const floatNote = implausibleFloatNote(shownFundamentals);
   usePaneNoticeFooter({
     registrationId: "overview-notices",
     notices: [
@@ -385,6 +387,7 @@ function ResolvedOverviewTab({
       ...(capBasisNote ? [capBasisNote] : []),
       ...(capitalization?.provenance.kind === "fundamentals"
         ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
+      ...(floatNote ? [floatNote] : []),
     ],
     focused,
   });

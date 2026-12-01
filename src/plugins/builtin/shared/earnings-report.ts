@@ -32,6 +32,8 @@ export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "unknown";
 /** What the basis names mean, in every report's metadata. */
 export const EPS_BASIS_NOTE = "GAAP: diluted statement EPS. Company-adjusted (coAdj): diluted EPS as the company defines it. A separately identified street actual includes stock compensation. An actual's basis does not establish the estimate's basis. Comparisons use only a release actual identified as being on the basis of the estimate served with it.";
 export const EPS_BASIS_UNCONFIRMED = "EPS basis unconfirmed";
+/** Why a reported quarter's surprise is blank beside both figures (EPS_BASIS_NOTE's last rule, in a pane's words). */
+export const SURPRISE_BASIS_NOTE = "SURPRISE is blank where the reported EPS is not confirmed to be on the same basis (GAAP or company-adjusted) as the estimate beside it.";
 
 interface EpsComparisonRow {
   epsActual?: number | null;
