@@ -4,6 +4,7 @@ import { deriveHeadlessFreshness, type ReportFreshness } from "./pane-functions/
 import { quoteObservation, REPORTED_DATA } from "../plugins/builtin/shared/report-freshness";
 import { latestReportedPeriod } from "../utils/latest-financial-period";
 import { quotesSourceName, type BrokerNameOf } from "../market-data/quotes/export-identity";
+import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 
 /**
  * The source, as-of and status line of a plain CLI command, derived exactly as
@@ -31,7 +32,10 @@ export function rowsFreshness(
  * source is named as their pane footer names it: Gloom Cloud, an exchange
  * whose own trade prices a coin, a broker or plugin data provider by the name
  * `brokerName` gives its id, joined with `and`. A source with no name to give
- * leaves the source out, never Gloom Cloud by default.
+ * leaves the source out, never Gloom Cloud by default. A listing counts once,
+ * at its newest print: `shot PF` loads each holding's quote with its
+ * financials and again as the page reads it, and read "4 of 20 stale" for ten
+ * holdings.
  */
 export function quotesFreshness(
   quotes: Iterable<Quote | null | undefined>,
@@ -39,7 +43,7 @@ export function quotesFreshness(
   now = Date.now(),
   brokerName?: BrokerNameOf,
 ): ReportFreshness | undefined {
-  const shown = [...quotes].filter((quote): quote is Quote => quote != null);
+  const shown = newestPerListing(quotes);
   const rows = shown.map((quote) => quoteObservation(quote, now));
   const declaresSource = declared?.source === null || !!declared?.source?.trim() || !!declared?.sources?.length;
   const source = declaresSource ? undefined : quotesSourceName(shown, brokerName) || null;
@@ -74,4 +78,17 @@ export function valuationFreshness(financials: TickerFinancials, now = Date.now(
   if (!quote || financials.fundamentals?.stale === true) return fundamentalsFreshness(financials, now);
   const period = latestReportedPeriod(financials);
   return rowsFreshness([quoteObservation(quote, now)], period ? { note: `reported through ${period}` } : undefined, undefined, now)!;
+}
+
+/** Each listing's newest quote (its symbol on its venue, however the symbol is spelled), in the order first seen. */
+function newestPerListing(quotes: Iterable<Quote | null | undefined>): Quote[] {
+  const newest = new Map<string, Quote>();
+  for (const quote of quotes) {
+    if (quote == null) continue;
+    const listing = parsePublicTickerKey(quote.symbol ?? "");
+    const key = `${listing.symbol}:${canonicalExchange(listing.exchange || quote.listingExchangeName || quote.exchangeName)}`;
+    const held = newest.get(key);
+    if (!held || !(held.lastUpdated > quote.lastUpdated)) newest.set(key, quote);
+  }
+  return [...newest.values()];
 }

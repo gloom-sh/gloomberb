@@ -506,6 +506,21 @@ describe("serializeCliResult", () => {
       .toEndWith(" · 15 min delayed");
   });
 
+  test("a listing loaded twice counts once among the stale, at its newest print", () => {
+    const now = Date.parse("2026-12-02T01:00:00Z");
+    const line = (freshness: ReportFreshness | undefined) => serializeCliResult({ data: [{ symbol: "SPY" }], freshness }, baseOptions)
+      .replace(/\u001b\[[0-9;]*m/g, "").split("\n").at(-1)!;
+    const close = { lastUpdated: Date.parse("2026-12-01T21:00:00Z"), dataSource: "delayed", providerId: "gloomberb-cloud", marketState: "CLOSED" } as const;
+    const spy = createTestQuote({ ...close, symbol: "SPY", listingExchangeName: "ARCA" });
+    const tlt = createTestQuote({ ...close, symbol: "TLT", listingExchangeName: "NASDAQ", stale: true });
+    const gld = createTestQuote({ ...close, symbol: "GLD", listingExchangeName: "ARCA", stale: true });
+    // `shot PF` read "4 of 20 stale" for ten holdings: each quote came with its holding's financials, and again as the
+    // page read it, spelled with its venue; an older copy of SPY counts as its newest print.
+    const loaded = [spy, tlt, gld, { ...spy, symbol: "SPY:ARCA", lastUpdated: Date.parse("2026-11-20T21:00:00Z"), stale: true },
+      { ...tlt, symbol: "TLT:NASDAQ" }, { ...gld, symbol: "GLD:ARCA" }];
+    expect(line(quotesFreshness(loaded, undefined, now))).toContain(" · 15 min delayed, 2 of 3 stale · ");
+  });
+
   // Tencent's row of `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read "Observation date:" of a New York time.
   test("rows dated apart: the observation date beside each row says it is the newest row's, never that row's", () => {
     const freshness: ReportFreshness = {
