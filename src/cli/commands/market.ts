@@ -323,7 +323,7 @@ import {
 } from "../listing-arg";
 import { currencyNameMiss, currencyNameStop } from "../currency-name-hint";
 import { liveCompanyQuestion } from "../company-name-hint";
-import { bareListingNote, listingFateNotes, loadNoQuoteLastTraded, noLongerTradingNote, noQuoteLastTraded, noQuoteLastTradeNote, SUCCESSOR_CHANGE_WAIT_MS, tradingListing, usVenueOf, type NoQuoteLastTrade } from "../../tickers/listing-fate";
+import { bareListingNote, listingFateNotes, loadNoQuoteLastTraded, noLongerTradingNote, noQuoteLastTraded, noQuoteLastTradeNote, searchRecordedListingEnd, SUCCESSOR_CHANGE_WAIT_MS, tradingListing, usVenueOf, type NoQuoteLastTrade } from "../../tickers/listing-fate";
 import { isYieldIndexSymbol } from "../../tickers/index-roots";
 import {
   analyzeTaxEquivalent, distributionBasis, loadTreasuryTenors, noBondFigures, parseTaxRates, TAX_RATE_HELP_OPTIONS, taxEquivalentJson, type TaxRates,
@@ -442,6 +442,7 @@ type QuoteCliRecord = Omit<QuoteBatchResult, "error"> & {
   error: string | null;
   /** The listing the row is, named from its saved ticker when the quote names nothing. */
   listing?: { name: string | null };
+  listingEnd?: "DELISTED" | "INACTIVE";
   /** A futures row's contract, terms and latest confirmed settlement, as `ticker` reads them. */
   futuresContract?: FuturesContractTermsPayload;
   priceUnit?: string;
@@ -1035,8 +1036,8 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       extendedChangePercent: roundedPercent(extended?.changePercent),
       // The extended price is the session's bid and ask midpoint, nothing having traded in it.
       extendedMark: extended?.mark === true,
-      session: predates ? "" : quoteSessionStateLabel(quote, now) ?? "",
-      sessionLabel: predates ? "" : quoteSessionLabel(quote, now) ?? "",
+      session: predates ? "" : quoteSessionStateLabel(quote, now) ?? result.listingEnd ?? "",
+      sessionLabel: predates ? "" : quoteSessionLabel(quote, now) ?? result.listingEnd ?? "",
       // The close the shown move is measured from: the one before the session Last is.
       previousClose: price(previousClose),
       rawPreviousClose: previousClose ?? null,
@@ -1453,14 +1454,17 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
       && (listing.exchange || !isNotATickerMessage(errorMessage(result.error)))
       ? await loadNoQuoteLastTraded(listing.request, market.dataProvider, now) ?? await searchedDelisting(listing, market)
       : null));
-    const endedNotes = answers.map(({ listing }, index) => lastTraded[index] ? `${noQuoteLastTradeNote(listing.symbol, lastTraded[index]!)}.` : null);
+    const recordedEnds = await Promise.all(answers.map(({ result, listing }) => !result.quote && listing.exchange === "HKEX"
+      && answers.length <= MAX_CHOICE_LOOKUPS ? searchRecordedListingEnd(listing, market.dataProvider) : null));
+    const endedNotes = answers.map(({ listing }, index) => recordedEnds[index] ? `${listing.key}: ${recordedEnds[index]!.notice}.`
+      : lastTraded[index] ? `${noQuoteLastTradeNote(listing.symbol, lastTraded[index]!)}.` : null);
     // A bare symbol whose listing stopped asks after the company by that name that still trades (DBS: D05 on SGX).
     const liveCompanies = await Promise.all(answers.map(({ result, listing }) => result.quote && !listing.exchange
       && answers.length <= MAX_CHOICE_LOOKUPS && noLongerTradingNote(listing.symbol, result.quote, now)
       ? liveCompanyQuestion(listing.typed ?? listing.symbol, market, now) : null));
-    if (symbols.length === 1 && endedNotes[0]) ctx.fail(endedNotes[0], quoteChangeLine(tickerChanges[0], formerIssuers[0]) || undefined);
+    if (symbols.length === 1 && endedNotes[0] && !recordedEnds[0]) ctx.fail(endedNotes[0], quoteChangeLine(tickerChanges[0], formerIssuers[0]) || undefined);
     const failed = answers[0]?.failure;
-    if (symbols.length === 1 && failed) {
+    if (symbols.length === 1 && failed && !recordedEnds[0]) {
       ctx.fail(failed.message, [quoteChangeLine(tickerChanges[0], formerIssuers[0]), failed.details].filter(Boolean).join("\n") || undefined);
     }
     // A futures quote adds its dated settlement and contract terms, as `ticker` prints them; `compare` stays a table, whose
@@ -1507,7 +1511,11 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
     });
     const data = answers.map(({ result, listing, failure }, index) => ({
       target: result.target,
-      listing: listingMetadata(listingIdentity(listing, result.quote)),
+      listing: listingMetadata((() => {
+        const identity = listingIdentity(listing, result.quote);
+        return { ...identity, name: identity.name || recordedEnds[index]?.name || tickerChanges[index]?.issuer || null };
+      })()),
+      ...recordedEnds[index] ? { listingEnd: recordedEnds[index]!.state } : {},
       // The figures the table shows, beside the quote they come from: a future's move as the table measures it, and the source's own beside it when that differs.
       ...quoteSessionFields(result.quote),
       // What `change` is measured from, with the label and holiday note the table shows.
@@ -2342,13 +2350,21 @@ async function loadListingHistory(
   const priceUnit = futures ? futuresTerms.then((terms) => futuresPriceUnit(futuresBoardContract(symbol), terms)) : Promise.resolve(null);
   const futuresBoard = futures ? futuresBoardContract(symbol) : null;
   const quoted = quoteAnswer.then((answer) => answer.quote);
+  const withdrawn = lookups && listing.exchange === "HKEX"
+    ? quoted.then((quote) => quote ? null : searchRecordedListingEnd(listing, market.dataProvider)) : null;
   // USDJPY=X's bars name Japan's interventions they span.
   const interventionPair = fxInterventionPair(symbol, exchange);
   const interventions = loadInterventionsFor(interventionPair, market);
   const fate = lookups ? listingFateLoader(listing, market, quoted, { successor: true }) : null;
   const request = { command: historyCommand(ask), noun: "history", ...(fate ? { fate } : {}) };
   const [answered, quote] = await Promise.all([
-    loadForListing(listing, market, ctx, load, (loaded) => loaded.points.length === 0, request)
+    loadForListing(listing, market, ctx, async () => {
+      const result = await load().catch(async (error: unknown): Promise<PriceHistoryResult> => {
+        if (await withdrawn && isNoProviderError(error)) return { points: [], resolution: null };
+        throw error;
+      });
+      return result.points.length === 0 && await withdrawn ? { ...result, withdrawn: true } : result;
+    }, (loaded) => loaded.points.length === 0 && !("withdrawn" in loaded), request)
       .catch((error) => failHistory(error, listing.key, ctx, window ? undefined : loadRange)),
     quoted,
   ]);
@@ -2370,7 +2386,9 @@ async function loadListingHistory(
     ? resolution === "1d" ? reconcileUsDailyClose(loaded.points, quote, barOptions) : loaded.points
     : withSessionBar(loaded.points, quote, barOptions);
   const fromQuote = points !== loaded.points;
+  const endedListing = await withdrawn;
   const identity = listingIdentity(listing, quote);
+  if (!identity.name && endedListing) identity.name = endedListing.name;
   // Without a quote currency, the listing metadata research reads (as `ticker` does) may still state it.
   const listed = quote?.currency ? quote : await market.dataProvider.getQuoteMetadata?.(symbol, exchange).catch(logFailure("cli.commands-market", "Read quote metadata for history failed", null));
   // With neither, the currency the listing was saved with from search (TMPV on NSE trades in INR) still names the unit.
@@ -2481,7 +2499,8 @@ async function loadListingHistory(
   const notes = [
     ...lastTraded ? [`${noQuoteLastTradeNote(listing.symbol, lastTraded)}.`] : [],
     // A window the source has no bar in (a typo, a weekend, a listing that had not started) is said, not an empty table alone.
-    ...data.length === 0 ? [emptyHistoryNote(listing.key, ask, firstDay)] : [],
+    ...endedListing ? [`${listing.key}: ${endedListing.notice}.${data.length === 0 ? " No stored bars for the requested period." : ""}`] : [],
+    ...data.length === 0 && !endedListing ? [emptyHistoryNote(listing.key, ask, firstDay)] : [],
     // A read of the oldest dates failed: the bars stop short of the window, and say where.
     ...loaded.truncatedBefore ? [`Bars before ${loaded.truncatedBefore} could not be read; the history shown starts there. Try again for the rest.`] : [],
     // FB's bars are the fund listed there now; META's from 2021 are from when it was FB.

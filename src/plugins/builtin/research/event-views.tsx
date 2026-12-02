@@ -200,7 +200,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   }, [epsUnit, revenueUnit]);
 
   usePaneStatusFooter({ registrationId: footerPaneId, loading: data.loading,
-    error: data.error ?? (data.sourceNotice?.failed ? data.sourceNotice.text : null) ?? catalystError });
+    error: data.delistingNotice ? null : data.error ?? (data.sourceNotice?.failed ? data.sourceNotice.text : null) ?? catalystError });
   // A quarter with both figures and no surprise compared nothing: its EPS is not known to be on its estimate's basis.
   const blankSurprise = quarters.some((quarter) => !quarter.upcoming && !quarter.withoutConsensus && !quarter.surpriseNotMeaningful
     && quarter.surprisePercent == null && quarter.eps != null && quarter.estimate != null);
@@ -208,7 +208,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   // A refresh asks the catalyst calendar again too, so a failed read does not outlast it.
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, () => { data.reload(); reloadCatalyst(); }, { stopPropagation: true }),
     [data.reload, reloadCatalyst]);
-  if (data.authWall) {
+  if (data.authWall && !data.delistingNotice) {
     return estimates
       ? <SignInWall placement="earnings-estimates-signin" action="view earnings estimates" needsVerification={data.cloudSession.needsVerification} />
       : <SignInWall placement="corporate-actions-signin" action="view corporate actions" needsVerification={data.cloudSession.needsVerification} />;
@@ -237,8 +237,8 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
       getRowBackgroundColor={(quarter) => (quarter.upcoming ? futureRowBackground : undefined)}
       selection={{ kind: "index", selectedIndex: selected ? quarters.indexOf(selected) : -1, onChange: (index) => setSelectedKey(quarters[index]?.id ?? null) }}
       getExportMetadata={() => [...(epsUnit ? [["EPS currency", epsUnit]] : []), ...(revenueUnit ? [["Revenue currency", revenueUnit]] : [])]}
-      status={{ loading: data.loading && !quarters.length, error: !data.loading && !quarters.length ? data.error : null, subject: "earnings" }}
-      emptyStateTitle={data.sourceNotice?.text ?? "No reported earnings"}
+      status={{ loading: data.loading && !quarters.length, error: !data.delistingNotice && !data.loading && !quarters.length ? data.error : null, subject: "earnings" }}
+      emptyStateTitle={(!data.delistingNotice && data.sourceNotice?.text) || "No reported earnings"}
       rootBefore={figures.length || chart ? (
         <ChartTableHeader width={width} height={height} tableRows={quarters.length} tableColumns={columns} figures={figures} chart={chart} />
       ) : undefined}
@@ -261,11 +261,11 @@ export function EventsDividendsView(props: ViewProps) {
 }
 
 function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate-actions:dividends", data }: ViewProps & { data: EventViewData }) {
-  const { symbol, ticker, today, allRows, actionsData, fund } = data;
+  const { symbol, ticker, today, allRows, actionsData } = data;
   const currency = actionsData?.currency ?? data.currency ?? "";
   const coverage = actionsData?.coverage?.dividends;
-  const years = useMemo(() => dividendYears(actionsData?.dividends ?? [], today, splitMarks(allRows), coverage, { includeSplitOnly: fund }),
-    [actionsData?.dividends, allRows, coverage, fund, today]);
+  const years = useMemo(() => dividendYears(actionsData?.dividends ?? [], today, splitMarks(allRows), coverage),
+    [actionsData?.dividends, allRows, coverage, today]);
   // A year's total to one count of decimals, at most four: a sum needs no more to compare years by.
   const digits = useMemo(() => Math.min(YEAR_TOTAL_DIGITS,
     distributionAmountsDigits(years.flatMap((year) => (year.total == null ? [] : [year.total])), currency || "USD")), [currency, years]);
@@ -343,9 +343,9 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
 
   const incompletePayouts = data.actionsData?.coverage?.dividends === "unavailable";
   usePaneStatusFooter({ registrationId: footerPaneId, loading: data.loading,
-    error: data.error ?? (incompletePayouts && years.length ? INCOMPLETE_DISTRIBUTIONS : null) });
+    error: data.delistingNotice ? null : data.error ?? (incompletePayouts && years.length ? INCOMPLETE_DISTRIBUTIONS : null) });
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, data.reload, { stopPropagation: true }), [data.reload]);
-  if (data.authWall) return <SignInWall placement="corporate-actions-signin" action="view corporate actions" needsVerification={data.cloudSession.needsVerification} />;
+  if (data.authWall && !data.delistingNotice) return <SignInWall placement="corporate-actions-signin" action="view corporate actions" needsVerification={data.cloudSession.needsVerification} />;
 
   return (
     <DataTableView<DividendYear, YearColumn>
@@ -364,8 +364,8 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
       onActivate={openDividends}
       selection={{ kind: "index", selectedIndex: selected ? years.indexOf(selected) : -1, onChange: (index) => setSelectedKey(years[index]?.id ?? null) }}
       getExportMetadata={() => [...(currency ? [["Currency", currency]] : []), ...(incompletePayouts ? [["Coverage", INCOMPLETE_DISTRIBUTIONS]] : [])]}
-      status={{ loading: data.loading && !years.length, error: !data.loading && !years.length ? data.error : null, subject: "dividends" }}
-      emptyStateTitle={incompletePayouts ? INCOMPLETE_DISTRIBUTIONS : "No dividends on record"}
+      status={{ loading: data.loading && !years.length, error: !data.delistingNotice && !data.loading && !years.length ? data.error : null, subject: "dividends" }}
+      emptyStateTitle={incompletePayouts && !data.delistingNotice ? INCOMPLETE_DISTRIBUTIONS : "No dividends on record"}
       rootBefore={figures.length || chart ? (
         <ChartTableHeader width={width} height={height} tableRows={years.length} tableColumns={columns} figures={figures} chart={chart} />
       ) : undefined}
@@ -390,6 +390,7 @@ const FUND_EVENT_VIEWS = [{ ...EVENT_VIEWS[0]!, disabled: true }, EVENT_VIEWS[1]
 export function EventsPane({ focused, width, height }: { focused: boolean; width: number; height: number }) {
   const data = useEventData();
   const { fund } = data;
+  usePaneNoticeFooter({ registrationId: "corporate-actions:delisting", notices: data.delistingNotice ? [data.delistingNotice] : [], focused });
   const [view, setView] = usePluginPaneState<string>("eventsView", "earnings");
   const shown = fund || view === "dividends" ? "dividends" : "earnings";
   const { strip, rows } = usePaneTabs({ tabs: fund ? FUND_EVENT_VIEWS : EVENT_VIEWS, activeValue: shown, onSelect: setView, focused, dense: true });

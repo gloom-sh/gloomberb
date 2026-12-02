@@ -9,6 +9,7 @@ import { loadEarningsCalendar } from "../earnings/data/cache";
 import { calendarEventOf, listingDay, withResolvedEarnings } from "../shared/earnings-calendar";
 import { buildEventRows, eventSourceNotice, isFundListing, type EventFinancials } from "./event-model";
 import { fundCorporateActions } from "../../../market-data/fund-actions";
+import { delistingLabel } from "../../../market-data/quotes/delisting";
 
 /**
  * What every Events view reads for its ticker: the corporate actions feed
@@ -24,6 +25,8 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
   // The shared ticker snapshot already subscribes to financials for this pane.
   // Only the statements and the trailing EPS are read, so the rows do not rebuild on price ticks.
   const { financials: tickerFinancials } = usePaneTicker();
+  const delisting = tickerFinancials?.quote?.delisting;
+  const delistingNotice = delisting ? delistingLabel(delisting) : null;
   const quarterlyStatements = tickerFinancials?.quarterlyStatements;
   const annualStatements = tickerFinancials?.annualStatements;
   const statementScope = tickerFinancials?.statementScope;
@@ -131,6 +134,7 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
     today,
     allRows,
     sourceNotice,
+    delistingNotice,
     loading,
     authWall,
     error,

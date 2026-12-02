@@ -3,7 +3,7 @@ import { AppPersistence } from "../data/app-persistence";
 import { TickerRepository } from "../data/ticker-repository";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import { createTestTicker } from "../test-support/ticker";
-import type { DataProvider } from "../types/data-provider";
+import type { DataProvider, InstrumentSearchResult } from "../types/data-provider";
 import type { Quote } from "../types/financials";
 import type { TickerChanges } from "../types/ticker-changes";
 import { ListingArgError, savedListingName } from "./listing-arg";
@@ -505,10 +505,11 @@ test("a bare symbol whose line stopped trading as its company moved needs a choi
 test("a list add never stores a listing that cannot quote or stopped trading silently, and one share class is one row", async () => {
   const day = 24 * 60 * 60_000;
   const row = (symbol: string, exchange: string, name: string) => ({ providerId: "test", symbol, name, exchange, currency: "USD", type: "Common Stock" });
-  const rows: Record<string, ReturnType<typeof row>[]> = {
+  const rows: Record<string, InstrumentSearchResult[]> = {
     // Search lists a quote-less IEX line first; the symbol's own quote names its NASDAQ listing.
     QLES: [row("QLES", "IEX", "Quoteless Bancorp")],
     "ZION:IEX": [row("ZION", "IEX", "Zions Bancorporation N.A.")],
+    "0011:HKEX": [{ ...row("0011", "HKEX", "Hang Seng Bank Limited"), currency: "HKD", withdrawal: { on: "2026-01-27", reason: null } }],
     ZION: [row("ZION", "IEX", "Zions Bancorporation N.A.")],
     // A failed bank: search still lists its old NASDAQ line, while the symbol's own quote is an OTC line that stopped.
     DEADB: [row("DEADB", "NASDAQ", "Dead Bank-New York NY")],
@@ -533,13 +534,14 @@ test("a list add never stores a listing that cannot quote or stopped trading sil
   const store = tickerStore();
   const listed = new Set<string>();
   const added = await addSymbols({
-    symbols: ["QLES", "ZION:IEX", "DEADB", "Comerica", "BRK.B", "BRK-B"], store, dataProvider,
+    symbols: ["QLES", "ZION:IEX", "0011.HK", "DEADB", "Comerica", "BRK.B", "BRK-B"], store, dataProvider,
     add: (ticker) => ({ ticker, changed: !listed.has(ticker.metadata.ticker) && !!listed.add(ticker.metadata.ticker) }),
   });
   expect(added.map((entry) => [entry.input, entry.status, entry.message ?? null, entry.tradesAs ?? null])).toEqual([
     ["QLES", "needs_choice", "QLES:IEX (Quoteless Bancorp) has no quote", null],
     // A listing named on purpose is kept, its row saying it has no quote.
     ["ZION:IEX", "added", "no quote", null],
+    ["0011.HK", "needs_choice", expect.stringContaining("Delisted"), null],
     ["DEADB", "needs_choice", expect.stringMatching(/^DEADB: no longer trading since \d{4}-\d{2}-\d{2} \(last price \$0\.95\)$/), null],
     ["Comerica", "needs_choice", 'No ticker match found for "COMERICA". CMA was COMERICA until 2026, now Fifth Third Bancorp: FITB.', "FITB"],
     ["BRK.B", "added", null, null],

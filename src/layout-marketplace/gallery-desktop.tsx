@@ -120,7 +120,6 @@ function EntryRow({
   const colors = useThemeColors();
   const rowRef = useCursorRowInView(selected);
   const panes = summarizeLayoutPanes(entry.layout, controller.panes);
-  const missing = panes.filter((pane) => pane.missing).length;
   const select = () => controller.select(entry.id);
   const activate = () => (entry.kind === "owned" ? controller.activate(entry) : controller.install(entry));
 
@@ -172,7 +171,6 @@ function EntryRow({
             {entry.name}
           </Text>
           <Box flexGrow={1} minWidth={0} />
-          {missing > 0 && <Text fg={colors.warning}>!</Text>}
           <Text> </Text>
         </Box>
       )}

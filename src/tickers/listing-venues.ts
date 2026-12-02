@@ -14,6 +14,7 @@ import {
 import { currencyPairSpelling } from "../utils/currency-pair";
 import { savedAbroadForBareSymbol } from "./search/bare-symbol";
 import { parseListingWithdrawal, withdrawalLabel } from "../market-data/quotes/delisting";
+import { hongKongWorkingCode } from "../sources/listing-symbols";
 import type { ListingWithdrawal } from "../types/financials";
 import { isRateLimited, isTransientServiceFailure } from "../sources/provider-errors";
 
@@ -263,6 +264,9 @@ export async function readSharedCode(symbol: string, code: string, deps: Listing
  */
 export async function settleTypedListingKey(typed: string, deps: ListingDeps): Promise<string> {
   const key = typed.trim().toUpperCase();
+  const hkex = /^(\d{1,5})\.HK$/.exec(key);
+  const hkCode = hkex ? hongKongWorkingCode(hkex[1]!) : null;
+  if (hkCode) return `${hkCode}:HKEX`;
   const code = typedExchangeCode(key);
   if (!isSharedExchangeCode(code)) return typed;
   const { symbol } = parsePublicTickerKey(key);

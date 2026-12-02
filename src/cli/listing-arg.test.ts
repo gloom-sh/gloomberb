@@ -58,6 +58,13 @@ test("SYM:EXCH and --exchange name the same listing through the exchange aliases
   expect(parseListingArg("8053", "JPX", { ownExchangeWins: true, listingSuffix: true }).key).toBe("8053:JPX");
 });
 
+test("an unquoted Hong Kong ticker with a suffix resolves to its exact exchange", async () => {
+  const deps = { store: { loadTicker: async () => null, loadAllTickers: async () => [] }, dataProvider: createTestDataProvider() };
+  expect(await resolveCliListing("0011.HK", undefined, deps, { venueSuffix: true })).toMatchObject({
+    symbol: "0011", exchange: "HKEX", key: "0011:HKEX", request: { symbol: "0011:HKEX", exchange: "HKEX" },
+  });
+});
+
 test("a quote list spots one listing however its entries write it: venue suffix, key or share-class separator", () => {
   // quote D05.SI D05:SGX VOD.L VOD:LSE BRK-B BRK.B asks each listing once and names the repeats.
   for (const same of [[["D05.SI"], ["D05:SGX"], ["d05:sgx"], ["D05", "SGX"]], [["VOD.L"], ["VOD:LSE"]],

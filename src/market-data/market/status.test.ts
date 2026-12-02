@@ -25,8 +25,20 @@ import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
 import { renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
 import { worldIndicesHeadless } from "../../plugins/builtin/world-indices/headless";
+import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/market-halts/model";
 import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
 import { resolveHeaderPromptGeometry } from "../../components/layout/shell/chrome";
+
+test("an exchange deletion stays terminal even if the feed has elapsed resume timestamps", () => {
+  const haltedAt = parseEtDateTime("11/30/2026", "19:50:00")!;
+  const placeholder = parseEtDateTime("12/02/2026", "00:00:00")!;
+  const record: HaltRecord = { id: "deleted", symbol: "ABC", company: "ABC", market: "NASDAQ",
+    reasonCode: "D", reason: "Security deleted", haltedAt, quoteResumeAt: placeholder, tradeResumeAt: placeholder };
+  const now = placeholder + 3_600_000;
+  expect(resolveHaltStatus(record, now)).toBe("deleted");
+  expect(filterHalts([record], "resumed", now)).toEqual([]);
+  expect(filterHalts([record], "all", now)).toEqual([record]);
+});
 
 test("active after-hours price keeps daily change against previous close, including a regular-only primary quote", () => {
   const quote = { symbol: "NVDA", currency: "USD", price: 218.36, change: -5.31, changePercent: -2.374,

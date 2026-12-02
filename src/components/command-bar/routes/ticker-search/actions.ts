@@ -18,6 +18,7 @@ import {
 } from "../../../../tickers/search";
 import type { ResultItem, TickerPick } from "../../list/model";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../../../../market-data/quotes/delisting";
+import { savedTickerOpenKey } from "../../../../tickers/open-target";
 import {
   buildTickerSearchCacheKey,
   createQuickLookTickerCandidates,
@@ -67,7 +68,7 @@ export function useCommandBarTickerSearchActions({
   const openTickerResearch = useCallback((result: InstrumentSearchResult, how: TickerPick) => {
     (async () => {
       const ticker = await resolveSearchTicker(result);
-      pickTicker(ticker.metadata.ticker, tickerSelectionFromSearchResult(result), how);
+      pickTicker(savedTickerOpenKey(ticker), tickerSelectionFromSearchResult(result), how);
     })();
   }, [pickTicker, resolveSearchTicker]);
 
@@ -106,7 +107,7 @@ export function useCommandBarTickerSearchActions({
     };
 
     const pick: (how: TickerPick) => void = candidate.kind === "ticker" && candidate.ticker
-      ? (how) => pickTicker(candidate.ticker!.metadata.ticker, tickerSelectionFromSearchResult(candidate.result), how)
+      ? (how) => pickTicker(savedTickerOpenKey(candidate.ticker!), tickerSelectionFromSearchResult(candidate.result), how)
       : (how) => openTickerResearch(candidate.result!, how);
 
     return {

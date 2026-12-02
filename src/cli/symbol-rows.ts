@@ -282,7 +282,7 @@ function choiceNeeded(
   now = Date.now(),
 ): { message: string; successor: string | null } | null {
   const symbol = bareUsShapedSymbol(resolution);
-  if (!symbol) return null;
+  if (!symbol) return resolution.listingEnd && resolution.ended ? { message: resolution.ended, successor: null } : null;
   const history = successorOf(resolution);
   const label = savedListingName(resolution.ticker).label;
   // A company that left lately: the match is another's, or that company's own line, still quoted.

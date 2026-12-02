@@ -37,6 +37,12 @@ export function tickerOpenFailureMessage(symbol: string): string {
   return `Could not open ${symbol}: no quote or listing found.`;
 }
 
+export function savedTickerOpenKey(ticker: TickerRecord): string {
+  const { ticker: key, exchange } = ticker.metadata;
+  const venue = canonicalExchange(exchange);
+  return venue && !isUsListingExchange(venue) ? publicTickerKey(key, venue) : key;
+}
+
 /** Whether a saved row is a listing on `venue` (canonical). The US venues share one namespace: any of them is the US line. */
 function rowOnVenue(row: TickerRecord, venue: string): boolean {
   const saved = canonicalExchange(row.metadata.exchange || parsePublicTickerKey(row.metadata.ticker).exchange);

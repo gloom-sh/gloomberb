@@ -139,7 +139,7 @@ const SYMBOL_COLUMN_MAX = 15;
  * ticker had. At a fixed 8 cells, ZENITHBANK or SHEL:LSE ran into the size beside it ("SHEL:LSEfollowing").
  */
 function symbolColumnWidth(rows: readonly OnboardingPositionRow[]): number {
-  return Math.max(8, ...rows.map((row) => Math.min(SYMBOL_COLUMN_MAX, displayWidth(row.symbol)) + 1));
+  return Math.max(8, ...rows.map((row) => Math.min(SYMBOL_COLUMN_MAX, displayWidth(row.label)) + 1));
 }
 
 type ScrollTarget = {
@@ -186,7 +186,7 @@ function DesktopPositionRow({
       data-gloom-role="onboarding-position"
     >
       <Box style={{ width: `max(64px, ${symbolWidth}ch)`, flexShrink: 0 }}>
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{truncateToDisplayWidth(row.symbol, symbolWidth - 1)}</Text>
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{truncateToDisplayWidth(row.label, symbolWidth - 1)}</Text>
       </Box>
       <Box flexGrow={1} minWidth={0} overflow="hidden">
         <Text fg={colors.textDim}>{row.name}</Text>
@@ -419,7 +419,7 @@ function TuiPositionsPanel({ state, inputRef, editing, selectedSymbol, shortcut,
             backgroundColor={selected ? colors.selected : undefined}
           >
             <Box width={symbolWidth} flexShrink={0}>
-              <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{truncateToDisplayWidth(row.symbol, symbolWidth - 1)}</Text>
+            <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{truncateToDisplayWidth(row.label, symbolWidth - 1)}</Text>
             </Box>
             <Box width={18} flexShrink={0} overflow="hidden">
               <Text fg={colors.text}>{positionSummary(row)}</Text>
@@ -506,7 +506,7 @@ function RemotePositionList({ state }: { state: OnboardingPositionsState }) {
       },
     },
     metadata: {
-      items: state.positions.map((row, index) => ({ index, id: row.symbol, label: row.symbol, detail: positionSummary(row) })),
+      items: state.positions.map((row, index) => ({ index, id: row.symbol, label: row.label, detail: positionSummary(row) })),
     },
   });
   return null;

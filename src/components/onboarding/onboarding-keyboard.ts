@@ -87,8 +87,8 @@ const SECTION_DIGITS: Record<string, OnboardingSectionId> = { "1": "portfolio", 
 
 /**
  * Whether a key the onboarding card did not use may still reach the app
- * behind it. Toasts float above the card, copy and paste work anywhere, and
- * Help is the way out (the card steps aside while Help has focus). A field
+ * behind it. Toasts float above the card, and copy and paste work anywhere.
+ * Help for the pane behind setup must not open from the card. A field
  * keeps its typing and editing keys; of the chords that reach app shortcuts
  * while typing, only the ones the app binds are held back. Everything else
  * would act on a pane hidden behind the scrim.
@@ -98,11 +98,12 @@ export function keyReachesPastOnboardingModal(event: KeyEventLike, keybindings: 
   const match = matchKeybinding(keybindings, event);
   const action = match?.kind === "action" ? match.id : null;
   if (action === "notification-action" || action === "notification-dismiss") return true;
+  if (action === "help" || action === "function-help") return false;
   if (event.targetEditable) {
     const chord = event.ctrl || event.meta || event.super === true;
     return !chord || !match;
   }
-  return action === "help";
+  return false;
 }
 
 export function useOnboardingKeyboard({

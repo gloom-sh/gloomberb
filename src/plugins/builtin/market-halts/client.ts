@@ -76,8 +76,8 @@ function parseHaltFeed(xml: string): HaltFeedParseResult {
       reasonCode,
       reason: describeHaltReason(reasonCode),
       haltedAt,
-      quoteResumeAt: parseEtDateTime(resumptionDate, fieldValue(item, "ResumptionQuoteTime")),
-      tradeResumeAt: parseEtDateTime(resumptionDate, fieldValue(item, "ResumptionTradeTime")),
+      quoteResumeAt: reasonCode === "D" ? null : parseEtDateTime(resumptionDate, fieldValue(item, "ResumptionQuoteTime")),
+      tradeResumeAt: reasonCode === "D" ? null : parseEtDateTime(resumptionDate, fieldValue(item, "ResumptionTradeTime")),
     });
   }
 

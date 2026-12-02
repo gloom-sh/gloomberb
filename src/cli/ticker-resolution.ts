@@ -43,7 +43,7 @@ import {
   type ListingDeps,
   type ListingIdentity,
 } from "./listing-arg";
-import { listingChangeLine, loadListingFate, noLongerTradingNote, tradingListing } from "../tickers/listing-fate";
+import { listingChangeLine, loadListingFate, noLongerTradingNote, searchRecordedListingEnd, tradingListing } from "../tickers/listing-fate";
 import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../market-data/quotes/delisting";
 import { securityInputKey } from "./symbol-args";
 import {
@@ -320,8 +320,10 @@ export async function resolveCliTicker(
     requireCurrentIssuer(ticker, snapshot);
     const named = options.refreshName === false ? { ticker, quote: null }
       : await nameFromListingQuote(ticker, store, dataProvider, quote, snapshot?.acceptsIssuer);
-    const ended = named.quote ? noLongerTradingNote(savedListingName(named.ticker).label, named.quote) : null;
-    const listingEnd = snapshot?.listingEnd ?? recordedListingEnd(named.quote?.delisting);
+    const saved = savedListingName(named.ticker);
+    const recorded = !named.quote && saved.exchange === "HKEX" ? await searchRecordedListingEnd(saved, dataProvider) : null;
+    const ended = named.quote ? noLongerTradingNote(saved.label, named.quote) : recorded ? `${saved.label}: ${recorded.notice}` : null;
+    const listingEnd = snapshot?.listingEnd ?? recordedListingEnd(named.quote?.delisting) ?? recorded?.notice;
     return withChange({ ticker: named.ticker, notes: [...notes, ...ended ? [ended] : []], ended, otherVenues,
       ...(listingEnd ? { listingEnd } : {}), ...uncheckedIf(listing, named, ended) },
     named.quote ? tradingListing(named.quote) : { name: named.ticker.metadata.name });
@@ -429,7 +431,9 @@ export async function resolveCliTicker(
   // A row search marks as delisted (UBSH, no venue, no quote) says so when its quote cannot.
   const listed = result.delisting;
   const listingEnd = snapshot?.listingEnd ?? recordedListingEnd(named.quote?.delisting) ?? recordedListingEnd(listed, result.withdrawal);
-  const ended = (named.quote ? noLongerTradingNote(saved.label, named.quote) : listed ? `${saved.label}: ${delistingLabel(listed)}` : null)
+  const withdrawal = parseListingWithdrawal(result.withdrawal);
+  const ended = (named.quote ? noLongerTradingNote(saved.label, named.quote) : null)
+    ?? (withdrawal ? `${saved.label}: ${withdrawalLabel(withdrawal)}` : listed ? `${saved.label}: ${delistingLabel(listed)}` : null)
     ?? (listing.exchange ? null : await ownLineEnded(listing, saved.exchange, dataProvider));
   // Search listed it, so something trades there; its quote says whether that is the issuer that left.
   const current = named.quote ? tradingListing(named.quote) : { name: named.ticker.metadata.name };
