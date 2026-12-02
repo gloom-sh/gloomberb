@@ -157,7 +157,7 @@ test("fn DES routes the bare code to Frankfurt and names the listing in a warnin
   }
 });
 
-test("a rendered table keeps the figures, notices and source beside it, and an empty part beside filled figures is an answer", async () => {
+test("a rendered table keeps the figures, notices and source beside it, and an empty part the view calls its answer is one", async () => {
   const prepare = spyOn(paneShot, "prepareDesktopPaneShotView").mockImplementation(() => {});
   const shown = { truncated: false, truncationReasons: [], loadingStateDetected: false, errorStateDetected: false, errorStateMarkers: [], emptyStateMarkers: [] };
   const render = spyOn(paneShot, "renderDesktopPaneScreenshot").mockResolvedValueOnce({
@@ -170,8 +170,13 @@ test("a rendered table keeps the figures, notices and source beside it, and an e
       { id: "ui:2", role: "report-freshness", label: "13F holders", actions: [], metadata: { source: "SEC EDGAR", status: "not-a-feed", basis: "13F filings", asOf: "2026-06-30" } },
     ],
   }).mockResolvedValueOnce({
-    ...shown, visibleText: "TTM yield 0.00% EX-DATE AMOUNT No cash distributions reported.", rows: [], semanticUi: [], emptyStateDetected: true,
+    ...shown, visibleText: "TTM yield 0.00% EX-DATE AMOUNT No cash distributions reported.", rows: [], emptyStateDetected: true,
+    semanticUi: [{ id: "ui:3", role: "report-empty-answer", label: "Cash distributions", actions: [], metadata: { text: "No cash distributions reported." } }],
     visibleKeyValues: [{ label: "TTM yield", text: "TTM yield 0.00%", value: "0.00%" }, { label: "Fwd yield", text: "Fwd yield —", value: "—" }],
+  }).mockResolvedValueOnce({
+    // A Period and a count of 0 beside an empty state, which the view does not call its answer, are a view with no data.
+    ...shown, visibleText: "Period 30 Sep 2026 Holders 0 No holders reported.", rows: [], semanticUi: [], emptyStateDetected: true,
+    visibleKeyValues: [{ label: "Period", text: "Period 30 Sep 2026", value: "30 Sep 2026" }, { label: "Holders", text: "Holders 0", value: "0" }],
   });
   try {
     const held = await runFrankfurtDesPrinted(config);
@@ -182,6 +187,8 @@ test("a rendered table keeps the figures, notices and source beside it, and an e
     const explained = await runFrankfurtDes(config);
     expect(explained.data).toMatchObject({ empty: false, unavailableSymbols: [] });
     expect(explained.failure).toBeUndefined();
+    const unexplained = await runFrankfurtDes(config);
+    expect(unexplained.failure).toBeDefined();
   } finally {
     render.mockRestore();
     prepare.mockRestore();
