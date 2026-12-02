@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
 import { basename, dirname, extname, join, relative, resolve } from "path";
+import { fileURLToPath } from "node:url";
 import { buildViewBundle, es2023ArrayMethodsScript, pageBootFrameScript, pageBuildId, type PageBootFrame } from "../src/renderers/dom/build-assets";
 import { BROWSER_STORAGE_KEYS } from "../src/data/json-storage";
 import type { WebBundledPluginDescriptor } from "../src/plugins/web-bundled";
@@ -163,7 +164,9 @@ console.log(`Bundled ${bundledPlugins.length} plugins: ${bundledPlugins.map((ent
 
 await buildPage(
   "app",
-  join(root, args.includes("--audit") ? "scripts/pane-chrome/ui-audit-web-entry.ts" : "src/renderers/browser/main.tsx"),
+  args.includes("--audit")
+    ? fileURLToPath(new URL("./pane-chrome/ui-audit-web-entry.ts", import.meta.url))
+    : join(root, "src/renderers/browser/main.tsx"),
   {
     title: "Gloom",
     // The app keeps its last frame in localStorage, which the page draws
