@@ -1438,6 +1438,11 @@ describe("apiClient IPO calendar", () => {
 
     await apiClient.getCloudIpoCalendar({ region: "apac", status: undefined, from: "2026-10-01" });
     expect(seen[1]!.search).toBe("?region=apac&from=2026-10-01");
+
+    // Several stages go as one comma-separated status, which the server splits (live on 2026-12-01: 6157, postponed).
+    await apiClient.getCloudIpoCalendar({ status: ["filed", "postponed", "withdrawn"], q: "6157" });
+    expect(seen[2]!.searchParams.get("status")).toBe("filed,postponed,withdrawn");
+    expect(seen[2]!.searchParams.getAll("status")).toHaveLength(1);
   });
 });
 

@@ -56,6 +56,7 @@ import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { mayBeUsEquityOrFundTicker } from "../../../utils/sec";
 import { useFundFacts } from "../sec/fund-facts-view";
 import { usePaneInstance } from "../../../state/app/context";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { DividendRankingView, rankSymbolsOf } from "./ranking-view";
 import { bondFigures } from "../../../market-data/bond-funds";
 
@@ -406,6 +407,10 @@ function DividendTickerPane({ focused, width, height, loadData = fetchDividendDa
     : loading
       ? "Loading dividends..."
       : error ?? (data?.historyAvailable ? "No cash distributions reported." : "Dividend history unavailable.");
+  // The cash history read and holding no distribution: the empty table is the answer, which a report of the view gives
+  // and succeeds on, not a view with no data.
+  const noDistributions = !!symbol && !authWall && !loading && !error && data?.historyAvailable === true && rows.length === 0;
+  useRemoteUiNode(noDistributions ? { role: "report-empty-answer", label: "Cash distributions", getMetadata: () => ({ text: emptyTitle }) } : null);
 
   if (authWall) return <SignInWall placement="dividend-yield-signin" action="view dividend history" needsVerification={cloudSession.needsVerification} />;
 

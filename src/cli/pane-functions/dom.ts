@@ -21,7 +21,6 @@ import { windowRows, type RowWindowOptions } from "../row-window";
 import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import { isRecord } from "../../utils/guards";
 import { labelWithUnit, rowAndColumnUnits } from "../../utils/display-number";
-import { filledKeyValueCount } from "./screenshot-assessment";
 
 const DOM_REPORT_WIDTH = 1280;
 const DOM_REPORT_HEIGHT = 720;
@@ -348,12 +347,14 @@ function domReportTables(
 }
 
 /**
- * Whether the view's empty part sits beside figures it filled: IBIT's Dividend Yield shows its yields, then "No cash
- * distributions reported." That is the view's answer, read whole as any view without a table is, not a view with no data.
+ * Whether the view says its empty part is its answer (a `report-empty-answer` node): ETHA's Dividend Yield, its cash
+ * history read, lists no distribution, and "No cash distributions reported." is what it reports, read whole as any view
+ * without a table is. Figures beside an empty state are not that: a Period, or a count of 0, sits beside "No holders"
+ * in a view with no data, which a report fails.
  */
 function explainedEmpty(render: PaneScreenshotResult["render"]): boolean {
   return render.emptyStateDetected && !render.loadingStateDetected && !render.errorStateDetected && !render.accessGate
-    && filledKeyValueCount(render.visibleKeyValues) > 0;
+    && (render.semanticUi ?? []).some((node) => node.role === "report-empty-answer");
 }
 
 /**
