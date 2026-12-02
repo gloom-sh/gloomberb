@@ -193,7 +193,7 @@ test("a book read before the open is dated by the newest close it is valued at, 
   // Read at 00:08 UTC on 2 Dec, every mark a 1 Dec close: the concentration rows said 02 Dec, a day no price was from.
   const holding = (symbol: string, exchange: string, shares: number): TickerRecord => ({ metadata: {
     ticker: symbol, exchange, currency: "USD", name: symbol, portfolios: ["main"], watchlists: [], custom: {}, tags: [],
-    positions: [{ portfolio: "main", shares, avgCost: 100, currency: "USD" }],
+    positions: [{ portfolio: "main", shares, avgCost: 100, currency: "USD", broker: "manual" }],
   } });
   const history = (symbol: string, exchange: string, date: string, price: number) => ({
     instrument: { symbol, exchange }, currency: "USD", quote: null, returns: returns(), asOf: date,
