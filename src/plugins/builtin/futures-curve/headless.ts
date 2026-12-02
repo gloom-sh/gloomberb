@@ -6,7 +6,7 @@ import { formatDay } from "../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../utils/day-format";
 import { DATE_OPTION_EXAMPLES } from "../../../utils/calendar-date";
 import { loadFuturesCurve, loadCurveSpot, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurveAsOf } from "./client";
-import { curveReportFreshness, basisSpotSymbol, BASIS_CONVENTION, blankBasisNote, catalogueCurveUnit, curveAsOfDate, curveCache, curveSpotBars, curveBasisPercent, curveInterestDate, curveBasisRows, curveStampText, curveChangeText, curveContractCode, curveIncompleteDetail, curvePrice, curveReadsThirtySeconds, curveRoundedPrice, curveSpotSource, curveSpotPremium, curveSpreadLabel, curveTimestamp, curveNoTradeSince, curveSessionNote, curveSettleShown, curveStandIn, curveUnitLabel, curveRootNamed, noTradeChangeNote, normalizeCurveRoot, shortDatedBasisNote, skippedSpreadNotice, spotIndexSymbol, thinSpreadNotice, unpairedContractCount, unsupportedCurveRootMessage, type ContractBasis, type CurveSpotPremium } from "./model";
+import { curveReportFreshness, basisSpotSymbol, BASIS_CONVENTION, blankBasisNote, catalogueCurveUnit, curveAsOfDate, curveCache, curveSpotBars, curveBasisPercent, curveInterestDate, curveBasisRows, curveStampText, curveChangeText, curveContractCode, curveIncompleteDetail, curvePrice, curveReadsThirtySeconds, curveRoundedPrice, curveSpotSource, curveSpotPremium, curveSpreadLabel, curveTimestamp, curveNoTradeSince, curveSessionNote, curveSettleBehind, curveSettleShown, curveStandIn, curveUnitLabel, curveRootNamed, noTradeChangeNote, normalizeCurveRoot, shortDatedBasisNote, skippedSpreadNotice, spotIndexSymbol, thinSpreadNotice, settleBehindNote, unpairedContractCount, unsupportedCurveRootMessage, type ContractBasis, type CurveSpotPremium } from "./model";
 import { COMMODITIES_VIEW_STATE } from "../commodities-energy/view-state";
 import { dayFirstEntries } from "../shared/day-entries";
 import { knownGapMessage } from "../../../cli/known-gaps";
@@ -59,7 +59,7 @@ function contractRow(row: FuturesContract, data: FuturesCurvePayload, root: stri
  * field. A crypto root's spot is the one each trade is read against; the
  * export dates it, where the text leaves its minute to As Of UTC, the trade's.
  */
-function contractColumns(root: string, settlementDate: string | null, options: { basis: boolean; last: boolean; notice: boolean; text?: boolean }): HeadlessPaneColumn[] {
+function contractColumns(root: string, settlementDate: string | null, options: { basis: boolean; last: boolean; notice: boolean; text?: boolean; changeSince?: string | null }): HeadlessPaneColumn[] {
   const price = (value: unknown) => typeof value === "number" ? curvePrice(value, root) : MISSING_VALUE;
   const date = (value: unknown) => typeof value === "string" ? formatDay(value) : MISSING_VALUE;
   // An export has every column whatever the root, so CL's and GC's headers are the same; the text drops the ones a root leaves blank.
@@ -75,7 +75,8 @@ function contractColumns(root: string, settlementDate: string | null, options: {
     ...options.text ? [] : [{ key: "settlementDate", header: "settle_date", literalHeader: true, shrink: false, format: date }],
     // A Cboe price is the settlement itself, with no separate last trade: an export leaves its Last blank.
     ...options.last || exported ? [{ key: "price", header: "Last", align: "right" as const, format: options.last ? price : () => MISSING_VALUE }] : [],
-    { key: "change", header: "Change", align: "right", format: (value) => typeof value === "number" ? curveChangeText(value, root) : MISSING_VALUE },
+    // A Change from a settlement older than the last session's says which, in the text; an export's settle_date dates it.
+    { key: "change", header: "Change", ...options.changeSince ? { textHeader: `Change since ${formatDay(options.changeSince)}` } : {}, align: "right", format: (value) => typeof value === "number" ? curveChangeText(value, root) : MISSING_VALUE },
     ...options.basis || exported ? [{ key: "spot", header: "Spot", align: "right" as const, format: price },
       ...options.text ? [] : [{ key: "spotTime", header: "Spot Time UTC", shrink: false, format: (value: unknown) => typeof value === "string" ? curveTimestamp(value) : MISSING_VALUE }],
       { key: "vsSpotPct", header: "Vs Spot", align: "right" as const, format: (value: unknown) => curveBasisPercent(typeof value === "number" ? value : null, 2) },
@@ -227,12 +228,14 @@ export const futuresCurveHeadless: HeadlessPaneDefinition<"bundle"> = {
       .filter((note): note is string => !!note) : [];
     // A blank Change says why, as a blank basis does; a past curve has no session change to blank.
     const changeNote = date ? null : noTradeChangeNote(data.contracts, data);
+    // A Settle older than the last session's (settlements missing since) dates the Change that runs from it.
+    const settleBehind = date ? null : curveSettleBehind(data);
     const thinSpread = thinSpreadNotice(data);
     const skipped = skippedSpreadNotice(data);
     // A past curve's caveats about its prices (earlier prices, unsettled last trades) are notes; what it lacks stays an error.
-    const notes = [...data.notes ?? [], ...thinSpread ? [`${thinSpread}.`] : [], ...skipped ? [`${skipped}.`] : [], ...changeNote ? [changeNote] : [], ...basisNotes,
+    const notes = [...data.notes ?? [], ...thinSpread ? [`${thinSpread}.`] : [], ...skipped ? [`${skipped}.`] : [], ...settleBehind ? [settleBehindNote(settleBehind)] : [], ...changeNote ? [changeNote] : [], ...basisNotes,
       ...spotPremium?.reason ? [`Front premium blank: ${spotPremium.reason}.`] : []];
-    const columnOptions = { basis: !!bases, last: data.source !== "cboe", notice: data.contracts.some((row) => row.firstNotice) };
+    const columnOptions = { basis: !!bases, last: data.source !== "cboe", notice: data.contracts.some((row) => row.firstNotice), changeSince: settleBehind };
     // Dated by the contracts' own quotes; the same-contract history rows are a year of context, not observations.
     const freshness: HeadlessPaneFreshness = curveReportFreshness(data, date);
     // No contract to list is no curve: the report says why once and fails, as `help fn` says an empty one does.

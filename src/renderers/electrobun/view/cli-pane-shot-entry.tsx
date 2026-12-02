@@ -97,6 +97,13 @@ declare global {
 // content contains the word "loading" (a changelog release note, a news
 // headline) wait forever and time out.
 const SHOT_LOADING_SELECTOR = "[data-gloom-status=\"loading\"]";
+/**
+ * How long a capture waits for the one read that stands in for a pane's
+ * quote stream. Past it the pane is drawn from what it loaded itself (an
+ * option chain's own quotes): a quote service slow to answer the visible
+ * contracts held `fn OMON` for close to a minute.
+ */
+const STREAMED_QUOTES_WAIT_MS = 4_000;
 const TRACKED_RESPONSE_METHODS = new Set<PropertyKey>([
   "arrayBuffer",
   "blob",
@@ -420,7 +427,7 @@ function createShotDataProvider(payload: DesktopPaneShotPayload): DataProvider {
         return true;
       });
       if (fresh.length > 0) {
-        void requestShotMarketData<QuoteBatchResult[]>("getQuotesBatch", [fresh, {}])
+        void requestShotMarketData<QuoteBatchResult[]>("getQuotesBatch", [fresh, {}], AbortSignal.timeout(STREAMED_QUOTES_WAIT_MS))
           .then((results) => results.forEach((result, index) => {
             const target = fresh[index];
             if (target && result?.quote) onQuote(target, result.quote);

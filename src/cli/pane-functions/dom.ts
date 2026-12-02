@@ -21,6 +21,7 @@ import { windowRows, type RowWindowOptions } from "../row-window";
 import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import { isRecord } from "../../utils/guards";
 import { labelWithUnit, rowAndColumnUnits } from "../../utils/display-number";
+import { filledKeyValueCount } from "./screenshot-assessment";
 
 const DOM_REPORT_WIDTH = 1280;
 const DOM_REPORT_HEIGHT = 720;
@@ -346,6 +347,33 @@ function domReportTables(
   };
 }
 
+/**
+ * Whether the view's empty part sits beside figures it filled: IBIT's Dividend Yield shows its yields, then "No cash
+ * distributions reported." That is the view's answer, read whole as any view without a table is, not a view with no data.
+ */
+function explainedEmpty(render: PaneScreenshotResult["render"]): boolean {
+  return render.emptyStateDetected && !render.loadingStateDetected && !render.errorStateDetected && !render.accessGate
+    && filledKeyValueCount(render.visibleKeyValues) > 0;
+}
+
+/**
+ * The labelled figures a view draws beside its tables (OMON's ATM IV and Skew, DES Ownership's Period), which a report
+ * of the tables keeps: less any a notice of the view already gives (OMON's Expiry), each once. A view without a table
+ * is read whole (proseLines), figures and all.
+ */
+function renderedFigures(render: PaneScreenshotResult["render"], notices: readonly string[]): Array<{ label: string; value: string }> {
+  const noticed = new Set((render.semanticUi ?? []).flatMap((node) => node.role === "report-notice" && node.label ? [node.label.trim().toLowerCase()] : []));
+  const seen = new Set<string>();
+  return (render.visibleKeyValues ?? []).flatMap(({ label, text, value: figure, detail }) => {
+    const name = label.trim();
+    const value = figure ? [figure, detail].filter(Boolean).join(" · ") : (text.startsWith(label) ? text.slice(label.length) : text).trim();
+    const key = name.toLowerCase();
+    if (!name || !value || noticed.has(key) || seen.has(key) || notices.some((notice) => notice.includes(text))) return [];
+    seen.add(key);
+    return [{ label: name, value }];
+  });
+}
+
 function renderedFailureReason(
   result: PaneScreenshotResult,
   rows: DesktopPaneShotRenderedRow[],
@@ -358,7 +386,7 @@ function renderedFailureReason(
     const marker = result.render.errorStateMarkers[0];
     return marker ? `The rendered pane reported: ${marker}` : "The rendered pane reported an error.";
   }
-  if (result.render.emptyStateDetected) {
+  if (result.render.emptyStateDetected && !explainedEmpty(result.render)) {
     const marker = result.render.emptyStateMarkers[0];
     return marker ? `The rendered pane reported: ${marker}` : "The rendered pane reported an empty state.";
   }
@@ -373,7 +401,7 @@ function reportRows(result: PaneScreenshotResult): DesktopPaneShotRenderedRow[] 
   if (
     result.render.loadingStateDetected
     || result.render.errorStateDetected
-    || result.render.emptyStateDetected
+    || (result.render.emptyStateDetected && !explainedEmpty(result.render))
     || !result.render.visibleText
   ) {
     return [];
@@ -420,7 +448,11 @@ async function buildDomPaneReportFromRender(
   // A pane that opens on a ticker of its own when given none (CCASS on 0700:HKEX) names it as a typed one is named.
   const binding = resolved.instance?.binding;
   const headingSymbols = result.symbols.length || binding?.kind !== "fixed" ? result.symbols : [binding.symbol];
-  const textLines = [renderedReportHeading(resolved.label, headingSymbols, result.render.semanticUi ?? []), "", ...notices, ...(notices.length > 0 ? [""] : [])];
+  // The figures beside a table say what it is read with (OMON's ATM IV, DES Ownership's Period): the report keeps them.
+  const figures = hasStructuredRows ? renderedFigures(result.render, notices) : [];
+  const figureLines = figures.map((figure) => `${figure.label}: ${figure.value}`);
+  const textLines = [renderedReportHeading(resolved.label, headingSymbols, result.render.semanticUi ?? []), "", ...notices, ...(notices.length > 0 ? [""] : []),
+    ...figureLines.flatMap((line) => wrapText(line, proseWidth())), ...(figureLines.length > 0 ? [""] : [])];
   // A wall in place of the whole pane: nothing was read, so the report says
   // what is locked and how to reach it, and cites no source.
   const gate = !hasStructuredRows ? result.render.accessGate ?? null : null;
@@ -486,7 +518,7 @@ async function buildDomPaneReportFromRender(
       ...(windowed ? { renderedRowCount: grouped.length } : {}),
       limitation: windowed && !truncated ? DOM_WINDOWED : everyRow ? DOM_EVERY_ROW : wholePane ? DOM_WHOLE_PANE : DOM_LIMITATION,
       ...(lockReason ?? failureReason ? { reason: lockReason ?? failureReason } : {}),
-      ...(notices.length > 0 ? { metadata: { ...rendered.facts, notices } } : {}),
+      ...(notices.length > 0 || figures.length > 0 ? { metadata: { ...rendered.facts, ...notices.length > 0 ? { notices } : {}, ...figures.length > 0 ? { figures } : {} } } : {}),
       ...(locked ? { locked } : { freshness }),
     },
     text: textLines.join("\n").trimEnd(),
@@ -495,7 +527,7 @@ async function buildDomPaneReportFromRender(
       resolved.label,
       locked ? null : freshness,
       !complete && (lockReason ?? failureReason ?? (truncationReasons.length > 0 ? truncationReasons.join("; ") : true)),
-      notices,
+      figureLines.length > 0 ? [...notices, `Figures: ${figureLines.join("; ")}`] : notices,
     ),
   };
 }

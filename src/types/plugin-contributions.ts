@@ -37,6 +37,12 @@ export interface TickerResearchTabDef {
    * filings. Omit when every ticker has it (chart, news, notes).
    */
   instruments?: readonly TickerInstrumentKind[];
+  /**
+   * The tab's name for a kind of instrument it reads differently, `name` for
+   * every other: a fund's Earnings view lists its distributions and splits,
+   * so it is named Corporate Actions there. Any of the names opens the tab.
+   */
+  instrumentNames?: Partial<Record<TickerInstrumentKind, string>>;
   /** Narrower checks than `instruments`: a US listing, an options chain, a connected broker. */
   isVisible?: (context: TickerResearchTabVisibilityContext) => boolean;
   /**

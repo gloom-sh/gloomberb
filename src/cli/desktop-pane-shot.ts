@@ -276,7 +276,7 @@ export interface DesktopPaneShotRenderResult {
   footerText?: string;
   /** How each 3D surface in the view was drawn: `webgl`, `software` (a CPU raster) or `grid` (the 2D stand-in), and its last frame's state. */
   surfaces?: DesktopPaneShotSurface[];
-  visibleKeyValues?: Array<{ label: string; text: string }>;
+  visibleKeyValues?: Array<{ label: string; text: string; value?: string; detail?: string }>;
   rows: DesktopPaneShotRenderedRow[];
   truncated: boolean;
   truncationReasons: string[];
@@ -440,6 +440,19 @@ function shotPageHtml(view: ShotViewFiles, payload: DesktopPaneShotPayload): str
   });
 }
 
+/** Set once a capture ended with bridged reads still running (`shotLeftReadsBehind`). */
+let readsLeftBehind = false;
+
+/**
+ * Whether a capture in this process ended while reads its page had stopped
+ * waiting for still ran (the quotes a pane streams, past their wait): the
+ * command exits once its report is out rather than when the last of them
+ * answers, which held a slow `fn OMON` open long after it printed.
+ */
+export function shotLeftReadsBehind(): boolean {
+  return readsLeftBehind;
+}
+
 /** A capture's page server: `url` is the page Chrome opens, the only way in. */
 export interface ShotServer {
   url: string;
@@ -487,6 +500,15 @@ export function serveShotPage(
   // Every read the page has the proxy make ends when the capture does, answered or not: a read through a proxy that
   // never answers must not hold the command's process open after its report is printed.
   const upstream = new AbortController();
+  // The bridge's reads run here, and go on when the page stops waiting for one: counted, so the end of the capture knows.
+  let bridging = 0;
+  const counted: DesktopPaneShotBridge | null = bridge && {
+    marketData: (operation, args) => {
+      bridging += 1;
+      return bridge.marketData(operation, args).finally(() => { bridging -= 1; });
+    },
+    httpFetch: (request, signal) => bridge.httpFetch(request, signal),
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -505,20 +527,21 @@ export function serveShotPage(
       }
       if (url.pathname === SHOT_MARKET_BRIDGE_PATH || url.pathname === SHOT_HTTP_BRIDGE_PATH) {
         if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
-        return url.pathname === SHOT_MARKET_BRIDGE_PATH ? runShotMarketBridge(request, bridge) : runShotHttpBridge(request, bridge);
+        return url.pathname === SHOT_MARKET_BRIDGE_PATH ? runShotMarketBridge(request, counted) : runShotHttpBridge(request, counted);
       }
       if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
       return serveShotAsset(url, view, html);
     },
     websocket: {
       message(socket, message) {
-        void answerShotApiCall(String(message), apiProxy, bridge, upstream.signal).then((reply) => replyOverShotSocket(socket, reply));
+        void answerShotApiCall(String(message), apiProxy, counted, upstream.signal).then((reply) => replyOverShotSocket(socket, reply));
       },
     },
   });
   return {
     url: `http://127.0.0.1:${server.port}/${secret}/`,
     stop: () => {
+      if (bridging > 0) readsLeftBehind = true;
       upstream.abort();
       return server.stop(true);
     },
@@ -1369,7 +1392,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         fieldValues?: unknown;
         footerText?: string;
         footerNotes?: unknown;
-        visibleKeyValues?: Array<{ label: string; text: string }>;
+        visibleKeyValues?: Array<{ label: string; text: string; value?: string; detail?: string }>;
         readerLines?: unknown;
         surfaces?: DesktopPaneShotSurface[];
         error?: string;

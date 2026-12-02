@@ -34,9 +34,10 @@ export const researchModule: PluginModule = {
       id: "corporate-actions",
       name: "Earnings",
       order: 34,
-      // A fund's is its distributions: it has no Dividends view beside it.
+      // A fund's is its distributions and splits: it has no Dividends view beside it, and no earnings.
       component: EventsResearchEarnings,
       instruments: ["equity", "fund"],
+      instrumentNames: { fund: "Corporate Actions" },
     });
     ctx.registerTickerResearchTab({
       id: "event-dividends",

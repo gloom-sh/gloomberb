@@ -224,7 +224,10 @@ export function buildVisibleTickerResearchTabs(
       hasCrossListing: options.hasCrossListing,
       instrumentKind,
     })) continue;
-    tabs.push({ id: tab.id, name: tab.name, order: tab.order });
+    // Named for the instrument where it reads differently (a fund's Corporate Actions); its other names still open it.
+    const name = tab.instrumentNames?.[instrumentKind] ?? tab.name;
+    const otherNames = [tab.name, ...Object.values(tab.instrumentNames ?? {})].filter((other) => other !== name);
+    tabs.push({ id: tab.id, name, order: tab.order, ...otherNames.length ? { otherNames } : {} });
   }
 
   return tabs.sort((left, right) => left.order - right.order);

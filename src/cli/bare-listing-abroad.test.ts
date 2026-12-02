@@ -123,13 +123,17 @@ test("ticker and news read a bare code listed abroad alone on that listing, and 
 });
 
 async function runFrankfurtDes(config: ReturnType<typeof createDefaultConfig>) {
+  return (await runFrankfurtDesPrinted(config)).result;
+}
+
+async function runFrankfurtDesPrinted(config: ReturnType<typeof createDefaultConfig>) {
   const { dataProvider } = frankfurtOnly();
   const persistence = new AppPersistence(":memory:");
   const fn = createTestCliContext({ config, dataProvider, persistence, store: new TickerRepository(persistence.tickers) });
   fn.context.plugins = getLoadablePlugins();
   try {
     await captureConsole(() => runPaneFunction(["DES", "O8A"], fn.context));
-    return fn.printed[0]!.result;
+    return fn.printed[0]!;
   } finally {
     persistence.close();
   }
@@ -147,6 +151,37 @@ test("fn DES routes the bare code to Frankfurt and names the listing in a warnin
     expect(result.warnings).toContain("O8A -> FWB2");
     expect(result.data.symbols).toEqual(["O8A:FWB2"]);
     expect(result.failure).toBeUndefined();
+  } finally {
+    render.mockRestore();
+    prepare.mockRestore();
+  }
+});
+
+test("a rendered table keeps the figures, notices and source beside it, and an empty part beside filled figures is an answer", async () => {
+  const prepare = spyOn(paneShot, "prepareDesktopPaneShotView").mockImplementation(() => {});
+  const shown = { truncated: false, truncationReasons: [], loadingStateDetected: false, errorStateDetected: false, errorStateMarkers: [], emptyStateMarkers: [] };
+  const render = spyOn(paneShot, "renderDesktopPaneScreenshot").mockResolvedValueOnce({
+    ...shown, visibleText: "Period 30 Jun 2026 FUND VALUE JANE STREET GROUP, LLC $90.44M", emptyStateDetected: false,
+    rows: [{ tableIndex: 0, rowIndex: 0, selected: false, cells: [{ columnLabel: "FUND", text: "JANE STREET GROUP, LLC" }, { columnLabel: "VALUE", text: "$90.44M" }] }],
+    visibleKeyValues: [{ label: "Period", text: "Period 30 Jun 2026", value: "30 Jun 2026" },
+      { label: "Net funds", text: "Net funds -31 63 new, 94 exited", value: "-31", detail: "63 new, 94 exited" }],
+    semanticUi: [
+      { id: "ui:1", role: "report-notice", label: "13F quarter", actions: [], metadata: { text: "30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun" } },
+      { id: "ui:2", role: "report-freshness", label: "13F holders", actions: [], metadata: { source: "SEC EDGAR", status: "not-a-feed", basis: "13F filings", asOf: "2026-06-30" } },
+    ],
+  }).mockResolvedValueOnce({
+    ...shown, visibleText: "TTM yield 0.00% EX-DATE AMOUNT No cash distributions reported.", rows: [], semanticUi: [], emptyStateDetected: true,
+    visibleKeyValues: [{ label: "TTM yield", text: "TTM yield 0.00%", value: "0.00%" }, { label: "Fwd yield", text: "Fwd yield —", value: "—" }],
+  });
+  try {
+    const held = await runFrankfurtDesPrinted(config);
+    const text = held.options?.text?.(held.result.data) ?? "";
+    expect(text).toContain("30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun\n\nPeriod: 30 Jun 2026\nNet funds: -31 · 63 new, 94 exited");
+    expect(held.result.data.freshness).toMatchObject({ source: "SEC EDGAR", asOf: "2026-06-30", status: "not-a-feed" });
+    expect(held.result.failure).toBeUndefined();
+    const explained = await runFrankfurtDes(config);
+    expect(explained.data).toMatchObject({ empty: false, unavailableSymbols: [] });
+    expect(explained.failure).toBeUndefined();
   } finally {
     render.mockRestore();
     prepare.mockRestore();

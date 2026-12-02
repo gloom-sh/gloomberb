@@ -11,11 +11,11 @@ import { getRegularSessionDisplay } from "../../../market-data/market/status";
 import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../utils/options";
 import {
   expiryIsoDate, findListedExpiry, formatDaysToExpiry, isLiveOptionExpiry, missingExpiryMessage, missingExpiryText, optionExpiryVenue,
-  readOptionExpiration,
+  readOptionExpiration, settlementStampTime,
 } from "../../../utils/option-expiry";
 import { canonicalTickerKey, displayTickerKey } from "../../../utils/exchanges";
 import {
-  COIN_OPTIONS_HINT, coinOptionsAlternativesText, isCoinWithoutOptions, isOptionsUnavailableError, listedOptionsAlternative,
+  COIN_OPTIONS_HINT, coinOptionsAlternativesText, coinOptionsExchange, isCoinWithoutOptions, isOptionsUnavailableError, listedOptionsAlternative,
   optionsListingCoverageTitle, optionsUnavailableDetails, optionsUnavailableHint, optionsUnavailableTitle,
 } from "../../../market-data/options-alternatives";
 import { useChartQueries, useOptionsQuery, useResolvedEntryValue, useTickerFinancials } from "../../../market-data/hooks";
@@ -518,11 +518,24 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const chainAsOfMs = asOfChain?.asOf ? Date.parse(asOfChain.asOf) : Number.NaN;
   const expiry = selectedExpiration == null ? null : optionExpiryFacts(selectedExpiration, now, expiryVenue);
   const expiryDays = selectedExpiration == null ? "" : formatDaysToExpiry(selectedExpiration, now, expiryVenue);
+  // An expiry that settles at a stated time (a coin's, 08:00 UTC on any day) names it wherever its day is shown.
+  const expirySettles = selectedExpiration == null ? null : settlementStampTime(selectedExpiration);
   useRemoteUiNode(expiry && chain && !expirationUnavailable ? {
     role: "report-notice",
     label: "Expiry",
-    getMetadata: () => ({ text: `Expiry ${expiry.date} (${expiryDays})`, key: "expiry", value: expiry }),
+    getMetadata: () => ({ text: `Expiry ${expiry.date}${expirySettles ? ` ${expirySettles}` : ""} (${expiryDays})`, key: "expiry", value: expiry }),
   } : null);
+  // A coin's chain is an exchange's own (BTC-USD's and ETH-USD's are Deribit's), which the pane and its report name.
+  const optionsExchange = effectiveTicker ? coinOptionsExchange(effectiveTicker) : null;
+  useRemoteUiNode(optionsExchange && chain ? {
+    role: "report-notice",
+    label: "Options exchange",
+    getMetadata: () => ({ text: `Options listed on ${optionsExchange}${expirySettles ? `; each expiry settles at ${expirySettles}` : ""}.`,
+      key: "optionsExchange", value: optionsExchange }),
+  } : null);
+  usePaneFooter("options-exchange", () => ({ info: optionsExchange && chain
+    ? [{ id: "options-exchange", capture: true, parts: [{ text: optionsExchange, tone: "muted" as const }] }] : [] }),
+  [optionsExchange, !!chain]);
   // `fn OMON --expiration` on a date the chain cannot show fails as `options --expiration` does.
   useRemoteUiNode(expirationUnavailable && selectedExpiration != null && effectiveTicker ? {
     role: "report-failure",
@@ -1138,7 +1151,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // figure is squeezed. Sized for four-digit days, so the band does not
   // reflow as the chain's as-of arrives or the expiry steps.
   // Dated as the expiry strip dates it ("13 Nov '26"), never the ISO day a report carries.
-  const expiryLabel = selectedExpiration == null ? "" : formatExpDate(selectedExpiration);
+  const expiryLabel = selectedExpiration == null ? "" : `${formatExpDate(selectedExpiration)}${expirySettles ? ` ${expirySettles}` : ""}`;
   const expiryDetail = greekDays ? `(${expiryDays} · Greeks ${greekDays})` : `(${expiryDays})`;
   const expiryItem: StatItem = { id: "expiry", label: "Expiry", value: expiryLabel, detail: expiryDetail };
   const cellColumns = Math.max(figureColumns, Math.ceil((figures.length + 1) / statRowBudget));

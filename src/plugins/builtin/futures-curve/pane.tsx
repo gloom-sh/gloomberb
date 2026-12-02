@@ -21,7 +21,7 @@ import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { useQuoteBoard } from "../shared/use-quote-board";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { getCachedFuturesCurve, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurve, loadFuturesCurveAsOf } from "./client";
-import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleShown, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, type CurveContractChanges, type CurveSpot } from "./model";
+import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, type CurveContractChanges, type CurveSpot } from "./model";
 
 const TABS = [{ value: "curve", label: "Curve" }, { value: "contracts", label: "Contracts" }];
 // One column order for every root. SETTLE is the exchange settlement for the
@@ -83,8 +83,8 @@ const contractDate = (row: FuturesContract) => new Date(row.expiration);
 const sentenceCase = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
- * The footer's latest spot, naming what the quote is and its feed; a narrow footer gives those up before the price
- * and its time. Each basis reads the spot in its own trade's minute, so a quote gone stale only says so.
+ * The footer's spot, naming what the quote is and its feed; a narrow footer gives those up before the price and its
+ * time. Each basis reads the spot in its own trade's minute, so a quote gone stale only says so.
  */
 function spotSegment(spot: CurveSpot, root: string, clock: number): PaneFooterSegment {
   if (spot.status !== "ok") return { id: "spot", parts: [{ text: spot.reason ?? `no ${spot.symbol} quote`, tone: "warning" }] };
@@ -179,6 +179,12 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   }, [curves, rows]);
   const tableRows = curveTab ? curveRows : rows;
   const selectedId = tableRows.some((row) => row.symbol === selected) ? selected! : tableRows[0]?.symbol ?? null;
+  // The footer's spot is the one the selected contract's Vs Spot reads, in its print's own minute, so the two can be
+  // checked against each other; the latest quote stands in for a contract no spot minute pairs with.
+  const pairedBasis = selectedId ? basis.get(selectedId) : undefined;
+  const footerSpot = useMemo<CurveSpot | null>(() => spotSymbol && pairedBasis?.spot != null && pairedBasis.spotTime
+    ? { symbol: spotSymbol, price: pairedBasis.spot, asOf: pairedBasis.spotTime, status: "ok", reason: null, ...spot?.venue ? { venue: spot.venue } : {} }
+    : spot, [pairedBasis, spot, spotSymbol]);
   useChartTableSelection({ rows: curveRows, getId: contractKey, getDate: contractDate, selectedId, onSelect: setSelected,
     focused, enabled: curveTab });
   // The highlighted row carries the selected contract's price and rank.
@@ -274,8 +280,10 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   const untradedNote = data && !requestedDate && columns.some((entry) => entry.id === "change")
     ? noTradeChangeNote(tableRows, data, { count: true }) : null;
   const untraded = untradedNote ? formatDaysInText(untradedNote) : null;
+  // A Settle older than the last session's (settlements missing since) dates the CHG that runs from it.
+  const settleBehind = data && !requestedDate ? curveSettleBehind(data) : null;
   usePaneNoticeFooter({ registrationId: "futures-curve:notices", focused,
-    notices: emptyPast ? [] : [...standInNote ? [standInNote] : [], ...sessionNote ? [sessionNote] : [], ...data?.gaps ?? [], ...data?.notes ?? [], ...thinSpread ? [thinSpread] : [], ...skippedSpread ? [skippedSpread] : [], ...basisNotes, ...untraded ? [untraded] : [],
+    notices: emptyPast ? [] : [...standInNote ? [standInNote] : [], ...sessionNote ? [sessionNote] : [], ...data?.gaps ?? [], ...data?.notes ?? [], ...thinSpread ? [thinSpread] : [], ...skippedSpread ? [skippedSpread] : [], ...settleBehind ? [formatDaysInText(settleBehindNote(settleBehind))] : [], ...basisNotes, ...untraded ? [untraded] : [],
       ...delivering.length ? [`${delivering.join(", ")} ${delivering.length === 1 ? "is" : "are"} past first notice.`] : []] });
   const delay = Math.max(0, ...(data?.contracts.map((row) => row.delayMinutes ?? 0) ?? []));
   // A capture dates the curve as `fn CTM` does, from the contracts' quotes and the delay their source states, not the spot beside them.
@@ -292,7 +300,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     info: data ? [
       ...splitDelayedStatus({ id: "source", parts: [{ text: `${requestedDate ? "daily archive" : data.source === "cboe" ? "settlement" : delay > 0 ? `${delay}m delayed` : "dated quotes"} · ${unit ?? "units unavailable"} · ${curveTimestamp(newest)}${newest?.includes("T") ? " UTC" : ""}`, tone: "muted" }] }),
       ...(staleCount ? [{ id: "stale", parts: [{ text: `${staleCount} of ${data.contracts.length} stale`, tone: "warning" as const }] }] : []),
-      ...(spot ? [spotSegment(spot, root, clock)] : []),
+      ...(footerSpot ? [spotSegment(footerSpot, root, clock)] : []),
     ] : [],
   });
   const tableChromeRows = chartTableChromeRows(columns, width);

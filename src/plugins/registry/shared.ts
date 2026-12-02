@@ -31,6 +31,8 @@ export function releaseSharedRegistry(registry: PluginRegistry, marketData: Data
 export interface KnownResearchTab {
   id: string;
   name: string;
+  /** Its names for other kinds of instrument (`instrumentNames`), which `--tab` may name too. */
+  otherNames?: readonly string[];
 }
 
 let discoveredResearchTabs: readonly KnownResearchTab[] = [];
@@ -46,5 +48,6 @@ export function setDiscoveredResearchTabs(tabs: readonly KnownResearchTab[]): vo
 
 /** The research tabs the plugins registered: the app's registry's, else the ones a command's catalog found; empty when neither ran. */
 export function knownResearchTabs(): readonly KnownResearchTab[] {
-  return sharedRegistry ? [...sharedRegistry.tickerResearchTabs.values()] : discoveredResearchTabs;
+  return sharedRegistry ? [...sharedRegistry.tickerResearchTabs.values()].map((tab) => ({ id: tab.id, name: tab.name,
+    otherNames: Object.values(tab.instrumentNames ?? {}) })) : discoveredResearchTabs;
 }

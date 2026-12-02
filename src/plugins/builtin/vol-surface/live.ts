@@ -63,9 +63,11 @@ export function surfaceFreshnessLabel(snapshot: SurfaceSnapshot, defaultDelayMin
 /**
  * The same facts as `surfaceFreshnessLabel`, as a report dates them: the
  * oldest loaded expiry's quote time, real-time only when every slice is, else
- * delayed by the most any slice is, and stale when one is.
+ * delayed by the most any slice is, and stale when one is. A view of one
+ * expiry (the smile) passes that expiry alone: every route dates a view by
+ * the oldest quote it shows.
  */
-export function surfaceFeedFreshness(snapshot: SurfaceSnapshot, defaultDelayMinutes: number): Pick<HeadlessPaneFreshness, "asOf" | "status" | "delayMinutes"> | null {
+export function surfaceFeedFreshness(snapshot: Pick<SurfaceSnapshot, "expiries">, defaultDelayMinutes: number): Pick<HeadlessPaneFreshness, "asOf" | "status" | "delayMinutes"> | null {
   const loaded = snapshot.expiries.filter((entry) => entry.state !== "loading");
   if (!loaded.length) return null;
   const observed = loaded.map((entry) => entry.asOf ? Date.parse(entry.asOf) : Number.NaN).filter(Number.isFinite);

@@ -251,7 +251,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const groups = useMemo(() => groupTickerResearchTabs(allTabs), [tabItemsKey]);
   const tabChoices = useMemo(() => [
     // A name in any language the app ships opens a tab, as the check before a pane opens accepts it (researchTabNames).
-    ...allTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: researchTabNames(tab.id, tab.name), viewId: tab.id })),
+    ...allTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: researchTabNames(tab.id, tab.name, tab.otherNames), viewId: tab.id })),
     ...groups.filter((group) => !group.id.startsWith("tab:") && !allTabs.some((tab) => tab.id === group.id))
       .map((group) => ({ value: group.id, label: t(group.name), aliases: researchTabNames(group.id, group.name), viewId: tickerResearchGroupView(group, undefined) })),
     ...(!allTabs.some((tab) => tab.id === "event-dividends") && allTabs.some((tab) => tab.id === "dividend-yield")
@@ -276,7 +276,8 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
   const missingTab = !paneSettings.hideTabs && !!ticker && !crossListing.loading && optionsOffer !== "pending"
     && !matchOptionChoice(tabChoices, committedActiveTabId)
-    && (financials != null || !matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name), aliases: researchTabNames(tab.id, tab.name) })), committedActiveTabId));
+    && (financials != null || !matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name),
+      aliases: researchTabNames(tab.id, tab.name, Object.values(tab.instrumentNames ?? {})) })), committedActiveTabId));
   useRemoteUiNode(missingTab ? {
     role: "report-failure",
     label: "No such tab",
