@@ -131,6 +131,17 @@ function positionSummary(row: OnboardingPositionRow): string {
   return `${shares}${cost}`;
 }
 
+/** The longest symbol a list's symbol column fits whole; a longer one is cut with an ellipsis. */
+const SYMBOL_COLUMN_MAX = 15;
+
+/**
+ * Cells the list's symbol column takes: its longest symbol and one before the size, at least the 8 a short
+ * ticker had. At a fixed 8 cells, ZENITHBANK or SHEL:LSE ran into the size beside it ("SHEL:LSEfollowing").
+ */
+function symbolColumnWidth(rows: readonly OnboardingPositionRow[]): number {
+  return Math.max(8, ...rows.map((row) => Math.min(SYMBOL_COLUMN_MAX, displayWidth(row.symbol)) + 1));
+}
+
 type ScrollTarget = {
   matches?(selector: string): boolean;
   scrollIntoView?(options: { block: "nearest" }): void;
@@ -138,10 +149,13 @@ type ScrollTarget = {
 
 function DesktopPositionRow({
   row,
+  symbolWidth,
   selected,
   onRemove,
 }: {
   row: OnboardingPositionRow;
+  /** Columns of the symbol column, which every row shares (symbolColumnWidth). */
+  symbolWidth: number;
   /** Under the keyboard cursor: lit like a hovered row, with its Remove key shown. */
   selected: boolean;
   onRemove: (symbol: string) => void;
@@ -171,8 +185,8 @@ function DesktopPositionRow({
       }}
       data-gloom-role="onboarding-position"
     >
-      <Box style={{ width: 64, flexShrink: 0 }}>
-        <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{row.symbol}</Text>
+      <Box style={{ width: `max(64px, ${symbolWidth}ch)`, flexShrink: 0 }}>
+        <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{truncateToDisplayWidth(row.symbol, symbolWidth - 1)}</Text>
       </Box>
       <Box flexGrow={1} minWidth={0} overflow="hidden">
         <Text fg={colors.textDim}>{row.name}</Text>
@@ -208,6 +222,7 @@ function DesktopPositionsPanel({
   selectedSymbol,
 }: PositionsPanelProps) {
   const colors = useThemeColors();
+  const symbolWidth = symbolColumnWidth(state.positions);
   const fieldProps = (field: PositionFieldId, index: number) => ({
     label: fieldLabel(field, state),
     inputRef: index === state.fieldIdx ? inputRef : undefined,
@@ -254,6 +269,7 @@ function DesktopPositionsPanel({
             <DesktopPositionRow
               key={row.symbol}
               row={row}
+              symbolWidth={symbolWidth}
               selected={row.symbol === selectedSymbol}
               onRemove={(symbol) => { void state.removePosition(symbol); }}
             />
@@ -362,6 +378,8 @@ function TuiPositionsPanel({ state, inputRef, editing, selectedSymbol, shortcut,
   const lastWindowStart = Math.max(0, state.positions.length - TUI_VISIBLE_ROWS);
   const windowStart = selectedIndex >= 0 ? Math.min(lastWindowStart, selectedIndex) : lastWindowStart;
   const rows = state.positions.slice(windowStart, windowStart + TUI_VISIBLE_ROWS);
+  // Of every row, not the four shown, so the column holds still as the cursor scrolls them.
+  const symbolWidth = symbolColumnWidth(state.positions);
   return (
     <Box flexDirection="column" paddingX={2}>
       {POSITION_FIELDS.map((field, index) => (
@@ -400,8 +418,8 @@ function TuiPositionsPanel({ state, inputRef, editing, selectedSymbol, shortcut,
             overflow="hidden"
             backgroundColor={selected ? colors.selected : undefined}
           >
-            <Box width={8} flexShrink={0}>
-              <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{row.symbol}</Text>
+            <Box width={symbolWidth} flexShrink={0}>
+              <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{truncateToDisplayWidth(row.symbol, symbolWidth - 1)}</Text>
             </Box>
             <Box width={18} flexShrink={0} overflow="hidden">
               <Text fg={colors.text}>{positionSummary(row)}</Text>
