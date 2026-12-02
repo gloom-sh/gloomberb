@@ -1642,6 +1642,8 @@ A broker's code for an index is the index: `VIX.X` and `$VIX.X` (thinkorswim) an
 
 SEC filings belong to US registrants. For a listing elsewhere, `filings` shows none when the SEC knows the symbol as another company, and says which. A company the SEC has nothing from says so (`CAR Group (ASX) files no SEC reports.`), as do `holders --form`, `insider` and INS. `RISK`, `EXEC`, `EK`, `DDIS`, `SEG` and `HDS` read the same way: `SAN:EPA` reads Sanofi's filings and never Banco Santander's.
 
+When `filings` or the Filings pane lists exchange announcements, a publisher's calendar day is shown without a clock or time-zone conversion. Releases with a reported time show it in UTC. Structured exports keep a calendar day as `YYYY-MM-DD` and a timed release as a full UTC timestamp.
+
 **Earnings dates.** `earnings` labels each date `est`, `confirmed` or `reported` in its Status column, as `events`, `EE`, `ERN` and `OSA` do (see [research data](research-data.md)).
 
 A listing outside the US reads its own exchange's calendar (`earnings SAN:MCE` is Banco Santander's Madrid date). One with no date of its own says so, with the same company's US line as an estimate when there is one: `BHP:ASX: no calendar for this listing; ADR date 2026-11-17 (estimate)`. A list names each symbol the calendar came back without under the table (`BG, FPI: no earnings date found.`; a warning in `--json`).
