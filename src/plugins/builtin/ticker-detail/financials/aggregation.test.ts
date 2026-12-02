@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import type { FinancialStatement } from "../../../../types/financials";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
-import { buildOverviewStats } from "../overview/model";
+import { buildOverviewStats, buildPositionRows } from "../overview/model";
+import type { Portfolio, TickerRecord } from "../../../../types/ticker";
+import type { Quote } from "../../../../types/financials";
 import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../components/ui";
@@ -245,6 +247,25 @@ test("DES Overview's revenue and net income are Financials' dated TTM, not an un
   expect(stat("Revenue")).toMatchObject({ value: "140B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
   expect(stat("Net Income")?.value).toBe("84B USD");
   expect(stat("Profit Marg")?.value).toBe("60.00%");
+  const converted = buildOverviewStats({
+    quote: undefined, fundamentals: { revenue: 10, netIncome: 6, financialCurrency: "HKD", ttmConversion: { from: "USD", rate: 8 } },
+    statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
+    quoteCurrency: "HKD", baseCurrency: "HKD", toBase: (value) => value,
+  });
+  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("1.12T HKD");
+  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("672B HKD");
+});
+
+test("positions use the portfolio's totals currency, not the app currency", () => {
+  const ticker = { metadata: {
+    ticker: "0700", exchange: "HKEX", currency: "HKD", name: "Tencent", portfolios: ["hk"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "hk", shares: 3000, avgCost: 360, currency: "HKD", broker: "manual" }],
+  } } satisfies TickerRecord;
+  const portfolio = { id: "hk", name: "HK", currency: "HKD" } as Portfolio;
+  const quote = { symbol: "0700", price: 342.2, currency: "HKD" } as Quote;
+  const rows = buildPositionRows({ ticker, quote, quoteCurrency: "HKD", baseCurrency: "USD",
+    convert: (value, from, into) => from === into ? value : Number.NaN, accountNames: { portfolios: [portfolio] } });
+  expect(rows[0]).toMatchObject({ cost: "HK$1,080,000.00", value: "HK$1,026,600.00", pnl: "-HK$53,400.00", ret: "-4.94%" });
 });
 
 test("DES Overview's computed EV keeps the base currency's figure beside how it was reached", () => {

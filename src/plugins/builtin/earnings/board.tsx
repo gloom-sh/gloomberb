@@ -46,6 +46,7 @@ import {
   relativeDays,
   boardMove,
   boardReportKind,
+  withFallbackMarketCaps,
   type BoardKind,
   type BoardReport,
   type BoardRow,
@@ -260,7 +261,7 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
     // A listing abroad named by another of its company's lines (0939.HK) is covered by its row.
     const covered = new Set(reports.flatMap((report) => [report.symbol, ...report.listings ?? []]));
     const extra = fallback.status === "fulfilled"
-      ? fallback.value.filter((event) => !covered.has(event.symbol)).map((event) => fallbackReport(event, owned, today))
+      ? await withFallbackMarketCaps(fallback.value.filter((event) => !covered.has(event.symbol)).map((event) => fallbackReport(event, owned, today)), dataProvider)
       : [];
     const target = highlightedData?.report;
     if (target && target.date >= read.from && target.date <= read.to && ![...reports, ...extra].some((report) => boardRowOf(report, target.symbol))) {

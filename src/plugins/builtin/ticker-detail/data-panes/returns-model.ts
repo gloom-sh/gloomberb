@@ -15,7 +15,7 @@ import { priceWindowInterval, type PriceWindow } from "../../../../utils/price-w
 import { isAlwaysOpenExchange, isRegularSessionTime, latestRegularSessionClose, sessionCalendarTimeZone } from "../../../../market-data/market/freshness";
 import { barLastSession } from "../../../../market-data/market/bar-period";
 import {
-  barCloseDay, barSessionDay, isIntradayDailyBar, isReturnPeriod, periodBaseDay, periodBaseIndex,
+  barCloseDay, barSessionDay, isIntradayDailyBar, isReturnPeriod, periodBaseDay, periodBaseIndex, periodBaseText,
 } from "../../../../market-data/market/period-return";
 import { isRoundTheClockCoin } from "../../../../utils/crypto-pair";
 import { currentFxClosureStart, isCurrencyPairListing } from "../../../../utils/fx-market-hours";
@@ -303,6 +303,11 @@ function change(price: number | null, base: number | null): { change: number | n
   return { change: value, percent: base === 0 ? null : value / base };
 }
 
+function returnBaseBar(bars: readonly Bar[], first: number): Bar | undefined {
+  const prior = bars[first - 1];
+  return prior && prior.close !== null ? prior : bars.slice(first).find((bar) => bar.close !== null);
+}
+
 /**
  * Interval and cumulative price returns of the bars after `visibleFrom`
  * through `visibleTo`, newest first.
@@ -323,8 +328,7 @@ export function buildReturnRows(
   const bars = toBars(points);
   const first = bars.findIndex((bar) => bar.timestamp > visibleFrom);
   if (first < 0) return [];
-  const prior = first > 0 ? bars[first - 1]!.close : null;
-  const base = prior ?? bars.slice(first).find((bar) => bar.close !== null)?.close ?? null;
+  const base = returnBaseBar(bars, first)?.close ?? null;
   const rows: ReturnRow[] = [];
   for (let index = first; index < bars.length; index += 1) {
     const bar = bars[index]!;
@@ -362,12 +366,26 @@ export function returnBaseCloseDay(
   const bars = toBars(points);
   const first = bars.findIndex((bar) => bar.timestamp > visibleFrom);
   if (first < 0) return null;
-  const base = first > 0 && bars[first - 1]!.close !== null ? bars[first - 1] : bars.slice(first).find((bar) => bar.close !== null);
+  const base = returnBaseBar(bars, first);
   if (!base) return null;
   if (isIntradayResolution(resolution)) return venueDay(base.timestamp, venue);
   const day = barSessionDay(base.timestamp, venue);
   const period = resolution === "1wk" ? "week" : resolution === "1mo" ? "month" : null;
   return period ? barLastSession(day, period, venue, now) ?? barCloseDay(day, resolution, venue) : day;
+}
+
+export function returnTotalsBasis(
+  points: readonly PricePoint[], visibleFrom: number, resolution: ManualChartResolution,
+  venue: string | undefined, now: number,
+): string | null {
+  if (!isIntradayResolution(resolution)) {
+    const day = returnBaseCloseDay(points, visibleFrom, resolution, venue, now);
+    return day ? periodBaseText(day, now) : null;
+  }
+  const bars = toBars(points);
+  const first = bars.findIndex((bar) => bar.timestamp > visibleFrom);
+  const base = first < 0 ? undefined : returnBaseBar(bars, first);
+  return base ? `from the close of the ${new Date(base.timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC bar` : null;
 }
 
 /**

@@ -536,14 +536,18 @@ function OpenTuiTabs({
     if (!scrollBox || viewportWidth <= 0) return;
     const starts = tabWidths.map((_, index) => tabWidths.slice(0, index).reduce((sum, width) => sum + width, 0));
     const current = scrollBox.scrollLeft ?? 0;
-    const maxLeft = Math.max(0, totalWidth + revealPadRef.current - viewportWidth);
-    // Right: the first tab cut at the right edge starts the strip. Left: the strip ends where it started.
-    const target = direction > 0
-      ? starts.find((start, index) => start + tabWidths[index]! > current + viewportWidth) ?? maxLeft
+    const lastPage = starts.find((start) => start >= totalWidth - viewportWidth) ?? starts.at(-1) ?? 0;
+    const left = direction > 0
+      ? Math.min(lastPage, starts.find((start, index) => start > current && start + tabWidths[index]! > current + viewportWidth) ?? lastPage)
       : starts.findLast((start) => start <= Math.max(0, current - viewportWidth)) ?? 0;
-    const left = Math.max(0, Math.min(maxLeft, target));
+    const pad = Math.max(0, left + viewportWidth - totalWidth);
+    if (pad > revealPadRef.current) {
+      revealPadRef.current = pad;
+      setRevealPad(pad);
+    }
     scrollBox.scrollLeft = left;
     scrollBox.scrollTo({ x: left, y: scrollBox.scrollTop });
+    revealedRef.current.pendingLeft = (scrollBox.scrollLeft ?? 0) === left ? null : left;
     updateEdges();
   };
 

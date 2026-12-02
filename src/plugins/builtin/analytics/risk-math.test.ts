@@ -15,7 +15,20 @@ import { fetchPortfolioRiskMarket, RISK_FACTOR_INSTRUMENTS } from "./risk-client
 import { isVenueTradingDay } from "../../../market-data/market/freshness";
 import { accountFxPair, riskConversion } from "./risk-fx";
 import { buildPortfolioRisk } from "./risk-model";
+import { comparePortfolioSectors } from "./risk-sectors";
 import type { Portfolio, TickerRecord } from "../../../types/ticker";
+
+test("a majority-unclassified benchmark cannot imply active sector weights", () => {
+  const positions = [{ symbol: "CRM", marketValue: 100 }];
+  const sectors = new Map([["CRM", "Information Technology"]]);
+  const benchmark = (classified: number) => ({ members: [
+    { weight: classified, sector: "Information Technology" }, { weight: 1 - classified, sector: null },
+  ] } as Parameters<typeof comparePortfolioSectors>[2]);
+  expect(comparePortfolioSectors(positions, 100, benchmark(0.01), sectors)).toMatchObject({
+    mostlyUnclassified: true, rows: expect.arrayContaining([expect.objectContaining({ benchmarkWeightPercent: null, activeWeightPp: null })]),
+  });
+  expect(comparePortfolioSectors(positions, 100, benchmark(0.9), sectors).mostlyUnclassified).toBe(false);
+});
 function returns(length = 140): DatedReturn[] {
   const start = Date.parse("2025-01-01");
   return Array.from({ length }, (_, index) => ({

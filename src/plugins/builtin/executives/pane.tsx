@@ -14,6 +14,7 @@ import {
   type PaneHint,
 } from "../../../components";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { useAsyncResource } from "../../../react/async-resource";
 import { usePaneStateValue } from "../../../state/app/context";
 import { colors, getChartIndicatorColor } from "../../../theme/colors";
@@ -334,6 +335,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
     if (statementError) info.push({ id: "statement-error", parts: [{ text: `${year} proxy: ${statementError}`, tone: "warning" }] });
     info.push(...savedCopyFooterInfo([list.data?.data ? list.data.savedAt : null, statement ? detail.data?.savedAt : null]));
     if (statement) {
+      info.push({ id: "source", capture: true, parts: [{ text: "SEC EDGAR", tone: "muted" }] });
       info.push({
         id: "filed",
         parts: [
@@ -359,6 +361,12 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
     statement.fiscalYearLabel ? `pay for ${statement.fiscalYearLabel.replace(/^Fiscal/, "fiscal")}` : null,
     statement.meetingDate ? `meeting ${formatFiled(statement.meetingDate)}` : null,
   ].filter(Boolean).join(" · ") : "";
+  useRemoteUiNode(statement && meta ? {
+    role: "report-notice", label: "Proxy period", getMetadata: () => ({ text: meta }),
+  } : null);
+  useRemoteUiNode(statement ? {
+    role: "report-freshness", label: "Proxy statement", getMetadata: () => ({ source: "SEC EDGAR", asOf: statement.filedAt }),
+  } : null);
   const bodyWidth = Math.max(12, width - 2);
   const proseWidth = Math.min(bodyWidth, READING_WIDTH);
 
