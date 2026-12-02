@@ -316,6 +316,8 @@ export interface SeedOptions {
   onboardingComplete?: boolean;
   /** Use the recording instant for numerical valuation, without freezing timers or animation frames. */
   fixedClock?: boolean;
+  /** Connections measures the replay, not the recorded upstream service's latency. Use an instantaneous replay clock there. */
+  instantaneousReplay?: boolean;
   /** Clear the saved market-data database as well as local storage before an independent picture. */
   freshResources?: boolean;
   /** The tickers the workspace holds instead of the starter watchlist; each is on the default watchlist unless it says. */
@@ -335,7 +337,7 @@ export function seedScript(layout: object, clockMs: number, focused?: string, op
   return `(() => {
   const RealDate = Date, startedAt = RealDate.now(), now = () => ${clockMs}${options.fixedClock ? "" : " + (RealDate.now() - startedAt)"};
   globalThis.Date = class extends RealDate { constructor(...args) { if (args.length === 0) super(now()); else super(...args); } static now() { return now(); } };
-})();
+})();${options.instantaneousReplay ? "\nperformance.now = () => 0;" : ""}
 localStorage.clear(); localStorage.setItem("gloomberb.web.config.v1", ${JSON.stringify(JSON.stringify(config))});${
   options.tickers ? ` localStorage.setItem("gloomberb.web.tickers.v1", ${JSON.stringify(JSON.stringify(seededTickers(options.tickers)))});` : ""}`;
 }

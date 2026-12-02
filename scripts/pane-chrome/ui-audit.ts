@@ -272,9 +272,30 @@ const SHELL_VIEWS: Array<{ id: string; layout: object; focused?: string; seed?: 
 ];
 
 /** Offline replays answer locally in <1ms, so DOM quiescence needs a much shorter quiet window than live network fetches. */
-async function settlePicture(cdp: Cdp, scope: string, quietMs: number): Promise<void> {
-  const active = await settleCapture(cdp, quietMs);
+async function settlePicture(cdp: Cdp, scope: string, quietMs: number, loadingText?: string): Promise<void> {
+  const active = await settleCapture(cdp, scope, quietMs, loadingText);
+  if (active && !active.mounted) throw new Error(`Capture scope did not mount: ${scope}`);
   if (active) console.warn(`Capture still active after settling ${scope}: ${JSON.stringify(active)}`);
+}
+
+/** Redraw the settled surface on a fresh canvas; partial expiry fits can leave labels from an earlier frame. */
+async function reopenSurface(cdp: Cdp, scope: string): Promise<boolean> {
+  const surface = `${scope} [data-gloom-surface-renderer="webgl"]`;
+  if (!await evaluate(cdp, `!!document.querySelector(${JSON.stringify(surface)})`)) return false;
+  for (const label of ["Table", "3D surface"]) {
+    const at = await evaluate<{ x: number; y: number } | null>(cdp, `(() => {
+      const tab = [...document.querySelectorAll(${JSON.stringify(`${scope} [role=tab]`)})].find((item) => item.textContent.trim() === ${JSON.stringify(label)});
+      const box = tab?.getBoundingClientRect();
+      return box?.width && box.height ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
+    })()`);
+    if (!at) throw new Error(`Could not find the surface's ${label} tab`);
+    await click(cdp, at);
+    if (!await waitFor(cdp, `!!document.querySelector(${JSON.stringify(surface)}) === ${label !== "Table"}`, 3_000)) {
+      throw new Error(`Could not switch the surface to ${label}`);
+    }
+  }
+  await mouse(cdp, "mouseMoved", 0, 0, false);
+  return true;
 }
 
 const captureOffline = offline && benchmarkCapture;
@@ -514,9 +535,11 @@ async function main(): Promise<void> {
     // Include the one-second coalescing/warmup windows, holder badge resolution and filings read-ahead.
     const quiet = ({ "volatility-term-structure": 1200, "vol-surface": 1200, holders: 1200,
       "portfolio-list": 1200, "ticker-research": 700 } as Record<string, number>)[entry.paneId] ?? 350;
-    const waitForPane = () => captureOffline ? settlePicture(cdp, scope, quiet) : settlePane(cdp, scope);
-    const waitForAction = () => captureOffline ? settlePicture(cdp, scope, quiet) : settleAction(cdp, scope);
-    const fixedClock = benchmarkCapture && entry.paneId === "vol-surface";
+    const loadingText = entry.paneId === "returns" ? "Loading returns..." : undefined;
+    const waitForPane = () => captureOffline ? settlePicture(cdp, scope, quiet, loadingText) : settlePane(cdp, scope);
+    const waitForAction = () => captureOffline ? settlePicture(cdp, scope, quiet, loadingText) : settleAction(cdp, scope);
+    const instantaneousReplay = captureOffline && entry.paneId === "connections";
+    const fixedClock = instantaneousReplay || (benchmarkCapture && entry.paneId === "vol-surface") || (captureOffline && entry.paneId === "returns");
     const paneText = () => evaluate<string>(cdp, benchmarkCapture
       ? `JSON.stringify(Array.from(document.querySelectorAll("[data-gloom-pane-id]"), (pane) => [pane.getAttribute("data-gloom-pane-id"), pane.innerText]))`
       : `document.querySelector(${JSON.stringify(scope)})?.innerText ?? ""`);
@@ -531,7 +554,7 @@ async function main(): Promise<void> {
         await waitForPane();
         id = await evaluate<string>(cdp, `document.querySelector(${JSON.stringify(scope)})?.getAttribute("data-gloom-pane-id") ?? ""`) || id;
       } else {
-        await loadLayout(cdp, app.url, replay, dock(instance), id, { theme, fixedClock, freshResources: captureOffline });
+        await loadLayout(cdp, app.url, replay, dock(instance), id, { theme, fixedClock, freshResources: captureOffline, instantaneousReplay });
       }
       await waitForPane();
       debug("settled");
@@ -541,6 +564,7 @@ async function main(): Promise<void> {
       for (const [index, theme] of themes.entries()) {
         const measure = index === 0;
         await open(theme);
+        if (captureOffline && entry.paneId === "vol-surface" && await reopenSurface(cdp, scope)) await waitForPane();
         const rootView: AuditView = { ...base, id: `${entry.token}--root`, view: "root" };
         if (!await record(cdp, rootView, id, width, theme, measure)) continue;
         views.set(rootView.id, rootView);
