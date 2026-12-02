@@ -880,13 +880,10 @@ test("fn PF's CSV and NDJSON keep every column an earlier export had in its plac
   // The Avg Cost unit column, added beside Avg Cost, moved Last and every column after it one place to the right.
   const config = createDefaultConfig("/tmp/gloom-pf-export-columns");
   config.portfolios = [{ id: "book", name: "Book", currency: "USD" }];
-  const persistence = new AppPersistence(":memory:");
-  const store = new TickerRepository(persistence.tickers);
   const holding = (ticker: string, exchange: string, currency: string, shares: number, avgCost: number, held: string) => ({ metadata: {
     ticker, exchange, currency, name: ticker, portfolios: ["book"], watchlists: [], custom: {}, tags: [],
     positions: [{ portfolio: "book", shares, avgCost, currency: held, broker: "manual" }],
   } });
-  await store.saveTickers([holding("AAPL", "NASDAQ", "USD", 10, 150, "USD"), holding("SHEL", "LSE", "GBP", 100, 3450, "GBp")]);
   const quotes: Record<string, Quote> = {
     AAPL: createTestQuote({ symbol: "AAPL", price: 200, currency: "USD", listingExchangeName: "NASDAQ" }),
     SHEL: createTestQuote({ symbol: "SHEL", price: 34.5, currency: "GBP", listingExchangeName: "LSE" }),
@@ -895,25 +892,29 @@ test("fn PF's CSV and NDJSON keep every column an earlier export had in its plac
     getQuote: async (symbol) => quotes[symbol]!,
     getExchangeRate: async (from: string) => (from === "GBP" ? 1.3 : 1),
   });
+  // Each run on its own store: the command closes the one it is given.
   const exported = async (format: "csv" | "ndjson") => {
-    const fn = createTestCliContext({ config, dataProvider, persistence, store }, { format });
-    fn.context.plugins = getLoadablePlugins();
-    await captureConsole(() => runPaneFunction(["PF", "Book"], fn.context));
-    const printed = fn.printed[0]!;
-    return serializeCliResult(printed.result, { ...DEFAULT_CLI_OPTIONS, format, color: false }, printed.options).trim().split("\n");
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTickers([holding("AAPL", "NASDAQ", "USD", 10, 150, "USD"), holding("SHEL", "LSE", "GBP", 100, 3450, "GBp")]);
+      const fn = createTestCliContext({ config, dataProvider, persistence, store }, { format });
+      fn.context.plugins = getLoadablePlugins();
+      await captureConsole(() => runPaneFunction(["PF", "Book"], fn.context));
+      const printed = fn.printed[0]!;
+      return serializeCliResult(printed.result, { ...DEFAULT_CLI_OPTIONS, format, color: false }, printed.options).trim().split("\n");
+    } finally {
+      persistence.close();
+    }
   };
-  try {
-    // The columns as the export had them before the unit column, unchanged, then the unit column after retrieved_at.
-    const columns = ["Ticker", "Name", "Exchange", "Qty", "Avg Cost", "Last", "Ccy", "Regular %", "Mkt Val (USD)", "P&L (USD)", "Weight (%)",
-      "As of (UTC)", "Market-value FX", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of", "retrieved_at", "Avg Cost unit"];
-    const [header, ...lines] = await exported("csv");
-    expect(header!.split(",")).toEqual(columns);
-    const rows = lines.filter((line) => /^(SHEL|AAPL),/.test(line)).map((line) => line.split(","));
-    expect(rows.map((row) => [row[0], row[columns.indexOf("Avg Cost")], row[columns.indexOf("Last")], row.at(-1)]))
-      .toEqual([["SHEL", "3450", "34.5", "GBp"], ["AAPL", "150", "200", "USD"]]);
-    const [first] = await exported("ndjson");
-    expect(Object.keys(JSON.parse(first!))).toEqual(columns);
-  } finally {
-    persistence.close();
-  }
+  // The columns as the export had them before the unit column, unchanged, then the unit column after retrieved_at.
+  const columns = ["Ticker", "Name", "Exchange", "Qty", "Avg Cost", "Last", "Ccy", "Regular %", "Mkt Val (USD)", "P&L (USD)", "Weight (%)",
+    "As of (UTC)", "Market-value FX", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of", "retrieved_at", "Avg Cost unit"];
+  const [header, ...lines] = await exported("csv");
+  expect(header!.split(",")).toEqual(columns);
+  const rows = lines.filter((line) => /^(SHEL|AAPL),/.test(line)).map((line) => line.split(","));
+  expect(rows.map((row) => [row[0], row[columns.indexOf("Avg Cost")], row[columns.indexOf("Last")], row.at(-1)]))
+    .toEqual([["SHEL", "3450", "34.5", "GBp"], ["AAPL", "150", "200", "USD"]]);
+  const [first] = await exported("ndjson");
+  expect(Object.keys(JSON.parse(first!))).toEqual(columns);
 });
