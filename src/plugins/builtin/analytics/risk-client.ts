@@ -374,6 +374,38 @@ const largestFirst = (
  * aborts, the ones in flight are cancelled, and the call rejects instead of
  * returning a partial snapshot nobody is waiting for.
  */
+const listingKey = (row: { symbol: string; exchange?: string }) => `${canonicalExchange(row.exchange ?? "")}:${normalizeSymbol(row.symbol)}`;
+
+/**
+ * Each answer of a quote batch with the requested rows it answers. An answer
+ * under the key it was asked by answers every row asked so. A row asked by its
+ * symbol alone (a factor proxy, and a holding of the same listing) comes back
+ * under the venue the service found for it (HYG as NASDAQ): it is matched by
+ * symbol when no other row of the batch asked that symbol and only one venue
+ * answered for it, as the quote source matches its batches
+ * (cloudResponseTargetKey), never by guessing between two listings.
+ */
+function answeredTargets<Row, Item extends { symbol: string; exchange?: string }>(
+  requested: readonly Row[],
+  asked: ReadonlyArray<{ symbol: string; exchange?: string }>,
+  items: readonly Item[],
+): Array<{ item: Item; target: Row }> {
+  const askedKeys = asked.map(listingKey);
+  const answered = items.map(listingKey);
+  return items.flatMap((item, index) => {
+    let key = answered[index]!;
+    if (!askedKeys.includes(key)) {
+      const symbol = normalizeSymbol(item.symbol);
+      const bare = listingKey({ symbol, exchange: "" });
+      const askedOfSymbol = new Set(askedKeys.filter((asking, at) => normalizeSymbol(asked[at]!.symbol) === symbol));
+      const venuesAnswered = new Set(answered.filter((answer, at) => !askedKeys.includes(answer) && normalizeSymbol(items[at]!.symbol) === symbol));
+      if (askedOfSymbol.size !== 1 || !askedOfSymbol.has(bare) || venuesAnswered.size !== 1) return [];
+      key = bare;
+    }
+    return requested.flatMap((target, at) => askedKeys[at] === key ? [{ item, target }] : []);
+  });
+}
+
 export async function fetchPortfolioRiskMarket(
   holdings: readonly RiskHoldingRequest[],
   client: RiskCloudClient = apiClient,
@@ -491,15 +523,9 @@ export async function fetchPortfolioRiskMarket(
         "cache-first",
         signal ? { signal } : undefined,
       );
-      for (const item of response.data?.items ?? []) {
-        const target = requested[asked.findIndex(
-          (row) =>
-            normalizeSymbol(row.symbol) === normalizeSymbol(item.symbol) &&
-            canonicalExchange(row.exchange) ===
-              canonicalExchange(item.exchange),
-        )];
+      const items = response.data?.items ?? [];
+      for (const { item, target } of answeredTargets(requested, asked, items)) {
         if (
-          !target ||
           item.status !== "success" ||
           !item.data ||
           normalizeSymbol(item.data.symbol) !== normalizeSymbol(target.symbol)

@@ -150,37 +150,46 @@ test("concentration uses gross signed exposure and never renormalizes an unvalue
 test("each factor proxy's closes are read on the venue its quote names, so a fund that moved venue still has its factor", async () => {
   // IEF had moved from Arca to Nasdaq: asked on Arca its history came back partial, and Rates and Credit were blank on every book.
   const now = new Date("2026-12-02T12:00:00Z");
-  const listed: Record<string, string> = { ...Object.fromEntries(RISK_FACTOR_INSTRUMENTS.map((row) => [row.symbol, row.exchange])), HYG: "NASDAQ" };
+  const listed: Record<string, string> = { ...Object.fromEntries(RISK_FACTOR_INSTRUMENTS.map((row) => [row.symbol, row.exchange])), HYG: "NASDAQ", AAPL: "NASDAQ" };
   const days: string[] = [];
   for (let time = Date.parse("2025-06-02"); time < Date.parse("2026-12-02"); time += 86_400_000) {
     const day = new Date(time).toISOString().slice(0, 10);
     if (isVenueTradingDay("NYSE", day)) days.push(day);
   }
   const closes = days.map((day, index) => ({ date: `${day}T00:00:00.000Z`, close: 100 + Math.sin(index) }));
-  const asked: string[] = [];
-  const client = {
-    getCloudQuotesBatch: async (targets: ReadonlyArray<{ symbol: string; exchange?: string }>) => ({ data: { items: targets.map((target) => ({
-      symbol: target.symbol, exchange: target.exchange ?? "", status: "success",
-      data: { symbol: target.symbol, currency: "USD", price: 100, lastUpdated: now.getTime() - 60_000,
-        listingExchangeName: target.exchange || listed[target.symbol] },
-    })) } }),
-    getCloudHistory: async (symbol: string, exchange: string) => {
-      asked.push(`${symbol}:${exchange}`);
-      return exchange === listed[symbol]
-        ? { status: "success", data: closes }
-        : { status: "partial", data: [...closes.slice(0, -1), { date: closes.at(-1)!.date, close: null }] };
-    },
-    getCloudFredSeries: async () => { throw new Error("not needed"); },
-    getCloudExchangeRate: async () => { throw new Error("not needed"); },
-  } as unknown as Parameters<typeof fetchPortfolioRiskMarket>[1];
-  const market = await fetchPortfolioRiskMarket([], client, now);
-  for (const { symbol } of RISK_FACTOR_INSTRUMENTS) {
-    const history = market.histories.find((row) => row.instrument.symbol === symbol)!;
-    expect([symbol, history.error, history.returns.length > 100]).toEqual([symbol, null, true]);
+  // The service answers a proxy asked by its symbol alone under the symbol, or under the venue it found for it (HYG as
+  // NASDAQ). Matched by venue alone, the second dropped every factor quote, and the quote of SPY held on Arca with them.
+  for (const answeredAt of ["asked", "listing"] as const) {
+    const asked: string[] = [];
+    const client = {
+      getCloudQuotesBatch: async (targets: ReadonlyArray<{ symbol: string; exchange?: string }>) => ({ data: { items: targets.map((target) => ({
+        symbol: target.symbol, exchange: answeredAt === "listing" ? target.exchange || listed[target.symbol] : target.exchange ?? "", status: "success",
+        data: { symbol: target.symbol, currency: "USD", price: 100, lastUpdated: now.getTime() - 60_000,
+          listingExchangeName: target.exchange || listed[target.symbol] },
+      })) } }),
+      getCloudHistory: async (symbol: string, exchange: string) => {
+        asked.push(`${symbol}:${exchange}`);
+        return exchange === listed[symbol]
+          ? { status: "success", data: closes }
+          : { status: "partial", data: [...closes.slice(0, -1), { date: closes.at(-1)!.date, close: null }] };
+      },
+      getCloudFredSeries: async () => { throw new Error("not needed"); },
+      getCloudExchangeRate: async () => { throw new Error("not needed"); },
+    } as unknown as Parameters<typeof fetchPortfolioRiskMarket>[1];
+    const book = [{ symbol: "SPY", exchange: "ARCA", quantity: 10 }, { symbol: "AAPL", exchange: "NASDAQ", quantity: 5 }];
+    const market = await fetchPortfolioRiskMarket(book, client, now);
+    for (const { symbol } of RISK_FACTOR_INSTRUMENTS) {
+      const history = market.histories.find((row) => row.instrument.symbol === symbol)!;
+      expect([answeredAt, symbol, history.error, history.returns.length > 100]).toEqual([answeredAt, symbol, null, true]);
+    }
+    // The holdings are marked, SPY's by the quote it shares with its factor.
+    for (const symbol of ["SPY", "AAPL"]) {
+      expect([answeredAt, symbol, market.histories.find((row) => row.instrument.symbol === symbol)?.quote?.price]).toEqual([answeredAt, symbol, 100]);
+    }
+    // The table's id stays, which the model finds the proxy by; HYG's closes came from Nasdaq.
+    expect(market.histories.find((row) => row.instrument.symbol === "HYG")!.instrument.exchange).toBe("ARCA");
+    expect(asked).toContain("HYG:NASDAQ");
   }
-  // The table's id stays, which the model finds the proxy by; HYG's closes came from Nasdaq.
-  expect(market.histories.find((row) => row.instrument.symbol === "HYG")!.instrument.exchange).toBe("ARCA");
-  expect(asked).toContain("HYG:NASDAQ");
 });
 
 test("a naira holding or account converts through USD/NGN's daily closes", () => {
