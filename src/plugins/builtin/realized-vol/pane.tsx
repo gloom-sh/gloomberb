@@ -21,7 +21,7 @@ import { useLiveSessionRefresh } from "../shared/volatility/live-session";
 import type { RealizedVolatilityEstimator, VolatilityConeStatistics } from "../shared/volatility";
 import { loadCurrentAtmIv, loadRealizedVolatilityHistory, refreshCurrentAtmIv } from "./client";
 import type { CurrentAtmIvSnapshot } from "./model";
-import { atmIvObservedLabel, projectRealizedVolatility } from "./model";
+import { atmIvObservedLabel, projectRealizedVolatility, realizedVolatilityCloseFooter } from "./model";
 import { RealizedVolGraph, VolatilityConeChart } from "./charts";
 import { coneWindowDate } from "./chart-model";
 import type { RealizedVolEvidenceStatus } from "./evidence";
@@ -180,13 +180,14 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
       tone: "muted" as const,
     }] }] : []),
     ...[timestampFooterSegment("date", "", model?.asOf?.toISOString().slice(0, 10))].filter((segment) => segment !== null),
+    ...realizedVolatilityCloseFooter(model),
     ...(showIv && iv.loading ? [{ id: "iv-loading", progress: true, parts: [{ text: "loading ATM IV", tone: "muted" as const }] }] : []),
     ...(showIv && proxy.loading ? [{ id: "proxy-loading", progress: true, parts: [{ text: "loading FX vol proxy", tone: "muted" as const }] }] : []),
   ], hints: [
     { id: "view", key: "v", label: "iew", onPress: cycleView },
     { id: "iv", key: "i", label: showIv ? "v off" : "v on", onPress: () => setShowIv(!showIv) },
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
-  ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, iv.loading, proxy.loading, showIv, view, symbol, iv.data]);
+  ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, model?.closeNote, iv.loading, proxy.loading, showIv, view, symbol, iv.data]);
   // The cone's legend reads the selected row, or the last one when that window has none.
   const legendWindow = view === "cone" && model?.cone.length
     ? (model.cone.find((row) => row.window === selected) ?? model.cone.at(-1)!).window : null;

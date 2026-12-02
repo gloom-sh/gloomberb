@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { PricePoint } from "../../../types/financials";
+import { formingBarsStep } from "../shared/forming-bars";
 import { realizedVolatility, REALIZED_VOLATILITY_WINDOWS } from "../shared/volatility";
 import { DEFAULT_SURFACE_SETTINGS, pendingSurfaceExpiry, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
-import { atmIvObservedLabel, projectCurrentAtmIv, projectRealizedVolatility } from "./model";
+import { atmIvObservedLabel, projectCurrentAtmIv, projectRealizedVolatility, realizedVolatilityCloseFooter } from "./model";
 
 function history(length = 1400, end = Date.UTC(2026, 8, 22)): PricePoint[] {
   return Array.from({ length }, (_, index) => {
@@ -53,7 +54,8 @@ describe("realized-volatility projection", () => {
   /** `fn HVG NVDA` on Sun 29 Nov 2026 called Friday's early-close bar, still flagged partial, "still forming". */
   test("a US early-close bar is today so far in its session, not final once it closes, and kept as a close where the quote verifies it", () => {
     const complete = history(1400, Date.UTC(2026, 10, 25));
-    const friday = { date: new Date(Date.UTC(2026, 10, 27)), close: complete.at(-1)!.close * 1.03, partial: true };
+    const friday = { date: new Date(Date.UTC(2026, 10, 27)), close: complete.at(-1)!.close * 1.03, partial: true,
+      open: 100, high: 130, low: 99, volume: 5_000_000, volumeBasis: "consolidated" };
     const bell = Date.UTC(2026, 10, 27, 18);
     const nvda = { symbol: "NVDA", exchange: "NASDAQ", windows: [10] };
     const left = (date: string) => `2026-11-27 is ${date} (partial) and left out: the estimates run through 2026-11-25, the last complete session`;
@@ -65,22 +67,29 @@ describe("realized-volatility projection", () => {
       expect(result.formingNote).toBe(left("not final"));
       expect(result.asOf?.toISOString().slice(0, 10)).toBe("2026-11-25");
       expect(result.closeNote).toBeNull();
+      expect(realizedVolatilityCloseFooter(result)).toEqual([]);
     }
     // A quote read after the bell that carries Friday's regular close verifies it: close-to-close reads it, as a close alone.
     const quote = { symbol: "NVDA", price: friday.close, change: 0, changePercent: 0, currency: "USD", lastUpdated: bell + 3_600_000,
       marketState: "CLOSED" as const, regularClose: friday.close, regularCloseSessionDate: "2026-11-27", listingExchangeName: "NASDAQ" };
     const sunday = Date.UTC(2026, 10, 29, 19, 21);
+    const closeOnly = { date: friday.date, close: friday.close };
+    const step = formingBarsStep([complete.at(-1)!, friday], { listing: { ...nvda, quote }, now: sunday, closesOnly: true });
+    expect(step.bars).toEqual([complete.at(-1)!, closeOnly]);
+    expect(step.verifiedCloses[0]).toBe(step.bars.at(-1)!);
     const verified = projectRealizedVolatility([...complete, friday], { ...nvda, quote, now: sunday });
     expect(verified.formingNote).toBeNull();
     expect(verified.closeNote).toBe("regular-session close price verified (not full daily bars)");
-    expect(verified.history.at(-1)).toEqual({ date: friday.date, close: friday.close });
-    const closes = [...complete, { date: friday.date, close: friday.close }];
+    expect(realizedVolatilityCloseFooter(verified).flatMap(({ parts }) => parts.map(({ text }) => text))).toEqual([verified.closeNote]);
+    expect(verified.history.at(-1)).toEqual(closeOnly);
+    const closes = [...complete, closeOnly];
     for (const row of verified.cone) expect(row.current).toBeCloseTo(realizedVolatility(closes, row.window)!, 12);
     // A range estimator needs the day's high and low, which nothing verifies: the bar is left out as a close only.
     const parkinson = projectRealizedVolatility([...complete, friday], { ...nvda, quote, now: sunday, estimator: "parkinson" });
     expect(parkinson.formingNote).toBe("2026-11-27 is a verified regular-session close only, not a full daily bar (partial) and left out:"
       + " the estimates run through 2026-11-25, the last complete session");
     expect(parkinson.closeNote).toBeNull();
+    expect(realizedVolatilityCloseFooter(parkinson)).toEqual([]);
     // Another day's regular close verifies nothing.
     expect(projectRealizedVolatility([...complete, friday], { ...nvda, quote: { ...quote, regularCloseSessionDate: "2026-11-25" }, now: sunday })
       .formingNote).toBe(left("not final"));
