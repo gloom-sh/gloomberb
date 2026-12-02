@@ -255,12 +255,6 @@ export const futuresCurveHeadless: HeadlessPaneDefinition<"bundle"> = {
     return {
       freshness,
       sections: [
-        { title: "Curve", columns: [
-          { key: "symbol", header: "Contract", format: contractCodeFormat },
-          { key: "expiration", header: "Expiry", textFormat: (value) => formatDay(String(value)) },
-          { key: "price", header: "Curve Price", align: "right", textFormat: (value) => curvePrice(typeof value === "number" ? value : null, root) },
-          { key: "basis", header: "Curve Basis" }, { key: "asOf", header: "Curve As Of", literalHeader: true },
-        ], ...unit ? { unit } : {}, rowAsOfKey: "asOf", rows: curve.points },
         { title: "Contracts", columns: contractColumns(root, data.settlementDate ?? null, columnOptions),
           textColumns: contractColumns(root, data.settlementDate ?? null, { ...columnOptions, text: true }),
           ...unit ? { unit } : {},
@@ -273,6 +267,12 @@ export const futuresCurveHeadless: HeadlessPaneDefinition<"bundle"> = {
         // A week- or month-back price is dated by its own session in an export's as_of, not the curve's.
         ...data.ghosts.map((ghost) => ({ title: `${ghost.label} same-contract history`, columns: fieldColumns(GHOST_FIELDS, ghost.points[0] ?? {}, thirtySecondsFormat(root, "price")),
           ...unit ? { unit } : {}, rowAsOfKey: "asOf", rows: ghost.points.map((point) => ({ ...point })) })),
+        { title: "Curve", columns: [
+          { key: "symbol", header: "Contract", format: contractCodeFormat },
+          { key: "expiration", header: "Expiry", textFormat: (value) => formatDay(String(value)) },
+          { key: "price", header: "Curve Price", align: "right", textFormat: (value) => curvePrice(typeof value === "number" ? value : null, root) },
+          { key: "basis", header: "Curve Basis" }, { key: "asOf", header: "Curve As Of", literalHeader: true },
+        ], ...unit ? { unit } : {}, rowAsOfKey: "asOf", rows: curve.points },
       ],
       errors: data.gaps,
       // The notes read their days first in the text; JSON and CSV keep them in ISO.
