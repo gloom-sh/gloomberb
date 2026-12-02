@@ -34,6 +34,7 @@ import { paneFitsRows, shotMaxHeightCells, buildDesktopShotPayload } from "./scr
 import { resolveDesktopShotApiProxy, createDesktopShotBridge } from "./screenshot-bridge";
 import type { PaneScreenshotResult } from "./screenshot-types";
 import { assessPaneScreenshot, shotLoadedNothing } from "./screenshot-assessment";
+import { LIVE_STREAMING_SETTING_KEY } from "../../state/hooks/live-streaming";
 
 /**
  * Whether a capture's footer keeps a row for the dated status line. A pane of
@@ -335,8 +336,11 @@ export async function renderDesktopShot({
       if (shownModel?.key !== key) shownModel = { key, load: onceLoader(() => loadReport({ ...resolved, options: { ...resolved.options, ...options } })) };
       return shownModel.load;
     };
+    const reportTarget = !captureImage && resolved.template?.id === "futures-pane"
+      ? { ...resolved, instance: { ...resolved.instance, settings: { ...resolved.instance.settings, [LIVE_STREAMING_SETTING_KEY]: false } } }
+      : resolved;
     payload = await buildDesktopShotPayload(
-      resolved,
+      reportTarget,
       context,
       rawArg,
       options,

@@ -33,10 +33,10 @@ export interface ShotBrowser {
   close(): Promise<void>;
 }
 
-interface ShotBrowserOptions { widthPx: number; heightPx: number; userDataDir: string }
+interface ShotBrowserOptions { widthPx: number; heightPx: number; userDataDir: string; useStartupPage?: boolean }
 
 export interface ShotBrowserProcess {
-  newPage(signal?: AbortSignal): Promise<ShotBrowser>;
+  newPage(signal?: AbortSignal, useStartupPage?: boolean): Promise<ShotBrowser>;
   close(): Promise<void>;
 }
 
@@ -391,7 +391,7 @@ async function launchShotBrowser(
   options: ShotBrowserOptions,
 ): Promise<ShotBrowser> {
   const browser = await launchShotBrowserProcess(chrome, options);
-  const page = await browser.newPage();
+  const page = await browser.newPage(undefined, options.useStartupPage);
   return { ...page, close: () => browser.close() };
 }
 
@@ -435,11 +435,19 @@ async function startShotBrowser(
   }
   return {
     close,
-    async newPage(signal) {
+    async newPage(signal, useStartupPage) {
       try {
         const send = (method: string, params: Record<string, unknown>) => connection.send(method, params, undefined, CDP_CALL_TIMEOUT_MS, signal);
-        const { browserContextId } = await send("Target.createBrowserContext", { disposeOnDetach: true }) as { browserContextId: string };
-        const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId }) as { targetId: string };
+        let targetId: string | undefined;
+        let browserContextId: string | undefined;
+        if (useStartupPage) {
+          const { targetInfos } = await send("Target.getTargets", {}) as { targetInfos: Array<{ type: string; url: string; targetId: string }> };
+          targetId = targetInfos.find((target) => target.type === "page" && target.url === "about:blank")?.targetId;
+        }
+        if (!targetId) {
+          ({ browserContextId } = await send("Target.createBrowserContext", { disposeOnDetach: true }) as { browserContextId: string });
+          ({ targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId }) as { targetId: string });
+        }
         const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true }) as { sessionId: string };
         const active = new AbortController();
         const page: CdpPage = { send: (method, params) => connection.send(method, params, sessionId, CDP_CALL_TIMEOUT_MS, active.signal) };
@@ -454,6 +462,7 @@ async function startShotBrowser(
           },
           async close() {
             active.abort(new Error("Capture page closed."));
+            if (!browserContextId) return close();
             try {
               await connection.send("Target.disposeBrowserContext", { browserContextId }, undefined, 2_000);
             } catch (error) {
