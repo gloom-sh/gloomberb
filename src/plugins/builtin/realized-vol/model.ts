@@ -54,7 +54,8 @@ export interface RealizedVolatilityModel {
 }
 
 export function realizedVolatilityCloseFooter(model: Pick<RealizedVolatilityModel, "closeNote"> | null): PaneFooterSegment[] {
-  return model?.closeNote ? [{ id: "verified-close", parts: [{ text: model.closeNote, tone: "muted" }] }] : [];
+  return model?.closeNote ? [{ id: "verified-close", parts: [{ text: model.closeNote, tone: "muted" }],
+    variants: [[{ text: "verified regular-session close only", tone: "muted" }]] }] : [];
 }
 
 /** "the 180-bar window", "the 180- and 260-bar windows", "the 90-, 180- and 260-bar windows". */
