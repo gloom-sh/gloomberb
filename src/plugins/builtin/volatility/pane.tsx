@@ -49,6 +49,7 @@ const BOARD_COLUMNS: DataTableColumn[] = [
  * the change in points beside the change in percent, then the percentile.
  */
 const BOARD_DROP_ORDER = ["label", "change1d", "percentile1y"];
+export const fitBoardColumns = (width: number) => dropColumnsToFit(BOARD_COLUMNS, width - 1, BOARD_DROP_ORDER);
 const TERM_HISTORY_TARGETS = VOLATILITY_INDICES.filter((definition) => definition.id === "vix" || definition.id === "vix3m");
 const CURVE_COLUMNS: DataTableColumn[] = [
   { id: "tenor", label: "Tenor", width: 7, align: "left" },
@@ -180,7 +181,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   ], hints: [{ id: "view", key: "v", label: "iew", onPress: cycleTab }] }), [resource.loading, result?.stale, result?.savedAt, data, stamp?.full, stamp?.day, observationBasis, cycleTab]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
   const contentHeight = Math.max(5, height - tabRows);
-  const boardColumns = useMemo(() => dropColumnsToFit(BOARD_COLUMNS, width - 1, BOARD_DROP_ORDER), [width]);
+  const boardColumns = useMemo(() => fitBoardColumns(width), [width]);
   // The board needs only its rows; the selected index history takes the rest.
   const boardHeight = Math.max(5, Math.min(rows.length + 2 + hiddenTableColumnRows(boardColumns, rows.length), Math.floor(contentHeight * 0.62)));
   const curve = data?.curve;

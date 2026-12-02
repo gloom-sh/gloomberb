@@ -18,7 +18,7 @@ import {
 } from "../../../components";
 import { withCompanyLogo } from "../../../components/company-logo";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { getTableWidth } from "../../../components/ui/table-layout";
+import { getTableWidth, keepUnfittedTableColumns } from "../../../components/ui/table-layout";
 import { useInputCapture, useShortcut } from "../../../public/react";
 import { usePaneVisible } from "../../../state/app/activity";
 import { useAppSelector, usePaneInstanceId, usePaneStateValue } from "../../../state/app/context";
@@ -104,7 +104,7 @@ const DISPLAY_ORDER = ["symbol", "name", "price", "change", "conditions", "rvol"
  * one (after the close none does, and an empty column would take the room of
  * the figures).
  */
-function liveScanColumns(width: number, conditions: readonly LiveScanCondition[], withStatus: boolean): DataTableColumn[] {
+export function liveScanColumns(width: number, conditions: readonly LiveScanCondition[], withStatus: boolean): DataTableColumn[] {
   const own = conditions.map((condition, index): DataTableColumn => {
     const label = conditionColumnLabel(condition);
     return { id: `c:${index}`, label, width: Math.max(8, label.length), align: "right" };
@@ -122,10 +122,10 @@ function liveScanColumns(width: number, conditions: readonly LiveScanCondition[]
     DISPLAY_ORDER.indexOf(a.id.startsWith("c:") ? "conditions" : a.id) - DISPLAY_ORDER.indexOf(b.id.startsWith("c:") ? "conditions" : b.id)
   ));
   let columns = order([...base, ...own]);
-  for (const column of OPTIONAL_COLUMNS) {
-    if (repeats.has(column.id) || (column.id === "status" && !withStatus)) continue;
+  const optional = OPTIONAL_COLUMNS.filter(({ id }) => !repeats.has(id) && (id !== "status" || withStatus));
+  for (const column of optional) {
     const next = order([...columns, column]);
-    if (getTableWidth(next) > width) break;
+    if (getTableWidth(next) > width) return keepUnfittedTableColumns(columns, order([...base, ...own, ...optional]));
     columns = next;
   }
   return columns;

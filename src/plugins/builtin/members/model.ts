@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../utils/format";
 import type { FundChange, FundMember, FundMembersPayload, MemberFundsPayload, StockFund, StockFundsPayload } from "../../../api-client/members";
 import type { DataTableColumn } from "../../../components";
 import { buildSectionedRows, type SectionedRow } from "../../../components/data-table/sections";
-import { getTableWidth } from "../../../components/ui/table-layout";
+import { getTableWidth, keepUnfittedTableColumns } from "../../../components/ui/table-layout";
 import { isRegularSessionTime, latestRegularSessionClose } from "../../../market-data/market/freshness";
 import { listingSuffixExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
 import { isUsOtcVenue, parsePublicTickerKey } from "../../../utils/exchanges";
@@ -227,11 +227,12 @@ export function memberRows(rows: readonly FundMember[], tab: MembersTab, query: 
 }
 const column = (id: string, label: string, width: number, align: "left" | "right" = "right"): DataTableColumn => ({ id, label, width, align });
 function fit(columns: DataTableColumn[], width: number, drops: string[]) {
+  const original = columns;
   for (const id of drops) { if (getTableWidth(columns) <= width) break; columns = columns.filter((col) => col.id !== id); }
   const flexible = columns.find((col) => col.id === "name" || col.id === "reason") ?? columns[0]!;
   flexible.width = Math.max(6, flexible.width + Math.max(0, width - getTableWidth(columns)));
   flexible.flexGrow = 1;
-  return columns;
+  return keepUnfittedTableColumns(columns, original);
 }
 /**
  * A fund's member table at `width`. `tickerCells` is the room its longest ticker takes (`tickerCells`): a listing

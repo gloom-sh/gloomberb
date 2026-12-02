@@ -10,7 +10,7 @@ import {
 import { staticSeries } from "../../../components/chart/static/series";
 import { ClippedText } from "../../../components/ui/display";
 import { RatioBar } from "../../../components/ui/ratio-bar";
-import { getTableWidth, hiddenTableColumnRows, markHiddenTableColumns } from "../../../components/ui/table-layout";
+import { getTableWidth, hiddenTableColumnRows, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { chromeBarRows } from "../../../components/layout/pane/sizing";
 import { usePaneResource } from "../shared/pane-resource";
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
@@ -96,7 +96,7 @@ const PERIOD_DATE_CELLS = 11;
  * Value shows only when some row discloses a value, retaining its original
  * currency and units.
  */
-function tableColumns(width: number, desktop: boolean, locked: boolean, valueWidth: number | null, bases: BasisForms, periodWidth = PERIOD_DATE_CELLS, nameCells = 0): DataTableColumn[] {
+export function tableColumns(width: number, desktop: boolean, locked: boolean, valueWidth: number | null, bases: BasisForms, periodWidth = PERIOD_DATE_CELLS, nameCells = 0): DataTableColumn[] {
   const wide = width >= 150, medium = width >= 110;
   const name: DataTableColumn = { id: "name", label: "Counterparty", width: Math.max(locked && !desktop ? 34 : 0, wide ? 30 : medium ? 26 : 20), flexGrow: 1, align: "left" };
   // Wide enough for the longest whole wording beside its bar and figure ("27% of total revenue (gold sales)"), within a cap;
@@ -106,24 +106,23 @@ function tableColumns(width: number, desktop: boolean, locked: boolean, valueWid
   const shareWidth = !bases.length ? SHARE_BAR_MIN_CELLS + 1
     : Math.max(wide ? 34 : medium ? 30 : 26, Math.min(wide ? 64 : medium ? 52 : 26, (wide ? 8 : 5) + SHARE_FIGURE_CELLS + 2 + whole));
   const share: DataTableColumn = { id: "pct", label: "Share", width: shareWidth, align: "left" };
-  let columns: DataTableColumn[] = [
+  const allColumns: DataTableColumn[] = [
     name,
     // One kind of evidence for every row (filings alone) is no column; the filter names the kinds shown.
     { id: "evidence", label: "Evidence", width: 12, align: "left", omitWhenSame: true },
     // A listing as every function writes it: 000063:SZSE whole.
-    ...(medium ? [{ id: "ticker", label: "Ticker", width: 11, align: "left" as const }] : []),
+    { id: "ticker", label: "Ticker", width: 11, align: "left" },
     { id: "role", label: "Role", width: 11, align: "left" },
     share,
     ...(valueWidth !== null ? [{ id: "usd", label: "Value", width: Math.max(medium ? 10 : 8, valueWidth), align: "right" as const }] : []),
     { id: "fy", label: "Period", width: periodWidth, align: "left" },
-    ...(wide ? [
-      // A day as the Period column writes it: 03 Nov 2026.
-      { id: "filed", label: "Published", width: 11, align: "left" as const },
-      // One publisher (the company's own filings) or one origin for every row is no column either.
-      { id: "publisher", label: "Publisher", width: 16, align: "left" as const, omitWhenSame: true },
-      { id: "corroboration", label: "Origins", width: 8, align: "right" as const, omitWhenSame: true },
-    ] : []),
+    // A day as the Period column writes it: 03 Nov 2026.
+    { id: "filed", label: "Published", width: 11, align: "left" },
+    // One publisher (the company's own filings) or one origin for every row is no column either.
+    { id: "publisher", label: "Publisher", width: 16, align: "left", omitWhenSame: true },
+    { id: "corroboration", label: "Origins", width: 8, align: "right", omitWhenSame: true },
   ];
+  let columns = wide ? allColumns : allColumns.filter(({ id }) => id === "ticker" ? medium : !["filed", "publisher", "corroboration"].includes(id));
   const preferred = { share: share.width, name: name.width };
   // The table ignores its last trailing gutter when deciding whether it fits.
   const original = columns;
@@ -160,7 +159,7 @@ function tableColumns(width: number, desktop: boolean, locked: boolean, valueWid
   if (overflow() > 0 && shares) fit(plain + bare);
   if (overflow() > 0) fit(shares ? plain + bare : SHARE_FIGURE_CELLS + 2, 12);
   if (overflow() > 0 && shares) fit(plain + SHARE_BASIS_LAST_CELLS, 12);
-  return markHiddenTableColumns(original, columns);
+  return keepUnfittedTableColumns(markHiddenTableColumns(original, columns), allColumns);
 }
 
 /**

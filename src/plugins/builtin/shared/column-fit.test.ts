@@ -1,7 +1,36 @@
 import { describe, expect, test } from "bun:test";
-import { getTableWidth, type TableWidthColumn } from "../../../components/ui/table-layout";
-import { memberColumns, stockFundColumns } from "../members/model";
+import { createDataTableCsv } from "../../../components/data-table/export";
+import { getTableWidth, unfittedTableColumns, type TableWidthColumn } from "../../../components/ui/table-layout";
+import { orderColumns } from "../../../components/ui/data-table/column-order";
+import type { DataTableColumn } from "../../../components/ui/data-table/types";
+import { QUOTE_EXPORT_IDENTITY_HEADERS, quoteExportIdentityCells } from "../../../market-data/quotes/export-identity";
+import { createTestQuote } from "../../../test-support/data-provider";
+import { catalystColumns } from "../catalysts/model";
+import { letterColumns as secLetterColumns } from "../comment-letters/pane";
+import { companyColumns, fitCompanyColumns } from "../company-kpis/model";
+import { buildMemberColumns, buildMemberTradeColumns, buildTradeColumns } from "../congress-trades/model";
+import { covenantColumns } from "../credit-documents/model";
+import { buildDefiColumns } from "../crypto-board/defi";
+import { buildCryptoColumns } from "../crypto-board/model";
+import { calendarColumns } from "../earnings-calls/calendar";
+import { secondHopLayout } from "../earnings-ripple/pane";
+import { DEFAULT_SCREEN } from "../equity-screener/model";
+import { resultColumns } from "../equity-screener/pane";
+import { buildIpoColumns } from "../ipo-calendar/model";
+import { changeColumns, memberColumns, stockFundColumns } from "../members/model";
+import { recordColumns } from "../openfda/model";
+import { fitPutColumns } from "../options-scenario/csp-screen-pane";
+import { depthColumns, liquidationColumns, printColumns } from "../perps/cascade";
+import { boardColumns, compareColumns, rankingColumns } from "../perps/model";
+import { eligiblePortfolioColumns, fitPortfolioColumns } from "../portfolio-list/table";
+import { liveScanColumns } from "../scanner/live-pane";
+import { tableColumns as supplyChainColumns } from "../supply-chain/pane";
+import { themeColumns } from "../themes/model";
+import { buildHkColumns } from "../treasury-auctions/hk";
+import { buildAuctionColumns } from "../treasury-auctions/model";
+import { fitBoardColumns as volatilityColumns } from "../volatility/pane";
 import { fitTickerColumn, TICKER_COLUMN_MAX, tickerCells } from "./column-fit";
+import { withoutQuietColumns } from "./research-cells";
 
 type Column = TableWidthColumn & { id: string };
 const widths = (columns: readonly Column[]) => Object.fromEntries(columns.map((column) => [column.id, column.width]));
@@ -11,6 +40,91 @@ const table = (name: Partial<Column> = {}): Column[] => [
   { id: "price", label: "Price", width: 10, align: "right" },
   { id: "return", label: "1D", width: 9, align: "right" },
 ];
+
+const portfolioColumns = [
+  { id: "ticker", label: "Ticker", width: 10, align: "left" },
+  { id: "mkt_value", label: "Value", width: 14, align: "right" },
+  { id: "market_cap", label: "Market cap", width: 15, align: "right" },
+  { id: "cost_basis", label: "Cost", width: 14, align: "right" },
+  { id: "pe", label: "P/E", width: 8, align: "right" },
+  { id: "forward_pe", label: "Forward P/E", width: 13, align: "right" },
+] as const;
+const portfolioRows = [{ cell: (column: DataTableColumn) => column.id === "pe" || column.id === "forward_pe" ? "—" : "52", settled: true }];
+
+const fittedTables: [string, (width: number) => readonly DataTableColumn[]][] = [
+  ["Catalysts", (width) => catalystColumns(width, false, false)],
+  ["Company KPIs", (width) => fitCompanyColumns(companyColumns(true, false, true), width, true)],
+  ["Congress trades", (width) => buildTradeColumns(width, false)],
+  ["Congress trades for one ticker", (width) => buildTradeColumns(width, true)],
+  ["Congress member trades", buildMemberTradeColumns],
+  ["Congress members", buildMemberColumns],
+  ["Credit documents", covenantColumns],
+  ["Crypto board", buildCryptoColumns],
+  ["DeFi board", (width) => buildDefiColumns(width, "chain")],
+  ["Earnings calls", (width) => calendarColumns(width, { localClock: true })],
+  ["Earnings ripple", (width) => secondHopLayout(width, []).columns],
+  ["Equity screener", (width) => resultColumns(width, DEFAULT_SCREEN, "changePercent", true)],
+  ["Fund members", memberColumns],
+  ["Funds holding a stock", stockFundColumns],
+  ["Fund changes", changeColumns],
+  ["IPO calendar", buildIpoColumns],
+  ["Options screener", fitPutColumns],
+  ["OpenFDA drug events", (width) => recordColumns("drug", width)],
+  ["OpenFDA device events", (width) => recordColumns("device", width)],
+  ["OpenFDA recalls", (width) => recordColumns("recall", width)],
+  ["Perps board", boardColumns],
+  ["Perps compare", compareColumns],
+  ["Perps ranking", rankingColumns],
+  ["Perps liquidations", liquidationColumns],
+  ["Perps prints", (width) => printColumns(width, "BTC")],
+  ["Perps depth", depthColumns],
+  ["Portfolio", (width) => fitPortfolioColumns(eligiblePortfolioColumns(portfolioColumns, portfolioRows), width)],
+  ["Scanner", (width) => liveScanColumns(width, [], true)],
+  ["SEC comment letters", (width) => secLetterColumns(width, false)],
+  ["Supply chain", (width) => supplyChainColumns(width, false, false, 10, [[24, 13]])],
+  ["Themes", (width) => themeColumns(width, [])],
+  ["Treasury auctions", (width) => buildAuctionColumns({ width })],
+  ["Hong Kong tenders", (width) => buildHkColumns({ width })],
+  ["Volatility", volatilityColumns],
+];
+
+describe("CSV from pane-fitted tables", () => {
+  test.each(fittedTables)("%s retains the wide table's CSV when columns stop fitting", (_name, fit) => {
+    const narrow = fit(32);
+    const wide = fit(320);
+    expect(narrow.length).toBeLessThan(wide.length);
+    const csv = (columns: readonly DataTableColumn[]) => createDataTableCsv({
+      columns, items: [1], renderCell: (row, column) => ({ text: `${column.id}-${row}` }),
+    });
+    expect(csv(narrow).split(/\r?\n/)[1]).toBe(csv(wide).split(/\r?\n/)[1]);
+  });
+
+  test("a book writes configured figures in reader order and keeps listing identity while snapshots settle", () => {
+    const configured = portfolioColumns.filter(({ id }) => id !== "forward_pe");
+    const settled = eligiblePortfolioColumns(configured, portfolioRows);
+    const pending = eligiblePortfolioColumns(configured, [...portfolioRows, { cell: () => "—", settled: false }], new Set(["pe"]));
+    const saved = ["ticker", "cost_basis", "market_cap", "mkt_value"];
+    const asOf = "2026-03-16T20:01:00.000Z";
+    const quote = createTestQuote({ lastUpdated: Date.parse(asOf) });
+    const identity = ["Long book", ...quoteExportIdentityCells("AAPL:NASDAQ", quote, Date.parse(asOf), undefined, asOf)];
+    const headers = ["Group", ...QUOTE_EXPORT_IDENTITY_HEADERS];
+    const csv = (columns: DataTableColumn[]) => createDataTableCsv({
+      columns, unfittedColumns: orderColumns(unfittedTableColumns(columns), saved, 1), items: [1],
+      renderCell: (_, column) => ({ text: column.id }),
+      exportIdentity: { headers, cells: () => identity },
+    });
+    const wide = csv(fitPortfolioColumns(settled, 320));
+    expect(wide).toBe(`\uFEFFTicker,Cost,Market cap,Value,${headers.join(",")}\n${[...saved, ...identity].join(",")}`);
+    expect(csv(fitPortfolioColumns(pending, 32))).toBe(wide);
+  });
+
+  test("OpenFDA retains width-hidden columns without restoring an empty labeler column", () => {
+    const fit = (width: number) => withoutQuietColumns(recordColumns("drug", width), [null], () => "—", { labeler: ["—"] });
+    const csv = (width: number) => createDataTableCsv({ columns: fit(width), items: [1], renderCell: (_, column) => ({ text: column.id }) });
+    expect(csv(32)).toBe(csv(320));
+    expect(csv(32)).not.toContain("labeler");
+  });
+});
 
 describe("fitTickerColumn", () => {
   test("a ticker column grows to its longest listing, and never narrows", () => {

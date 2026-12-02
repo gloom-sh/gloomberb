@@ -70,7 +70,7 @@ function shareText(row: SecondHopRow, firstHopWidth: number, cells = Infinity) {
  * every second hop starts at the same place, and the holding's own report.
  * `firstHopWidth` is what the first hop is padded to, 0 when not lined up.
  */
-function secondHopLayout(width: number, rows: readonly SecondHopRow[]) {
+export function secondHopLayout(width: number, rows: readonly SecondHopRow[]) {
   const widest = (texts: readonly string[]) => Math.max(0, ...texts.map(displayWidth));
   const firstHop = widest(rows.map((row) => hopLabel(row.hops[0])));
   const shares = Math.min(44, Math.max(28, widest(rows.map((row) => shareText(row, 0)))));
