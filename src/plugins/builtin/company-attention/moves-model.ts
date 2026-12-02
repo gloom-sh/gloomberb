@@ -94,7 +94,6 @@ export function moveFacts(move: HiringMove): Array<{ label: string; value: strin
     ...(move.drivers.length ? [{ label: "Role families", value: move.drivers.map((row) => `${row.label} ${count(row.newRoles)} (${average(row.baselineMean)} a week)`).join(", ") }] : []),
     ...(move.topTitles.length ? [{ label: "Top titles", value: move.topTitles.map((row) => `${row.title.trim()} (${count(row.count)})`).join(", ") }] : []),
     { label: "Roles closed", value: count(move.closedRoles) },
-    { label: "Open roles", value: count(move.openRoles) },
     { label: "Boards", value: move.sourceTickers.join(", ") },
     ...(alertText(move) ? [{ label: "Alert", value: alertText(move)! }] : []),
     { label: "First computed", value: `${formatDayTime(move.firstComputedAt)} UTC` },
@@ -165,7 +164,7 @@ const postingRow = (closed: boolean) => (posting: HiringMovePosting): MovesRow =
     { label: "First seen", value: posting.firstSeenAt }, ...(posting.closedAt ? [{ label: "Closed", value: posting.closedAt }] : []), { label: "Board", value: posting.sourceTicker }],
 });
 
-const observedWeek = (week: HiringCompanyMoves["week"]) => week && (week.measured || week.reads > 0 || week.newRoles !== null || week.closedRoles !== null || week.openRoles !== null) ? week : null;
+const observedWeek = (week: HiringCompanyMoves["week"]) => week && (week.measured || week.reads > 0 || week.newRoles !== null || week.closedRoles !== null) ? week : null;
 const lockedMoveWeeks = (data: HiringCompanyMoves) => data.preview ? Math.max(0, data.locked.history - (data.week ? 1 : 0)) : 0;
 
 export function companyMovesModel(data: HiringCompanyMoves): MovesModel {
@@ -189,7 +188,6 @@ export function companyMovesModel(data: HiringCompanyMoves): MovesModel {
     // A free read off the free board: the week's counts, the move is Pro's.
     { label: "New roles", value: count(data.week.newRoles), detail: `week of ${weekLabel(data.week.week)}`, detailVariants: [`wk ${weekLabel(data.week.week)}`, ""] },
     { label: "Closed", value: count(data.week.closedRoles) },
-    { label: "Open", value: count(data.week.openRoles) },
     { label: "Move", value: "Pro", detail: "pace, peers, why", detailVariants: [""] },
   ] : [];
   const historyLocked = lockedMoveWeeks(data);
@@ -202,13 +200,13 @@ export function companyMovesModel(data: HiringCompanyMoves): MovesModel {
     latest,
     sections: {
       weeks: {
-        columns: [column("week", "Week of", 12), column("newRoles", "New roles", 10, true), column("closedRoles", "Closed", 9, true), column("openRoles", "Open", 9, true),
+        columns: [column("week", "Week of", 12), column("newRoles", "New roles", 10, true), column("closedRoles", "Closed", 9, true),
           column("pace", "Pace", 7, true), column("z", "Z-score", 9, true), column("signal", "Signal", 12), column("excluded", "Not measured", 24, false, true)],
         rows: weeks.map((week): MovesRow => {
           const full = latest?.week === week.week ? latest : undefined;
           // A free read has no history but keeps the latest move.
           const move = moves.get(week.week) ?? full;
-          return { id: week.week, date: week.week, ...(full ? { move: full } : {}), values: { week: week.week, newRoles: week.newRoles, closedRoles: week.closedRoles, openRoles: week.openRoles,
+          return { id: week.week, date: week.week, ...(full ? { move: full } : {}), values: { week: week.week, newRoles: week.newRoles, closedRoles: week.closedRoles,
             pace: move?.ratio ?? null, z: move?.zScore ?? null, signal: move ? signalLabel(move.signal) : null, excluded: week.measured ? null : exclusionText(week.excluded) } };
         }),
         locked: historyLocked,
