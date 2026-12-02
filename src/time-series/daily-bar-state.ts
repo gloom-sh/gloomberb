@@ -27,6 +27,8 @@ export interface DailyBarListing {
 export interface DailyBarFields {
   /** The bar's day: a timestamp, or a date as BT keys its sessions (`2026-11-27`), read as UTC. */
   date: Date | string;
+  /** The original timestamp when `date` is a UTC key rather than the bar's timestamp. */
+  sessionTimestamp?: number;
   close: number;
   partial?: boolean;
   unsettled?: boolean;
@@ -53,7 +55,8 @@ export type DailyBarState =
   | { kind: "not-final"; cash: boolean }
   | { kind: "unsettled" };
 
-function barTime(bar: { date: Date | string }): number {
+function barTime(bar: Pick<DailyBarFields, "date" | "sessionTimestamp">): number {
+  if (bar.sessionTimestamp !== undefined) return bar.sessionTimestamp;
   const date = bar.date as Date | string | number;
   return (date instanceof Date ? date : new Date(date)).getTime();
 }
@@ -80,7 +83,7 @@ function usCashListing(listing: DailyBarListing): boolean {
  * early close), a current quote that says its session trades decides; null
  * when nothing can.
  */
-function dailyBarTrading(listing: DailyBarListing, bar: { date: Date | string }, day: string, now: number): boolean | null {
+function dailyBarTrading(listing: DailyBarListing, time: number, day: string, now: number): boolean | null {
   const { quote } = listing;
   const exchange = listingVenue(listing);
   const symbol = quote?.symbol || listing.symbol;
@@ -91,7 +94,7 @@ function dailyBarTrading(listing: DailyBarListing, bar: { date: Date | string },
   const futuresOpen = futuresProductOpen(symbol, exchange, now) ?? globexDayOpen(exchange, now);
   if (futuresOpen !== null) return futuresOpen && (day === today || day === globexPrintSession(exchange, now)?.tradeDate);
   if (sessionCalendarTimeZone(exchange) && latestRegularSessionClose(exchange, now)) {
-    return isIntradayDailyBar(barSessionDay(barTime(bar), exchange), exchange, now);
+    return isIntradayDailyBar(barSessionDay(time, exchange), exchange, now);
   }
   if (!quote) return null;
   if (quote.marketState === "REGULAR" && quote.lastUpdated >= Date.parse(`${day}T00:00:00Z`) && liveQuoteObservation(quote, now)) return true;
@@ -105,14 +108,15 @@ function dailyBarTrading(listing: DailyBarListing, bar: { date: Date | string },
  * bell makes an unfinished bar's close a finished one.
  */
 export function dailyBarState(listing: DailyBarListing, bar: DailyBarFields, now: number): DailyBarState {
-  const verified = bar.unsettled ? null : verifiedUsDailyClose(bar, listing.quote, { now, venue: listingVenue(listing) || undefined });
+  const time = barTime(bar);
+  const verified = bar.unsettled ? null : verifiedUsDailyClose({ date: new Date(time), close: bar.close }, listing.quote,
+    { now, venue: listingVenue(listing) || undefined });
   if (verified && verified.close === bar.close) {
     const priceOnly = bar.partial === true || (bar.open == null && bar.high == null && bar.low == null && bar.volume == null);
     return priceOnly ? { kind: "verified-close", verifiedAt: verified.time } : { kind: "final", verifiedAt: verified.time };
   }
-  const time = barTime(bar);
   const day = Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : null;
-  if (bar.partial && day && dailyBarTrading(listing, bar, day, now) === true) return { kind: "day-so-far" };
+  if (bar.partial && day && dailyBarTrading(listing, time, day, now) === true) return { kind: "day-so-far" };
   if (bar.unsettled) return { kind: "unsettled" };
   if (bar.partial) return { kind: "not-final", cash: usCashListing(listing) };
   return { kind: "final" };

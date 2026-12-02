@@ -1770,8 +1770,9 @@ available sessions, one bar per UTC date). A session served without a positive
 close cannot carry a return and is left out, as is one Gloom Cloud left out of
 the history for that reason (CL=F settled at -37.63 on 2020-04-20); a session
 whose bar is not final is left out unless `--include-partial` keeps it: one
-still trading (`today so far`: a coin's UTC day, a future's trade date or a US
-session before its close), one that has ended with its bar still flagged
+still trading (`today so far`: a coin's UTC day, a future's trade date or an
+exchange session before its close, read from the bar's original timestamp),
+one that has ended with its bar still flagged
 partial (`not final`, as `GR` and `CORR` say it), or a future's session served
 before its settlement (`not yet settled`). Signals fill at the next open, so a
 US cash close the quote verifies at the bell, served without its open, high

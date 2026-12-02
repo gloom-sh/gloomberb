@@ -175,6 +175,16 @@ test("a coin, pair or future still trading keeps its day so far alongside a clos
   expect(correlationBarFreshness([cb, future], day, now)?.asOf).toBeUndefined();
 });
 
+test("a local-midnight daily bar uses a price observation from its exchange session, not its UTC key", () => {
+  const date = "2026-12-01T00:00:00+09:00";
+  const time = Date.parse("2026-12-01T14:00:00+09:00");
+  const now = time + 60_000;
+  expect(correlationBarFreshness([leg("7203", "JPX", date, time)], "2026-11-30", now)).toEqual({
+    basis: "daily bars", note: "the newest bar is today so far", asOf: new Date(time).toISOString(),
+  });
+  expect(correlationBarFreshness([leg("7203", "JPX", date, time - 86_400_000)], "2026-11-30", now)?.asOf).toBeUndefined();
+});
+
 test("a Friday coin, pair or future bar still flagged partial on Saturday is not final, not today so far", () => {
   const saturday = Date.parse("2026-11-28T19:24:00Z");
   const fx = leg("USDJPY=X", "CCY", day, Date.parse(`${day}T21:59:00Z`));
