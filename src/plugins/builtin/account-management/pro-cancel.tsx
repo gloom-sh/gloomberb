@@ -8,6 +8,7 @@ import {
   type CloudKeptPrice,
   type CloudRetentionOffer,
   type CloudRetentionOfferAnswer,
+  type PaidCloudPlan,
 } from "../../../api-client";
 import { colors } from "../../../theme/colors";
 import { Text } from "../../../ui";
@@ -28,11 +29,13 @@ const OPENING_LINES: Record<CloudCancelReason, string> = {
   other: "Thanks for telling us.",
 };
 
-/** What the paid cancel flow talks to: gloom.sh's cancel window's three requests. */
+/** What the paid cancel flow talks to: gloom.sh's cancel window's requests. */
 export interface ProCancelApi {
   /** The offer and kept price for this subscription; the server counts the flow as started. */
   retentionOffer(signal: AbortSignal): Promise<CloudRetentionOfferAnswer>;
   acceptOffer(feedback: CloudCancelFeedback): Promise<{ offer: CloudRetentionOffer | null; extendedTrialEndsAt: string | null }>;
+  /** Moves the subscription to Plus instead of ending it, the reason and note with it. */
+  moveToPlus(feedback: CloudCancelFeedback): Promise<unknown>;
   cancel(feedback: CloudCancelFeedback): Promise<unknown>;
 }
 
@@ -74,6 +77,42 @@ function offerCopy(offer: CloudRetentionOffer, reason: CloudCancelReason | undef
   };
 }
 
+/** The sentences of the flow that name the plan being cancelled. */
+function planCopy(plan: PaidCloudPlan) {
+  if (plan === "plus") {
+    return {
+      title: t("Cancel Plus?"),
+      keep: t("Keep Plus"),
+      reasonFooter: t("Enter continue · Tab note · Esc keep Plus"),
+      confirmFooter: t("y cancel · Enter or Esc keep Plus"),
+      until: (date: string | null) => date
+        ? tf("Plus stays on until {date}.", { date })
+        : t("Plus stays on until the end of the billing period."),
+      stops: (date: string | null) => date
+        ? tf("Plus stays on until {date}. Cancelling now stops the renewal after that date.", { date })
+        : t("Plus stays on until the end of the billing period. Cancelling now stops the renewal after that."),
+      cancelled: (date: string | null) => date
+        ? tf("Cancelled. Plus stays on until {date}.", { date })
+        : t("Cancelled. Plus stays on until the end of the billing period."),
+    };
+  }
+  return {
+    title: t("Cancel Pro?"),
+    keep: t("Keep Pro"),
+    reasonFooter: t("Enter continue · Tab note · Esc keep Pro"),
+    confirmFooter: t("y cancel · Enter or Esc keep Pro"),
+    until: (date: string | null) => date
+      ? tf("Pro stays on until {date}.", { date })
+      : t("Pro stays on until the end of the billing period."),
+    stops: (date: string | null) => date
+      ? tf("Pro stays on until {date}. Cancelling now stops the renewal after that date.", { date })
+      : t("Pro stays on until the end of the billing period. Cancelling now stops the renewal after that."),
+    cancelled: (date: string | null) => date
+      ? tf("Cancelled. Pro stays on until {date}.", { date })
+      : t("Cancelled. Pro stays on until the end of the billing period."),
+  };
+}
+
 function dateLabel(iso: string | null | undefined): string | null {
   if (!iso) return null;
   const date = new Date(iso);
@@ -81,21 +120,23 @@ function dateLabel(iso: string | null | undefined): string | null {
 }
 
 /**
- * Cancels a paid Pro plan the way gloom.sh's cancel window does, in the same
- * three steps and with the same requests: why (the reason and a note, both
+ * Cancels a paid plan the way gloom.sh's cancel window does, in the same
+ * steps and with the same requests: why (the reason and a note, both
  * optional here as in the trial's warning), the one save offer the server has
- * for this subscription when it has one, then a plain confirmation with the
- * date Pro stays on to and the price it gives up. The offer is asked for as
- * the flow opens, so the second step never waits on it for long; one that
- * does not come counts as none, so nobody is held mid-cancel. Esc or Keep
- * leaves at any step with nothing sent.
+ * for this subscription when it has one, Plus instead of leaving when the
+ * server offers it to a Pro subscription, then a plain confirmation with the
+ * date the plan stays on to and the price it gives up. The offers are asked
+ * for as the flow opens, so the second step never waits on them for long; an
+ * answer that does not come counts as none, so nobody is held mid-cancel. Esc
+ * or Keep leaves at any step with nothing sent.
  */
 export async function cancelProAfterSteps(
   dialog: DialogApi,
-  plan: { currentPeriodEnd: string | null | undefined },
+  plan: { currentPeriodEnd: string | null | undefined; tier?: PaidCloudPlan },
   api: ProCancelApi,
   hooks: ProCancelHooks = {},
 ): Promise<ProCancelOutcome> {
+  const words = planCopy(plan.tier ?? "pro");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), OFFER_WAIT_MS);
   const offerLookup: Promise<CloudRetentionOfferAnswer | null> = api.retentionOffer(controller.signal).catch(() => {
@@ -104,17 +145,14 @@ export async function cancelProAfterSteps(
   });
   try {
     const date = dateLabel(plan.currentPeriodEnd);
-    const until = date
-      ? tf("Pro stays on until {date}.", { date })
-      : t("Pro stays on until the end of the billing period.");
     const answer = await confirmDialogWithAnswer(dialog, {
       closeOnClickOutside: false,
-      title: t("Cancel Pro?"),
-      body: [until],
+      title: words.title,
+      body: [words.until(date)],
       confirmLabel: t("Continue"),
-      cancelLabel: t("Keep Pro"),
+      cancelLabel: words.keep,
       confirmVariant: "primary",
-      footer: t("Enter continue · Tab note · Esc keep Pro"),
+      footer: words.reasonFooter,
       wrapButtons: true,
       question: {
         label: "What made you decide to cancel? (optional)",
@@ -137,7 +175,7 @@ export async function cancelProAfterSteps(
       const copy = offerCopy(found.offer, reason, offerDate ?? t("your next billing date"));
       const choice = await confirmDialogChoice(dialog, {
         closeOnClickOutside: false,
-        title: t("Cancel Pro?"),
+        title: words.title,
         body: copy.lines,
         confirmLabel: copy.accept,
         cancelLabel: t("Continue Cancellation"),
@@ -165,22 +203,50 @@ export async function cancelProAfterSteps(
       }
     }
 
+    // Plus instead of leaving: real-time data stays on, at Plus's price. Only the server offers it, to Pro alone.
+    if (found?.plusOffer) {
+      const price = priceWithPeriod(found.plusOffer.amount, found.plusOffer.interval);
+      const choice = await confirmDialogChoice(dialog, {
+        closeOnClickOutside: false,
+        title: words.title,
+        body: [
+          tf("Keep real-time quotes and news on Plus for {price}.", { price }),
+          t("Plus drops the research functions. The days left on Pro are credited to your next invoices."),
+        ],
+        ...(status ? { status: <Text fg={colors.textDim} wrapText>{status}</Text> } : {}),
+        confirmLabel: t("Move to Plus"),
+        cancelLabel: t("Continue Cancellation"),
+        confirmVariant: "primary",
+        footer: t("Enter move to Plus · n continue · Esc close"),
+        wrapButtons: true,
+      });
+      if (choice === null) return null;
+      if (choice === "confirm") {
+        hooks.onWorking?.(t("Moving..."));
+        try {
+          await api.moveToPlus(feedback);
+          return { kind: "saved", message: tf("Moved to Plus, {price}.", { price }) };
+        } catch (error) {
+          // The move was refused (the plan changed meanwhile): let them finish cancelling.
+          status = error instanceof Error && error.message ? error.message : t("The move to Plus could not be made.");
+        }
+      }
+    }
+
     const confirmed = await confirmDialog(dialog, {
       closeOnClickOutside: false,
-      title: t("Cancel Pro?"),
+      title: words.title,
       body: [
         ...(found?.keptPrice ? keptPriceLines(found.keptPrice) : []),
-        date
-          ? tf("Pro stays on until {date}. Cancelling now stops the renewal after that date.", { date })
-          : t("Pro stays on until the end of the billing period. Cancelling now stops the renewal after that."),
+        words.stops(date),
       ],
       ...(status ? { status: <Text fg={colors.textDim} wrapText>{status}</Text> } : {}),
       confirmLabel: t("Cancel Subscription"),
       cancelLabel: t("Keep My Subscription"),
       confirmVariant: "danger",
-      footer: t("y cancel · Enter or Esc keep Pro"),
+      footer: words.confirmFooter,
       wrapButtons: true,
-      // Keeping is the primary answer, as on gloom.sh: a stray Enter keeps Pro.
+      // Keeping is the primary answer, as on gloom.sh: a stray Enter keeps the plan.
       defaultAction: "cancel",
     });
     if (!confirmed) return null;
@@ -188,7 +254,7 @@ export async function cancelProAfterSteps(
     await api.cancel(feedback);
     return {
       kind: "cancelled",
-      message: date ? tf("Cancelled. Pro stays on until {date}.", { date }) : t("Cancelled. Pro stays on until the end of the billing period."),
+      message: words.cancelled(date),
     };
   } finally {
     clearTimeout(timer);

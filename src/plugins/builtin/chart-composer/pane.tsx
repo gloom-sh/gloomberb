@@ -1253,16 +1253,16 @@ function ChartComposerSurface({
     entry.source.kind === "security" && isMarketFieldId(entry.source.fieldId) ? [entry.source.instrument] : []
   )) : []), [delayFooter, spec.series]);
   const marketQuotes = useQuoteEntries(marketInstruments);
-  // Signed out no stream feeds a chart's quotes: without Pro the chart reads them once to know which are late.
-  const { hasProAccess } = usePlanAccess();
+  // Signed out no stream feeds a chart's quotes: without real-time access the chart reads them once to know which are late.
+  const { hasLiveAccess } = usePlanAccess();
   const marketQuoteKey = marketInstruments.map(buildQuoteKey).join("\u001f");
   useEffect(() => {
     const coordinator = getSharedMarketDataCoordinator();
-    if (hasProAccess || !coordinator) return;
+    if (hasLiveAccess || !coordinator) return;
     for (const instrument of marketInstruments) {
       void coordinator.loadQuote(instrument).catch(logFailure("chart-composer.pane", "Loading a chart quote failed"));
     }
-  }, [hasProAccess, marketQuoteKey]);
+  }, [hasLiveAccess, marketQuoteKey]);
   const quoteDelay = useQuoteDelayFooter(Array.from(marketQuotes.values(), resolveEntryData), "chart-delay");
   const dailyReadings = resolution.priceComparison ? [] : mixedDailyReadings(plottedSeries);
   const dailyReadingText = dailyReadings.map(({ text }) => text).join(" · ");

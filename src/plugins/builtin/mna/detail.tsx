@@ -143,7 +143,8 @@ export function MnaDealDetail({ id, seed, focused, width, height }: {
 }) {
   const colors = useThemeColors();
   const openFilingLink = useOpenFilingLink();
-  const pro = usePlanAccess().hasProAccess;
+  // Deals as they are announced: Plus and Pro. Free reads them late.
+  const pro = usePlanAccess().hasLiveAccess;
   const session = useResearchCloudSession();
   const { pinTicker } = usePluginTickerActions();
   const loader = useCallback(

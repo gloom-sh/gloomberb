@@ -2,11 +2,13 @@ export interface AccountProfile {
   id: string;
   email: string;
   emailVerified: boolean;
-  plan: "free" | "pro";
-  /** ISO timestamp when the free Pro trial ends; null once it has lapsed or was never started. */
+  plan: "free" | "plus" | "pro";
+  /** ISO timestamp when the free trial ends; null once it has lapsed or was never started. */
   trialEndsAt?: string | null;
-  /** Plan the server actually entitles right now, i.e. `plan` upgraded to "pro" while a trial is running. */
+  /** What servers from before Plus sent: "pro" for any plan in force, Plus included. */
   effectivePlan?: "free" | "pro";
+  /** The plan in force right now, a trial or a team's plan included. Older servers leave it out. */
+  tier?: "free" | "plus" | "pro";
   username: string | null;
   name: string;
   company: string | null;

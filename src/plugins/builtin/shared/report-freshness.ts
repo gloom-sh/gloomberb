@@ -8,7 +8,7 @@ import { indexLevelMarketState } from "../../../market-data/market/index-level";
 import { isOutsideFuturesProductHours } from "../../../market-data/market/futures-product-hours";
 import { barSizeFromGap, medianBarGap } from "../../../time-series/bar-spacing";
 import { apiClient } from "../../../api-client";
-import { CLOUD_NEWS_DELAY_HOURS, hasProAccess, type PlanAccessUser } from "../../../api-client/plan-rules";
+import { CLOUD_NEWS_DELAY_HOURS, hasLiveAccess, type PlanAccessUser } from "../../../api-client/plan-rules";
 import { savedCopyMark } from "../../../data/saved-copies";
 import { CLOUD_SOURCE, quotesSourceName, type BrokerNameOf } from "../../../market-data/quotes/export-identity";
 
@@ -163,7 +163,7 @@ export function quoteObservation(quote: Quote, now = Date.now()): QuoteFreshness
 /** Null when there is no known entitlement, rather than assuming Free. */
 export function cloudPlanRealtimeAccess(user: PlanAccessUser | null): boolean | null {
   if (!user) return null;
-  if (hasProAccess(user)) return true;
+  if (hasLiveAccess(user)) return true;
   return user.emailVerified === false || user.plan != null || user.effectivePlan != null ? false : null;
 }
 

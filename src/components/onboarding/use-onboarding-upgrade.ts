@@ -46,10 +46,10 @@ export function useOnboardingUpgrade({
   }, [appActive, progress.checkoutOpenedAt, stage]);
 
   useEffect(() => {
-    if (stage === "upgrade" && planAccess.hasProAccess) {
+    if (stage === "upgrade" && planAccess.hasLiveAccess) {
       saveProgressInBackground({ stage: "ready", accountStatus: "signed-in" });
     }
-  }, [planAccess.hasProAccess, saveProgressInBackground, stage]);
+  }, [planAccess.hasLiveAccess, saveProgressInBackground, stage]);
 
   const startUpgrade = useCallback(() => {
     void openUpgrade({
@@ -68,12 +68,12 @@ export function useOnboardingUpgrade({
   }, [billingInterval, openUpgrade, persistProgress, progress.accountStatus]);
 
   const primaryUpgradeAction = useCallback(() => {
-    if (planAccess.hasProAccess) {
+    if (planAccess.hasLiveAccess) {
       saveProgressInBackground({ stage: "ready", accountStatus: "signed-in" });
       return;
     }
     startUpgrade();
-  }, [planAccess.hasProAccess, saveProgressInBackground, startUpgrade]);
+  }, [planAccess.hasLiveAccess, saveProgressInBackground, startUpgrade]);
 
   const continueFree = useCallback(() => {
     saveProgressInBackground({ stage: "ready", accountStatus: progress.accountStatus });

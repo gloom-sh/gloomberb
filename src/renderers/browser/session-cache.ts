@@ -20,6 +20,6 @@ export function rememberBrowserSessionUser(storage: Pick<Storage, "setItem" | "r
     storage.removeItem(STORAGE_KEY);
     return;
   }
-  const { id, name, username, emailVerified, plan, effectivePlan, trialEndsAt } = user;
-  storage.setItem(STORAGE_KEY, JSON.stringify({ binding, user: { id, name, username, emailVerified, plan, effectivePlan, trialEndsAt } }));
+  const { id, name, username, emailVerified, plan, effectivePlan, tier, trialEndsAt } = user;
+  storage.setItem(STORAGE_KEY, JSON.stringify({ binding, user: { id, name, username, emailVerified, plan, effectivePlan, tier, trialEndsAt } }));
 }

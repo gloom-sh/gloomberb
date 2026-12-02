@@ -49,6 +49,7 @@ import type {
   CloudYearlyResult,
   CloudYearlyReview,
   CloudSyncSnapshotResponse,
+  PaidCloudPlan,
   PersistedAuthUser
 } from "./types";
 
@@ -559,6 +560,7 @@ class GloomApiClient {
       user.plan,
       // A trial starting or lapsing changes the stream entitlement without touching `plan`.
       user.effectivePlan,
+      user.tier,
     ].join(":");
   }
 
@@ -764,17 +766,39 @@ class GloomApiClient {
   }
 
   /**
-   * Creates a Stripe checkout session for Cloud Pro. `link` is a short link to
+   * Creates a Stripe checkout session for a Cloud plan, Pro when none is named. `link` is a short link to
    * the same checkout, to read or scan on another device, and the page the
    * browser opens: it leads through the server, which sees what the browser
    * carries (an invite link it opened). `url` is Stripe's page, which older
    * servers send alone. `lang` is the app's language, for the text the server
    * adds to the checkout page.
    */
-  async createCloudCheckout(returnTo?: string, interval: "month" | "year" = "month"): Promise<{ url: string; link?: string }> {
+  async createCloudCheckout(
+    returnTo?: string,
+    interval: "month" | "year" = "month",
+    plan: PaidCloudPlan = "pro",
+  ): Promise<{ url: string; link?: string }> {
     return this.request<{ url: string; link?: string }>("/stripe/checkout", {
       method: "POST",
-      body: JSON.stringify({ returnTo, interval, lang: getLanguage() }),
+      // Pro is what a server from before Plus sells whatever it is sent, so it is left unsaid.
+      body: JSON.stringify({ returnTo, interval, lang: getLanguage(), ...(plan === "plus" ? { plan } : {}) }),
+    });
+  }
+
+  /**
+   * Moves the account's own subscription to the other plan, on the billing
+   * interval it has. Moving up charges the difference for the days left;
+   * during a trial nothing is charged. Rejects with the server's reason when
+   * the subscription cannot move (no subscription, a declined card).
+   */
+  async switchCloudPlan(
+    plan: PaidCloudPlan,
+    /** Set when the move is taken in the cancel flow instead of cancelling: why they were leaving. */
+    leaving?: CloudCancelFeedback,
+  ): Promise<{ plan: PaidCloudPlan; interval: "month" | "year"; amount: number; trialing: boolean }> {
+    return this.request("/stripe/subscription/plan", {
+      method: "POST",
+      body: JSON.stringify(leaving ? { plan, source: "cancel_flow", ...cancelFeedbackBody(leaving) } : { plan, source: "plans" }),
     });
   }
 
@@ -903,11 +927,16 @@ class GloomApiClient {
       ...(options?.signal ? { signal: options.signal } : {}),
     });
     const kept = body?.keptPrice;
+    const plus = body?.plusOffer;
     return {
       ...parseRetentionOfferBase(body),
       keptPrice: kept && Number.isFinite(kept.amount) && Number.isFinite(kept.listAmount)
         && (kept.interval === "month" || kept.interval === "year")
         ? { amount: kept.amount, listAmount: kept.listAmount, interval: kept.interval }
+        : null,
+      // Plus instead of leaving; a server from before Plus sends none.
+      plusOffer: plus && Number.isFinite(plus.amount) && (plus.interval === "month" || plus.interval === "year")
+        ? { amount: plus.amount, interval: plus.interval }
         : null,
     };
   }

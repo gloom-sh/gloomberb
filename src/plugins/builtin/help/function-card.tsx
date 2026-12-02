@@ -12,7 +12,7 @@
  * command bar and F1 open it.
  */
 import { useEffect, useRef, type ReactNode } from "react";
-import { usePlanAccess } from "../../../api-client/plan-access";
+import { usePlanAccess, type CloudTier } from "../../../api-client/plan-access";
 import { functionDocsUrl, type FunctionFreshness, type FunctionHelpKey } from "../../../cli/pane-functions/function-help";
 import { keyHintWords } from "../../../components/ui/key-hint-words";
 import { requestFeedbackDialog } from "../../../components/feedback-dialog";
@@ -86,14 +86,19 @@ function KeysRow({ keys }: { keys: readonly FunctionHelpKey[] }) {
   );
 }
 
-function FreshnessRows({ data, pro }: { data: FunctionFreshness; pro: boolean }) {
+/**
+ * How fresh a function's data is on Free and on Pro, with the account's own
+ * plan marked. Plus reads some functions as Pro does and others as Free does,
+ * which the two columns cannot say, so neither is marked for it.
+ */
+function FreshnessRows({ data, plan }: { data: FunctionFreshness; plan: CloudTier }) {
   const colors = useThemeColors();
   if (data.free === data.pro) {
     return <Text fg={colors.text} wrapText>{`${t(data.free)} · ${t("every plan")}`}</Text>;
   }
   const plans = [
-    { plan: "Free", value: data.free, current: !pro },
-    { plan: "Pro", value: data.pro, current: pro },
+    { plan: "Free", value: data.free, current: plan === "free" },
+    { plan: "Pro", value: data.pro, current: plan === "pro" },
   ];
   return (
     <>
@@ -160,7 +165,7 @@ function FunctionHelpCard({ fn, dismiss, dialogId, width, compact = false, inApp
           )}
           {help?.data && (
             <CardRow label="Data">
-              <FreshnessRows data={help.data} pro={access.hasProAccess} />
+              <FreshnessRows data={help.data} plan={access.tier} />
             </CardRow>
           )}
           {help && help.bloomberg.length > 0 && (

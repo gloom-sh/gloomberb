@@ -8,7 +8,8 @@ export type ChatApiSession = {
   username?: string | null;
   name?: string | null;
   emailVerified?: boolean | null;
-  plan?: "free" | "pro";
+  plan?: "free" | "plus" | "pro";
+  tier?: "free" | "plus" | "pro";
 };
 
 export function getSessionIdentity(user: ChatSessionUser | null): string {
@@ -21,6 +22,7 @@ export function sessionUserFromApiSession(session: ChatApiSession): ChatSessionU
     username: session.username ?? session.name ?? "account",
     emailVerified: !!session.emailVerified,
     plan: session.plan,
+    ...(session.tier ? { tier: session.tier } : {}),
   };
 }
 

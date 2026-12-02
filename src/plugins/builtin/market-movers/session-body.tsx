@@ -69,7 +69,7 @@ export function SessionMoversBody(props: {
   const [denied, setDenied] = useState(false);
   const deny = useCallback(() => setDenied(true), []);
   // A refusal is about the plan the account had then; a new plan asks again.
-  useEffect(() => setDenied(false), [access.signedIn, access.emailVerified, access.hasProAccess]);
+  useEffect(() => setDenied(false), [access.signedIn, access.emailVerified, access.tier]);
   const entitled = !proOnly || (access.emailVerified && access.hasProAccess && !denied);
   // Behind a wall the footer still carries the index summary; the list registers its own.
   usePaneFooter("market-movers-wall", () => (
@@ -88,8 +88,8 @@ export function SessionMoversBody(props: {
       />
     );
   }
-  // A new plan reads the list again: live with Pro, a delay before without.
-  return <SessionMoversTable key={access.hasProAccess ? "pro" : "free"} {...props} onDenied={proOnly ? deny : undefined} />;
+  // A new plan reads the list again: live with Plus or Pro, a delay before without.
+  return <SessionMoversTable key={access.tier} {...props} onDenied={proOnly ? deny : undefined} />;
 }
 
 function SessionMoversTable({ view, session, focused, width, summaryQuotes, liveStreaming, onDenied }: {

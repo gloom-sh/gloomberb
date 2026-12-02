@@ -802,7 +802,7 @@ A zero or negative price is kept for a futures instrument. For any other instrum
 
 **Layout.** **US Stocks** groups the 500 largest US stocks into sector blocks (biggest top left) and industries. Names too small to draw, and the few without a sector, sit in **Other** at the bottom right. Hovering a tile shows its name, move, price, market cap and volume. **US ETFs** is the same map without sectors. **Names** draws the largest 100, 150 or 500 names (default) on US Stocks, and up to 160 on US ETFs.
 
-**Live streaming.** With it on, colors follow the quote stream, largest names first, real-time with Pro and delayed otherwise (the footer says `live`, `mixed` or `polling`).
+**Live streaming.** With it on, colors follow the quote stream, largest names first, real-time with Plus or Pro and delayed otherwise (the footer says `live`, `mixed` or `polling`).
 
 - In the pre-market and after hours a streaming name shows that session's move from the regular close, marked `PM` or `AH`.
 - Names outside the stream follow a snapshot refreshed every 15 seconds with Pro while the regular session trades, otherwise fifteen minutes behind and refreshed each minute.
@@ -828,7 +828,7 @@ An open theme in `THEM` and the Members tab of `MEMB` add two entries to the pan
 
 #### News, Congress and bond tools
 
-Free news is delayed by 12 hours, including when signed out. `gloom fn TOP` and `gloom news --feed latest` report the delay separately from the newest story's publication time. When access is unknown, the report does not guess the delay or call the feed live.
+Free news is delayed by 12 hours, including when signed out; Plus and Pro read it as it is published. `gloom fn TOP` and `gloom news --feed latest` report the delay separately from the newest story's publication time. When access is unknown, the report does not guess the delay or call the feed live.
 
 News rows credit the article's publisher and open its original URL. The managed news feed includes only articles whose publisher and original link can be verified, and custom RSS and Atom feeds use each item's source when supplied. If a feed fails, News keeps any available stories and shows the failure in its footer.
 
@@ -1237,7 +1237,7 @@ While the US market is shut (weekends, exchange holidays, and the night between 
 
 Prices come from one shared stream, and a symbol shown in several panes is subscribed once. Rows on screen and the selected symbol update about 4 times a second in the terminal and about 10 on desktop and web, everything else about once a second. Minimizing or hiding the app pauses streams and polling, and plans that cap streamed symbols spend them on the rows in view.
 
-Signed out or on Free, Gloom Cloud's stock and options quotes are 15 minutes behind (crypto is real-time). Futures are delayed on every plan: 10 minutes on CME Group's exchanges (CME, CBOT, NYMEX, COMEX) and 20 on ICE Futures U.S. (coffee, sugar, cocoa, cotton, orange juice). The status bar says so once, `◷ 15m delayed`, and a click on it starts Pro; each pane whose prices are late has a yellow clock in its footer (`◷15m` in the terminal), its tooltip saying how late. A price outside a pane footer, such as a quote's headline, carries the clock and `15m` itself only while the status bar is hidden. The header's market never carries it.
+Signed out or on Free, Gloom Cloud's stock and options quotes are 15 minutes behind (crypto is real-time); Plus and Pro read them as they trade. Futures are delayed on every plan: 10 minutes on CME Group's exchanges (CME, CBOT, NYMEX, COMEX) and 20 on ICE Futures U.S. (coffee, sugar, cocoa, cotton, orange juice). The status bar says so once, `◷ 15m delayed`, and a click on it opens the plans on Plus (see [Plus and Pro](#plus-and-pro)); each pane whose prices are late has a yellow clock in its footer (`◷15m` in the terminal), its tooltip saying how late. A price outside a pane footer, such as a quote's headline, carries the clock and `15m` itself only while the status bar is hidden. The header's market never carries it.
 
 What moves while you watch:
 
@@ -2462,11 +2462,19 @@ Signed in, your layouts, settings, portfolios and watchlists sync between your d
 
 Signing out pauses sync and keeps unsynced edits for your next sign-in to the same account, including after restarting the app. Signing into a different account starts by merging its cloud workspace. If a sign-in is interrupted, sync stays paused while the app automatically retries session validation; uploads resume only after the account is confirmed.
 
+### Plus and Pro
+
+Gloom Cloud has two paid plans. Plus is the free terminal in real time: US stock, ETF and options quotes as they trade, the news wire and the X feed as they are published, deals as they are announced, and a daily allowance of Ask Gloom questions and MCP tool calls. Pro adds the research functions (earnings calls, options flow and the rest of what the app marks Pro), alerts on research searches, every MCP tool and the REST API. `ACM` > Pro compares Free, Plus and Pro row by row, marks the plan you are on and, on Free, gives both prices.
+
+- **Upgrading from Free.** A delay clock, a Pro function's upgrade button and `UPGRADE` open one sheet with both plans: `↑`/`↓` picks Plus or Pro, `←`/`→` monthly or yearly, and the lines under them say what that plan adds, what today costs and when the first charge lands. It opens on Plus from a delay and on Pro from a research function. Enter opens checkout in your browser for the plan and billing you picked; the app waits and turns the plan on when checkout is done.
+- **From Plus to Pro.** On Plus the same buttons open **Move to Pro**. It says Pro's price for your billing interval and what is charged before anything changes: the card on file pays the difference for the days left on Plus now, and Pro's price from the next bill. During a trial the trial runs on unchanged and nothing is charged until it ends. Enter moves the subscription, with no second checkout; Esc or **Not now** leaves it on Plus.
+- **On Plus, a Pro function** shows what it shows on Free: its preview and the upgrade button. Prices from venues that are delayed on every plan stay delayed.
+
 **Invite a friend.** `ACM` > Pro shows your invite link with **Copy**, and the panes you share carry it too. Each friend who starts paying for Pro through it earns you a free Pro month, up to three; the row counts them.
 
 **An unpaid Pro invoice.** `ACM` > Pro shows a Payment row when your personal subscription is past due, including when a team still gives you Pro. **Pay invoice** opens the current invoice in your browser to complete payment or use another card. A failed or unavailable payment page stays on that row instead of starting a new subscription. The row clears when your account refreshes after payment.
 
-**Cancel Pro.** While your own paid Pro plan renews, `ACM` > Pro has **Cancel Pro** beside Manage Pro. It asks what gloom.sh's cancel window asks, in the same steps: why you are cancelling (a reason and a note, both optional), the one offer your plan can still get when it has one, then a confirmation with the date Pro stays on to and, when you pay less than a new subscriber, the price you give up. Nothing changes until you confirm; Keep, Esc or Enter on the last step keeps Pro. Cancelling stops the renewal: Pro stays on to the end of the period you paid for, and the Plan line then says until when. A trial has **Cancel Trial** instead, and Pro through a team is the team's to cancel. The billing portal that Manage Pro opens updates your card, invoices and plan, and says where to cancel.
+**Cancel Pro.** While your own paid Pro plan renews, `ACM` > Pro has **Cancel Pro** beside Manage Pro. It asks what gloom.sh's cancel window asks, in the same steps: why you are cancelling (a reason and a note, both optional), the one offer your plan can still get when it has one, then a confirmation with the date Pro stays on to and, when you pay less than a new subscriber, the price you give up. Nothing changes until you confirm; Keep, Esc or Enter on the last step keeps Pro. Cancelling stops the renewal: Pro stays on to the end of the period you paid for, and the Plan line then says until when. A Plus plan has **Cancel Plus** there, with the same steps, and **Manage Plus** for the billing portal, since its first button is **Upgrade to Pro**. When a Pro subscription can move to Plus, the flow offers it before the confirmation: **Move to Plus** keeps real-time quotes and news at Plus's price instead of cancelling, drops the research functions, and credits the days left on Pro to your next invoices; **Continue Cancellation** goes on to the confirmation. A trial has **Cancel Trial** instead, and Pro through a team is the team's to cancel. The billing portal that Manage Pro opens updates your card, invoices and plan, and says where to cancel.
 
 **Switch to yearly billing.** When you pay for Pro monthly at the list price, `ACM` > Pro shows a Yearly row with the yearly price and what it saves against twelve monthly payments. **Review Yearly** shows the exact charge before anything is paid: the yearly price from today to your next yearly billing date, the credit for the rest of the month you already paid, any tax or account credit, the total due today and the renewal. Nothing is charged until you press **Pay … and Switch**; **Not Now** or Esc closes the review. Your billing date stays the same, so the first yearly charge covers today up to it and every renewal after is the full yearly price. If your bank asks to confirm the payment, or the card is declined, you stay on monthly billing and the row links to the invoice to finish it; an unpaid switch is dropped after about a day. The row is not shown for trials, teams, discounted or other prices, or a subscription set to cancel.
 
@@ -2474,7 +2482,7 @@ Signing out pauses sync and keeps unsynced edits for your next sign-in to the sa
 
 `MCP` opens a short setup for the [Gloom MCP server](https://gloom.sh/docs/mcp) (typing mcp, claude, codex or cursor in the command bar finds it too, and so does `ACM` > Advanced > Assistants (MCP), which needs you signed in). Pick the client and copy its one command or config with `c` or Copy. From the command line, `gloom fn DOCS MCP` prints the same setup.
 
-Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Pro) and fills it into every snippet. On Windows, pick Codex (PowerShell), which sets the key the PowerShell way and keeps the command on one line:
+Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Plus or Pro) and fills it into every snippet. On Plus the server answers a set of its tools, with a daily allowance of calls; Pro has every tool. On Windows, pick Codex (PowerShell), which sets the key the PowerShell way and keeps the command on one line:
 
 ```powershell
 $env:GLOOM_MCP_KEY="gloom_mcp_..."
