@@ -66,6 +66,11 @@ input::placeholder, textarea::placeholder { color: var(--gloom-placeholder); opa
   -webkit-user-select: text;
   user-select: text;
 }
+/* A logo tile's initial (LogoInitial) stands in for a picture beside the name
+   it stands for, so it is drawn and never written: generated content is in
+   none of the page's text, and the name reads as it is to a capture's rows
+   and to Ask Gloom's reading of a pane. */
+[data-gloom-role="logo-initial"]::before { content: attr(data-gloom-initial); }
 button, [data-gloom-interactive="true"] { cursor: pointer; }
 /* Ghost and secondary buttons are clear and take the hover fill, a translucent
    wash that reads the same on the sidebar, a pane body and the status bar;

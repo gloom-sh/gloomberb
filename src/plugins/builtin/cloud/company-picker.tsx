@@ -29,7 +29,7 @@ import { Button } from "../../../components/ui/button";
 import { cardSurfaceStyle } from "../../../components/ui/card";
 import { TextField, fieldFrameStyle } from "../../../components/ui/fields";
 import { ListView, type ListViewItem } from "../../../components/ui/list-view";
-import { logoInitialStyle } from "../../../components/ui/logo-mark";
+import { LogoInitial } from "../../../components/ui/logo-mark";
 import { t, tf } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
 import { useShortcut } from "../../../react/input";
@@ -179,12 +179,8 @@ function LogoTile({ symbol, assetCategory, size }: { symbol: string; assetCatego
     overflow: "hidden",
     backgroundColor: "var(--gloom-hover-fill)",
   } as const;
-  // The letter is a stand-in for a picture, set as every logo tile's initial is on a tile this tall.
-  const letter = (
-    <Text fg={colors.textMuted} attributes={TextAttributes.BOLD} style={logoInitialStyle(size / cellHeightPx)}>
-      {symbol.charAt(0)}
-    </Text>
-  );
+  // The letter is a stand-in for a picture, drawn as every logo tile's initial is on a tile this tall.
+  const letter = <LogoInitial name={symbol} tileRows={size / cellHeightPx} fg={colors.textMuted} />;
   if (!src) {
     return <Box alignItems="center" justifyContent="center" style={tile}>{letter}</Box>;
   }

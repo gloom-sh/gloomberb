@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { Dispatch } from "react";
+import { Window } from "happy-dom";
+import { createElement, type Dispatch, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../core/state/app/state";
 import type { PluginRegistry } from "../plugins/registry";
 import { createDefaultConfig } from "../types/config";
@@ -9,7 +11,12 @@ import { createAppRemoteController } from "./controller";
 import type { CapturePane, PaneScreenshotRequest } from "./pane-screenshot";
 import type { RemoteControlSchema, RemoteUiNodeSnapshot } from "./types";
 import { createRemoteUiRegistry, type RemoteUiNodeRegistration, type RemoteUiRegistry } from "./semantic-tree";
-import { semanticTableFor } from "../cli/rendered-table-rows";
+import { readRenderedTableRows, semanticTableFor } from "../cli/rendered-table-rows";
+import { CompanyLogo, CompanyLogoMark } from "../components/company-logo";
+import { WebBox } from "../renderers/dom/host/box";
+import { WebImageSurface } from "../renderers/dom/host/image-surface";
+import { WebText } from "../renderers/dom/host/text";
+import { UiHostProvider, type RendererHost, type UiHost } from "../ui/host";
 import { SECURITY_DESCRIPTION_SEARCH } from "../core/state/app/command-bar-launch";
 
 /** What custom views can read here: MOST (a list, no argument) and QQ (tickers, no flags). */
@@ -958,4 +965,28 @@ test("a rendered view reads the tab on screen, not one kept mounted behind it", 
     .toEqual(["Ratio", "TTM Q3 FY26", "FY2025", "FY2024", "FY2023", "FY2022"]);
   // A drawn table whose node is not in the tree reads its own headers.
   expect(semanticTableFor("ui:gone", 0, everyTable)).toBeNull();
+});
+
+test("a rendered view reads a company's name as it is, without the initial its logo tile shows", () => {
+  // The desktop and web host, down to what a logo tile is made of.
+  const ui = { kind: "desktop-web", capabilities: { nativePaneChrome: true }, Box: WebBox, Text: WebText, ImageSurface: WebImageSurface } as unknown as UiHost;
+  const drawn = (tile: ReactElement) => renderToStaticMarkup(createElement(UiHostProvider, { ui, renderer: {} as RendererHost }, tile));
+  const name = "Apimeds Pharmaceuticals US, Inc.";
+  // A name cell and a research header as drawn before the logo has loaded, and for a company with none: the tile shows the initial.
+  const page = new Window().document;
+  page.body.innerHTML = `
+    <div data-gloom-role="data-table-row" data-gloom-row-key="APUS:XASE">
+      <div data-gloom-role="data-table-cell">
+        <span aria-hidden="true" data-gloom-role="data-table-leading">${drawn(createElement(CompanyLogoMark, { symbol: "APUS", name }))}</span>
+        <span>${name}</span>
+      </div>
+    </div>
+    <header>${drawn(createElement(CompanyLogo, { symbol: "APUS", name }))}</header>`;
+
+  // As text, the letter was read as the start of the name (`A Apimeds Pharmaceuticals US, Inc.`), and a replay built from such a capture drew it twice.
+  const { rows } = readRenderedTableRows(page.body as unknown as Element, 0, [{ id: "name", label: "NAME" }], () => true);
+  expect(rows.map((row) => row.cells.map((cell) => cell.text))).toEqual([[name]]);
+  expect(page.querySelector("header")?.textContent?.trim()).toBe("");
+  // Both tiles did draw their initial: it is generated content, in none of the page's text.
+  expect(Array.from(page.querySelectorAll('[data-gloom-role="logo-initial"]'), (letter) => letter.getAttribute("data-gloom-initial"))).toEqual(["A", "A"]);
 });
