@@ -24,6 +24,8 @@ const NATIVE_FULL_LEAD_COLUMNS = 110;
 
 /** The most cells an alert's rule takes in its chip; a longer one is cut with an ellipsis. */
 const MAX_ALERT_RULE_COLUMNS = 26;
+/** The fewest cells a chip of words is cut to when it is the only one and has no room whole (`Alert · TSLA…`). */
+const MIN_CUT_CHIP_COLUMNS = 16;
 
 type MoveItem = Extract<SinceLastVisitItem, { kind: "move" }>;
 
@@ -58,6 +60,8 @@ function namedChip(item: Exclude<SinceLastVisitItem, MoveItem>): Extract<StripCh
 interface TerminalFit {
   lead: string;
   chips: number;
+  /** The first chip is cut to this many cells: it is a chip of words, alone and without room whole. */
+  firstColumns?: number;
   /** Hide says its key. */
   hideKey: boolean;
   turnOff: boolean;
@@ -68,7 +72,8 @@ interface TerminalFit {
  * short lead), Hide and one item always stay: a move without its date would
  * read as the day's. Turn off stays next, as long as an item fits beside it
  * (the command bar's Since Last Visit has it too); then as many items as fit,
- * in order; then Hide's key; then the lead in full.
+ * in order; then Hide's key; then the lead in full. A first item of words
+ * with no room whole (a long alert rule) is cut to the room there is.
  */
 function fitTerminalStrip(
   width: number,
@@ -76,8 +81,9 @@ function fitTerminalStrip(
   chipColumns: readonly number[],
   hideColumns: { withKey: number; bare: number },
   turnOffColumns: number,
+  firstCutColumns: number | null,
 ): TerminalFit {
-  const fit = (option: Omit<TerminalFit, "chips">): TerminalFit => {
+  const fit = (option: Omit<TerminalFit, "chips">): TerminalFit & { room: number } => {
     // One cell of padding at each edge, a gap after the lead and before each action.
     let room = width - 2 - displayWidth(option.lead) - GAP
       - GAP - (option.hideKey ? hideColumns.withKey : hideColumns.bare)
@@ -88,7 +94,7 @@ function fitTerminalStrip(
       room -= columns;
       chips += 1;
     }
-    return { ...option, chips };
+    return { ...option, chips, room };
   };
   const withTurnOff = [
     fit({ lead: fullLead, hideKey: true, turnOff: true }),
@@ -98,7 +104,9 @@ function fitTerminalStrip(
   const whole = withTurnOff.find((option) => option.chips === chipColumns.length);
   if (whole) return whole;
   const most = withTurnOff.reduce((best, option) => (option.chips > best.chips ? option : best));
-  return most.chips > 0 ? most : fit({ lead: shortLead, hideKey: false, turnOff: false });
+  if (most.chips > 0) return most;
+  const { room, ...bare } = fit({ lead: shortLead, hideKey: false, turnOff: false });
+  return firstCutColumns != null && room >= firstCutColumns ? { ...bare, chips: 1, firstColumns: room } : bare;
 }
 
 /**
@@ -163,9 +171,10 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
       chips.map((chip) => displayWidth(chipText(chip)) + TICKER_BADGE_CHROME_WIDTH),
       { withKey: terminalButtonColumns(hideButton), bare: terminalButtonColumns(bareHideButton) },
       terminalButtonColumns(turnOffButton),
+      chips[0]?.kind === "named" ? MIN_CUT_CHIP_COLUMNS : null,
     );
 
-  const chipNodes = chips.slice(0, fit.chips).map((chip) => {
+  const chipNodes = chips.slice(0, fit.chips).map((chip, index) => {
     if (chip.kind === "move") {
       return (
         <TickerBadge
@@ -195,7 +204,11 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
             linkKey={`since-last-visit:${chip.key}`}
           />
         ) : (
-          <TerminalPaneLinkChip content={content} width={displayWidth(chip.text) + TICKER_BADGE_CHROME_WIDTH - 1} onOpen={() => strip.open(chip.item)} />
+          <TerminalPaneLinkChip
+            content={content}
+            width={(index === 0 && fit.firstColumns ? fit.firstColumns : displayWidth(chip.text) + TICKER_BADGE_CHROME_WIDTH) - 1}
+            onOpen={() => strip.open(chip.item)}
+          />
         )}
       </Box>
     );

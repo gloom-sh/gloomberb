@@ -312,7 +312,8 @@ export function reportsSince(
   if (candidates.length === 0) return [];
   const found: VisitReport[] = [];
   for (const listing of listings) {
-    const named = canonicalTickerKey(listing.symbol, listing.exchange);
+    // A vendor's suffix names its venue itself (0700.HK); a bare key by its saved venue (AAA on ASX).
+    const named = boardKey(listing.symbol).includes(":") ? listing.symbol : canonicalTickerKey(listing.symbol, listing.exchange);
     let newest: (typeof candidates)[number] | null = null;
     for (const candidate of candidates) {
       if (boardRowOf(candidate.row, named) && (!newest || candidate.at > newest.at)) newest = candidate;

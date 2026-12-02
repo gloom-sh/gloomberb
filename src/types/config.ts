@@ -429,9 +429,10 @@ export interface AppConfig {
    */
   headerMarket?: HeaderMarketChoice;
   /**
-   * The strip above the layout that says what moved in the user's portfolios
-   * and watchlists since their last visit. `false` turns it off; absent means
-   * on. Kept on this machine only.
+   * The strip above the layout that names the alerts that went off, the
+   * earnings reported and what moved in the user's portfolios and watchlists
+   * since their last visit. `false` turns it off; absent means on. Kept on
+   * this machine only.
    */
   sinceLastVisit?: boolean;
 }
