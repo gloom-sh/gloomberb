@@ -1889,7 +1889,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Run the [desktop installer](/download/desktop). If SmartScreen says \"Windows protected your PC\", click **More info**, then **Run anyway**. With Smart App Control on, use [term.gloom.sh](https://term.gloom.sh) instead."
+     "text": "Run the [desktop installer](/download/desktop). If SmartScreen says \"Windows protected your PC\", click **More info**, then **Run anyway**. If Smart App Control blocks it, use [term.gloom.sh](https://term.gloom.sh) instead."
     },
     {
      "type": "paragraph",
@@ -2302,13 +2302,19 @@
     "dividends",
     "import positions",
     "broker CSV",
+    "ISIN",
     "Fidelity",
     "Schwab",
     "Vanguard",
     "E*TRADE",
-    "Merrill"
+    "Merrill",
+    "DEGIRO",
+    "BoursoBank",
+    "comdirect",
+    "Consorsbank",
+    "ING"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-01",
    "blocks": [
     {
      "type": "image",
@@ -2351,11 +2357,37 @@
     {
      "type": "list",
      "items": [
-      "Download your positions page as a CSV. Fidelity, Schwab, Vanguard, E*TRADE and Merrill exports work, as does any table with symbol and quantity columns.",
+      "Download your positions page as a CSV or Excel file. Exports from these brokers are recognised:"
+     ],
+     "ordered": true
+    },
+    {
+     "type": "list",
+     "items": [
+      "US: Fidelity, Schwab, Vanguard, E*TRADE and Merrill.",
+      "Europe: DEGIRO (Portfolio), BoursoBank, comdirect and Consorsbank (Depotübersicht) and ING (Depotbewertung)."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Any other table works too, Saxo, Bourse Direct and Fortuneo included, when it has a symbol or ISIN column and a quantity column. Headers can be in English, French, German, Italian, Spanish or Dutch, and numbers written `1.234,56` or `1 234,56`."
+    },
+    {
+     "type": "list",
+     "items": [
       "In `PF`, open the pane menu (`.` or the `...` button) and choose **Import Positions…**.",
       "Check the preview, choose a new portfolio, **Merge** or **Replace**, then **Import**."
      ],
-     "ordered": true
+     "ordered": true,
+     "start": 2
+    },
+    {
+     "type": "paragraph",
+     "text": "A holding named by ISIN goes to the listing on the exchange the file names, else the one in its currency, else the company's home listing. When the file leaves several possible, the preview lists it under **Choose a listing**: press **Choose listings…** (`c`) to pick one or skip it."
+    },
+    {
+     "type": "paragraph",
+     "text": "Trade Republic, Scalable Capital and Revolut export only transactions, not holdings, so their files are refused. Put your holdings in a table with ISIN and Quantity columns and import that."
     },
     {
      "type": "heading",
@@ -4683,7 +4715,7 @@
     "DRIP",
     "reinvest"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-01",
    "blocks": [
     {
      "type": "code",
@@ -4722,11 +4754,11 @@
     },
     {
      "type": "code",
-     "code": "# preview, nothing saved\ngloom portfolio import positions.csv --dry-run\ngloom portfolio import positions.csv --name Fidelity --merge\n# a manager's latest 13F, as weights\ngloom portfolio import --13f 0001067983"
+     "code": "# preview, nothing saved\ngloom portfolio import positions.csv --dry-run\ngloom portfolio import positions.csv --name Fidelity --merge\n# a DEGIRO export: the listing of a fund it names by ISIN\ngloom portfolio import Portfolio.csv --listing IE00B4L5Y983=IWDA:AMS\n# a manager's latest 13F, as weights\ngloom portfolio import --13f 0001067983"
     },
     {
      "type": "paragraph",
-     "text": "`--replace` also removes holdings the file does not list."
+     "text": "`--replace` also removes holdings the file does not list. When an ISIN in the file trades in several places and the file does not say where, the output lists its listings; pass the one you hold with `--listing`, once per ISIN."
     },
     {
      "type": "heading",
