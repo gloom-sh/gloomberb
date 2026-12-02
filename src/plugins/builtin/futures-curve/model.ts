@@ -347,6 +347,11 @@ export function futuresCurvePrices(data: Pick<FuturesCurvePayload, "contracts" |
   };
 }
 
+function lookbackCurvePrices(ghost: FuturesCurvePayload["ghosts"][number]) {
+  const asOf = newestQuote(ghost.points.filter((row) => row.price != null));
+  return { asOf, points: ghost.points.map((row) => row.asOf === asOf ? row : { ...row, price: null, asOf: null }) };
+}
+
 export function futuresCurveSeries(data: FuturesCurvePayload, palette?: CurvePalette, horizon = DEFAULT_CURVE_HORIZON, now = Date.now()): CurveSeries[] {
   const curve = futuresCurvePrices(data);
   const points = charted(curve.points, horizon, now);
@@ -358,11 +363,10 @@ export function futuresCurveSeries(data: FuturesCurvePayload, palette?: CurvePal
     style: curve.basis === "settle" ? "line" : "points", points: points.map(point),
   },
   ...data.ghosts.map((ghost) => {
-    const points = charted(ghost.points, horizon, now);
-    const asOf = newestQuote(points.filter((row) => row.price != null));
+    const { points, asOf } = lookbackCurvePrices(ghost);
     return {
       id: ghost.label, label: asOf ? ghost.label : `${ghost.label} unavailable`, asOf, color: palette?.ghosts[ghost.label], chartVisible: ghost.label !== "1Y",
-      points: points.map((row) => point(row.asOf === asOf ? row : { ...row, price: null, asOf: null })),
+      points: charted(points, horizon, now).map(point),
     };
   })];
 }
@@ -372,17 +376,15 @@ export type CurveContractChanges = ReadonlyMap<string, Readonly<Record<CurveLook
 
 /**
  * How far each contract moved since the week- and month-back curves, by
- * symbol: the price it is shown at less its close then, a settlement against
- * a settlement for a month with no trade since (curveShownPrice). A leg
- * missing either side stays null rather than reading as no move.
+ * symbol, using the same prices as the plot. A leg missing either side
+ * stays null rather than reading as no move.
  */
 export function curveContractChanges(data: FuturesCurvePayload): CurveContractChanges {
-  const past = new Map(data.ghosts.map((ghost) => [ghost.label, new Map(ghost.points.map((point) => [point.symbol, point.price]))]));
-  return new Map(data.contracts.map((row) => {
-    const shown = curveShownPrice(row, data);
+  const past = new Map(data.ghosts.map((ghost) => [ghost.label, new Map(lookbackCurvePrices(ghost).points.map((point) => [point.symbol, point.price]))]));
+  return new Map(futuresCurvePrices(data).points.map((row) => {
     const change = (label: CurveLookback) => {
       const then = past.get(label)?.get(row.symbol);
-      return shown == null || then == null ? null : shown - then;
+      return row.price == null || then == null ? null : row.price - then;
     };
     return [row.symbol, { "1W": change("1W"), "1M": change("1M") }];
   }));
@@ -944,12 +946,6 @@ export function curveInterestDate(row: Pick<FuturesContract, "openInterest" | "o
   return row.openInterestAsOf ?? "n/a";
 }
 
-/** The contract table's price for changes: settlement when it has not traded since, else its last trade. */
-function curveShownPrice(row: Pick<FuturesContract, "price" | "settlement" | "asOf">,
-  data: Pick<FuturesCurvePayload, "source" | "settlementDate">): number | null {
-  return curveSettleShown(row, data) ? row.settlement ?? null : row.price;
-}
-
 /**
  * The live curve with every Change on the basis its table states: the last
  * trade less the settlement in the Settle column. The source's session change
@@ -1071,8 +1067,8 @@ export function archivedFuturesCurve(root: string, curve: FuturesCurveAsOfPayloa
   const ghosts = (["1W", "1M"] as const).map((label) => {
     const past = lookbacks[label];
     return { label, requestedDate: curveLookbackDate(curve.date, label === "1W" ? 7 : 30), asOf: past?.asOf ?? null,
-      points: past ? past.contracts.flatMap((row) => row.expiration
-        ? [{ symbol: row.symbol, expiration: expiration(row)!, price: row.price, asOf: rowDate(row, archivedRowStale(row, past)) }] : []) : [] };
+      points: past ? past.contracts.flatMap((row) => row.expiration && row.settled === true && !archivedRowStale(row, past)
+        ? [{ symbol: row.symbol, expiration: expiration(row)!, price: row.price, asOf: row.tradeDate }] : []) : [] };
   });
   const outsideDelivery = contracts.filter((row) => !row.inDelivery);
   const useVolume = outsideDelivery.every((row) => row.openInterest == null) && outsideDelivery.some((row) => !row.stale && row.volume != null);

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { FuturesCurveAsOfPayload } from "../../../api-client/futures-curve";
-import { archivedFuturesCurve, curvePrice, curveRootForTicker, curveSettleBehind, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
+import { archivedFuturesCurve, curveContractChanges, curvePrice, curveRootForTicker, curveSettleBehind, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
 
 test("archived carry skips delivery and thin months and never changes the pair to find comparable prices", () => {
   const date = "2026-12-01";
@@ -34,6 +34,14 @@ test("archived carry skips delivery and thin months and never changes the pair t
   expect(prices.points[4]).toMatchObject({ price: null, asOf: null });
   expect(futuresCurveSeries(live, undefined, "all")[0]!.points.map((point) => point.value)).toEqual(prices.points.map((point) => point.price));
   expect(futuresCurveSeries({ ...live, settlementDate: null }, undefined, "all")[0]).toMatchObject({ label: "Last trades", style: "points" });
+  live.ghosts[0]!.points = [
+    { ...prices.points[2]!, price: 3600, asOf: "2026-11-24" }, { ...prices.points[4]!, price: 3610, asOf: "2026-11-24" },
+    { ...prices.points[5]!, price: 3630, asOf: "2026-11-23" },
+  ];
+  const changes = curveContractChanges(live);
+  expect(changes.get("GCG27")?.["1W"]).toBeCloseTo(27.7);
+  expect(changes.get("GCJ27")?.["1W"]).toBeNull();
+  expect(changes.get("GCM27")?.["1W"]).toBeNull();
 });
 
 test("routes curve-only contracts without making a bare security ticker a future", () => {

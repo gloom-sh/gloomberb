@@ -233,13 +233,8 @@ function changeDecimals(quote: Quote, contract: FuturesContract): number {
   return contract.tick || Number.isFinite(quote.price) ? priceDecimals(quote.previousClose ?? quote.price, contract) : 2;
 }
 
-function exportedFuturesFigure(value: number, quote: Quote, contract: FuturesContract): Pick<DataTableCell, "value" | "reportValueUnit"> {
-  const tick = treasuryFuturesTick(contract.code);
-  const decimals = tick == null ? changeDecimals(quote, contract) : tickDecimals(tick);
-  return {
-    value: Number(value.toFixed(decimals)),
-    reportValueUnit: tick != null ? "% of par" : minorUnitSign(quote.currency) ? "c" : quote.currency,
-  };
+function futuresFigureUnit(quote: Quote, contract: FuturesContract): string {
+  return treasuryFuturesTick(contract.code) != null ? "% of par" : minorUnitSign(quote.currency) ? "c" : quote.currency;
 }
 
 function formatContractChange(quote: Quote, contract: FuturesContract): string {
@@ -279,7 +274,7 @@ export function renderFuturesCell(
         formatChange: (quoted) => formatContractChange(quoted, contract) });
       if (!quote || typeof cell.value !== "number") return cell;
       const kind = futuresClosePriceKind(contract, quote, options?.now);
-      return { ...cell, ...exportedFuturesFigure(cell.value, quote, contract), text: kind ? `${cell.text} ${kind}` : cell.text };
+      return { ...cell, reportValueUnit: futuresFigureUnit(quote, contract), text: kind ? `${cell.text} ${kind}` : cell.text };
     }
     case "priceKind":
       return { text: quote && !isBoardRowLoading(state) && Number.isFinite(quote.price) ? futuresClosePriceKind(contract, quote, options?.now) ?? MISSING_VALUE : MISSING_VALUE };
@@ -331,9 +326,11 @@ export function renderFuturesCell(
     case "change": {
       const cell = renderQuoteBoardCell("change", state, { formatPrice: (quoted) => formatContractPrice(quoted, contract),
         formatChange: (quoted) => formatContractChange(quoted, contract) });
-      // The JSON and CSV carry the move at the precision the cell shows it, never a difference's float noise.
       const shown = state?.quote && !isBoardRowLoading(state) ? boardHeadlineQuote(state.quote) : null;
-      return shown && Number.isFinite(shown.change) ? { ...cell, ...exportedFuturesFigure(shown.change, shown, contract) } : cell;
+      if (!shown || !Number.isFinite(shown.change)) return cell;
+      const tick = treasuryFuturesTick(contract.code);
+      const decimals = tick == null ? changeDecimals(shown, contract) : tickDecimals(tick);
+      return { ...cell, value: Number(shown.change.toFixed(decimals)), reportValueUnit: futuresFigureUnit(shown, contract) };
     }
     case "status":
       // A contract that trades Globex's whole day reads open from the reopen, not from the first print its feed shows.
