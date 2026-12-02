@@ -229,18 +229,20 @@ export const UI_AUDIT_MEASURE = (scope: string | null) => `(() => {
     return { x: round(x), y: round(y), width: round(right - x), height: round(bottom - y), whole: right - x >= r.width - 1 && bottom - y >= r.height - 1 };
   };
 
-  // Text.
+  // Text. A logo tile's initial is drawn as generated content, in no text node (LogoInitial): it is measured by its element.
   const groups = new Map();
   const seen = new Set();
-  const walker = document.createTreeWalker(scopeEl, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(scopeEl, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const text = node.textContent;
-    const el = node.parentElement;
+    const initial = node.nodeType === 1 && node.getAttribute("data-gloom-role") === "logo-initial" ? node : null;
+    if (node.nodeType === 1 && !initial) continue;
+    const text = initial ? initial.getAttribute("data-gloom-initial") : node.textContent;
+    const el = initial ?? node.parentElement;
     if (!text || !text.trim() || !el || el.closest("script, style, noscript")) continue;
     const range = document.createRange();
     range.selectNodeContents(node);
     const clip = clipOf(el);
-    const rects = [...range.getClientRects()].filter((q) => q.width > 0 && q.height > 0 && q.bottom > clip.top + 1 && q.top < clip.bottom - 1 && q.right > clip.left + 1 && q.left < clip.right - 1);
+    const rects = [...(initial ?? range).getClientRects()].filter((q) => q.width > 0 && q.height > 0 && q.bottom > clip.top + 1 && q.top < clip.bottom - 1 && q.right > clip.left + 1 && q.left < clip.right - 1);
     if (!rects.length || !visible(el)) continue;
     const region = regionOf(el);
     const R = region.name === "pane-body" && body ? B : region.box.getBoundingClientRect();
