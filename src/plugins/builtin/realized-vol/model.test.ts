@@ -79,8 +79,9 @@ describe("realized-volatility projection", () => {
     expect(step.verifiedCloses[0]).toBe(step.bars.at(-1)!);
     const verified = projectRealizedVolatility([...complete, friday], { ...nvda, quote, now: sunday });
     expect(verified.formingNote).toBeNull();
-    expect(verified.closeNote).toBe("regular-session close price verified (not full daily bars)");
-    expect(realizedVolatilityCloseFooter(verified).flatMap(({ parts }) => parts.map(({ text }) => text))).toEqual([verified.closeNote]);
+    const closeNote = "regular-session close price verified (not full daily bars)";
+    expect(verified.closeNote).toBe(closeNote);
+    expect(realizedVolatilityCloseFooter(verified).flatMap(({ parts }) => parts.map(({ text }) => text))).toEqual([closeNote]);
     expect(verified.history.at(-1)).toEqual(closeOnly);
     const closes = [...complete, closeOnly];
     for (const row of verified.cone) expect(row.current).toBeCloseTo(realizedVolatility(closes, row.window)!, 12);
