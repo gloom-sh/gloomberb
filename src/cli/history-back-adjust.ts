@@ -1,4 +1,6 @@
 import type { PricePoint } from "../types/financials";
+import { tickDecimals } from "../market-data/futures-board";
+import { maxDrawdown } from "../utils/max-drawdown";
 import { historyRolls, type HistoryRoll, type HistoryRow } from "./history-rows";
 
 /**
@@ -41,51 +43,63 @@ const round = (value: number) => Math.round(value * 1e8) / 1e8;
  * traded. The gap is read on the roll's own bar from the outgoing contract's
  * close that day (`closes(from)`); where it has none, on the bar before from
  * the incoming contract's close. Volumes are left alone. A roll neither
- * contract's bars can price is left as traded and listed in `unstitched`;
- * the rolls after it are still closed.
+ * contract's bars can price ends the comparable span. Bars before that
+ * span, including bars with no contract attribution, stay as traded.
  */
 export function backAdjustHistory<Row extends Pick<HistoryRow, "date" | "open" | "high" | "low" | "close" | "contract" | "roll">>(
   rows: readonly Row[],
   method: BackAdjustMethod,
   closes: (contract: string) => ContractCloses | undefined,
-): { rows: Row[]; rolls: StitchedRoll[]; unstitched: HistoryRoll[] } {
+  tick?: number,
+): { rows: Row[]; rolls: StitchedRoll[]; unstitched: HistoryRoll[]; from: string | null } {
   const day = (row: Row) => row.date.slice(0, 10);
+  const quantize = tick && Number.isFinite(tick) && tick > 0
+    ? (value: number) => Number((Math.round(value / tick) * tick).toFixed(tickDecimals(tick)))
+    : round;
   const stitched: StitchedRoll[] = [];
   const unstitched: HistoryRoll[] = [];
+  let start = rows.findLastIndex((row) => !row.contract) + 1;
   for (const roll of historyRolls(rows)) {
     const at = rows.findIndex((row) => row.date === roll.date);
     const own = rows[at]!;
     const before = rows[at - 1];
     const outgoing = closes(roll.from)?.get(day(own));
     const incoming = before ? closes(roll.to)?.get(day(before)) : undefined;
-    if (own.close != null && outgoing != null) {
-      stitched.push({ ...roll, on: day(own), fromClose: outgoing, toClose: own.close, adjustment: gap(method, outgoing, own.close) });
-    } else if (before?.close != null && incoming != null) {
-      stitched.push({ ...roll, on: day(before), fromClose: before.close, toClose: incoming, adjustment: gap(method, before.close, incoming) });
-    } else {
+    const stitch = (on: string, from: number | null | undefined, to: number | null | undefined): StitchedRoll | null => {
+      if (from == null || to == null) return null;
+      const fromClose = quantize(from);
+      const toClose = quantize(to);
+      if (method === "ratio" && (fromClose <= 0 || toClose <= 0)) return null;
+      return { ...roll, on, fromClose, toClose, adjustment: method === "ratio" ? toClose / fromClose : quantize(toClose - fromClose) };
+    };
+    const priced = stitch(day(own), outgoing, own.close) ?? (before ? stitch(day(before), before.close, incoming) : null);
+    if (priced) stitched.push(priced);
+    else {
       unstitched.push(roll);
+      start = Math.max(start, at);
     }
   }
+  const from = rows[start]?.date ?? null;
+  const rolls = from ? stitched.filter((roll) => roll.date > from) : [];
   // Newest first: each roll moves every price before it, on top of the rolls after it.
   let shift = method === "ratio" ? 1 : 0;
-  let next = stitched.length - 1;
-  const adjusted = new Array<Row>(rows.length);
-  for (let index = rows.length - 1; index >= 0; index--) {
+  let next = rolls.length - 1;
+  const adjusted = [...rows];
+  for (let index = rows.length - 1; index >= start; index--) {
     const row = rows[index]!;
-    while (next >= 0 && row.date < stitched[next]!.date) {
-      shift = method === "ratio" ? shift * stitched[next]!.adjustment : shift + stitched[next]!.adjustment;
+    while (next >= 0 && row.date < rolls[next]!.date) {
+      shift = method === "ratio" ? shift * rolls[next]!.adjustment : shift + rolls[next]!.adjustment;
       next--;
     }
-    const move = (price: number | null) => price == null ? null : round(method === "ratio" ? price * shift : price + shift);
-    adjusted[index] = (method === "ratio" ? shift === 1 : shift === 0) ? row
-      : { ...row, open: move(row.open), high: move(row.high), low: move(row.low), close: move(row.close) };
+    if (next === rolls.length - 1) continue;
+    const move = (price: number | null) => price == null ? null : quantize(method === "ratio" ? price * shift : price + shift);
+    adjusted[index] = { ...row, open: move(row.open), high: move(row.high), low: move(row.low), close: move(row.close) };
   }
-  return { rows: adjusted, rolls: stitched, unstitched };
+  return { rows: adjusted, rolls, unstitched, from };
 }
 
-function gap(method: BackAdjustMethod, outgoing: number, incoming: number): number {
-  // A ratio stays whole: rounded, it would move every price it scales.
-  return method === "ratio" ? incoming / outgoing : round(incoming - outgoing);
+export function backAdjustedDrawdown(rows: readonly Pick<HistoryRow, "date" | "close">[], from: string | null) {
+  return from == null ? null : maxDrawdown(rows.filter((row) => row.date >= from));
 }
 
 /**
@@ -99,24 +113,25 @@ export function stitchedRollsNote(
   symbol: string,
   method: BackAdjustMethod,
   rolls: readonly StitchedRoll[],
-  namedFrom: string | null = null,
+  from: string | null = null,
   unstitched: readonly HistoryRoll[] = [],
   unserved: ReadonlySet<string> = new Set(),
 ): string {
-  const unnamed = namedFrom ? ` Bars before ${namedFrom.slice(0, 10)} name no contract, so a roll before then is left as traded.` : "";
+  const span = from ? ` The comparable span starts ${from.slice(0, 10)}; earlier bars are as traded and excluded from drawdown.`
+    : " No continuous span of attributed bars reaches the last bar; drawdown is unavailable.";
   const left = unstitched.map((roll) => {
     const missing = [roll.from, roll.to].filter((contract) => unserved.has(contract));
-    const why = missing.length > 0 ? `the source served no bars of ${missing.join(" or ")}` : `neither contract has a close on ${roll.date.slice(0, 10)} or the bar before`;
+    const why = missing.length > 0 ? `the source served no bars of ${missing.join(" or ")}` : "no usable overlap in the two contracts’ closes on that day or the bar before";
     return ` ${roll.from} to ${roll.to} on ${roll.date.slice(0, 10)} is left as traded: ${why}.`;
   }).join("");
   if (rolls.length === 0) {
-    return unstitched.length > 0 ? `${symbol} is not back-adjusted.${left}${unnamed}` : `${symbol} did not roll in the bars shown: nothing to back-adjust.${unnamed}`;
+    return `${symbol} has no stitched rolls in the comparable span.${left}${span}`;
   }
   const listed = rolls.map((roll) => {
     const amount = method === "ratio" ? `x${roll.adjustment.toFixed(6)}` : `${roll.adjustment >= 0 ? "+" : ""}${roll.adjustment}`;
     return `${roll.from} to ${roll.to} on ${roll.date.slice(0, 10)} (${amount}${roll.on !== roll.date.slice(0, 10) ? `, read on ${roll.on}` : ""})`;
   });
   return `${symbol} back-adjusted by ${method === "ratio" ? "ratio" : "difference"} at ${rolls.length === 1 ? "its roll" : `${rolls.length} rolls`}: `
-    + `${listed.join("; ")}. Every price before a roll is ${method === "ratio" ? "scaled by" : "moved by"} the gap between the two contracts that day; `
-    + `the newest contract's prices are as traded.${left}${unnamed}`;
+    + `${listed.join("; ")}. Within that span, prices before a stitched roll are ${method === "ratio" ? "scaled by the close ratio" : "moved by the close difference"}; `
+    + `the newest contract's prices are as traded.${left}${span}`;
 }

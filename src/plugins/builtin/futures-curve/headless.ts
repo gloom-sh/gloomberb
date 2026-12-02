@@ -10,6 +10,7 @@ import { curveReportFreshness, basisSpotSymbol, BASIS_CONVENTION, blankBasisNote
 import { COMMODITIES_VIEW_STATE } from "../commodities-energy/view-state";
 import { dayFirstEntries } from "../shared/day-entries";
 import { knownGapMessage } from "../../../cli/known-gaps";
+import { futuresCurvePrices } from "./model";
 
 /** The root a report shows when none is given. */
 const DEFAULT_ROOT = "ES";
@@ -27,7 +28,7 @@ const basisValue = (value: number | null) => value == null ? null : Number(value
  * settlement session (a past curve's settled rows have no separate trade).
  * `change` is `price` less `settlement`; `noTradeSince` dates the settlement
  * a contract has not traded since, whose change is therefore blank, and
- * `settleShown` the one it is shown and plotted at (no trade since, or none
+ * `settleShown` the one it is shown at in the table (no trade since, or none
  * at all). `openInterestAsOf` is the session the open interest counts, a day
  * or so before the trade in `asOf`; null when the server cannot date it. A crypto
  * root adds the basis: the spot in the minute of `price`'s trade and that
@@ -247,11 +248,19 @@ export const futuresCurveHeadless: HeadlessPaneDefinition<"bundle"> = {
       annualizedRollYield: data.slope.annualizedRollYield == null ? null : Number(data.slope.annualizedRollYield.toFixed(2)),
       percentile: rank(data.slope.percentile), rollPercentile: rank(data.slope.rollPercentile), [SKIPPED_FIELD]: data.slope.skippedSymbols ?? [] };
     const spreadFormats = { ...ROLL_YIELD_FORMAT, ...thirtySecondsFormat(root, "value") };
+    const plotted = futuresCurvePrices(data);
+    const curve = { ...plotted, points: plotted.points.map((point) => ({ ...point, price: curveRoundedPrice(point.price, root), basis: plotted.basis })) };
     // The status line names the contracts a partial curve lacks, not just that it is partial.
     const incompleteDetail = data.status === "available" ? null : curveIncompleteDetail(data);
     return {
       freshness,
       sections: [
+        { title: "Curve", columns: [
+          { key: "symbol", header: "Contract", format: contractCodeFormat },
+          { key: "expiration", header: "Expiry", textFormat: (value) => formatDay(String(value)) },
+          { key: "price", header: "Curve Price", align: "right", textFormat: (value) => curvePrice(typeof value === "number" ? value : null, root) },
+          { key: "basis", header: "Curve Basis" }, { key: "asOf", header: "Curve As Of", literalHeader: true },
+        ], ...unit ? { unit } : {}, rowAsOfKey: "asOf", rows: curve.points },
         { title: "Contracts", columns: contractColumns(root, data.settlementDate ?? null, columnOptions),
           textColumns: contractColumns(root, data.settlementDate ?? null, { ...columnOptions, text: true }),
           ...unit ? { unit } : {},
@@ -269,7 +278,7 @@ export const futuresCurveHeadless: HeadlessPaneDefinition<"bundle"> = {
       // The notes read their days first in the text; JSON and CSV keep them in ISO.
       ...(notes.length ? { notes, textNotes: notes.map((note) => formatDaysInText(note)) } : {}),
       ...(incompleteDetail ? { incompleteDetail } : {}),
-      metadata: { ...data, quoteUnit: unit, ...(spot && bases ? { spot, basisBlankedUnpaired: unpairedContractCount(bases.values()) } : {}),
+      metadata: { ...data, quoteUnit: unit, curve, ...(spot && bases ? { spot, basisBlankedUnpaired: unpairedContractCount(bases.values()) } : {}),
         ...(spotPremium ? { spotPremium } : {}), ...(args.argument ? {} : { defaultArgument: DEFAULT_ROOT }),
         ...(notices.length ? { notices } : {}),
         complete: data.status === "available", percentileBasis: "Same-contract observations within one year; actual sample start/end retained" },
