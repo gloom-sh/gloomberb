@@ -3364,9 +3364,9 @@ async function runFinancials(rawArgs: string[], ctx: Parameters<CliCommandDef["e
     const financials = view === "statements" ? loaded
       : await withBalanceSheetRate(await atReportTtmRate(loaded, createBaseConverter(market.dataProvider, "USD")), market.fxHistory ?? apiClient);
     // A trailing yield is measured from the cash history as DVD measures it, a forward yield dated ahead names the
-    // declared distribution it annualizes (not in JSON), and one whose dividend stopped says so; read beside the listing notes.
+    // distribution it annualizes if confirmed, and one whose dividend stopped says so; read beside the listing notes.
     const distributions = view === "statements" ? null : loadDividendDistributions(
-      market.dataProvider, listing.request, financials, { declared: ctx.cliOptions.format !== "json" });
+      market.dataProvider, listing.request, financials);
     // A fund's facts: its bond figures beside its distribution yield, and whether fn ETF has any to point to.
     const fundVenue = financials.quote?.tradingExchangeName || listing.request.exchange || financials.quote?.listingExchangeName || financials.quote?.exchangeName;
     const fundFacts = view === "statements" ? null : loadReportFundFacts(listing.request.symbol, fundVenue, financials, listing.saved);

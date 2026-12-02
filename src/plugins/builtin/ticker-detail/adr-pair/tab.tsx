@@ -5,7 +5,7 @@ import {
 } from "../../../../components";
 import { useFxRateObservations, useQuoteEntry } from "../../../../market-data/hooks";
 import { resolveEntryData } from "../../../../market-data/selectors";
-import { listingDepositaryPair, spotFromUsdValue } from "../../../../market-data/depositary-pair";
+import { spotFromUsdValue } from "../../../../market-data/depositary-pair";
 import { heldCurrencyUnit } from "../../../../utils/currency-units";
 import type { TickerResearchTabProps } from "../../../../types/plugin";
 import { Box } from "../../../../ui";
@@ -39,8 +39,7 @@ function renderCell(row: AdrPairInputRow, column: DataTableColumn): DataTableCel
  */
 export function AdrPairResearchTab({ width, height, focused }: TickerResearchTabProps) {
   const { symbol, ticker, financials } = usePaneTicker();
-  const directory = useDirectoryDepositaryPair(ticker?.metadata.ticker ?? symbol,
-    ticker?.metadata.exchange || financials?.quote?.listingExchangeName, !listingDepositaryPair(financials));
+  const directory = useDirectoryDepositaryPair(symbol, ticker, financials);
   const legs = adrPairLegs(financials, ticker, symbol, directory.pair);
   // Both legs through the quote path, so each is read alike whichever side the pane is on.
   const ownEntry = useQuoteEntry(ticker?.metadata.ticker ?? symbol, ticker);

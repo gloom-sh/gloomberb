@@ -33,6 +33,7 @@ import { runPaneFunction } from "./pane-functions";
 import { DEFAULT_CLI_OPTIONS } from "./options";
 import { formatDistributionAmount } from "../utils/format";
 import { forwardDividendBasis } from "../utils/forward-dividend";
+import { dividendYearAmounts } from "../plugins/builtin/research/event-charts";
 import { withBridgeAtMarketCap } from "../market-data/quotes/regular-session-valuation";
 import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
 
@@ -50,13 +51,19 @@ test("the enterprise value note reconciles to the same yen cap as the grid", () 
 test("yen distributions keep fractional split adjustments without giving every row their precision", () => {
   expect(formatDistributionAmount(117, "JPY")).toBe("¥117");
   expect(formatDistributionAmount(16.666668, "JPY")).toBe("¥16.6667");
-  expect(formatDistributionAmount(0.5, "USD")).toBe("$0.50");
+  const yen = dividendYearAmounts([{ total: 117 }, { total: 16.666668 }], "JPY");
+  expect([yen.total(117), yen.amount(117), yen.total(16.666668), yen.amount(16.666668)])
+    .toEqual(["117", "¥117", "16.6667", "¥16.6667"]);
+  const dollars = dividendYearAmounts([{ total: 1.94 }, { total: 2.0425 }, { total: 1234.5 }], "USD");
+  expect([dollars.total(1.94), dollars.total(2.0425), dollars.total(1234.5), dollars.amount(1.94)])
+    .toEqual(["1.9400", "2.0425", "1234.5000", "$1.9400"]);
 });
 
 test("a future dividend date is not a declaration on its own", () => {
   const asOf = "2027-03-30";
   const options = { currency: "JPY", now: new Date("2026-12-02") };
-  expect(forwardDividendBasis(asOf, options)).toBe("annualized from the forecast distribution, ex 2027-03-30");
+  expect(forwardDividendBasis(asOf, options)).toBe("annualized from the next distribution, ex 2027-03-30");
+  expect(forwardDividendBasis(asOf, { ...options, declared: [] })).toBe("annualized from the forecast distribution, ex 2027-03-30");
   expect(forwardDividendBasis(asOf, { ...options, declared: [{ exDate: asOf, amount: 70, payDate: "2027-06-08" }] }))
     .toBe("annualized from the declared ¥70 payable 2027-06-08, ex 2027-03-30");
   expect(forwardDividendBasis("2026-09-29", options)).toBe("latest distribution annualized, as of 2026-09-29");

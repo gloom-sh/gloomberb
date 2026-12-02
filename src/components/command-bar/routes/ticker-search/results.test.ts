@@ -4,7 +4,7 @@ import { buildTickerSearchCandidates } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { orderListResults } from "../../list/model";
 import { exactMatchAfterCommands } from "../../view-model";
-import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, isThreeLetterTickerQuery, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
 import { createTestTicker } from "../../../../test-support/ticker";
 
@@ -20,20 +20,18 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
   };
 }
 
-test.each([["FXC", "FX Cross Rates"], ["TOP", "Top News"], ["NEW", "New Window"], ["OIL", "Oil Prices"], ["ASK", "Ask Gloom"]])(
-  "%s runs the exact function before its colliding listing",
+test.each([["FXC", "FX Cross Rates"], ["CAT", "Series Catalog"], ["GE", "P/E Across Tickers"], ["HP", "Price History"], ["BR", "Brokers"], ["G", "Chart"], ["CMP", "Compare"]])(
+  "%s runs the literal listing before its colliding function",
   (symbol, label) => {
     const shortcut = { ...resultItem("function", label, "", "command"), category: "Functions", shortcutQuery: symbol };
     const ticker = resultItem("listing", symbol, "NASDAQ", "search");
     const alias = { ...resultItem("alias", "CL=F", "NYMEX", "search"), category: "Exact Match" };
-    expect(isThreeLetterTickerQuery(symbol)).toBe(true);
-    expect(isThreeLetterTickerQuery(symbol.toLowerCase())).toBe(false);
-    expect(mergeShortcutTickerResults(symbol, [alias, ticker], [shortcut]).map((row) => row.id)).toEqual(["function", "listing"]);
+    const otherVenue = resultItem("other-venue", `${symbol}:TSX`, "TSX", "search");
+    expect(orderListResults(mergeShortcutTickerResults(symbol, [alias, ticker, otherVenue], [shortcut]), { sectionOrder: "ranked" })
+      .map((row) => row.id)).toEqual(["listing", "function", "other-venue"]);
     expect(mergeShortcutTickerResults(symbol, [ticker], [{ ...shortcut, disabled: true }])[0]?.id).toBe("listing");
     expect(mergeShortcutTickerResults(symbol, [alias], [shortcut])).toEqual([shortcut]);
-    expect(orderListResults(mergePlainRootTickerResults(symbol, [ticker], [shortcut]), {
-      categoryPriorities: exactMatchAfterCommands(),
-    }).map((row) => row.id)).toEqual(["function", "listing"]);
+    expect(wordNamesCommand(symbol, [shortcut])).toBe(false);
     const lowercase = symbol.toLowerCase();
     expect(wordNamesCommand(lowercase, [shortcut])).toBe(true);
     expect(orderListResults(mergePlainRootTickerResults(lowercase, [ticker], [shortcut]), {

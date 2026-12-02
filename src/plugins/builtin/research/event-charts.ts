@@ -1,12 +1,14 @@
 import type { DividendAction } from "../../../types/financials";
 import { INCOMPLETE_DISTRIBUTIONS } from "../../../market-data/fund-actions";
 import { publishedDividend } from "../../../market-data/price-adjustments";
-import { MISSING_VALUE } from "../../../utils/format";
+import { heldCurrencyUnit } from "../../../utils/currency-units";
+import { distributionAmountsDigits, formatDistributionAmount, MISSING_VALUE } from "../../../utils/format";
 import { EPS_BASIS_UNCONFIRMED, epsBasisShort, NO_CONSENSUS, quarterLabel, type EpsBasisName } from "../shared/earnings-report";
 import { nextReportOf, quarterName, type EventRow } from "./event-model";
 
 /** How many reported quarters the Earnings chart and table show; EE and ERN have the older ones. */
 const EARNINGS_QUARTERS = 12;
+const YEAR_TOTAL_DIGITS = 4;
 
 /** One quarter of the Earnings view: a reported one, or the next one with its consensus alone. */
 export interface EarningsQuarter {
@@ -277,6 +279,14 @@ export function dividendYears(dividends: readonly DividendAction[], today: strin
 }
 
 /** What a year's row says beside its figures: no payment, amounts not summed, paid so far, a special, as published, a split. */
+export function dividendYearAmounts(years: readonly Pick<DividendYear, "total">[], currency: string) {
+  const yen = heldCurrencyUnit(currency).currency === "JPY";
+  const places = (values: readonly number[]) => Math.min(YEAR_TOTAL_DIGITS, distributionAmountsDigits(values, currency || "USD"));
+  const digits = yen ? undefined : places(years.flatMap((year) => year.total == null ? [] : [year.total]));
+  const total = (value: number) => value.toFixed(digits ?? places([value]));
+  return { total, amount: currency ? (value: number) => formatDistributionAmount(value, currency, digits) : total };
+}
+
 export function dividendYearDetail(year: DividendYear): string {
   const paid = year.mixedBasis ? `${year.payments} payments on different bases, not summed`
     : year.total == null

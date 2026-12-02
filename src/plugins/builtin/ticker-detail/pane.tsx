@@ -56,7 +56,7 @@ import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { ResearchTradeWorkspace } from "../broker-trading/dock";
 import { tickerAlertMenuItems } from "./alert-menu";
 import { useCrossListingTabPresence, useDirectoryDepositaryPair } from "./adr-pair/ah";
-import { listingDepositaryPair } from "../../../market-data/depositary-pair";
+import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
 
 const TICKER_RESEARCH_TAB_COMMIT_DELAY_MS = 120;
 /** A tab counts as viewed once it stays open this long, not when h/l passes over it. */
@@ -227,8 +227,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     ticker?.metadata.ticker ?? symbol,
     ticker?.metadata.exchange || financials?.quote?.listingExchangeName,
   );
-  const directoryPair = useDirectoryDepositaryPair(ticker?.metadata.ticker ?? symbol,
-    ticker?.metadata.exchange || financials?.quote?.listingExchangeName, !listingDepositaryPair(financials));
+  const directoryPair = useDirectoryDepositaryPair(symbol, ticker, financials);
   const collectionTickerCount = useAppSelector((state) => getCollectionTickerCount(state, collectionId));
   const collectionName = useAppSelector((state) => getCollectionName(state, collectionId));
 
@@ -286,10 +285,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     });
   // `gloom fn DES ARCC --tab x` opens on a tab the ticker has, or fails naming the ones it has: an id no tab has at
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
-  const missingTab = !paneSettings.hideTabs && !!ticker && !crossListing.loading && !directoryPair.loading && optionsOffer !== "pending"
+  const registeredTab = matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name),
+    aliases: researchTabNames(tab.id, tab.name, Object.values(tab.instrumentNames ?? {})) })), committedActiveTabId);
+  const waitingForPair = registeredTab?.value === ADR_PAIR_TAB_ID && (crossListing.loading || directoryPair.loading);
+  const missingTab = !paneSettings.hideTabs && !!ticker && !waitingForPair && optionsOffer !== "pending"
     && !matchOptionChoice(tabChoices, committedActiveTabId)
-    && (financials != null || !matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name),
-      aliases: researchTabNames(tab.id, tab.name, Object.values(tab.instrumentNames ?? {})) })), committedActiveTabId));
+    && (financials != null || !registeredTab);
   useRemoteUiNode(missingTab ? {
     role: "report-failure",
     label: "No such tab",

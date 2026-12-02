@@ -15,10 +15,10 @@ import {
 } from "../../helpers";
 import type { ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
-import { commandShortcutQuery, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
+import { commandShortcutQuery, isBareCapitalCode, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
-import { isNamedListingRow, isThreeLetterTickerQuery } from "../ticker-search/results";
+import { isNamedListingRow } from "../ticker-search/results";
 
 export function rootEnterSelection({
   query, renderedQuery, intent, highlighted, navigated, searchPending, resolveTyped,
@@ -32,10 +32,10 @@ export function rootEnterSelection({
   resolveTyped: (query: string) => ResultItem | null;
 }): { selected?: ResultItem; typed: boolean; listingHighlighted: boolean; wait: boolean } {
   const queryChanged = query !== renderedQuery;
-  if (queryChanged && isThreeLetterTickerQuery(query)) {
+  if (queryChanged && isBareCapitalCode(query)) {
     return { typed: false, listingHighlighted: false, wait: true };
   }
-  if (!highlighted && !navigated && searchPending && isThreeLetterTickerQuery(query)) {
+  if (!highlighted && !navigated && searchPending && isBareCapitalCode(query)) {
     return { typed: false, listingHighlighted: false, wait: true };
   }
   const tickerArgument = intent.kind !== "none" && intent.argKind === "ticker" ? intent.argText : null;

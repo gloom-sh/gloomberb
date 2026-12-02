@@ -10,14 +10,14 @@ import type { CommandBarCategoryPriorities } from "../../view-model";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
-import { isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
+import { isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel } from "./results";
 import { useRootProviderSearch } from "./provider-search";
 import { isProviderResultItem } from "./search-providers";
 import { buildRootShortcutFeedback } from "./shortcut-feedback";
-import { commandShortcutQuery, type ShortcutIntent } from "./shortcuts";
+import { commandShortcutQuery, isBareCapitalCode, type ShortcutIntent } from "./shortcuts";
 import { clampIndex } from "../../../../utils/math";
 import { homeMarketVenue, systemTimeZone } from "../../../../market-data/market/header-market";
 
@@ -244,8 +244,9 @@ export function useCommandBarRootRuntime({
   const rootSecurityDescriptionArg = activeMatch?.command.id === "security-description" && activeMatch.arg.length >= 1
     ? (endsInLegalForm(activeMatch.arg) ? null : readTerminalListingCode(activeMatch.arg)?.key) ?? readNearMissListing(activeMatch.arg)?.symbol ?? activeMatch.arg
     : null;
-  const shortcutTickerQuery = !currentRoute && isThreeLetterTickerQuery(rootQuery)
-    && (activeMatch || rootShortcutIntent.kind !== "none") ? rootQuery.trim() : null;
+  const shortcutTickerQuery = !currentRoute && isBareCapitalCode(rootQuery)
+    && ((rootShortcutIntent.kind !== "none" && rootQuery.trim() === rootShortcutIntent.prefix)
+      || (isThreeLetterTickerQuery(rootQuery) && (activeMatch || rootShortcutIntent.kind !== "none"))) ? rootQuery.trim() : null;
   // Free text that no prefix claims also goes to symbol search, so "nvidia"
   // finds NVDA without the backtick. Skipped when a local row already carries
   // that exact name, since an "Exact Match" symbol would otherwise outrank it.
@@ -410,13 +411,15 @@ export function useCommandBarRootRuntime({
   const rootGhostSuffix = rootGhostCompletion && rootGhostCompletion.startsWith(rootQuery)
     ? rootGhostCompletion.slice(rootQuery.length)
     : null;
-  const rootShortcutFeedback = useMemo(() => buildRootShortcutFeedback({
+  const listingLeadsShortcut = shortcutTickerQuery !== null && (rootSymbolAnswerPending ||
+    (orderedRootResults[0] != null && isLiteralTickerResult(orderedRootResults[0], shortcutTickerQuery)));
+  const rootShortcutFeedback = useMemo(() => listingLeadsShortcut ? null : buildRootShortcutFeedback({
     activeCollectionId,
     activeTickerSymbol,
     currentRoute,
     rootShortcutIntent,
     state,
-  }), [activeCollectionId, activeTickerSymbol, currentRoute, rootShortcutIntent, state]);
+  }), [activeCollectionId, activeTickerSymbol, currentRoute, listingLeadsShortcut, rootShortcutIntent, state]);
 
   return {
     activeMatch,

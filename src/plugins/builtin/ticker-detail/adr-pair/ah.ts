@@ -2,13 +2,15 @@ import { useCallback } from "react";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useFxRateObservations, useQuoteEntry } from "../../../../market-data/hooks";
 import { resolveEntryData } from "../../../../market-data/selectors";
-import { issuerDepositaryPair, pairPriceInput } from "../../../../market-data/depositary-pair";
+import { issuerDepositaryPair, listingDepositaryPair, pairPriceInput } from "../../../../market-data/depositary-pair";
 import {
   ahListingKey, ahPairOf, ahPairSide, ahSpotFromUsdValues, compareAhPair, compareDSharePair,
   type AhComparison, type AhPair, type DShareComparison,
 } from "../../../../market-data/ah-pair";
-import type { Quote } from "../../../../types/financials";
-import { canonicalExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
+import type { Quote, TickerFinancials } from "../../../../types/financials";
+import type { TickerRecord } from "../../../../types/ticker";
+import { kindFromListingSyntax, resolveTickerInstrumentKind } from "../../../../tickers/instrument-kind";
+import { canonicalExchange, isUsEquityExchange, isUsOtcVenue, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { useAssetData } from "../../../runtime";
 
 /** Venues where China multi-class shares (A, H, and CEINEX D shares) trade. */
@@ -18,13 +20,18 @@ const AH_FX = ["CNY", "HKD"];
 const AD_FX = ["CNY", "EUR"];
 const AHD_FX = ["CNY", "HKD", "EUR"];
 
-export function useDirectoryDepositaryPair(symbol: string | null | undefined, exchange: string | null | undefined, enabled: boolean) {
+export function useDirectoryDepositaryPair(symbol: string | null | undefined, ticker: TickerRecord | null | undefined, financials: TickerFinancials | null | undefined) {
   const data = useAssetData();
+  const listing = ticker?.metadata.ticker ?? symbol;
+  const exchange = financials?.quote?.listingExchangeName || ticker?.metadata.exchange || financials?.quote?.exchangeName
+    || (listing ? parsePublicTickerKey(listing).exchange : undefined);
   const loader = useCallback(
-    () => data!.getIssuerListings!(symbol!, exchange ?? undefined, { related: true }),
-    [data, symbol, exchange],
+    () => data!.getIssuerListings!(listing!, exchange ?? undefined, { related: true }),
+    [data, listing, exchange],
   );
-  const reads = enabled && !!symbol && !!data?.getIssuerListings;
+  const reads = !!listing && !!exchange && !!financials && !!data?.getIssuerListings
+    && !isUsEquityExchange(exchange) && !isUsOtcVenue(exchange) && !kindFromListingSyntax(listing, exchange)
+    && resolveTickerInstrumentKind(ticker, financials) === "equity" && !listingDepositaryPair(financials);
   const { data: issuer, loading } = useAsyncResource(reads ? loader : null);
   return { pair: reads ? issuerDepositaryPair(issuer) : null, loading: reads && loading };
 }

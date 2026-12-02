@@ -19,8 +19,7 @@ import { staticSeries } from "../../../components/chart/static/series";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
 import type { ChartPanelSpec, ResolvedSeries } from "../../../time-series/types";
 import { blendHex, colors } from "../../../theme/colors";
-import { MISSING_VALUE, formatDistributionAmount, formatPercentRaw } from "../../../utils/format";
-import { currencyPriceMinDigits } from "../../../market-data/market/format";
+import { MISSING_VALUE, formatPercentRaw } from "../../../utils/format";
 import { formatFilingDate } from "../../../utils/datetime-format";
 import { NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
 import { useAsyncResource } from "../../../react/async-resource";
@@ -38,14 +37,13 @@ import { useEventData } from "./event-data";
 import { useEventRowDetail } from "./event-detail";
 import { buildEarningsHeader, buildNextUp, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
 import { INCOMPLETE_DISTRIBUTIONS } from "../../../market-data/fund-actions";
-import { dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsQuarters, epsHeading, quartersEpsBasis, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
+import { dividendYearAmounts, dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsQuarters, epsHeading, quartersEpsBasis, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
 
 type ViewProps = { focused: boolean; width: number; height: number; footerPaneId?: string };
 type EventViewData = ReturnType<typeof useEventData>;
 
 const EARNINGS_PANELS: ChartPanelSpec[] = [{ id: "main" }];
 const DIVIDEND_PANELS = EARNINGS_PANELS;
-const YEAR_TOTAL_DIGITS = 4;
 
 /** A figure of the opening block as the kit's StatGrid takes it. */
 export const toStat = (figure: EventSummaryFigure) => ({
@@ -267,10 +265,7 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
   const coverage = actionsData?.coverage?.dividends;
   const years = useMemo(() => dividendYears(actionsData?.dividends ?? [], today, splitMarks(allRows), coverage),
     [actionsData?.dividends, allRows, coverage, today]);
-  const yearTotal = useCallback((value: number) => value.toLocaleString("en-US", {
-    minimumFractionDigits: currencyPriceMinDigits(currency || "USD"), maximumFractionDigits: YEAR_TOTAL_DIGITS,
-  }), [currency]);
-  const amount = useCallback((value: number) => (currency ? formatDistributionAmount(value, currency) : yearTotal(value)), [currency, yearTotal]);
+  const { total: yearTotal, amount } = useMemo(() => dividendYearAmounts(years, currency), [years, currency]);
   const figures = useMemo(() => {
     const exDate = buildNextUp(allRows, { today, fund: true, statedExDate: data.statedExDate }).map(toStat);
     // The latest whole year and the one not over yet; one whose amounts are on different bases has no total to show.

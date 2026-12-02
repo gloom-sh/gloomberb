@@ -8,7 +8,7 @@ import { cashDistribution, combinedPaymentTimes, dividendReferencePrice, dividen
 import { dividendQuotePriceMetadata } from "./reference-price";
 import { mapQuote } from "../../../sources/gloomberb-cloud/normalizers";
 import { regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
-import { declaredDividends, dividendNoticeSource } from "../../../utils/declared-dividends";
+import { dividendNoticeSource, readDividendDeclarations } from "../../../utils/declared-dividends";
 import { atSourcePrecision, cashInMajorUnits } from "../../../utils/dividend-cash";
 import { lapsedDividend, monthlyHistoryEnd } from "../../../utils/forward-dividend";
 import type { DeclaredCash, DeclaredDividendAction, TickerFinancials } from "../../../types/financials";
@@ -242,7 +242,8 @@ export async function fetchDividendData(
   const convertedFrom = cashCurrency ? declaredCurrencyOf(actions?.declaredCash, cashCurrency) : undefined;
   const sourceUnit = sourceActions?.currency;
   const convertedSubUnit = convertedFrom && sourceUnit && resolveCurrencyUnit(sourceUnit).divisor !== 1 ? sourceUnit : undefined;
-  const declared = actions && cashCurrency ? declaredDividends(actions) : [];
+  const declarations = cashCurrency ? readDividendDeclarations(actions) : undefined;
+  const declared = declarations ?? [];
   const distributions = actions ? [...actions.dividends, ...declared.filter((row) => declaredCash.has(row.exDate) && Date.parse(row.exDate) <= Date.now())] : [];
   // A row its issuer's forms split is one payment per dividend they state, a special typed as one.
   const partsOf = (action: (typeof distributions)[number]) => "parts" in action ? formParts(action.parts, action.amount) : null;
@@ -329,7 +330,7 @@ export async function fetchDividendData(
   }
   return {
     ...(token && payments.length === 0 ? { token: true as const } : {}),
-    payments, ...(declared.length > 0 ? { declared } : {}), ...(convertedFrom ? { convertedFrom } : {}), ...(convertedSubUnit ? { convertedSubUnit } : {}), metrics, price, currency: currency || undefined, historyAvailable,
+    payments, ...(declarations ? { declared: declarations } : {}), ...(convertedFrom ? { convertedFrom } : {}), ...(convertedSubUnit ? { convertedSubUnit } : {}), metrics, price, currency: currency || undefined, historyAvailable,
     ...(suppliedPrice == null && price != null && quote ? dividendQuotePriceMetadata(quote) : {}),
     ...(historyError ? { historyError } : {}), ...(summaryError ? { summaryError } : {}),
     ...(statedFields && metrics.forwardRate != null ? { forwardFromFundamentals: true } : {}),

@@ -112,8 +112,8 @@ import { providerMissReason } from "../../sources/provider-errors";
 import { exportEntriesTable, reportFooterLines, type CliReportTables } from "../report-tables";
 import type { ReportFreshness } from "../pane-functions/freshness";
 import { fundamentalsFreshness, quotesFreshness } from "../freshness";
-import { distributionHistory, forwardDividendBasis, forwardDividendMayHaveLapsed, lapsedDividend, noCurrentDividend, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS, type DistributionHistory, type DividendLapse } from "../../utils/forward-dividend";
-import { declaredDividends } from "../../utils/declared-dividends";
+import { distributionHistory, forwardDividendBasis, forwardDividendMayHaveLapsed, forwardDistributionStatus, isFutureExDate, lapsedDividend, noCurrentDividend, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS, type DistributionHistory, type DividendLapse } from "../../utils/forward-dividend";
+import { readDividendDeclarations } from "../../utils/declared-dividends";
 import { atLivePriceEarnings, historyTrailingDividendYield, measuresTrailingYield, statedYearRange } from "../../market-data/quotes/live-valuation";
 import { loadOfferingFilings, loadStatementFilings, resultsReleaseText, statementPeriodText, type StatementFilingsReport } from "../statement-filings";
 import type { BankFiguresPayload } from "../../api-client/bank-figures";
@@ -700,7 +700,7 @@ function percentFigure(fraction: number | null | undefined, format: (value: numb
  * trailing yield DVD reads from that history.
  */
 export interface DividendDistributions {
-  rows: DeclaredDividendAction[];
+  rows?: DeclaredDividendAction[];
   currency?: string;
   history: DistributionHistory | null;
   /**
@@ -715,8 +715,7 @@ export interface DividendDistributions {
 /**
  * The listing's distributions, read for a trailing yield, which is measured
  * from them as DVD measures it, and for a forward yield whose ex-date is still
- * ahead (the one case its basis names a declared one, which JSON does not
- * print, so `declared: false` skips it) or long enough past for its dividend
+ * ahead or long enough past for its dividend
  * to have stopped; null otherwise, and when they cannot be read, which leaves
  * the trailing yield Gloom Cloud serves, the forward basis to its dates and
  * the lapse to Gloom Cloud's fifteen months.
@@ -725,19 +724,18 @@ export async function loadDividendDistributions(
   dataProvider: Pick<MarketContext["dataProvider"], "getCorporateActions">,
   listing: { symbol: string; exchange: string },
   { quote, fundamentals }: Pick<TickerFinancials, "quote" | "fundamentals">,
-  { declared = true, now = new Date() }: { declared?: boolean; now?: Date } = {},
+  now = new Date(),
 ): Promise<DividendDistributions | null> {
   if (fundamentals?.dividendYield == null || !dataProvider.getCorporateActions) return null;
   const trailing = measuresTrailingYield(fundamentals);
   if (!trailing) {
     if (fundamentals.dividendYieldBasis !== "forward") return null;
-    const exDate = fundamentals.exDividendDate ?? "";
-    const declaredAhead = declared && /^\d{4}-\d{2}-\d{2}$/.test(exDate) && exDate > now.toISOString().slice(0, 10);
-    if (!declaredAhead && !forwardDividendMayHaveLapsed(exDate, now)) return null;
+    const exDate = fundamentals.exDividendDate;
+    if (!isFutureExDate(exDate, now) && !forwardDividendMayHaveLapsed(exDate, now)) return null;
   }
   try {
     const actions = await dataProvider.getCorporateActions(listing.symbol, listing.exchange);
-    return { rows: declaredDividends(actions, now), ...(actions.currency ? { currency: actions.currency } : {}),
+    return { rows: readDividendDeclarations(actions, now), ...(actions.currency ? { currency: actions.currency } : {}),
       history: distributionHistory(actions, now), ...(trailing ? { trailingYield: historyTrailingDividendYield(actions, quote, now) } : {}) };
   } catch (error) {
     logFailure("cli.commands-ticker", "Read dividend distributions failed")(error);
@@ -797,15 +795,20 @@ function forwardYieldFigure(
 /**
  * Fundamentals as JSON exports them: a trailing yield as the text reads it
  * (reportedDividendYield), and a forward yield whose dividend has stopped
- * null, as is its rate, with the last ex-date under `dividendLapse`.
+ * null, as is its rate, with the last ex-date under `dividendLapse`. An upcoming
+ * ex-date carries `dividendDistributionStatus` separately from the yield basis.
  */
-export function exportedDividendFundamentals<T extends object & Pick<NonNullable<TickerFinancials["fundamentals"]>, "dividendYield" | "dividendYieldBasis" | "exDividendDate">>(
+export function exportedDividendFundamentals<T extends object & Pick<NonNullable<TickerFinancials["fundamentals"]>, "dividendYield" | "dividendYieldBasis" | "dividendRateBasis" | "exDividendDate">>(
   fundamentals: T,
   distributions: DividendDistributions | null,
-): T | (Omit<T, "dividendYield" | "dividendRate"> & { dividendYield: null; dividendRate: null; dividendLapse: DividendLapse }) {
+) {
   const lapse = forwardYieldLapse(fundamentals, distributions);
   if (lapse) return { ...fundamentals, dividendYield: null, dividendRate: null, dividendLapse: lapse };
   const dividendYield = reportedDividendYield(fundamentals, distributions);
+  const dividendDistributionStatus = dividendYield != null && fundamentals.dividendYieldBasis === "forward"
+    && fundamentals.dividendRateBasis !== "uneven-regular-payments"
+    ? forwardDistributionStatus(fundamentals.exDividendDate, { declared: distributions?.rows }) : null;
+  if (dividendDistributionStatus) return { ...fundamentals, dividendYield, dividendDistributionStatus };
   return dividendYield === fundamentals.dividendYield ? fundamentals : { ...fundamentals, dividendYield };
 }
 
@@ -1895,8 +1898,7 @@ export async function ticker(symbol: string, dependencies: TickerCommandDependen
     const notesFiles = new NotesFiles(dataDir);
     const listingName = listingIdentity(listing, quote).name;
     // The yield's distributions, read beside the rest when a trailing yield, a forward basis or its lapse needs them; they never fail the report.
-    const distributions = loadDividendDistributions(dataProvider, { symbol: requestSymbol, exchange }, resolvedFinancials,
-      { declared: !dependencies.printResult });
+    const distributions = loadDividendDistributions(dataProvider, { symbol: requestSymbol, exchange }, resolvedFinancials);
     // A fund's facts: its bond figures beside its distribution yield, and whether fn ETF has any to point to.
     const fundFacts = loadReportFundFacts(requestSymbol,
       quote?.tradingExchangeName || exchange || quote?.listingExchangeName || quote?.exchangeName || tickerFile?.metadata.exchange,

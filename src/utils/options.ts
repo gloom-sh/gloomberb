@@ -179,8 +179,8 @@ export function optionsListingAbroad(target: ResolvedOptionsTarget | null, quote
 export type OptionsChainAnswer = "listed" | "none" | "pending" | "unknown";
 
 /**
- * Whether a view offers Options for `target`: a share, a fund or an index
- * whose chain Gloom serves for certain (^SPX, and ^GSPC as SPX's) at once.
+ * Whether a view offers Options for `target`: never for a foreign listing;
+ * at once for domestic shares, funds and known indices such as ^SPX.
  * Any other index (`asksIndexChain`) is offered once the options path answers
  * it with a chain (^XAU) or cannot answer (offline: the tab says so), and
  * never where it answers none (^SOX, ^DJI) or, `abroad` (^STI), asks nothing.

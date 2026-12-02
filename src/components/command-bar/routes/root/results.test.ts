@@ -57,9 +57,9 @@ test("the lowercase word new names a creation command rather than the NEW listin
   expect(wordNamesCommand("NEW", model.items)).toBe(false);
 });
 
-test("Enter does not run a three-letter shortcut from the previous result list", () => {
+test.each(["CAT", "GE"])("Enter on %s waits for the current result list", (query) => {
   const result = rootEnterSelection({
-    query: "TOP", renderedQuery: "TO", intent: { kind: "none" }, navigated: false, searchPending: false,
+    query, renderedQuery: query.slice(0, -1), intent: { kind: "none" }, navigated: false, searchPending: false,
     resolveTyped: () => { throw new Error("must wait for the exact ticker check"); },
   });
   expect(result).toMatchObject({ typed: false, wait: true });

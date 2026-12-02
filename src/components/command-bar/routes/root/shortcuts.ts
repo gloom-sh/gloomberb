@@ -45,6 +45,10 @@ export type ShortcutIntent =
   | PaneTemplateShortcutIntent
   | PluginCommandShortcutIntent;
 
+export function isBareCapitalCode(query: string): boolean {
+  return /^[A-Z0-9]*[A-Z][A-Z0-9]*$/.test(query.trim());
+}
+
 /**
  * The query a command runs as: one typed ticker first (`MC FP Equity DES`) in
  * the code's own order (`DES MC:EPA`), so it lists, searches and opens on

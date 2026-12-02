@@ -1,10 +1,9 @@
 import { expect, test } from "bun:test";
-import type { FinancialStatement } from "../../../../types/financials";
+import type { CorporateActionsData, FinancialStatement, Quote } from "../../../../types/financials";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
 import { buildOverviewStats, buildPositionRows } from "../overview/model";
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
-import type { Quote } from "../../../../types/financials";
 import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../components/data-table/export";
 import type { DataTableColumn } from "../../../../components/ui";
@@ -13,6 +12,18 @@ import { rowAndColumnUnits } from "../../../../utils/display-number";
 
 const dates = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"];
 const filed = ["2025-05-01", "2025-08-01", "2025-11-01", "2026-02-01"];
+
+test("the overview distinguishes an announced upcoming dividend from a forecast or missing declarations", () => {
+  const exDate = "2026-12-07";
+  const detail = (declaredDividends?: CorporateActionsData["declaredDividends"]) => buildOverviewStats({
+    quote: undefined, fundamentals: { dividendYield: 0.02, dividendYieldBasis: "forward", exDividendDate: exDate },
+    quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value, today: "2026-12-02",
+    dividend: { pending: false, lapse: null, actions: { symbol: "TEST", currency: "USD", dividends: [], splits: [], earnings: [], declaredDividends } },
+  }).find((stat) => stat.label === "Ex-Dividend")?.detail;
+  expect(detail()?.[0]).toBe("next distribution in 5d");
+  expect(detail([])?.[0]).toBe("forecast in 5d");
+  expect(detail([{ exDate, amount: 0.50 }])?.[0]).toBe("declared $0.50 in 5d");
+});
 
 test("TTM keeps quarter provenance and follows flow, opening, closing and average-share availability", () => {
   const quarters: FinancialStatement[] = dates.map((date, index) => ({
