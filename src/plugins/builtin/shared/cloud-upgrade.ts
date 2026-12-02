@@ -19,7 +19,10 @@ import { isAuthDialogOpen, requestAuthDialog } from "../../../account/auth-dialo
 import { type CheckoutHandoffTarget, promptCheckoutHandoff } from "../../../account/checkout-handoff";
 import { promptMoveToPro } from "../../../account/plan-move-dialog";
 
-const CLOUD_UPGRADE_URL = "https://gloom.sh/cloud?upgrade=pro";
+/** The public Cloud page on `plan`, for when neither checkout nor a session handoff can be made. */
+function cloudUpgradeUrl(plan: PaidCloudPlan): string {
+  return `https://gloom.sh/cloud?upgrade=${plan}`;
+}
 /** Where a subscriber changes plan on the site, for an upgrade with no dialog to ask in. */
 const CLOUD_PLANS_URL = "https://gloom.sh/cloud/account?view=plans";
 
@@ -43,7 +46,8 @@ interface CloudUpgradeOptions {
   /**
    * The plan the press is about: the one the upgrade sheet opens on, and the
    * one a checkout without the sheet buys. Plus from a delay, which Plus
-   * ends; Pro, the default, from anything only Pro has.
+   * ends, and from an upgrade that names no function (the UPGRADE command,
+   * setup, the trial offer); Pro, the default, from anything only Pro has.
    */
   plan?: PaidCloudPlan;
   /**
@@ -146,7 +150,7 @@ function cloudUpgradeReturnTo(): string | undefined {
 
 async function resolveCloudUpgradeUrl(page: CloudUpgradePage, options: CloudUpgradeOptions): Promise<string> {
   const returnTo = cloudUpgradeReturnTo();
-  if (page === "cloud") return researchUpgradeUrl(returnTo);
+  if (page === "cloud") return researchUpgradeUrl(returnTo, options.plan ?? "pro");
   if (page === "portal") return (await apiClient.createBillingPortal()).url;
   if (page === "plans") return CLOUD_PLANS_URL;
   return checkoutBrowserUrl(await apiClient.createCloudCheckout(returnTo, options.interval ?? "month", options.plan ?? "pro"));
@@ -199,13 +203,14 @@ async function openCheckoutWithHandoff(
 
 /**
  * Opens the checkout page when any cloud UI has published an opener, counted
- * under `placement` rather than the UI that published it.
+ * under `placement` rather than the UI that published it, for `plan` (see
+ * {@link CloudUpgradeOptions.plan}).
  */
-export function openCloudUpgradeUrl(placement: string): boolean {
+export function openCloudUpgradeUrl(placement: string, plan: PaidCloudPlan = "pro"): boolean {
   const opener = [...cloudUpgradeOpeners].at(-1);
   if (!opener) return false;
   // The opener is whichever prompt mounted last: the plan is said here, not left to it.
-  opener({ placement, plan: "pro" });
+  opener({ placement, plan });
   return true;
 }
 
@@ -262,7 +267,7 @@ export function useCloudUpgradeAction(placement: string, plan: PaidCloudPlan = "
         openCloudUpgradePage("cloud", async () => {
           const url = await apiClient.createBrowserHandoff()
             .then((handoff) => handoff.url)
-            .catch(logFailure("shared.cloud-upgrade", "Create Cloud page handoff failed", CLOUD_UPGRADE_URL));
+            .catch(logFailure("shared.cloud-upgrade", "Create Cloud page handoff failed", cloudUpgradeUrl(resolved.plan ?? "pro")));
           await rendererHost.openExternal(url);
         })
       )).catch(logFailure("shared.cloud-upgrade", "Open Cloud upgrade page failed"));

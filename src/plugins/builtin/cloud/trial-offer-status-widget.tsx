@@ -10,7 +10,7 @@
  * sits beside the signed-out Log in and the delayed mark, which then stands
  * without its "delayed", and never covers the terminal. Like the other
  * status bar chips it takes no keyboard focus: its tooltip names UPGRADE, and
- * the Hide Pro Trial Offer command hides it. Hiding keeps it away for 14 days.
+ * the Hide Trial Offer command hides it. Hiding keeps it away for 14 days.
  * Where the status bar has no room for it, as on a phone, it never shows and
  * neither arm is counted.
  */
@@ -47,7 +47,7 @@ const TRIAL_OFFER_SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
 const DEFAULT_TRIAL_DAYS = 7;
 /** The hide button and the gap after the line. */
 const OFFER_CHROME_COLUMNS = 4;
-const DISMISS_COMMAND = "Hide Pro Trial Offer";
+const DISMISS_COMMAND = "Hide Trial Offer";
 /** The offer's `upgrade_intent` placement. */
 const TRIAL_OFFER_PLACEMENT = "web-terminal-offer";
 
@@ -70,15 +70,15 @@ function offerCopy(lead: string, trialDays: number): TrialOfferCopy {
 }
 
 /**
- * What Pro adds and how long it is free, as long as the status bar has room
+ * What Plus adds and how long it is free, as long as the status bar has room
  * for beside its other widgets; null when not even the short line fits, as on
  * a phone, where the bar is full already.
  */
 function trialOfferCopy(trialDays: number, widgetRoom: number): TrialOfferCopy | null {
   const spare = widgetRoom - STATUS_WIDGET_COLUMNS;
-  const full = offerCopy(t("Real-time quotes and news with Pro"), trialDays);
+  const full = offerCopy(t("Real-time quotes and news with Plus"), trialDays);
   if (spare >= full.columns) return full;
-  const short = offerCopy(t("Real-time data with Pro"), trialDays);
+  const short = offerCopy(t("Real-time data with Plus"), trialDays);
   return spare >= short.columns ? short : null;
 }
 
@@ -104,7 +104,7 @@ function subscribeOfferShowing(listener: () => void): () => void {
   };
 }
 
-/** Whether the offer line is in the status bar, so the upgrade chip beside it does not pitch Pro twice. */
+/** Whether the offer line is in the status bar, so the upgrade chip beside it does not pitch Plus twice. */
 export function useTrialOfferShowing(): boolean {
   return useSyncExternalStore(subscribeOfferShowing, () => offerShowing, () => offerShowing);
 }
@@ -122,7 +122,8 @@ function WebTrialOffer({ expose = exposeWebExperiment, delayMs = TRIAL_OFFER_DEL
   const access = usePlanAccess();
   const onScreen = useAppVisible();
   const widgetRoom = useStatusWidgetRoom();
-  const openUpgrade = useCloudUpgradeAction(TRIAL_OFFER_PLACEMENT);
+  // Real-time data is what Plus sells, so the sheet after sign-up opens on Plus.
+  const openUpgrade = useCloudUpgradeAction(TRIAL_OFFER_PLACEMENT, "plus");
   // The status bar takes no keyboard focus; the line names the commands instead.
   const commandBarKey = useCommandBarShortcut();
   const [dismissedAt, setDismissedAt] = usePluginState<number | null>("trial-offer-dismissed-at", null);
@@ -185,7 +186,7 @@ function WebTrialOffer({ expose = exposeWebExperiment, delayMs = TRIAL_OFFER_DEL
     <Box flexDirection="row" alignItems="center" paddingRight={1} data-gloom-role="trial-offer">
       <Button
         label={label}
-        title={tf("Try Pro free for {days} days ({key}, then {command})", {
+        title={tf("Try Plus free for {days} days ({key}, then {command})", {
           days: trialDays,
           key: commandBarKey,
           command: "UPGRADE",
@@ -202,7 +203,7 @@ function WebTrialOffer({ expose = exposeWebExperiment, delayMs = TRIAL_OFFER_DEL
       </Button>
       <IconButton
         icon="close"
-        label={t("Hide the Pro offer")}
+        label={t("Hide the trial offer")}
         title={tf("Hide for 14 days ({key}, then {command})", { key: commandBarKey, command: DISMISS_COMMAND })}
         onPress={hide}
       />
@@ -215,8 +216,8 @@ export function registerTrialOfferCommand(ctx: GloomPluginContext): void {
   ctx.registerCommand({
     id: "cloud-hide-trial-offer",
     label: DISMISS_COMMAND,
-    description: "Hide the Pro trial offer in the status bar for 14 days",
-    keywords: ["hide", "dismiss", "offer", "trial", "pro"],
+    description: "Hide the trial offer in the status bar for 14 days",
+    keywords: ["hide", "dismiss", "offer", "trial", "plus", "pro"],
     category: "config",
     hidden: () => !hideShowingOffer,
     execute: () => {

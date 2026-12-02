@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiClient } from "../../api-client";
+import { apiClient, type PaidCloudPlan } from "../../api-client";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import { useAppActive } from "../../state/app/activity";
 import { chatController } from "../../plugins/builtin/chat/controller";
 import type { CloudBillingInterval } from "../../account/billing";
-import { loadUpgradeOffer, type UpgradeOffer } from "../../account/upgrade-dialog";
+import { loadUpgradeOffer, plusOffered, type UpgradeOffer } from "../../account/upgrade-dialog";
 import { useCloudUpgradeAction } from "../../plugins/builtin/shared/cloud-upgrade";
 import { usePlanAccess } from "../../api-client/plan-access";
 import { logFailure } from "../../utils/log-failure";
@@ -20,9 +20,14 @@ export function useOnboardingUpgrade({
   const [offer, setOffer] = useState<UpgradeOffer | null>(null);
   const pricing = offer?.pricing ?? null;
   const [billingInterval, setBillingInterval] = useState<CloudBillingInterval>("month");
+  // Setup names no function, so the step opens on Plus, the cheaper plan, with Pro beside it.
+  const [chosenPlan, setPlan] = useState<PaidCloudPlan>("plus");
+  const bothPlans = plusOffered(offer);
+  const plan: PaidCloudPlan = bothPlans ? chosenPlan : "pro";
 
   const appActive = useAppActive();
   const planAccess = usePlanAccess();
+  // The placement keeps its id from when the step sold Pro alone, so its counts stay one series.
   const openUpgrade = useCloudUpgradeAction("onboarding-pro");
   // The price and whether this account still has its trial, asked again for
   // whichever account reaches the step.
@@ -53,6 +58,7 @@ export function useOnboardingUpgrade({
 
   const startUpgrade = useCallback(() => {
     void openUpgrade({
+      plan,
       interval: billingInterval,
       sheet: false,
       // Stamped once per checkout that opens, not per keypress: the repeats
@@ -65,7 +71,7 @@ export function useOnboardingUpgrade({
         }).catch(logFailure("onboarding.upgrade", "Save checkout progress failed"));
       },
     });
-  }, [billingInterval, openUpgrade, persistProgress, progress.accountStatus]);
+  }, [billingInterval, openUpgrade, persistProgress, plan, progress.accountStatus]);
 
   const primaryUpgradeAction = useCallback(() => {
     if (planAccess.hasLiveAccess) {
@@ -80,6 +86,6 @@ export function useOnboardingUpgrade({
   }, [progress.accountStatus, saveProgressInBackground]);
 
   return {
-    offer, pricing, billingInterval, setBillingInterval, planAccess, primaryUpgradeAction, continueFree,
+    offer, pricing, plan, setPlan, bothPlans, billingInterval, setBillingInterval, planAccess, primaryUpgradeAction, continueFree,
   };
 }
