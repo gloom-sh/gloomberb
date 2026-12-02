@@ -1,21 +1,29 @@
 import { instrumentFromTicker, type InstrumentRef } from "../../market-data/request-types";
+import { readFiredAlerts, type FiredAlert } from "../../plugins/builtin/alerts/fired-log";
+import { boardKey, boardRowOf } from "../../plugins/builtin/earnings/board-model";
+import type { ReportedEarnings } from "../../plugins/builtin/earnings/data/reported";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
 import { savedCopyAt } from "../../data/saved-copies";
 import type { AppConfig } from "../../types/config";
 import type { Quote } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
 import { formatClockTime, formatShortDate } from "../../utils/datetime-format";
-import { canonicalExchange } from "../../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey } from "../../utils/exchanges";
 import { instrumentIdentityKey } from "../../utils/instrument-identity";
 import { isRecord } from "../../utils/guards";
+import { zonedDayStart, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
 
 /**
- * What moved in the user's own tickers since their last visit. A visit keeps
- * the last price it had of each listing in the user's portfolios and
+ * What happened in the user's own tickers since their last visit. A visit
+ * keeps the last price it had of each listing in the user's portfolios and
  * watchlists; the next visit compares the price it has now with that one.
  * A move is only ever the difference between two prices of the same listing,
  * in the same currency and on the same basis, the newer printed after the
- * older; a listing with no such pair has no move, never a zero.
+ * older; a listing with no such pair has no move, never a zero. Beside the
+ * moves, the alerts this device fired while the user was away
+ * (`alertsFiredSince`) and the reports their companies put out
+ * (`reportsSince`), each only where its time is known to fall after the
+ * last visit.
  */
 
 /** Listings a visit keeps, portfolios first: one batch of quotes, and a small row in the state store. */
@@ -24,8 +32,10 @@ const MAX_TRACKED_LISTINGS = 50;
 export const MIN_AWAY_MS = 60 * 60_000;
 /** The smallest move, in percent either way, the strip names. */
 const MIN_MOVE_PERCENT = 1;
-/** The most moves the strip names; a narrow window shows fewer. */
+/** The most moves, fired alerts and reports the strip names; a narrow window shows fewer. */
 const MAX_STRIP_MOVES = 5;
+const MAX_STRIP_ALERTS = 3;
+const MAX_STRIP_REPORTS = 3;
 
 /** One price of a listing, as a visit keeps it for the next one. */
 export interface VisitObservation {
@@ -73,6 +83,18 @@ export interface TrackedListing {
   key: string;
   symbol: string;
   instrument: InstrumentRef;
+}
+
+/** A report one of the user's listings put out since the last visit. */
+export interface VisitReport {
+  /** The listing (`instrumentIdentityKey`). */
+  key: string;
+  /** The key the ticker is saved under (`TickerMetadata.ticker`). */
+  symbol: string;
+  /** The report's day, YYYY-MM-DD. */
+  date: string;
+  /** The earliest it can have come out, epoch ms. */
+  at: number;
 }
 
 /** Whose prices a visit keeps: the signed-in account, or this device signed out. */
@@ -210,6 +232,96 @@ export function recapSince(
 export function liveMovePercent(move: VisitMove, quote: Quote | null | undefined, now: number): number | null {
   const after = observeQuote(move.symbol, quote, now);
   return after ? moveSince(move.before, after) : move.percent;
+}
+
+/** A live scan's matches go off with its pane, which opens them; they are no rule of the user's to name. */
+const LIVE_SCAN_KIND = "live_scan";
+
+/**
+ * The alerts this device fired while the user was away, from the log it
+ * keeps of them: after `seenAt` and by `returnedAt`, the last time each rule
+ * went off, newest first, at most `limit`. A rule changed after it went off
+ * (re-armed or deleted, in the app or with `gloom alerts`) has been dealt
+ * with and is left out; one deleted elsewhere is still named and opens its
+ * listing, as its notice does. The log is only ever this device's: an alert
+ * Gloom Cloud delivered somewhere else is not in it.
+ */
+export function alertsFiredSince(log: unknown, seenAt: number, returnedAt: number, limit = MAX_STRIP_ALERTS): FiredAlert[] {
+  const fired = new Map<string, { entry: FiredAlert; at: number }>();
+  const changedAt = new Map<string, number>();
+  for (const entry of readFiredAlerts(log)) {
+    const at = Date.parse(entry.firedAt);
+    if (entry.action) {
+      if (entry.action !== "created") changedAt.set(entry.ruleId, Math.max(changedAt.get(entry.ruleId) ?? at, at));
+      continue;
+    }
+    if (entry.kind === LIVE_SCAN_KIND || !(at > seenAt && at <= returnedAt)) continue;
+    const last = fired.get(entry.ruleId);
+    if (!last || at >= last.at) fired.set(entry.ruleId, { entry, at });
+  }
+  return [...fired.values()]
+    .filter(({ entry, at }) => !((changedAt.get(entry.ruleId) ?? at) > at))
+    .sort((left, right) => right.at - left.at)
+    .slice(0, Math.max(0, limit))
+    .map(({ entry }) => entry);
+}
+
+const NEW_YORK = "America/New_York";
+const HOUR_MS = 60 * 60_000;
+/** A day starts first at UTC+14. */
+const EARLIEST_DAY_START_MS = 14 * HOUR_MS;
+
+/**
+ * The earliest a report can have come out, from what its source says: its
+ * release time where it gives one; for a US listing, its day in New York
+ * from the open for a report during the session and from the close for one
+ * after it; for a listing abroad, its day wherever in the world it is.
+ * Null for a day that does not read.
+ */
+function reportEarliest(report: Pick<ReportedEarnings, "symbol" | "date" | "at" | "timing">): number | null {
+  if (report.at != null) return report.at;
+  const [year, month, day] = report.date.split("-").map(Number) as [number, number, number];
+  if (!Number.isFinite(Date.UTC(year, month - 1, day))) return null;
+  if (boardKey(report.symbol).includes(":")) return Date.UTC(year, month - 1, day) - EARLIEST_DAY_START_MS;
+  if (report.timing === "dmh") return zonedWallClockToUtcMs(NEW_YORK, year, month, day, 9, 30, 0);
+  if (report.timing === "amc") return zonedWallClockToUtcMs(NEW_YORK, year, month, day, 16, 0, 0);
+  return zonedDayStart(report.date, NEW_YORK);
+}
+
+/**
+ * The reports the user's listings put out since `seenAt`, read this session
+ * by `readBy`: a listing's newest report whose every possible release time
+ * falls after `seenAt`, and that could have come out by `returnedAt`, newest
+ * first, at most `limit`. A report is matched to a listing as the board
+ * matches its rows (a US ticker to a US row, a listing abroad to its own
+ * line), never a bare symbol to another market's listing.
+ */
+export function reportsSince(
+  reports: readonly ReportedEarnings[],
+  listings: readonly { key: string; symbol: string; exchange?: string }[],
+  seenAt: number,
+  returnedAt: number,
+  readBy: number,
+  limit = MAX_STRIP_REPORTS,
+): VisitReport[] {
+  const candidates = reports.flatMap((report) => {
+    if (report.readAt > readBy) return [];
+    const at = reportEarliest(report);
+    return at != null && at > seenAt && at <= returnedAt ? [{ report, at, row: { symbol: boardKey(report.symbol), listings: report.listings } }] : [];
+  });
+  if (candidates.length === 0) return [];
+  const found: VisitReport[] = [];
+  for (const listing of listings) {
+    const named = canonicalTickerKey(listing.symbol, listing.exchange);
+    let newest: (typeof candidates)[number] | null = null;
+    for (const candidate of candidates) {
+      if (boardRowOf(candidate.row, named) && (!newest || candidate.at > newest.at)) newest = candidate;
+    }
+    if (newest) found.push({ key: listing.key, symbol: listing.symbol, date: newest.report.date, at: newest.at });
+  }
+  return found
+    .sort((left, right) => right.at - left.at || left.symbol.localeCompare(right.symbol))
+    .slice(0, Math.max(0, limit));
 }
 
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });

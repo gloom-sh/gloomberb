@@ -507,13 +507,15 @@ function AppInner({
     }
   }, [focusedTickerSymbol]);
 
-  // What moved in the user's tickers since their last visit: the main window
-  // only, never over setup or the sign-in gate, never in presentation mode.
+  // What happened in the user's tickers since their last visit (moves, alerts
+  // that went off, reports out): the main window only, never over setup or
+  // the sign-in gate, never in presentation mode.
   const sinceLastVisit = useSinceLastVisit({
     active: !appWideWorkElsewhere && !onboardingActive && !signInGateActive,
     marketData,
     pluginState: pluginRegistry.persistence.pluginState,
     pluginsReady,
+    pluginRegistry,
     notify: notifyRequest,
   });
   const showSinceLastVisit = !!sinceLastVisit.recap && state.config.presentationMode !== true;
