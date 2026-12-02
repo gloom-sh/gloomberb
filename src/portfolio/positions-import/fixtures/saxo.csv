@@ -1,0 +1,12 @@
+Portfolio Report
+Account Currency,USD
+Holdings
+Stocks
+Instrument,Amount,Instrument Currency,Opening Price,Exposure Value,P/L
+Synthetic SG stock (D05:xses),10,SGD,33.5,340,45
+Synthetic HK stock (700:xhkg),20,HKD,320,1120,75
+Synthetic US stock (AAPL:xnas),2,USD,,480,20
+Saxo subtotal,,,,1940,140
+Stock Options
+Instrument,Amount,Instrument Currency,Opening Price,Exposure Value,P/L
+Synthetic call,1,USD,3,200,-100

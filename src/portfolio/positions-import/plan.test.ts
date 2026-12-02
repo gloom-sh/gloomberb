@@ -176,6 +176,32 @@ describe("the listing of a position named by ISIN", () => {
     expect(replaceRefusal(skippedIt)).toBe("Replace needs every position in the file, and 1 of the file's positions could not be imported (IE00B4L5Y983). Merge instead, or choose a listing for it rather than skip it.");
   });
 
+  test("a broker's HK and SG holdings resolve on the named exchange and keep their cost currency in the preview", async () => {
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      const file = parsePositionsFile([
+        "Symbol,Quantity,Diluted Cost,Currency",
+        "700,25,320,HKD",
+        "D05.SG,20,31.25,SGD",
+        "US.AAPL250117C00200000,1,1.3,USD",
+      ].join("\n"), NOW);
+      const listed = [listing("0700", "HKEX", "HKD"), listing("D05", "SGX", "SGD")];
+      const dataProvider = createTestDataProvider({
+        search: async (query) => listed.filter((row) => row.symbol === query.toUpperCase()),
+        getQuote: async (symbol, exchange) => createTestQuote({ symbol, listingExchangeName: exchange, currency: listed.find((row) => row.symbol === symbol)?.currency }),
+      });
+      const { resolutions } = await lookUpFilePositions(file.positions, { store, dataProvider });
+      const plan = buildPositionsImportPlan({ file, resolutions, portfolio, holdings: [], mode: "merge" });
+      expect(plan.rows.map((row) => [row.ticker.metadata.exchange, row.shares, row.avgCost, row.currency])).toEqual([
+        ["HKEX", 25, 320, "HKD"], ["SGX", 20, 31.25, "SGD"],
+      ]);
+      expect(plan.skipped.map(({ label, reason }) => [label, reason])).toEqual([["US.AAPL250117C00200000", "option"]]);
+    } finally {
+      persistence.close();
+    }
+  });
+
   test("one ISIN on two listings stays two positions through lookup, merge and replace; a bare --listing goes only to the one waiting", async () => {
     const persistence = new AppPersistence(":memory:");
     try {
