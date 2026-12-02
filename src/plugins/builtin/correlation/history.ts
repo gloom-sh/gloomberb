@@ -5,6 +5,9 @@ import { clipPriceHistoryToRange } from "../../../time-series/history-window";
 import { DAY_SO_FAR_TEXT } from "../../../time-series/session-bar";
 import { dailyBarState, NOT_FINAL_TEXT, NOT_SETTLED_TEXT, VERIFIED_CLOSE_TEXT, type DailyBarListing } from "../../../time-series/daily-bar-state";
 import { intradayQuoteMembership } from "../../../time-series/chart-data";
+import { sessionCalendarTimeZone } from "../../../market-data/market/freshness";
+import { barSessionDay } from "../../../market-data/market/period-return";
+import { zonedDateKey } from "../../../utils/zoned-date-time";
 import type { PricePoint } from "../../../types/financials";
 import type { HeadlessPaneFreshness } from "../../../types/headless";
 import { dailyCloseObservations } from "./compute";
@@ -64,7 +67,11 @@ export function correlationBarFreshness(
     } else {
       forming = true;
       const time = quote && quote.price === bar.close ? intradayQuoteMembership(quote, exchange, false)?.time : undefined;
-      if (time != null && time >= dayStart && time < dayStart + DAY_MS && time <= now) formingTime.push(time);
+      if (time == null || !Number.isFinite(time) || time > now) continue;
+      const venue = exchange || quote?.listingExchangeName || quote?.exchangeName;
+      const sessionDay = barSessionDay(bar.date.getTime(), venue);
+      const zone = sessionDay !== day ? sessionCalendarTimeZone(venue) : null;
+      if (zone ? zonedDateKey(time, zone) === sessionDay : time >= dayStart && time < dayStart + DAY_MS) formingTime.push(time);
     }
   }
   const notes = [

@@ -8,6 +8,7 @@ import type { SurfaceExpiry, SurfaceSnapshot } from "../vol-surface/model";
 import { formingBarsState, formingBarsStep } from "../shared/forming-bars";
 import { VERIFIED_CLOSE_TEXT } from "../../../time-series/daily-bar-state";
 import { rollAdjustedHistory } from "../../../market-data/futures-roll-returns";
+import type { PaneFooterSegment } from "../../../components/layout/pane/footer/model";
 
 export interface RealizedVolatilityModel {
   symbol: string;
@@ -50,6 +51,11 @@ export interface RealizedVolatilityModel {
   closeNote: string | null;
   /** A continuous future's estimates read within one contract at each roll: "rolls back-adjusted" (rollAdjustedHistory). Null for anything else. */
   rollNote: string | null;
+}
+
+export function realizedVolatilityCloseFooter(model: Pick<RealizedVolatilityModel, "closeNote"> | null): PaneFooterSegment[] {
+  return model?.closeNote ? [{ id: "verified-close", parts: [{ text: model.closeNote, tone: "muted" }],
+    variants: [[{ text: "verified regular-session close only", tone: "muted" }]] }] : [];
 }
 
 /** "the 180-bar window", "the 180- and 260-bar windows", "the 90-, 180- and 260-bar windows". */
@@ -116,14 +122,14 @@ export function projectRealizedVolatility(
   // Close-to-close reads closes alone, so a US cash close the quote verifies at the bell stays, as a close only.
   const step = formingBarsStep(served, { listing: { symbol: options.symbol, exchange: options.exchange, quote: options.quote },
     now: options.now, closesOnly: estimator === "close-to-close" });
-  const verified = new Set(step.verifiedCloses);
-  const history = step.bars.map((point) => verified.has(point) ? { date: point.date, close: point.close } : point);
-  const asOf = history.at(-1)?.date ?? null;
+  const history = step.bars;
+  const newest = history.at(-1);
+  const asOf = newest?.date ?? null;
   const day = (date: Date) => date.toISOString().slice(0, 10);
   const formingNote = step.left.length === 0 ? null
     : `${step.left.map(({ bar }) => day(bar.date)).join(", ")} ${formingBarsState(step.left)} and left out`
       + `${asOf ? `: the estimates run through ${day(asOf)}, the last complete session` : ""}`;
-  const closeNote = verified.size > 0 && verified.has(step.bars.at(-1)!) ? VERIFIED_CLOSE_TEXT : null;
+  const closeNote = newest && step.verifiedCloses.includes(newest) ? VERIFIED_CLOSE_TEXT : null;
   const cutoff = asOf ? lookbackCutoff(asOf, lookbackYears) : 0;
   const cadenceIssue = realizedVolatilityCadenceIssue(history);
   if (cadenceIssue) warnings.push(cadenceIssue);

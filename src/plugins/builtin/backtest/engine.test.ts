@@ -179,6 +179,27 @@ test("a run over a listing that no longer trades ends on its last session and sa
   expect([year.end, year.repeatable, year.warnings]).toEqual(["2022-12-30", true, ["SIVB: Delisted 9 Mar 2023."]]);
 });
 
+test.each([
+  { exchange: "JPX", offset: "+09:00" },
+  { exchange: "HKEX", offset: "+08:00" },
+])("a $exchange bar stamped at local midnight is today so far during its session", ({ exchange, offset }) => {
+  const served = toBacktestBars([
+    { date: new Date(`2026-11-30T00:00:00${offset}`), close: 100 },
+    { date: new Date(`2026-12-01T00:00:00${offset}`), close: 101, partial: true },
+  ]);
+  const listing = { exchange };
+  const midSession = Date.parse(`2026-12-01T14:00:00${offset}`);
+  const afterClose = Date.parse(`2026-12-01T17:00:00${offset}`);
+  const during = backtestWindow(served, { listing, now: midSession });
+  expect(during.bars.map(({ date }) => date)).toEqual(["2026-11-29"]);
+  expect(during.warnings).toEqual([
+    "2026-11-30 is today so far (partial) and left out: the test runs through 2026-11-29, the last complete session.",
+  ]);
+  expect(backtestWindow(served, { listing, now: afterClose }).warnings).toEqual([
+    "2026-11-30 is not final (partial) and left out: the test runs through 2026-11-29, the last complete session.",
+  ]);
+});
+
 test("sessions served without a positive close are warned by date, a long list shortened", () => {
   const point = (index: number, close: number) => ({ date: new Date(`${day(index)}T00:00:00Z`), open: close, high: close, low: close, close });
   const served = toBacktestBars([

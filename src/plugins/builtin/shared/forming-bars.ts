@@ -1,5 +1,6 @@
 import { DAY_SO_FAR_TEXT } from "../../../time-series/session-bar";
 import { dailyBarState, NOT_FINAL_TEXT, NOT_SETTLED_TEXT, type DailyBarFields, type DailyBarListing } from "../../../time-series/daily-bar-state";
+import type { PricePoint } from "../../../types/financials";
 
 interface DatedBar {
   partial?: boolean;
@@ -44,12 +45,14 @@ export interface FormingBarsStep<T> {
  * reads nothing else of it (its open, high, low and volume are unverified);
  * one that reads whole bars leaves it out as a close only.
  */
-export function formingBarsStep<T extends DailyBarFields>(bars: readonly T[], options: FormingBarsOptions = {}): FormingBarsStep<T> {
+export function formingBarsStep<T extends DailyBarFields>(bars: readonly T[], options?: FormingBarsOptions & { closesOnly?: false }): FormingBarsStep<T>;
+export function formingBarsStep(bars: readonly PricePoint[], options: FormingBarsOptions): FormingBarsStep<PricePoint>;
+export function formingBarsStep(bars: readonly DailyBarFields[], options: FormingBarsOptions = {}): FormingBarsStep<DailyBarFields> {
   const listing = options.listing ?? {};
   const now = options.now ?? Date.now();
-  const kept: T[] = [];
-  const left: FormingBarsStep<T>["left"] = [];
-  const verifiedCloses: T[] = [];
+  const kept: DailyBarFields[] = [];
+  const left: FormingBarsStep<DailyBarFields>["left"] = [];
+  const verifiedCloses: DailyBarFields[] = [];
   for (const bar of bars) {
     if (!isFormingBar(bar)) {
       kept.push(bar);
@@ -60,8 +63,9 @@ export function formingBarsStep<T extends DailyBarFields>(bars: readonly T[], op
     else if (state.kind !== "verified-close") left.push({ bar, kind: state.kind });
     else if (!options.closesOnly) left.push({ bar, kind: "verified-close" });
     else {
-      kept.push(bar);
-      verifiedCloses.push(bar);
+      const closeOnly = { date: bar.date, close: bar.close };
+      kept.push(closeOnly);
+      verifiedCloses.push(closeOnly);
     }
   }
   return { bars: kept, left, verifiedCloses };

@@ -60,6 +60,7 @@ export function toBacktestBars(
     }
     byDate.set(date, {
       date,
+      sessionTimestamp: time,
       open: isFiniteNumber(point.open) && point.open > 0 ? point.open : null,
       high: isFiniteNumber(point.high) && point.high > 0 ? point.high : null,
       low: isFiniteNumber(point.low) && point.low > 0 ? point.low : null,

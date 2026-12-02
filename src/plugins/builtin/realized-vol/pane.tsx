@@ -21,7 +21,7 @@ import { useLiveSessionRefresh } from "../shared/volatility/live-session";
 import type { RealizedVolatilityEstimator, VolatilityConeStatistics } from "../shared/volatility";
 import { loadCurrentAtmIv, loadRealizedVolatilityHistory, refreshCurrentAtmIv } from "./client";
 import type { CurrentAtmIvSnapshot } from "./model";
-import { atmIvObservedLabel, projectRealizedVolatility } from "./model";
+import { atmIvObservedLabel, projectRealizedVolatility, realizedVolatilityCloseFooter } from "./model";
 import { RealizedVolGraph, VolatilityConeChart } from "./charts";
 import { coneWindowDate } from "./chart-model";
 import type { RealizedVolEvidenceStatus } from "./evidence";
@@ -175,6 +175,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   usePaneFooter("realized-vol", () => ({ info: [
     ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
     ...(history.data?.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
+    ...realizedVolatilityCloseFooter(model),
     ...(history.data ? [{ id: "cadence", parts: [{
       text: model ? `daily closes · ${barsPerYearLabel(model.barsPerYear)}${model.rollNote ? ` · ${model.rollNote}` : ""}` : "daily closes",
       tone: "muted" as const,
@@ -186,7 +187,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
     { id: "view", key: "v", label: "iew", onPress: cycleView },
     { id: "iv", key: "i", label: showIv ? "v off" : "v on", onPress: () => setShowIv(!showIv) },
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
-  ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, iv.loading, proxy.loading, showIv, view, symbol, iv.data]);
+  ] }), [history.loading, history.data, model?.asOf, model?.barsPerYear, model?.closeNote, iv.loading, proxy.loading, showIv, view, symbol, iv.data]);
   // The cone's legend reads the selected row, or the last one when that window has none.
   const legendWindow = view === "cone" && model?.cone.length
     ? (model.cone.find((row) => row.window === selected) ?? model.cone.at(-1)!).window : null;

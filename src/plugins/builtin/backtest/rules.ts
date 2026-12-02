@@ -3,6 +3,7 @@ import { ema, rsi, sma, type IndexedValue } from "../../../time-series/studies/i
 /** One daily bar as the rules see it. Open is optional; fills fall back to the close. */
 export interface BacktestBar {
   date: string;
+  sessionTimestamp?: number;
   open: number | null;
   high: number | null;
   low: number | null;
