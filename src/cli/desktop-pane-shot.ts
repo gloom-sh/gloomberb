@@ -388,8 +388,12 @@ export async function renderDesktopPaneScreenshot(
       userDataDir: join(tempDir, "chrome-profile"),
       useStartupPage: !captureImage,
     });
+    const [prepared, opened] = await Promise.allSettled([view, opening]);
+    if (opened.status === "rejected") throw prepared.status === "rejected" ? prepared.reason : opened.reason;
+    const browser = opened.value;
     try {
-      const [files, browser] = await Promise.all([view, opening]);
+      if (prepared.status === "rejected") throw prepared.reason;
+      const files = prepared.value;
       const server = serveShotPage(files, shotPageHtml(files, payload), apiProxy, options.bridge ?? null);
       try {
         return await capturePageScreenshot(browser, {
@@ -413,8 +417,7 @@ export async function renderDesktopPaneScreenshot(
         server.stop();
       }
     } finally {
-      const browser = await opening.catch(() => null);
-      await browser?.close();
+      await browser.close();
     }
   });
 }
