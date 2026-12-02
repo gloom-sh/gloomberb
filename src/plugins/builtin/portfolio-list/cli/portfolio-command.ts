@@ -79,7 +79,7 @@ import {
   requirePortfolio,
   takeCollectionName,
 } from "./shared";
-import { addOneSymbol, addSymbols, FILE_OPTION, listAddLookups, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
+import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntries } from "../../../../cli/name-entries";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
 import { readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
@@ -251,15 +251,16 @@ async function addTickerToPortfolioCommand(
   });
 }
 
-async function addToPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext) {
-  await withCollectionMarketData(ctx, async (market) => {
+/** Adds the symbols; true when a lookup that gave up is still waiting for room in the signed-out allowance. */
+async function addToPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext): Promise<boolean> {
+  return withCollectionMarketData(ctx, async (market) => {
     const { portfolio, rest } = requirePortfolioArgs(market.config, args, file, "add", ADD_USAGE, ctx);
     // Reading the names and looking the symbols up share their answers, so nothing is asked twice.
-    const lookups = await listAddLookups(market.dataProvider);
+    const lookups = await listAddLookups(market.dataProvider, { onWait: allowanceNotice(ctx) });
     const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, (entries) => readNameEntries(entries, lookups));
     if (list.single) {
       await addTickerToPortfolioCommand(portfolio, list.single, list.notes, exchange, ctx, market);
-      return;
+      return lookupsStillWaiting(lookups);
     }
     const retry = (key: string) => `gloom portfolio add ${shellWord(portfolio.name)} ${key}`;
     const dryRun = ctx.cliOptions.dryRun;
@@ -278,6 +279,7 @@ async function addToPortfolioCommand(args: string[], file: string | undefined, e
       member: (ticker) => ticker.metadata.portfolios.includes(portfolio.id),
     });
     printSymbolRows(ctx, rows, { verb: "add", collection: { kind: "portfolio", name: portfolio.name }, repeated: list.repeated, notes: list.notes, retry, dryRun });
+    return lookupsStillWaiting(lookups);
   });
 }
 
@@ -1265,7 +1267,8 @@ export const portfolioCliCommand: CliCommandDef = {
     }
 
     if (action === "add") {
-      await addToPortfolioCommand(args.slice(1), file, exchange, ctx);
+      // A lookup that gave up may still be waiting for the allowance; the report is out, so it exits without it.
+      if (await addToPortfolioCommand(args.slice(1), file, exchange, ctx)) exitLeavingReadsBehind();
       return;
     }
 
