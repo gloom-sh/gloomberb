@@ -63,7 +63,7 @@ import {
 import { lotCostFxRate, sameCurrency } from "../../../../portfolio/position-metrics";
 import { formatFxRate } from "../../../../cli/fx-pair";
 import { createBaseConverter } from "../../../../cli/base-converter";
-import { currencyUnitLabel, heldCurrencyUnit } from "../../../../utils/currency-units";
+import { currencyUnitLabel, heldCurrencyUnit, minorUnitCode } from "../../../../utils/currency-units";
 import { commandWord } from "../../../../utils/shell-word";
 import { logFailure } from "../../../../utils/log-failure";
 import { isCurrencyCode } from "../../../../utils/currency-pair";
@@ -391,7 +391,8 @@ async function setPositionCommand(
       const size = await loadFuturesEntrySize(ticker, futuresTerms);
       const currency = resolveManualPositionCurrency(rawCurrency, ticker, portfolio, config.baseCurrency, size?.currency);
       // A cost about a hundred times the last price of a line quoted in pence is pence typed with no unit: asked, never stored.
-      if (!rawCurrency?.trim() && !future) {
+      // Only a currency quoted in a hundredth (GBP as GBp) can be slipped so; the rest set the position without a quote.
+      if (!rawCurrency?.trim() && !future && minorUnitCode(currency)) {
         const quote = await dataProvider.getQuote(ticker.metadata.ticker, ticker.metadata.exchange ?? "")
           .catch(logFailure("portfolio-list.position-set", "Reading the last price to check a cost's unit failed", null));
         const slip = hundredthsCostSlip(avgCost, currency, quote);

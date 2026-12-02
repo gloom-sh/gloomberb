@@ -522,9 +522,10 @@ describe("serializeCliResult", () => {
     const tlt = createTestQuote({ ...close, symbol: "TLT", listingExchangeName: "NASDAQ", stale: true });
     const gld = createTestQuote({ ...close, symbol: "GLD", listingExchangeName: "ARCA", stale: true });
     // `shot PF` read "4 of 20 stale" for ten holdings: each quote came with its holding's financials, and again as the
-    // page read it, spelled with its venue; an older copy of SPY counts as its newest print.
-    const loaded = [spy, tlt, gld, { ...spy, symbol: "SPY:ARCA", lastUpdated: Date.parse("2026-11-20T21:00:00Z"), stale: true },
-      { ...tlt, symbol: "TLT:NASDAQ" }, { ...gld, symbol: "GLD:ARCA" }];
+    // page read it, spelled with its venue; an older copy of SPY counts as its newest print. Of two copies of one
+    // print, one stale, the listing counts stale whichever came first (TLT's fresh copy first, GLD's last).
+    const loaded = [spy, { ...tlt, stale: false }, gld, { ...spy, symbol: "SPY:ARCA", lastUpdated: Date.parse("2026-11-20T21:00:00Z"), stale: true },
+      { ...tlt, symbol: "TLT:NASDAQ" }, { ...gld, symbol: "GLD:ARCA", stale: false }];
     expect(line(quotesFreshness(loaded, undefined, now))).toContain(" · 15 min delayed, 2 of 3 stale · ");
   });
 

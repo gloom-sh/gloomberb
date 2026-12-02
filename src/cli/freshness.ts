@@ -80,7 +80,10 @@ export function valuationFreshness(financials: TickerFinancials, now = Date.now(
   return rowsFreshness([quoteObservation(quote, now)], period ? { note: `reported through ${period}` } : undefined, undefined, now)!;
 }
 
-/** Each listing's newest quote (its symbol on its venue, however the symbol is spelled), in the order first seen. */
+/**
+ * Each listing's newest quote (its symbol on its venue, however the symbol is spelled), in the order first seen. Of
+ * two copies of one print, the stale one: a stale listing is never hidden behind a copy that does not say so.
+ */
 function newestPerListing(quotes: Iterable<Quote | null | undefined>): Quote[] {
   const newest = new Map<string, Quote>();
   for (const quote of quotes) {
@@ -88,7 +91,8 @@ function newestPerListing(quotes: Iterable<Quote | null | undefined>): Quote[] {
     const listing = parsePublicTickerKey(quote.symbol ?? "");
     const key = `${listing.symbol}:${canonicalExchange(listing.exchange || quote.listingExchangeName || quote.exchangeName)}`;
     const held = newest.get(key);
-    if (!held || !(held.lastUpdated > quote.lastUpdated)) newest.set(key, quote);
+    const newer = !held || !(held.lastUpdated >= quote.lastUpdated);
+    if (newer || (held.lastUpdated === quote.lastUpdated && quote.stale === true && held.stale !== true)) newest.set(key, quote);
   }
   return [...newest.values()];
 }
