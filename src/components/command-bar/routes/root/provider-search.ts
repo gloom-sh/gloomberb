@@ -7,9 +7,12 @@ import { getListingIndexVersion, knownListings, listingIndexKey, subscribeListin
 import {
   DID_YOU_MEAN_CATEGORY,
   isExactTickerResultMatch,
+  isLiteralTickerResult,
+  isThreeLetterTickerQuery,
   leadWithShownListings,
   listingRowKey,
   mergePlainRootTickerResults,
+  mergeShortcutTickerResults,
   mergeTickerSearchResultItems,
   QUICK_LOOK_TICKER_SEARCH_OPTIONS,
   tickerSearchFailureItems,
@@ -145,6 +148,7 @@ export function useRootProviderSearch(options: {
     brokerInstanceId?: string | null,
   ) => TickerSearchCandidate[] | null;
   rootPlainTickerSearchArg: string | null;
+  shortcutTickerQuery: string | null;
   /** Set when the query is `NET:` or `NET:N`. Empty string lists every venue. */
   listingSuffix: string | null;
   /** What a plain query written as a terminal's code or a near miss reads as (`VOD LN`, `700.HK`). */
@@ -186,6 +190,7 @@ export function useRootProviderSearch(options: {
     portfolios,
     readTickerSearchCache,
     rootPlainTickerSearchArg,
+    shortcutTickerQuery,
     listingSuffix,
     reading = null,
     rootResultItems,
@@ -214,9 +219,9 @@ export function useRootProviderSearch(options: {
   // search, whose rows are its own contracts, wait for search.
   const instantAnswer = useMemo(() => {
     if (currentRoute || !rootTickerSearchArg) return null;
-    return buildInstantAnswer({
+    const answer = buildInstantAnswer({
       query: rootTickerSearchArg,
-      fromIndex: rootTickerSearchArg === rootPlainTickerSearchArg && listingSuffix == null && !reading
+      fromIndex: (rootTickerSearchArg === rootPlainTickerSearchArg || shortcutTickerQuery !== null) && listingSuffix == null && !reading
         && !searchBrokerId && !searchBrokerInstanceId,
       cached: readTickerSearchCache(rootTickerSearchArg, searchBrokerId, searchBrokerInstanceId),
       tickers,
@@ -225,6 +230,9 @@ export function useRootProviderSearch(options: {
       localTickerSearchResultItems,
       homeVenue,
     });
+    if (isThreeLetterTickerQuery(rootTickerSearchArg)
+      && !answer?.items.some((item) => isLiteralTickerResult(item, rootTickerSearchArg))) return null;
+    return answer;
   // The index is read inside; its version says when what it knows changed.
   }, [
     buildTickerSearchResultItems,
@@ -236,6 +244,7 @@ export function useRootProviderSearch(options: {
     readTickerSearchCache,
     reading,
     rootPlainTickerSearchArg,
+    shortcutTickerQuery,
     rootTickerSearchArg,
     savedSymbolKeys,
     searchBrokerId,
@@ -388,6 +397,7 @@ export function useRootProviderSearch(options: {
       return [];
     }
     if (rootTickerSearchArg && providerItems) {
+      if (shortcutTickerQuery) return mergeShortcutTickerResults(shortcutTickerQuery, providerItems, rootResultItems);
       if (rootPlainTickerSearchArg) {
         return mergePlainRootTickerResults(rootPlainTickerSearchArg, providerItems, rootResultItems, reading, answerLead);
       }
@@ -401,6 +411,7 @@ export function useRootProviderSearch(options: {
     rootPlainTickerSearchArg,
     rootResultItems,
     rootTickerSearchArg,
+    shortcutTickerQuery,
     answerLead,
   ]);
   // The listing rows as drawn, for the next answer to keep in place.
@@ -413,7 +424,7 @@ export function useRootProviderSearch(options: {
       shownListingsRef.current = { query: rootTickerSearchArg, keys, fromIndex };
     }
   }
-  const rootSectionOrder: CommandBarSectionOrder = listingSuffix != null
+  const rootSectionOrder: CommandBarSectionOrder = listingSuffix != null || shortcutTickerQuery
     ? "ranked"
     : rootPlainTickerSearchArg
       ? "app-first"
@@ -438,17 +449,19 @@ export function useRootProviderSearch(options: {
   // reset when the answer lands; a plain query's instruments append below the
   // local matches, and the row the user is on must stay put.
   const activeRootProviderResultsKey = useMemo(() => {
-    if (rootPlainTickerSearchArg) return null;
+    if (rootPlainTickerSearchArg || shortcutTickerQuery) return null;
     if (!rootTickerSearchArg || rootProviderResultsQuery !== rootTickerSearchArg || !rootProviderResults) return null;
     return [
       rootTickerSearchArg,
       ...rootProviderResults.map((item) => `${item.id}:${item.category}:${item.label}:${item.right || ""}`),
     ].join("\n");
-  }, [rootPlainTickerSearchArg, rootProviderResults, rootProviderResultsQuery, rootTickerSearchArg]);
+  }, [rootPlainTickerSearchArg, rootProviderResults, rootProviderResultsQuery, rootTickerSearchArg, shortcutTickerQuery]);
 
   // The rows before the answer are for whatever the query matches locally, not the rows Enter will land on,
   // unless the bar already knows the symbol's lines.
-  const rootResultsCurrent = !rootTickerSearchArg || !!providerItems;
+  const rootResultsCurrent = !rootTickerSearchArg || (!!providerItems && (!rootSearching
+    || !isThreeLetterTickerQuery(rootTickerSearchArg)
+    || providerItems.some((item) => isLiteralTickerResult(item, rootTickerSearchArg))));
 
   return {
     activeRootProviderResultsKey,

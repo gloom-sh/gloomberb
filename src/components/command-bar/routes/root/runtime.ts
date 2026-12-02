@@ -10,7 +10,7 @@ import type { CommandBarCategoryPriorities } from "../../view-model";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
-import { normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
+import { isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel } from "./results";
@@ -27,12 +27,6 @@ const SYMBOL_SHAPED_QUERY = /^[A-Za-z]{1,5}(?:[.\-/][A-Za-z]{1,2})?$/;
 const LISTING_NUMBER_QUERY = /^\d{3,6}$/;
 /** Written the way Singapore codes them, letters and digits in capitals: D05, C6L, A17U. */
 const LISTING_CODE_QUERY = /^(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{3,4}$/;
-
-/** A ticker written as one, in capitals (BA, BRK.B, 0700, D05, GC=F, ^GSPC): what the resolver reads as typed. */
-export function writtenAsSymbol(text: string): boolean {
-  const trimmed = text.trim();
-  return trimmed === trimmed.toUpperCase() && /^\^?[A-Z0-9][A-Z0-9=.\-/]*$/.test(trimmed);
-}
 
 /**
  * Text that asks for a symbol rather than a local row: symbol-shaped, and in
@@ -250,6 +244,8 @@ export function useCommandBarRootRuntime({
   const rootSecurityDescriptionArg = activeMatch?.command.id === "security-description" && activeMatch.arg.length >= 1
     ? (endsInLegalForm(activeMatch.arg) ? null : readTerminalListingCode(activeMatch.arg)?.key) ?? readNearMissListing(activeMatch.arg)?.symbol ?? activeMatch.arg
     : null;
+  const shortcutTickerQuery = !currentRoute && isThreeLetterTickerQuery(rootQuery)
+    && (activeMatch || rootShortcutIntent.kind !== "none") ? rootQuery.trim() : null;
   // Free text that no prefix claims also goes to symbol search, so "nvidia"
   // finds NVDA without the backtick. Skipped when a local row already carries
   // that exact name, since an "Exact Match" symbol would otherwise outrank it.
@@ -283,9 +279,9 @@ export function useCommandBarRootRuntime({
       && !isProviderResultItem(item)
       && normalizeCommandTickerSearchText(item.label) === normalizedQuery
     ));
-    return hasExactLocalRow ? null : symbolQuery;
+    return hasExactLocalRow && !isThreeLetterTickerQuery(trimmed) ? null : symbolQuery;
   }, [activeMatch, currentRoute, pluginInstallItem, rootListingChoice, rootQuery, rootResultModel.items, rootShortcutIntent.kind, rootTickerReading]);
-  const rootTickerSearchArg = rootSecurityDescriptionArg ?? rootPlainTickerSearchArg;
+  const rootTickerSearchArg = rootSecurityDescriptionArg ?? shortcutTickerQuery ?? rootPlainTickerSearchArg;
 
   const {
     activeRootProviderResultsKey,
@@ -306,6 +302,7 @@ export function useCommandBarRootRuntime({
     portfolios: state.config.portfolios,
     readTickerSearchCache,
     rootPlainTickerSearchArg,
+    shortcutTickerQuery,
     listingSuffix: rootPlainTickerSearchArg && rootListingChoice ? rootListingChoice.suffix : null,
     reading: rootPlainTickerSearchArg ? rootTickerReading : null,
     rootResultItems: rootResultModel.items,
@@ -322,7 +319,7 @@ export function useCommandBarRootRuntime({
   // (`upd`, `list`) is that row and runs at once. DES's rows before its answer
   // are saved tickers the letters match (`DES BA:LSE` finds Berkshire's BRK.B),
   // never the listing typed: none is highlighted, and Enter runs the text.
-  const rootSymbolAnswerPending = !rootResultsCurrent && (rootSecurityDescriptionArg !== null || (rootPlainTickerSearchArg !== null
+  const rootSymbolAnswerPending = !rootResultsCurrent && (shortcutTickerQuery !== null || rootSecurityDescriptionArg !== null || (rootPlainTickerSearchArg !== null
     && (rootTickerReading !== null || rootListingChoice !== null || readsAsSymbol(rootPlainTickerSearchArg, answeredRootResults))));
   // Nor does the AI hold a place for itself meanwhile: its Thinking row would
   // lead the list until the symbol's rows came in above it.

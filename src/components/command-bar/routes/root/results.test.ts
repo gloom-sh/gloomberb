@@ -10,9 +10,61 @@ import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-mod
 import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
 import { joinPastedLines } from "../../../../utils/pasted-lines";
+import { buildImmediateRootSelection, rootEnterSelection } from "./selection";
+import { parseRootShortcutIntent } from "./shortcuts";
 
 /** The AI's rows, as the assist model files them. */
 const ASSIST_CATEGORY = "Ask AI";
+
+test("Enter runs a typed DES symbol while the listing search is in flight", async () => {
+  const command: Command = {
+    id: "security-description", prefix: "DES", label: "Security Description", description: "Find a listing",
+    category: "Search", hasArg: true, argPlaceholder: "ticker",
+  };
+  const opened: string[] = [];
+  const options = rootOptions({
+    availableCommands: [command],
+    runSecurityDescriptionShortcut: (symbol) => { if (symbol) opened.push(symbol); },
+  });
+  const submitWhileSearching = (query: string) => rootEnterSelection({
+    query,
+    renderedQuery: query,
+    intent: parseRootShortcutIntent({ query, commands: [command], pluginCommands: [], paneTemplates: [], activeTicker: null }),
+    navigated: false,
+    searchPending: true,
+    resolveTyped: (typedQuery) => buildImmediateRootSelection({
+      ...options,
+      query: typedQuery,
+      getAvailablePluginCommands: () => [],
+      openPaneTemplateWorkflow: () => {},
+      setRootQuery: () => {},
+      startThemePicker: () => {},
+    }),
+  });
+  const symbol = submitWhileSearching("DES SOL-USD");
+  expect(symbol).toMatchObject({ typed: true, wait: false });
+  await symbol.selected?.action();
+  expect(opened).toEqual(["SOL-USD"]);
+  expect(submitWhileSearching("DES solana")).toMatchObject({ typed: false, wait: true });
+});
+
+test("the lowercase word new names a creation command rather than the NEW listing", () => {
+  const command: Command = {
+    id: "new-portfolio", prefix: "", label: "New Portfolio", description: "Create a new portfolio", category: "Create",
+  };
+  const model = buildRootResultModel(rootOptions({ rootQuery: "new", availableCommands: [command] }));
+  expect(wordNamesCommand("new", model.items)).toBe(true);
+  expect(wordNamesCommand("NEW", model.items)).toBe(false);
+});
+
+test("Enter does not run a three-letter shortcut from the previous result list", () => {
+  const result = rootEnterSelection({
+    query: "TOP", renderedQuery: "TO", intent: { kind: "none" }, navigated: false, searchPending: false,
+    resolveTyped: () => { throw new Error("must wait for the exact ticker check"); },
+  });
+  expect(result).toMatchObject({ typed: false, wait: true });
+  expect(result.selected).toBeUndefined();
+});
 
 function rootOptions(overrides: Partial<RootResultModelOptions>): RootResultModelOptions {
   const empty = () => [] as ResultItem[];

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { t } from "../../i18n";
-import { listingChoiceQuery, normalizeTickerInput } from "../../tickers/search";
-import { isKnownExchangeCode, typedExchangeVenue } from "../../utils/exchanges";
+import { listingChoiceQuery } from "../../tickers/search";
 import type { PluginRegistry } from "../../plugins/registry";
 import type { Command } from "./commands/registry";
 import { resolveCommandBarMode } from "./view-model";
@@ -12,12 +11,11 @@ import type { CommandBarEnvironment } from "./surface/environment";
 import {
   acceptRootShortcutTabAction,
   buildImmediateRootSelection,
+  rootEnterSelection,
 } from "./routes/root/selection";
 import { activatePickerSelectionAction } from "./picker-activation";
 import type { RunRootRow } from "./routes/root/search-report";
 import type { ShortcutIntent } from "./routes/root/shortcuts";
-import { isNamedListingRow } from "./routes/ticker-search/results";
-import { writtenAsSymbol } from "./routes/root/runtime";
 
 interface UseCommandBarSelectionRuntimeOptions {
   env: CommandBarEnvironment;
@@ -232,33 +230,20 @@ export function useCommandBarSelectionRuntime({
     // only while no listing for it is highlighted: before its search answers
     // (`DES HFC` then opens the listing `quote HFC` reads), or while the rows
     // on screen are an earlier query's.
-    const queryChanged = rootQueryRef.current !== rootQuery;
-    const tickerArgument = rootShortcutIntent.kind !== "none" && rootShortcutIntent.argKind === "ticker"
-      ? rootShortcutIntent.argText : null;
-    // `DES BA LN` names its listing as `DES BA:LSE` does.
-    const listingQuery = listingChoiceQuery((tickerArgument === null ? null : normalizeTickerInput(null, tickerArgument)) ?? rootQueryRef.current);
-    // `DES INTP:IDX` names Jakarta's line as `DES INTP:JAKARTA` does (typedExchangeVenue).
-    const choosingVenue = listingQuery && !isKnownExchangeCode(listingQuery.suffix) && !typedExchangeVenue(listingQuery.suffix);
     const highlighted = listState.results[listState.selectedIdx];
-    // A function given a listing with its venue opens that listing: a row the
-    // user did not pick (a saved BRK.B the letters match, Boeing's BA on NYSE)
-    // runs only when it is that listing, and the typed text runs otherwise.
-    const namedListing = tickerArgument !== null && listingQuery && !choosingVenue ? listingQuery : null;
-    const otherListingHighlighted = !!namedListing && !!highlighted && !rootSelectionNavigatedRef.current
-      && !isNamedListingRow(highlighted, namedListing);
-    const listingHighlighted = !queryChanged && !otherListingHighlighted
-      && (highlighted?.kind === "ticker" || highlighted?.kind === "search");
-    const submitTyped = !options?.item && !currentRoute && !listingHighlighted
-      && (queryChanged || (!rootSelectionNavigatedRef.current && !choosingVenue));
-    // A name (`DES Microsoft`, `DES nvda`) is search's to read, not the
-    // resolver's: before the answer, Enter waits for it.
-    const nameAwaitingAnswer = searchPending && !queryChanged && tickerArgument !== null && !namedListing
-      && !writtenAsSymbol(tickerArgument);
-    const typed = submitTyped && !nameAwaitingAnswer && (queryChanged || tickerArgument !== null)
-      ? resolveImmediateRootSelection(rootQueryRef.current) : null;
-    const selected = options?.item ?? typed ?? listState.results[listState.selectedIdx];
+    const { selected, typed, listingHighlighted, wait } = !options?.item && !currentRoute
+      ? rootEnterSelection({
+        query: rootQueryRef.current,
+        renderedQuery: rootQuery,
+        intent: rootShortcutIntent,
+        highlighted,
+        navigated: rootSelectionNavigatedRef.current,
+        searchPending,
+        resolveTyped: resolveImmediateRootSelection,
+      })
+      : { selected: options?.item ?? highlighted, typed: false, listingHighlighted: false, wait: false };
     if (!selected) {
-      if (searchPending && !currentRoute && !options?.item && !rootSelectionNavigatedRef.current) {
+      if (wait) {
         pendingEnterRef.current = { query: rootQueryRef.current, secondary: options?.secondary === true };
       }
       return;
@@ -329,9 +314,9 @@ export function useCommandBarSelectionRuntime({
     runRootRow({
       item: selected,
       query,
-      rank: selected === typed ? 0 : Math.max(0, listState.results.indexOf(selected)),
+      rank: typed ? 0 : Math.max(0, listState.results.indexOf(selected)),
       // A listing row stays a ticker choice; a submitted command is the shortcut itself.
-      isShortcut: () => !listingHighlighted && (selected === typed || resolveImmediateRootSelection(query)?.id === selected.id),
+      isShortcut: () => !listingHighlighted && (typed || resolveImmediateRootSelection(query)?.id === selected.id),
     }, run);
   }, [
     closeAll,

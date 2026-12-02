@@ -13,6 +13,8 @@ import { resolveTickerInput, type SharedWorkflowDeps } from "../../workflow/ops"
 import type { CommandBarRoute } from "../../workflow/types";
 import { logFailure } from "../../../../utils/log-failure";
 import { savedTickerOpenKey } from "../../../../tickers/open-target";
+import { tf } from "../../../../i18n";
+import { useToastHost } from "../../../../ui/toast";
 
 interface UseCommandBarDirectCommandRuntimeOptions {
   env: CommandBarEnvironment;
@@ -49,17 +51,20 @@ interface UseCommandBarDirectCommandRuntimeOptions {
 export async function openTypedDescription<T>(steps: {
   resolve: () => Promise<T | null>;
   close: () => void;
+  progress: () => () => void;
   open: (ticker: T) => void;
   search: () => void;
 }): Promise<void> {
-  const resolving = steps.resolve();
+  const done = steps.progress();
   steps.close();
   let resolved: T | null;
   try {
-    resolved = await resolving;
+    resolved = await steps.resolve();
   } catch (error) {
     logFailure("command-bar.des", "Resolve a typed DES ticker failed")(error);
     resolved = null;
+  } finally {
+    done();
   }
   if (resolved) steps.open(resolved);
   else steps.search();
@@ -88,6 +93,7 @@ export function useCommandBarDirectCommandRuntime({
   // A confirm it opens (Reset All Data) runs after the bar closed.
   const getState = useAppGetState();
   const rendererHost = useRendererHost();
+  const toast = useToastHost();
   const runSecurityDescriptionShortcut = useCallback(async (query?: string, options?: { forceNewPane?: boolean }) => {
     const trimmed = query?.trim() || "";
     if (!trimmed) {
@@ -110,6 +116,10 @@ export function useCommandBarDirectCommandRuntime({
         { preserveListingKey: true },
       ),
       close: () => closeAll({ revertThemePreview: false }),
+      progress: () => {
+        const toastId = toast.info(tf("Resolving {ticker}…", { ticker: trimmed }), { duration: 0 });
+        return () => { if (toastId != null) toast.dismiss(toastId); };
+      },
       open: (resolvedTicker) => focusTicker(savedTickerOpenKey(resolvedTicker.ticker), {
         ...options,
         instrument: resolvedTicker.instrument,
@@ -130,6 +140,7 @@ export function useCommandBarDirectCommandRuntime({
     focusTicker,
     getState,
     openModeRoute,
+    toast,
   ]);
 
   const runDirectCommand = useCallback((command: Command, arg: string) => {
