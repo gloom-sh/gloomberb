@@ -469,8 +469,8 @@ export class LiveBarAccumulator {
     return value;
   }
 
-  private barPoint(bar: FormedBar, volumeKnown: boolean): PricePoint {
-    if (bar.point) return bar.point;
+  private barPoint(bar: FormedBar, volumeKnown: boolean, sourceHasPriceStatus: boolean): PricePoint {
+    if (bar.point && (bar.point.quoteDerived === true) === sourceHasPriceStatus) return bar.point;
     const end = bar.volumeEnd ?? this.cumulative;
     const volume = volumeKnown && bar.volumeStart !== null && end !== null ? Math.max(0, end - bar.volumeStart) : 0;
     bar.point = {
@@ -479,6 +479,7 @@ export class LiveBarAccumulator {
       high: bar.high,
       low: bar.low,
       close: bar.close,
+      ...(sourceHasPriceStatus ? { quoteDerived: true } : {}),
       ...(volume > 0 ? { volume } : {}),
     };
     return bar.point;
@@ -490,7 +491,8 @@ export class LiveBarAccumulator {
     const projected = history.slice();
     projected[projected.length - 1] = merged;
     const volumeKnown = isFiniteNumber(latest.volume) || this.reportsVolume(history);
-    for (const bar of this.bars) projected.push(this.barPoint(bar, volumeKnown));
+    const sourceHasPriceStatus = !!(latest.priceVenue || latest.priceDelayMinutes);
+    for (const bar of this.bars) projected.push(this.barPoint(bar, volumeKnown, sourceHasPriceStatus));
     return projected;
   }
 

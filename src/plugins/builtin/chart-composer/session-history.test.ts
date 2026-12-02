@@ -33,7 +33,7 @@ test("the newest source candle supplies chart freshness even with a newer quote-
   if (source.kind !== "security") throw new Error("Expected a price series");
   const date = prior.date.toISOString();
   const asOf = last.date.toISOString();
-  const mark = { ...last, quoteOnly: true as const };
+  const mark = { ...last, quoteDerived: true as const };
   const chartStatus = (bar: PricePoint) => chartBarStatuses(spec, [{ id, points: extractPriceSeries([bar, mark], source, "1m") }]);
   expect(chartStatus(mapPricePoint({ date, close: 12.27, priceVenue: "Coinbase", priceAsOf: asOf }))[0]?.venue)
     .toEqual({ venue: "Coinbase", asOf: +last.date });

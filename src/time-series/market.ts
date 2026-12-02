@@ -191,7 +191,7 @@ export function extractPriceSeries(
       ...values,
       ...(point.priceVenue && point.priceAsOf ? { priceVenue: { venue: point.priceVenue, asOf: Date.parse(point.priceAsOf) } } : {}),
       ...(point.priceDelayMinutes ? { priceDelayMinutes: point.priceDelayMinutes } : {}),
-      ...(point.quoteOnly ? { quoteOnly: true as const } : {}),
+      ...(point.quoteOnly || point.quoteDerived ? { quoteOnly: true as const } : {}),
       // A continuous future's bar names its contract, and the source marks a bar still forming.
       ...(point.contract ? { contract: point.contract } : {}),
       ...(point.contract && before && point.contract !== before ? { roll: true } : {}),

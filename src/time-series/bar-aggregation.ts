@@ -199,6 +199,7 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
   const date = new Date(intraday || !first ? bucket.time : getPricePointTimestamp(first));
   if (!first) return { ...bucket.gaps[0]!, date };
   const last = bucket.bars.at(-1)!;
+  const lastSource = intraday ? bucket.bars.findLast((bar) => !bar.quoteOnly && !bar.quoteDerived) : undefined;
   let high = Number.NEGATIVE_INFINITY;
   let low = Number.POSITIVE_INFINITY;
   let volume: number | undefined;
@@ -233,8 +234,9 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
     high,
     low,
     close: last.close,
-    ...(intraday && last.priceVenue ? { priceVenue: last.priceVenue, priceAsOf: last.priceAsOf } : {}),
-    ...(intraday && last.priceDelayMinutes ? { priceDelayMinutes: last.priceDelayMinutes } : {}),
+    ...(lastSource?.priceVenue ? { priceVenue: lastSource.priceVenue, priceAsOf: lastSource.priceAsOf } : {}),
+    ...(lastSource?.priceDelayMinutes ? { priceDelayMinutes: lastSource.priceDelayMinutes } : {}),
+    ...(intraday && !lastSource ? { quoteDerived: true } : {}),
     ...(volume !== undefined ? { volume } : {}),
     ...(volume !== undefined && volumeBasis ? { volumeBasis } : {}),
     ...(volume === undefined && venueVolume ? { venueVolume } : {}),
