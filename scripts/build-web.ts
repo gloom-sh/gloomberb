@@ -9,11 +9,11 @@ import { compileExtraWebPlugins, compileWebBundledPlugins } from "./web-plugins"
 
 /**
  *   bun run web:build
- *   bun scripts/build-web.ts [--out <dir>] [--keep-names] [--plugin <dir>]...
+ *   bun scripts/build-web.ts [--out <dir>] [--keep-names] [--audit] [--plugin <dir>]...
  *
  * The flags are for the UI audit (`scripts/pane-chrome/ui-audit.ts`), which
  * builds its own copy: `--keep-names` keeps component names through
- * minification, and each `--plugin` compiles one more plugin checkout (the
+ * minification, `--audit` exposes research tab ownership, and each `--plugin` compiles one more plugin checkout (the
  * registry's) into the page. The deployed build takes none of them.
  */
 const args = process.argv.slice(2);
@@ -163,7 +163,7 @@ console.log(`Bundled ${bundledPlugins.length} plugins: ${bundledPlugins.map((ent
 
 await buildPage(
   "app",
-  join(root, "src/renderers/browser/main.tsx"),
+  join(root, args.includes("--audit") ? "scripts/pane-chrome/ui-audit-web-entry.ts" : "src/renderers/browser/main.tsx"),
   {
     title: "Gloom",
     // The app keeps its last frame in localStorage, which the page draws

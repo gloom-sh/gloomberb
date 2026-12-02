@@ -4,8 +4,10 @@ import { appendFile, mkdir, rm } from "fs/promises";
 import { join, resolve } from "path";
 import { findAbsorbedPlugin } from "../../src/plugins/absorbed";
 import { takeOption, writeFreshInstallConfig } from "../tui-benchmark-harness";
+import { needsAuditRegistry, SHELL_VIEW_IDS } from "./audit-scope";
 import { cacheDir } from "./browser";
 import { checkoutPlugin, pluginLock } from "./plugin-lock";
+import { researchTabOwner } from "./research-tab-owner";
 import { argument, createReplay, fallbackInstance, readCatalog, serveWebApp, shardOf, type CatalogEntry } from "./web-app";
 
 /**
@@ -76,7 +78,7 @@ interface Outcome {
   hiringFailures: string[];
 }
 
-/** The summary, printed and in the run's step summary, and the exit code: 1 when a built-in view cuts content off. */
+/** The summary and exit code for the whole run, after joining any workers. */
 async function report({ results, unopened, hiringFailures }: Outcome): Promise<number> {
   const allowlist: Record<string, Array<{ measure: string; why: string }>> = await Bun.file(join(root, "src/architecture/ui-tokens-allowlist.json")).json();
   const cut = results.filter((result) => result.unreachable.length > 0 && !(allowlist[result.token] ?? []).some((entry) => entry.measure === "reach"));
@@ -88,25 +90,24 @@ async function report({ results, unopened, hiringFailures }: Outcome): Promise<n
     "## Reach in the terminal",
     "",
     `${results.length} views of ${new Set(results.map((result) => result.token)).size} functions at ${width}x${height} cells.`,
-    failing.length
+    results.length === 0 ? "**No terminal views were measured.**"
+      : failing.length
       ? `**${failing.length} views draw content out of reach.** Put a body taller than its box in a ScrollBox or DetailScrollBody (docs/pane-conventions.md, Stack):`
       : "Every view's content can be scrolled to.",
     ...failing.flatMap(describeCut),
     ...(pluginWarnings.length ? ["", `Registry plugins' own views with content out of reach (warnings, for their authors): ${pluginWarnings.length}`, ...pluginWarnings.flatMap((result) => describeCut(result).map((line) => `${line} (${result.plugin})`))] : []),
     ...(hiringFailures.length ? ["", "**A Hiring company's tabs on invented data did not scroll as they should:**", ...hiringFailures.map((failure) => `- ${failure}`)] : []),
-    ...(unopened.length ? ["", `Not measured (the sweep failed on them): ${unopened.join(", ")}.`] : []),
+    ...(unopened.length ? ["", `**Could not open or measure:** ${[...new Set(unopened)].join(", ")}.`] : []),
   ];
   const summary = lines.join("\n");
   console.log(`\n${summary}`);
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
-  return failing.length || hiringFailures.length ? 1 : 0;
+  return !results.length || failing.length || hiringFailures.length || unopened.length ? 1 : 0;
 }
 
 const builtInCatalog: SweepEntry[] = readCatalog(root, cacheDir(`terminal-reach-catalog-${shardIndex}of${shardCount}`));
-const builtInTokens = new Set(builtInCatalog.map((entry) => entry.token));
 const inShard = (entry: SweepEntry) => shardOf(entry.token, shardCount) === shardIndex && (!only || only.includes(entry.token));
-// Scoped to built-in functions alone, the registry is not checked out.
-const wantsRegistry = withRegistry && (!only || only.some((token) => !builtInTokens.has(token)));
+const wantsRegistry = withRegistry && needsAuditRegistry(builtInCatalog, only);
 const pluginsDir = cacheDir("ui-audit-plugins");
 
 /**
@@ -134,7 +135,7 @@ async function registryPluginDirs(): Promise<string[]> {
   return dirs;
 }
 
-if (jobs > 1) {
+if (jobs > 1 && !args.includes("--list")) {
   // A function in shard s of n is in shard s + k*n of n*jobs for one k: a hash mod n*jobs, mod n, is the hash mod n.
   const rest: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -162,8 +163,7 @@ if (jobs > 1) {
     merged.hiringFailures.push(...part.hiringFailures);
     await rm(outcome, { force: true });
   }
-  const failed = codes.some((code) => code !== 0);
-  process.exit(Math.max(await report(merged), failed ? 1 : 0));
+  process.exit(await report(merged));
 }
 
 // The replay's clock, restarted for each function as a page load restarts it on the web.
@@ -209,6 +209,7 @@ const { App } = await import("../../src/app");
 const { createAppServices } = await import("../../src/core/app-services");
 const { getLoadablePlugins } = await import("../../src/plugins/catalog");
 const { loadExternalPlugin } = await import("../../src/plugins/loader");
+const { getSharedRegistry } = await import("../../src/plugins/registry/shared");
 const { ScrollBoxRenderable } = await import("@opentui/core");
 const { apiClient, setCloudApiFetchTransport } = await import("../../src/api-client");
 const { createTestJobsSummary } = await import("../../src/test-support/jobs");
@@ -246,7 +247,9 @@ async function registryPlugins(): Promise<{ loaded: LoadedPlugin[]; entries: Swe
 const registry = wantsRegistry
   ? await registryPlugins()
   : { loaded: [] as LoadedPlugin[], entries: [] as SweepEntry[] };
-const catalog = [...builtInCatalog, ...registry.entries].filter(inShard);
+const registryIds = new Set(registry.loaded.map((entry) => entry.plugin.id));
+const available = [...builtInCatalog, ...registry.entries];
+const catalog = available.filter(inShard);
 const checksHiring = shardOf("JOBS", shardCount) === shardIndex && (!only || only.includes("JOBS"));
 if (args.includes("--list")) {
   for (const entry of catalog) console.log(`${entry.token}\t${entry.paneId}\t${entry.plugin ?? ""}`);
@@ -368,7 +371,7 @@ async function discover(entry: CatalogEntry): Promise<Record<string, unknown> | 
   trace("layout");
   const layout = await get("app://layout/current");
   const instances = (layout?.instances ?? []) as Array<Record<string, unknown>>;
-  const instance = instances.find((item) => item.paneId === entry.paneId) ?? instances[0];
+  const instance = instances.find((item) => item.paneId === entry.paneId);
   if (!instance) return null;
   const { placementMemory: _memory, ...rest } = instance;
   return rest;
@@ -380,13 +383,16 @@ let opened = 0;
  * starts with nothing it kept before (a tab, an open detail). Returns the id.
  */
 async function openAlone(instance: Record<string, unknown>): Promise<string> {
+  const paneType = instance.paneId as string;
+  if (!getSharedRegistry()?.panes.has(paneType)) throw new Error(`Pane ${paneType} is not registered`);
   const id = `${instance.instanceId as string}-r${++opened}`;
   startedAt = RealDate.now();
   await setLayout(EMPTY);
   await settle(60, 600);
   trace(`open ${id}`);
   await setLayout({ dockRoot: { kind: "pane", instanceId: id }, instances: [{ ...instance, instanceId: id }], floating: [], detached: [] });
-  await call("pane.focus", { paneId: id }).catch(() => {});
+  const focused = await call("pane.focus", { paneId: id });
+  if (focused?.focusedPaneId !== id || !focused.dockedPaneIds?.includes(id)) throw new Error(`Pane ${paneType} did not open docked and focused`);
   trace("focused");
   await settle();
   return id;
@@ -494,7 +500,8 @@ await mkdir(out, { recursive: true });
 const resultsFile = join(out, `results-${shardIndex}of${shardCount}.jsonl`);
 await rm(resultsFile, { force: true });
 const results: ViewResult[] = [];
-const unopened: string[] = [];
+const availableTokens = new Set<string>([...available.map((entry) => entry.token), ...SHELL_VIEW_IDS]);
+const unopened = (only ?? []).filter((token) => !availableTokens.has(token)).map((token) => `${token} (not in the function catalog)`);
 const hiringFailures: string[] = [];
 const frameDir = join(out, "frames");
 if (shardCount === 1) await rm(frameDir, { recursive: true, force: true });
@@ -516,18 +523,27 @@ try {
   if (!handle) throw new Error("The app did not start its remote control.");
   for (const entry of catalog) {
     const started = performance.now();
-    const recordView = (view: string) => record(entry.token, entry.paneId, view, entry.plugin);
+    const recordView = async (view: string, instanceId: string) => {
+      let plugin = entry.plugin;
+      if (!plugin && registryIds.size && entry.paneId === "ticker-research") {
+        for (const node of await tabsOf(instanceId)) {
+          const owner = researchTabOwner(entry.paneId, node.metadata?.activeValue, (id) => getSharedRegistry()?.getTickerResearchTabPluginId(id));
+          if (owner && registryIds.has(owner)) { plugin = owner; break; }
+        }
+      }
+      await record(entry.token, entry.paneId, view, plugin);
+    };
     const visit = async () => {
       // A second try: the first function after start can meet a command bar still loading its list.
       // One the command bar does not open (no command of its own, an argument it needs) opens as
       // the pane alone with its default settings, as the UI audit opens it.
       const instance = (await discover(entry)) ?? (await discover(entry)) ?? fallbackInstance(entry);
-      await openAlone(instance);
-      await recordView("root");
+      const instanceId = await openAlone(instance);
+      await recordView("root", instanceId);
       const before = setup.captureCharFrame();
       setup.mockInput.pressEnter();
       const after = await settle();
-      if (after !== before) await recordView("detail");
+      if (after !== before) await recordView("detail", instanceId);
       // What Enter opened over the layout (a sign-in dialog) would sit over every tab.
       await closeOverlays();
       const rootId = await openAlone(instance);
@@ -540,7 +556,7 @@ try {
           if (!fresh) continue;
           await call("ui.invoke", { nodeId: fresh.id, action: "select", input: tab.value });
           await settle();
-          await recordView(`tab ${tab.label}`);
+          await recordView(`tab ${tab.label}`, paneId);
         }
       }
     };
