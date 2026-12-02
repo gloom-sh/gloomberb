@@ -11,6 +11,11 @@ import {
   subtractReturns,
 } from "./risk-math";
 import type { DatedReturn } from "../../../portfolio/return-metrics";
+import { fetchPortfolioRiskMarket, RISK_FACTOR_INSTRUMENTS } from "./risk-client";
+import { isVenueTradingDay } from "../../../market-data/market/freshness";
+import { accountFxPair, riskConversion } from "./risk-fx";
+import { buildPortfolioRisk } from "./risk-model";
+import type { Portfolio, TickerRecord } from "../../../types/ticker";
 function returns(length = 140): DatedReturn[] {
   const start = Date.parse("2025-01-01");
   return Array.from({ length }, (_, index) => ({
@@ -140,4 +145,75 @@ test("concentration uses gross signed exposure and never renormalizes an unvalue
       { id: "b", value: null },
     ]),
   ).toBeNull();
+});
+
+test("each factor proxy's closes are read on the venue its quote names, so a fund that moved venue still has its factor", async () => {
+  // IEF had moved from Arca to Nasdaq: asked on Arca its history came back partial, and Rates and Credit were blank on every book.
+  const now = new Date("2026-12-02T12:00:00Z");
+  const listed: Record<string, string> = { ...Object.fromEntries(RISK_FACTOR_INSTRUMENTS.map((row) => [row.symbol, row.exchange])), HYG: "NASDAQ", AAPL: "NASDAQ" };
+  const days: string[] = [];
+  for (let time = Date.parse("2025-06-02"); time < Date.parse("2026-12-02"); time += 86_400_000) {
+    const day = new Date(time).toISOString().slice(0, 10);
+    if (isVenueTradingDay("NYSE", day)) days.push(day);
+  }
+  const closes = days.map((day, index) => ({ date: `${day}T00:00:00.000Z`, close: 100 + Math.sin(index) }));
+  // The service answers a proxy asked by its symbol alone under the symbol, or under the venue it found for it (HYG as
+  // NASDAQ). Matched by venue alone, the second dropped every factor quote, and the quote of SPY held on Arca with them.
+  for (const answeredAt of ["asked", "listing"] as const) {
+    const asked: string[] = [];
+    const client = {
+      getCloudQuotesBatch: async (targets: ReadonlyArray<{ symbol: string; exchange?: string }>) => ({ data: { items: targets.map((target) => ({
+        symbol: target.symbol, exchange: answeredAt === "listing" ? target.exchange || listed[target.symbol] : target.exchange ?? "", status: "success",
+        data: { symbol: target.symbol, currency: "USD", price: 100, lastUpdated: now.getTime() - 60_000,
+          listingExchangeName: target.exchange || listed[target.symbol] },
+      })) } }),
+      getCloudHistory: async (symbol: string, exchange: string) => {
+        asked.push(`${symbol}:${exchange}`);
+        return exchange === listed[symbol]
+          ? { status: "success", data: closes }
+          : { status: "partial", data: [...closes.slice(0, -1), { date: closes.at(-1)!.date, close: null }] };
+      },
+      getCloudFredSeries: async () => { throw new Error("not needed"); },
+      getCloudExchangeRate: async () => { throw new Error("not needed"); },
+    } as unknown as Parameters<typeof fetchPortfolioRiskMarket>[1];
+    const book = [{ symbol: "SPY", exchange: "ARCA", quantity: 10 }, { symbol: "AAPL", exchange: "NASDAQ", quantity: 5 }];
+    const market = await fetchPortfolioRiskMarket(book, client, now);
+    for (const { symbol } of RISK_FACTOR_INSTRUMENTS) {
+      const history = market.histories.find((row) => row.instrument.symbol === symbol)!;
+      expect([answeredAt, symbol, history.error, history.returns.length > 100]).toEqual([answeredAt, symbol, null, true]);
+    }
+    // The holdings are marked, SPY's by the quote it shares with its factor.
+    for (const symbol of ["SPY", "AAPL"]) {
+      expect([answeredAt, symbol, market.histories.find((row) => row.instrument.symbol === symbol)?.quote?.price]).toEqual([answeredAt, symbol, 100]);
+    }
+    // The table's id stays, which the model finds the proxy by; HYG's closes came from Nasdaq.
+    expect(market.histories.find((row) => row.instrument.symbol === "HYG")!.instrument.exchange).toBe("ARCA");
+    expect(asked).toContain("HYG:NASDAQ");
+  }
+});
+
+test("a naira holding or account converts through USD/NGN's daily closes", () => {
+  // fn PORT read "no daily FX pair for this currency" for DANGCEM:NGX and naira cash, though USDNGN=X has daily closes.
+  expect(riskConversion("NGN")?.leg).toEqual({ currency: "NGN", instrument: { symbol: "NGN=X", exchange: "" }, invert: true });
+  expect(accountFxPair("NGN")).toBe("USD/NGN");
+});
+
+test("a book read before the open is dated by the newest close it is valued at, not by when it loaded", () => {
+  // Read at 00:08 UTC on 2 Dec, every mark a 1 Dec close: the concentration rows said 02 Dec, a day no price was from.
+  const holding = (symbol: string, exchange: string, shares: number): TickerRecord => ({ metadata: {
+    ticker: symbol, exchange, currency: "USD", name: symbol, portfolios: ["main"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "main", shares, avgCost: 100, currency: "USD", broker: "manual" }],
+  } });
+  const history = (symbol: string, exchange: string, date: string, price: number) => ({
+    instrument: { symbol, exchange }, currency: "USD", quote: null, returns: returns(), asOf: date,
+    closeMark: { price, date, currency: "USD" }, error: null,
+  });
+  const portfolio = { id: "main", name: "Main", currency: "USD" } as Portfolio;
+  const model = buildPortfolioRisk(portfolio, [holding("AAPL", "NASDAQ", 10), holding("SHEL", "NYSE", 20)], {
+    // SHEL's newest close is the day before, its venue shut on 1 Dec.
+    histories: [history("AAPL", "NASDAQ", "2026-12-01", 200), history("SHEL", "NYSE", "2026-11-30", 70)],
+    yields: null, volatility: null, fetchedAt: "2026-12-02T00:08:00.000Z", warnings: [],
+  });
+  const dated = model.rows.holdings.filter((row) => ["top", "top-five", "hhi"].includes(row.id));
+  expect(dated.map((row) => [row.id, row.asOf])).toEqual([["top", "2026-12-01"], ["top-five", "2026-12-01"], ["hhi", "2026-12-01"]]);
 });

@@ -11,7 +11,7 @@ import { getServerClockOffsetMs } from "../quotes/clock";
 const USD_QUOTED_CURRENCIES = new Set(["EUR", "GBP", "AUD", "NZD"]);
 const STREAMABLE_CURRENCIES = new Set([
   "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "NZD", "CNY", "CNH", "HKD", "SGD", "SEK", "NOK", "DKK",
-  "ZAR", "INR", "BRL", "MXN", "KRW", "TWD", "ILS", "PLN", "TRY", "CZK", "HUF",
+  "ZAR", "INR", "BRL", "MXN", "KRW", "TWD", "ILS", "PLN", "TRY", "CZK", "HUF", "NGN",
 ]);
 
 /** A streamed rate further than this from the loaded one is a wrong pair or a bad print, not a move. */

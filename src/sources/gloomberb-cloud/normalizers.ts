@@ -120,7 +120,7 @@ export function mapQuote(
     const price = normalizePriceValueByDivisor(value, divisor);
     return index && price != null && price <= 0 ? undefined : price;
   };
-  // A stale flag on an index's verified close (Cboe's early close the service could not place) is dropped.
+  // A stale flag on a close the service could not place (Cboe's early close, a close on a venue it keeps no hours for) is dropped.
   return withVerifiedIndexClose(withoutUndefinedFields(reconcileQuoteDayRange({
     ...quote,
     retrievedAt: serviceRetrievedAt(quote.retrievedAt),

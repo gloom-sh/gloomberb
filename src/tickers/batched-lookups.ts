@@ -249,7 +249,10 @@ class QuoteGatherer {
  * service holds a signed-out address to 600 shared units and 300 list units a
  * minute. A list of three hundred names spends about 430 shared units (a
  * quote each, and the delisted ones asked again alone), so a shared allowance
- * of half the service's made it wait out the minute halfway through.
+ * of half the service's made it wait out the minute halfway through. It
+ * spends a list unit per bare symbol it searches, about 270, each query asked
+ * in a batch once (`listLookups`); the 20 list units left are the ones the
+ * service takes from a ticker change batch for each successor it names.
  */
 const SIGNED_OUT_ALLOWANCE = {
   shared: { units: 560, windowMs: 60_000 },
@@ -262,12 +265,16 @@ interface ListAllowances {
   listLookups: RequestAllowance;
 }
 
+/** Told when a request waits for room in an allowance: how long, and the allowance's size (units a minute). */
+export type AllowanceWait = (wait: { waitMs: number; allowance: keyof ListAllowances; units: number; windowMs: number }) => void;
+
 /** Fresh allowances of a signed-out caller, for one command. */
-function signedOutAllowances(): ListAllowances {
+function signedOutAllowances(onWait?: AllowanceWait): ListAllowances {
   const { shared, listLookups } = SIGNED_OUT_ALLOWANCE;
+  const told = (allowance: keyof ListAllowances) => onWait && ((waitMs: number) => onWait({ waitMs, allowance, ...SIGNED_OUT_ALLOWANCE[allowance] }));
   return {
-    shared: new RequestAllowance(shared.units, shared.windowMs),
-    listLookups: new RequestAllowance(listLookups.units, listLookups.windowMs),
+    shared: new RequestAllowance(shared.units, shared.windowMs, undefined, undefined, told("shared")),
+    listLookups: new RequestAllowance(listLookups.units, listLookups.windowMs, undefined, undefined, told("listLookups")),
   };
 }
 /** Past a window's end a unit is still counted by the service until its request arrives; this covers the trip. */
@@ -320,17 +327,21 @@ function sleepUnlessAborted(ms: number, signal?: AbortSignal): Promise<void> {
  * until its cost fits rather than being sent to be refused. A cost above the
  * whole allowance waits for an empty window. A take whose `signal` aborts
  * stops waiting at once, spends nothing and rejects with the signal's reason,
- * so its request is never sent; the takes behind it keep their turn.
+ * so its request is never sent; the takes behind it keep their turn. `onWait`
+ * is told each wait before it starts, so a command can say why it is quiet.
  */
-class RequestAllowance {
+export class RequestAllowance {
   private spent: Array<{ at: number; cost: number }> = [];
   private turn: Promise<void> = Promise.resolve();
+  /** Takes not settled yet: waiting their turn or for room. */
+  pending = 0;
 
   constructor(
     private readonly units: number,
     private readonly windowMs: number,
     private readonly now: () => number = Date.now,
     private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void> = sleepUnlessAborted,
+    private readonly onWait?: (waitMs: number) => void,
   ) {}
 
   take(cost: number, signal?: AbortSignal): Promise<void> {
@@ -352,11 +363,16 @@ class RequestAllowance {
           until = hit.at + this.windowMs + ALLOWANCE_MARGIN_MS;
           if (excess <= 0) break;
         }
-        await this.sleep(Math.max(1, until - now), signal);
+        const waitMs = Math.max(1, until - now);
+        this.onWait?.(waitMs);
+        await this.sleep(waitMs, signal);
       }
     });
+    this.pending += 1;
     this.turn = next.catch(() => {
       // Intentional ignore: the take's own caller gets its rejection; the takes behind it only wait their turn.
+    }).finally(() => {
+      this.pending -= 1;
     });
     return next;
   }
@@ -374,10 +390,14 @@ const NO_QUOTE = Symbol("no quote");
  * search, quote and ticker change request waits for its cost to fit them, so
  * a pasted list of hundreds of names is never refused for its rate.
  */
-function listLookups(dataProvider: DataProvider, { allowances = null }: { allowances?: ListAllowances | null } = {}): DataProvider {
+export function listLookups(dataProvider: DataProvider, { allowances = null }: { allowances?: ListAllowances | null } = {}): DataProvider {
   // A command with every symbol saved already looks them up with no source at all.
   if (!dataProvider) return dataProvider;
   const searches = new Map<string, { limit: number; rows: InstrumentSearchResult[] }>();
+  // Queries a batch answered with no listing, at the largest size asked: asked again in a batch they find none again, and
+  // each spends a unit of the list allowance a long paste needs every unit of (a 300-symbol paste waited out the minute).
+  const emptied = new Map<string, number>();
+  const answeredEmpty = (query: string, limit: number) => (emptied.get(searchKey(query)) ?? 0) >= limit;
   const quotes = new Map<string, Quote>();
   const paced = async <T>(cost: number, ask: () => Promise<T>, allowance: "shared" | "listLookups" = "shared", signal?: AbortSignal): Promise<T> => {
     await allowances?.[allowance].take(cost, signal);
@@ -402,8 +422,9 @@ function listLookups(dataProvider: DataProvider, { allowances = null }: { allowa
       const plain = !context?.brokerId && !context?.brokerInstanceId && context?.preferBroker !== false;
       const rows = plain ? known(query, limit) : null;
       if (rows) return firstRows(rows, limit);
-      // An empty answer is asked again on its own, so a fallback source still gets its turn.
-      const batched = plain && limit <= BATCHED_SEARCH_LIMIT ? await gatheredSearch?.(query) : undefined;
+      // An empty answer is asked again on its own, so a fallback source still gets its turn: one a batch gave already
+      // goes there at once, not to another batch.
+      const batched = plain && limit <= BATCHED_SEARCH_LIMIT && !answeredEmpty(query, limit) ? await gatheredSearch?.(query) : undefined;
       if (batched?.length) return firstRows(batched, limit);
       const found = await paced(1, () => dataProvider.search(query, context));
       if (plain) keep(query, limit, found);
@@ -425,7 +446,12 @@ function listLookups(dataProvider: DataProvider, { allowances = null }: { allowa
             throw error;
           })));
       if (asked.length > 0 && answered.every((answer) => !answer)) return null;
-      for (const answer of answered) for (const [query, rows] of answer ?? []) keep(query, limit, rows);
+      for (const answer of answered) {
+        for (const [query, rows] of answer ?? []) {
+          keep(query, limit, rows);
+          if (rows.length === 0 && !answeredEmpty(query, limit)) emptied.set(searchKey(query), limit);
+        }
+      }
       const rowsOf = (query: string) => known(query, limit)
         ?? answered.find((answer) => answer?.has(searchKey(query)))?.get(searchKey(query)) ?? [];
       return new Map(queries.map((query) => [query, firstRows(rowsOf(query), limit)]));
@@ -505,8 +531,24 @@ function listLookups(dataProvider: DataProvider, { allowances = null }: { allowa
  * list pane keeps one for what is pasted into it, so the add that Enter makes
  * reads the answers its check got.
  */
-export async function listAddLookups(dataProvider: DataProvider): Promise<DataProvider> {
+export async function listAddLookups(dataProvider: DataProvider, { onWait }: { onWait?: AllowanceWait } = {}): Promise<DataProvider> {
   const verified = await apiClient.ensureVerifiedSession()
     .catch(logFailure("tickers.batched-lookups", "Checking the session before a list add failed", null));
-  return listLookups(dataProvider, { allowances: verified ? null : signedOutAllowances() });
+  const allowances = verified ? null : signedOutAllowances(onWait);
+  const lookups = listLookups(dataProvider, { allowances });
+  if (allowances && lookups) pacedLookups.set(lookups, allowances);
+  return lookups;
+}
+
+/** The allowances each signed-out list add's provider keeps to (`listAddLookups`). */
+const pacedLookups = new WeakMap<DataProvider, ListAllowances>();
+
+/**
+ * Whether a list add's provider still has a request waiting for room in its
+ * allowance: a lookup that gave up leaves its request queued, up to a minute,
+ * which holds the process open after the command's report is out.
+ */
+export function lookupsStillWaiting(lookups: DataProvider): boolean {
+  const allowances = pacedLookups.get(lookups);
+  return !!allowances && (allowances.shared.pending > 0 || allowances.listLookups.pending > 0);
 }

@@ -18,6 +18,7 @@ import {
   quoteSessionColor,
   quoteSessionLabel,
   quoteSessionStateLabel,
+  regularSessionMove,
 } from "./status";
 import { parseListingDelisting } from "../quotes/delisting";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
@@ -90,6 +91,13 @@ describe("regular and extended session displays", () => {
       previousClose: 2788, marketState: "CLOSED", listingExchangeName: "JPX", lastUpdated: Date.parse("2026-10-08T06:30:00Z") };
     expect(getRegularSessionDisplay(closed)).toEqual({ price: 2800, change: 12, changePercent: 0.43 });
     expect(getExtendedSessionDisplay(closed)).toBeNull();
+    // `fn PF`'s Regular % keeps that close's move, as `portfolio show` printed it; a US print after hours without a
+    // reported close cannot say the regular session's.
+    expect(regularSessionMove(closed, closed.changePercent)).toBe(0.43);
+    expect(regularSessionMove({ ...closed, listingExchangeName: "LSE", marketState: "PREPRE" }, 1.26)).toBe(1.26);
+    const { regularClose: _close, regularCloseSessionDate: _date, ...unclosed } = overnight;
+    expect(regularSessionMove(unclosed, unclosed.changePercent)).toBeNull();
+    expect(regularSessionMove(overnight, -4.2)).toBe(-4.2);
   });
 
   test("after hours without a reported close takes it from the after-hours move", () => {

@@ -588,6 +588,9 @@ export function buildProfileFields({
   return fields;
 }
 
+/** The cells Avg and Mark take in a positions table with no room for the whole prices. */
+const COMPACT_PRICE_WIDTH = 9;
+
 export function buildPositionRows({
   ticker,
   quote,
@@ -631,26 +634,32 @@ export function buildPositionRows({
     const percent = portfolioPnlPercent(pnlValue, costBasisBase != null ? Math.abs(costBasisBase) : Number.NaN);
     const returnPercent = percent === null ? MISSING_VALUE : formatPercentRaw(percent);
     const unit = metrics.priceBasis === "percent-of-par" ? "" : ticker.metadata.assetCategory === "BOND" ? " units" : metrics.multiplierHint > 1 ? " ct" : " sh";
-
-    return {
-      account: positionAccountLabel(position, accountNames),
-      qty: `${formatMarketQuantity(metrics.totalShares, { assetCategory: ticker.metadata.assetCategory, multiplier: position.multiplier, priceBasis: metrics.priceBasis, quantityCurrency: positionCurrency, maxWidth: metrics.priceBasis === "percent-of-par" ? 11 : undefined })}${unit}`,
-      quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : undefined,
-      // Avg and Mark sit side by side, so both keep the currency's minor unit ($118.40 beside $224.36).
+    // Avg and Mark sit side by side, so both keep the currency's minor unit ($118.40 beside $224.36), whole as the
+    // header prints the price (NGN1,323.00) unless fitted to `maxWidth`.
+    const prices = (maxWidth: number | undefined) => ({
       avg: formatMarketCostWithCurrency(position.avgCost, positionCurrency, withCurrencyMinorDigits({
         assetCategory: ticker.metadata.assetCategory,
         multiplier: position.multiplier,
         priceBasis: metrics.priceBasis,
-        maxWidth: 9,
+        maxWidth,
       }, positionCurrency)),
       mark: fallbackMarkPrice != null && Number.isFinite(fallbackMarkPrice)
         ? formatMarketPriceWithCurrency(fallbackMarkPrice, fallbackMarkCurrency, withCurrencyMinorDigits({
             assetCategory: ticker.metadata.assetCategory,
             multiplier: position.multiplier,
             priceBasis: currentPrice != null ? quote?.priceBasis : metrics.priceBasis,
-            maxWidth: 9,
+            maxWidth,
           }, fallbackMarkCurrency))
         : MISSING_VALUE,
+    });
+
+    return {
+      account: positionAccountLabel(position, accountNames),
+      qty: `${formatMarketQuantity(metrics.totalShares, { assetCategory: ticker.metadata.assetCategory, multiplier: position.multiplier, priceBasis: metrics.priceBasis, quantityCurrency: positionCurrency, maxWidth: metrics.priceBasis === "percent-of-par" ? 11 : undefined })}${unit}`,
+      quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : undefined,
+      ...prices(undefined),
+      // Fitted to nine cells for a table with no room for the whole prices.
+      compact: prices(COMPACT_PRICE_WIDTH),
       cost: costBasisBase != null ? formatCurrency(costBasisBase, baseCurrency) : MISSING_VALUE,
       value: marketValueBase != null ? formatCurrency(marketValueBase, baseCurrency) : MISSING_VALUE,
       pnl: pnlValue != null ? `${pnlValue >= 0 ? "+" : ""}${formatCurrency(pnlValue, baseCurrency)}` : MISSING_VALUE,

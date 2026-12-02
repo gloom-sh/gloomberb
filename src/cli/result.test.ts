@@ -24,6 +24,13 @@ import type { MarketNewsItem } from "../types/news-source";
 import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
 import type { HeadlessPaneFreshness } from "../types/headless";
 import type { Quote } from "../types/financials";
+import { AppPersistence } from "../data/app-persistence";
+import { TickerRepository } from "../data/ticker-repository";
+import { getLoadablePlugins } from "../plugins/catalog";
+import { createDefaultConfig } from "../types/config";
+import { createTestCliContext } from "../test-support/cli-context";
+import { runPaneFunction } from "./pane-functions";
+import { DEFAULT_CLI_OPTIONS } from "./options";
 
 const baseOptions: CliGlobalOptions = {
   format: "text",
@@ -506,6 +513,22 @@ describe("serializeCliResult", () => {
       .toEndWith(" · 15 min delayed");
   });
 
+  test("a listing loaded twice counts once among the stale, at its newest print", () => {
+    const now = Date.parse("2026-12-02T01:00:00Z");
+    const line = (freshness: ReportFreshness | undefined) => serializeCliResult({ data: [{ symbol: "SPY" }], freshness }, baseOptions)
+      .replace(/\u001b\[[0-9;]*m/g, "").split("\n").at(-1)!;
+    const close = { lastUpdated: Date.parse("2026-12-01T21:00:00Z"), dataSource: "delayed", providerId: "gloomberb-cloud", marketState: "CLOSED" } as const;
+    const spy = createTestQuote({ ...close, symbol: "SPY", listingExchangeName: "ARCA" });
+    const tlt = createTestQuote({ ...close, symbol: "TLT", listingExchangeName: "NASDAQ", stale: true });
+    const gld = createTestQuote({ ...close, symbol: "GLD", listingExchangeName: "ARCA", stale: true });
+    // `shot PF` read "4 of 20 stale" for ten holdings: each quote came with its holding's financials, and again as the
+    // page read it, spelled with its venue; an older copy of SPY counts as its newest print. Of two copies of one
+    // print, one stale, the listing counts stale whichever came first (TLT's fresh copy first, GLD's last).
+    const loaded = [spy, { ...tlt, stale: false }, gld, { ...spy, symbol: "SPY:ARCA", lastUpdated: Date.parse("2026-11-20T21:00:00Z"), stale: true },
+      { ...tlt, symbol: "TLT:NASDAQ" }, { ...gld, symbol: "GLD:ARCA", stale: false }];
+    expect(line(quotesFreshness(loaded, undefined, now))).toContain(" · 15 min delayed, 2 of 3 stale · ");
+  });
+
   // Tencent's row of `quote 0700:HKEX XYZ:NYSE --csv`, as of its 08:08 UTC close, read "Observation date:" of a New York time.
   test("rows dated apart: the observation date beside each row says it is the newest row's, never that row's", () => {
     const freshness: ReportFreshness = {
@@ -851,5 +874,56 @@ test("COLUMNS fits piped text to its width and never changes JSON, CSV or NDJSON
     if (saved.columns === undefined) delete process.env.COLUMNS;
     else process.env.COLUMNS = saved.columns;
     setCliColorEnabledOverride(null);
+  }
+});
+
+test("fn PF's CSV and NDJSON keep every column an earlier export had in its place, the cost's unit closing the row", async () => {
+  // The Avg Cost unit column, added beside Avg Cost, moved Last and every column after it one place to the right; put
+  // at the end, it still came before an extended session's print time, which closed the row before it.
+  const config = createDefaultConfig("/tmp/gloom-pf-export-columns");
+  config.portfolios = [{ id: "book", name: "Book", currency: "USD" }];
+  const holding = (ticker: string, exchange: string, currency: string, shares: number, avgCost: number, held: string) => ({ metadata: {
+    ticker, exchange, currency, name: ticker, portfolios: ["book"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "book", shares, avgCost, currency: held, broker: "manual" }],
+  } });
+  const now = Date.now();
+  const closed = createTestQuote({ symbol: "AAPL", price: 200, currency: "USD", listingExchangeName: "NASDAQ" });
+  // A pre-market print over the last session's close, as the quote source sends it.
+  const preMarket = createTestQuote({ symbol: "AAPL", price: 205, change: 5, changePercent: 2.5, currency: "USD", listingExchangeName: "NASDAQ",
+    marketState: "PRE", previousClose: 200, regularClose: 200, regularChange: 1, regularChangePercent: 0.5,
+    preMarketPrice: 205, preMarketChange: 5, preMarketChangePercent: 2.5, lastUpdated: now - 60_000 });
+  const shel = createTestQuote({ symbol: "SHEL", price: 34.5, currency: "GBP", listingExchangeName: "LSE" });
+  // Each run on its own store: the command closes the one it is given.
+  const exported = async (format: "csv" | "ndjson", aapl: Quote) => {
+    const dataProvider = createTestDataProvider({
+      getQuote: async (symbol) => (symbol === "AAPL" ? aapl : shel),
+      getExchangeRate: async (from: string) => (from === "GBP" ? 1.3 : 1),
+    });
+    const persistence = new AppPersistence(":memory:");
+    try {
+      const store = new TickerRepository(persistence.tickers);
+      await store.saveTickers([holding("AAPL", "NASDAQ", "USD", 10, 150, "USD"), holding("SHEL", "LSE", "GBP", 100, 3450, "GBp")]);
+      const fn = createTestCliContext({ config, dataProvider, persistence, store }, { format });
+      fn.context.plugins = getLoadablePlugins();
+      await captureConsole(() => runPaneFunction(["PF", "Book"], fn.context));
+      const printed = fn.printed[0]!;
+      return serializeCliResult(printed.result, { ...DEFAULT_CLI_OPTIONS, format, color: false }, printed.options).trim().split("\n");
+    } finally {
+      persistence.close();
+    }
+  };
+  // The columns as the export wrote them before the unit column, unchanged, then the unit column as the very last one.
+  const lead = ["Ticker", "Name", "Exchange", "Qty", "Avg Cost", "Last", "Ccy", "Regular %"];
+  const book = ["Mkt Val (USD)", "P&L (USD)", "Weight (%)", "As of (UTC)", "Market-value FX", "status", "symbol_or_series", "currency_or_unit",
+    "interval", "source", "as_of", "retrieved_at"];
+  const before = new Map([[closed, [...lead, ...book]], [preMarket, [...lead, "Pre-Market", ...book, "Pre-Market Updated"]]]);
+  for (const [aapl, columns] of before) {
+    const expected = [...columns, "Avg Cost unit"];
+    const [header, ...lines] = await exported("csv", aapl);
+    expect(header!.split(",")).toEqual(expected);
+    const rows = lines.filter((line) => /^(SHEL|AAPL),/.test(line)).map((line) => line.split(","));
+    expect(rows.map((row) => [row[0], row[expected.indexOf("Avg Cost")], row.at(-1)])).toEqual([["SHEL", "3450", "GBp"], ["AAPL", "150", "USD"]]);
+    const [first] = await exported("ndjson", aapl);
+    expect(Object.keys(JSON.parse(first!))).toEqual(expected);
   }
 });

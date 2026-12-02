@@ -992,7 +992,8 @@ When the `PF` table comes back into sight after two minutes away, LAST is tinted
 
 `gloom fn PF <portfolio-or-watchlist> --json` returns a portfolio's positions, broker or manual, valued as `portfolio show` values them.
 
-- Each row has shares, average cost, last price, market value and unrealized P&L in the portfolio's currency, its weight of the total with cash (see [Cash, target weights and rebalancing](#cash-target-weights-and-rebalancing)), and when its price is from. Rows run largest first, then the cash line. With target weights set, each row adds its target, drift and the trade that reaches it.
+- Each row has shares, average cost, last price, market value and unrealized P&L in the portfolio's currency, its weight of the total with cash (see [Cash, target weights and rebalancing](#cash-target-weights-and-rebalancing)), and when its price is from. Rows run largest first, then the cash line and a `TOTAL` row (value, P&L, weight and target). With target weights set, each row adds its target, drift and the trade that reaches it.
+- Average cost is in the unit it was set in, which says so where it differs from Last: a cost set in pence beside a pound price reads `3,450.00p` in the text, and the CSV and NDJSON exports carry its unit in an `Avg Cost unit` column at the end of each row, so the columns before it keep their places.
 - `--close` values them at the regular close (see [What a portfolio is priced at](#what-a-portfolio-is-priced-at)).
 - `--limit` caps the rows (50 by default, at most 200). The totals always cover every position.
 - Name the portfolio or watchlist by its ID or name, or the start of one name (`PF family` opens Family Office while no other name starts so; the command bar names them when several do). Without one it reads your first portfolio. A watchlist returns its tickers with their quotes.
@@ -1902,7 +1903,7 @@ Each symbol gets a line (`Added AAPL:NASDAQ (Apple Inc.)`, `Already in the list:
 - A symbol that only ever listed abroad is added on that listing, with a line naming its venue and currency: `GARAN has no US listing; it trades on BIST, in TRY.` (`abroad` in a `--json` row, a warning for one symbol). One more likely typed for something else stays a choice: `APPL` is one slip from AAPL, and `MXN` is also a currency.
 - The summary counts them (`3 need a choice: DFS, NYCB, BRKL`), and `--json` puts the company's symbol now in each row's `tradesAs` and the count in `metadata.needsChoice`.
 
-**Batches and retries.** Symbols are looked up in batches, and a list of 50 or more says how far it has got every few seconds. Signed out, requests wait for room in the service's allowance rather than being refused, and a listing the service said has no quote is not asked again, so a pasted list of 250 lines takes about 20 seconds. If Gloom Cloud refuses requests meanwhile (signed out, it limits how many a minute), the symbols that may have failed for that are listed together, not as "not found", with one command that adds them again: `Try again in a minute: gloom watchlist add Growth NVDA 'philip morris intl'`.
+**Batches and retries.** Symbols are looked up in batches, and a list of 50 or more says how far it has got every few seconds. Signed out, requests wait for room in the service's allowance rather than being refused, and a wait of a few seconds or more says so on standard error (`Waiting 12 s for room in the signed-out lookup allowance (280 searches a minute); sign in to skip it.`). A listing the service said has no quote is not asked again, so a pasted list of 250 lines takes about 20 seconds. The command exits as soon as its report is out. If Gloom Cloud refuses requests meanwhile (signed out, it limits how many a minute), the symbols that may have failed for that are listed together, not as "not found", with one command that adds them again: `Try again in a minute: gloom watchlist add Growth NVDA 'philip morris intl'`.
 
 #### In the app
 
@@ -2213,6 +2214,8 @@ A future is held in contracts. Its value is the contracts times the contract siz
 - Qty reads `1,000 × 100 oz` in `portfolio show`, `fn PF` and the pane, and their `--json` and `--csv` rows add `contractMultiplier` and `contractSize`.
 - A future whose contract size cannot be read is never valued at one unit a contract: its value, cost and P&L are left out, and a line under the table (a notice in the pane) names it. Portfolio Analytics leaves it out too.
 - A future quoted in US cents (corn, `US cents / bushel`) takes its cost as quoted: `position set Grains ZC=F 2 430` is two corn contracts bought at 430 cents, held in `USX`.
+
+A share quoted in pounds whose cost is given with no currency at about 100 times its last price (`position set Book SHEL:LSE 1850 3450` with Shell at £34.50) is most likely pence. The command saves nothing and prints both commands, one with `GBp` (pence) and one with `GBP`, to run the one meant. The same holds for the other currencies quoted in a hundredth (ZAc, ILA).
 
 ### Exposure
 

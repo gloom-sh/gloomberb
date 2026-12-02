@@ -10,7 +10,7 @@ import { takeFlag, takeFlagOption, takeOption } from "../../../../cli/commands/c
 import { EXCHANGE_OPTION, listingKeys, loadSavedListing, parseListingArg, requireSavedListing, savedListingCandidates, savedListingName, type ListingArg } from "../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../utils/cli-output";
 import { CLI_COMMAND_GROUPS, suggestCliCommand } from "../../../../cli/help";
-import { formatMarketCostWithCurrency, formatMarketQuantity } from "../../../../market-data/market/format";
+import { formatMarketCostWithCurrency, formatMarketPriceWithCurrency, formatMarketQuantity } from "../../../../market-data/market/format";
 import type { FuturesContractTermsPayload } from "../../../../api-client/futures-curve";
 import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futures-positions";
 import { loadFuturesEntrySize } from "../../../../portfolio/futures-terms";
@@ -32,6 +32,7 @@ import {
   positionQuantityLabel,
   removeTickerFromPortfolio,
   resolveManualPositionCurrency,
+  hundredthsCostSlip,
   setManualPortfolioPosition,
   LotCostFxMergeError,
   type SetManualPortfolioPositionInput,
@@ -62,7 +63,9 @@ import {
 import { lotCostFxRate, sameCurrency } from "../../../../portfolio/position-metrics";
 import { formatFxRate } from "../../../../cli/fx-pair";
 import { createBaseConverter } from "../../../../cli/base-converter";
-import { heldCurrencyUnit } from "../../../../utils/currency-units";
+import { currencyUnitLabel, heldCurrencyUnit, minorUnitCode } from "../../../../utils/currency-units";
+import { commandWord } from "../../../../utils/shell-word";
+import { logFailure } from "../../../../utils/log-failure";
 import { isCurrencyCode } from "../../../../utils/currency-pair";
 import { parseTypedNumber, readCurrencyAmount } from "../../../../utils/decimal-comma";
 import { DATE_OPTION_EXAMPLES } from "../../../../utils/calendar-date";
@@ -79,7 +82,7 @@ import {
   requirePortfolio,
   takeCollectionName,
 } from "./shared";
-import { addOneSymbol, addSymbols, FILE_OPTION, listAddLookups, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
+import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntries } from "../../../../cli/name-entries";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
 import { readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
@@ -251,15 +254,16 @@ async function addTickerToPortfolioCommand(
   });
 }
 
-async function addToPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext) {
-  await withCollectionMarketData(ctx, async (market) => {
+/** Adds the symbols; true when a lookup that gave up is still waiting for room in the signed-out allowance. */
+async function addToPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext): Promise<boolean> {
+  return withCollectionMarketData(ctx, async (market) => {
     const { portfolio, rest } = requirePortfolioArgs(market.config, args, file, "add", ADD_USAGE, ctx);
     // Reading the names and looking the symbols up share their answers, so nothing is asked twice.
-    const lookups = await listAddLookups(market.dataProvider);
+    const lookups = await listAddLookups(market.dataProvider, { onWait: allowanceNotice(ctx) });
     const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, (entries) => readNameEntries(entries, lookups));
     if (list.single) {
       await addTickerToPortfolioCommand(portfolio, list.single, list.notes, exchange, ctx, market);
-      return;
+      return lookupsStillWaiting(lookups);
     }
     const retry = (key: string) => `gloom portfolio add ${shellWord(portfolio.name)} ${key}`;
     const dryRun = ctx.cliOptions.dryRun;
@@ -278,6 +282,7 @@ async function addToPortfolioCommand(args: string[], file: string | undefined, e
       member: (ticker) => ticker.metadata.portfolios.includes(portfolio.id),
     });
     printSymbolRows(ctx, rows, { verb: "add", collection: { kind: "portfolio", name: portfolio.name }, repeated: list.repeated, notes: list.notes, retry, dryRun });
+    return lookupsStillWaiting(lookups);
   });
 }
 
@@ -385,6 +390,28 @@ async function setPositionCommand(
       const future = isFuturesTicker(ticker);
       const size = await loadFuturesEntrySize(ticker, futuresTerms);
       const currency = resolveManualPositionCurrency(rawCurrency, ticker, portfolio, config.baseCurrency, size?.currency);
+      // A cost about a hundred times the last price of a line quoted in pence is pence typed with no unit: asked, never stored.
+      // Only a currency quoted in a hundredth (GBP as GBp) can be slipped so; the rest set the position without a quote.
+      if (!rawCurrency?.trim() && !future && minorUnitCode(currency)) {
+        const quote = await dataProvider.getQuote(ticker.metadata.ticker, ticker.metadata.exchange ?? "")
+          .catch(logFailure("portfolio-list.position-set", "Reading the last price to check a cost's unit failed", null));
+        const slip = hundredthsCostSlip(avgCost, currency, quote);
+        if (slip && quote) {
+          const retry = (unit: string) => ["gloom", "portfolio", "position", "set", portfolio.name, symbol, sharesValue, avgCostValue, unit,
+            ...exchange ? ["--exchange", exchange] : [], ...cost.date ? ["--date", cost.date] : [],
+            ...cost.costFx != null ? ["--cost-fx", String(cost.costFx)] : []].map(commandWord).join(" ");
+          const listing = savedListingName(ticker).key;
+          const options = { assetCategory: ticker.metadata.assetCategory };
+          throw new PortfolioCliError(
+            `${avgCostValue} is ${Math.round(slip.times)} times ${listing}'s last price, `
+              + `${formatMarketPriceWithCurrency(quote.price, currency, options)}, and ${listing} trades in ${currencyUnitLabel(slip.minor)}: give the cost's currency.`,
+            [
+              `${formatMarketCostWithCurrency(avgCost, slip.minor, options)} (${formatMarketCostWithCurrency(avgCost / 100, currency, options)}) a share: ${retry(slip.minor)}`,
+              `${formatMarketCostWithCurrency(avgCost, currency, options)} a share: ${retry(currency)}`,
+            ].join("\n"),
+          );
+        }
+      }
       // The first position of an empty manual portfolio sets its currency; the cost converts into the currency
       // `portfolio show` values the portfolio in once it is set, which is the base currency when that is not USD.
       const firstPosition = !hasOpenPortfolioPositions(portfolio.id, await store.loadAllTickers());
@@ -1265,7 +1292,8 @@ export const portfolioCliCommand: CliCommandDef = {
     }
 
     if (action === "add") {
-      await addToPortfolioCommand(args.slice(1), file, exchange, ctx);
+      // A lookup that gave up may still be waiting for the allowance; the report is out, so it exits without it.
+      if (await addToPortfolioCommand(args.slice(1), file, exchange, ctx)) exitLeavingReadsBehind();
       return;
     }
 

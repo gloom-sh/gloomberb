@@ -53,12 +53,16 @@ describe("Listing symbol aliases", () => {
     expect(listingSuffixVenue("AC.PS")).toBeNull();
   });
 
-  test("a Pakistan Stock Exchange listing takes .KA, and .KA names it back", () => {
+  test("Pakistan Stock Exchange and Nigerian Exchange listings take .KA and .LG, and each suffix names its venue back", () => {
     expect(getListingSymbol("OGDC", "PSX")).toBe("OGDC.KA");
     expect(getListingSymbolsToTry("OGDC", "PSX", { exactExchange: true })).toEqual(["OGDC.KA"]);
     expect(listingSuffixVenue("OGDC.KA")).toEqual({ symbol: "OGDC", exchange: "PSX" });
     expect(listingSuffixVenue("LUCK.KA", "PSX")).toEqual({ symbol: "LUCK", exchange: "PSX" });
     expect(listingSuffixConflictsWithExchange("OGDC.KA", "PSX")).toBe(false);
+    // A pasted DANGCEM.LG was "not a ticker" before: the suffix named no venue.
+    expect(getListingSymbol("DANGCEM", "NGX")).toBe("DANGCEM.LG");
+    expect(listingSuffixVenue("DANGCEM.LG")).toEqual({ symbol: "DANGCEM", exchange: "NGX" });
+    expect(listingSuffixVenue("MTNN.LG", "XNSA")).toEqual({ symbol: "MTNN", exchange: "NGX" });
   });
 
   test("a TSX Venture listing takes .V now that VENTURE reads as TSXV, and .V names it back", () => {

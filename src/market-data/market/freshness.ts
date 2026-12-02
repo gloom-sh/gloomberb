@@ -82,6 +82,8 @@ const REGULAR_OPEN_MINUTES: Record<string, number> = {
   EGX: 10 * 60,
   // Borsa Istanbul's continuous trading opens at 10:00, after the opening auction.
   BIST: 10 * 60,
+  // The Nigerian Exchange's continuous trading opens at 10:00 Lagos time, after the 09:30 pre-open.
+  NGX: 10 * 60,
 };
 // Local regular close with the closing auction, rounded up. A close taken too
 // early would let a copy fetched during the auction pass as final.
@@ -128,6 +130,8 @@ const REGULAR_CLOSE_MINUTES: Record<string, number> = {
   EGX: 14 * 60 + 25,
   // Borsa Istanbul: continuous trading to 18:00, then the closing auction and trading at the close to 18:10.
   BIST: 18 * 60 + 10,
+  // The Nigerian Exchange: continuous trading to 14:30, its close set from the session's trades.
+  NGX: 14 * 60 + 30,
 };
 // How long before its calendar's close (REGULAR_CLOSE_MINUTES, rounded up and
 // running through any trading at the close, or the after-hours session the

@@ -1,6 +1,7 @@
 import type { CliCommandContext } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { MarketContext } from "../../../../cli/types";
+import type { AllowanceWait } from "../../../../tickers/batched-lookups";
 import { listingFields, loadSavedListingOf, savedListingCandidates, savedListingName } from "../../../../cli/listing-arg";
 import { withSuggestion } from "../../../../cli/listing-suggestion";
 import { StagedTickerRepository } from "../../../../cli/staged-tickers";
@@ -246,7 +247,29 @@ export async function addOneSymbol(
   });
 }
 
-export { listAddLookups } from "../../../../tickers/batched-lookups";
+export { listAddLookups, lookupsStillWaiting } from "../../../../tickers/batched-lookups";
+
+/** A wait shorter than this goes unsaid: the progress lines cover it. */
+const ALLOWANCE_NOTICE_MIN_MS = 3_000;
+
+/**
+ * A line on standard error when a signed-out add waits for room in Gloom
+ * Cloud's allowance, with how long, so a long paste never looks stuck: "Waiting
+ * 41 s for room in the signed-out lookup allowance (280 searches a minute); sign
+ * in to skip it." Said once for each wait, not for every request behind it.
+ */
+export function allowanceNotice(ctx: Pick<CliCommandContext, "cliOptions">): AllowanceWait {
+  let saidUntil = 0;
+  return ({ waitMs, allowance, units, windowMs }) => {
+    if (ctx.cliOptions.quiet || waitMs < ALLOWANCE_NOTICE_MIN_MS) return;
+    const until = Date.now() + waitMs;
+    if (until <= saidUntil + ALLOWANCE_NOTICE_MIN_MS) return;
+    saidUntil = until;
+    const what = allowance === "listLookups" ? "searches" : "quotes and searches";
+    const per = windowMs === 60_000 ? "a minute" : `per ${Math.round(windowMs / 1000)} s`;
+    console.error(cliStyles.muted(`Waiting ${Math.ceil(waitMs / 1000)} s for room in the signed-out lookup allowance (${units} ${what} ${per}); sign in to skip it.`));
+  };
+}
 
 /** A line on standard error while a long add waits to look symbols up again, so it never looks stuck. */
 export function retryNotice(ctx: CliCommandContext): (count: number, waitMs: number) => void {

@@ -108,7 +108,9 @@ const RISK_QUOTE_LIMIT = 500;
 const HISTORY_CONCURRENCY = 64;
 const MAX_FX_CURRENCIES = 24;
 const BEYOND_SIZE_REASON = `Beyond the supported size: only the ${RISK_HISTORY_LIMIT} largest holdings by value are modelled`;
-// Listing venues as the quotes report them; MTUM and QUAL list on Cboe BZX, not Arca.
+// Listing venues as the quotes report them; MTUM and QUAL list on Cboe BZX and IEF on Nasdaq, not Arca. A first guess
+// only: each proxy is quoted by its symbol alone, and its closes are read on the venue that quote names
+// (fetchPortfolioRiskMarket), since a daily history asked on another venue comes back without its latest close.
 export const RISK_FACTOR_INSTRUMENTS: RiskInstrument[] = [
   ["SPY", "ARCA"],
   ["IWM", "ARCA"],
@@ -116,7 +118,7 @@ export const RISK_FACTOR_INSTRUMENTS: RiskInstrument[] = [
   ["IWF", "ARCA"],
   ["MTUM", "BATS"],
   ["QUAL", "BATS"],
-  ["IEF", "ARCA"],
+  ["IEF", "NASDAQ"],
   ["HYG", "ARCA"],
 ].map(([symbol, exchange]) => ({ symbol: symbol!, exchange: exchange! }));
 /** US equity venues quote only in USD, so the listing venue alone establishes currency. */
@@ -372,6 +374,38 @@ const largestFirst = (
  * aborts, the ones in flight are cancelled, and the call rejects instead of
  * returning a partial snapshot nobody is waiting for.
  */
+const listingKey = (row: { symbol: string; exchange?: string }) => `${canonicalExchange(row.exchange ?? "")}:${normalizeSymbol(row.symbol)}`;
+
+/**
+ * Each answer of a quote batch with the requested rows it answers. An answer
+ * under the key it was asked by answers every row asked so. A row asked by its
+ * symbol alone (a factor proxy, and a holding of the same listing) comes back
+ * under the venue the service found for it (HYG as NASDAQ): it is matched by
+ * symbol when no other row of the batch asked that symbol and only one venue
+ * answered for it, as the quote source matches its batches
+ * (cloudResponseTargetKey), never by guessing between two listings.
+ */
+function answeredTargets<Row, Item extends { symbol: string; exchange?: string }>(
+  requested: readonly Row[],
+  asked: ReadonlyArray<{ symbol: string; exchange?: string }>,
+  items: readonly Item[],
+): Array<{ item: Item; target: Row }> {
+  const askedKeys = asked.map(listingKey);
+  const answered = items.map(listingKey);
+  return items.flatMap((item, index) => {
+    let key = answered[index]!;
+    if (!askedKeys.includes(key)) {
+      const symbol = normalizeSymbol(item.symbol);
+      const bare = listingKey({ symbol, exchange: "" });
+      const askedOfSymbol = new Set(askedKeys.filter((asking, at) => normalizeSymbol(asked[at]!.symbol) === symbol));
+      const venuesAnswered = new Set(answered.filter((answer, at) => !askedKeys.includes(answer) && normalizeSymbol(items[at]!.symbol) === symbol));
+      if (askedOfSymbol.size !== 1 || !askedOfSymbol.has(bare) || venuesAnswered.size !== 1) return [];
+      key = bare;
+    }
+    return requested.flatMap((target, at) => askedKeys[at] === key ? [{ item, target }] : []);
+  });
+}
+
 export async function fetchPortfolioRiskMarket(
   holdings: readonly RiskHoldingRequest[],
   client: RiskCloudClient = apiClient,
@@ -471,6 +505,8 @@ export async function fetchPortfolioRiskMarket(
     ),
   );
   const quotes = new Map<string, CloudQuotePayload>();
+  /** A factor proxy listed elsewhere than RISK_FACTOR_INSTRUMENTS guessed: the US venue its quote names, which its closes are read on. */
+  const factorVenues = new Map<string, string>();
   const listings = new Map<string, { price: number; currency: string }>();
   // Listings quoted in another currency that convert to USD, and why the others do not.
   const conversions = new Map<string, RiskConversion>();
@@ -479,21 +515,17 @@ export async function fetchPortfolioRiskMarket(
   for (let start = 0; start < targets.length; start += 50) {
     signal?.throwIfAborted();
     const requested = targets.slice(start, start + 50);
+    // A factor proxy is asked by its symbol alone, so its quote names the venue the fund lists on now (factorVenues).
+    const asked = requested.map((row) => factors.has(riskInstrumentId(row)) ? { symbol: row.symbol, exchange: "" } : row);
     try {
       const response = await client.getCloudQuotesBatch(
-        requested,
+        asked,
         "cache-first",
         signal ? { signal } : undefined,
       );
-      for (const item of response.data?.items ?? []) {
-        const target = requested.find(
-          (row) =>
-            normalizeSymbol(row.symbol) === normalizeSymbol(item.symbol) &&
-            canonicalExchange(row.exchange) ===
-              canonicalExchange(item.exchange),
-        );
+      const items = response.data?.items ?? [];
+      for (const { item, target } of answeredTargets(requested, asked, items)) {
         if (
-          !target ||
           item.status !== "success" ||
           !item.data ||
           normalizeSymbol(item.data.symbol) !== normalizeSymbol(target.symbol)
@@ -521,7 +553,11 @@ export async function fetchPortfolioRiskMarket(
           continue;
         }
         try {
-          validateRiskQuote(item.data, target, now);
+          if (factors.has(id)) {
+            validateRiskQuote(item.data, { symbol: target.symbol, exchange: "" }, now);
+            const venue = canonicalExchange(item.data.listingExchangeName ?? "");
+            if (venue && venue !== canonicalExchange(target.exchange) && US_LISTING_VENUES.has(venue)) factorVenues.set(id, venue);
+          } else validateRiskQuote(item.data, target, now);
           quotes.set(id, item.data);
         } catch (error) {
           warnings.push(`${target.symbol}: ${message(error)}`);
@@ -675,16 +711,19 @@ export async function fetchPortfolioRiskMarket(
           entry = histories[index]!,
           conversion = conversions.get(instruments[index]![0]),
           { instrument, quote } = entry;
+        // A factor proxy keeps its id, which the model looks it up by, and is read on the venue its quote named.
+        const venue = factorVenues.get(instruments[index]![0]);
+        const listing = venue ? { ...instrument, exchange: venue } : instrument;
         // Whether its closes' request failed, which asked again may answer; an answer without them, or a pair's FX, is a reason.
         let requesting = false;
         try {
           const fxCloses = conversion ? await fxHistory(conversion) : null;
           requesting = true;
-          const response = await historyOf(instrument.symbol, instrument.exchange || quote?.listingExchangeName || "");
+          const response = await historyOf(listing.symbol, listing.exchange || quote?.listingExchangeName || "");
           requesting = false;
           const { latestClose, fxBridged, cadenceError, ...resolved } = validateRiskHistory(
             response,
-            instrument,
+            listing,
             quote,
             now,
             conversion && fxCloses

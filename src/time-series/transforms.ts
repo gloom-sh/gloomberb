@@ -167,6 +167,7 @@ export function applyResolvedSeriesTransform(
     // A rebased or log value no longer counts what the price did.
     ...(series.statedUnit ? { statedUnit: undefined } : {}),
     ...(series.valueDecimals !== undefined ? { valueDecimals: undefined } : {}),
+    ...(series.wholeValues ? { wholeValues: undefined } : {}),
     transform,
     rawUnit: series.rawUnit ?? series.unit,
     unit: percent ? "%" : transform === "index100" ? "index" : "log",

@@ -10,7 +10,7 @@ import {
   resolvePriceHistoryCurrencyUnit,
 } from "./currency-units";
 import { createTestQuote } from "../test-support/data-provider";
-import { fundamentalsGridShowsConverted } from "../plugins/builtin/ticker-detail/overview/components";
+import { createPositionColumns, fundamentalsGridShowsConverted } from "../plugins/builtin/ticker-detail/overview/components";
 import { buildOverviewStats } from "../plugins/builtin/ticker-detail/overview/model";
 
 describe("currency unit helpers", () => {
@@ -100,4 +100,19 @@ test("DES says the rate a base-currency figure was converted at only where its g
     // A cap in the base currency has nothing converted to explain.
     expect(fundamentalsGridShowsConverted(stats("USD"), 80, native)).toBe(false);
   }
+});
+
+// `shot DES DANGCEM:NGX` cut Qty to `45,000…` and squeezed NGN1,250.00 to NGN1250.0 beside half a pane of account column.
+test("DES positions read their quantity and prices whole, as the header prints a price, wherever the pane has room", () => {
+  const row = {
+    account: "FO-Macro", qty: "45,000 sh", avg: "NGN1,250.00", mark: "NGN1,323.00", compact: { avg: "NGN1250.0", mark: "NGN1323.0" },
+    cost: "$41,817.29", value: "$43,872.51", pnl: "+$2,055.22", ret: "+4.91%", pnlValue: 2055.22, pnlBasis: "quote-and-cost" as const,
+  };
+  const widths = (width: number) => {
+    const { columns, compact } = createPositionColumns(width, [row]);
+    return { compact, ...Object.fromEntries(columns.map((column) => [column.key, column.width])) };
+  };
+  expect(widths(160)).toMatchObject({ compact: false, account: 81, qty: 9, avg: 11, mark: 11 });
+  // Too narrow for them whole beside the account's least: the fixed widths, the prices fitted to them.
+  expect(widths(84)).toMatchObject({ compact: true, account: 10, qty: 8, avg: 9, mark: 9 });
 });
