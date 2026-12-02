@@ -66,6 +66,9 @@ const KNOWN_BROKEN_PLUGINS: Readonly<Record<string, KnownBrokenPlugin>> = {};
 export interface PluginManifest {
   /** From gloom.json; the registry's id. */
   id: string | null;
+  name: string | null;
+  version: string | null;
+  description: string | null;
   /** The oldest Gloomberb the checkout says it runs on. */
   minGloomberb: string | null;
   /** gloom.json `icon`: the plugin's logo, a path inside the checkout such as `icon.webp`. */
@@ -118,6 +121,9 @@ export function readPluginManifest(pluginDir: string): PluginManifest {
   const peers = pkg?.peerDependencies as Record<string, unknown> | undefined;
   return {
     id: typeof gloom?.id === "string" && gloom.id ? gloom.id : null,
+    name: typeof gloom?.name === "string" && gloom.name.trim() ? gloom.name : null,
+    version: typeof gloom?.version === "string" && gloom.version.trim() ? gloom.version : null,
+    description: typeof gloom?.description === "string" && gloom.description.trim() ? gloom.description : null,
     minGloomberb: versionField(gloom?.minGloom)
       ?? versionField(gloom?.minGloomberb)
       ?? peerRangeMinimum(peers?.gloomberb),

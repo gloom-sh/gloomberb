@@ -45,11 +45,14 @@ TV, Substack, Interactive Brokers, IBKR Gateway, Public, Robinhood, SimpleFIN, P
 Work from your own checkout, not under the plugins folder:
 
 ```bash
+gloom plugin info ./my-plugin    # read its metadata without loading it
 gloom plugin link ./my-plugin    # symlink the checkout into the plugins folder
 gloom plugin doctor my-plugin    # check it the way the app and the desktop build will
 ```
 
-A linked plugin loads like an installed one, shows as `linked` in the Plugins pane, and is skipped by `update`. Removing it removes the link and leaves the checkout alone. Every plugin command takes a linked plugin's id as well as its folder, with or without a `gloom.json`: a checkout in `./riskwatch` whose export is `risk-watch` answers to both.
+A linked plugin loads like an installed one, shows as `linked` in the Plugins pane, and is skipped by `update`. Removing it removes the link and leaves the checkout alone. `plugin info`, `update`, `remove` and `plugin doctor` take the installed or linked folder, or the id in `gloom.json`. Without a manifest id, use the folder name. If several folders share an id, name the folder you want.
+
+For external plugins, `plugin info` shows declared metadata, not runtime status or counts of registered contributions. `info` and `doctor` also take a path to an uninstalled checkout, such as `./my-plugin`.
 
 `gloomberb` and `react` are peer dependencies: Gloom serves its own copies to every plugin. List `gloomberb` as a devDependency too, with a current `@types/node`, as the reference plugin does, so `bun test` and `tsc` resolve its imports in a fresh clone; installs leave devDependencies out.
 

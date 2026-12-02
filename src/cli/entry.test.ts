@@ -146,3 +146,79 @@ test("the entry loads installed commands on a miss and preserves inventories, al
     await rm(directory, { recursive: true, force: true });
   }
 }, 30_000);
+
+test("plugin inspection and name resolution use metadata until doctor evaluates the selected plugin", async () => {
+  const root = join(import.meta.dir, "../..");
+  const profile = await smokeDirectory();
+  const plugins = join(profile, "plugins");
+  const marker = join(profile, "imports.txt");
+  const preload = join(profile, "offline.ts");
+  const writePlugin = async (directory: string, exportId: string, manifest?: { id: string; name?: string; version?: string }) => {
+    await mkdir(directory, { recursive: true });
+    if (manifest) await Bun.write(join(directory, "gloom.json"), JSON.stringify(manifest));
+    await Bun.write(join(directory, "index.ts"), `
+      import { appendFileSync } from "node:fs";
+      appendFileSync(${JSON.stringify(marker)}, ${JSON.stringify(`${exportId}\n`)});
+      export default { id: ${JSON.stringify(exportId)}, name: "Fixture export", version: "9.0.0", targets: ["cli"] };
+    `);
+  };
+  const run = async (args: string[]) => {
+    await rm(marker, { force: true });
+    const child = Bun.spawn([process.execPath, "--preload", preload, join(root, "bin/gloom"), ...args, "--json"], {
+      cwd: profile, stdout: "pipe", stderr: "pipe",
+      env: { ...process.env, GLOOMBERB_HOME: profile, GLOOMBERB_NO_TELEMETRY: "1", DO_NOT_TRACK: "1" },
+    });
+    const timer = setTimeout(() => child.kill("SIGKILL"), 10_000);
+    try {
+      const [stdout, stderr, status] = await Promise.all([
+        new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+      ]);
+      const imports = await Bun.file(marker).exists() ? (await readFile(marker, "utf8")).trim().split("\n") : [];
+      return { stdout, stderr, status, imports };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  try {
+    await Bun.write(preload, `globalThis.fetch = () => { throw new Error("This test runs offline"); };`);
+    const manifest = { id: "sample", name: "Sample metadata", version: "1.2.3" };
+    await writePlugin(join(plugins, "gloom-sample"), "sample", manifest);
+    await writePlugin(join(plugins, "overlap"), "gloom-sample", { id: "gloom-sample" });
+    await writePlugin(join(plugins, "legacy-folder"), "legacy-export");
+    await writePlugin(join(profile, "checkout"), "checkout-id", { id: "checkout-id" });
+
+    for (const [name, expected] of [
+      ["gloom-sample", { ...manifest, directory: "gloom-sample" }],
+      ["sample", { ...manifest, directory: "gloom-sample" }],
+      ["./checkout", { id: "checkout-id", path: join(profile, "checkout") }],
+      ["legacy-folder", { id: "legacy-folder", name: "legacy-folder", version: null }],
+      ["news", { id: "news", enabled: true, panes: expect.any(Number), templates: expect.any(Number), capabilities: expect.any(Number) }],
+    ] as const) {
+      const { stdout, stderr, status, imports } = await run(["plugin", "info", name]);
+      expect({ name, stderr, status, imports }).toEqual({ name, stderr: "", status: 0, imports: [] });
+      expect(JSON.parse(stdout).data).toEqual(expect.objectContaining(expected));
+    }
+
+    for (const [name, id] of [["sample", "sample"], ["legacy-folder", "legacy-export"]] as const) {
+      const { stdout, stderr, status, imports } = await run(["plugin", "doctor", name]);
+      expect({ name, stderr, status, imports }).toEqual({ name, stderr: "", status: 0, imports: [id] });
+      expect(JSON.parse(stdout).data).toEqual([expect.objectContaining({ id, name: "Fixture export" })]);
+    }
+
+    await writePlugin(join(plugins, "sample-copy"), "sample", manifest);
+    for (const [args, message] of [
+      [["plugin", "info", "sample"], "gloom-sample, sample-copy"],
+      [["plugin", "info", "./missing-checkout"], "No plugin directory"],
+      [["plugin", "info", "legacy-export"], 'Plugin "legacy-export" was not found.'],
+      [["plugin", "doctor", "legacy-export"], 'Plugin "legacy-export" was not found.'],
+      [["update", "legacy-export"], 'Plugin "legacy-export" was not found.'],
+      [["remove", "legacy-export"], 'Plugin "legacy-export" was not found.'],
+    ] as const) {
+      const { stderr, status, imports } = await run([...args]);
+      expect({ args, status, imports }).toEqual({ args, status: 1, imports: [] });
+      expect(JSON.parse(stderr).error.message).toContain(message);
+    }
+  } finally {
+    await rm(profile, { recursive: true, force: true });
+  }
+}, 30_000);

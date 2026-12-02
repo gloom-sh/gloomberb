@@ -1748,9 +1748,12 @@ In short DVD panes, Page Up/Down scroll the summary, arrows or j/k navigate hist
 | `gloom install <user/repo>` | Install a plugin from GitHub, at the commit the registry reviewed when it is listed |
 | `gloom remove <plugin>` | Remove an installed plugin, named by its id or folder |
 | `gloom update [plugin]` | Update plugins, or one, to the next reviewed commit |
+| `gloom plugin info <folder-or-id\|path>` | Read plugin metadata; does not load external plugin code |
 | `gloom plugin enable\|disable <id>` | Turn a plugin on or off without removing it |
 | `gloom plugin link <path>` | Load a plugin from a local checkout while developing it |
 | `gloom plugin doctor [plugin]` | Check that a plugin loads, declares its hosts, and compiles for the desktop |
+
+`plugin info`, `update`, `remove` and `plugin doctor` use the id in `gloom.json` or the installed folder name. For a plugin without a manifest id, use its folder. Pass an explicit path like `./my-plugin` to inspect or diagnose a local checkout.
 
 ### `news`, `13f`, `holders` and `filings`
 
