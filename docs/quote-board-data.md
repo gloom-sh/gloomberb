@@ -118,8 +118,10 @@ day, a list shows the previous session and the footer names its date.
   or after hours) against the average volume by the same time of day over the
   last ten full sessions. Inside the half hour in progress the average is
   taken as evenly spread, which is an approximation. It is blank with fewer
-  than five sessions of history, when under 1,000 shares usually trade by that
-  time, and after hours on a 13:00 early close.
+  than five sessions of history or when under 1,000 shares usually trade by
+  that time. The After hours pane hides `RVOL` when it's blank on a published
+  early close: those after-hours slots were regular trading on the full days
+  used for comparison. Exports keep the column.
 - Float. The free float reported with the company's statistics, shown only
   beside a share count it does not exceed. Blank otherwise; it is never
   estimated.

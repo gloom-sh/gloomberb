@@ -151,7 +151,11 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
     freshnessScopeKey: `market-movers:${listKey}`,
     liveStreaming,
   });
-  const setColumns = useMemo(() => buildSessionMoverColumns(view, width, { float: minFloat != null }), [minFloat, view, width]);
+  const sessionDate = payload?.session;
+  const setColumns = useMemo(
+    () => buildSessionMoverColumns(view, width, { float: minFloat != null, sessionDate }),
+    [minFloat, sessionDate, view, width],
+  );
   // A ticker longer than the column shows whole out of the name's cells.
   const columns = useTickerColumn(setColumns, listRows, rowSymbol, width, "symbol", "name");
   // The sort survives a change of list, but not onto a column this list or width does not show.

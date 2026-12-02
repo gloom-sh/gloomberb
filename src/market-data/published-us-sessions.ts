@@ -75,6 +75,11 @@ export function getPublishedUsEquitySession(exchange: string, date: string): Pub
   return session;
 }
 
+/** Whether the venue has a verified shortened regular session on this trading date. */
+export function isPublishedUsEquityEarlyClose(exchange: string, date: string): boolean {
+  return NYSE_EARLY_CLOSES.has(date) && getPublishedUsEquitySession(exchange, date)?.kind === "session";
+}
+
 /**
  * Where a shortened late session after an early close is documented, by the
  * consolidated tape that carries a listing's prints. A quote's after-hours
