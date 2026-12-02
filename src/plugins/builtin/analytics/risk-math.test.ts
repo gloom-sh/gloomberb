@@ -11,6 +11,8 @@ import {
   subtractReturns,
 } from "./risk-math";
 import type { DatedReturn } from "../../../portfolio/return-metrics";
+import { fetchPortfolioRiskMarket, RISK_FACTOR_INSTRUMENTS } from "./risk-client";
+import { isVenueTradingDay } from "../../../market-data/market/freshness";
 function returns(length = 140): DatedReturn[] {
   const start = Date.parse("2025-01-01");
   return Array.from({ length }, (_, index) => ({
@@ -140,4 +142,40 @@ test("concentration uses gross signed exposure and never renormalizes an unvalue
       { id: "b", value: null },
     ]),
   ).toBeNull();
+});
+
+test("each factor proxy's closes are read on the venue its quote names, so a fund that moved venue still has its factor", async () => {
+  // IEF had moved from Arca to Nasdaq: asked on Arca its history came back partial, and Rates and Credit were blank on every book.
+  const now = new Date("2026-12-02T12:00:00Z");
+  const listed: Record<string, string> = { ...Object.fromEntries(RISK_FACTOR_INSTRUMENTS.map((row) => [row.symbol, row.exchange])), HYG: "NASDAQ" };
+  const days: string[] = [];
+  for (let time = Date.parse("2025-06-02"); time < Date.parse("2026-12-02"); time += 86_400_000) {
+    const day = new Date(time).toISOString().slice(0, 10);
+    if (isVenueTradingDay("NYSE", day)) days.push(day);
+  }
+  const closes = days.map((day, index) => ({ date: `${day}T00:00:00.000Z`, close: 100 + Math.sin(index) }));
+  const asked: string[] = [];
+  const client = {
+    getCloudQuotesBatch: async (targets: ReadonlyArray<{ symbol: string; exchange?: string }>) => ({ data: { items: targets.map((target) => ({
+      symbol: target.symbol, exchange: target.exchange ?? "", status: "success",
+      data: { symbol: target.symbol, currency: "USD", price: 100, lastUpdated: now.getTime() - 60_000,
+        listingExchangeName: target.exchange || listed[target.symbol] },
+    })) } }),
+    getCloudHistory: async (symbol: string, exchange: string) => {
+      asked.push(`${symbol}:${exchange}`);
+      return exchange === listed[symbol]
+        ? { status: "success", data: closes }
+        : { status: "partial", data: [...closes.slice(0, -1), { date: closes.at(-1)!.date, close: null }] };
+    },
+    getCloudFredSeries: async () => { throw new Error("not needed"); },
+    getCloudExchangeRate: async () => { throw new Error("not needed"); },
+  } as unknown as Parameters<typeof fetchPortfolioRiskMarket>[1];
+  const market = await fetchPortfolioRiskMarket([], client, now);
+  for (const { symbol } of RISK_FACTOR_INSTRUMENTS) {
+    const history = market.histories.find((row) => row.instrument.symbol === symbol)!;
+    expect([symbol, history.error, history.returns.length > 100]).toEqual([symbol, null, true]);
+  }
+  // The table's id stays, which the model finds the proxy by; HYG's closes came from Nasdaq.
+  expect(market.histories.find((row) => row.instrument.symbol === "HYG")!.instrument.exchange).toBe("ARCA");
+  expect(asked).toContain("HYG:NASDAQ");
 });
