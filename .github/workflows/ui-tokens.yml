@@ -21,13 +21,15 @@ name: UI tokens
 # (scripts/pane-chrome/plugin-lock.ts), so a plugin author's push reaches the
 # check only with the next snapshot, and a value off the tokens in a registry
 # plugin's view fails only when the snapshot's recording did not have it (the
-# change under check made it); the plugin's own values are warnings. Main
+# change under check made it); the plugin's own values are warnings. Research
+# tabs added by registry plugins to built-in panes are warnings in both checks. Main
 # records the week's snapshot when it has none: every view once live, then
 # checked from what it kept, as pull requests read it.
 #
 # On pull requests that only touch isolated built-in plugin directories, the
 # scope job resolves the affected function tokens and runs a single scoped
-# runner with `--only`. Shared UI/theme/kit/shell changes, pushes to main, and
+# runner with `--only`. Shared UI/theme/kit/shell changes (including the terminal
+# renderer and its harness), pushes to main, and
 # manual dispatches run the full two-shard sweep (three concurrent headless
 # browsers per shard offline). One job, "UI tokens", passes only when every
 # required shard passed.

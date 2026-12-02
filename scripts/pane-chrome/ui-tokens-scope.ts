@@ -2,6 +2,7 @@ import { appendFile } from "node:fs/promises";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { takeOption } from "../tui-benchmark-harness";
+import { SHELL_VIEW_IDS } from "./audit-scope";
 import { cacheDir } from "./browser";
 import { readCatalog, shardOf } from "./web-app";
 
@@ -20,15 +21,14 @@ const NON_UI_PATTERNS: readonly RegExp[] = [
   /^src\/cli\//,
   /^src\/data\//,
   /^src\/sync\//,
-  /^src\/renderers\/opentui\//,
   /^src\/renderers\/electrobun\/bun\//,
   /\.test\.tsx?$/,
-  /^scripts\/(?!build-web\.ts$|pane-chrome\/)/,
+  /^scripts\/(?!build-web\.ts$|tui-benchmark-harness\.ts$|pane-chrome\/)/,
   /^\.github\/(?!workflows\/ui-tokens\.yml$|actions\/setup-bun\/)/,
 ];
 
 /**
- * Importers of built-in plugin modules that do not couple two web/desktop panes
+ * Importers of built-in plugin modules that do not couple two panes
  * together (catalog wiring, CLI-only paths, and native backend paths).
  */
 const IGNORED_REVERSE_IMPORTERS: readonly RegExp[] = [
@@ -37,7 +37,6 @@ const IGNORED_REVERSE_IMPORTERS: readonly RegExp[] = [
   /^src\/cli\//,
   /^src\/data\//,
   /^src\/sync\//,
-  /^src\/renderers\/opentui\//,
   /^src\/renderers\/electrobun\/bun\//,
   /^src\/renderers\/electrobun\/view\/cli-pane-shot-entry\.tsx$/,
 ];
@@ -60,20 +59,7 @@ const SHELL_VIEWS_BY_BUILTIN_DIR: Readonly<Record<string, readonly string[]>> = 
   "ticker-detail": ["foreign-listing", "session-cards", "session-cards-menu", "index-history"],
 };
 
-const SHELL_VIEW_IDS = new Set([
-  "shell",
-  "command-bar",
-  "command-bar-search",
-  "theme-picker",
-  "feedback-dialog",
-  "pane-settings-dialog",
-  "position-form",
-  "pane-menu",
-  "foreign-listing",
-  "session-cards",
-  "session-cards-menu",
-  "index-history",
-]);
+const shellViewIds = new Set<string>(SHELL_VIEW_IDS);
 
 /** Above this token count, running the two parallel shards is preferable to one scoped runner. */
 const MAX_SCOPED_TOKENS = 24;
@@ -222,7 +208,7 @@ export async function buildBuiltinScopeIndex(
 function replayShardsFor(tokens: readonly string[]): number[] {
   const shards = new Set<number>();
   for (const token of tokens) {
-    if (SHELL_VIEW_IDS.has(token)) shards.add(1);
+    if (shellViewIds.has(token)) shards.add(1);
     else shards.add(shardOf(token, SHARD_COUNT) + 1);
   }
   return [...shards].sort((a, b) => a - b);
@@ -256,7 +242,7 @@ export function resolveUiTokensScope(
       only: [],
       replayShards: [],
       matrixShards: [],
-      reason: `All ${files.length} changed files are outside web/desktop UI; skipping UI tokens.`,
+      reason: `All ${files.length} changed files are outside the UI checks' scope; skipping UI tokens and terminal reach.`,
     };
   }
 
@@ -363,7 +349,7 @@ async function main(): Promise<void> {
       only: [],
       replayShards: [],
       matrixShards: [],
-      reason: `All ${changedFiles.length} changed files are outside web/desktop UI; skipping UI tokens.`,
+      reason: `All ${changedFiles.length} changed files are outside the UI checks' scope; skipping UI tokens and terminal reach.`,
     };
   } else {
     const catalog = readCatalog(root, cacheDir("ui-audit-home"));

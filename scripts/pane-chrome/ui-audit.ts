@@ -2,6 +2,7 @@ import { appendFile, mkdir, readdir, rm } from "fs/promises";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
 import { takeOption } from "../tui-benchmark-harness";
+import { needsAuditRegistry, SHELL_VIEW_IDS, type ShellViewId } from "./audit-scope";
 import { cacheDir, click, evaluate, frames, launchBrowser, mouse, sleep, waitFor, type Browser, type Cdp } from "./browser";
 import { observeCapture, settleCapture } from "./capture-ready";
 import { checkoutPlugin, pluginLock } from "./plugin-lock";
@@ -112,6 +113,7 @@ interface AuditView {
   token: string;
   paneId?: string;
   plugin?: string;
+  pluginTab?: true;
   instance?: Record<string, unknown>;
   /** Root, detail (Enter on the root), a tab of the root by its label, or a tab not measured (`unmeasured`, `skipped`) with why. */
   view: string;
@@ -163,7 +165,10 @@ async function registryPluginDirs(builtIn: Set<string>): Promise<string[]> {
 
 /** The web app with component names kept, and the registry's plugins when asked. */
 async function buildWeb(pluginDirs: string[]): Promise<void> {
-  const build = Bun.spawnSync(["bun", "scripts/build-web.ts", "--out", web, "--keep-names", ...pluginDirs.flatMap((dir) => ["--plugin", dir])], { cwd: root, stdout: "inherit", stderr: "inherit" });
+  const build = Bun.spawnSync([
+    "bun", "scripts/build-web.ts", "--out", web, "--keep-names", ...(reachHeight ? ["--audit"] : []),
+    ...pluginDirs.flatMap((dir) => ["--plugin", dir]),
+  ], { cwd: root, stdout: "inherit", stderr: "inherit" });
   if (build.exitCode !== 0) throw new Error("The audit's web build failed");
 }
 
@@ -251,25 +256,25 @@ async function openPaneMenu(cdp: Cdp): Promise<void> {
  * (renderers/browser/config-host.ts), and the title bar's right-click menu,
  * which is the desktop's native menu and draws nothing in the page.
  */
-const SHELL_VIEWS: Array<{ id: string; layout: object; focused?: string; seed?: SeedOptions; surface?: string; open(cdp: Cdp): Promise<void> }> = [
-  { id: "shell", layout: EMPTY_LAYOUT, async open() {} },
-  { id: "command-bar", layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: COMMAND_BAR, async open(cdp) { await key(cdp, "p", "KeyP", 80, 2); } },
-  { id: "command-bar-search", layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: COMMAND_BAR, async open(cdp) { await runCommand(cdp, "apple", { submit: false, offline }); } },
+const SHELL_VIEWS: Record<ShellViewId, { layout: object; focused?: string; seed?: SeedOptions; surface?: string; open(cdp: Cdp): Promise<void> }> = {
+  shell: { layout: EMPTY_LAYOUT, async open() {} },
+  "command-bar": { layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: COMMAND_BAR, async open(cdp) { await key(cdp, "p", "KeyP", 80, 2); } },
+  "command-bar-search": { layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: COMMAND_BAR, async open(cdp) { await runCommand(cdp, "apple", { submit: false, offline }); } },
   // "TH" and a space is the theme list; Enter would pick the highlighted theme and close it.
-  { id: "theme-picker", layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: '[aria-label="Theme picker"]', async open(cdp) { await runCommand(cdp, "TH ", { submit: false, offline }); } },
-  { id: "feedback-dialog", layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: ".gloom-dialog", async open(cdp) { await runCommand(cdp, "FB", { offline }); } },
-  { id: "pane-settings-dialog", layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: ".gloom-dialog [data-gloom-role=pane-setting-row]", async open(cdp) { await runCommand(cdp, "PS", { offline }); } },
+  "theme-picker": { layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: '[aria-label="Theme picker"]', async open(cdp) { await runCommand(cdp, "TH ", { submit: false, offline }); } },
+  "feedback-dialog": { layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: ".gloom-dialog", async open(cdp) { await runCommand(cdp, "FB", { offline }); } },
+  "pane-settings-dialog": { layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: ".gloom-dialog [data-gloom-role=pane-setting-row]", async open(cdp) { await runCommand(cdp, "PS", { offline }); } },
   // A form dialog the command bar opens: the default config's manual portfolio is enough for it.
-  { id: "position-form", layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: ".gloom-dialog [data-gloom-role=desktop-text-field]", async open(cdp) { await runCommand(cdp, "Set Portfolio Position", { offline }); } },
+  "position-form": { layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: ".gloom-dialog [data-gloom-role=desktop-text-field]", async open(cdp) { await runCommand(cdp, "Set Portfolio Position", { offline }); } },
   // The pane's actions button (its "more" icon) opens the pane menu.
-  { id: "pane-menu", layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: ".gloom-menu, [role=menu]", open: openPaneMenu },
+  "pane-menu": { layout: dock(SAMPLE_PANE), focused: SAMPLE_PANE.instanceId, surface: ".gloom-menu, [role=menu]", open: openPaneMenu },
   // Listings that share a symbol across venues, and quotes from markets on different clocks.
-  { id: "foreign-listing", layout: FOREIGN_LISTING_LAYOUT, focused: "portfolio-list:audit", seed: FOREIGN_LISTING_SEED, async open() {} },
-  { id: "session-cards", layout: dock(SESSION_CARDS_PANE), focused: SESSION_CARDS_PANE.instanceId, seed: FOREIGN_LISTING_SEED, surface: "[data-gloom-role=quote-monitor-card]", async open() {} },
+  "foreign-listing": { layout: FOREIGN_LISTING_LAYOUT, focused: "portfolio-list:audit", seed: FOREIGN_LISTING_SEED, async open() {} },
+  "session-cards": { layout: dock(SESSION_CARDS_PANE), focused: SESSION_CARDS_PANE.instanceId, seed: FOREIGN_LISTING_SEED, surface: "[data-gloom-role=quote-monitor-card]", async open() {} },
   // Its menu holds Export CSV.
-  { id: "session-cards-menu", layout: dock(SESSION_CARDS_PANE), focused: SESSION_CARDS_PANE.instanceId, seed: FOREIGN_LISTING_SEED, surface: ".gloom-menu, [role=menu]", open: openPaneMenu },
-  { id: "index-history", layout: dock(INDEX_HISTORY_PANE), focused: INDEX_HISTORY_PANE.instanceId, async open() {} },
-];
+  "session-cards-menu": { layout: dock(SESSION_CARDS_PANE), focused: SESSION_CARDS_PANE.instanceId, seed: FOREIGN_LISTING_SEED, surface: ".gloom-menu, [role=menu]", open: openPaneMenu },
+  "index-history": { layout: dock(INDEX_HISTORY_PANE), focused: INDEX_HISTORY_PANE.instanceId, async open() {} },
+};
 
 /** Offline replays answer locally in <1ms, so DOM quiescence needs a much shorter quiet window than live network fetches. */
 async function settlePicture(cdp: Cdp, scope: string, quietMs: number, loadingText?: string): Promise<void> {
@@ -338,16 +343,15 @@ async function positionTickerEvents(cdp: Cdp, scope: string): Promise<void> {
 async function main(): Promise<void> {
   const catalog: AuditEntry[] = readCatalog(root, cacheDir("ui-audit-home"));
   const builtIn = new Set(catalog.map((entry) => entry.paneId));
-  const localTokens = new Set([...catalog.map((entry) => entry.token), ...SHELL_VIEWS.map((view) => view.id)]);
   // Scoped runs covering only built-in or shell tokens do not need to check out and bundle external registry plugins.
-  const needsRegistry = withRegistry && (!only || only.some((token) => !localTokens.has(token)));
+  const needsRegistry = withRegistry && needsAuditRegistry(catalog, only);
   if (args.includes("--build") || !await Bun.file(join(web, "index.html")).exists()) {
     await buildWeb(needsRegistry ? await registryPluginDirs(builtIn) : []);
   }
   const entries = [...catalog, ...(await pluginEntries()).filter((entry) => !builtIn.has(entry.paneId))]
     .filter((entry) => !only || only.includes(entry.token))
     .filter((entry) => shardOf(entry.token, shard.count) === shard.index);
-  const shells = SHELL_VIEWS.filter((view) => (!only || only.includes(view.id)) && shard.index === 0);
+  const shells = SHELL_VIEW_IDS.filter((id) => (!only || only.includes(id)) && shard.index === 0).map((id) => ({ id, ...SHELL_VIEWS[id] }));
   if (args.includes("--list")) {
     for (const entry of entries) console.log(`${entry.token}\t${entry.paneId}\t${entry.plugin ?? ""}`);
     for (const shell of shells) console.log(`${shell.id}\tshell`);
@@ -596,7 +600,10 @@ async function main(): Promise<void> {
             if (shots && name === "Events" && (entry.token === "T" || entry.token === "ADR")) {
               await positionTickerEvents(cdp, scope);
             }
-            const tab: AuditView = { ...base, id: `${entry.token}--tab-${slug(name)}`, view: "tab", tab: name };
+            const plugin = reachHeight && entry.paneId === "ticker-research"
+              ? await evaluate<string | undefined>(cdp, `window.__gloomAuditResearchTabOwner?.(${JSON.stringify(scope)}, ${JSON.stringify(entry.paneId)})`)
+              : undefined;
+            const tab: AuditView = { ...base, ...(plugin ? { plugin, pluginTab: true } : {}), id: `${entry.token}--tab-${slug(name)}`, view: "tab", tab: name };
             if (!await record(cdp, tab, id, width, theme, measure)) return false;
             views.set(tab.id, tab);
             return true;

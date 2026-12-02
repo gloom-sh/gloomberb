@@ -1,6 +1,7 @@
 import { appendFileSync } from "fs";
 import { mkdir, rename } from "fs/promises";
 import { join } from "path";
+import type { PaneInstanceConfig } from "../../src/types/config";
 import { createMarketBatchReplay } from "./market-batch-replay";
 import { testAppEnv } from "../test-app-env";
 import { evaluate, frames, sleep, waitFor, type Cdp } from "./browser";
@@ -525,13 +526,13 @@ export async function discover(
 }
 
 /** The instance a function's pane opens as when the command bar did not open one. */
-export function fallbackInstance(entry: CatalogEntry): Record<string, unknown> {
+export function fallbackInstance(entry: CatalogEntry) {
   return {
     instanceId: `${entry.paneId}:sweep`,
     paneId: entry.paneId,
     binding: argument(entry) ? { kind: "fixed", symbol: "AAPL" } : { kind: "none" },
     ...(entry.defaultSettings ? { settings: entry.defaultSettings } : {}),
-  };
+  } satisfies PaneInstanceConfig;
 }
 
 export async function shot(cdp: Cdp, scope: string | null, file: string, format: "jpeg" | "png" = "jpeg"): Promise<void> {

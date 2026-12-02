@@ -33,9 +33,10 @@ import { FITTED } from "./ui-audit-report";
  * recording did not have: the plugin's code and data are the same, so the
  * change under check made it. With no recording to compare with, a registry
  * plugin's values warn. Built-in panes and the plugins bundled by `bun.lock`
- * always fail.
+ * always fail. Research tabs that registry plugins add to a built-in pane
+ * are attributed to the contributing plugin and only warn.
  *
- *   bun run check:ui-tokens [--shard 0/4] [--only DOCS,LAY] [--widths 640,1280] [--replay <dir>]
+ *   bun run check:ui-tokens [--shard 0/2] [--only DOCS,LAY] [--widths 640,1280] [--replay <dir>]
  *                           [--record] [--out <dir>] [--web <dir>] [--no-build] [--root <checkout>]
  *   bun run check:ui-tokens --results <run>[,<run>] [--replay <dir>]    check runs already made
  *
@@ -68,6 +69,7 @@ export interface TokenViolation {
   token: string;
   /** The plugin whose pane it is, for a plugin's view. */
   plugin?: string;
+  pluginTab?: true;
   width: number;
   measure: TokenMeasure;
   value: number;
@@ -81,6 +83,7 @@ export interface ResultLine {
   kind: "pane" | "shell";
   token: string;
   plugin?: string;
+  pluginTab?: true;
   view: string;
   width: number;
   measure: AuditMeasure;
@@ -127,7 +130,7 @@ export function violationsOf(result: ResultLine): TokenViolation[] {
   const found = new Map<string, TokenViolation>();
   const add = (measure: TokenMeasure, value: number, component: string, chain: string, sample: string) => {
     const key = `${measure}|${value}|${component}`;
-    if (!found.has(key)) found.set(key, { view: result.id, token: result.token, ...(result.plugin ? { plugin: result.plugin } : {}), width: result.width, measure, value, component, chain, sample });
+    if (!found.has(key)) found.set(key, { view: result.id, token: result.token, ...(result.plugin ? { plugin: result.plugin } : {}), ...(result.pluginTab ? { pluginTab: true } : {}), width: result.width, measure, value, component, chain, sample });
   };
   for (const run of result.measure.texts ?? []) {
     if (fitted(run)) continue;
@@ -186,6 +189,7 @@ export interface TokenCheck {
 /** Whether a value off the tokens in a registry plugin's view is the plugin's own (warned) rather than the change's. */
 function pluginsOwn(violation: TokenViolation, registry: RegistryPolicy | undefined): boolean {
   if (!registry || !violation.plugin || !registry.plugins.has(violation.plugin)) return false;
+  if (violation.pluginTab) return true;
   if (!registry.known) return true;
   // A view the recording did not measure has nothing to compare with.
   if (!registry.known.views.includes(viewKey(violation.view, violation.width))) return true;
@@ -334,7 +338,7 @@ async function main(): Promise<void> {
       ? `**${failing.length} values outside the tokens or content out of reach.** Use the design system's tokens (docs/pane-conventions.md, "Design system") and scroll what does not fit, or add an entry with its reason to \`src/architecture/ui-tokens-allowlist.json\`:`
       : `Every value is on the tokens or allowed (${allowed.length} allowed by \`src/architecture/ui-tokens-allowlist.json\`), and every pane's content can be scrolled to in a window ${REACH_HEIGHT}px tall.`,
     ...failing.map((violation) => `- ${describe(violation)}${violation.plugin && registry?.plugins.has(violation.plugin) ? " (a registry plugin's view: its code and data are the snapshot's, and the recording did not have this value)" : ""}`),
-    ...(warned.length ? ["", `Warnings, not failures: ${warned.length} values in registry plugins' views are the plugins' own (${recorded}). Their authors fix them in the plugins' repos:`, ...warned.map((violation) => `- ${describe(violation)}`)] : []),
+    ...(warned.length ? ["", `Warnings, not failures: ${warned.length} values in registry plugins' research tabs or views (${recorded}). Their authors fix them in the plugins' repos:`, ...warned.map((violation) => `- ${describe(violation)} (${violation.plugin})`)] : []),
     ...(failedViews.length ? ["", `Not measured (the function did not open): ${failedViews.join(", ")}.`] : []),
     ...(unused.length ? ["", `Allowlist entries nothing matched this run (an offline run draws less): ${unused.join(", ")}.`] : []),
   ];

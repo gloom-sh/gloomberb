@@ -161,13 +161,13 @@ system in CI, and both run locally:
   glyph are left out. It fails as well on content out of reach: with the
   window 480 px tall, text, a chart or a picture past the bottom of a box
   that cuts it off (`overflow: hidden` or the window) with no scroll box
-  between the two (`scripts/pane-chrome/reach-measure.ts`). The same step
-  runs `bun run check:terminal-reach`, which opens the same views in the
+  between the two (`scripts/pane-chrome/reach-measure.ts`). A separate step
+  runs `bun run check:terminal-reach`, which opens the function views in the
   terminal at 110 by 24 cells on the same snapshot and fails on rows past the
   bottom of a box with nothing to scroll them into view, and opens a Hiring
-  company on invented data, whose tabs must scroll to their end and back by
-  End, Home and the wheel. A deliberate exception is an entry in
-  `src/architecture/ui-tokens-allowlist.json` (the function, the measure, the
+  company on invented data. Its taller tabs must reach the end by End and
+  the wheel, and return to the start by Home. A deliberate exception is an
+  entry in `src/architecture/ui-tokens-allowlist.json` (the function, the measure, the
   value, the component, and why). The page reads Gloom Cloud only from a
   snapshot kept in the Actions cache, so a pull request is measured on the
   same data every time; with no snapshot every pane draws its offline state
@@ -178,9 +178,11 @@ system in CI, and both run locally:
   next snapshot. A value off the tokens in a registry plugin's view fails only
   when the recording did not have it: the plugin's code and data are the
   same, so the change under check made it. The plugin's own values are
-  warnings for its author; the bundled plugins (pinned by `bun.lock`) fail
-  like built-in panes. Branch protection requires the one job named UI
-  tokens, which passes when its four shards do. In the code, `src/architecture/ui-literals.test.ts`
+  warnings for its author, including research tabs a registry plugin adds
+  to a built-in pane. Bundled plugins (pinned by `bun.lock`) fail like
+  built-in panes. Branch protection requires the one job named UI tokens,
+  which passes when both full-sweep shards (or the single scoped job) do.
+  In the code, `src/architecture/ui-literals.test.ts`
   (Verify) counts type sizes, weights, radii, drop shadows, greys and pixel
   spacing written out instead of taken from the tokens, per file, against
   `src/architecture/ui-literals-allowlist.json`; the count only goes down.
@@ -218,9 +220,10 @@ Not covered by the checks, so the reviewer still looks: the right edge and
 vertical spacing (a wrapped line's box and a table that scrolls sideways reach
 the edge on purpose), colours (the audit's report lists them), hover and focus
 states, WebKit (Linux WebKit crashes on several panes; the local audit
-pictures it), signed-in and Pro panes beyond their walls (but the Hiring
-company), and the terminal's look (its own frames, held byte for byte by the
-terminal tests; the reach check reads only what can be scrolled to).
+pictures it), signed-in and Pro panes beyond their walls (except the reach
+checks on a Hiring company with invented data), and the terminal's look (its
+own frames, held byte for byte by the terminal tests; the reach check reads
+only what can be scrolled to).
 
 Where a chip's icon and letters sit is measured from their ink, in the font
 in question, not judged from font metrics: `bun run ui:badge-ink` pictures
@@ -894,7 +897,8 @@ write it to lead with what names the item. Rules:
   that cuts it off. A band that keeps its height beside a chart shows the rows
   that fit and ends in a rest row (`5 more`, the rows it leaves out summed),
   not a row cut in half, and the whole list reads in a body below that
-  scrolls (Hiring's band and its Seniority tab).
+  scrolls (Hiring's age band and its Seniority tab, where the summed row is
+  labeled “older”).
   The UI tokens check holds this on the web and in the terminal (Holding the
   line). It leaves two cuts alone: a one-line row that wraps, so a ticker that
   does not fit beside a long name drops, and a map's places outside the part

@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
 import { basename, dirname, extname, join, relative, resolve } from "path";
+import { fileURLToPath } from "node:url";
 import { buildViewBundle, es2023ArrayMethodsScript, pageBootFrameScript, pageBuildId, type PageBootFrame } from "../src/renderers/dom/build-assets";
 import { BROWSER_STORAGE_KEYS } from "../src/data/json-storage";
 import type { WebBundledPluginDescriptor } from "../src/plugins/web-bundled";
@@ -9,11 +10,11 @@ import { compileExtraWebPlugins, compileWebBundledPlugins } from "./web-plugins"
 
 /**
  *   bun run web:build
- *   bun scripts/build-web.ts [--out <dir>] [--keep-names] [--plugin <dir>]...
+ *   bun scripts/build-web.ts [--out <dir>] [--keep-names] [--audit] [--plugin <dir>]...
  *
  * The flags are for the UI audit (`scripts/pane-chrome/ui-audit.ts`), which
  * builds its own copy: `--keep-names` keeps component names through
- * minification, and each `--plugin` compiles one more plugin checkout (the
+ * minification, `--audit` exposes research tab ownership, and each `--plugin` compiles one more plugin checkout (the
  * registry's) into the page. The deployed build takes none of them.
  */
 const args = process.argv.slice(2);
@@ -163,7 +164,9 @@ console.log(`Bundled ${bundledPlugins.length} plugins: ${bundledPlugins.map((ent
 
 await buildPage(
   "app",
-  join(root, "src/renderers/browser/main.tsx"),
+  args.includes("--audit")
+    ? fileURLToPath(new URL("./pane-chrome/ui-audit-web-entry.ts", import.meta.url))
+    : join(root, "src/renderers/browser/main.tsx"),
   {
     title: "Gloom",
     // The app keeps its last frame in localStorage, which the page draws
