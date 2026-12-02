@@ -1,6 +1,6 @@
 import { logFailure } from "../../../utils/log-failure";
 import { existsSync, readdirSync, type Dirent } from "fs";
-import { readFile, rm } from "fs/promises";
+import { readFile, rm, writeFile } from "fs/promises";
 import { dirname, join, resolve } from "path";
 import { expandUserHome, getGloomberbDirs } from "../home";
 import type { AppConfig } from "../../../types/config";
@@ -199,6 +199,18 @@ function foldConfigChanges(configPath: string, config: AppConfig, upTo: number, 
     else delete next[key];
   }
   return markChangesHeld(configPath, next as unknown as AppConfig, upTo);
+}
+
+export async function claimReleaseNotes(dataDir: string, version: string): Promise<boolean> {
+  if (dataDir === IN_MEMORY_DATA_DIR) return true;
+  const marker = join(dataDir, `release-notes-${encodeURIComponent(version)}.seen`);
+  try {
+    await writeFile(marker, "", { flag: "wx", mode: 0o600 });
+    return true;
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "EEXIST") return false;
+    throw error;
+  }
 }
 
 export async function initDataDir(dataDir: string): Promise<AppConfig> {

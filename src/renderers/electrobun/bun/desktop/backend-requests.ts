@@ -1,5 +1,6 @@
 import Electrobun from "electrobun/bun";
 import {
+  claimReleaseNotes,
   exportConfig,
   importConfig,
   resetAllData,
@@ -94,6 +95,8 @@ export async function handleDesktopBackendRequest(
       await saveConfig(backend.requireConfig());
       return null;
     }
+    case "config.claimReleaseNotes":
+      return claimReleaseNotes(backend.requireConfig().dataDir, request.payload.version);
     case "config.resetAllData":
       closeDesktopSession(backend);
       // No config, no session: a frame the closing window still sends is dropped.

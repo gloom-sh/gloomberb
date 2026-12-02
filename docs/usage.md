@@ -2766,7 +2766,7 @@ A thesis is why you hold something, written so it can be checked: the instrument
 
 ## Changelog
 
-`CHG` lists Gloom's versions, one row per minor version (0.20, 0.19, ...), newest first, with the day of its latest update and how many updates it had. Enter opens a version's table of updates. Enter on an update opens its full release notes, and Back returns one level at a time. After an update, the app opens on the new release's notes inside its version.
+`CHG` lists Gloom's versions, one row per minor version (0.20, 0.19, ...), newest first, with the day of its latest update and how many updates it had. Enter opens a version's table of updates. Enter on an update opens its full release notes, and Back returns one level at a time. After an update to a stable release, its notes open automatically once per profile. You can still open them any time with `CHG`.
 
 A version's title comes from [`CHANGELOG.md`](../CHANGELOG.md), edited by hand when a version ships. A version it does not cover yet takes its first update's title.
 

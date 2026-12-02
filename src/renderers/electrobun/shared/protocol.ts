@@ -286,6 +286,7 @@ interface DesktopBackendRequestMap {
   "ticker.save": { request: { ticker: TickerRecord }; response: null };
   "ticker.delete": { request: { symbol: string }; response: null };
   "config.save": { request: { config: AppConfig }; response: null };
+  "config.claimReleaseNotes": { request: { version: string }; response: boolean };
   "config.resetAllData": { request: { dataDir: string }; response: null };
   "config.export": { request: { config: AppConfig; destPath: string }; response: null };
   "config.import": { request: { dataDir: string; srcPath: string }; response: AppConfig };

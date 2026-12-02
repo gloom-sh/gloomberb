@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "fs/promises";
 import { join } from "path";
 import { tmpdir } from "os";
-import { exportConfig, importConfig, loadConfig, sanitizeLayout, saveConfig } from "./index";
+import { claimReleaseNotes, exportConfig, importConfig, loadConfig, sanitizeLayout, saveConfig } from "./index";
 import { normalizeLoadedConfig } from "./normalize";
 import {
   CURRENT_CONFIG_VERSION,
@@ -58,6 +58,23 @@ function createSavedConfig(overrides: Record<string, unknown> = {}): Record<stri
 async function writeConfigJson(dataDir: string, config: Record<string, unknown>): Promise<void> {
   await writeFile(join(dataDir, "config.json"), JSON.stringify(config), "utf-8");
 }
+
+test("only one concurrent launch claims the release notes per profile and version", async () => {
+  const dataDir = await createTempConfigDir();
+  const claims = await Promise.all([
+    claimReleaseNotes(dataDir, "1.2.3"),
+    claimReleaseNotes(dataDir, "1.2.3"),
+  ]);
+  expect(claims.filter(Boolean)).toHaveLength(1);
+  expect(await claimReleaseNotes(dataDir, "1.2.4")).toBe(true);
+  expect(await claimReleaseNotes(dataDir, "1.2.3")).toBe(false);
+  expect(await claimReleaseNotes(await createTempConfigDir(), "1.2.3")).toBe(true);
+});
+
+test("a failed claim still lets the release notes open", async () => {
+  const dataDir = join(await createTempConfigDir(), "missing-profile");
+  expect(await claimReleaseNotes(dataDir, "1.2.3")).toBe(true);
+});
 
 test("parallel saves land one after another, in the same millisecond too", async () => {
   const dataDir = await createTempConfigDir();

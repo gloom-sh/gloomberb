@@ -1,6 +1,7 @@
 import { logFailure } from "../../utils/log-failure";
 import { useCallback, useEffect, useRef, type Dispatch } from "react";
 import type { PluginRegistry } from "../../plugins/registry";
+import { claimReleaseNotes } from "../../data/config/store";
 import { saveConfigImmediately } from "../../state/config-save-scheduler";
 import type { AppAction, AppState } from "../../state/app/context";
 import {
@@ -228,7 +229,7 @@ export function useAppUpdateRuntime({
     });
   }, [dispatch, enabled, isDetachedWindow, runUpdateCheck, stateRef, updateAvailable, updateChannel, updateProgress]);
 
-  // First launch on a new version: show that release's notes, then remember the version.
+  // Remember the version and show its notes once across launches on this profile.
   useEffect(() => {
     if (!enabled || isDetachedWindow) return;
     const config = stateRef.current.config;
@@ -239,10 +240,13 @@ export function useAppUpdateRuntime({
     void saveConfigImmediately(nextConfig).catch(logFailure("update", "Saving the last launched version failed"));
     // Nightly builds come daily and the changelog lists stable releases only.
     if (!isUpgrade || isPrereleaseVersion(VERSION)) return;
-    // Opened by the app, not the user: usage counts leave it out.
-    void runAutomated(() => pluginRegistry.createPaneFromTemplateAsync("changelog-pane", {
-      values: { version: VERSION },
-    })).catch(logFailure("update", "Opening release notes failed"));
+    void claimReleaseNotes(config.dataDir, VERSION).then((claimed) => {
+      if (!claimed) return;
+      // Opened by the app, not the user: usage counts leave it out.
+      return runAutomated(() => pluginRegistry.createPaneFromTemplateAsync("changelog-pane", {
+        values: { version: VERSION },
+      }));
+    }).catch(logFailure("update", "Opening release notes failed"));
   }, [dispatch, enabled, isDetachedWindow, pluginRegistry, stateRef]);
 
   useEffect(() => {
