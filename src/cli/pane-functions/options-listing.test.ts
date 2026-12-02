@@ -5,6 +5,7 @@ import { optionsPositioningModule } from "../../plugins/builtin/options-position
 import { optionsScenarioModule } from "../../plugins/builtin/options-scenario";
 import { realizedVolModule } from "../../plugins/builtin/realized-vol";
 import { realizedVolHeadless } from "../../plugins/builtin/realized-vol/headless";
+import { shortInterestModule } from "../../plugins/builtin/short-interest";
 import { volSurfaceModule } from "../../plugins/builtin/vol-surface";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createTestTicker } from "../../test-support/ticker";
@@ -32,7 +33,7 @@ import type { PaneFunctionCatalog } from "./catalog";
 import { parsePaneFunctionArgs } from "./options";
 import { applyListingArgument } from "./resolver";
 
-const modules = [ivHistoryModule, optionsModule, optionsPositioningModule, optionsScenarioModule, realizedVolModule, volSurfaceModule];
+const modules = [ivHistoryModule, optionsModule, optionsPositioningModule, optionsScenarioModule, realizedVolModule, shortInterestModule, volSurfaceModule];
 const panes = modules.flatMap((plugin) => plugin.panes ?? []);
 const templates = modules.flatMap((plugin) => plugin.paneTemplates ?? []);
 const registry: PaneFunctionCatalog = {
@@ -85,6 +86,21 @@ test("OMON receives the same foreign routing in both spellings without rekeying 
   expect((await apply("OMON", "PIRC")).listing?.request).toEqual(explicit.listing?.request);
   expect((await apply("OMON", "AAPL")).listing?.request).toEqual({ symbol: "AAPL", exchange: "" });
   expect((await apply("OMON", "AAPL:NASDAQ")).arg).toBe("AAPL:NASDAQ");
+});
+
+test("SIW keeps a bare dual listing in a pasted list but still refuses its explicit foreign venue", async () => {
+  const ry = createTestQuote({ symbol: "RY", name: "Royal Bank of Canada", listingExchangeName: "TSX" });
+  const context = {
+    ...market,
+    dataProvider: {
+      ...dataProvider,
+      getQuote: async (key: string) => key.startsWith("RY") ? ry : us,
+    },
+  };
+  const list = await apply("SIW", `"AAPL";'RY' ;`, context);
+  expect(list.arg).toBe("AAPL, RY");
+  expect(list.listingNotes).toContain('Ignored the stray ";" after RY.');
+  expect((await refusal("SIW", "RY:TSX", context)).message).toContain("covers US listings only, and RY:TSX");
 });
 
 // DES offered an Options tab on every index, failing inside it on ^DJI; a fixed list of indices then took it from

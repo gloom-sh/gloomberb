@@ -279,7 +279,7 @@ export async function applyListingArgument(
   // no source quotes to be read on their listings abroad.
   const companyWord = typed.length <= MAX_CHOICE_LOOKUPS;
   const optionCoverage = headless?.usListingsOnly === "Options data" || headless?.usListingsOnly?.startsWith("Implied volatility") === true;
-  const qualifyBareAbroad = !!headless?.usListingsOnly || found.pane.id === "realized-vol" || found.pane.id === "options";
+  const qualifyBareAbroad = optionCoverage || found.pane.id === "realized-vol" || found.pane.id === "options";
   let listings = named ? [named] : await Promise.all(typed.map((raw): Promise<CliListing> => {
     const series = !exchange && headless?.fredSeriesArgument ? fredSeriesArgument(raw) : null;
     if (series) {
