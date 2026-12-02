@@ -255,6 +255,12 @@ export interface ResolvedSeries {
    */
   valueDecimals?: number;
   /**
+   * Every value counts whole things (vessels through a strait in a day): a
+   * count under a thousand prints whole, 41 rather than 41.0. A value that is
+   * not whole (an average of them) keeps its decimals.
+   */
+  wholeValues?: true;
+  /**
    * The grid a price quoted in fractions of a point moves on (a Treasury
    * future's half or quarter 32nd): its axis ticks fall on multiples of it,
    * never on decimal steps that read 104-25.60. Unset for decimal prices.

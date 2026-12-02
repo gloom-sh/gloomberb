@@ -461,7 +461,8 @@ export function formatCompositeSeriesValue(
       ...stablePriceOptions(series.unit, series.priceAssetCategory, referencePrice, series.priceListingTickTable),
     });
   }
-  return formatChartLegendValue(value, series.unit, series.unitGroup, series.priceAssetCategory, referencePrice, series.priceListingTickTable);
+  return formatChartLegendValue(value, series.unit, series.unitGroup, series.priceAssetCategory, referencePrice, series.priceListingTickTable,
+    series.wholeValues);
 }
 
 function isPlainRatio(unit: string, unitGroup: string): boolean {
@@ -483,11 +484,13 @@ export function formatChartLegendValue(
   referencePrice?: number,
   /** The tick table the price's listing trades on (`ResolvedSeries.priceListingTickTable`). */
   listingTickTable?: ListingTickTable,
+  /** A series of counts (`ResolvedSeries.wholeValues`): a whole one under a thousand reads 41, not 41.0. */
+  wholeValues?: boolean,
 ): string {
   const trimmed = unit.trim();
   const group = unitGroup.toLowerCase();
   if (isPlainRatio(unit, unitGroup)) return `${formatSignificant(value)}x`;
-  const compact = compactNumber(value);
+  const compact = wholeValues && Number.isInteger(value) && Math.abs(value) < 1_000 ? String(value) : compactNumber(value);
   if (group === "price:%") return formatMarketPrice(value, { yieldIndex: true });
   if (group.includes("percent") || trimmed === "%" || trimmed.toLowerCase().includes("percent")) {
     return `${compact}%`;

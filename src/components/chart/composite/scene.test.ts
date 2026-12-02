@@ -504,6 +504,17 @@ describe("composite chart scene", () => {
     expect(formatCompositeCursorValue(3.978, axis(cents))).toBe("HK$3.98");
   });
 
+  test("a series of counts reads a whole count under a thousand whole, and an average of them with its decimals", () => {
+    // CHOKE's legend read Suez 41.0, Hormuz 3.00 and Bosphorus 1.00 for 41, 3 and 1 vessels.
+    const vessels = (wholeValues?: true) => series({ id: "suez", unit: "vessels", unitGroup: "geo:vessels",
+      ...(wholeValues ? { wholeValues } : {}), points: [point("2026-11-28", 44), point("2026-11-29", 41)] });
+    const counts = vessels(true);
+    expect([41, 3, 1, 0, 204, 42.14, 2_345_678].map((value) => formatCompositeSeriesValue(value, counts)))
+      .toEqual(["41", "3", "1", "0", "204", "42.1", "2.3M"]);
+    // A measure that is not a count keeps compact formatting's three figures.
+    expect(formatCompositeSeriesValue(41, vessels())).toBe("41.0");
+  });
+
   test("uses as-of values across mixed-frequency dates without looking ahead", () => {
     const daily = series({
       id: "daily",
