@@ -244,7 +244,8 @@ export function perpMarkText(value: number | null, currency: string): string {
 
 /**
  * A stock perpetual's premium and what it is against: `-1.56% vs SNDK 87.84 USD 14:53 UTC`, the price Gloom Cloud
- * stated with the row and its time, or `+0.20% vs SNDK USD` against the live quote the view shows (`quote`).
+ * stated with the row and its time (`vs SNDK 93.87 USD close` outside the session), or `+0.20% vs SNDK USD` against
+ * the live quote the view shows (`quote`).
  */
 export function stockPerpPremiumText(
   row: Pick<PerpBoardRow, "underlying">,
@@ -254,7 +255,9 @@ export function stockPerpPremiumText(
 ): string | null {
   const reference = row.underlying;
   if (premium == null || !reference?.symbol || !reference.currency) return null;
-  const at = against === "stated" && Number.isFinite(reference.price) ? readingTime(reference.asOf, now) : null;
+  // Outside the regular session the stated price is the regular close, read later: its read time is not when it traded.
+  const shut = reference.marketState != null && reference.marketState !== "REGULAR";
+  const at = against === "stated" && Number.isFinite(reference.price) ? shut ? "close" : readingTime(reference.asOf, now) : null;
   return at
     ? `${percent(premium, 2)} vs ${reference.symbol} ${price(reference.price)} ${reference.currency} ${at}`
     : `${percent(premium, 2)} vs ${reference.symbol} ${reference.currency}`;
