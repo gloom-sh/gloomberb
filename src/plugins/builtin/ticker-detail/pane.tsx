@@ -43,6 +43,7 @@ import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../.
 import { captureAttentionAction } from "../../../telemetry/attention-counts";
 import { tickerHasListingSuffix } from "../../../sources/listing-symbols";
 import { tickerQuoteFooterInfo } from "./quote-footer";
+import { ChartBarStatusContext } from "../chart-composer/bar-status";
 import { ResearchTabKeysProvider, useResearchTabKeysHost } from "./research-tab-keys";
 import { ResearchTabNavigationProvider } from "./research-tab-navigation";
 import { useMarketData, usePluginAppActions } from "../../../public/react";
@@ -321,7 +322,8 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   }, [focused, ticker?.metadata.ticker, ticker?.metadata.exchange, resolvedTabId, ticker?.metadata.broker_contracts]);
   // Only quote/chart views use the parent quote status. Other research tabs
   // own their data status (the options chain may have a different delay/feed).
-  const quoteFooterActive = resolvedTabId === "overview" || resolvedTabId === "chart";
+  const [chartBarStatus, setChartBarStatus] = useState(false);
+  const quoteFooterActive = resolvedTabId === "overview" || (resolvedTabId === "chart" && !chartBarStatus);
   const noticeInFooter = withdrawal ? resolvedTabId === "chart" : !quoteFooterActive;
   usePaneFooter("ticker-research-delisting", () => delistingNotice && noticeInFooter
     ? { info: [{ id: "delisting", parts: [{ text: delistingNotice, tone: "warning" }] }], order: -2 } : null,
@@ -329,7 +331,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // A capture of another tab keeps that tab's footer, and is not dated by the quote.
   useRemoteUiNode(quoteFooterActive ? null : { role: "own-status", label: "Tab status" });
   // The chart is dated as the overview is, by the quote its newest bar carries: its last print and delay.
-  const chartQuote = resolvedTabId === "chart" ? financials?.quote : undefined;
+  const chartQuote = resolvedTabId === "chart" && !chartBarStatus ? financials?.quote : undefined;
   useRemoteUiNode(chartQuote ? {
     role: "report-freshness",
     label: "Quote freshness",
@@ -570,12 +572,14 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                 <RemoteUiShownScope shown={isActive}><PaneFooterScope active={isActive}>
                   <NestedPaneTabs>
                     <ResearchTabNavigationProvider value={showTabs ? openResearchTab : null}>
-                      {withdrawal && shownTabId !== "chart" ? <PaneStatusBody empty emptyTitle={withdrawal.notice} /> : <TickerResearchTab
-                        width={contentWidth}
-                        height={contentHeight}
-                        focused={contentFocused && isActive}
-                        onCapture={isActive ? handlePluginCapture : ignorePluginCapture}
-                      />}
+                      <ChartBarStatusContext.Provider value={tab.id === "chart" && isActive ? setChartBarStatus : null}>
+                        {withdrawal && shownTabId !== "chart" ? <PaneStatusBody empty emptyTitle={withdrawal.notice} /> : <TickerResearchTab
+                          width={contentWidth}
+                          height={contentHeight}
+                          focused={contentFocused && isActive}
+                          onCapture={isActive ? handlePluginCapture : ignorePluginCapture}
+                        />}
+                      </ChartBarStatusContext.Provider>
                     </ResearchTabNavigationProvider>
                   </NestedPaneTabs>
                 </PaneFooterScope></RemoteUiShownScope>

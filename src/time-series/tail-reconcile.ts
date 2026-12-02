@@ -31,7 +31,9 @@ function samePricePoints(left: TickerFinancials["priceHistory"], right: TickerFi
     const b = right[index]!;
     if (a === b) continue;
     if (getPricePointTimestamp(a) !== getPricePointTimestamp(b) || a.open !== b.open || a.high !== b.high
-      || a.low !== b.low || a.close !== b.close || a.volume !== b.volume) return false;
+      || a.low !== b.low || a.close !== b.close || a.volume !== b.volume
+      || a.priceVenue !== b.priceVenue || a.priceAsOf !== b.priceAsOf
+      || a.priceDelayMinutes !== b.priceDelayMinutes) return false;
   }
   return true;
 }
