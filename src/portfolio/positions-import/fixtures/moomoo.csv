@@ -1,0 +1,7 @@
+Symbol,Name,Quantity,Current Price,Diluted Cost,Market Value,P/L,Currency
+700,Synthetic HK stock,20,400,315,8000,1700,HKD
+00700,Synthetic HK stock,5,400,340,2000,300,HKD
+D05.SG,Synthetic SG stock,40,45,31,1800,560,SGD
+US.MSFT250117C00400000,Synthetic call,2,1.25,0.8,250,90,USD
+Total,,,,,12050,,
+Figures are synthetic and for testing only.

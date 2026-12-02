@@ -1,5 +1,5 @@
 /**
- * The first sheet of an Excel workbook (.xlsx) as rows of cell text, for the
+ * The first (or recognised holdings) sheet of an Excel workbook (.xlsx) as rows of cell text, for the
  * brokers whose positions page downloads only a workbook. Text cells read as
  * written, numbers in plain decimal notation (12.5, never 1.25E1), and a
  * number formatted as a date as its YYYY-MM-DD day. Formulas read as the value
@@ -165,29 +165,31 @@ function plainNumber(raw: string): string {
   return number.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
 }
 
-/** The path of the workbook's first sheet, by its relationships; the usual name when they do not say. */
-function firstSheetPath(files: Readonly<Record<string, Uint8Array>>, read: (path: string) => string | null): string | null {
+function sheetPaths(files: Readonly<Record<string, Uint8Array>>, read: (path: string) => string | null): { first: string | null; holdings: string | null } {
   const workbook = read("xl/workbook.xml");
   const rels = read("xl/_rels/workbook.xml.rels");
-  const firstSheet = workbook ? firstElement(workbook, "sheet") : null;
-  const relationId = firstSheet ? attribute(firstSheet.attributes, "r:id") : null;
-  if (relationId && rels) {
+  const paths = new Map<string, string>();
+  if (rels) {
     for (const relation of xmlElements(rels, "Relationship")) {
-      if (attribute(relation.attributes, "Id") !== relationId) continue;
+      const id = attribute(relation.attributes, "Id");
       const target = attribute(relation.attributes, "Target") ?? "";
       const path = target.startsWith("/") ? target.slice(1) : `xl/${target}`;
-      if (files[path]) return path;
+      if (id && /^xl\/worksheets\/[^/]+\.xml$/.test(path) && files[path]) paths.set(id, path);
     }
   }
-  if (files["xl/worksheets/sheet1.xml"]) return "xl/worksheets/sheet1.xml";
-  return Object.keys(files).find((path) => /^xl\/worksheets\/[^/]+\.xml$/.test(path)) ?? null;
+  const sheets = [...xmlElements(workbook ?? "", "sheet")];
+  const pathOf = (sheet: (typeof sheets)[number] | undefined) => sheet ? paths.get(attribute(sheet.attributes, "r:id") ?? "") : undefined;
+  const first = pathOf(sheets[0]) ?? (files["xl/worksheets/sheet1.xml"] ? "xl/worksheets/sheet1.xml"
+    : Object.keys(files).find((path) => /^xl\/worksheets\/[^/]+\.xml$/.test(path)) ?? null);
+  const holdings = pathOf(sheets.find((sheet) => /^holdings$/i.test(attribute(sheet.attributes, "name")?.trim() ?? ""))) ?? null;
+  return { first, holdings };
 }
 
 /**
- * The rows of a workbook's first sheet, each cell as text, its empty cells
+ * The rows of a workbook's recognised holdings sheet or first sheet, each cell as text, its empty cells
  * empty strings. Throws when the bytes are not a workbook.
  */
-export function readPositionsWorkbook(bytes: Uint8Array): string[][] {
+export function readPositionsWorkbook(bytes: Uint8Array, isHoldingsHeader: (row: readonly string[]) => boolean): string[][] {
   let unpacked = 0;
   const files = unzipSync(bytes, {
     filter: (file) => {
@@ -199,11 +201,19 @@ export function readPositionsWorkbook(bytes: Uint8Array): string[][] {
   });
   const decoder = new TextDecoder("utf-8");
   const read = (path: string) => files[path] ? decoder.decode(files[path]) : null;
-  const sheetPath = firstSheetPath(files, read);
-  const sheet = sheetPath ? read(sheetPath) : null;
+  const { first, holdings } = sheetPaths(files, read);
+  const sheet = first ? read(first) : null;
   if (!sheet) throw new Error("the workbook has no sheet");
   const shared = [...xmlElements(read("xl/sharedStrings.xml") ?? "", "si")].map((item) => runText(item.body ?? ""));
   const dates = dateStyles(read("xl/styles.xml"));
+  if (holdings && holdings !== first) {
+    const holdingsRows = readSheetRows(read(holdings) ?? "", shared, dates);
+    if (holdingsRows.some(isHoldingsHeader)) return holdingsRows;
+  }
+  return readSheetRows(sheet, shared, dates);
+}
+
+function readSheetRows(sheet: string, shared: readonly string[], dates: ReadonlySet<number>): string[][] {
   const rows: string[][] = [];
   for (const row of xmlElements(sheet, "row")) {
     const number = Number(attribute(row.attributes, "r"));

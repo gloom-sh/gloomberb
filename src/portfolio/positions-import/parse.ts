@@ -2,8 +2,7 @@
  * Reads a broker's positions export (the CSV a brokerage's positions or
  * holdings page downloads, or the first sheet of an Excel one) into the
  * positions it lists: shares, cost and, where the file has one, the purchase
- * date. Fidelity, Schwab, Vanguard, E*TRADE, Merrill, DEGIRO, BoursoBank,
- * comdirect, Consorsbank and ING are recognised by their columns; any other
+ * date. Broker layouts are recognised by their columns; any other
  * file works when it has a Symbol (or Ticker, or ISIN) and a Quantity (or
  * Shares) column, its headers in English, French, German, Italian, Spanish or
  * Dutch.
@@ -16,12 +15,13 @@
 import { readCalendarDate } from "../../utils/calendar-date";
 import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
+import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
 import { readPositionsWorkbook } from "./xlsx";
 
 export type PositionsLayoutId =
   | "fidelity" | "schwab" | "vanguard" | "etrade" | "merrill"
   | "degiro" | "boursobank" | "comdirect" | "consorsbank" | "ing"
-  | "generic";
+  | BrokerLayoutId | "generic";
 
 /** How each layout is named to the person importing it. */
 export const POSITIONS_LAYOUT_NAMES: Readonly<Record<PositionsLayoutId, string>> = {
@@ -35,12 +35,20 @@ export const POSITIONS_LAYOUT_NAMES: Readonly<Record<PositionsLayoutId, string>>
   comdirect: "comdirect depot overview",
   consorsbank: "Consorsbank depot overview",
   ing: "ING depot valuation",
+  ibkr: "Interactive Brokers open positions export",
+  moomoo: "Futu/moomoo positions export",
+  tiger: "Tiger Brokers positions export",
+  longbridge: "Longbridge equity holdings export",
+  webull: "Webull positions export",
+  saxo: "Saxo holdings report",
+  bea: "Bank of East Asia securities account export",
   generic: "Positions table",
 };
 
 /** The broker exports recognised by their columns, in the order the help names them. */
 export const POSITIONS_EXPORT_BROKERS = [
   "Fidelity", "Schwab", "Vanguard", "E*TRADE", "Merrill", "DEGIRO", "BoursoBank", "comdirect", "Consorsbank", "ING",
+  ...BROKER_LAYOUTS.map(({ name }) => name),
 ] as const;
 
 /** A holding the file lists, its rows of one symbol added up. */
@@ -118,6 +126,7 @@ export const SKIP_REASONS = {
   pending: "pending activity",
   option: "option",
   bond: "bond or CD",
+  unsupported: "not a stock or fund",
   noTicker: "no ticker in the file",
   wknOnly: "a WKN alone, no ISIN or ticker",
   notSymbol: "not a ticker symbol",
@@ -127,9 +136,10 @@ export const SKIP_REASONS = {
   currencies: "rows in different currencies",
 } as const;
 
-type Role =
+export type PositionsColumn =
   | "symbol" | "isin" | "wkn" | "description" | "quantity" | "costTotal" | "costPerShare" | "date"
   | "currency" | "securityType" | "unit" | "value" | "gain" | "cusip" | "exchange" | "price";
+type Role = PositionsColumn;
 
 /**
  * Header names each column goes by, lower case, without accents, with units
@@ -439,6 +449,9 @@ interface Header {
   /** Whether its names are in another language than English, whose numbers write a decimal comma. */
   local: boolean;
   layout: PositionsLayoutId | null;
+  detailColumn: number;
+  sideColumn: number;
+  accountColumns: number[];
 }
 
 /**
@@ -446,16 +459,17 @@ interface Header {
  * stands: Trade Date before Date, Average Cost before Cost. A column serves
  * one role.
  */
-function assignRoles(cellNames: readonly (readonly string[])[]): Partial<Record<Role, number>> {
+function assignRoles(cellNames: readonly (readonly string[])[], aliases?: Partial<Record<Role, readonly string[]>>): Partial<Record<Role, number>> {
   const columns: Partial<Record<Role, number>> = {};
   const taken = new Set<number>();
   for (const role of ROLES) {
+    const roleNames = aliases?.[role] ? [...aliases[role], ...ROLE_NAMES[role]] : ROLE_NAMES[role];
     let best = -1;
     let bestRank = Infinity;
     for (let index = 0; index < cellNames.length; index += 1) {
       if (taken.has(index)) continue;
       for (const name of cellNames[index]!) {
-        const rank = ROLE_NAMES[role].indexOf(name);
+        const rank = roleNames.indexOf(name);
         if (rank >= 0 && rank < bestRank) {
           best = index;
           bestRank = rank;
@@ -493,27 +507,42 @@ function readHeader(cells: readonly string[]): Header | null {
   const cellNames = headerCells.map((cell) => cell.names);
   const names = new Set(cellNames.flat());
   const has = (name: string) => names.has(name);
-  const layout = europeanLayout(has, names);
+  const ibkrSection = /^open positions$/i.test(cells[0] ?? "") && /^header$/i.test(cells[1] ?? "");
+  const ibkrTrades = (/^trades$/i.test(cells[0] ?? "") && /^header$/i.test(cells[1] ?? "") && has("data discriminator"))
+    || (has("trade id") && (has("conid") || has("currency primary")));
+  const broker = brokerLayoutFor(has, ibkrSection);
+  const layout = broker?.id ?? europeanLayout(has, names);
   // DEGIRO's English Amount is its share count, and its local value column the listing's currency.
   const named = layout === "degiro"
     ? cellNames.map((list) => list.flatMap((name) => name === "amount" ? ["quantity"] : LOCAL_VALUE.has(name) ? [] : [name]))
     : cellNames;
-  const columns = assignRoles(named);
+  const columns = assignRoles(named, broker?.aliases);
   const typeIndex = cellNames.findIndex((list) => list.some((name) => TYPE_COLUMN.has(name)));
   const typeColumn = typeIndex >= 0 ? typeIndex : null;
-  const local = Object.values(columns).some((index) => {
+  const local = !broker && Object.values(columns).some((index) => {
     const list = named[index!] ?? [];
     return list.length > 0 && !list.some((name) => ENGLISH.has(name));
   });
   // An activity table starts a section of its own, so its rows never read as holdings of the table above it.
-  const activity = filled.length >= 3 && ([...names].some((name) => ACTIVITY_COLUMN.test(name))
-    || ([...names].some((name) => WEAK_ACTIVITY_COLUMN.test(name)) && [...names].some((name) => TIME_COLUMN.test(name))));
+  const activity = ibkrTrades || (!ibkrSection && filled.length >= 3 && ([...names].some((name) => !(broker && name === "side") && ACTIVITY_COLUMN.test(name))
+    || ([...names].some((name) => WEAK_ACTIVITY_COLUMN.test(name)) && [...names].some((name) => TIME_COLUMN.test(name)))));
   const currencies = readCurrencyColumns(headerCells, named, columns);
+  if (broker) {
+    const currencyColumn = broker.currencies.map((name) => cellNames.findIndex((list) => list.includes(name))).find((index) => index >= 0) ?? -1;
+    if (currencyColumn >= 0) {
+      currencies.read.costCurrencyColumn = currencyColumn;
+      currencies.listing = currencyColumn;
+    }
+  }
   if (layout === "degiro") {
     const localValue = cellNames.findIndex((list) => list.some((name) => LOCAL_VALUE.has(name)));
     if (localValue >= 0) currencies.listing = localValue;
   }
-  const header: Header = { columns, names, activity, typeColumn, local, layout, ...currencies.read };
+  const detailColumn = cellNames.findIndex((list) => list.some((name) => name === "level of detail" || name === "data discriminator"));
+  const sideColumn = broker ? cellNames.findIndex((list) => list.includes("side") || list.includes("position side")) : -1;
+  const accountColumns = layout === "ibkr" ? cellNames.flatMap((list, index) =>
+    list.some((name) => name === "account id" || name === "client account id" || name === "model") ? [index] : []) : [];
+  const header: Header = { columns, names, activity, typeColumn, local, layout, detailColumn, sideColumn, accountColumns, ...currencies.read };
   header.listingCurrencyColumn = currencies.listing;
   if (activity) return header;
   const identified = columns.symbol !== undefined || columns.description !== undefined || columns.isin !== undefined || columns.wkn !== undefined;
@@ -753,6 +782,7 @@ interface RowOptions {
   decimalComma: (index: number | undefined) => boolean;
   dayFirst: boolean;
   defaultCurrency: string | null;
+  sectionTitle: string | null;
   now: Date;
 }
 
@@ -762,20 +792,24 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   const cell = (role: Role) => at(header.columns[role]);
   const number = (role: Role) => readNumber(cell(role), options.decimalComma(header.columns[role]));
   const filled = cells.filter((value) => value.trim() && !/^-+$/.test(value.trim()));
-  const rawSymbol = cell("symbol");
+  const rawSymbol = cell("symbol") || (header.layout === "saxo" ? qualifiedSaxoSymbol(cell("description")) : "");
   // Blank rows, account titles ("Individual ...321") and footers fill one cell at most. A ticker
   // alone (KO with -- for its shares) is a holding the file could not count, skipped as one.
   if (filled.length < 2 && !(filled.length === 1 && filled[0] === rawSymbol && LONE_TICKER.test(rawSymbol))) return { kind: "ignored" };
   const description = cell("description") || null;
-  const type = fold(cell("securityType"));
+  const type = fold(cell("securityType") || (header.layout === "saxo" || header.layout === "bea" ? options.sectionTitle ?? "" : ""));
   // DEGIRO's Symbol/ISIN, a WKN/ISIN column: a cell is the code it reads as.
   const isin = readIsin(cell("isin")) ?? readIsin(rawSymbol) ?? readIsin(cell("wkn"));
   const wkn = readWkn(cell("wkn")) ?? (isin ? null : readWkn(cell("isin")));
   const tickerCell = readIsin(rawSymbol) ? "" : rawSymbol;
   const lead = rawSymbol || filled[0]!.trim();
+  if ((header.layout === "saxo" || header.layout === "bea") && !rawSymbol && /\bsubtotal\b/i.test(lead)) return { kind: "ignored" };
   // A security named Total (TotalEnergies' old "TOTAL SE") is no total row when it has an ISIN or a WKN.
   if (!isin && !wkn && (TOTAL_ROW.test(lead) || (!rawSymbol && description && TOTAL_ROW.test(description)))) return { kind: "ignored" };
-  const cleaned = cleanSymbol(tickerCell);
+  const currency = header.costCurrency ?? readCurrency(at(header.costCurrencyColumn)) ?? options.defaultCurrency;
+  const listingCurrency = readCurrency(at(header.listingCurrencyColumn));
+  const exchangeCell = cell("exchange");
+  const { symbol: cleaned, exchange } = brokerListing(cleanSymbol(tickerCell), exchangeCell.length <= MAX_SYMBOL_CELL ? exchangeCell : "", listingCurrency ?? currency, header.layout);
   const ticker = cleaned.replace(/\//g, ".");
   const label = clip((ticker ? tickerCell : isin ?? (wkn && !description ? wkn : description)) || lead);
   const identifier = ticker || isin;
@@ -787,32 +821,41 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
   });
   if (PENDING_ROW.test(rawSymbol) || (!rawSymbol && description && PENDING_ROW.test(description))) return skip("pending");
   const plain = (text: string | null) => fold(text ?? "");
-  if (/\*\*$/.test(rawSymbol) || CASH_SYMBOL.test(rawSymbol) || CASH_TYPE.test(type) || (description && CASH_DESCRIPTION.test(description))
+  if (/\*\*$/.test(rawSymbol) || CASH_SYMBOL.test(rawSymbol) || CASH_TYPE.test(type) || (header.layout === "ibkr" && type === "forex")
+    || (description && CASH_DESCRIPTION.test(description))
     || (!ticker && !isin && !wkn && description && CASH_NAME.test(plain(description)))) {
     return skip("cash");
   }
   const upper = rawSymbol.trim().toUpperCase();
-  if (OPTION_TYPE.test(type) || OPTION_SYMBOLS.some((pattern) => pattern.test(upper))
+  if (OPTION_TYPE.test(type)
+    || (header.layout !== null && /^(?:opt|fop|option|stockoption|stockindexoption|option on futures)$/.test(type))
+    || OPTION_SYMBOLS.some((pattern) => pattern.test(upper)) || OPTION_SYMBOLS.some((pattern) => pattern.test(cleaned))
+    || (header.layout === "ibkr" && /^[A-Z0-9.]+ \d{1,2}[A-Z]{3}\d{2} \d+(?:\.\d+)? [CP]$/.test(upper))
     || (description && /\b(?:call|put)\b/i.test(description) && /\d/.test(upper) && upper.length > 6)) {
     return skip("option");
   }
   const coupon = !!description && /\d(?:[.,]\d+)?\s*%/.test(description) && /\b\d{1,2}[/.]\d{1,2}[/.]\d{2,4}\b/.test(description);
   if (BOND_TYPE.test(type) || BOND_UNIT.test(cell("unit")) || CUSIP.test(ticker) || (!ticker && coupon)) return skip("bond");
+  if ((header.layout === "ibkr" || header.layout === "saxo" || header.layout === "webull" || header.layout === "bea")
+    && /^(?:fut|futures?|cfd|contracts for difference|crypto(?:currency)?|event|war|warrants?|structured products?)$/i.test(type)) {
+    return skip("unsupported");
+  }
   if (!ticker && !isin) return skip(wkn ? "wknOnly" : "noTicker");
   // A symbol cell that is no ticker beside an ISIN is only the ISIN's company.
   if (ticker && !SYMBOL.test(ticker) && !isin) return skip("notSymbol");
-  const shares = number("quantity");
-  if (shares === null) return skip("noShares");
-  if (shares === 0) return skip("zero");
-  const magnitude = Math.abs(shares);
+  const quantity = number("quantity");
+  if (quantity === null) return skip("noShares");
+  if (quantity === 0) return skip("zero");
+  const magnitude = Math.abs(quantity);
+  const shares = /^short$/i.test(at(header.sideColumn)) ? -magnitude : quantity;
   const perShare = number("costPerShare");
   const total = number("costTotal");
   const value = number("value");
   const gain = number("gain");
   // Merrill gives no cost column: the cost is the value less the unrealized gain.
   const avgCost = perShare !== null && perShare !== 0 ? Math.abs(perShare)
-    : total !== null && total !== 0 ? tidy(Math.abs(total) / magnitude)
-      : value !== null && gain !== null && value - gain !== 0 ? tidy(Math.abs(value - gain) / magnitude)
+    : header.layout !== "saxo" && total !== null && total !== 0 ? tidy(Math.abs(total) / magnitude)
+      : header.layout !== "saxo" && value !== null && gain !== null && value - gain !== 0 ? tidy(Math.abs(value - gain) / magnitude)
         : null;
   const usableTicker = ticker && SYMBOL.test(ticker) ? ticker : null;
   const lookupTicker = usableTicker
@@ -827,12 +870,12 @@ function readRow(record: CsvRecord, header: Header, options: RowOptions): RowRea
       ticker: lookupTicker,
       isin,
       wkn,
-      exchange: cell("exchange") && cell("exchange").length <= MAX_SYMBOL_CELL ? cell("exchange") : null,
-      listingCurrency: readCurrency(at(header.listingCurrencyColumn)),
+      exchange,
+      listingCurrency,
       description,
       shares,
       avgCost,
-      currency: header.costCurrency ?? readCurrency(at(header.costCurrencyColumn)) ?? options.defaultCurrency,
+      currency,
       dateAcquired: readFileDate(cell("date"), options.now, options.dayFirst),
     },
   };
@@ -910,23 +953,58 @@ function mergeRows(rows: readonly ReadRow[]): { position: FilePosition } | { ski
 interface Section {
   header: Header;
   records: CsvRecord[];
+  title: string | null;
 }
 
 function readSections(records: readonly CsvRecord[]): { sections: Section[]; schwabTitle: boolean } {
   const sections: Section[] = [];
+  const ibkrStatement = records.some(({ cells }) => /^(?:open positions|statement)$/i.test(cells[0] ?? "") && /^header$/i.test(cells[1] ?? ""));
   let schwabTitle = false;
   let current: Section | null = null;
+  let title: string | null = null;
+  let beaHoldings = false;
   for (const record of records) {
+    const [tag, marker] = record.cells;
+    if (ibkrStatement && !/^(?:open positions|trades)$/i.test(tag ?? "")) {
+      current = null;
+      continue;
+    }
     if (/^positions for\b/i.test(record.cells[0] ?? "")) schwabTitle = true;
+    if (ibkrStatement && !/^(?:header|data)$/i.test(marker ?? "")) continue;
     const header = readHeader(record.cells);
     if (header) {
-      current = { header, records: [] };
+      current = { header, records: [], title };
+      beaHoldings ||= header.layout === "bea";
       sections.push(current);
+      continue;
+    }
+    const heading = record.cells.filter(Boolean);
+    if (beaHoldings && heading.length === 1 && /^(?:pending settlement|linked deposit summary\b|important notice\b|notes?:?$)/i.test(heading[0]!)) break;
+    if (heading.length === 1 && /^(?:stocks?|shares|etfs?|bonds?(?: and notes?)?|unit trusts?|structured products?|other securities|(?:(?:stock|index|listed|equity|contract) )*options?|contracts for difference|futures)$/i.test(heading[0]!)) {
+      title = heading[0]!;
+      if (current?.header.layout === "saxo" || current?.header.layout === "bea") {
+        current = { header: current.header, records: [], title };
+        sections.push(current);
+      } else current?.records.push(record);
       continue;
     }
     current?.records.push(record);
   }
   return { sections, schwabTitle };
+}
+
+function withoutIbkrRollups(section: Section): Section {
+  const { header, records } = section;
+  if (header.layout !== "ibkr" || header.detailColumn < 0) return section;
+  const symbolIndex = header.columns.symbol;
+  const rows = records.filter(({ cells }) => /^(?:summary|lot)?$/i.test(cells[header.detailColumn] ?? ""));
+  const key = ({ cells }: CsvRecord) => JSON.stringify([
+    ...header.accountColumns.map((index) => cells[index]),
+    symbolIndex === undefined ? null : cells[symbolIndex],
+    header.costCurrencyColumn === null ? null : cells[header.costCurrencyColumn],
+  ]);
+  const summaries = new Set(rows.filter(({ cells }) => /^summary$/i.test(cells[header.detailColumn] ?? "")).map(key));
+  return { ...section, records: rows.filter((record) => !/^lot$/i.test(record.cells[header.detailColumn] ?? "") || !summaries.has(key(record))) };
 }
 
 function pickDelimiter(text: string): { delimiter: string; records: CsvRecord[] } {
@@ -1029,6 +1107,9 @@ function listsTrades(section: Section): boolean {
 /** Why a file of only activity is refused, naming what to import instead where the broker has one. */
 function activityError(sections: readonly Section[]): PositionsFileError {
   const names = new Set(sections.flatMap((section) => [...section.header.names]));
+  if (names.has("activity date") && names.has("trans code") && names.has("instrument")) {
+    return new PositionsFileError("This Robinhood export lists activity, not holdings. Import a holdings table with Symbol and Quantity columns.", "activity");
+  }
   const broker = transactionExportBroker(names);
   if (broker) {
     return new PositionsFileError(`This is ${broker}'s transaction export, which lists trades rather than holdings, and ${broker} offers no positions export to import instead. Import a table of your holdings with an ISIN (or Symbol) column and a Quantity column.`, "activity");
@@ -1068,7 +1149,7 @@ export function parsePositionsBytes(bytes: Uint8Array, now = new Date()): Positi
   if (isZip(bytes)) {
     let rows: string[][];
     try {
-      rows = readPositionsWorkbook(bytes);
+      rows = readPositionsWorkbook(bytes, (row) => readHeader(row)?.layout === "saxo");
     } catch (error) {
       throw new PositionsFileError(`Could not read the workbook: ${error instanceof Error ? error.message : String(error)}. Save it as CSV and import that.`, "no-table");
     }
@@ -1090,7 +1171,7 @@ export function parsePositionsFile(text: string, now = new Date()): PositionsFil
 
 function parsePositionsRecords(records: readonly CsvRecord[], now: Date): PositionsFile {
   const { sections, schwabTitle } = readSections(records);
-  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section));
+  const holdings = sections.filter((section) => !section.header.activity && !listsTrades(section)).map(withoutIbkrRollups);
   if (holdings.length === 0) {
     throw sections.length > 0
       ? activityError(sections)
@@ -1107,6 +1188,7 @@ function parsePositionsRecords(records: readonly CsvRecord[], now: Date): Positi
       decimalComma: (index) => (index === undefined ? undefined : columns?.get(index)) ?? marks.file,
       dayFirst,
       defaultCurrency: US_LAYOUTS.has(layout) ? "USD" : null,
+      sectionTitle: section.title,
       now,
     };
     for (const record of section.records) {

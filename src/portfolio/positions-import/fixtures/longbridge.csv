@@ -1,0 +1,4 @@
+equity_type,market,currency,code,name,begin_quantity,change_quantity,ledger_quantity,close_price,market_value,margin_rate,margin_value,cost_price,income_amount
+Stock,HK,HKD,0700,Synthetic HK stock,20,5,25,400,10000,0.5,5000,312,2200
+Stock,SG,SGD,D05,Synthetic SG stock,20,-5,15,45,675,0.5,337.5,32,195
+Option,US,USD,MSFT250117C00400000,Synthetic call,0,1,1,1,100,0,0,0.7,30

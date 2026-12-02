@@ -1,0 +1,3 @@
+instrument_type,currency,position_id,quantity,symbol,last_price,cost_price,unrealized_profit_loss,option_strategy
+EQUITY,USD,000100,2.5,AAPL,240,227,32.5,
+OPTION,USD,000101,1,MSFT,2.5,1.75,75,SINGLE
