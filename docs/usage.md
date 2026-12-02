@@ -993,7 +993,7 @@ When the `PF` table comes back into sight after two minutes away, LAST is tinted
 `gloom fn PF <portfolio-or-watchlist> --json` returns a portfolio's positions, broker or manual, valued as `portfolio show` values them.
 
 - Each row has shares, average cost, last price, market value and unrealized P&L in the portfolio's currency, its weight of the total with cash (see [Cash, target weights and rebalancing](#cash-target-weights-and-rebalancing)), and when its price is from. Rows run largest first, then the cash line and a `TOTAL` row (value, P&L, weight and target). With target weights set, each row adds its target, drift and the trade that reaches it.
-- Average cost is in the unit it was set in, which says so where it differs from Last: a cost set in pence beside a pound price reads `3,450.00p` in the text, and the exports carry its unit in a column beside it.
+- Average cost is in the unit it was set in, which says so where it differs from Last: a cost set in pence beside a pound price reads `3,450.00p` in the text, and the CSV and NDJSON exports carry its unit in an `Avg Cost unit` column at the end of each row, so the columns before it keep their places.
 - `--close` values them at the regular close (see [What a portfolio is priced at](#what-a-portfolio-is-priced-at)).
 - `--limit` caps the rows (50 by default, at most 200). The totals always cover every position.
 - Name the portfolio or watchlist by its ID or name, or the start of one name (`PF family` opens Family Office while no other name starts so; the command bar names them when several do). Without one it reads your first portfolio. A watchlist returns its tickers with their quotes.
