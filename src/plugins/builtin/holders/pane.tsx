@@ -34,6 +34,7 @@ import { nextHeaderSort } from "../../../utils/sort-values";
 import { useAssetData, usePluginAppActions, usePluginPaneState } from "../../runtime";
 import { THIRTEENF_TEMPLATE_ID } from "../thirteenf/model";
 import { quarterFallbackFooter, quarterFallbackText } from "../thirteenf/signals";
+import { SEC_FILINGS } from "../shared/report-freshness";
 import { useInResearchTab } from "../ticker-detail/research-tab-keys";
 import {
   displayDate,
@@ -240,8 +241,9 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   useRemoteUiNode((reportNotes.length > 0 || reportPeriod) && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
     role: "report-freshness", label: "Holder list",
     getMetadata: () => ({
-      ...(reportPeriod ? { asOf: reportPeriod, status: "not-a-feed", basis: indexed ? "13F filings" : "holder filings", oldest: null } : {}),
-      ...(indexed ? { source: "SEC EDGAR" } : {}),
+      // Worded as the 13F view words its holders (SEC_FILINGS): the filings' quarter, from SEC EDGAR, not a feed.
+      ...(reportPeriod ? { asOf: reportPeriod, status: SEC_FILINGS.status, basis: indexed ? "13F filings" : "holder filings", oldest: null } : {}),
+      ...(indexed ? { source: SEC_FILINGS.source } : {}),
       ...(reportNotes.length ? {
         note: reportNotes.join(" · "),
         noteVariants: [[quarterNote, shortListShown ? "short list" : null, heldNote].filter(Boolean).join(" · ")],
