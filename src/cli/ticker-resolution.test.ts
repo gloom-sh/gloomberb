@@ -549,6 +549,10 @@ test("a list add never stores a listing that cannot quote or stopped trading sil
   ]);
   // Nothing that needs a choice is stored; BRK-B is BRK.B's row.
   expect((await store.loadAllTickers()).map(({ metadata }) => `${metadata.ticker}:${metadata.exchange}`).sort()).toEqual(["BRK.B:NYSE", "ZION:IEX"]);
+  const [confirmed] = await addSymbols({
+    symbols: ["0011:HKEX"], store, dataProvider, add: (ticker) => ({ ticker, changed: true }),
+  });
+  expect(confirmed).toMatchObject({ status: "added", message: expect.stringContaining("Delisted") });
 });
 
 test("a list's one-word company name no listing trades as is read as quote reads it; a word that names none stays not found", async () => {

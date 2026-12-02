@@ -277,12 +277,16 @@ function within(day: string | null, ms: number, now: number): boolean {
  * perpetual markets and currency pairs, which trade in no one country, too.
  */
 function choiceNeeded(
+  input: string,
   resolution: CliTicker,
   { onlyAbroad, meant }: { onlyAbroad: boolean; meant: string | null },
   now = Date.now(),
 ): { message: string; successor: string | null } | null {
   const symbol = bareUsShapedSymbol(resolution);
-  if (!symbol) return resolution.listingEnd && resolution.ended ? { message: resolution.ended, successor: null } : null;
+  if (!symbol) {
+    return !parsePublicTickerKey(symbolInputKey(input)).exchange && resolution.listingEnd && resolution.ended
+      ? { message: resolution.ended, successor: null } : null;
+  }
   const history = successorOf(resolution);
   const label = savedListingName(resolution.ticker).label;
   // A company that left lately: the match is another's, or that company's own line, still quoted.
@@ -596,7 +600,7 @@ async function settleAdd(
       : { row: failedRow(input, error), error };
   }
   const abroad = await settleAbroad(lookup, { store: staged, dataProvider });
-  const choice = choiceNeeded(lookup, abroad) ?? quotelessChoice(lookup);
+  const choice = choiceNeeded(input, lookup, abroad) ?? quotelessChoice(lookup);
   if (choice) {
     // The lookup saved the listing it matched; one that is in no list of this run is not kept.
     if (!added.has(lookup.ticker.metadata.ticker)) staged.discard(lookup.ticker.metadata.ticker);
