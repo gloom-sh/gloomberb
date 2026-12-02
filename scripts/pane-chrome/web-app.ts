@@ -1,7 +1,7 @@
 import { appendFileSync } from "fs";
 import { mkdir, rename } from "fs/promises";
 import { join } from "path";
-import { createQuoteBatchReplay } from "./quote-batch-replay";
+import { createMarketBatchReplay } from "./market-batch-replay";
 import { testAppEnv } from "../test-app-env";
 import { evaluate, frames, sleep, waitFor, type Cdp } from "./browser";
 
@@ -75,8 +75,8 @@ function unversionedRead(label: string): string | null {
   return `${line.slice(0, query)}${kept.length ? `?${kept.join("&")}` : ""}${end < 0 ? "" : label.slice(end)}`;
 }
 
-export function createReplay(dir: string, { offline = false, stableQuoteBatches = false }: { offline?: boolean; stableQuoteBatches?: boolean } = {}): Replay {
-  const quoteBatch = offline && stableQuoteBatches ? createQuoteBatchReplay(dir) : null;
+export function createReplay(dir: string, { offline = false, stableMarketBatches = false }: { offline?: boolean; stableMarketBatches?: boolean } = {}): Replay {
+  const marketBatch = offline && stableMarketBatches ? createMarketBatchReplay(dir) : null;
   /** The text of every answer served this run: a cut string found here arrived cut, the page did not cut it. */
   const served = new Set<string>();
   const remember = (answer: Answer): Answer => {
@@ -85,7 +85,7 @@ export function createReplay(dir: string, { offline = false, stableQuoteBatches 
   };
   return {
     async read(label, load) {
-      const batch = await quoteBatch?.(label);
+      const batch = await marketBatch?.(label);
       if (batch) return remember(batch);
       const kept = async (key: string): Promise<Answer | null> => {
         const file = join(dir, keyOf(key));

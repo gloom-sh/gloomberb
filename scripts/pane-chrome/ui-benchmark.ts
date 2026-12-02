@@ -29,8 +29,8 @@ import { pixelChange } from "./ui-audit-compare";
  * this checkout. The audit of each side is ui-audit.ts, from this checkout.
  * Offline pictures wait for the full viewport (including floating details),
  * pending fetches, fonts, and surface morphs. The replay indexes recorded
- * quote batch items by listing and request mode, not the incidental grouping
- * of lookups that happened to share a request.
+ * quote, financials and option expiry batch items by what was requested, not by the
+ * incidental grouping of lookups that happened to share a request.
  *
  * A base's pictures can be kept and used again (CI: main pictures each of its
  * commits once, and a pull request pictures only its head against the

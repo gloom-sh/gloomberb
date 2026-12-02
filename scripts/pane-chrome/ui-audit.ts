@@ -74,7 +74,7 @@ const web = resolve(takeOption(args, "--web") ?? cacheDir("ui-audit-web"));
 const replayDir = resolve(takeOption(args, "--replay") ?? cacheDir("ui-audit-replay"));
 const benchmarkCapture = args.includes("--benchmark-capture");
 const offline = args.includes("--offline");
-const replay = createReplay(replayDir, { offline, stableQuoteBatches: benchmarkCapture });
+const replay = createReplay(replayDir, { offline, stableMarketBatches: benchmarkCapture });
 const shard = parseShard(takeOption(args, "--shard"));
 const rawConcurrency = Number.parseInt(takeOption(args, "--concurrency") ?? "1", 10);
 const requestedConcurrency = Math.max(1, Math.min(4, Number.isFinite(rawConcurrency) && rawConcurrency > 0 ? rawConcurrency : 1));
@@ -511,9 +511,9 @@ async function main(): Promise<void> {
     const scope = transient ? `[data-gloom-pane-id^="${entry.paneId}:"]` : `[data-gloom-pane-id="${id}"]`;
     const base = { kind: "pane" as const, token: entry.token, paneId: entry.paneId, ...(entry.plugin ? { plugin: entry.plugin } : {}), instance };
     const views = new Map<string, AuditView>();
-    // Let coalesced volatility levels and debounced holder badges commit, and give the filings read-ahead time to queue.
-    const quiet = entry.paneId === "volatility-term-structure" || entry.paneId === "vol-surface" || entry.paneId === "holders" ? 1200
-      : entry.paneId === "ticker-research" ? 700 : 350;
+    // Include the one-second coalescing/warmup windows, holder badge resolution and filings read-ahead.
+    const quiet = ({ "volatility-term-structure": 1200, "vol-surface": 1200, holders: 1200,
+      "portfolio-list": 1200, "ticker-research": 700 } as Record<string, number>)[entry.paneId] ?? 350;
     const waitForPane = () => captureOffline ? settlePicture(cdp, scope, quiet) : settlePane(cdp, scope);
     const waitForAction = () => captureOffline ? settlePicture(cdp, scope, quiet) : settleAction(cdp, scope);
     const fixedClock = benchmarkCapture && entry.paneId === "vol-surface";

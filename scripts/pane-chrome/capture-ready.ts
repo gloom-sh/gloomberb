@@ -1,7 +1,12 @@
 import { evaluate, type Cdp } from "./browser";
 
-/** Observer for a fresh offline page. Watch visible effects of work, not the app's unrelated timers. */
+/** Observer for a fresh offline page. Watch visible effects of work, not the app's unrelated timers.
+ * Rasterize resting 3D labels with the page instead of letting layer promotion pick a subpixel origin during a morph.
+ */
 const OBSERVE_CAPTURE = `(() => {
+  const pictureStyles = new CSSStyleSheet();
+  pictureStyles.replaceSync('[data-gloom-surface-renderer="webgl"] [data-key] { will-change: auto !important; }');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, pictureStyles];
   const fetch = window.fetch.bind(window);
   let requests = 0;
   let activity = performance.now();
