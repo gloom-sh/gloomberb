@@ -2062,4 +2062,11 @@ export const es: Record<string, string> = {
   "Enter {action} · ↑/↓ plan · ←/→ billing": "Enter {action} · ↑/↓ plan · ←/→ facturación",
   "Stock quotes are {minutes} min delayed without Plus.": "Sin Plus, las cotizaciones de acciones llegan con {minutes} min de retraso.",
   "Upgrade to Plus ({key}, then {command})": "Mejorar a Plus ({key} y luego {command})",
+  "{symbol} reported": "{symbol} publicó resultados",
+  "Open {symbol} earnings": "Abrir resultados de {symbol}",
+  "Alert · {rule}": "Alerta · {rule}",
+  "Open {symbol}, the alert selected in Alerts": "Abrir {symbol}, con la alerta seleccionada en Alertas",
+  "Open the release in the economic calendar": "Abrir la publicación en el calendario económico",
+  "Open the alert in Alerts": "Abrir la alerta en Alertas",
+  "Stop showing what happened since your last visit": "Dejar de mostrar lo ocurrido desde tu última visita",
 };

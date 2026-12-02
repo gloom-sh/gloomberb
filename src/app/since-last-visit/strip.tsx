@@ -15,10 +15,9 @@ import { isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges
 import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
 import { bindSinceLastVisitKeys } from "./keys";
 import { formatVisitTime, liveMovePercent } from "./model";
+import { fitTerminalStrip, STRIP_GAP, type TerminalFit } from "./terminal-fit";
 import type { SinceLastVisit, SinceLastVisitItem } from "./use-since-last-visit";
 
-/** Cells between the lead and the chips, and between the two actions. */
-const GAP = 2;
 /** A window this wide (in cells) says "since your last visit" in full on the desktop and the web. */
 const NATIVE_FULL_LEAD_COLUMNS = 110;
 
@@ -56,58 +55,6 @@ function namedChip(item: Exclude<SinceLastVisitItem, MoveItem>): Extract<StripCh
     tooltip: alert.symbol ? tf("Open {symbol}, the alert selected in Alerts", { symbol: alert.symbol })
       : alert.release ? t("Open the release in the economic calendar") : t("Open the alert in Alerts"),
   };
-}
-
-interface TerminalFit {
-  lead: string;
-  chips: number;
-  /** The first chip is cut to this many cells: it is a chip of words, alone and without room whole. */
-  firstColumns?: number;
-  /** Hide says its key. */
-  hideKey: boolean;
-  turnOff: boolean;
-}
-
-/**
- * What the terminal's one row has room for. The date of the last visit (the
- * short lead), Hide and one item always stay: a move without its date would
- * read as the day's. Turn off stays next, as long as an item fits beside it
- * (the command bar's Since Last Visit has it too); then as many items as fit,
- * in order; then Hide's key; then the lead in full. A first item of words
- * with no room whole (a long alert rule) is cut to the room there is.
- */
-function fitTerminalStrip(
-  width: number,
-  [fullLead, shortLead]: readonly [string, string],
-  chipColumns: readonly number[],
-  hideColumns: { withKey: number; bare: number },
-  turnOffColumns: number,
-  firstCutColumns: number | null,
-): TerminalFit {
-  const fit = (option: Omit<TerminalFit, "chips">): TerminalFit & { room: number } => {
-    // One cell of padding at each edge, a gap after the lead and before each action.
-    let room = width - 2 - displayWidth(option.lead) - GAP
-      - GAP - (option.hideKey ? hideColumns.withKey : hideColumns.bare)
-      - (option.turnOff ? GAP + turnOffColumns : 0);
-    let chips = 0;
-    for (const columns of chipColumns) {
-      if (columns > room) break;
-      room -= columns;
-      chips += 1;
-    }
-    return { ...option, chips, room };
-  };
-  const withTurnOff = [
-    fit({ lead: fullLead, hideKey: true, turnOff: true }),
-    fit({ lead: shortLead, hideKey: true, turnOff: true }),
-    fit({ lead: shortLead, hideKey: false, turnOff: true }),
-  ];
-  const whole = withTurnOff.find((option) => option.chips === chipColumns.length);
-  if (whole) return whole;
-  const most = withTurnOff.reduce((best, option) => (option.chips > best.chips ? option : best));
-  if (most.chips > 0) return most;
-  const { room, ...bare } = fit({ lead: shortLead, hideKey: false, turnOff: false });
-  return firstCutColumns != null && room >= firstCutColumns ? { ...bare, chips: 1, firstColumns: room } : bare;
 }
 
 /**
@@ -226,7 +173,7 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
       style={nativePaneChrome ? { paddingInline: "var(--gloom-inset)", gap: "var(--gloom-space-sm)" } : undefined}
       paddingX={nativePaneChrome ? undefined : 1}
     >
-      <Box flexShrink={0} paddingRight={nativePaneChrome ? undefined : GAP}>
+      <Box flexShrink={0} paddingRight={nativePaneChrome ? undefined : STRIP_GAP}>
         <Text fg={colors.textDim}>{fit.lead}</Text>
       </Box>
       <Box
@@ -243,7 +190,7 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
       <Box
         flexDirection="row"
         flexShrink={0}
-        paddingLeft={nativePaneChrome ? undefined : GAP}
+        paddingLeft={nativePaneChrome ? undefined : STRIP_GAP}
         style={nativePaneChrome ? { gap: "var(--gloom-space-sm)" } : undefined}
       >
         <Button
@@ -254,7 +201,7 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
           onPress={strip.hide}
         />
         {fit.turnOff ? (
-          <Box paddingLeft={nativePaneChrome ? undefined : GAP}>
+          <Box paddingLeft={nativePaneChrome ? undefined : STRIP_GAP}>
             <Button {...turnOffButton} variant="plain" title={t("Stop showing what happened since your last visit")} stopPropagation onPress={strip.turnOff} />
           </Box>
         ) : null}

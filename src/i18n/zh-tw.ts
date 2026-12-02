@@ -2059,4 +2059,11 @@ export const zhTW: Record<string, string> = {
   "Enter {action} · ↑/↓ plan · ←/→ billing": "Enter {action} · ↑/↓ 方案 · ←/→ 計費週期",
   "Stock quotes are {minutes} min delayed without Plus.": "未開通 Plus 時，股票報價延遲 {minutes} 分鐘。",
   "Upgrade to Plus ({key}, then {command})": "升級到 Plus（{key}，然後 {command}）",
+  "{symbol} reported": "{symbol} 已公布財報",
+  "Open {symbol} earnings": "開啟 {symbol} 財報",
+  "Alert · {rule}": "提醒 · {rule}",
+  "Open {symbol}, the alert selected in Alerts": "開啟 {symbol}，並在提醒中選取該提醒",
+  "Open the release in the economic calendar": "在經濟行事曆中開啟該數據發布",
+  "Open the alert in Alerts": "在提醒中開啟該提醒",
+  "Stop showing what happened since your last visit": "不再顯示上次造訪以來的動態",
 };

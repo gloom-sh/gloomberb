@@ -2059,4 +2059,11 @@ export const ja: Record<string, string> = {
   "Enter {action} · ↑/↓ plan · ←/→ billing": "Enter {action} · ↑/↓ プラン · ←/→ 請求期間",
   "Stock quotes are {minutes} min delayed without Plus.": "Plus なしでは株価は{minutes}分遅れです。",
   "Upgrade to Plus ({key}, then {command})": "Plus にアップグレード（{key} の後 {command}）",
+  "{symbol} reported": "{symbol} 決算発表",
+  "Open {symbol} earnings": "{symbol} の決算を開く",
+  "Alert · {rule}": "アラート · {rule}",
+  "Open {symbol}, the alert selected in Alerts": "{symbol} を開き、アラートでこのアラートを選択",
+  "Open the release in the economic calendar": "経済指標カレンダーでこの発表を開く",
+  "Open the alert in Alerts": "アラートでこのアラートを開く",
+  "Stop showing what happened since your last visit": "前回の利用以降の出来事を表示しない",
 };

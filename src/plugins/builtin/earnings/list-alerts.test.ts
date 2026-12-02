@@ -211,15 +211,19 @@ test("a report is named since the last visit only where nothing read says it may
   ));
   expect(earliest(reportedFromBoard([
     // Only the company's own announcement sets a time or a session. The calendar's session can be wrong, one read
-    // from a results filing is the latest the release can sit in, one from past reports is expected: with a filing's
-    // time the day's start in New York, whenever that filing came after it.
+    // from a results filing is the latest the release can sit in, one from past reports is expected. A results filing
+    // can follow its release by a day: with its time or not, the start of the day before in New York.
     out("MRVL", { reportedAt: "2026-12-02T13:00:00Z" }),
     out("NTAP", { timingSource: "filing", reportedAt: "2026-12-01T21:05:15Z" }),
+    out("DCI", { date: "2026-12-02", timing: "bmo", timingSource: "filing", reportedAt: "2026-12-01T22:39:27Z" }),
+    // Filed on a Monday, or listed for one abroad: out as early as the Friday before.
+    out("GIS", { date: "2026-12-07", timing: "bmo", timingSource: "filing", reportedAt: "2026-12-07T12:30:00Z" }),
+    out("0005:HKEX", { date: "2026-12-07" }),
     out("BRK.B", { date: "2026-12-05", timing: null, timingSource: "company", announcedAt: "2026-12-05T13:00:00Z" }),
     // Out before the time the company announced, by its filing: the close it announced it for.
     out("ADBE", { timingSource: "company", announcedAt: "2026-12-01T21:05:00Z", reportedAt: "2026-12-01T21:02:00Z" }),
-    // A day that starts after its filing says nothing of how early it came out.
-    out("DCI", { date: "2026-12-02", timing: "bmo", timingSource: "filing", reportedAt: "2026-12-01T22:39:27Z" }),
+    // Filed before even the day before its own began: nothing says how early it came out.
+    out("DOCU", { date: "2026-12-03", reportedAt: "2026-12-01T22:00:00Z" }),
     // Its day alone, whatever session it is listed for: it can have come out the evening before, so the day before's
     // start, in New York for a US listing and anywhere in the world for one abroad.
     out("MDB", { timingSource: "history" }),
@@ -230,11 +234,14 @@ test("a report is named since the last visit only where nothing read says it may
     // Not out: a projected date gone by.
     out("PATH", { dateStatus: "projected" }),
   ]))).toEqual([
-    ["MRVL", "2026-12-01T05:00:00.000Z"],
-    ["NTAP", "2026-12-01T05:00:00.000Z"],
+    ["MRVL", "2026-11-30T05:00:00.000Z"],
+    ["NTAP", "2026-11-30T05:00:00.000Z"],
+    ["DCI", "2026-12-01T05:00:00.000Z"],
+    ["GIS", "2026-12-04T05:00:00.000Z"],
+    ["0005:HKEX", "2026-12-03T10:00:00.000Z"],
     ["BRK.B", "2026-12-05T13:00:00.000Z"],
     ["ADBE", "2026-12-01T21:00:00.000Z"],
-    ["DCI", "any time"],
+    ["DOCU", "any time"],
     ["MDB", "2026-11-30T05:00:00.000Z"],
     ["OKTA", "2026-11-30T05:00:00.000Z"],
     ["SNOW", "2026-11-30T05:00:00.000Z"],
@@ -260,7 +267,7 @@ test("a report is named since the last visit only where nothing read says it may
   const named = (seen: string) => reportsSince(reportedEarningsSnapshot(), rows, Date.parse(seen), returnedAt, readBy, 9).map((report) => report.symbol);
   noteReportedEarnings([
     ...reportedFromBoard([
-      // An after-close report by its 8-K: named for a visit before its day began in New York, not for one that day at noon.
+      // An after-close report by its 8-K: named for a visit before the day before it began in New York, not for one since.
       out("QFIL", { timingSource: "filing", reportedAt: "2026-12-01T21:05:15Z" }),
       out("QTWO", { timingSource: "company", announcedAt: "2026-12-01T21:05:00Z" }),
       out("QDCI", { date: "2026-12-02", timing: "bmo", timingSource: "filing", reportedAt: "2026-12-01T22:39:27Z" }),
@@ -272,15 +279,16 @@ test("a report is named since the last visit only where nothing read says it may
   // A visit the evening of 1 Dec in New York, when a report listed for the 2nd may already have been out.
   expect(named("2026-12-01T23:00:00Z")).toEqual([]);
   expect(named("2026-12-01T17:00:00Z")).toEqual(["QTWO"]);
-  expect(named("2026-12-01T04:00:00Z")).toEqual(["QTWO", "QDAY", "QFIL"]);
-  expect(named("2026-11-30T09:00:00Z")).toEqual(["QTWO", "QDAY", "QFIL", "9911:HKEX"]);
+  expect(named("2026-12-01T04:00:00Z")).toEqual(["QTWO", "QDAY", "QDCI"]);
+  expect(named("2026-11-30T09:00:00Z")).toEqual(["QTWO", "QDAY", "QDCI", "9911:HKEX"]);
+  expect(named("2026-11-30T04:00:00Z")).toEqual(["QTWO", "QDAY", "QDCI", "9911:HKEX", "QFIL"]);
   // Other reads of the same reports, past the 30 seconds: each is as early as its earliest read says, under whichever
   // name and day. The company's time gives way to a read with only the day; a day abroad to the day before it.
   noteReportedEarnings(reportedFromCalendar([event("QTWO"), event("QDCI", "2026-12-02"), event("9911.HK")]), readBy + 60_000);
   expect(named("2026-12-01T17:00:00Z")).toEqual([]);
-  expect(named("2026-12-01T04:00:00Z")).toEqual(["QDAY", "QFIL"]);
-  expect(named("2026-11-30T04:00:00Z")).toEqual(["QDAY", "QFIL", "QTWO"]);
-  expect(named("2026-11-29T09:00:00Z")).toEqual(["QDAY", "QFIL", "QTWO", "9911:HKEX"]);
+  expect(named("2026-12-01T04:00:00Z")).toEqual(["QDAY", "QDCI"]);
+  expect(named("2026-11-30T04:00:00Z")).toEqual(["QDAY", "QDCI", "QFIL", "QTWO"]);
+  expect(named("2026-11-29T09:00:00Z")).toEqual(["QDAY", "QDCI", "QFIL", "QTWO", "9911:HKEX"]);
   const everyRow = Date.parse("2026-11-29T09:00:00Z");
   // A report first read after the 30 seconds is no news of the return.
   noteReportedEarnings(reportedFromBoard([out("QLATE", {})]), readBy + 60_000);
@@ -289,6 +297,6 @@ test("a report is named since the last visit only where nothing read says it may
   const forgetting = (forgottenThrough: string) => reportsSince(
     { ...reportedEarningsSnapshot(), forgottenThrough }, rows, everyRow, returnedAt, readBy, 9,
   ).map((report) => report.symbol);
-  expect(forgetting("2026-11-29")).toEqual(["QDAY", "QFIL", "QTWO", "9911:HKEX"]);
-  expect(forgetting("2026-11-30")).toEqual(["QDAY"]);
+  expect(forgetting("2026-11-29")).toEqual(["QDAY", "QDCI", "QFIL", "QTWO", "9911:HKEX"]);
+  expect(forgetting("2026-11-30")).toEqual(["QDAY", "QDCI"]);
 });

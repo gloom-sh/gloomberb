@@ -2059,4 +2059,11 @@ export const zhCN: Record<string, string> = {
   "Enter {action} · ↑/↓ plan · ←/→ billing": "Enter {action} · ↑/↓ 套餐 · ←/→ 计费周期",
   "Stock quotes are {minutes} min delayed without Plus.": "未开通 Plus 时，股票行情延迟 {minutes} 分钟。",
   "Upgrade to Plus ({key}, then {command})": "升级到 Plus（{key}，然后 {command}）",
+  "{symbol} reported": "{symbol} 已发布财报",
+  "Open {symbol} earnings": "打开 {symbol} 财报",
+  "Alert · {rule}": "提醒 · {rule}",
+  "Open {symbol}, the alert selected in Alerts": "打开 {symbol}，并在提醒中选中该提醒",
+  "Open the release in the economic calendar": "在经济日历中打开该数据发布",
+  "Open the alert in Alerts": "在提醒中打开该提醒",
+  "Stop showing what happened since your last visit": "不再显示上次访问以来的动态",
 };

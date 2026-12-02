@@ -5,9 +5,10 @@ import { logFailure } from "../../utils/log-failure";
 import { readVisitBaseline, type VisitBaseline, type VisitObservation } from "./model";
 
 /**
- * The last visit's prices live in the app's local state store (SQLite in the
- * terminal and the desktop app, browser storage on the web), one row per
- * account, never in config.json, cloud sync or anything sent anywhere.
+ * The last visit (when it was, and its prices) lives in the app's local state
+ * store (SQLite in the terminal and the desktop app, browser storage on the
+ * web), one row per account, never in config.json, cloud sync or anything
+ * sent anywhere.
  */
 const STATE_OWNER = "core.since-last-visit";
 const KEY_PREFIX = "visit:";
@@ -68,18 +69,23 @@ export function createVisitBaselineStore(pluginState: VisitStateStore): VisitBas
 }
 
 /**
- * One visit's prices for one account, from the moment it starts until it is
- * written for the next one. A price is kept only while the user is in the
- * app (`setPresent`): ticks that land while it is hidden or in the
- * background were never seen. The stored baseline is the only copy of the
- * last visit, so nothing is written over it until the return compared
- * against it (`allowSaving`); after that the visit is written at most every
- * `saveDelayMs`, when the user leaves, and when the app quits.
+ * One visit for one account, from the moment it starts until it is written
+ * for the next one: when the user was last in the app, and the prices they
+ * had then. A price is kept only while the user is in the app
+ * (`setPresent`): ticks that land while it is hidden or in the background
+ * were never seen. The stored baseline is the only copy of the last visit,
+ * so nothing is written over it until the return compared against it
+ * (`allowSaving`); after that the visit is written at most every
+ * `saveDelayMs`, when the user leaves, and when the app quits. A visit with
+ * no price is written too, as its time alone: alerts and reports need only
+ * that, and moves still need prices (`write`).
  */
 export class VisitTracker {
   private scope: string | null = null;
   private previous: VisitBaseline | null = null;
   private readonly visit = new Map<string, VisitObservation>();
+  /** The listings in the user's collections (`retain`); null until told. */
+  private tracked: ReadonlySet<string> | null = null;
   private present = false;
   private lastPresentAt: number | null = null;
   private saving = false;
@@ -133,6 +139,7 @@ export class VisitTracker {
 
   /** Drops the prices of listings no longer in the user's collections, so the next visit never names them. */
   retain(keys: ReadonlySet<string>): void {
+    this.tracked = keys;
     let changed = false;
     for (const key of this.visit.keys()) {
       if (keys.has(key)) continue;
@@ -169,6 +176,7 @@ export class VisitTracker {
     this.saver.cancel();
     this.pending = false;
     this.visit.clear();
+    this.tracked = null;
     this.saving = false;
     this.scope = null;
     this.previous = null;
@@ -176,14 +184,31 @@ export class VisitTracker {
   }
 
   private schedule(): void {
-    if (!this.saving || !this.scope || this.visit.size === 0 || this.pending) return;
+    if (!this.saving || !this.scope || this.pending) return;
     this.pending = true;
     this.saver.schedule(null);
   }
 
+  /**
+   * The last visit's prices are still to compare with: this visit has seen
+   * none (offline, or the quotes are not in yet) and the last one has some
+   * for a listing the user still has.
+   */
+  private keepsLastPrices(): boolean {
+    if (this.visit.size > 0 || !this.previous) return false;
+    const { tracked } = this;
+    return Object.keys(this.previous.observations).some((key) => !tracked || tracked.has(key));
+  }
+
+  /**
+   * A visit with no price is written as its time alone, so the next return
+   * can still name the alerts and the reports since; unless that would drop
+   * prices the next return can compare with (`keepsLastPrices`), where the
+   * last visit stays as it is.
+   */
   private write(): void {
     this.pending = false;
-    if (!this.saving || !this.scope || this.visit.size === 0) return;
+    if (!this.saving || !this.scope || this.keepsLastPrices()) return;
     const seenAt = this.present ? this.now() : this.lastPresentAt;
     if (seenAt == null) return;
     this.store.save({ scope: this.scope, seenAt, observations: Object.fromEntries(this.visit) });

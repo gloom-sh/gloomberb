@@ -2057,4 +2057,11 @@ export const ko: Record<string, string> = {
   "Enter {action} · ↑/↓ plan · ←/→ billing": "Enter {action} · ↑/↓ 요금제 · ←/→ 결제 주기",
   "Stock quotes are {minutes} min delayed without Plus.": "Plus가 없으면 주식 시세는 {minutes}분 지연됩니다.",
   "Upgrade to Plus ({key}, then {command})": "Plus로 업그레이드 ({key} 후 {command})",
+  "{symbol} reported": "{symbol} 실적 발표",
+  "Open {symbol} earnings": "{symbol} 실적 열기",
+  "Alert · {rule}": "알림 · {rule}",
+  "Open {symbol}, the alert selected in Alerts": "{symbol} 열기, 알림에서 해당 알림 선택",
+  "Open the release in the economic calendar": "경제 캘린더에서 발표 열기",
+  "Open the alert in Alerts": "알림에서 해당 알림 열기",
+  "Stop showing what happened since your last visit": "마지막 방문 이후의 소식을 더 이상 표시하지 않기",
 };
