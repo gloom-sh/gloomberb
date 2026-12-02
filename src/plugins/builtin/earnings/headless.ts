@@ -25,6 +25,9 @@ import { commandWord } from "../../../utils/shell-word";
 import { listingAbroadVenue } from "../../../utils/sec";
 import { findUsListingOfCompany } from "../../../tickers/us-listing";
 import { shortCompanyName } from "../../../tickers/company-name";
+import { searchRecordedListingEnd } from "../../../tickers/listing-fate";
+import { delistingLabel } from "../../../market-data/quotes/delisting";
+import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { REPORT_ROWS } from "../shared/headless-options";
 import { DATE_OPTION_EXAMPLES, isoDateOption } from "../../../utils/calendar-date";
 import type { HeadlessBundleSection, HeadlessPaneOptionDef } from "../../../types/headless";
@@ -494,7 +497,18 @@ function createEarningsHeadless(deps: EarningsHeadlessDependencies = defaultDepe
         const symbol = args.symbols[0]!;
         throw new Error(`ERN ${symbol} is its report history, reports to come and out together; --kind picks one view of the board. Run \`gloom fn EVTS ${symbol} --kind ${kind}\` for the market's.`);
       }
-      return args.symbols.length === 1 ? historyReport(args.symbols[0]!, context, deps) : boardRows(args, context, deps, undefined, range);
+      if (args.symbols.length <= 1) return args.symbols.length ? historyReport(args.symbols[0]!, context, deps) : boardRows(args, context, deps, undefined, range);
+      const report = await boardRows(args, context, deps, undefined, range);
+      const shown = new Set(report.rows.flatMap((row) => typeof row.symbol === "string" ? [historyListing(row.symbol)] : []));
+      const omitted = args.symbols.filter((symbol) => !shown.has(historyListing(symbol)));
+      const notices = await Promise.all(omitted.map(async (symbol) => {
+        const listing = parsePublicTickerKey(symbol);
+        const quote = await context.marketData.getQuote(listing.symbol, listing.exchange ?? "").catch(() => null);
+        const notice = quote?.delisting ? delistingLabel(quote.delisting)
+          : !quote ? (await searchRecordedListingEnd(listing, context.marketData))?.notice : null;
+        return notice ? `${symbol} omitted: ${notice}` : null;
+      }));
+      return { ...report, notes: [...report.notes ?? [], ...notices.filter((notice): notice is string => !!notice)] };
     },
   };
 }

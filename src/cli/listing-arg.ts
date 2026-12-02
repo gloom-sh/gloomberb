@@ -1824,7 +1824,11 @@ export async function resolveCliListing(
   const tokyo = askCompany && !company && !exchangeOption?.trim() && isKanjiOnlyName(typed) ? await readExactJapaneseName(typed) : null;
   if (tokyo) return await japaneseNameListing(typed, tokyo, deps, options);
   // A one-letter suffix (7203.T) is read as its venue only when a row saved there says so; the listing's quote may later.
-  const venueRow = options.listingSuffix && !pair && !named ? await savedSuffixVenue(parsed, deps.store) : null;
+  const hkex = !parsed.exchange && /^(\d{1,5})\.HK$/.exec(parsed.symbol);
+  const hkCode = hkex ? hongKongWorkingCode(hkex[1]!) : null;
+  const hkKey = hkCode ? `${hkCode}:HKEX` : null;
+  const hkListing = hkCode && hkKey ? { symbol: hkCode, exchange: "HKEX", key: hkKey, readAs: `Read ${parsed.symbol} as ${hkKey}.` } : null;
+  const venueRow = hkListing ?? (options.listingSuffix && !pair && !named ? await savedSuffixVenue(parsed, deps.store) : null);
   if (venueRow) parsed = venueRow;
   const suffixed = pair || named || venueRow || !options.venueSuffix ? null : await readVenueSuffix(parsed, deps);
   // The row may be saved under the suffixed key itself: a link or a layout's key is kept as it came.

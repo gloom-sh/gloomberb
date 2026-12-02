@@ -38,6 +38,16 @@ test("opening an ordinary query keeps the provider ticker instead of persisting 
   expect(await tickerRepository.loadTicker("BRKB")).toBeNull();
 });
 
+test("a Hong Kong suffix opens the qualified listing even if its saved row has a bare key", async () => {
+  const tickerRepository = new JsonTickerRepository();
+  const saved = await tickerRepository.createTicker(createTestTicker("0011", "Hang Seng Bank", { exchange: "HKEX" }).metadata);
+  const target = await resolveTickerOpenTarget({
+    query: "0011.HK", tickerRepository, tickers: new Map([["0011", saved]]),
+    dataProvider: createTestDataProvider({ search: async () => [{ providerId: "cloud", symbol: "0011", exchange: "HKEX", name: "Hang Seng Bank", type: "EQUITY" }] }),
+  });
+  expect(target?.symbol).toBe("0011:HKEX");
+});
+
 test("quote-only hydration verifies the returned symbol and listing before preserving a qualified key", async () => {
   for (const query of ["VOD:XLON", "VOD.L"]) {
     for (const [symbol, exchange, valid] of [

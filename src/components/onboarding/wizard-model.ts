@@ -8,6 +8,7 @@ import type { TickerRecord } from "../../types/ticker";
 import { getManualPortfolioPosition } from "../../portfolio/mutations";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { convertCurrency } from "../../utils/format";
+import { canonicalExchange, canonicalTickerKey, displayTickerKey, isUsListingExchange } from "../../utils/exchanges";
 
 /**
  * Stages older builds persisted that the wizard no longer renders. A profile
@@ -147,6 +148,7 @@ export function getOnboardingPortfolioId(config: AppConfig, tickers: Iterable<Ti
 
 export interface OnboardingPositionRow {
   symbol: string;
+  label: string;
   name: string;
   currency: string;
   /** Null for a company the user follows without holding it. */
@@ -182,6 +184,8 @@ export function listOnboardingPositions(
     const quoteUnit = price !== null ? resolveCurrencyUnit(quote?.currency || costCurrency) : null;
     rows.push({
       symbol: ticker.metadata.ticker,
+      label: ticker.metadata.exchange && !isUsListingExchange(canonicalExchange(ticker.metadata.exchange))
+        ? canonicalTickerKey(ticker.metadata.ticker, ticker.metadata.exchange) : displayTickerKey(ticker.metadata.ticker),
       name: ticker.metadata.name || "",
       currency: quoteUnit?.currency || costCurrency,
       shares,

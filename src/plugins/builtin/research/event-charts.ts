@@ -216,7 +216,7 @@ function amountBasis(dividend: DividendAction, marks: readonly SplitMark[]): str
  * as the history states them, on today's shares, or as published: a year is
  * summed, and compared with the year before, only on one basis.
  */
-export function dividendYears(dividends: readonly DividendAction[], today: string, splits: readonly SplitMark[] = [], coverage?: "available" | "unavailable", { includeSplitOnly = false } = {}): DividendYear[] {
+export function dividendYears(dividends: readonly DividendAction[], today: string, splits: readonly SplitMark[] = [], coverage?: "available" | "unavailable"): DividendYear[] {
   const byYear = new Map<number, { total: number; special: number; payments: number; bases: Set<string> }>();
   for (const dividend of dividends) {
     if (!Number.isFinite(dividend.amount)) continue;
@@ -229,14 +229,13 @@ export function dividendYears(dividends: readonly DividendAction[], today: strin
     byYear.set(year, entry);
   }
   const basisOf = (entry: { bases: Set<string> } | undefined) => (entry?.bases.size === 1 ? [...entry.bases][0]! : null);
-  if (!byYear.size && !includeSplitOnly) return [];
   const years = [...byYear.keys()];
   const first = Math.min(...years);
   const last = Math.max(...years);
   const splitsIn = new Map<number, string[]>();
   for (const split of [...splits].sort((left, right) => left.date.localeCompare(right.date))) {
     const year = Number(split.date.slice(0, 4));
-    if (includeSplitOnly || (year >= first && year <= last)) splitsIn.set(year, [...(splitsIn.get(year) ?? []), split.terms]);
+    splitsIn.set(year, [...(splitsIn.get(year) ?? []), split.terms]);
   }
   const thisYear = Number(today.slice(0, 4));
   const result: DividendYear[] = [];
@@ -267,7 +266,6 @@ export function dividendYears(dividends: readonly DividendAction[], today: strin
       ...(comparable ? { change: entry.total / before.total - 1 } : {}),
     });
   }
-  if (!includeSplitOnly) return result;
   for (const [year, terms] of splitsIn) {
     if (year >= first && year <= last) continue;
     result.push({

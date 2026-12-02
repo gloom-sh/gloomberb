@@ -15,7 +15,7 @@ export const haltsEmptyTitle = (filter: HaltFilter) => filter === "all" ? "No tr
 /** Nasdaq publishes every field of this feed as America/New_York wall-clock time. */
 const EXCHANGE_TIME_ZONE = "America/New_York";
 
-export type HaltStatus = "halted" | "quote" | "resumed";
+export type HaltStatus = "halted" | "quote" | "resumed" | "deleted";
 
 export interface HaltRecord {
   id: string;
@@ -151,6 +151,7 @@ export function formatEtResumption(utcMs: number | null, haltedAt: number): stri
 }
 
 export function resolveHaltStatus(record: HaltRecord, now: number): HaltStatus {
+  if (record.reasonCode === "D") return "deleted";
   if (record.tradeResumeAt != null && now >= record.tradeResumeAt) return "resumed";
   if (record.quoteResumeAt != null && now >= record.quoteResumeAt) return "quote";
   return "halted";
@@ -164,6 +165,8 @@ export function haltStatusLabel(status: HaltStatus): string {
       return "QUOTE";
     case "resumed":
       return "RESUMED";
+    case "deleted":
+      return "DELETED";
   }
 }
 
@@ -175,6 +178,7 @@ export function haltStatusColor(status: HaltStatus): string {
     case "quote":
       return colors.warning;
     case "resumed":
+    case "deleted":
       return colors.text;
   }
 }
@@ -204,7 +208,7 @@ function formatElapsed(elapsed: number): string {
 
 /** HALTED FOR: RAIL halted 16:40 and resumed 17:15 was halted for 35m, read at any later time. */
 export function formatHaltDuration(record: HaltRecord, now: number): string {
-  return formatElapsed(haltDurationMs(record, now));
+  return resolveHaltStatus(record, now) === "deleted" ? MISSING_VALUE : formatElapsed(haltDurationMs(record, now));
 }
 
 /** AGE: RAIL's 16:40 halt is 1h old at 17:45, though it lasted 35m. */
@@ -227,6 +231,7 @@ export function nextHaltFilter(current: HaltFilter): HaltFilter {
 export function filterHalts(records: HaltRecord[], filter: HaltFilter, now: number): HaltRecord[] {
   return records.filter((record) => {
     const status = resolveHaltStatus(record, now);
+    if (status === "deleted") return filter === "all";
     const longTerm = status !== "resumed" && now - record.haltedAt >= LONG_TERM_MS;
     if (filter === "long-term") return longTerm;
     if (filter === "resumed") return status === "resumed";
@@ -336,7 +341,7 @@ function haltSortValue(columnId: HaltColumnId, record: HaltRecord, now: number):
     case "age":
       return haltAgeMs(record, now);
     case "duration":
-      return haltDurationMs(record, now);
+      return resolveHaltStatus(record, now) === "deleted" ? null : haltDurationMs(record, now);
     case "quote":
       return record.quoteResumeAt;
     case "trade":
