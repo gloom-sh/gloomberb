@@ -6,18 +6,18 @@ import {
   type QueryBarSelectFilter,
 } from "../../../components";
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
-import { ageFooterSegment, savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { usePaneInstance } from "../../../state/app/context";
 import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, Text, TextAttributes } from "../../../ui";
 import { MISSING_VALUE, formatCompact } from "../../../utils/format";
-import { formatRelativeAge, formatShortDate } from "../../../utils/datetime-format";
+import { formatShortDate } from "../../../utils/datetime-format";
 import { cycleSortPreference, nextHeaderSort } from "../../../utils/sort-values";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { treasuryAuctionsHeadless } from "./headless";
 import { useCommandValue } from "../shared/command-tab";
 import { FIXED_INCOME_PANE_ID } from "../fixed-income/model";
@@ -413,10 +413,9 @@ function UsAuctionsView({
     if (yieldsError) info.push({ id: "yields", parts: [{ text: "Treasury yields unavailable", tone: "warning" as const }] });
     if (savedAt != null) info.push(...savedCopyFooterInfo([savedAt]));
     else if (stale) info.push(STALE_SEGMENT);
-    if (fetchedAt && savedAt == null) {
-      // Its source and the newest auction listed, as `fn AUCT` ends; how long ago it loaded goes first on a narrow row.
-      if (rows.length) info.push(reportFooterSegment(treasuryAuctionsHeadless, { rows: rows.map((auction) => ({ auctionDate: auction.auctionDate })) }));
-      info.push(ageFooterSegment(formatRelativeAge(fetchedAt)));
+    // Its source and the newest auction listed when it is not today's, as `fn AUCT` ends.
+    if (fetchedAt && savedAt == null && rows.length) {
+      info.push(...reportFooterInfo(treasuryAuctionsHeadless, { rows: rows.map((auction) => ({ auctionDate: auction.auctionDate })) }));
     }
     return {
       info,

@@ -40,6 +40,7 @@ import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { formatCompact } from "../../../utils/format";
 import { nextHeaderSort } from "../../../utils/sort-values";
 import { formatShortDate } from "../../../utils/datetime-format";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { createTickerSurfacePaneTemplate } from "../shared/ticker-surface";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { SignInWall } from "../cloud/auth-actions";
@@ -435,6 +436,7 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
   const selectedFilterName = selectedRow ? insiderReportedName(selectedRow.entry) : null;
   const openRow = openItemId ? rows.find((row) => row.id === openItemId) ?? null : null;
   const openFiling = openRow?.entry.filing ?? null;
+  const openFilingLink = useOpenFilingLink();
   // A stack around this one (a company opened from the ranking) leaves Esc to the open transaction.
   const transactionOpen = !!openRow;
   useEffect(() => {
@@ -535,7 +537,7 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
 
   const pendingLabel = pendingCount > 0 ? `loading ${pendingCount}...` : "";
   const footerInfo = useMemo(() => [
-    ...(pendingLabel ? [{ id: "pending", parts: [{ text: pendingLabel, tone: "muted" as const }] }] : []),
+    ...(pendingLabel ? [{ id: "pending", progress: true, parts: [{ text: pendingLabel, tone: "muted" as const }] }] : []),
     ...(error && allFilings.length > 0 ? [{ id: "error", parts: [{ text: error, tone: "warning" as const }] }] : []),
   ], [allFilings.length, error, pendingLabel]);
   // An unreconciled 4/A or an unread filing is a limitation of the totals on
@@ -568,6 +570,7 @@ function InsiderTradesView({ ticker, viewBar, state, width, height, focused, sta
     info: footerInfo,
     hints: footerHints,
     label: "filing",
+    onOpen: (url) => openFilingLink(url, { symbol: tickerKey, accession: openFiling?.accessionNumber }),
   });
 
   if (authWall) return <SignInWall placement="insider-signin" action="view insider transactions" needsVerification={cloudSession.needsVerification} />;

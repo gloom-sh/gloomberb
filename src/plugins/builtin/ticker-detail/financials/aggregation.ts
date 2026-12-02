@@ -200,6 +200,8 @@ function aggregateQuarterlyStatements(
     date,
     currency: [...currencies][0],
     ...(shareBasis ? { shareBasis } : {}),
+    // Quarters moved across a split, or withheld for one, move or withhold the sum alike (statement-split-basis).
+    ...(statements.find((statement) => statement.tradingBasis) ? { tradingBasis: statements.find((statement) => statement.tradingBasis)!.tradingBasis } : {}),
     aggregation: {
       kind: "trailing-four-quarters",
       periodEnd: statements.at(-1)!.date,

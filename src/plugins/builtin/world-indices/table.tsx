@@ -5,11 +5,12 @@ import { TextAttributes } from "../../../ui";
 import { formatNumber } from "../../../utils/format";
 import { renderQuoteBoardCell, type BoardQuoteMap, type BoardQuoteState } from "../shared/use-quote-board";
 import { isFeedGap, NOT_IN_FEED } from "./client";
-import { DOLLAR_INDEX_SYMBOL, dollarIndexQuoteStatus } from "./dollar-index";
+import { dollarIndexQuoteStatus } from "./dollar-index";
 import { marketStateColor, marketStateDot, marketStateLabel } from "../../../market-data/market/status";
-import type {
-  WorldIndexColumnId,
-  WorldIndexTableRow,
+import {
+  worldIndexShowsObservation,
+  type WorldIndexColumnId,
+  type WorldIndexTableRow,
 } from "./model";
 
 export type WorldIndexColumn = DataTableColumn & { id: WorldIndexColumnId };
@@ -124,7 +125,7 @@ export function renderWorldIndexCell(
       }
       return renderQuoteBoardCell(column.id, state, {
         sessionText: options?.sessionText,
-        useObservation: entry.symbol === DOLLAR_INDEX_SYMBOL,
+        useObservation: worldIndexShowsObservation(entry.symbol),
         formatPrice: formatIndexPrice,
         formatChange: formatIndexChange,
       });

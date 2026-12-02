@@ -8,11 +8,12 @@ import { useAsyncResource, useAutoRefresh } from "../../../public/react";
 import { useAgeClock } from "../../../react/auto-refresh";
 import { useThemeColors } from "../../../theme/theme-context";
 import { perpetualListing } from "../../../tickers/perpetual-listing";
-import { premiumToUnderlying } from "../../../market-data/perpetual-premium";
+import { underlyingPremiumReading } from "../../../market-data/perpetual-premium";
 import type { Quote } from "../../../types/financials";
 import { Box, Text } from "../../../ui";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
 import { displayWidth, MISSING_VALUE } from "../../../utils/format";
+import { statusLineWithin } from "../../../utils/status-line-fit";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { loadPerpsCompare, loadPerpsEquity } from "./client";
@@ -112,8 +113,10 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
   const rows = visible.map((market, index) => {
     const row = live.rows[index] ?? market.primary;
     const mark = perpMarkText(row.markPrice ?? row.lastPrice, row.quoteCurrency);
-    const premium = asset?.kind === "stock" ? premiumToUnderlying(row, quote) : row.premium;
-    const premiumText = asset?.kind === "stock" ? stockPerpPremiumText(row, premium) : percent(premium, 2);
+    // A stock contract's premium names the price it is against when that is not the quote shown above.
+    const reading = asset?.kind === "stock" ? underlyingPremiumReading(row, quote) : null;
+    const premium = reading ? reading.premium : row.premium;
+    const premiumText = reading ? stockPerpPremiumText(row, premium, reading.reference) : percent(premium, 2);
     return { market: withPrimaryReading(market, row), row, mark, premium: premiumText ? premium : null, premiumText };
   });
   // The venue column fits the longest venue name shown.
@@ -151,9 +154,10 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
     return { text: compact(column.id === "oi" ? market.openInterestUsd : market.volume24hUsd), color: colors.text };
   };
   const body = rows.map((entry) => columns.map((column) => cell(column, entry)));
-  // Each venue's own time, as PERP's footer gives it: the first form that fits.
+  // Each venue's own time, as `fn PERP` gives it: the first form that fits.
   const status = freshnessLine(venueMarketsFreshness(rows.map(({ market }) => market), { now, streaming: live.liveMarkets, refreshFailed: !!resource.data?.stale }), now);
-  const statusText = status.variants.find((variant) => displayWidth(variant) <= width) ?? status.variants.at(-1);
+  // Too narrow for every form, the line keeps its venues' times and what is wrong with them, never their labels alone.
+  const statusText = statusLineWithin(status.variants, width);
   return (
     <Box flexDirection="column" data-gloom-role="perp-markets">
       <SectionHeading title={t("Perpetuals")} />

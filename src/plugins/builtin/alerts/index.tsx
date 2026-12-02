@@ -5,7 +5,8 @@ import { closeBasis, isDailyMetric, isRelativeMetric, metricTrigger, validMetric
 import { canonicalExchange } from "../../../utils/exchanges";
 import { startCatalystAlerts } from "./catalysts";
 import { notTheCoinNote } from "../../../cli/commands/crypto-hints";
-import { alertChangeEntry, createFiredAlertRecorder, firedAlertTime, quoteSourceWords } from "./fired-log";
+import { alertChangeEntry, createFiredAlertRecorder, firedAlertTime, quoteSourceWords, type FiredAlertInput } from "./fired-log";
+import { firedAlertAction } from "./fired-open";
 import { checkIvLevelAlertsNow, startIvLevelAlerts } from "./iv-level";
 import { logFailure } from "../../../utils/log-failure";
 import { RESEARCH_FORM_KINDS, RESEARCH_LABELS, researchWizardFields, createResearchAlert } from "./research-builder";
@@ -25,7 +26,8 @@ import {
   scheduledTargetKey,
 } from "./scheduled";
 import { isResearchAlertKind, MAX_LEAD_DAYS } from "./research-rules";
-import { EVENT_ALERT_TEMPLATES, MAX_EVENT_ALERTS, createEventAlert, eventAlertStoreKey, readEventAlertStores, updateEventAlerts } from "./events";
+import { EVENT_ALERT_TEMPLATES, MAX_EVENT_ALERTS, createEventAlert, eventAlertStoreKey, readEventAlertStores, updateEventAlerts, type EventAlertRule } from "./events";
+import { withEventAlertWriter, type EventAlertAddResult, type EventAlertWriter } from "./event-alert-writer";
 import { AlertListingRefusal, resolveAlertListing } from "../../../cli/alert-listing";
 import { earningsListingVenue } from "./earnings-listing";
 import { parseListingArg } from "../../../cli/listing-arg";
@@ -119,13 +121,14 @@ export const alertsPlugin: GloomPlugin = {
       const price = quote.price;
       // The price at the instrument's precision, as the quote that fired it says it (1.33702, 69.80p).
       const priced = { ...alert, ...quoteAlertFields(quote) };
-      recordFired({
+      const entry: FiredAlertInput = {
         // The rule as every other entry of the log names it: the listing once, the level at its precision and in its unit.
         kind: "price", ruleId: alert.id, rule: alertLogRule(priced).rule,
         firedAt, value: price, ...(quote.currency ? { unit: quote.currency } : {}),
         quoteAt: firedAlertTime(quote.lastUpdated), source: quoteSourceWords(quote.dataSource),
         symbol: alert.symbol, ...(alert.exchange ? { exchange: alert.exchange } : {}),
-      });
+      };
+      recordFired(entry);
       ctx.notify({
         body: `${formatAlertDescription(priced)} triggered at ${alertPriceText(priced, price)}`,
         type: "success",
@@ -133,10 +136,7 @@ export const alertsPlugin: GloomPlugin = {
         desktop: "always",
         persistent: true,
         sound: "Glass",
-        action: {
-          label: "Open",
-          onClick: () => ctx.showPane("alerts"),
-        },
+        action: firedAlertAction(ctx, entry),
       });
     };
 
@@ -152,14 +152,15 @@ export const alertsPlugin: GloomPlugin = {
       const listing = alertListing({ symbol: alert.symbol, exchange: alert.exchange });
       const body = moveFiredText(listing, reading, alertPriceText(alert, quote.price), now);
       ctx.log.info("move: TRIGGERED", { symbol: alert.symbol, percent: reading.percent });
-      recordFired({
+      const entry: FiredAlertInput = {
         kind: "move", ruleId: alert.id, rule: formatAlertDescription(alert), firedAt: now, value: Number(reading.percent.toFixed(4)), unit: "%",
         detail: moveBasisText(reading.basis, now), quoteAt: firedAlertTime(quote.lastUpdated), source: quoteSourceWords(quote.dataSource),
         symbol: alert.symbol, ...(alert.exchange ? { exchange: alert.exchange } : {}),
-      });
+      };
+      recordFired(entry);
       ctx.notify({
         body, type: "success", refId: `price:${alert.id}`, desktop: "always", persistent: true, sound: "Glass",
-        action: { label: "Open", onClick: () => ctx.showPane("alerts") },
+        action: firedAlertAction(ctx, entry),
       });
       return true;
     };
@@ -441,7 +442,90 @@ export const alertsPlugin: GloomPlugin = {
       },
     });
 
-    ctx.registerCommand({
+    // Add Event Alert's checks and save: what its form adds, and each earnings alert ERN sets at once on a list.
+    const addEventAlert = async (submitted: Record<string, string> | null | undefined): Promise<{ rule: EventAlertRule; notes: string[] }> => {
+      let values = submitted ?? {};
+      const event = values.event || "congress-watched";
+      const readAll = () => readEventAlertStores((key) => ctx.configState.get<string>(key));
+      const initial = readAll();
+      if (initial.error) throw new Error(initial.error);
+      if (initial.rules.length >= MAX_EVENT_ALERTS)
+        throw new Error("Keep at most 40 event alerts.");
+      const scheduled = event === "earnings_date" || event === "macro_event";
+      const awaitsResults = event === "earnings_date" && values["earnings_date:when"] === "results";
+      if (scheduled && !awaitsResults && parseLeadDays(values[`${event}:leadDays`]) == null)
+        throw new Error(`Days before must be a whole number from 1 to ${MAX_LEAD_DAYS}.`);
+      // A bare symbol is read as every alert reads it: D05 is on SGX, which earnings alerts do not follow, as `alerts add` says.
+      const earningsSymbol = event === "earnings_date" ? String(values["earnings_date:symbol"] ?? "").trim() : "";
+      if (earningsSymbol && (values["earnings_date:exchange"] ?? "US") === "US" && !parseListingArg(earningsSymbol).exchange) {
+        const abroad = await earningsListingVenue(earningsSymbol, { store: ctx.tickerRepository, dataProvider: ctx.marketData }).catch((error: unknown) => {
+          if (error instanceof AlertListingRefusal) throw new Error(error.details ? `${error.message} ${error.details}` : error.message);
+          throw error;
+        });
+        if (abroad.exchange) throw new Error(earningsUsOnlyMessage(`${abroad.symbol}:${abroad.exchange}`));
+      }
+      // A contract typed loosely (`SPY 680C 11/19`) is the one listed contract it names, as `alerts add` reads it.
+      const typedContract = event === "iv_spike" ? String(values["iv_spike:contract"] ?? "").trim() : "";
+      const looseContract = typedContract && !OCC_CONTRACT.test(typedContract) ? parseLooseOptionContract(typedContract) : null;
+      const notes: string[] = [];
+      if (looseContract) {
+        const getChain = ctx.marketData.getOptionsChain?.bind(ctx.marketData);
+        if (!getChain) throw new Error(`Option chains cannot be read here to find ${typedContract}.`);
+        const resolved = await resolveLooseOptionContract(typedContract, looseContract, (expiration) => getChain(looseContract.root, "", expiration), Date.now());
+        values = { ...values, "iv_spike:contract": resolved.contract };
+        if (resolved.readAs) notes.push(resolved.readAs);
+      }
+      let rule = isResearchAlertKind(event) ? createResearchAlert(event, values) : createEventAlert(event, values?.[event] || "");
+      const target = scheduled ? readScheduledRule(rule)?.target : null;
+      if (target) {
+        const lookup = (await lookupScheduledDates([target], scheduledEventSources(ctx.marketData), newYorkToday()))
+          .get(scheduledTargetKey(target));
+        if (!lookup || "error" in lookup) throw new Error(eventDateUnavailableMessage(target, lookup?.error ?? "no answer"));
+        if (lookup.date) rule = { ...rule, eventDate: lookup.date };
+        else if (target.kind === "earnings") notes.push("Waiting for the next earnings date to be published.");
+        else throw new Error(noUpcomingEventMessage(target));
+      }
+      // Read again: the lookup took a while and the rules may have changed meanwhile.
+      const result = scheduled ? readAll() : initial;
+      if (result.error) throw new Error(result.error);
+      if (
+        result.rules.some(
+          (existing) =>
+            existing.kind === rule.kind &&
+            existing.target === rule.target &&
+            existing.value.toLowerCase() === rule.value.toLowerCase(),
+        )
+      )
+        throw new Error("This event is already followed.");
+      // An IV level goes in its own list, which released versions never read.
+      const key = eventAlertStoreKey(rule);
+      await ctx.configState.set(key, updateEventAlerts(ctx.configState.get<string>(key), (rules) => [...rules, rule]));
+      recordFired(alertChangeEntry("created", alertLogRule(rule)));
+      return { rule, notes };
+    };
+    // A new earnings, macro or IV level rule is checked at once, not at the next check.
+    const checkNewRules = (rules: readonly EventAlertRule[]) => {
+      if (rules.some((rule) => rule.kind === "earnings_date" || rule.kind === "macro_event")) checkScheduledEventAlertsNow();
+      if (rules.some((rule) => rule.kind === "iv_level")) checkIvLevelAlertsNow();
+    };
+    const eventAlertWriter: EventAlertWriter = {
+      read: () => readEventAlertStores((key) => ctx.configState.get<string>(key)),
+      async add(batch) {
+        // One after another: each save reads the lists as the one before left them.
+        const results: EventAlertAddResult[] = [];
+        for (const values of batch) {
+          try {
+            results.push({ rule: (await addEventAlert(values)).rule });
+          } catch (error) {
+            results.push({ error: error instanceof Error ? error.message : String(error) });
+          }
+        }
+        checkNewRules(results.flatMap((result) => "rule" in result ? [result.rule] : []));
+        return results;
+      },
+    };
+
+    ctx.registerCommand(withEventAlertWriter(eventAlertWriter, {
       id: "set-event-alert",
       label: "Add Event Alert",
       description: "Create an alert before earnings, CPI or FOMC, when earnings results are out, or for filings, news, IPOs, IV levels, hiring and market moves",
@@ -449,7 +533,7 @@ export const alertsPlugin: GloomPlugin = {
         "alert", "event", "congress", "13f", "fund", "member", "follow", "earnings", "cpi", "fomc", "days before",
         "filing", "filings", "sec", "8-k", "news", "keyword", "analyst", "52-week", "unusual volume", "volume",
         "short interest", "insider", "catalyst", "implied volatility", "iv spike", "iv level", "risk reversal", "skew", "options flow", "perps", "funding", "hiring", "jobs",
-        "ipo", "going public", "listing",
+        "ipo", "going public", "listing", "disclosure", "disclosures", "asia", "hkex", "tdnet", "cninfo", "sgx", "hose", "idx", "pse",
       ],
       category: "data",
       wizardLayout: "form",
@@ -474,70 +558,14 @@ export const alertsPlugin: GloomPlugin = {
         ...researchWizardFields,
       ],
       async execute(values = {}) {
-        const event = values?.event || "congress-watched";
-        const readAll = () => readEventAlertStores((key) => ctx.configState.get<string>(key));
-        const initial = readAll();
-        if (initial.error) throw new Error(initial.error);
-        if (initial.rules.length >= MAX_EVENT_ALERTS)
-          throw new Error("Keep at most 40 event alerts.");
-        const scheduled = event === "earnings_date" || event === "macro_event";
-        const awaitsResults = event === "earnings_date" && values["earnings_date:when"] === "results";
-        if (scheduled && !awaitsResults && parseLeadDays(values[`${event}:leadDays`]) == null)
-          throw new Error(`Days before must be a whole number from 1 to ${MAX_LEAD_DAYS}.`);
-        // A bare symbol is read as every alert reads it: D05 is on SGX, which earnings alerts do not follow, as `alerts add` says.
-        const earningsSymbol = event === "earnings_date" ? String(values["earnings_date:symbol"] ?? "").trim() : "";
-        if (earningsSymbol && (values["earnings_date:exchange"] ?? "US") === "US" && !parseListingArg(earningsSymbol).exchange) {
-          const abroad = await earningsListingVenue(earningsSymbol, { store: ctx.tickerRepository, dataProvider: ctx.marketData }).catch((error: unknown) => {
-            if (error instanceof AlertListingRefusal) throw new Error(error.details ? `${error.message} ${error.details}` : error.message);
-            throw error;
-          });
-          if (abroad.exchange) throw new Error(earningsUsOnlyMessage(`${abroad.symbol}:${abroad.exchange}`));
-        }
-        // A contract typed loosely (`SPY 680C 11/19`) is the one listed contract it names, as `alerts add` reads it.
-        const typedContract = event === "iv_spike" ? String(values["iv_spike:contract"] ?? "").trim() : "";
-        const looseContract = typedContract && !OCC_CONTRACT.test(typedContract) ? parseLooseOptionContract(typedContract) : null;
-        const notes: string[] = [];
-        if (looseContract) {
-          const getChain = ctx.marketData.getOptionsChain?.bind(ctx.marketData);
-          if (!getChain) throw new Error(`Option chains cannot be read here to find ${typedContract}.`);
-          const resolved = await resolveLooseOptionContract(typedContract, looseContract, (expiration) => getChain(looseContract.root, "", expiration), Date.now());
-          values = { ...values, "iv_spike:contract": resolved.contract };
-          if (resolved.readAs) notes.push(resolved.readAs);
-        }
-        let rule = isResearchAlertKind(event) ? createResearchAlert(event, values) : createEventAlert(event, values?.[event] || "");
-        const target = scheduled ? readScheduledRule(rule)?.target : null;
-        if (target) {
-          const lookup = (await lookupScheduledDates([target], scheduledEventSources(ctx.marketData), newYorkToday()))
-            .get(scheduledTargetKey(target));
-          if (!lookup || "error" in lookup) throw new Error(eventDateUnavailableMessage(target, lookup?.error ?? "no answer"));
-          if (lookup.date) rule = { ...rule, eventDate: lookup.date };
-          else if (target.kind === "earnings") notes.push("Waiting for the next earnings date to be published.");
-          else throw new Error(noUpcomingEventMessage(target));
-        }
-        // Read again: the lookup took a while and the rules may have changed meanwhile.
-        const result = scheduled ? readAll() : initial;
-        if (result.error) throw new Error(result.error);
-        if (
-          result.rules.some(
-            (existing) =>
-              existing.kind === rule.kind &&
-              existing.target === rule.target &&
-              existing.value.toLowerCase() === rule.value.toLowerCase(),
-          )
-        )
-          throw new Error("This event is already followed.");
-        // An IV level goes in its own list, which released versions never read.
-        const key = eventAlertStoreKey(rule);
-        await ctx.configState.set(key, updateEventAlerts(ctx.configState.get<string>(key), (rules) => [...rules, rule]));
-        recordFired(alertChangeEntry("created", alertLogRule(rule)));
+        const { rule, notes } = await addEventAlert(values);
         // Saved without Pro, a Pro rule waits on it, as its form said and its row reads (Needs Pro).
         const signedIn = !!apiClient.getSessionToken() || !!apiClient.getCurrentUser();
         const waitsOnPro = checkedOnlyWithPro(rule) && !checksProRules(signedIn, apiClient.getCurrentUser());
         ctx.notify({ body: [`Event alert saved.${waitsOnPro ? savedWithoutProNote(rule) : ""}`, ...notes].join(" "), type: "success" });
-        if (scheduled) checkScheduledEventAlertsNow();
-        if (rule.kind === "iv_level") checkIvLevelAlertsNow();
+        checkNewRules([rule]);
       },
-    });
+    }));
 
     // The poll carries whatever the stream does not: symbols the feed has not
     // delivered lately, and every symbol while the app is hidden.
@@ -596,15 +624,16 @@ export const alertsPlugin: GloomPlugin = {
               alert.status = "triggered"; alert.triggeredAt = firedAt;
               const description = formatAlertDescription(alert);
               const readingText = formatMetricReading(alert.metric, reading);
-              recordFired({ kind: alert.metric.kind, ruleId: alert.id, rule: description, firedAt, value: reading.value,
+              const entry: FiredAlertInput = { kind: alert.metric.kind, ruleId: alert.id, rule: description, firedAt, value: reading.value,
                 unit: alert.metric.kind === "pe" || alert.metric.kind === "ps" ? "x" : undefined,
                 // An RRG quadrant is two readings; the figure is strength, the detail says both.
                 ...(alert.metric.kind === "rrg" ? { detail: readingText } : {}),
                 quoteAt: firedAlertTime(reading.at), source: closeBasis(alert.metric) ?? quoteSourceWords(reading.quoteSource),
-                symbol: alert.symbol, exchange: alert.exchange });
+                symbol: alert.symbol, exchange: alert.exchange };
+              recordFired(entry);
               ctx.notify({ body: alert.metric.kind === "rrg" ? `${description} triggered: ${readingText}` : `${description} triggered at ${readingText}`, type: "success",
                 refId: `price:${alert.id}`, desktop: "always", persistent: true, sound: "Glass",
-                action: { label: "Open", onClick: () => ctx.showPane("alerts") } });
+                action: firedAlertAction(ctx, entry) });
             }
             Object.assign(alert, metricReadingFields(reading, Date.now()));
           }

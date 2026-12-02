@@ -210,6 +210,12 @@ export interface InputRenderable {
   readonly focused?: boolean;
 }
 
+/** Puts a field's caret at `offset`: the DOM field takes a call, the terminal's a property. */
+export function placeInputCaret(input: InputRenderable, offset: number): void {
+  if (input.setCursorOffset) input.setCursorOffset(offset);
+  else input.cursorOffset = offset;
+}
+
 export interface TextareaRenderable extends InputRenderable {
   virtualLineCount: number;
   visualCursor: {
@@ -330,6 +336,12 @@ export interface NativeRendererHost {
   copyToClipboardOSC52?(text: string): boolean;
   write?(data: string | Uint8Array): boolean;
   captureMouseRenderable?(renderable: unknown): void;
+  /**
+   * Terminal renderers only: something on screen follows the pointer until
+   * the returned function is called, so each frame is drawn as soon as the
+   * fastest displays could show it rather than at the usual pace.
+   */
+  followPointer?(): () => void;
   /**
    * Terminal renderers only: whether kitty graphics can be drawn, `null` until
    * the terminal answers. A host without it never draws kitty graphics.
@@ -773,6 +785,15 @@ export interface RendererHost {
    * caller can show the link instead; void when the host cannot tell.
    */
   openExternal(url: string): Promise<boolean | void>;
+  /**
+   * Hands a `gloomberb://` link to the system, which opens it in the installed
+   * desktop app. Only the web app has it, and only on a Mac: the Windows app
+   * registers no handler for the scheme, a phone, a tablet and Linux have no
+   * desktop app to open, and the terminal and the desktop app are the
+   * installed app. Nothing says whether the link
+   * opened: a browser tells a page nothing about the apps on the machine.
+   */
+  openInDesktopApp?(link: string): void;
   copyText(text: string): Promise<void>;
   copyPngImage?(pngBase64: string): Promise<void>;
   readText(): Promise<string>;

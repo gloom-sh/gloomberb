@@ -15,6 +15,7 @@ import { MISSING_VALUE, formatCurrency, formatPercentileRank } from "../../../ut
 import { useAssetData } from "../../runtime";
 import { loadPeBandInputs } from "./client";
 import { formatEpsFx, formatPerShare, perShareDigits, projectPeBand, type PeBandModel, type PeBandRow } from "./model";
+import { statementTradingBasisNote } from "../../../market-data/statement-split-basis";
 
 export const LOOKBACK_OPTIONS = [{ value: "5", label: "5Y" }, { value: "10", label: "10Y" }, { value: "0", label: "Max" }];
 
@@ -129,11 +130,14 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
     ? `${model.undated} EPS figure${model.undated === 1 ? " has" : "s have"} no publication date on record and step${model.undated === 1 ? "s" : ""} at the period end.` : null;
   const unavailableNotice = model?.unavailable
     ? `${model.unavailable} trailing EPS sum${model.unavailable === 1 ? " is" : "s are"} unavailable because a quarter's EPS is not reported; the previous figure stays in force.` : null;
+  // EPS moved across a split no filing reflects yet, or withheld (statement-split-basis).
+  const tradingBasisNotice = useMemo(() => inputs.data?.financials
+    ? statementTradingBasisNote([...inputs.data.financials.annualStatements, ...inputs.data.financials.quarterlyStatements]) : null, [inputs.data?.financials]);
   usePaneNoticeFooter({ registrationId: "pe-band-notices", focused, notices: [...new Set([identityError, inputs.error, inputs.data?.historyError,
     model?.notice, model && !model.error && inputs.data?.fxError ? `EPS in another currency is not converted: ${inputs.data.fxError}.` : null,
-    unavailableNotice, undatedNotice].filter((value): value is string => !!value))] });
+    unavailableNotice, undatedNotice, tradingBasisNotice].filter((value): value is string => !!value))] });
   usePaneFooter("pe-band", () => ({ info: [
-    ...(inputs.loading ? [{ id: "loading", parts: [{ text: "loading statements", tone: "muted" as const }] }] : []),
+    ...(inputs.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading statements", tone: "muted" as const }] }] : []),
     ...(inputs.data?.stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
     ...(currency && model?.weeks.length ? [{ id: "units", parts: [{ text: `weekly closes, ${currency}`, tone: "muted" as const }] }] : []),
   ] }), [inputs.loading, inputs.data?.stale, currency, model?.weeks.length]);

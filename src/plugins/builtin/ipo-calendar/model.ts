@@ -279,7 +279,7 @@ export function isIpoList(value: unknown): value is IpoList {
  * of its day, in its book, filed, postponed or withdrawn, is upcoming: it has
  * no return to show.
  */
-export function ipoList(deal: IpoDeal, now = new Date()): IpoList {
+function ipoList(deal: IpoDeal, now = new Date()): IpoList {
   if (deal.status === "listed") return "listed";
   if (deal.status !== "priced") return "upcoming";
   if (deal.firstDay || deal.opening) return "listed";
@@ -310,7 +310,7 @@ function calendarGroup(status: IpoStatus): number {
  * building may have its subscription window before a listing date, and a
  * deal priced on a Shenzhen or ASX book may have no listing date yet.
  */
-export function calendarDate(deal: IpoDeal): string | null {
+function calendarDate(deal: IpoDeal): string | null {
   switch (deal.status) {
     case "upcoming": return deal.listingDate ?? deal.subscriptionClose ?? deal.subscriptionOpen;
     case "priced":
@@ -467,7 +467,7 @@ const NARROW_DROP_ORDER_BY_LIST: Record<IpoList, readonly IpoColumnId[]> = {
 };
 
 /** The table's own width for these columns, plus a cell for the scrollbar. */
-export function ipoTableWidth(columns: readonly IpoColumn[]): number {
+function ipoTableWidth(columns: readonly IpoColumn[]): number {
   return getTableWidth(columns) + 1;
 }
 
@@ -604,12 +604,11 @@ export function formatIpoReturn(returnPct: number | null | undefined): string {
   return `${returnPct > 0 ? "+" : ""}${fixed}%`;
 }
 
-const MS_PER_DAY = 86_400_000;
-
 /**
- * "23 Oct" for dates near today, which is nearly every row on a calendar;
- * "7 May 2026" for anything more than half a year off, where the year
- * matters. Always the day: a listing or a lock-up is dated to it.
+ * "23 Oct" for a date in this year, which is nearly every row on a calendar;
+ * "6 Jan 2027" for any other year, so a list that runs past New Year (or a
+ * recent listing from last December) never reads as this year's. Always the
+ * day: a listing or a lock-up is dated to it.
  */
 export function formatIpoDate(value: string | null, now = new Date()): string {
   if (!value) return MISSING;
@@ -617,7 +616,7 @@ export function formatIpoDate(value: string | null, now = new Date()): string {
   if (!Number.isFinite(date.getTime())) return MISSING;
   const month = date.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
   const day = `${date.getUTCDate()} ${month}`;
-  return Math.abs(date.getTime() - now.getTime()) <= 183 * MS_PER_DAY ? day : `${day} ${date.getUTCFullYear()}`;
+  return date.getUTCFullYear() === now.getUTCFullYear() ? day : `${day} ${date.getUTCFullYear()}`;
 }
 
 /** "~2026-11-02": when a deal's lock-up is estimated to end; "—" without an estimate. */

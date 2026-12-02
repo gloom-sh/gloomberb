@@ -8,8 +8,9 @@ import { Button, DetailScrollBody, KeyValueRow, Notice, PaneStatusBody, PaneFoot
 import { alertSessionLabel } from "./session";
 import { usePluginPaneState, usePluginState } from "../../runtime";
 import { EventAlertsPane } from "./events-pane";
+import { AlertStarterButtons } from "./starter-buttons";
 import { AlertHistoryPane } from "./history-pane";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   confirmDialog,
   DataTableStackView,
@@ -25,6 +26,7 @@ import { TextAttributes } from "../../../ui";
 import { useDialog, type AlertContext } from "../../../ui/dialog";
 import type { PaneProps } from "../../../types/plugin";
 import { usePluginAppActions, usePluginConfigState } from "../../runtime";
+import { useTickerColumn } from "../shared/column-fit";
 import {
   deserializeAlerts,
   editAlert,
@@ -61,7 +63,9 @@ import { useQuoteEntries } from "../../../market-data/hooks";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
 import { alertInstrument, streamedAlertQuote, syncAlertQuoteStream } from "./live";
 import { moveQuoteFields, quoteAlertFields } from "./quotes";
-import { clearPriceAlertFocus, getPriceAlertFocus, subscribePriceAlertFocus } from "./focus";
+import { getAlertFocus, subscribeAlertFocus, useAlertRowSelection } from "./focus";
+import { levelRuleNextLevel } from "./next-level";
+import { openPluginCommandForm } from "../../../ui/context-menu";
 import { alertTarget, alertViewHints, priceRuleSubject, useOpenAlertTarget } from "./targets";
 import { useCloudSyncStatus } from "../../../sync/react";
 import { usePlanAccess } from "../../../api-client/plan-access";
@@ -108,6 +112,7 @@ const ALERT_COLUMNS: AlertColumn[] = [
  * measure, its level and the time of the quote it was read from stay.
  */
 const ALERT_COLUMN_DROP_ORDER = ["created", "triggered", "session", "away"] as const;
+const alertRowListing = (alert: AlertRule) => alertListing({ symbol: alert.symbol, exchange: alert.exchange });
 const DETAIL_ROW = { labelWidth: 10, emphasis: false } as const;
 
 /** "AAPL above 400.00", "GBPUSD=X moves 0.50% from the previous close": the rule, which titles its detail. */
@@ -156,13 +161,14 @@ function AlertDetail({ alert, scrollRef }: { alert: AlertRule; scrollRef: RefObj
 
 export function AlertsPane(props: PaneProps) {
   const [tab, setTab] = usePluginPaneState<string>("tab", "prices");
-  // A missed price alert opened from the Unread list selects its rule on Prices.
+  // An alert opened from its notification, or from the Unread list, selects its rule on the tab that holds it.
   useEffect(() => {
-    const showPrices = () => {
-      if (getPriceAlertFocus()) setTab("prices");
+    const showTab = () => {
+      const focus = getAlertFocus();
+      if (focus) setTab(focus.tab);
     };
-    showPrices();
-    return subscribePriceAlertFocus(showPrices);
+    showTab();
+    return subscribeAlertFocus(showTab);
   }, [setTab]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
     tabs: ALERT_TABS,
@@ -223,9 +229,9 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   const detailAlertId = useRef<string | null>(null);
   const detailScrollRef = useRef<ScrollBoxRenderable | null>(null);
   // Keep the rule and daily-close basis visible in a narrow pane; the detail keeps all figures.
-  const columns = width < 106 ? ALERT_COLUMNS.filter(column => column.id !== "away" && column.id !== "triggered" && column.id !== "created")
-    : width < 118 ? ALERT_COLUMNS.filter(column => column.id !== "created") : ALERT_COLUMNS;
-  const showHorizontalScrollbar = columns.reduce((sum, column) => sum + column.width + 1, 2) > width;
+  const setColumns = useMemo(() => width < 106 ? ALERT_COLUMNS.filter(column => column.id !== "away" && column.id !== "triggered" && column.id !== "created")
+    : width < 118 ? ALERT_COLUMNS.filter(column => column.id !== "created") : ALERT_COLUMNS, [width]);
+  const showHorizontalScrollbar = setColumns.reduce((sum, column) => sum + column.width + 1, 2) > width;
   const stores = useMemo(() => readLevelAlertStores(key => key === ALERTS_KEY ? alertsJson : key === METRIC_ALERTS_KEY ? metricsJson
     : key === MOVE_ALERTS_KEY ? movesJson : relativeJson),
   [alertsJson, metricsJson, movesJson, relativeJson]);
@@ -245,14 +251,8 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     };
   }, [savedMoveChecks, stores]);
 
-  const focusedAlertId = useSyncExternalStore(subscribePriceAlertFocus, getPriceAlertFocus, getPriceAlertFocus);
-  useEffect(() => {
-    if (!focusedAlertId) return;
-    // A rule deleted since it fired leaves the selection where it was.
-    const index = rows.findIndex((row) => row.id === focusedAlertId);
-    if (index >= 0) setSelectedIdx(index);
-    clearPriceAlertFocus();
-  }, [focusedAlertId, rows]);
+  const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+  useAlertRowSelection("prices", rowIds, selectedIdx, setSelectedIdx);
 
   // The store keeps the last checked price at a coarse cadence; while a
   // symbol streams the table shows its live price instead.
@@ -269,6 +269,8 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
   useEffect(() => {
     syncAlertQuoteStream();
   }, [liveSymbolsKey]);
+  // A listing longer than the column (MUV2:XETRA) shows whole where the pane is wider than the table.
+  const columns = useTickerColumn(setColumns, rows, alertRowListing, width, "symbol");
   const displayRows = useMemo(() => rows.map((alert) => {
     if (alert.metric) {
       const error = metricAvailabilityError(alert) ?? alert.lastCheckError;
@@ -358,6 +360,12 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     if (selected?.status === "triggered") rearmAlert(selected.id);
   }, [rearmAlert, rows, selectedIdx]);
 
+  // A rule that went off offers its next level: Add Alert's form on its listing, kind and condition, the level to type.
+  const nextLevel = useMemo(() => selectedRule?.status === "triggered" ? levelRuleNextLevel(selectedRule) : null, [selectedRule]);
+  const setNextLevel = useCallback(() => {
+    if (nextLevel) openPluginCommandForm(nextLevel.commandId, nextLevel.values, { notify }, nextLevel.focus);
+  }, [nextLevel, notify]);
+
   const editSelectedAlert = useCallback(() => {
     const selected = rows[selectedIdx];
     if (!selected) return;
@@ -404,6 +412,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       ? [{ id: "store-error", parts: [{ text: storeError, tone: "warning" as const }] }]
       : [],
     hints: [
+      // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
+      ...(rows[selectedIdx]?.status === "triggered"
+        ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: rearmSelectedAlert }]
+        : []),
+      ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
       { id: "add", key: "a", label: "dd alert", onPress: startAddAlert },
       ...alertViewHints(selectedTarget, openTarget),
       {
@@ -420,14 +433,13 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
         onPress: deleteSelectedAlert,
         disabled: rows.length === 0,
       },
-      ...(rows[selectedIdx]?.status === "triggered"
-        ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: rearmSelectedAlert }]
-        : []),
     ],
   }), [
     deleteSelectedAlert,
     editSelectedAlert,
     rearmSelectedAlert,
+    nextLevel,
+    setNextLevel,
     selectedTarget,
     openTarget,
     rows,
@@ -455,12 +467,12 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
     if (detailOpen) detailAlertId.current = rows[selectedIdx]?.id ?? null;
   }, [detailOpen, selectedIdx]);
 
-  // The footer hints bind a, e, d and m; `n` is a second key for adding.
+  // The footer hints bind a, e, d and m, and `n` on a rule that went off; on any other row `n` is a second key for adding.
   const handleTableKeyDown = useCallback((event: DataTableKeyEvent) => {
-    if (!isPlainKey(event, "n")) return false;
+    if (!isPlainKey(event, "n") || nextLevel) return false;
     startAddAlert();
     return true;
-  }, [startAddAlert]);
+  }, [nextLevel, startAddAlert]);
 
   const renderCell = useCallback((
     alert: AlertRule,
@@ -545,7 +557,7 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       sortColumnId={null}
       sortDirection="asc"
       getItemKey={(alert) => alert.id}
-      // Enter opens the alert; `m` re-arms a triggered one.
+      // Enter opens the alert; `m` re-arms a triggered one and `n` sets its next level.
       onActivate={(alert) => {
         detailAlertId.current = alert.id;
         setDetailOpen(true);
@@ -555,7 +567,11 @@ function PriceAlertsPane({ focused, width, height }: PaneProps) {
       status={displayRows.length === 0 && storeError ? { error: storeError, subject: "price alerts" } : undefined}
       emptyStateTitle="No alerts"
       emptyContent={
-        <PaneStatusBody empty emptyTitle="No alerts" actions={<Button label="Add alert" compact onPress={startAddAlert} />} />
+        <PaneStatusBody empty emptyTitle="No alerts" actions={<>
+          <Button label="Add alert" compact onPress={startAddAlert} />
+          {/* A few names the user holds or watches, each opening Add alert's form on that listing. */}
+          <AlertStarterButtons kind="price" />
+        </>} />
       }
       showHorizontalScrollbar={showHorizontalScrollbar}
     />

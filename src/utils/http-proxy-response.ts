@@ -26,6 +26,13 @@ interface HttpProxyRequestInit {
   bodyBase64?: string;
   redirect?: "follow" | "error" | "manual";
   timeoutMs?: number;
+  /**
+   * Send it on a connection of its own, not one kept open from an earlier
+   * request: what `keepalive: false` asks of Bun's fetch. The retry of a read
+   * that got no answer, and the check that the service answers at all, may
+   * otherwise go out on the connection that went quiet.
+   */
+  freshConnection?: boolean;
 }
 
 export interface HttpProxyRequestEnvelope {
@@ -122,6 +129,7 @@ export async function toRequestEnvelope(
       ...await serializeBody(init?.body),
       redirect: init?.redirect,
       timeoutMs,
+      ...(init?.keepalive === false ? { freshConnection: true } : {}),
     },
   };
 }
@@ -134,6 +142,8 @@ export interface ProxiedRequestInit {
   redirect?: "follow" | "error" | "manual";
   /** Positive and finite when present; each proxy applies its own ceiling. */
   timeoutMs?: number;
+  /** Present only when the envelope asked for a connection of its own (`HttpProxyRequestInit.freshConnection`). */
+  freshConnection?: true;
 }
 
 /** Server half: reads an envelope's `init` without trusting its shape. */
@@ -165,6 +175,7 @@ export function readRequestInit(raw: unknown): ProxiedRequestInit {
     timeoutMs: typeof init.timeoutMs === "number" && Number.isFinite(init.timeoutMs) && init.timeoutMs > 0
       ? init.timeoutMs
       : undefined,
+    ...(init.freshConnection === true ? { freshConnection: true as const } : {}),
   };
 }
 

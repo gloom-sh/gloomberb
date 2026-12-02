@@ -137,6 +137,7 @@ import { groupIdOfRowKey, groupRowKey } from "../../../../components/ticker/list
 import { withoutWatchlistGroupSymbols } from "../../../../portfolio/watchlist-groups";
 import { scheduleConfigSave } from "../../../../state/config-save-scheduler";
 import { buildWatchlistTableGroups, toggleCollapsedGroup, useWatchlistGroupActions, type CollapsedGroup } from "./groups";
+import { useCollectionEarningsMenu } from "./earnings-calendar";
 
 /** Columns that need the portfolio's total. */
 const ALLOCATION_COLUMN_IDS = new Set(["weight", "drift", "trade", "trade_value"]);
@@ -625,8 +626,9 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     }));
   }, [activeSort.columnId, activeSort.direction, setSortPreference]);
 
-  const openTickerFloating = useCallback((symbol: string, options?: { newPane?: boolean }) => {
-    activateTicker(symbol, { floating: true, newPane: options?.newPane });
+  // A row opens the listing it shows: AAA held on ASX under its bare key is that fund, not the US one typed AAA means.
+  const openTickerFloating = useCallback((ticker: TickerRecord, options?: { newPane?: boolean }) => {
+    activateTicker(ticker.metadata.ticker, { floating: true, newPane: options?.newPane, exchange: ticker.metadata.exchange });
   }, [activateTicker]);
 
   const toggleViewMode = useCallback(() => {
@@ -639,7 +641,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     flushCursorSymbol(ticker.metadata.ticker);
     const perpetual = perpetualListing(ticker.metadata.ticker, ticker.metadata.exchange);
     if (perpetual) openPerpMarket(perpetual.marketId);
-    else openTickerFloating(ticker.metadata.ticker);
+    else openTickerFloating(ticker);
   }, [flushCursorSymbol, openPerpMarket, openTickerFloating]);
   const handleTickerAdded = useCallback((symbol: string) => {
     setCursorSymbol(symbol, { immediate: true });
@@ -647,7 +649,7 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
 
   const openTickerInNewPane = useCallback((ticker: TickerRecord) => {
     flushCursorSymbol(ticker.metadata.ticker);
-    openTickerFloating(ticker.metadata.ticker, { newPane: true });
+    openTickerFloating(ticker, { newPane: true });
   }, [flushCursorSymbol, openTickerFloating]);
 
   // `c` (cash), `d` (delete), and `s` (table or grid) are footer hints, which
@@ -823,22 +825,32 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
     activePortfolio: currentPortfolio,
     onImported: setCurrentCollectionId,
   });
-  // An empty manual book of the user's own, once setup is done (setup has its own ways in, and its coach floats
-  // over a live PF), offers in its body the same file import and, where this app can add a broker, a broker's
-  // holdings. Watchlists, broker and team books and a book with holdings keep the plain empty state.
+  // A manual book of the user's own, once setup is done (setup has its own ways in, and its coach floats over a
+  // live PF), offers the file import and, where this app can add a broker, a broker's holdings: as buttons in its
+  // body while it is empty, in the pane menu once it holds positions. Watchlists and broker and team books keep the
+  // plain empty state and the file import alone.
   const setupDone = useAppSelector((state) => state.config.onboardingComplete === true && !state.config.onboardingProgress);
-  const offersImport = setupDone && removalCollection?.kind === "portfolio" && collectionTickers.length === 0;
-  const offersBroker = offersImport && brokerAddOffered(config.disabledPlugins);
+  const manualBook = setupDone && removalCollection?.kind === "portfolio";
+  const offersImport = manualBook && collectionTickers.length === 0;
+  const offersBroker = manualBook && brokerAddOffered(config.disabledPlugins);
   const emptyActions = offersImport ? (
     <>
       <Button label="Import CSV" onPress={positionsImport.start} />
       {offersBroker ? <Button label="Import from Broker" onPress={startBrokerAdd} /> : null}
     </>
   ) : undefined;
-  // The empty state's buttons are in the pane menu already, so the file import is not listed twice.
+  // The empty state's buttons are in the pane menu already, so neither import is listed twice.
   usePaneMenuItems("portfolio-list-import", () => offersImport ? null : [
     { id: "import-positions", label: t("Import Positions…"), onSelect: positionsImport.start },
-  ], [offersImport, positionsImport.start]);
+    ...(offersBroker ? [{ id: "import-from-broker", label: t("Import from Broker…"), onSelect: startBrokerAdd }] : []),
+  ], [offersBroker, offersImport, positionsImport.start]);
+  useCollectionEarningsMenu({
+    portfolio: currentPortfolio,
+    watchlist: currentWatchlist,
+    tickerCount: collectionTickers.length,
+    setupDone,
+    disabledPlugins: config.disabledPlugins,
+  });
 
   // The cursor row's perpetual, for the keyboard: the pane menu opens what clicking its cell opens. A row that is a
   // perpetual market opens its own, as Enter does.
@@ -898,9 +910,8 @@ export function PortfolioListPane({ focused, width, height }: PaneProps) {
       ...offlineBrokerFooter.asOf,
       ...summaryFooterInfo,
       ...offlineBrokerFooter.status,
-      // The delay clock beside the quotes' source and time; the FX note after it gives way first on a narrow row.
+      // The delay clock beside the quotes' source and date. Rates with nothing wrong are not said: a gap is a warning.
       ...(quoteDelay ? [quoteDelay] : []),
-      ...(fxStatusText && !fxWarning ? [{ id: "fx", parts: [{ text: `FX ${fxStatusText}`, tone: "muted" as const }] }] : []),
       ...(showsPerpetuals && perpetuals.stale ? [{ id: "perpetuals", parts: [{ text: "perpetuals stale", tone: "warning" as const }] }] : []),
     ],
     hints: [

@@ -2,10 +2,14 @@ import { useCallback } from "react";
 import type { PaneHint } from "../../../components";
 import type { PaneTemplateCreateOptions } from "../../../types/plugin";
 import { usePluginAppActions } from "../../runtime";
+import { usePluginRenderContext } from "../../runtime/context";
 import { RESEARCH_SEARCH_TEMPLATE_ID } from "../research-search/model";
 import { useOpenDescription } from "../shared/open-description";
 import { THIRTEENF_TEMPLATE_ID } from "../thirteenf/model";
+import { ALERTS_PLUGIN_ID } from "./constants";
 import type { EventAlertRule } from "./events";
+import { FIRED_LOG_KEY } from "./fired-log";
+import { firedRuleFromLog, openFiredRule } from "./fired-open";
 import type { AlertHistoryItem } from "./history";
 import { isResearchAlertKind, readResearchRule } from "./research-rules";
 import type { AlertRule } from "./types";
@@ -52,6 +56,7 @@ export function alertTarget(subject: AlertSubject): AlertTarget | null {
     // Any other release opens the economic calendar on its country.
     case "calendar_event": return pane("econ-calendar-pane", subject.country ? { arg: subject.country } : undefined);
     case "catalyst": return pane("catalysts-pane", symbol ? { symbol } : undefined);
+    case "disclosure": return pane("disclosures-pane", symbol ? { arg: symbol } : subject.country ? { arg: subject.country } : undefined);
     case "congress_trade": return pane("congress-trades-pane");
     case "thirteenf_filing": return pane(THIRTEENF_TEMPLATE_ID, subject.cik ? { arg: subject.cik } : undefined);
     case "news_keyword": if (!symbol) return pane(RESEARCH_SEARCH_TEMPLATE_ID, subject.keyword ? { arg: subject.keyword } : undefined); break;
@@ -75,7 +80,16 @@ export function eventRuleSubject(rule: EventAlertRule): AlertSubject {
     return { kind: rule.kind, symbol: config?.symbol, exchange: venue(config?.exchange), marketId: config?.marketId, event: config?.event, keyword: config?.keyword,
       ...config?.country ? { country: config.country } : {} };
   }
-  return { kind: rule.kind, ...(rule.target === "ticker" ? { symbol: rule.value } : rule.target === "fund" ? { cik: rule.value } : {}) };
+  return {
+    kind: rule.kind,
+    ...(rule.target === "ticker" || rule.target === "listing"
+      ? { symbol: rule.value }
+      : rule.target === "country"
+        ? { country: rule.value }
+        : rule.target === "fund"
+          ? { cik: rule.value }
+          : {}),
+  };
 }
 
 export const priceRuleSubject = (alert: AlertRule): AlertSubject => ({ kind: "price", symbol: alert.symbol, exchange: alert.exchange });
@@ -101,4 +115,20 @@ export function useOpenAlertTarget(): (target: AlertTarget) => void {
     if (target.kind === "description") openDescription(target.symbol, target.exchange);
     else createPaneFromTemplate(target.templateId, target.options);
   }, [createPaneFromTemplate, openDescription]);
+}
+
+/**
+ * Opens a fired alert a missed notice names by its rule's id, where its toast did: read from the log this device
+ * keeps of the alerts it fired, so one whose rule is deleted since still opens its listing.
+ */
+export function useOpenFiredAlert(): (ruleId: string) => void {
+  const openListing = useOpenDescription();
+  const { showPane } = usePluginAppActions();
+  const { runtime } = usePluginRenderContext();
+  return useCallback((ruleId: string) => {
+    openFiredRule(
+      { openListing, showPane },
+      firedRuleFromLog(runtime.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY), ruleId),
+    );
+  }, [openListing, runtime, showPane]);
 }

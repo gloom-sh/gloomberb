@@ -11,11 +11,12 @@ import type {
 } from "../../types/plugin";
 import { createPluginTeamState } from "../../plugins/team-state";
 import { bindPluginContextNamespaces } from "../../plugins/registry/plugin-state";
+import { setDiscoveredResearchTabs, type KnownResearchTab } from "../../plugins/registry/shared";
 import type { MarketContext } from "../types";
 import { createCommandPluginPersistence } from "../saved-copy-persistence";
 import type { PaneFunctionCatalog } from "./catalog";
 
-export interface PaneDiscoveryOptions {
+interface PaneDiscoveryOptions {
   getConfig: () => AppConfig;
   marketData?: DataProvider;
   tickerRepository?: TickerRepository;
@@ -39,18 +40,21 @@ function unavailable<T>(name: string): T {
  * exhaustively typed so additions to GloomPluginContext fail at compile time
  * instead of crashing `gloom catalog` at runtime.
  */
-export function createPaneDiscoveryContext(options: PaneDiscoveryOptions): GloomPluginContext & {
+function createPaneDiscoveryContext(options: PaneDiscoveryOptions): GloomPluginContext & {
   panes: Map<string, PaneDef>;
   paneTemplates: Map<string, PaneTemplateDef>;
+  researchTabs: Map<string, KnownResearchTab>;
 } {
   const panes = options.panes ?? new Map<string, PaneDef>();
   const paneTemplates = options.paneTemplates ?? new Map<string, PaneTemplateDef>();
   const brokers = options.brokers ?? new Map<string, BrokerAdapter>();
+  const researchTabs = new Map<string, KnownResearchTab>();
   return {
     ...buildDiscoveryContext({
       panes,
       paneTemplates,
       brokers,
+      researchTabs,
       getConfig: options.getConfig,
       marketData: options.marketData ?? unavailable<DataProvider>("Market data"),
       tickerRepository: options.tickerRepository ?? unavailable<TickerRepository>("The ticker repository"),
@@ -58,6 +62,7 @@ export function createPaneDiscoveryContext(options: PaneDiscoveryOptions): Gloom
     }),
     panes,
     paneTemplates,
+    researchTabs,
   };
 }
 
@@ -65,6 +70,7 @@ function buildDiscoveryContext({
   panes,
   paneTemplates,
   brokers,
+  researchTabs,
   getConfig,
   marketData,
   tickerRepository,
@@ -73,6 +79,7 @@ function buildDiscoveryContext({
   panes: Map<string, PaneDef>;
   paneTemplates: Map<string, PaneTemplateDef>;
   brokers: Map<string, BrokerAdapter>;
+  researchTabs: Map<string, KnownResearchTab>;
   getConfig: () => AppConfig;
   marketData: DataProvider;
   tickerRepository: TickerRepository;
@@ -93,7 +100,8 @@ function buildDiscoveryContext({
     registerBroker: (broker) => { brokers.set(broker.id, broker); },
     getBrokerAdapter: (brokerType) => brokers.get(brokerType) ?? null,
     registerCapability: () => {},
-    registerTickerResearchTab: () => {},
+    // Kept by id and names only, so `--tab` is checked before a pane opens (knownResearchTabs).
+    registerTickerResearchTab: (tab) => { researchTabs.set(tab.id, { id: tab.id, name: tab.name, otherNames: Object.values(tab.instrumentNames ?? {}) }); },
     registerShortcut: () => {},
     registerTickerAction: () => {},
     registerContextMenuProvider: () => {},
@@ -168,7 +176,7 @@ export async function createPaneCatalog(context: MarketContext, plugins: GloomPl
   const previousResolver = context.resolveBroker;
   const resolveBroker = (brokerType: string) => brokers.get(brokerType) ?? null;
   context.resolveBroker = resolveBroker;
-  const { panes, paneTemplates, ...discoveryContext } = createPaneDiscoveryContext({
+  const { panes, paneTemplates, researchTabs, ...discoveryContext } = createPaneDiscoveryContext({
     getConfig: () => context.config,
     marketData: context.dataProvider,
     tickerRepository: context.store,
@@ -192,6 +200,7 @@ export async function createPaneCatalog(context: MarketContext, plugins: GloomPl
     // A plugin that keeps its persistence past dispose must not reach a store the command closes.
     for (const persistence of persistences.splice(0)) persistence.release();
     brokers.clear();
+    setDiscoveredResearchTabs([]);
     if (context.resolveBroker === resolveBroker) context.resolveBroker = previousResolver;
     if (failure) throw failure;
   };
@@ -216,5 +225,6 @@ export async function createPaneCatalog(context: MarketContext, plugins: GloomPl
     try { destroy(); } catch { /* Intentional ignore: Preserve the setup error after attempting every disposer. */ }
     throw error;
   }
+  setDiscoveredResearchTabs([...researchTabs.values()]);
   return { panes, paneTemplates, destroy };
 }

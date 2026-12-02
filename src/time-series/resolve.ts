@@ -57,7 +57,9 @@ import { currencySeries } from "./currency-conversion";
 import {
   bufferPriceComparison,
   clipPriceComparison,
+  closedPartialComparisonDays,
   comparisonSplitAssessment,
+  eligibleComparisonSeries,
   observationDate,
   priceComparisonBoundsForSeries,
   priceComparisonSeriesIds,
@@ -65,8 +67,9 @@ import {
   priceLevelsNotice,
   type PriceComparison,
 } from "./price-comparison";
-import { chartQuoteOverrideKeyForSource } from "./live-quotes";
-import { coinLegsAtSessionClose } from "./coin-session-close";
+import { chartBellPairOf, chartQuoteOverrideKeyForSource } from "./live-quotes";
+import { coinLegsAtSessionClose, isRoundTheClockLeg } from "./coin-session-close";
+import { reconcileUsDailyClose } from "./session-bar";
 import { chartSeriesSourceKey, uncoveredCapabilityMessage } from "../capabilities/chart-series";
 import { rememberSeedListingFacts } from "./parsed-history-cache";
 import {
@@ -367,6 +370,9 @@ async function resolveChartSpecPass(
   const referenceNow = sources.now ?? new Date(resolutionStartedAt);
   const liveTails = new Map<string, LiveTailRequest>();
   const comparedSeriesIds = new Set(priceComparisonSeriesIds(spec) ?? []);
+  const comparisonReturnTransforms = new Map<string, (
+    series: ResolvedSeries, resolution: ManualChartResolution | undefined, now: number,
+  ) => Promise<ResolvedSeries>>();
   const initialVisibleBounds = requestedBounds(spec, referenceNow);
 
   const loadFinancials = (source: Extract<ChartSeriesSpec["source"], { kind: "security" }>) => {
@@ -1020,13 +1026,16 @@ async function resolveChartSpecPass(
         // quote cannot establish the price basis of independent bond history.
         // Comparison endpoints also retain source history: a streamed quote
         // could otherwise update only one leg within a shared weekly bar.
-        merged = { ...mergeHistory(merged, history.points, undefined, observationNow,
+        const comparisonHistory = liveBarResolution === "1d" && comparedSeriesIds.has(seriesSpec.id)
+          ? reconcileUsDailyClose(history.points, merged.quote, { now: observationNow,
+            venue: resolvedSource.instrument.exchange, assetCategory: quoteMetadata?.instrumentType })
+          : history.points;
+        merged = { ...mergeHistory(merged, comparisonHistory, undefined, observationNow,
           liveBarResolution ?? undefined, resolvedSource.instrument.exchange,
           liveBarResolution != null && !comparedSeriesIds.has(seriesSpec.id), resolvedSource.instrument.instrument?.secType,
-          marketField && history.accumulationKey
-            ? { bars: cache.liveBarsFor(history.accumulationKey), since: sources.liveSince, session: history.session,
-              extendedHours: history.extendedHours === true }
-            : undefined),
+          { bars: marketField && history.accumulationKey ? cache.liveBarsFor(history.accumulationKey) : undefined,
+            since: sources.liveSince, session: history.session, extendedHours: history.extendedHours === true,
+            bellPair: marketField ? chartBellPairOf(quoteOverride) : undefined }),
           priceHistoryResolution: history.resolution, priceHistoryRequestKey: history.requestKey,
           priceHistorySession: history.session, priceHistorySourceKey: history.sourceKey };
       }
@@ -1048,7 +1057,8 @@ async function resolveChartSpecPass(
       // Keep provider history separate from quote-extended display bars. A live
       // mark is not a daily closing observation, including on snapshot replay.
       const historical = history ? { ...merged, priceHistory: history.points } : merged;
-      sources.onSecurityData?.(resolvedSpec, dailyValuation || history?.session || realizedVolInputs.has(seriesSpec.id) ? historical : sourceBars, history !== null);
+      sources.onSecurityData?.(resolvedSpec, dailyValuation || history?.session || comparedSeriesIds.has(seriesSpec.id)
+        || realizedVolInputs.has(seriesSpec.id) ? historical : sourceBars, history !== null);
       const forwardEps = (forwardPE || source.fieldId === "valuation.realizedNtmPE") ? merged.epsEstimates : undefined;
       const estimateCurrency = forwardEps?.currency ?? merged.financialCurrency;
       const valuationDates = !historyPricedValuation || !sources.loadFxCloses ? [] : forwardEps ? [
@@ -1080,21 +1090,30 @@ async function resolveChartSpecPass(
       if (returnHistory?.note) base.returnRollNote = returnHistory.note;
       let result = builtBars ? withBuiltBarSize(base, builtBars) : base;
       if (comparedSeriesIds.has(seriesSpec.id)) nativeComparisonSeries.set(seriesSpec.id, result);
-      if (spec.viewport.totalReturn === true && totalReturnFieldId(source.fieldId)) {
-        const outcome = await totalReturnSeries(result, () => loadDistributions(resolvedSource),
-          merged.quote?.currency || quoteMetadata?.currency, referenceNow);
-        result = outcome.series;
-        if (outcome.notice) warnings.push(`${instrumentLabel(resolvedSource)}: ${outcome.notice}`);
-      }
-      // A chart in one currency converts each price at its day's FX close, after any distributions are reinvested in the listing's own.
-      const targetCurrency = spec.viewport.currency;
-      if (targetCurrency && totalReturnFieldId(source.fieldId)) {
-        const converted = await currencySeries(result, {
-          target: targetCurrency, priceCurrency: merged.quote?.currency || quoteMetadata?.currency,
-          loadCloses: sources.loadFxCloses, dayOf: (point) => observationDate(point.date.getTime(), result),
-        });
-        result = converted.series;
-        if (converted.notice) warnings.push(`${instrumentLabel(resolvedSource)}: ${converted.notice}`);
+      if (totalReturnFieldId(source.fieldId) && (spec.viewport.totalReturn === true || spec.viewport.currency)) {
+        const applyReturns = async (series: ResolvedSeries, cadence?: ManualChartResolution, now = +referenceNow) => {
+          const priceCurrency = merged.quote?.currency || quoteMetadata?.currency;
+          if (spec.viewport.totalReturn === true) {
+            const { symbol, exchange } = resolvedSource.instrument;
+            const unavailable = cadence === "1d" ? closedPartialComparisonDays(series, cadence, symbol, now, exchange) : undefined;
+            const outcome = await totalReturnSeries(series, () => loadDistributions(resolvedSource), priceCurrency, referenceNow, unavailable);
+            series = outcome.series;
+            if (outcome.notice) warnings.push(`${instrumentLabel(resolvedSource)}: ${outcome.notice}`);
+          }
+          // Convert at the day's FX close after reinvesting in the listing's currency.
+          if (spec.viewport.currency) {
+            const converted = await currencySeries(series, {
+              target: spec.viewport.currency, priceCurrency,
+              loadCloses: sources.loadFxCloses, dayOf: (point) => observationDate(point.date.getTime(), series),
+            });
+            series = converted.series;
+            if (converted.notice) warnings.push(`${instrumentLabel(resolvedSource)}: ${converted.notice}`);
+          }
+          return series;
+        };
+        if (comparedSeriesIds.has(seriesSpec.id) && spec.viewport.totalReturn === true) {
+          comparisonReturnTransforms.set(seriesSpec.id, applyReturns);
+        } else result = await applyReturns(result);
       }
       if (marketField && history?.historyStart !== undefined && Number.isFinite(history.historyStart)) {
         result.historyStart = new Date(history.historyStart);
@@ -1141,6 +1160,15 @@ async function resolveChartSpecPass(
   }));
 
   let rawSeries = loaded.filter((entry): entry is ResolvedSeries => !!entry);
+  const marketCadences = () => new Set(rawSeries.filter((entry) => entry.observationKind === "market" && entry.points.length > 0)
+    .map((entry) => entry.historyResolution));
+  const comparisonNow = () => +referenceNow + Math.max(0, Date.now() - resolutionStartedAt);
+  const returnEligibilityTime = comparisonReturnTransforms.size ? comparisonNow() : undefined;
+  if (returnEligibilityTime !== undefined) {
+    const cadences = marketCadences();
+    const cadence = cadences.size === 1 ? [...cadences][0] ?? undefined : undefined;
+    rawSeries = await Promise.all(rawSeries.map((entry) => comparisonReturnTransforms.get(entry.id)?.(entry, cadence, returnEligibilityTime) ?? entry));
+  }
   const statementTarget = spec.viewport.currency;
   if (statementTarget && sources.loadStatementCurrency) {
     const statements = new Set(spec.series.filter(({ source }) => source.kind === "security" && source.fieldId.startsWith("fundamental.")).map(({ id }) => id));
@@ -1181,8 +1209,8 @@ async function resolveChartSpecPass(
     : firstRaw;
   // A panned day keeps its reference line; an authored date window has no latest session.
   const sessionView = spec.viewport.range === "1D" && !explicitBounds(spec)
-    ? latestSessionView(primaryRaw, rawSeries.filter((entry) => entry.observationKind === "market"),
-      extendedHistories.has(primaryRaw?.id ?? ""), quoteReferences.get(primaryRaw?.id ?? ""))
+    ? latestSessionView(primaryRaw, rawSeries,
+      extendedHistories.has(primaryRaw?.id ?? ""), quoteReferences.get(primaryRaw?.id ?? ""), +referenceNow)
     : null;
   const dailyValuationView = spec.series.filter((entry) => entry.visible !== false);
   const shortDailyValuation = !hasExplicitWindow && (spec.viewport.range === "1D" || spec.viewport.range === "1W")
@@ -1212,8 +1240,7 @@ async function resolveChartSpecPass(
     const index = rawSeries.indexOf(primaryRaw);
     rawSeries[index] = withPriorClose(primaryRaw, sessionView.priorClose);
   }
-  const servedCadences = new Set(rawSeries.filter((entry) => entry.observationKind === "market" && entry.points.length > 0)
-    .map((entry) => entry.historyResolution));
+  const servedCadences = marketCadences();
   const commonCadence = servedCadences.size === 1 ? [...servedCadences][0] : undefined;
   // A series served in other bars than the chart's (a source that did not answer for 5-minute bars, then
   // answered daily ones) says so, so its line is not read in the bars the others are in.
@@ -1227,15 +1254,30 @@ async function resolveChartSpecPass(
   }
   const resolution = commonCadence ?? undefined;
   const comparisonResolution = resolution ?? "auto";
-  const comparisonOptions = { preset: hasExplicitWindow ? null : spec.viewport.range, now: referenceNow.getTime() + Math.max(0, Date.now() - resolutionStartedAt) };
-  let priceComparison = resolvePriceComparison(spec, rawSeries, bounds, comparisonResolution, requestBounds ? null : spec.viewport.dateWindow, comparisonOptions);
+  const comparisonOptions = { preset: hasExplicitWindow ? null : spec.viewport.range, now: returnEligibilityTime ?? comparisonNow() };
+  const comparisonWindow = requestBounds ? null : spec.viewport.dateWindow;
+  let priceComparison = resolvePriceComparison(spec, rawSeries, bounds, comparisonResolution, comparisonWindow, comparisonOptions);
   // A coin compared in daily closes with a listing that closes each day is measured at that close when its hourly bars reach.
-  const timed = sources.dataProvider && comparisonResolution === "1d"
-    ? await coinLegsAtSessionClose(priceComparison, rawSeries, sources.dataProvider, comparisonOptions.now) : null;
-  if (timed?.timing.atSessionClose.size) {
-    rawSeries.splice(0, rawSeries.length, ...timed.series);
-    priceComparison = resolvePriceComparison(spec, rawSeries, bounds, comparisonResolution, requestBounds ? null : spec.viewport.dateWindow,
-      { ...comparisonOptions, atSessionClose: timed.timing.atSessionClose, closedEnds: timed.timing.closedEnds });
+  const comparisonProvider = sources.dataProvider;
+  if (comparisonProvider && priceComparison && comparisonResolution === "1d"
+    && rawSeries.some((entry) => comparedSeriesIds.has(entry.id) && isRoundTheClockLeg(entry))) {
+    const candidate = resolvePriceComparison(spec, rawSeries, bounds, comparisonResolution, comparisonWindow,
+      { ...comparisonOptions, sampleCoinClose: true });
+    const sampleComparison = async (selection: PriceComparison | null) => {
+      const timed = await coinLegsAtSessionClose(selection, rawSeries, comparisonProvider, comparisonOptions.now);
+      if (!timed?.samples.size) return null;
+      const comparison = resolvePriceComparison(spec, timed.series, bounds, comparisonResolution, comparisonWindow,
+        { ...comparisonOptions, sessionCloseSamples: timed.samples });
+      return comparison?.sourceBounds ? { comparison, series: timed.series } : null;
+    };
+    let timed = await sampleComparison(candidate);
+    if (!timed && candidate?.end !== priceComparison.end) {
+      timed = await sampleComparison(priceComparison);
+    }
+    if (timed) {
+      rawSeries.splice(0, rawSeries.length, ...timed.series);
+      priceComparison = timed.comparison;
+    }
   }
   const splitAssessment = priceComparison?.legs
     ? await assessComparedSplits(spec, priceComparison, nativeComparisonSeries, loadDistributions, comparisonOptions.now) : null;
@@ -1243,13 +1285,14 @@ async function resolveChartSpecPass(
   if (priceComparison && splitAssessment?.dropped.length) {
     priceComparison = { ...priceComparison, dropped: [...priceComparison.dropped ?? [], ...splitAssessment.dropped] };
   }
-  const comparedBounds = comparisonDisplayBounds(bounds, priceComparison);
+  const comparedBounds = comparisonDisplayBounds(bounds, priceComparison, !hasExplicitWindow && !requestBounds && spec.viewport.range === "1D");
   const displayBounds = spec.viewport.dateWindow?.endAtLatestObservation && !requestBounds
     ? endAtNewestObservation(comparedBounds, rawSeries) : comparedBounds;
   const comparisonBounds = priceComparison && priceComparison.start !== null
     ? priceComparison : bounds;
   const baseSeries = rawSeries
     .filter((entry) => visibleSeriesIds.has(entry.id))
+    .map((entry) => eligibleComparisonSeries(entry, priceComparison))
     .map((entry) => prepareBaseSeriesForStudies(entry, priceComparisonBoundsForSeries(entry, priceComparison) ?? comparisonBounds, false, priceComparison ? undefined : requestVisibleBounds));
   // Studies run over the same loaded history their base series carries. Clipping
   // them to the requested window instead left a study with no observations

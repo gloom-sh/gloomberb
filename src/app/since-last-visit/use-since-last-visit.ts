@@ -42,7 +42,7 @@ const OFF_FUNCTION = "LASTVISIT-OFF";
 const SINCE_LAST_VISIT_OFF_MESSAGE = "Since Last Visit is off. Turn it on again from the command bar: Since Last Visit.";
 
 /** Who is signed in, as the visit is kept for: the API client unless a test says otherwise. */
-export interface VisitAccountSource {
+interface VisitAccountSource {
   subscribe(listener: () => void): () => void;
   currentId(): string | null;
 }
@@ -274,10 +274,11 @@ export function useSinceLastVisit({
   }, [notify, setEnabled]);
 
   const openTicker = useInlineTickerOpener();
+  // A chip is one of the user's own rows: it opens the listing the row is (AAA held on ASX).
   const open = useCallback((move: VisitMove) => {
     recordFunctionOpen({ shortcut: OPENED_FUNCTION, externalPluginId: null });
-    openTicker(move.symbol);
-  }, [openTicker]);
+    openTicker(move.symbol, getState().tickers.get(move.symbol)?.metadata.exchange);
+  }, [getState, openTicker]);
 
   const noteShown = useCallback(() => {
     if (countedShown.current) return;

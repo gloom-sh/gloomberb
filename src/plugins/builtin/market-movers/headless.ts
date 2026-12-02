@@ -18,6 +18,7 @@ import type { HeadlessPaneColumn } from "../../../types/headless";
 import { isSessionTab, resolveSide } from "./session";
 import { hasPartialFloat, minFloatShares, normalizeMinFloat, PARTIAL_FLOAT_NOTE } from "./min-float";
 import { savedCopyMark } from "../../../data/saved-copies";
+import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../api-client/plan-rules";
 import { SESSION_PART, US_LIST_VENUE } from "./footer";
 
 const rowPrice = (value: unknown, row: Record<string, unknown>) => formatMoverPrice(typeof value === "number" ? value : null, typeof row.currency === "string" ? row.currency : "", moverReferencePrice(row as unknown as MarketMoverRow));
@@ -43,6 +44,8 @@ const COLUMNS: HeadlessPaneColumn[] = [
 const extendedColumn = (session: ExtendedSession): HeadlessPaneColumn => extendedPriceColumn(
   session,
   (value, row) => `${rowPrice(value, row)} ${percent(row.extendedChangePercent)}`,
+  // The text report says when the print was observed, as `quote` does; exports keep the figures.
+  { withTimeInText: true },
 );
 
 const SESSION_VOLUME: Record<CloudSessionMoversCategory, string> = {
@@ -69,7 +72,7 @@ function sessionColumns(view: CloudSessionMoversCategory) {
 
 const FLOAT_COLUMN: HeadlessPaneColumn = { key: "floatShares", header: "Float", align: "right", format: compact };
 
-export interface MarketMoversHeadlessDependencies {
+interface MarketMoversHeadlessDependencies {
   load(
     args: HeadlessPaneLoadArgs,
     tab: ScreenerTabId,
@@ -95,7 +98,7 @@ const defaultDependencies: MarketMoversHeadlessDependencies = {
   loadSession: (view, side, minFloat) => loadSessionMovers(view, side, { minFloat }),
 };
 
-export function createMarketMoversHeadless(
+function createMarketMoversHeadless(
   dependencies: MarketMoversHeadlessDependencies = defaultDependencies,
 ): HeadlessPaneDefinition<"rows"> {
   return {
@@ -146,7 +149,7 @@ export function createMarketMoversHeadless(
           // A Pro account's list is the live board; the free one says it is delayed. Once its session is over, the
           // list is dated by that session, `US trading day Fri 20 Nov 2026 pre-market`, not by when it was read.
           freshness: {
-            ...(payload.access === "delayed" ? {} : { status: "live" as const }),
+            ...(payload.access === "delayed" ? { delayMinutes: payload.delayMinutes ?? CLOUD_QUOTE_DELAY_MINUTES } : { status: "live" as const }),
             ...(payload.phase === "closed" ? { sessionList: { exchange: US_LIST_VENUE, ...(payload.session ? { session: payload.session } : {}), ...(SESSION_PART[tab] ? { part: SESSION_PART[tab] } : {}) } } : {}),
           },
         };
@@ -182,7 +185,8 @@ export function createMarketMoversHeadless(
         // which a Most Active row read from the day's stored snapshot (dated midnight) would otherwise set. Once the
         // market has shut it is the session the list shows, `US trading day Fri 20 Nov 2026 close`, as HM's is.
         freshness: {
-          ...(result.source === "cloud" ? { status: "live" as const } : {}),
+          // The free lists are the delayed ones, as far behind as the pane's clock says.
+          ...(result.source === "cloud" ? { status: "live" as const } : tab === "trending" ? {} : { delayMinutes: CLOUD_QUOTE_DELAY_MINUTES }),
           ...(result.asOf != null ? { asOf: result.asOf } : {}),
           sessionList: { exchange: US_LIST_VENUE },
         },

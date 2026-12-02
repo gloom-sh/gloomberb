@@ -36,10 +36,11 @@ import {
   withLocalVotes,
   type VoteFailure,
 } from "./model";
+import { RemoteUiShownScope } from "../../../remote/semantic-tree";
 
 /** The roadmap calls the pane makes; tests hand it their own. */
-export type RoadmapClient = Pick<typeof apiClient, "getRoadmap" | "setRoadmapVote">;
-export const RoadmapClientContext = createContext<RoadmapClient | null>(null);
+type RoadmapClient = Pick<typeof apiClient, "getRoadmap" | "setRoadmapVote">;
+const RoadmapClientContext = createContext<RoadmapClient | null>(null);
 
 type Row = SectionedRow<RoadmapItem>;
 type ColumnId = "title" | "blurb" | "votes" | "shipped";
@@ -281,9 +282,9 @@ export function RoadmapPane(props: PaneProps) {
         const active = value === view;
         return (
           <Box key={value} visible={active} height={bodyHeight} flexGrow={1} flexBasis={0} overflow="hidden" data-gloom-role="nested-pane-content">
-            <PaneFooterScope active={active}>
+            <RemoteUiShownScope shown={active}><PaneFooterScope active={active}>
               <View {...props} height={bodyHeight} focused={props.focused && active} />
-            </PaneFooterScope>
+            </PaneFooterScope></RemoteUiShownScope>
           </Box>
         );
       })}

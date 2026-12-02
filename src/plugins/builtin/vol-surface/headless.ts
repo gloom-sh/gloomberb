@@ -24,6 +24,8 @@ import { optionsClosedText, usOptionsReopen } from "../shared/volatility/live-se
 import { surfaceQuoteCoverage, uncleanSurfaceDetail, uncleanSurfaceTitle } from "./quote-coverage";
 import { loadIvHistory, loadSurfaceDates } from "../iv-history/client";
 import { logFailure } from "../../../utils/log-failure";
+import { CLOUD_QUOTE_DELAY_MINUTES } from "../../../api-client/plan-rules";
+import { surfaceFeedFreshness } from "./live";
 import {
   expiryFeedFields, expiryStamp, expiryStampText, formatIv, formatPrice, formatVolPoints, HIDDEN_SLOPE_TEXT, HIDDEN_YIELD_TEXT, selectSurfaceExpiry, surfaceForwardRow, surfaceSkewRow,
   surfaceExpiryGaps, surfaceSettlementTime, surfaceSmileRows, surfaceSpotBasisLabel, surfaceTermAtmLabel, surfaceTermRows, surfaceThirtyDayAtm, TERM_SLOPE_MIN_DAYS,
@@ -89,9 +91,8 @@ function smileSections(snapshot: SurfaceSnapshot, requested: number | null): {
   const expiry = selectSurfaceExpiry(snapshot, requested);
   // An unlisted request is already an error naming the listed dates.
   if (!expiry) return { sections: [], errors: requested == null ? ["No expiry loaded"] : [] };
-  // The quotes are one chain's, so its observation dates the report.
-  const freshness: HeadlessPaneFreshness = { asOf: expiry.asOf, ...expiry.stale ? { status: "stale" as const }
-    : expiry.dataSource ? { status: expiry.dataSource } : {}, ...expiry.delayMinutes ? { delayMinutes: expiry.delayMinutes } : {} };
+  // The quotes are one chain's, so its observation dates the report, as the pane's smile is dated.
+  const freshness = surfaceFeedFreshness({ expiries: [expiry] }, CLOUD_QUOTE_DELAY_MINUTES) ?? undefined;
   if (!expiry.fit || expiry.points.length < 2) {
     return { sections: [], freshness, errors: [`${expiryStamp(expiry.expiration)}: no clean quoted smile`] };
   }
@@ -178,7 +179,7 @@ function skewSection(snapshot: SurfaceSnapshot): HeadlessBundleSection {
  * the change on the day before's close, the year's range and the surface's
  * own 30-day IV at the forward, which DVOL is read against.
  */
-export function dvolSection(dvol: DvolPayload, snapshot: SurfaceSnapshot | null): HeadlessBundleSection {
+function dvolSection(dvol: DvolPayload, snapshot: SurfaceSnapshot | null): HeadlessBundleSection {
   const rows = dvol.observations;
   const latest = dvol.latest ?? (rows.at(-1) ? { value: rows.at(-1)!.value, at: `${rows.at(-1)!.date}T00:00:00.000Z` } : null);
   const today = latest?.at.slice(0, 10);
@@ -196,7 +197,7 @@ export function dvolSection(dvol: DvolPayload, snapshot: SurfaceSnapshot | null)
       formatted: `${Math.min(...year).toFixed(2)} to ${Math.max(...year).toFixed(2)}` }] : []),
     { key: "atm30", label: "30D IV at the forward", value: atm, formatted: atmPoints == null ? MISSING_VALUE
       : `${atmPoints.toFixed(2)}, ${signed(dvolGap(latest?.value, atmPoints))} vs DVOL` },
-    { key: "series", label: "Chart", value: `CAP:${dvolSeriesId(dvol.currency)}`, formatted: `gloomberb fn G CAP:${dvolSeriesId(dvol.currency)}` },
+    { key: "series", label: "Chart", value: `CAP:${dvolSeriesId(dvol.currency)}`, formatted: `gloom fn G CAP:${dvolSeriesId(dvol.currency)}` },
   ] };
 }
 
@@ -326,6 +327,7 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
       .filter((at): at is number => at != null);
     const savedCopy = <T>(value: T) => savedAts.length ? servedFromSavedCopy(value, Math.min(...savedAts)) : value;
     const settles = surfaceSettlementTime(snapshot);
+    const liveFeed = snapshot.stored ? null : surfaceFeedFreshness(snapshot, CLOUD_QUOTE_DELAY_MINUTES);
     // A live chain with no expiry fitted leads with its quotes, as the pane does: what failed the cleaning. Outside
     // the US options session it adds whether a stored close stands in, when options reopen and IV30 at the last
     // close, and promises no surface at the open. A coin's options trade around the clock.
@@ -367,8 +369,10 @@ export const volSurfaceHeadless: HeadlessPaneDefinition<"bundle"> = {
           + "it weights every strike, so it sits above the IV at the forward when the wings are bid."] : [],
         ...tab === "skew" ? SKEW_NOTES : [], ...readings.length ? EVENT_NOTES : [], ...events?.notes ?? []] } : {}),
       // A stored close is dated by its session, whichever view prints it.
+      // A live surface is dated by its oldest loaded expiry, as the pane dates it on every view but the smile.
       ...(stored ? { freshness: storedSurfaceFreshness(stored.sessionDate) }
-        : smile?.freshness ? { freshness: smile.freshness } : {}),
+        : smile ? smile.freshness ? { freshness: smile.freshness } : {}
+          : liveFeed ? { freshness: liveFeed } : {}),
       metadata: savedCopy({ ...snapshot, ...quote ? { underlyingQuote: quote } : {}, unit: "decimal annualized IV", methodology: "docs/research-data.md#shared-volatility-calculations",
         ...dvol && !(dvol instanceof Error) ? { dvol: { currency: dvol.currency, venue: dvol.venue, latest: dvol.latest, unit: "vol points",
           series: `CAP:${dvolSeriesId(dvol.currency)}` } } : {} }),

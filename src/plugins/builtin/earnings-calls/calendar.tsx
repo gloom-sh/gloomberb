@@ -28,11 +28,13 @@ import { useAgeClock, useAutoRefresh } from "../../../react/auto-refresh";
 import { colors } from "../../../theme/colors";
 import { TextAttributes } from "../../../ui";
 import { useSearchUpRootKeyDown } from "../../../components/input-search-bar";
+import { useTickerColumn } from "../shared/column-fit";
 import { usePluginPaneState } from "../../runtime";
 import { newYorkToday } from "../earnings/board-model";
 import { ProWall, SignInWall } from "../cloud/auth-actions";
 import { cachedUpcomingCalls, calendarAway, loadUpcomingCalls, statusOf, upcomingCutNotice, type UpcomingCallsResult } from "./data";
 import { callPeriod, callPeriodMayBeBlank } from "./format";
+import { CALLS_LOCK } from "./lock-note";
 import {
   calendarDays,
   calendarSections,
@@ -79,6 +81,7 @@ const SORTABLE: Partial<Record<CalendarColumnId, CalendarSort["column"]>> = {
   ticker: "ticker", company: "company", local: "time", newYork: "time",
 };
 
+const callTicker = (call: CloudEarningsCallPayload) => call.ticker;
 export function calendarColumns(width: number, { localClock }: { localClock: boolean }): CalendarColumn[] {
   const fixed = (list: CalendarColumn[]) =>
     list.reduce((sum, column) => sum + (column.id === "company" ? 0 : tableColumnWidth(column)) + TABLE_COLUMN_GAP, 2);
@@ -101,7 +104,7 @@ export function calendarColumns(width: number, { localClock }: { localClock: boo
  * cannot tell a company that has not announced a time from a time the service
  * did not read: both arrive as a day alone, and are read as the former.
  */
-export function calendarCallCell(call: CloudEarningsCallPayload, column: CalendarColumn, now: number): DataTableCell {
+function calendarCallCell(call: CloudEarningsCallPayload, column: CalendarColumn, now: number): DataTableCell {
   // A call already over is shown and quieter, as a row that no longer applies is.
   const over = !isUpcomingCall(call, now);
   const tone = (color: string) => (over ? colors.textMuted : color);
@@ -212,7 +215,9 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
     ?? callRows[0]
     ?? null;
   const localClock = useMemo(() => !clockIsNewYork(calls, now), [calls, now]);
-  const columns = useMemo(() => calendarColumns(width, { localClock }), [localClock, width]);
+  const setColumns = useMemo(() => calendarColumns(width, { localClock }), [localClock, width]);
+  // A listing abroad's key (600690:SSE) shows whole out of the company's cells, whatever the search leaves.
+  const columns = useTickerColumn(setColumns, calls, callTicker, width, "ticker", "company");
   const renderCell = useCallback((row: CalendarRow, column: CalendarColumn): DataTableCell => (
     isSectionedItemRow(row) ? calendarCallCell(row.item, column, now) : { text: "" }
   ), [now]);
@@ -254,14 +259,14 @@ export function UpcomingCallsView({ focused, width, height, view, renderCompany 
     return (
       <SignInWall
         placement="calls-signin" width={width} height={height} symbol={null}
-        action="browse earnings call transcripts" needsVerification={verificationRequired} pro
+        action="browse earnings call transcripts" needsVerification={verificationRequired} lock={CALLS_LOCK} pro
       />
     );
   }
   if (proRequired) {
     return (
       <ProWall
-        placement="calls-wall" width={width} height={height} symbol={null}
+        placement="calls-wall" width={width} height={height} symbol={null} lock={CALLS_LOCK}
         title="Earnings call transcripts are part of Gloom Cloud Pro."
         message="Every company's earnings calls this week with their start times, then each call's full transcript with speaker attribution, analyst Q&A, and extracted guidance, risks and tone."
       />

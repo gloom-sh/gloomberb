@@ -79,6 +79,11 @@ export interface ReportFreshness {
   nominalCount?: number;
   /** ...and what the rest are. */
   feed?: "live" | "delayed";
+  /**
+   * Delayed rows sit beside live ones (an ETF 15 minutes behind beside a coin streamed live), so the line says
+   * both, `live and 15 min delayed`, never the delay alone as if it held for every row.
+   */
+  liveToo?: true;
   basis?: string;
   /** Set when the dates are the start of a period: the status line then reads `Sep 2026 (monthly)`. */
   periodicity?: "monthly" | "quarterly" | "semiannual" | "annual";
@@ -149,6 +154,13 @@ export interface ReportFreshness {
   /** The newest observation is a bar of this many minutes opening at `asOf`: the line names its span (`last bar 15:00–16:00 UTC`). */
   barMinutes?: number;
   barCloseBoundary?: { at: string; session: "regular" | "extended" | "unreported" };
+  /**
+   * The newest row is a regular-session bar stamped at or after its session's
+   * regular close, this instant: no bar opens there, so `asOf` is when the row
+   * was observed and the line names that time alone, with no span (`last bar
+   * stamped 18:00 UTC (regular close 18:00 UTC)`). `barMinutes` is then absent.
+   */
+  barStampedAfterClose?: string;
   /** The line says when the report was retrieved after the newest observation's date (`retrieved Wed 28 Oct 2026 19:07 UTC`). */
   retrievedToo?: true;
   /** What the figures are, said after the status: `funding = current estimate, pays 08:00 UTC`. */
@@ -593,6 +605,8 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
   } else {
     status = notAFeed ? "not-a-feed" : feed ?? "unreported";
   }
+  // A board whose rows are some live, some delayed is mixed, which the delay alone would not say.
+  const liveToo = !notAFeed && signals.live && signals.delayed && (status === "delayed" || partial?.feed === "delayed");
   // A partly stale board still says how far its fresh rows are held back.
   if (!notAFeed && (status === "delayed" || partial?.feed === "delayed")) {
     delayMinutes = declared.delayMinutes ?? signals.delayMinutes;
@@ -630,9 +644,12 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
   const note = declared.note?.trim();
   const noteVariants = note ? (declared.noteVariants ?? []).map((variant) => variant.trim()).filter((variant) => variant && variant !== note) : [];
   const asOfLabel = asOf ? declared.asOfLabel?.trim() : undefined;
-  const barMinutes = asOf && !asOf.dateOnly && !declaredAsOf && declared.barMinutes != null && declared.barMinutes > 0 ? declared.barMinutes : undefined;
+  const barSize = asOf && !asOf.dateOnly && !declaredAsOf && declared.barMinutes != null && declared.barMinutes > 0 ? declared.barMinutes : undefined;
+  const barVenue = declared.barSessionVenue ?? declared.cadenceExchange;
+  const barStampedAfterClose = asOf && barSize && declared.barSession === "regular" ? regularCloseAtOrBefore(asOf.time, barVenue) : null;
+  const barMinutes = barStampedAfterClose ? undefined : barSize;
   const barCloseBoundary = asOf && barMinutes && declared.barSession
-    ? barBoundary(asOf.time, barMinutes, declared.cadenceExchange, declared.barSession) : null;
+    ? barBoundary(asOf.time, barMinutes, barVenue, declared.barSession) : null;
   const schedule = declared.schedule?.trim();
   const scheduleVariants = schedule ? (declared.scheduleVariants ?? []).map((variant) => variant.trim()).filter((variant) => variant && variant !== schedule) : [];
   const publisher = declared.publisher?.trim();
@@ -663,6 +680,7 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
     status,
     ...(delayMinutes != null && delayMinutes > 0 ? { delayMinutes } : {}),
     ...(minDelayMinutes != null && minDelayMinutes > 0 ? { minDelayMinutes } : {}),
+    ...(liveToo ? { liveToo: true as const } : {}),
     ...(status === "stale" && staleAt ? { ageMinutes: Math.max(0, Math.floor((now - staleAt.time) / 60_000)) } : {}),
     ...(partial ?? {}),
     ...(partial && signals.staleSymbol ? { staleSymbol: signals.staleSymbol } : {}),
@@ -688,6 +706,7 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
     ...(asOfLabel ? { asOfLabel } : {}),
     ...(barMinutes ? { barMinutes } : {}),
     ...(barCloseBoundary ? { barCloseBoundary } : {}),
+    ...(barStampedAfterClose ? { barStampedAfterClose } : {}),
     ...(asOf && declared.retrievedToo ? { retrievedToo: true as const } : {}),
     ...(note ? { note } : {}),
     ...(noteVariants.length > 0 ? { noteVariants } : {}),
@@ -858,7 +877,7 @@ function timeText(value: string, local: boolean): string {
  * How long a delay is, in the unit it is stated in: `15 min`, `12 h`, `3 days`.
  * A delay under two hours that is not a whole hour stays in minutes.
  */
-export function delayLength(minutes: number): string {
+function delayLength(minutes: number): string {
   const whole = Math.max(0, Math.round(minutes));
   if (whole >= 2 * MINUTES_PER_DAY && whole % MINUTES_PER_DAY === 0) return `${whole / MINUTES_PER_DAY} days`;
   if (whole >= 60 && whole % 60 === 0) return `${whole / 60} h`;
@@ -866,8 +885,15 @@ export function delayLength(minutes: number): string {
   return `${Math.round(whole / 60)} h`;
 }
 
-/** `15 min delayed`, `15-20 min delayed` across venues, or `delayed` when the feed does not say. */
-function delayedText(freshness: Pick<ReportFreshness, "delayMinutes" | "minDelayMinutes">): string {
+/**
+ * `15 min delayed`, `15-20 min delayed` across venues, or `delayed` when the feed does not say; `live and 15 min
+ * delayed` when live rows sit beside the delayed ones.
+ */
+function delayedText(freshness: Pick<ReportFreshness, "delayMinutes" | "minDelayMinutes" | "liveToo">): string {
+  return freshness.liveToo ? `live and ${delayLengthText(freshness)}` : delayLengthText(freshness);
+}
+
+function delayLengthText(freshness: Pick<ReportFreshness, "delayMinutes" | "minDelayMinutes">): string {
   const most = freshness.delayMinutes;
   if (!most) return "delayed";
   const least = freshness.minDelayMinutes;
@@ -978,6 +1004,25 @@ function venueSessionsText(sessions: readonly VenueSessionDate[]): string {
 }
 
 /**
+ * The sessions' dates without the markets, for a line too narrow for them: `Mon 30 Nov 2026` where every market's is
+ * that day, `Mon 30 Nov 2026 close` where every one has closed on it, else each day once with what its markets did
+ * (`Fri 27 Nov 2026 close, Mon 30 Nov 2026 session`). `day` writes a date.
+ */
+function venueSessionDatesText(sessions: readonly VenueSessionDate[], day: (date: string) => string): string {
+  const dates = [...new Set(sessions.map(({ date }) => date))].sort();
+  return dates.map((date) => {
+    const on = sessions.filter((session) => session.date === date);
+    const state = on.every(({ close }) => close) ? " close" : on.every(({ close }) => !close) && dates.length > 1 ? " session" : "";
+    return `${day(date)}${state}`;
+  }).join(", ");
+}
+
+/** `30 Nov 2026`: a date without its weekday, for the narrowest lines. */
+function bareDayText(date: string): string {
+  return dayText(date).replace(/^[A-Z][a-z]{2} /, "");
+}
+
+/**
  * An as-of the feed stamped at exactly 00:00:00.000 UTC reads as the day it
  * names, as a date-only value does: a daily close, a filing's date or a
  * published report's has no time of day, so `Mon 26 Oct 2026 00:00 UTC` would
@@ -998,10 +1043,17 @@ function asOfAsDay(freshness: ReportFreshness, time: ReportTime | null): ReportT
  * how old the oldest is instead. `undated` leaves the day off a time of the
  * day the report was built, as a pane footer reads today.
  */
-function asOfText(freshness: ReportFreshness, short: boolean, local: boolean, undated = false): string {
-  if (!freshness.asOf) return `retrieved ${timeText(freshness.retrievedAt, local)}`;
-  if (freshness.venueSessions?.length) return venueSessionsText(freshness.venueSessions);
+function asOfText(freshness: ReportFreshness, short: boolean, local: boolean, undated = false, compact?: "compact" | "tight"): string {
+  // A compact line keeps the date and leaves out what names it (`HKEX trading day`, the markets of each session, the
+  // time a list was read); a tight one the weekday too: `Mon 30 Nov 2026 close`, `30 Nov 2026 close`.
+  const day = compact === "tight" ? bareDayText : dayText;
+  if (!freshness.asOf) return `retrieved ${compact ? day(freshness.retrievedAt) : timeText(freshness.retrievedAt, local)}`;
+  if (freshness.venueSessions?.length) {
+    return compact ? venueSessionDatesText(freshness.venueSessions, day) : venueSessionsText(freshness.venueSessions);
+  }
   const market = freshness.tradingDayMarket;
+  const sessionDay = (date: string) => compact ? day(date) : tradingDayText(date, market);
+  const instant = (value: string) => compact === "tight" ? timeText(value, local).replace(/^[A-Z][a-z]{2} /, "") : timeText(value, local);
   const period = freshness.periodicity;
   const time = asOfAsDay(freshness, parseReportTime(freshness.asOf));
   const reference = freshness.referencePeriod;
@@ -1011,15 +1063,17 @@ function asOfText(freshness: ReportFreshness, short: boolean, local: boolean, un
     : freshness.periodToDate ? periodToDateText(freshness.periodToDate, freshness.asOf)
     : period ? `${periodText(freshness.asOf, period)} (${period})`
     : freshness.asOfClose
-      ? `${tradingDayText(freshness.asOfClose, market)} ${freshness.asOfSessionPart ?? "close"}`
+      ? `${sessionDay(freshness.asOfClose)} ${freshness.asOfSessionPart ?? "close"}`
       : freshness.asOfLastPrint && time && !time.dateOnly
         ? `last print ${undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt)
-          ? `${new Date(time.time).toISOString().slice(11, 16)} UTC` : timeText(freshness.asOf, local)}`
+          ? `${new Date(time.time).toISOString().slice(11, 16)} UTC` : instant(freshness.asOf)}`
+      : freshness.barStampedAfterClose && time && !time.dateOnly
+        ? barStampText(time.time, freshness.barStampedAfterClose, undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt))
       : freshness.barMinutes && time && !time.dateOnly
         ? barSpanText(time.time, freshness.barMinutes, undated && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt), freshness.barCloseBoundary)
-      : time?.dateOnly ? tradingDayText(freshness.asOf, market)
+      : time?.dateOnly ? sessionDay(freshness.asOf)
         : undated && time && onRetrievalDay(new Date(time.time).toISOString(), freshness.retrievedAt)
-          ? `${new Date(time.time).toISOString().slice(11, 16)} UTC` : timeText(freshness.asOf, local);
+          ? `${new Date(time.time).toISOString().slice(11, 16)} UTC` : instant(freshness.asOf);
   const oldestPeriod = freshness.oldestPeriodicity !== undefined ? freshness.oldestPeriodicity : period;
   const oldest = freshness.oldest && (oldestPeriod ? periodText(freshness.oldest, oldestPeriod) : dayText(freshness.oldest));
   // A list dated by its newest entry names it, so the time is not read as when the list was read.
@@ -1034,6 +1088,27 @@ function barBoundary(open: number, minutes: number, venue: string | undefined, s
   const end = open + minutes * 60_000;
   if (close == null || close <= open || close > end) return;
   return { at: new Date(close).toISOString(), session: close === end ? "regular" : session };
+}
+
+/**
+ * The regular close of the session on the day `stamp` falls on at `venue`,
+ * as an ISO instant, when the stamp is at or after it: a regular-session bar
+ * opens before its close, so a row stamped then was observed then (the S&P
+ * 500's last hourly row on Fri 27 Nov 2026, stamped at the 18:00 UTC early
+ * close with prices from 17:30). Null before the close, on a day without a
+ * session, and at a venue whose hours are unknown.
+ */
+function regularCloseAtOrBefore(stamp: number, venue: string | undefined): string | null {
+  const zone = sessionCalendarTimeZone(venue);
+  const close = zone ? regularSessionCloseOn(venue, zonedDateKey(stamp, zone)) : null;
+  return close != null && close <= stamp ? new Date(close).toISOString() : null;
+}
+
+/** `Fri 27 Nov 2026, last bar stamped 18:00 UTC (regular close 18:00 UTC)`: a row observed at or after the close, no span; `undated` leaves the day off. */
+function barStampText(stamp: number, close: string, undated: boolean): string {
+  const at = new Date(stamp).toISOString();
+  const span = `last bar stamped ${at.slice(11, 16)} UTC (regular close ${close.slice(11, 16)} UTC)`;
+  return undated ? span : `${dayText(at)}, ${span}`;
 }
 
 /** `Fri 30 Oct 2026, last bar 15:00–16:00 UTC`: the newest bar's span; `undated` leaves the day off. */
@@ -1184,8 +1259,11 @@ function marketsText(markets: readonly VenueMarket[], now: number, short: boolea
 }
 
 interface StatusLineDetail {
-  /** Leave out the oldest observation. */
-  asOf?: "short";
+  /**
+   * Leave out the oldest observation; `compact` also what names the date (`HKEX trading day`, each session's
+   * markets, the time a list was read), `tight` its weekday too.
+   */
+  asOf?: "short" | "compact" | "tight";
   /** Count stale rows without their total. */
   status?: "short";
   /** `regular opens Mon 13:30 UTC` for `markets closed · regular session opens Mon 13:30 UTC, 09:30 ET`; `none` leaves the market out. */
@@ -1220,7 +1298,7 @@ function statusLineParts(freshness: ReportFreshness, detail: StatusLineDetail = 
     ...(freshness.sources?.length ? sourcesAsOfParts(freshness, freshness.sources, undated)
       // Undated, a saved copy is not "retrieved" now: its own part says when it was saved.
       : (freshness.unreached || freshness.savedAt) && !freshness.asOf ? []
-      : [asOfText(freshness, detail.asOf === "short", local, undated)]),
+      : [asOfText(freshness, !!detail.asOf, local, undated, detail.asOf === "compact" || detail.asOf === "tight" ? detail.asOf : undefined)]),
     // A list dated by its newest filing says when it was read as well.
     ...(freshness.retrievedToo && freshness.asOf && !freshness.savedAt && detail.retrieved !== "none" ? [`retrieved ${timeText(freshness.retrievedAt, local)}`] : []),
     ...(freshness.schedule && detail.schedule !== "none"
@@ -1306,60 +1384,83 @@ function shorterSchedules(freshness: ReportFreshness, detail: StatusLineDetail):
   return [{ ...detail, basis: "none" }, ...freshness.scheduleVariants.map((_, index) => ({ ...detail, basis: "none" as const, schedule: index }))];
 }
 
-/**
- * The plain status line of a capture: the longest of `statusLineVariants`,
- * `Fri 9 Oct close · 15 min delayed · markets closed · regular session opens Mon 13:30 UTC, 09:30 ET` for quotes.
- */
-export function formatStatusLine(freshness: ReportFreshness): string {
-  return statusLineVariants(freshness)[0]!;
-}
-
 /** Whether the status line dates the data by its newest observation and lag (a dataset's), not by a market session. */
 function datesObservation(freshness: ReportFreshness): freshness is ReportFreshness & { asOf: string } {
   return (freshness.lagDays != null || freshness.observationAgeMinutes != null) && !!freshness.asOf;
 }
 
 /**
- * The status line a pane's footer shows, the one its report and capture end
- * with: without the reader's local time, and without the day when the data is
- * from the day it is read.
+ * The source a pane's footer names: the report's, without Gloom Cloud. The
+ * data a footer shows is Gloom Cloud's unless it says otherwise, so its line
+ * names no source then. An outside source or a broker keeps its name, also
+ * when it is joined with ours (`SEC EDGAR and Gloom Cloud` is `SEC EDGAR`).
+ * Reports, captures, exports and citations keep naming Gloom Cloud for their
+ * readers.
  */
-export function paneStatusLine(freshness: ReportFreshness): string {
-  return paneStatusLineVariants(freshness)[0]!;
+export function paneSourceName(source: string): string {
+  if (!source.includes(DEFAULT_REPORT_SOURCE)) return source;
+  const ours = (name: string) => name === DEFAULT_REPORT_SOURCE || name.startsWith(`${DEFAULT_REPORT_SOURCE} `);
+  return listText(source.split(/, | and /).filter((name) => !ours(name)));
+}
+
+/** A report's freshness as a pane footer reads it: its source as {@link paneSourceName} names it. */
+function paneFooterFreshness(freshness: ReportFreshness): ReportFreshness {
+  const source = paneSourceName(freshness.source);
+  return source === freshness.source ? freshness : { ...freshness, source };
 }
 
 /**
- * A pane footer's line as `fn` ends, its source first and its data's date
- * after, longest first: `BIS, FRED and central banks · Thu 12 Nov 2026 (oldest
- * Thu 8 Oct 2026) · 3 of 20 stale`. It shortens as `paneStatusLineVariants`
- * does with the source kept, down to the source and the date alone, then gives
- * up the source; the date stays to the last. Without `feed` the line leaves
- * out how current the feed is (`15 min delayed`), for a pane whose delay
- * clock says it.
+ * How late a pane's data is, for the footer's clock (delayedFooterSegment): in words for its tooltip (`15 min
+ * delayed`) and in its fewest cells for the terminal (`15m`, `12h`). Null unless the data, or a part of it, comes
+ * late. The footer's line never says a delay ({@link paneFooterLineVariants}); the clock does, on every pane.
  */
-export function paneSourceLineVariants(freshness: ReportFreshness, { feed = true }: { feed?: boolean } = {}): string[] {
-  const lineFeed: Pick<StatusLineDetail, "feed"> = feed ? {} : { feed: "none" };
-  const details = paneStatusLineDetails(freshness).map((detail) => ({ ...detail, ...lineFeed }));
-  // A dataset's line names its source and says no feed; one that dates each of its sources names them.
-  if (datesObservation(freshness)) return paneStatusLineVariants(freshness);
-  if (freshness.sources?.length || !freshness.source) {
-    return [...new Set(details.map((detail) => capitalize(statusLineParts(freshness, detail).join(" · "))))];
-  }
-  // Then what not-a-feed data is, how current the feed is, and the oldest date go, before the source.
-  const last = details.at(-1)!;
-  const shorter: StatusLineDetail[] = [{ ...last, basis: "none" }, { ...last, market: "none", feed: "none" },
-    { ...last, asOf: "short", market: "none", feed: "none" }];
-  const parts = [...details, ...shorter].map((detail) => statusLineParts(freshness, detail));
-  return [...new Set([
-    ...parts.map((line) => [freshness.source, ...line].join(" · ")),
-    ...parts.map((line) => capitalize(line.join(" · "))),
-  ])];
+export function paneFooterDelay(freshness: ReportFreshness): { detail: string; delay?: string } | null {
+  if (freshness.status !== "delayed" && freshness.feed !== "delayed") return null;
+  const most = freshness.delayMinutes;
+  if (!most) return { detail: delayedText(freshness) };
+  return { detail: delayedText(freshness), delay: most >= 60 && most % 60 === 0 ? `${most / 60}h` : `${most}m` };
+}
+
+/** The line a pane's footer shows for its data, longest first ({@link paneFooterLineVariants}); empty when it has nothing to say. */
+export function paneFooterLine(freshness: ReportFreshness): string {
+  return paneFooterLineVariants(freshness)[0] ?? "";
 }
 
 /**
- * `paneStatusLine` from longest to shortest, for a footer to show the first
- * that fits beside its keys: the market part shortens, the stale total goes,
- * then what the figures are, then when they are published.
+ * The line a pane's footer shows for its data, longest first: only what the
+ * reader needs there (docs/pane-conventions.md, "What a footer says"). Whose
+ * data it is when it is not Gloom Cloud's ({@link paneSourceName}), the data's
+ * date when it is not today's, and what is wrong with it (stale rows, nominal
+ * prices, a saved copy): `DTCC · Mon 9 Nov`, `Fri 27 Nov close`, `BIS, FRED
+ * and central banks · 1 of 22 stale`. It never says how current a feed is
+ * (`live`, `15 min delayed`: the delay clock says that), where the market
+ * stands (the header does), what kind of data it is, when it is published,
+ * how old the oldest row is, or today's date: the line `fn` ends with says
+ * all of those. A narrow row gives up the stale total, then the source; the
+ * date and the state stay. No line at all for today's Gloom Cloud data.
+ */
+export function paneFooterLineVariants(freshness: ReportFreshness): string[] {
+  const shown = paneFooterFreshness(freshness);
+  const source = shown.sources?.length
+    ? listText([...new Set(shown.sources.map(({ source: name }) => paneSourceName(name)).filter(Boolean))])
+    : shown.source;
+  const date = footerDateText(shown);
+  const lines = [
+    [source, date, ...footerStateParts(shown, !!date, false)],
+    [source, date, ...footerStateParts(shown, !!date, true)],
+    [date, ...footerStateParts(shown, !!date, true)],
+  ].map((parts) => parts.filter(Boolean).join(" · "));
+  return [...new Set(lines)].filter(Boolean);
+}
+
+/**
+ * The status line a pane draws in its body, as `fn` dates the data but
+ * without the reader's local time or the day it is read, from longest to
+ * shortest for the first that fits: DES's Perpetuals section ends with
+ * PERP's (`Binance 06:10 · Bybit 06:12 · Hyperliquid 06:16 UTC · oldest 6
+ * min`). The market part shortens, the stale total goes, then what the
+ * figures are, then when they are published. A footer says less
+ * ({@link paneFooterLineVariants}).
  */
 export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
   // A dataset's line has no market or local time to leave out: it reads as its report and capture do.
@@ -1371,7 +1472,63 @@ function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
   const pane: StatusLineDetail = { local: "none", date: "none" };
   const shortest: StatusLineDetail = { ...pane, market: "short", status: "short", note: "none" };
   return [pane, { ...pane, market: "short" }, { ...pane, market: "short", status: "short" }, shortest,
-    ...shorterSchedules(freshness, shortest), { ...shortest, schedule: "none" }];
+    ...shorterSchedules(freshness, shortest), { ...shortest, schedule: "none" },
+    ...(["compact", "tight"] as const).map((asOf) => ({ ...shortest, asOf, schedule: "none" as const, basis: "none" as const }))];
+}
+
+/**
+ * The data's date as a footer says it, or null when it is today's: `Fri 27 Nov
+ * close`, `Fri 27 Nov 21:59 UTC`, `Mon 9 Nov`, `Sep 2026`, with the year only
+ * when it is not this year's. A dataset that names its observation reads as
+ * its rows do (`last trade 2026-10-09`); a monthly to annual series says its
+ * period whatever the day. Rarer dates (a release, a bar, a period to date)
+ * read as the report says them.
+ */
+function footerDateText(freshness: ReportFreshness): string | null {
+  const { asOf, retrievedAt } = freshness;
+  if (!asOf) return null;
+  const period = freshness.periodicity;
+  if (period && !freshness.referencePeriod && !freshness.periodToDate) return periodText(asOf, period);
+  if (freshness.sources?.length) {
+    const day = freshness.sources.reduce((latest, { asOf: at }) => {
+      const parsed = Date.parse(at);
+      const iso = Number.isFinite(parsed) ? new Date(parsed).toISOString() : "";
+      return iso > latest ? iso : latest;
+    }, "").slice(0, 10);
+    return !day || onRetrievalDay(day, retrievedAt) ? null : observedDayText(day, retrievedAt);
+  }
+  const time = asOfAsDay(freshness, parseReportTime(asOf));
+  if (!time) return null;
+  const iso = new Date(time.time).toISOString();
+  const day = (freshness.asOfClose ?? iso).slice(0, 10);
+  if (onRetrievalDay(day, retrievedAt)) return null;
+  if (datesObservation(freshness) && freshness.observation) return `${freshness.observation} ${asOf.slice(0, 10)}`;
+  const rarer = freshness.venueSessions?.length || freshness.referencePeriod || freshness.periodToDate || freshness.asOfLastPrint
+    || freshness.barStampedAfterClose || freshness.barMinutes || freshness.asOfTradeDate;
+  if (rarer) return asOfText(freshness, true, false, true);
+  const label = freshness.asOfLabel ? `${freshness.asOfLabel} ` : "";
+  if (freshness.asOfClose) return `${label}${observedDayText(freshness.asOfClose, retrievedAt)} ${freshness.asOfSessionPart ?? "close"}`;
+  if (time.dateOnly) return `${label}${observedDayText(iso, retrievedAt)}`;
+  return `${label}${observedDayText(iso, retrievedAt)} ${iso.slice(11, 16)} UTC`;
+}
+
+/**
+ * What is wrong with a footer's data, if anything: a saved copy shown in
+ * place of a refresh, stale rows (`2 of 16 stale`, `2 stale` when `short`), or
+ * a stale feed with its age when no date says it, and nominal prices.
+ */
+function footerStateParts(freshness: ReportFreshness, dated: boolean, short: boolean): string[] {
+  if (freshness.savedAt) {
+    const at = Date.parse(freshness.savedAt);
+    if (!Number.isFinite(at)) return ["saved copy"];
+    const iso = new Date(at).toISOString();
+    const day = onRetrievalDay(iso, freshness.retrievedAt) ? "" : `${observedDayText(iso, freshness.retrievedAt)} `;
+    return [`saved copy from ${day}${iso.slice(11, 16)} UTC`];
+  }
+  const age = freshness.ageMinutes;
+  const stale = freshness.status !== "stale" ? null
+    : staleRowsText(freshness, short) ?? (!dated && age != null && age > 0 ? `stale (${ageText(age)} old)` : "stale");
+  return [stale, nominalRowsText(freshness, short)].filter((part): part is string => !!part);
 }
 
 /**
@@ -1387,7 +1544,7 @@ function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
  * (`Gloom Cloud · observed Sun 4 Oct`), and the narrowest line is the date
  * alone (`Observed Sun 4 Oct`): the source goes before the date.
  */
-export function statusLineVariants(freshness: ReportFreshness, { source = false }: { source?: boolean } = {}): string[] {
+function statusLineVariants(freshness: ReportFreshness, { source = false }: { source?: boolean } = {}): string[] {
   if (datesObservation(freshness)) {
     // The lag, relative to the reading, goes before the source and the date; the source before the date.
     const datasetDetails: DatasetLineDetail[] = [
@@ -1422,9 +1579,14 @@ export function statusLineVariants(freshness: ReportFreshness, { source = false 
   const unread: StatusLineDetail[] = freshness.retrievedToo
     ? [{ ...shortest, basis: "none" }, { ...shortest, basis: "none", retrieved: "none" }, { ...shortest, feed: "none", retrieved: "none" }]
     : [];
+  // Then what names the date goes, and the weekday: the date, the delay and a negation (`not a live feed`) stay to
+  // the last (`Mon 30 Nov 2026 close · 15 min delayed`, `Retrieved 30 Nov 2026 · not a live feed`).
+  const compact: StatusLineDetail[] = (["compact", "tight"] as const).map((asOf) => ({
+    ...shortest, asOf, note: "none", schedule: "none", basis: "none", ...freshness.retrievedToo ? { retrieved: "none" as const } : {},
+  }));
   const variants: StatusLineDetail[] = freshness.sources?.length
     ? [{}, ...details.map((detail) => ({ ...detail, date: "none" as const })), { ...shortest, date: "none", note: "none" }]
-    : [...details, ...trailing, ...unread];
+    : [...details, ...trailing, ...unread, ...compact];
   const lines = [...new Set(variants.map((detail) => capitalize(statusLineParts(freshness, detail).join(" · "))))];
   if (freshness.status === "not-a-feed" && freshness.asOf?.includes("T") && !freshness.sources?.length && !freshness.oldest && !freshness.staleCount) {
     lines.push(narrowestAsOf(freshness, freshness.asOf));
@@ -1445,6 +1607,9 @@ export function statusDateEvidence(freshness: ReportFreshness): string[][] {
   return [
     [asOfText(freshness, true, false)],
     [asOfText(freshness, true, false, true)],
+    // The compact forms a narrow line keeps (`Mon 30 Nov 2026 close`, `30 Nov 2026 close`).
+    [asOfText(freshness, true, false, false, "compact")],
+    [asOfText(freshness, true, false, false, "tight")],
     [formatUtcTime(freshness.asOf)],
     [narrowestAsOf(freshness, freshness.asOf)],
   ];

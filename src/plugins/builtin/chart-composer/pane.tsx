@@ -24,7 +24,7 @@ import {
 import { CompositeChart } from "../../../components/chart/composite";
 import { ChartColorChoice } from "../../../components/chart/composite/color-choice";
 import { nextChartPaletteColor } from "../../../theme/chart-palette";
-import { useCaptureDatesData } from "../../../components/layout/pane/capture-status";
+import { useCaptureDatesData, usePaneCapture } from "../../../components/layout/pane/capture-status";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { useChartViewReset, useChartViewResetListener } from "../../../components/chart/core/view-reset";
 import { formatCompositeDatasetDate } from "../../../components/chart/composite/format";
@@ -69,11 +69,13 @@ import { getTimeSeriesField, isMarketFieldId } from "../../../time-series/field-
 import { isDatasetChart, isOhlcSeriesStyle } from "../../../time-series/spec";
 import { useThemeColors } from "../../../theme/theme-context";
 import { comparisonLegCurrencies, priceComparisonSeriesIds } from "../../../time-series/price-comparison";
+import { mixedDailyReadings } from "../../../time-series/market";
 import { periodDayText } from "../../../market-data/market/period-return";
 import { companyLegendLabels } from "./legend-names";
 import { seriesMessageName, studyMessageName } from "../../../time-series/series-name";
 import { CHART_COMPOSER_PANE_ID } from "../../../types/config";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { formatUtcDayTime } from "../../../utils/utc-time";
 import { SeriesEditorDialog } from "./editor";
 import { chartComposerSemanticMetadata } from "./semantic";
 import { comparedFundTickers, LEVERAGE_FACTS_PANE_TIMEOUT_MS, loadDailyObjectives, withLeverageOverlay } from "./leverage-overlay";
@@ -240,6 +242,45 @@ interface ChartComposerSurfaceProps {
   nameSeries?: boolean;
   /** The footer's delayed clock; a ticker's research tab says it in its quote footer instead. */
   delayFooter?: boolean;
+  /**
+   * A rendered report says the range and bar size and the newest bar's period (chartBarsNotice): a ticker's research
+   * tab, whose report has no series table to say them.
+   */
+  describeBars?: boolean;
+}
+
+const BAR_NAMES: Record<string, string> = { "1d": "daily", "1wk": "weekly", "1mo": "monthly" };
+
+/**
+ * What a rendered chart report says of its bars, so a figure in its legend reads for the period it covers: `5Y of
+ * weekly bars; the newest is the week of Mon 30 Nov 2026, to date, its volume that week's so far.` Null without
+ * loaded market bars.
+ */
+function chartBarsNotice(
+  spec: Pick<ChartSpec, "viewport">,
+  series: readonly Pick<ResolvedSeries, "historyResolution" | "barSize" | "points">[],
+  now = Date.now(),
+): string | null {
+  const bars = series.find((entry) => entry.historyResolution && entry.points.length > 0);
+  const newest = bars?.points.at(-1);
+  if (!bars || !newest) return null;
+  const size = bars.barSize ?? bars.historyResolution!;
+  const range = spec.viewport.dateWindow
+    ? `${spec.viewport.dateWindow.start} to ${spec.viewport.dateWindow.end}`
+    : spec.viewport.range;
+  const start = (newest.barStart ?? newest.date).getTime();
+  const day = (time: number) => formatUtcDayTime({ time, dateOnly: true }, now);
+  const name = BAR_NAMES[size] ?? `${size}`;
+  if (size === "1wk" || size === "1mo") {
+    const period = size === "1wk" ? "week" : "month";
+    const startDate = new Date(start);
+    const forming = size === "1wk"
+      ? now < start + 7 * 86_400_000
+      : startDate.getUTCFullYear() === new Date(now).getUTCFullYear() && startDate.getUTCMonth() === new Date(now).getUTCMonth();
+    return `${range} of ${name} bars; the newest is the ${period} of ${day(start)}${forming ? `, to date, its volume that ${period}'s so far` : ""}.`;
+  }
+  if (size === "1d") return `${range} of daily bars; the newest is ${day(start)}.`;
+  return `${range} of ${name} bars; the newest starts ${formatUtcDayTime({ time: start, dateOnly: false }, now)} UTC.`;
 }
 
 const QUICK_ADD_CAPTURE = "quick-add";
@@ -329,6 +370,7 @@ function ChartComposerSurface({
   onCapture,
   nameSeries = true,
   delayFooter = true,
+  describeBars = false,
 }: ChartComposerSurfaceProps) {
   const trade = useResearchTrading();
   const dialog = useDialog();
@@ -434,6 +476,9 @@ function ChartComposerSurface({
     const listing = spec.series.find((entry) => entry.source.kind === "security" && isMarketFieldId(entry.source.fieldId));
     return listing?.source.kind === "security" ? futuresSessionOpenMinute(listing.source.instrument.symbol, listing.source.instrument.exchange) : null;
   }, [spec.series]);
+  const isCapture = usePaneCapture();
+  const capturedCadence = isCapture && spec.viewport.dateWindow && resolution.series.some((series) =>
+    series.points.length > 0 && series.historyResolution === spec.viewport.resolution) ? spec.viewport.resolution : null;
   // The sizes of `sizes` this chart can draw now, after Auto.
   const availableOf = useCallback((sizes: readonly ChartBarSize[]): ChartResolution[] => {
     if (!resolution.resolutionSupport) {
@@ -443,14 +488,16 @@ function ChartComposerSurface({
         ? ["auto"]
         : ["auto", spec.viewport.resolution];
     }
-    return ["auto", ...getSupportedChartBarSizesForViewport(
+    const available = getSupportedChartBarSizesForViewport(
       spec.viewport.range,
       resolution.resolutionSupport,
       sizes,
       spec.viewport.dateWindow,
       openMinute,
-    )];
+    );
+    return ["auto", ...sizes.filter((size) => size === capturedCadence || available.includes(size))];
   }, [
+    capturedCadence,
     hasMarketSeries,
     openMinute,
     resolution.loading,
@@ -958,6 +1005,9 @@ function ChartComposerSurface({
     await new Promise((resolve) => setTimeout(resolve, SHARE_SETTLE_DELAY_MS));
   });
 
+  const barsNotice = describeBars ? chartBarsNotice(spec, resolution.series) : null;
+  useRemoteUiNode(barsNotice ? { role: "report-notice", label: "Chart bars", getMetadata: () => ({ text: barsNotice }) } : null);
+
   useRemoteUiNode({
     role: "chart-data",
     label: "Rendered chart composer data",
@@ -1203,29 +1253,41 @@ function ChartComposerSurface({
     entry.source.kind === "security" && isMarketFieldId(entry.source.fieldId) ? [entry.source.instrument] : []
   )) : []), [delayFooter, spec.series]);
   const marketQuotes = useQuoteEntries(marketInstruments);
-  // Signed out no stream feeds a chart's quotes: without Pro the chart reads them once to know which are late.
-  const { hasProAccess } = usePlanAccess();
+  // Signed out no stream feeds a chart's quotes: without real-time access the chart reads them once to know which are late.
+  const { hasLiveAccess } = usePlanAccess();
   const marketQuoteKey = marketInstruments.map(buildQuoteKey).join("\u001f");
   useEffect(() => {
     const coordinator = getSharedMarketDataCoordinator();
-    if (hasProAccess || !coordinator) return;
+    if (hasLiveAccess || !coordinator) return;
     for (const instrument of marketInstruments) {
       void coordinator.loadQuote(instrument).catch(logFailure("chart-composer.pane", "Loading a chart quote failed"));
     }
-  }, [hasProAccess, marketQuoteKey]);
+  }, [hasLiveAccess, marketQuoteKey]);
   const quoteDelay = useQuoteDelayFooter(Array.from(marketQuotes.values(), resolveEntryData), "chart-delay");
+  const dailyReadings = resolution.priceComparison ? [] : mixedDailyReadings(plottedSeries);
+  const dailyReadingText = dailyReadings.map(({ text }) => text).join(" · ");
+  const dailyReadingShort = dailyReadings.map(({ short }) => short).join(" · ");
+  const comparisonGap = resolution.priceComparison?.incompleteSessions;
+  useRemoteUiNode(dailyReadingText ? { role: "own-status", label: "Separate daily sessions" } : null);
   usePaneFooter(footerId, () => ({
     info: [
       ...(delistingKey ? [{ id: "delisted", parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
       ...savedCopyFooterInfo([savedAt]),
       ...(loading
-        ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }]
+        ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }]
         : pickingAnchor
           ? [{ id: "anchor", parts: [{ text: "pick a bar to anchor VWAP", tone: "muted" as const }] }]
           : newestBeyondView
             ? [{ id: "newest", asOf: true, parts: [{ text: `newest ${newestBeyondView}`, tone: "muted" as const }] }]
             : []),
-      ...(quoteDelay ? [quoteDelay] : []),
+      ...(comparisonGap ? [{ id: "daily-comparison-gap", capture: true, holdsPlace: true,
+        parts: [{ text: comparisonGap, tone: "warning" as const }],
+        variants: [[{ text: "Daily endpoint incomplete · try 1h", tone: "warning" as const }]],
+      }] : []),
+      ...(dailyReadingText ? [{ id: "daily-readings", capture: true, holdsPlace: true,
+        parts: [{ text: dailyReadingText, tone: "muted" as const }],
+        variants: [[{ text: dailyReadingShort, tone: "muted" as const }]],
+      }] : quoteDelay ? [quoteDelay] : []),
     ],
     hints: [
       // One key opens the ticket, which chooses Buy or Sell; [s]eries keeps its key with trading on.
@@ -1236,7 +1298,7 @@ function ChartComposerSurface({
       { id: "resolution", key: "b", label: "ars", title: "Bar Size", onPress: footerResolution },
       ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: "wap anchor", title: "Anchor VWAP", onPress: footerAnchor }] : []),
     ],
-  }), [delistingKey, savedAt, loading, pickingAnchor, newestBeyondView, quoteDelay, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade]);
+  }), [delistingKey, savedAt, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade]);
 
   // A fixed window (a GIP session) highlights no range, so the bar names it.
   const dateWindowLabel = useMemo(() => {
@@ -1598,6 +1660,7 @@ export function ChartComposerResearchTab({ focused, width, height, onCapture }: 
       onCapture={onCapture}
       nameSeries={false}
       delayFooter={false}
+      describeBars
     />
   );
 }

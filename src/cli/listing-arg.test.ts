@@ -10,6 +10,7 @@ import {
 import { LISTING_SEARCH_LIMIT } from "../tickers/search";
 import { FUTURES_CONTRACTS } from "../market-data/futures-board";
 import { resetBoardCoins } from "./board-coins";
+import { sameListingKey } from "./symbol-args";
 
 const persistences: AppPersistence[] = [];
 
@@ -55,6 +56,18 @@ test("SYM:EXCH and --exchange name the same listing through the exchange aliases
   // So does a vendor's suffix: 9988.HK in a Tokyo paste added with --exchange JPX was looked for on JPX and not found.
   expect(parseListingArg("9988.HK", "JPX", { ownExchangeWins: true, listingSuffix: true }).key).toBe("9988:HKEX");
   expect(parseListingArg("8053", "JPX", { ownExchangeWins: true, listingSuffix: true }).key).toBe("8053:JPX");
+});
+
+test("a quote list spots one listing however its entries write it: venue suffix, key or share-class separator", () => {
+  // quote D05.SI D05:SGX VOD.L VOD:LSE BRK-B BRK.B asks each listing once and names the repeats.
+  for (const same of [[["D05.SI"], ["D05:SGX"], ["d05:sgx"], ["D05", "SGX"]], [["VOD.L"], ["VOD:LSE"]],
+    [["0700.HK"], ["0700:HKEX"]], [["BRK-B"], ["BRK.B"], ["BRK/B"]]] as const) {
+    const keys = same.map(([typed, exchange]) => sameListingKey(typed, exchange));
+    expect(new Set(keys).size, keys.join(" ")).toBe(1);
+  }
+  // A share class's letter is no venue's suffix, and two venues are two listings.
+  expect(sameListingKey("BRK.B", null)).not.toBe(sameListingKey("BRK", null));
+  expect(sameListingKey("SAN", "EPA")).not.toBe(sameListingKey("SAN", "BME"));
 });
 
 test("a separator or quote marks left on a pasted ticker never reach the listing search, and a separator is named", () => {
@@ -824,7 +837,9 @@ test("a company's name typed where any command takes a symbol is read as quote r
     "elbit systems": [line("ESLT", "Elbit Systems Ltd.", "NASDAQ", true), line("ESLT", "Elbit Systems Ltd.", "TASE")],
   };
   answers.elbit = answers["elbit systems"]!;
-  const quoted = new Set(["MTN", "AAPL", "MSFT", "NPN:JSE", "UNH:NYSE", "MTN:JSE", "ESLT:NASDAQ"]);
+  // As on 28 Nov 2026: "yen" and "yen sun" find Yen Sun Technology in Taipei; REAL is The RealReal.
+  answers.yen = answers["yen sun"] = [line("6275", "Yen Sun Technology Corp.", "TWSE", true)];
+  const quoted = new Set(["MTN", "AAPL", "MSFT", "NPN:JSE", "UNH:NYSE", "MTN:JSE", "ESLT:NASDAQ", "REAL", "6275:TWSE"]);
   const searched: string[] = [];
   const dataProvider = createTestDataProvider({
     search: async (query) => {
@@ -845,6 +860,15 @@ test("a company's name typed where any command takes a symbol is read as quote r
   // A real ticker wins over a name; `quote`, which reads names after its own request, can leave words to it.
   expect((await resolveCliListing("MTN", undefined, deps)).key).toBe("MTN");
   expect((await resolveCliListing("Naspers", undefined, deps, { companyWord: false })).key).toBe("NASPERS");
+  // A word nothing trades as that names a currency is that currency, never a company named after it; a ticker still wins,
+  // and a company named in its words is still read.
+  for (const word of ["yen", "Yen"]) {
+    await expect(resolveCliListing(word, undefined, deps, { command: "history" })).rejects.toMatchObject({
+      message: `${word} is a currency (JPY), not a ticker.`, details: "Its rate: gloom fx JPY\nIts pair: gloom history USDJPY=X" });
+  }
+  await expect(resolveCliListing("yen", undefined, deps)).rejects.toMatchObject({ details: "Its rate: gloom fx JPY\nIts pair: gloom quote USDJPY=X" });
+  expect((await resolveCliListing("real", undefined, deps)).key).toBe("REAL");
+  expect((await resolveCliListing("Yen Sun", undefined, deps)).key).toBe("6275:TWSE");
 
   // "MTN Group": Group alone is read as UnitedHealth, so the words are tried together first, and are MTN Group.
   const read = async (words: string[]) => Promise.all(words.map(async (typed) => ({ typed, listing: await resolveCliListing(typed, undefined, deps) })));

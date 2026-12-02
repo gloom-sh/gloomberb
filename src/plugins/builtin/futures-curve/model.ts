@@ -3,7 +3,7 @@ import type { CurvePalette, CurveSeries } from "../../../components/chart/curve/
 import { spanDigits } from "../../../components/chart-table";
 import { compositeAxisTicks } from "../../../components/chart/composite/format";
 import type { CompositeAxisDomain } from "../../../components/chart/composite/types";
-import { CME_CRYPTO_FUTURES, FUTURES_CONTRACTS, futuresBoardContractForTicker, futuresContractByCode, tickDecimals } from "../../../market-data/futures-board";
+import { CME_CRYPTO_FUTURES, FUTURES_CONTRACTS, futuresBoardContractForTicker, futuresContractByCode, futuresRootVenue, tickDecimals } from "../../../market-data/futures-board";
 import { futuresContractCode } from "../../../market-data/futures-contract";
 import { contractMonthLabel } from "../../../utils/contract-month";
 import { MISSING_VALUE, formatPercentileRank } from "../../../utils/format";
@@ -17,14 +17,18 @@ import { isPublishedFuturesClosure } from "../../../market-data/published-future
 import { dateOptionError, dateOptionFormatsOr, readCalendarDate } from "../../../utils/calendar-date";
 import { compareSortValues, type SortDirection } from "../../../utils/sort-values";
 
-/** CME crypto futures have a curve but no FUT board row: their name and tick live with the board's. */
-const CRYPTO_CURVE_ROOTS = CME_CRYPTO_FUTURES;
+const CURVE_ONLY_ROOTS = [
+  ...CME_CRYPTO_FUTURES,
+  { code: "NES", name: "E-nano S&P 500", tick: 0.5 },
+  { code: "NNQ", name: "E-nano Nasdaq-100", tick: 0.5 },
+  { code: "MBT", name: "Micro Bitcoin", tick: 5 },
+];
 const rootLabel = (code: string, name: string) => name === code ? code : `${code} ${name}`;
 
 export const CURVE_ROOTS = [
   ...FUTURES_CONTRACTS.map((row) => ({ value: row.code, label: rootLabel(row.code, row.name) })),
   { value: "VX", label: "VX VIX Futures" },
-  ...CRYPTO_CURVE_ROOTS.map((row) => ({ value: row.code, label: rootLabel(row.code, row.name) })),
+  ...CURVE_ONLY_ROOTS.map((row) => ({ value: row.code, label: rootLabel(row.code, row.name) })),
 ];
 
 /** A root typed as an argument, a stored pane setting or a request: every listed root, crypto included. */
@@ -92,11 +96,10 @@ export function paneCurveRoot(pane: { settings?: Record<string, unknown>; params
   return pane?.settings?.root ?? pane?.params?.root ?? "ES";
 }
 
-/** What a root CTM does not list is told: the roots that work, with the FUT board's, VIX and CME crypto named by group. */
 export function unsupportedCurveRootMessage(value: unknown): string {
   const typed = String(value).trim().toUpperCase().replace(/=F$/, "");
   const examples = ["ES", "CL", "GC", "ZN"].filter((root) => CURVE_ROOTS.some((row) => row.value === root));
-  return `No futures curve for ${typed || "that root"}: CTM covers the FUT board's roots, VIX and CME crypto, such as ${examples.join(", ")}.`;
+  return `No futures curve for ${typed || "that root"}: try a listed root such as ${examples.join(", ")}.`;
 }
 
 /**
@@ -120,10 +123,10 @@ const CURSOR_BARE_ROOTS: ReadonlySet<string> = new Set(["ES", "CL", "BZ", "NG", 
 export function curveRootForTicker(ticker: unknown): string | null {
   if (typeof ticker !== "string") return null;
   const coin = cryptoPairCoin(ticker);
-  if (coin) return CRYPTO_CURVE_ROOTS.some((row) => row.code === coin) ? coin : null;
+  if (coin) return CME_CRYPTO_FUTURES.some((row) => row.code === coin) ? coin : null;
   const root = normalizeCurveRoot(ticker);
   if (!root) return null;
-  if (CRYPTO_CURVE_ROOTS.some((row) => row.code === root)) return isFuturesSymbol(ticker) ? root : null;
+  if (CURVE_ONLY_ROOTS.some((row) => row.code === root)) return isFuturesSymbol(ticker) ? root : null;
   const isBoardRoot = futuresContractByCode(root) != null;
   return isBoardRoot && !CURSOR_BARE_ROOTS.has(root) ? futuresBoardContractForTicker(ticker)?.code ?? null : root;
 }
@@ -145,7 +148,7 @@ function curvePriceDecimals(root: string): number {
   const rateTick = RATE_TICKS[root];
   if (rateTick != null) return tickDecimals(rateTick);
   if (root === "VX") return 4;
-  const tick = futuresContractByCode(root)?.tick ?? CRYPTO_CURVE_ROOTS.find((row) => row.code === root)?.tick;
+  const tick = futuresContractByCode(root)?.tick ?? CURVE_ONLY_ROOTS.find((row) => row.code === root)?.tick;
   return tick == null ? 5 : Math.max(2, tickDecimals(tick));
 }
 
@@ -289,7 +292,7 @@ const MONTH_CODES = "FGHJKMNQUVXZ";
  * its last trading day: crude's November contract expires in October, and a
  * "26-10-20" label also reads as a day-first date.
  */
-export function curveContractMonth(symbol: string, expiration: string): string {
+function curveContractMonth(symbol: string, expiration: string): string {
   const coded = /^[A-Z0-9]+?([FGHJKMNQUVXZ])(\d{2})\.[A-Z]+$/.exec(symbol);
   if (coded) return contractMonthLabel(Number(coded[2]), MONTH_CODES.indexOf(coded[1]!));
   return contractMonthLabel(Number(expiration.slice(0, 4)), Number(expiration.slice(5, 7)) - 1);
@@ -590,7 +593,7 @@ function nearestSpotBar(bars: readonly SpotBar[], minute: number): SpotBar | nul
 }
 
 /** How far a contract trades over (positive) or under spot, in percent. */
-export function vsSpotPct(futures: number | null | undefined, spot: number | null | undefined): number | null {
+function vsSpotPct(futures: number | null | undefined, spot: number | null | undefined): number | null {
   return positive(futures) && positive(spot) ? (futures / spot - 1) * 100 : null;
 }
 
@@ -610,13 +613,13 @@ function finalSettlementTime(expiration: string): number | null {
 }
 
 /** Days, fractional, from `from` to the contract's final settlement: 6.6 from Saturday 01:33 UTC to Friday 16:00 London. */
-export function daysToExpiry(from: number, expiration: string): number | null {
+function daysToExpiry(from: number, expiration: string): number | null {
   const settles = finalSettlementTime(expiration);
   return settles == null || !Number.isFinite(from) ? null : (settles - from) / DAY_MS;
 }
 
 /** The premium over spot as a yearly rate, on a 365-day year. Blank at or past final settlement, where it has no meaning. */
-export function annualisedBasisPct(futures: number | null | undefined, spot: number | null | undefined, days: number | null): number | null {
+function annualisedBasisPct(futures: number | null | undefined, spot: number | null | undefined, days: number | null): number | null {
   if (!positive(futures) || !positive(spot) || days == null || !Number.isFinite(days) || days <= 0) return null;
   return (futures / spot - 1) * 365 / days * 100;
 }
@@ -649,7 +652,7 @@ const NO_BASIS: ContractBasis = { vsSpotPct: null, annualisedBasisPct: null, spo
  * missing or stale, for a trade with no time of day, and for one no spot bar
  * shares a minute with.
  */
-export function contractBasis(row: Pick<FuturesContract, "price" | "stale" | "expiration" | "asOf">, bars: readonly SpotBar[] | null): ContractBasis {
+function contractBasis(row: Pick<FuturesContract, "price" | "stale" | "expiration" | "asOf">, bars: readonly SpotBar[] | null): ContractBasis {
   if (!bars || row.stale || !positive(row.price)) return NO_BASIS;
   const printed = parseReportTime(row.asOf);
   if (!printed || printed.dateOnly) return { ...NO_BASIS, unpaired: { print: null, spot: null } };
@@ -829,7 +832,7 @@ export function curveSessionNote(
   const showing = `showing ${day(served)}.`;
   const weekday = new Date(`${requested}T00:00:00Z`).getUTCDay();
   if (weekday === 0 || weekday === 6) return `No settle for ${day(requested)}; ${showing}`;
-  const venue = root ? futuresContractByCode(root)?.venue : null;
+  const venue = root ? futuresRootVenue(root) : null;
   if (venue && isPublishedFuturesClosure(venue, requested)) return `No settle for ${day(requested)}, a holiday; ${showing}`;
   const clock = zonedDateTimeParts(now.getTime(), ARCHIVE_ZONE);
   if (requested === zonedDateKey(now.getTime(), ARCHIVE_ZONE) && clock.hour * 60 + clock.minute < ARCHIVED_MINUTES) {
@@ -960,6 +963,39 @@ export function withSettleChanges(data: FuturesCurvePayload): FuturesCurvePayloa
       ? row.price - row.settlement : null;
     return change === (row.change ?? null) ? row : { ...row, change };
   }) };
+}
+
+/** The trade date before `session` on the root's exchange: the weekday before it that is no published holiday. */
+function tradeDateBefore(session: string, venue: string | null | undefined): string {
+  let time = Date.parse(`${session}T00:00:00Z`);
+  for (let step = 0; step < 10; step += 1) {
+    time -= DAY_MS;
+    const date = new Date(time).toISOString().slice(0, 10);
+    const weekday = new Date(time).getUTCDay();
+    if (weekday !== 0 && weekday !== 6 && !(venue && isPublishedFuturesClosure(venue, date))) return date;
+  }
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+/**
+ * The settlement session a live curve's Settle and Change read from when it is
+ * older than the session before its newest trade's: the settlements since are
+ * missing, so a Change is no one session's move and is dated by the session it
+ * runs from. Null when the Settle is the last session's, and on a Cboe curve,
+ * whose prices are the settlements.
+ */
+export function curveSettleBehind(
+  data: Pick<FuturesCurvePayload, "root" | "source" | "settlementDate"> & { contracts: readonly Pick<FuturesContract, "asOf">[] },
+): string | null {
+  const session = data.settlementDate;
+  const newest = newestQuote(data.contracts);
+  if (data.source === "cboe" || !session || !newest || newest.length === 10) return null;
+  return session < tradeDateBefore(curveSessionDate(newest), futuresRootVenue(data.root)) ? session : null;
+}
+
+/** What a Change from an earlier settlement (curveSettleBehind) runs from, in the words of the curve's notes. */
+export function settleBehindNote(session: string): string {
+  return `Settle is the ${session} session's; later settlements are missing, so Change runs from ${session}.`;
 }
 
 /**

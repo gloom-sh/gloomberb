@@ -23,7 +23,6 @@ import {
 } from "./aggregation";
 import { FINANCIAL_SUB_TABS } from "./schema";
 
-export { computeTTM } from "./aggregation";
 export { FINANCIAL_SUB_TABS } from "./schema";
 export type { FinancialPeriod } from "./aggregation";
 
@@ -97,6 +96,11 @@ export type FinancialTableRow =
     depth: number;
     expanded: boolean;
     toggleable: boolean;
+    /**
+     * The line its figures are, when it is folded and its name says less (Per Share shows Diluted EPS): a report
+     * names that line beside the group's, as the drawn row cannot.
+     */
+    summaryLabel?: string;
   };
 
 function statementMetricValue(
@@ -194,7 +198,7 @@ export function financialPeriodHeaderLabel(text: string, periodWidth: number): s
  * narrowing, or turning into a profit, is no percentage of the loss). An outflow, kept as a
  * negative number, grows as the money that went out does.
  */
-export function computeGrowth(current: number | undefined, previous: number | undefined, outflow = false): Rate | undefined {
+function computeGrowth(current: number | undefined, previous: number | undefined, outflow = false): Rate | undefined {
   return outflow ? outflowGrowthRate(current, previous) : growthRate(current, previous);
 }
 
@@ -408,6 +412,16 @@ function financialFiscalHeader(statement: FinancialTableStatement, kind: Financi
   return end && !name.endsWith(end) ? `${name} ${end}` : name;
 }
 
+/**
+ * The months a column's own header covers: 12 for a year or a TTM, the row's
+ * own length for a longer period in the quarterly list (`H1 FY26` is 6), else
+ * 3. `kind` is the column's (financialColumnPeriod), not the list's.
+ */
+export function financialColumnMonths(statement: FinancialTableStatement, kind: FinancialPeriod): number {
+  if (kind === "annual" || statement.date === "TTM") return 12;
+  return statementPeriodMonths(statement) ?? 3;
+}
+
 /** An annual balance sheet can lead with a newer interim position. */
 export function financialColumnPeriod(statement: FinancialTableStatement, period: FinancialPeriod, annualDates: ReadonlySet<string>): FinancialPeriod {
   return period === "annual" && (statement.date === "TTM" || annualDates.has(statement.date)) ? "annual" : "quarterly";
@@ -455,8 +469,14 @@ export function financialStatementCurrency(
   return currencies.size === 1 ? [...currencies][0] : undefined;
 }
 
+/**
+ * What a statements view says when Gloom Cloud served another source's rows while the company's SEC filings were
+ * still being read: a repeat minutes later can show the filed figures, on their definitions.
+ */
+export const FILED_STATEMENTS_PENDING_NOTE = "Not the filed statements yet: the company's SEC filings were not read in time, so these figures are from another source, whose definitions can differ (total debt with or without finance leases). Reading again in a few minutes shows the filed ones.";
+
 export function financialStatementLimitations(financials: TickerFinancials | null | undefined): string[] {
-  const limitations: string[] = [];
+  const limitations: string[] = financials?.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [];
   if ([...(financials?.annualStatements ?? []), ...(financials?.quarterlyStatements ?? [])].some(hasNonIncomeStatementGap)) {
     limitations.push("Some statement values conflict with issuer filings and are unavailable.");
   }
@@ -471,6 +491,31 @@ export function receiptShareCountLabel(row: Pick<FinancialTableModelRow, "key" |
   if (!row.key || !SHARE_COUNT_FIELDS.has(row.key)) return row.unitLabel;
   const unit = row.unitLabel.startsWith(`${row.label} (`) ? row.unitLabel.slice(row.label.length + 2, -1) : "";
   return `${row.label} (${unit ? `${unit} ` : ""}ADRs)`;
+}
+
+const DIVISOR_WORDS: Readonly<Record<number, string>> = { 1e3: "k", 1e6: "mn", 1e9: "bn", 1e12: "tn" };
+
+/**
+ * A cell's figure as a rendered-view report's CSV reads it: the number the cell draws, in the unit it draws it in
+ * (2137.1 in `CNY bn`, 10.96 in `%`, 6.75 in `CNY per share`, 19.9 in `bn shares`), so a column of figures is
+ * numbers, not `2,137.1 +13%`. Null for a cell that draws no figure (`N/M`, a dash).
+ */
+export function financialReportFigure(
+  row: FinancialTableRow,
+  statement: FinancialStatement,
+  currency: string | undefined,
+): { value: number | null; unit: string } {
+  const value = row.kind === "metric" && statementMetricNotMeaningful(row, statement) ? undefined : financialCellValue(row, statement);
+  const key = row.kind === "group" ? row.summaryKey : row.key;
+  const scale = DIVISOR_WORDS[row.divisor] ?? "";
+  const unit = row.format === "percent" ? "%"
+    : row.format === "eps" ? [currency, "per share"].filter(Boolean).join(" ")
+      : key && SHARE_COUNT_FIELDS.has(key) ? [scale, "shares"].filter(Boolean).join(" ")
+        : row.moneyUnit != null ? [currency, row.moneyUnit].filter(Boolean).join(" ")
+          : scale;
+  if (value == null) return { value: null, unit };
+  const shown = row.format === "percent" ? value * 100 : row.format === "eps" ? value : value / row.divisor;
+  return { value: Number.isFinite(shown) ? shown : null, unit };
 }
 
 /** Whether a table row shows share counts or per-share earnings. */
@@ -658,10 +703,13 @@ export function buildFinancialRows(
       : { unitLabel: def.label, moneyUnit: null, divisor: 1, format: def.format ?? "compact" };
 
     if (def.summaryKey) shown.push({ key: def.summaryKey, format: def.format ?? "compact" });
+    const summaryLine = def.summaryKey && !expanded
+      ? def.children.find((child) => !isFinancialGroup(child) && child.key === def.summaryKey) : undefined;
     rows.push({
       kind: "group",
       id: def.id,
       label: def.label,
+      ...(summaryLine && summaryLine.label !== def.label ? { summaryLabel: summaryLine.label } : {}),
       unitLabel: metricUnit.unitLabel,
       moneyUnit: metricUnit.moneyUnit,
       summaryKey: def.summaryKey,
@@ -981,7 +1029,7 @@ function hasLeadLine(lead: FinancialRowDef, statement: FinancialStatement): bool
  * an all-dash one. A trailing-twelve-month column is kept: it is summed, and
  * so is a period whose lead line was left blank on purpose (`hasLeadLine`).
  */
-export function splitPeriodsNotInYet<T extends FinancialTableStatement>(
+function splitPeriodsNotInYet<T extends FinancialTableStatement>(
   statements: readonly T[],
   subTab: Pick<FinancialSubTab, "rows">,
 ): { shown: T[]; notInYet: T[] } {

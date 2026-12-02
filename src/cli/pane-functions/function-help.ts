@@ -136,8 +136,8 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     bloomberg: true,
   },
   ADR: {
-    summary: "What exchange rate does a receipt's price imply? A depositary receipt beside its home listing: the ratio, both prices with when each was set, the dollar rate they imply (the CCL rate for an Argentine pair) against spot, and the receipt's premium or discount. Opens DES on its ADR vs Home tab.",
-    usage: ["ADR GGAL", "ADR TSM", "ADR GGAL.BA"],
+    summary: "Cross-listing spreads at spot FX: a depositary receipt beside its home listing (ratio, implied FX/CCL rate, premium or discount) and China A/H/D multi-class share spreads. Opens DES on its Cross-Listings tab.",
+    usage: ["ADR GGAL", "ADR TSM", "ADR 690D:XETRA"],
     keys: [key("Enter", " open the listing")],
     data: QUOTES,
     // A tab of DES, filed under it.
@@ -200,7 +200,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
   FA: {
     summary: "Annual and quarterly income statement, balance sheet and cash flow, with derived margins and growth.",
     usage: ["FA MSFT"],
-    keys: [TABS, key("p", "eriod"), key("e", "xpand"), key("c", "ollapse")],
+    keys: [TABS, key("p", "eriod"), key("e", "xpand"), key("c", "ollapse"), key("o", "pen filing")],
     data: AS_FILED,
     bloomberg: true,
   },
@@ -1060,8 +1060,8 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     docs: "HDS",
   },
   CCASSM: {
-    summary: "Hong Kong CCASS market scanner: daily big participant moves, pre-placement physical share deposits, Top-10 concentration rankings, Stock Connect Southbound flows, and reverse broker portfolio lookup by participant ID.",
-    usage: ["CCASSM", "CCASSM deposits", "CCASSM B01955"],
+    summary: "Hong Kong CCASS market scanner: big participant moves and pre-placement physical share deposits, Top-10 concentration rankings, Stock Connect Southbound flows, and reverse broker portfolio lookup by participant ID. Moves and deposits default to the latest session; pick All history (--all-history) for every session on record.",
+    usage: ["CCASSM", "CCASSM deposits", "CCASSM big --all-history", "CCASSM B01955"],
     keys: [TABS, OPEN],
     data: same("Daily HKEX settlement custody; historical archive from 2007"),
   },
@@ -1122,7 +1122,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
   },
   ALRT: {
     summary: "Your price alerts with current price, distance to target and trigger state, plus alerts on earnings, CPI and FOMC dates, filings and 13F, news keywords, analyst changes, 52-week highs and lows, unusual volume, short interest, insider and congress trades, catalysts, IV spikes, options flow and perps.",
-    keys: [key("a", "dd alert"), key("e", "dit"), key("d", "elete"), key("m", "re-arm", "Re-arm")],
+    keys: [key("a", "dd alert"), key("e", "dit"), key("d", "elete"), key("m", "re-arm", "Re-arm"), key("n", "ext level")],
     data: QUOTES,
     bloomberg: true,
   },
@@ -1277,7 +1277,7 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     docs: "FONT+",
   },
   SB: {
-    summary: "Shows or hides the keyboard shortcuts bar at the bottom.",
+    summary: "Shows or hides the status bar at the bottom.",
   },
   VF: {
     summary: "Turns the flash on quote updates on or off.",

@@ -1,12 +1,14 @@
-import type { Quote } from "../../types/financials";
+import type { Quote, QuoteIndexSession } from "../../types/financials";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import { formatUtcDayTime } from "../../utils/utc-time";
-import { getPublishedUsEquitySession } from "../published-us-sessions";
+import { getPublishedUsEquityCalendarYears, getPublishedUsEquitySession } from "../published-us-sessions";
 import { quoteFutureToleranceMs } from "./clock";
 import {
   activeUsExtendedHoursSession,
+  closingPriceTime,
   delayedFeedLagMs,
+  hasRegularCloseHour,
   isAlwaysOpenExchange,
   isRegularSessionTime,
   isTimestampStaleForExchangeSession,
@@ -17,8 +19,13 @@ import {
   nextRegularSessionOpen,
   preMarketOpenOn,
   readIndexSession,
+  regularSessionCloseOn,
+  usLateSessionCloseOn,
 } from "../market/freshness";
 import { indexSessionVenue } from "../market/index-session-venues";
+import { calendarVenue } from "../market/change-basis";
+import { isIndexLevel } from "../market/index-level";
+import { isYieldIndexSymbol } from "../../tickers/index-roots";
 
 // Give the next regular session's NAV time to publish after its actual close.
 const NAV_PUBLICATION_ALLOWANCE_MS = 12 * 60 * 60_000;
@@ -113,6 +120,149 @@ export function isQuoteStaleForCurrentSession(quote: Quote | null | undefined, n
   );
 }
 
+/** How recent the source's own CLOSED answer for a print must be to confirm it (`closedQuote.fetchedAt`). */
+const CLOSED_CONFIRMATION_MAX_AGE_MS = 20 * 60_000;
+/** How far before its index's close a print may be and still be that close: the last minute's bar can precede it. */
+const INDEX_CLOSE_TOLERANCE_MS = 5 * 60_000;
+/** The longest an index's own day runs past its venue's bell on a full session (^VIX: 15 minutes). */
+const INDEX_CLOSE_MAX_LAG_MS = 60 * 60_000;
+
+interface ClosedQuoteEvidence { fetchedAt: number; asOf: number }
+
+function readClosedQuote(session: unknown): ClosedQuoteEvidence | null {
+  const closed = (session as { closedQuote?: { fetchedAt?: unknown; asOf?: unknown } } | null | undefined)?.closedQuote;
+  return closed && typeof closed.fetchedAt === "number" && Number.isFinite(closed.fetchedAt)
+    && typeof closed.asOf === "number" && Number.isFinite(closed.asOf) ? { fetchedAt: closed.fetchedAt, asOf: closed.asOf } : null;
+}
+
+function readWindows(session: unknown): Array<{ start: number; end: number }> {
+  const { current, regular } = (session ?? {}) as { current?: unknown; regular?: unknown };
+  return [...Array.isArray(regular) ? regular : [], current].flatMap((value) => {
+    const { start, end } = (value ?? {}) as { start?: unknown; end?: unknown };
+    return typeof start === "number" && typeof end === "number" && Number.isFinite(start) && Number.isFinite(end) && end > start
+      ? [{ start, end }] : [];
+  });
+}
+
+/**
+ * How long past its venue's bell an index's own day ends, read off the
+ * sessions its quote carries on days the venue's published calendar has a
+ * session: ^VIX's end at 15:15 Chicago, 15 minutes after Cboe's equity close.
+ * A window on a day the calendar has none (Thanksgiving, which ^VIX's source
+ * lists all the same) or one running an hour or more past the bell (the
+ * source's nominal 15:15 on an early close) says nothing. Zero when no day says.
+ */
+function indexCloseLagMs(windows: ReadonlyArray<{ start: number; end: number }>, venue: string, timeZone: string): number {
+  const lags = windows.flatMap((window) => {
+    const close = regularSessionCloseOn(venue, zonedDateKey(window.start, timeZone));
+    const lag = close == null ? Number.NaN : window.end - close;
+    return lag >= 0 && lag < INDEX_CLOSE_MAX_LAG_MS ? [lag] : [];
+  });
+  return lags.length > 0 ? Math.min(...lags) : 0;
+}
+
+/**
+ * Whether an index quote's print is the verified close of the latest session
+ * its venue's published US calendar required by `now`, whatever the session
+ * times its source gave. On Sat 28 Nov 2026 ^VIX's 23.81 at 18:15 UTC was
+ * Friday's close, Cboe's 12:15 Chicago early close, while its source still
+ * gave Friday's session the full day's 15:15 end, so the service could not
+ * place the print at a close and served it stale. Verified when all hold:
+ * - the source answered CLOSED, explicitly, for this very print within the
+ *   last 20 minutes (the service's `closedQuote`);
+ * - the print is from the venue's latest session to close (Cboe's calendar
+ *   for its indices, NYSE's for the S&P's), at or after the time its index
+ *   closes then: the bell (18:00 UTC that Friday), plus how long its own day
+ *   runs past the bell on a full session (`indexCloseLagMs`), less five
+ *   minutes for the last minute's bar;
+ * - no session runs now, by that calendar or by the sessions the quote carries.
+ * A print before the close, a stalled feed, a source that has not said
+ * CLOSED, a yield index (on the bond market's days) and any venue without a
+ * published US calendar are never verified; the move and its previous close
+ * are untouched.
+ */
+function isVerifiedIndexSessionClose(quote: Quote, now = Date.now()): boolean {
+  return verifiedIndexCloseTime(quote, now) != null;
+}
+
+/** When the index's verified close (isVerifiedIndexSessionClose) was set: 18:15 UTC for ^VIX on Fri 27 Nov 2026. Null for any other print. */
+function verifiedIndexCloseTime(quote: Quote, now: number): number | null {
+  if (!isIndexLevel(quote.instrumentType) || isYieldIndexSymbol(quote.symbol)) return null;
+  if (quote.marketState !== "CLOSED" || quote.sessionConfidence !== "explicit" || !hasValidQuoteObservationTime(quote, now)) return null;
+  const printed = quote.lastUpdated;
+  const closed = readClosedQuote(quote.indexSession);
+  if (!closed || closed.asOf !== printed || closed.fetchedAt > now + quoteFutureToleranceMs()
+    || now - closed.fetchedAt > CLOSED_CONFIRMATION_MAX_AGE_MS) return null;
+  const venue = calendarVenue(quote);
+  if (!getPublishedUsEquityCalendarYears(venue) || isRegularSessionTime(venue, now) !== false) return null;
+  const latest = latestRegularSessionClose(venue, now);
+  if (!latest || zonedDateKey(printed, latest.timeZone) !== latest.date || printed > now) return null;
+  const windows = readWindows(quote.indexSession);
+  if (windows.some((window) => window.start <= now && now < window.end)) return null;
+  const closes = latest.close + indexCloseLagMs(windows, venue, latest.timeZone);
+  return printed >= closes - INDEX_CLOSE_TOLERANCE_MS ? closes : null;
+}
+
+/**
+ * An index quote's own sessions (readIndexSession), the day of a verified
+ * close (isVerifiedIndexSessionClose) ending at that close, so a report reads
+ * the print as the close: ^VIX's source ended Fri 27 Nov 2026 at the full
+ * day's 15:15 Chicago, and its 12:15 close read as a feed that stopped early
+ * (`last print`). The sessions as they are for any other quote.
+ */
+export function indexSessionToVerifiedClose(quote: Quote, now = Date.now()): QuoteIndexSession | null {
+  const session = readIndexSession(quote.indexSession);
+  const close = session ? verifiedIndexCloseTime(quote, now) : null;
+  if (!session || close == null) return session;
+  const printed = quote.lastUpdated;
+  const toClose = (window: QuoteIndexSession["current"]) => (
+    window.start <= printed && printed <= window.end && window.start < close && close < window.end ? { ...window, end: close } : window
+  );
+  return { ...session, current: toClose(session.current), regular: session.regular.map(toClose) };
+}
+
+/**
+ * The quote without the service's stale flag when its print is a close the
+ * service could not place: a verified index close (isVerifiedIndexSessionClose)
+ * or a share's latest close on a venue the service states no session for
+ * (isUnplacedVenueClose), which then reads CLOSED. Either is the session's own
+ * close, which no later print can replace until the next session. Any other
+ * quote as it is.
+ */
+export function withVerifiedIndexClose<Q extends Quote>(quote: Q, now = Date.now()): Q {
+  if (quote.stale !== true) return quote;
+  if (isUnplacedVenueClose(quote, now)) {
+    const { stale: _stale, ...placed } = quote;
+    return { ...placed, marketState: "CLOSED" } as Q;
+  }
+  if (!isVerifiedIndexSessionClose(quote, now)) return quote;
+  const { stale: _stale, ...verified } = quote;
+  return verified as Q;
+}
+
+/**
+ * Whether a share's print the service served stale with no market state is
+ * its venue's latest close by the venue's own hours: stamped on the day of the
+ * latest regular session, at or after its closing price was set, with no
+ * session running now. The service states a session only for venues it keeps
+ * hours for; at 02:00 Lagos on Wed 2 Dec 2026 it served DANGCEM:NGX's Tue 1 Dec
+ * 14:30 close stale, with none. Such a print reads as the close (CLOSED), as
+ * any venue's does. A print before the close (a feed that stopped in the
+ * session), a session since, a venue without known open and close hours, a US
+ * listing (its extended sessions follow the close), an index, a future, a coin
+ * and FX stay as served.
+ */
+function isUnplacedVenueClose(quote: Quote, now: number): boolean {
+  if (quote.marketState || (quote.instrumentType !== "EQUITY" && quote.instrumentType !== "ETF")) return false;
+  if (!hasValidQuoteObservationTime(quote, now) || quote.lastUpdated > now) return false;
+  const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
+  if (!venue || isAlwaysOpenExchange(venue) || isUsListingExchange(venue) || !hasRegularCloseHour(venue)) return false;
+  if (isRegularSessionTime(venue, now) !== false) return false;
+  const latest = latestRegularSessionClose(venue, now);
+  return !!latest && zonedDateKey(quote.lastUpdated, latest.timeZone) === latest.date
+    && quote.lastUpdated >= closingPriceTime(venue, latest.close);
+}
+
 /** Spot FX: its week is in `fx-market-hours`, not a session calendar. */
 const FX_VENUE = "CCY";
 /** Every venue with sessions has had one within this long; Spring Festival can close TWSE for twelve days. */
@@ -188,7 +338,7 @@ export function awaitingFirstDelayedPrint(quote: Quote | null | undefined, now =
   if (!venue || isUsListingExchange(venue) || isRegularSessionTime(venue, now) !== true) return null;
   const open = latestRegularSessionOpen(venue, now);
   if (open == null || quote.lastUpdated >= open) return null;
-  const expected = open + delayedFeedLagMs(venue);
+  const expected = open + delayedFeedLagMs(venue, quote.symbol);
   return now <= expected + FIRST_DELAYED_PRINT_GRACE_MS ? { open, expected } : null;
 }
 
@@ -250,9 +400,6 @@ export function dailyCloseSessionLabel(quote: Pick<Quote, "dailyClose"> | null |
   return formatSessionLabel(quote?.dailyClose?.session, "daily close");
 }
 
-/** A US listing's after-hours session ends four hours past its regular close (17:00 New York after an early close). */
-const US_AFTER_HOURS_MS = 4 * 60 * 60_000;
-
 /**
  * Whether a quote's market could have printed between `since` and `now`, so
  * a feed that stopped carrying it then has left it behind. The window is
@@ -272,13 +419,15 @@ export function couldQuoteHavePrintedSince(quote: Quote, since: number, now = Da
   if (!Number.isFinite(since) || !Number.isFinite(now)) return true;
   const venue = indexSessionVenue(quote.symbol) ?? canonicalExchange(quote.listingExchangeName || quote.exchangeName);
   if (isAlwaysOpenExchange(venue)) return true;
-  const lag = quote.dataSource === "delayed" ? delayedFeedLagMs(venue) : 0;
+  const lag = quote.dataSource === "delayed" ? delayedFeedLagMs(venue, quote.symbol) : 0;
   const from = Math.min(since, now) - lag;
   const to = now - lag;
 
   if (isUsListingExchange(venue)) {
     const latest = latestRegularSessionClose(venue, to);
-    if (latest && latest.close + US_AFTER_HOURS_MS > from) return true;
+    // That session's after-hours, to its published late close (17:00 New York after an early close).
+    const lateClose = latest ? usLateSessionCloseOn(venue, latest.date) : null;
+    if (lateClose != null && lateClose > from) return true;
     // The next session's pre-market has opened.
     const next = nextRegularSessionOpen(venue, latest?.close ?? to);
     const preMarket = next ? preMarketOpenOn(venue, next.date) : null;

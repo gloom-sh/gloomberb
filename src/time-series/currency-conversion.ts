@@ -1,4 +1,6 @@
-import { dailyFxCloses, dailyFxLeg, FxHistoryError, fxCloseOnOrBefore, type FxCloses, type FxHistoryClient } from "../market-data/fx-closes";
+import {
+  dailyFxLeg, FxHistoryError, fxCloseOnOrBefore, loadDailyFxCloses as loadDailyFxClosesInWindows, type FxCloses, type FxHistoryClient,
+} from "../market-data/fx-closes";
 import { resolveCurrencyUnit } from "../utils/currency-units";
 import { logFailure } from "../utils/log-failure";
 import type { ResolvedSeries, TimeSeriesPoint } from "./types";
@@ -12,19 +14,14 @@ import type { ResolvedSeries, TimeSeriesPoint } from "./types";
 /** USD per unit of a currency at each completed daily close from `startDate` (YYYY-MM-DD) to today. */
 export type LoadFxCloses = (currency: string, startDate: string) => Promise<FxCloses>;
 
-const DAY_MS = 86_400_000;
-
-/** Reads a currency's daily USD closes from `startDate` to today, as `loadFxCloses` wants them. */
+/**
+ * Reads a currency's daily USD closes from a week before `startDate` to
+ * today, as `loadFxCloses` wants them: a span past one request's limit a
+ * window at a time (`loadDailyFxCloses` in market-data).
+ */
 export async function loadDailyFxCloses(currency: string, startDate: string, client: FxHistoryClient, now = new Date()): Promise<FxCloses> {
-  const leg = dailyFxLeg(currency);
-  if (!leg) throw new FxHistoryError("unavailable");
-  // Every weekday from a week before the start, so the first bar has the close before it.
-  const from = Date.parse(`${startDate}T00:00:00Z`) - 7 * DAY_MS;
-  const days = Math.max(14, Math.ceil((now.getTime() - from) / DAY_MS) + 2);
-  const response = await client.getCloudHistory(leg.instrument.symbol, leg.instrument.exchange ?? "", {
-    interval: "1day", startDate: new Date(from).toISOString().slice(0, 10), endDate: now.toISOString().slice(0, 10), outputsize: days,
-  });
-  return dailyFxCloses(response, leg, now, days + 10);
+  if (!dailyFxLeg(currency)) throw new FxHistoryError("unavailable");
+  return loadDailyFxClosesInWindows(currency, startDate, client, now);
 }
 
 function scaled(value: number | null | undefined, factor: number): number | null | undefined {
@@ -124,9 +121,12 @@ export async function currencySeries(
   if (fromCloses === undefined) return { series, notice: `${unit.currency}/${target} daily closes unavailable; left in ${unit.currency}.` };
   const { points, missing } = convertPricePoints(series.points, { dayOf, divisor: unit.divisor, fromCloses, toCloses: toCloses ?? null });
   const raw = priceCurrency!.trim();
+  // A listing's tick table prices it in its own currency (an HKEX fund's HK$0.002): converted out of it, the
+  // prices take the target currency's usual decimals, never the listing's tick.
+  const { priceListingTickTable: _listingTick, ...converted } = series;
   return {
     series: {
-      ...series,
+      ...converted,
       points,
       unit: unitIn(series.unit, raw, target),
       ...series.rawUnit !== undefined ? { rawUnit: unitIn(series.rawUnit, raw, target) } : {},

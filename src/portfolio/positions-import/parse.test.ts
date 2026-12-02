@@ -1,12 +1,23 @@
 import { describe, expect, test } from "bun:test";
+import { strToU8, zipSync } from "fflate";
 import { readFileSync } from "fs";
 import { join } from "path";
-import { decodePositionsFile, MAX_IMPORT_POSITIONS, parsePositionsFile, PositionsFileError, SKIP_REASONS, type PositionsFile } from "./parse";
+import {
+  decodePositionsFile,
+  MAX_IMPORT_POSITIONS,
+  parsePositionsBytes,
+  parsePositionsFile,
+  PositionsFileError,
+  readIsin,
+  SKIP_REASONS,
+  type PositionsFile,
+} from "./parse";
 
 const NOW = new Date("2025-02-01T12:00:00Z");
 
+/** A fixture as its bytes: the encoding (Windows-1252 for the German banks) and the format are the file's to say. */
 function fixture(name: string): PositionsFile {
-  return parsePositionsFile(readFileSync(join(import.meta.dir, "fixtures", name), "utf8"), NOW);
+  return parsePositionsBytes(new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", name))), new Date("2026-12-01T12:00:00Z"));
 }
 
 /** symbol → [shares, avg cost, currency, purchase date] */
@@ -14,11 +25,103 @@ function positions(file: PositionsFile) {
   return Object.fromEntries(file.positions.map((position) => [position.symbol, [position.shares, position.avgCost, position.currency, position.dateAcquired]]));
 }
 
+/** symbol → [ISIN, WKN, venue, listing currency, ticker]: what picks the listing of a position named by ISIN. */
+function listings(file: PositionsFile) {
+  return Object.fromEntries(file.positions.map((position) => [position.symbol, [position.isin, position.wkn, position.exchange, position.listingCurrency, position.ticker]]));
+}
+
 function skipped(file: PositionsFile) {
   return file.skipped.map((row) => [row.label, row.reason]);
 }
 
 describe("broker exports", () => {
+  test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
+    const file = fixture("ibkr-activity.csv");
+    expect(file.layout).toBe("ibkr");
+    expect(positions(file)).toEqual({ "0700:HKG": [25, 320, "HKD", null] });
+    expect(skipped(file)).toEqual([["MSFT 17JAN25 400 C", "option"]]);
+    expect(() => parsePositionsFile([
+      "Statement,Header,Field Name,Field Value",
+      "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,T. Price,Proceeds",
+      "Trades,Data,Order,Stocks,USD,AAPL,2,220,-440",
+    ].join("\n"), NOW)).toThrow(/activity history/);
+  });
+
+  test("IBKR Flex: native currency not base, signed shares, per-share or total basis, lots without a summary", () => {
+    const file = fixture("ibkr-flex.csv");
+    expect(file.layout).toBe("ibkr");
+    expect(positions(file)).toEqual({ "D05:SGX": [20, 31.25, "SGD", null], MSFT: [-3, 420, "USD", null], AAPL: [1, 220, "USD", null] });
+    expect(file.skipped.map(({ kind }) => kind)).toEqual(["option"]);
+    expect(file.positions.map(({ lookupSymbol }) => lookupSymbol)).toEqual(["D05:SGX", "MSFT", "AAPL"]);
+  });
+
+  test("Futu/moomoo: HK codes merge after padding, SGX is explicit, and the US option stays out", () => {
+    const file = fixture("moomoo.csv");
+    expect(file.layout).toBe("moomoo");
+    expect(positions(file)).toEqual({ "0700:HKG": [25, 320, "HKD", null], "D05:SGX": [40, 31, "SGD", null] });
+    expect(skipped(file)).toEqual([["US.MSFT250117C00400000", "option"]]);
+  });
+
+  test("Tiger OpenAPI CLI: position quantity retains fractional shares; sellable shares are not the holding", () => {
+    const file = fixture("tiger.csv");
+    expect(file.layout).toBe("tiger");
+    expect(positions(file)).toEqual({ AAPL: [2.5, 220, null, null], "0700:HKG": [400, 320, null, null] });
+    expect(file.skipped).toEqual([]);
+  });
+
+  test("Longbridge statement: equity holdings use ledger quantity, not beginning quantity or change", () => {
+    const file = fixture("longbridge.csv");
+    expect(file.layout).toBe("longbridge");
+    expect(positions(file)).toEqual({ "0700:HKG": [25, 312, "HKD", null], "D05:SGX": [15, 32, "SGD", null] });
+    expect(skipped(file)).toEqual([["MSFT250117C00400000", "option"]]);
+  });
+
+  test("Webull OpenAPI CSV: option strategy rows can carry just an underlying symbol", () => {
+    const file = fixture("webull.csv");
+    expect(file.layout).toBe("webull");
+    expect(positions(file)).toEqual({ AAPL: [2.5, 227, "USD", null] });
+    expect(skipped(file)).toEqual([["MSFT", "option"]]);
+  });
+
+  test("Saxo: take opening price in instrument currency, not gains or exposure in account currency", () => {
+    const file = fixture("saxo.csv");
+    expect(file.layout).toBe("saxo");
+    expect(positions(file)).toEqual({ "D05:SGX": [10, 33.5, "SGD", null], "0700:HKG": [20, 320, "HKD", null], "AAPL:XNAS": [2, null, "USD", null] });
+    expect(skipped(file)).toEqual([["Synthetic call", "option"]]);
+  });
+
+  test("Bank of East Asia: settled securities only, never pending buys, and no cost from the reference valuation", () => {
+    const file = fixture("bea.csv");
+    expect(file.layout).toBe("bea");
+    expect(positions(file)).toEqual({ "0700:HKG": [25, null, "HKD", null] });
+    expect(skipped(file)).toEqual([["Synthetic bond", "bond or CD"]]);
+  });
+
+  test("Saxo Portfolio Report: a recognised Holdings worksheet takes precedence over the first sheet", () => {
+    const sheet = (rows: string[][]) => strToU8(`<worksheet><sheetData>${rows.map((row) => `<row>${row.map((cell) => `<c t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`).join("")}</sheetData></worksheet>`);
+    const workbook = (holdingHeader: string[]) => zipSync({
+      "xl/workbook.xml": strToU8('<workbook><sheets><sheet name="Summary" r:id="rId1"/><sheet name="Holdings" r:id="rId2"/></sheets></workbook>'),
+      "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>'),
+      "xl/worksheets/sheet1.xml": sheet([["Symbol", "Quantity"], ["AAPL", "10"]]),
+      "xl/worksheets/sheet2.xml": sheet([holdingHeader, ["0700:XHKG", "20", "HKD", "320"]]),
+    });
+    expect(positions(parsePositionsBytes(workbook(["Symbol", "Amount", "Instrument Currency", "Opening Price"]), NOW)))
+      .toEqual({ "0700:HKG": [20, 320, "HKD", null] });
+    expect(positions(parsePositionsBytes(workbook(["Symbol", "Quantity", "Currency", "Cost"]), NOW)))
+      .toEqual({ AAPL: [10, null, null, null] });
+  });
+
+  test("Robinhood activity never reads as holdings", () => {
+    expect(() => fixture("robinhood-activity.csv")).toThrow(/Robinhood export lists activity, not holdings/);
+  });
+
+  test("an unrecognised layout keeps using the generic columns and ignores the rest", () => {
+    const file = parsePositionsFile("Symbol,Quantity,Currency,Cost Price,option_strategy,Notes\nAAPL,2,USD,225,SINGLE,test\n", NOW);
+    expect(file.layout).toBe("generic");
+    expect(positions(file)).toEqual({ AAPL: [2, null, "USD", null] });
+    expect(file.skipped).toEqual([]);
+  });
+
   test("Fidelity: two accounts of one symbol add up; core money market, an option, a T-bill and pending activity are skipped", () => {
     const file = fixture("fidelity.csv");
     expect(file.layout).toBe("fidelity");
@@ -112,6 +215,243 @@ describe("broker exports", () => {
       "7203.T": [100, 2150, "JPY", "2021-11-01"],
     });
     expect(skipped(file)).toEqual([["CASH", SKIP_REASONS.cash]]);
+  });
+
+  test("DEGIRO portfolio, Dutch and English: the ISIN in Symbol/ISIN, Amount is the share count, the local value's currency is the listing's", () => {
+    const dutch = fixture("degiro-nl.csv");
+    expect(dutch.layout).toBe("degiro");
+    // DEGIRO's portfolio export has no cost column.
+    expect(positions(dutch)).toEqual({
+      IE00B4L5Y983: [12, null, null, null],
+      US0378331005: [3, null, null, null],
+      NL0010273215: [2, null, null, null],
+    });
+    expect(listings(dutch).US0378331005).toEqual(["US0378331005", null, null, "USD", null]);
+    expect(skipped(dutch)).toEqual([
+      ["CASH & CASH FUND & FTX CASH (EUR)", SKIP_REASONS.cash],
+      ["ROYAL DUTCH SHELL CLAIM", SKIP_REASONS.noTicker],
+    ]);
+
+    const english = fixture("degiro-en.csv");
+    expect(english.layout).toBe("degiro");
+    expect(positions(english)).toEqual({ IE00B3RBWM25: [40, null, null, null], US5949181045: [1.5, null, null, null] });
+    expect(listings(english).IE00B3RBWM25![3]).toBe("EUR");
+  });
+
+  test("BoursoBank: camelCase columns, a decimal comma, a no-break space grouping thousands; its older French columns read as a table of its own", () => {
+    const file = fixture("boursobank.csv");
+    expect(file.layout).toBe("boursobank");
+    expect(positions(file)).toEqual({
+      FR0000120271: [40, 52.315, null, null],
+      FR0000120073: [6, 148.1, null, null],
+      LU1681043599: [3, 478.9, null, null],
+    });
+    expect(file.positions[0]!.description).toBe("TOTALENERGIES");
+
+    const french = fixture("boursobank-fr.csv");
+    expect(positions(french)).toEqual({ FR0000120271: [40, 52.315, null, null], FR0000121014: [1, 702, null, null] });
+  });
+
+  test("comdirect: a title above the header, Windows-1252, shares with a decimal point beside prices with a comma, the cost's currency in its name", () => {
+    const file = fixture("comdirect.csv");
+    expect(file.layout).toBe("comdirect");
+    expect(positions(file)).toEqual({
+      IE00B4L5Y983: [2.5, 81.2, "EUR", "2021-03-15"],
+      DE0007164600: [10, 118.45, "EUR", "2020-11-02"],
+      DE0008404005: [12, 201.07, "EUR", null],
+    });
+    expect(listings(file)).toMatchObject({
+      IE00B4L5Y983: ["IE00B4L5Y983", "A0RPWH", "Xetra", "EUR", null],
+      DE0007164600: ["DE0007164600", "716460", "Tradegate", "EUR", null],
+    });
+    // The sum under the table is not a row.
+    expect(file.skipped).toEqual([]);
+  });
+
+  test("Consorsbank: lines above the header, Einstandskurs inkl. NK, a bond by its Gattung, the sum line", () => {
+    const file = fixture("consorsbank.csv");
+    expect(file.layout).toBe("consorsbank");
+    // Its one Währung column, after the price, is the cost's currency too.
+    expect(positions(file)).toEqual({
+      DE0007236101: [15, 142.8, "EUR", null],
+      LU0274208692: [30, 88.1, "EUR", null],
+    });
+    expect(listings(file).LU0274208692).toEqual(["LU0274208692", "DBX1MW", "Tradegate", "EUR", null]);
+    expect(skipped(file)).toEqual([["DE0001102614", SKIP_REASONS.bond]]);
+  });
+
+  test("ING depot valuation: a currency after each amount, a bond counted in Nominale, the summary line", () => {
+    const file = fixture("ing.csv");
+    expect(file.layout).toBe("ing");
+    expect(positions(file)).toEqual({
+      IE00B4L5Y983: [45, 80.1, "EUR", null],
+      US0378331005: [8, 155.25, "EUR", null],
+    });
+    expect(listings(file).US0378331005).toEqual(["US0378331005", null, "Tradegate", "EUR", null]);
+    expect(skipped(file)).toEqual([["DE0001102614", SKIP_REASONS.bond]]);
+  });
+});
+
+describe("European headers and numbers", () => {
+  test("headers in French, German, Italian, Spanish and Dutch, any case, with or without accents", () => {
+    const read = (text: string) => {
+      const file = parsePositionsFile(text, NOW);
+      return file.positions.map((position) => [position.symbol, position.shares, position.avgCost, position.currency, position.exchange]);
+    };
+    expect(read("Libellé;Code ISIN;Quantité;Prix de revient unitaire;Devise;Place de cotation\nAIRBUS;NL0000235190;10;1 234,56;EUR;Euronext Paris\n"))
+      .toEqual([["NL0000235190", 10, 1234.56, "EUR", "Euronext Paris"]]);
+    expect(read("Valeur;Symbole;Qte;PRU\nAir Liquide;AI.PA;5;150,1\n")).toEqual([["AI.PA", 5, 150.1, null, null]]);
+    expect(read("WERTPAPIERNAME;ISIN;ANZAHL;EINSTANDSKURS;WAEHRUNG\nSAP SE;DE0007164600;7;118,40;EUR\n"))
+      .toEqual([["DE0007164600", 7, 118.4, "EUR", null]]);
+    expect(read("Titolo;ISIN;Quantità;Prezzo medio di carico;Divisa;Mercato\nENEL;IT0003128367;1.000;6,123;EUR;Borsa Italiana\n"))
+      .toEqual([["IT0003128367", 1000, 6.123, "EUR", "Borsa Italiana"]]);
+    // Nombre is the name in Spanish and the count in French: a Spanish table counts with Cantidad.
+    expect(read("Nombre;ISIN;Cantidad;Precio medio;Divisa;Mercado\nIBERDROLA;ES0144580Y14;150;11,20;EUR;Mercado Continuo\n"))
+      .toEqual([["ES0144580Y14", 150, 11.2, "EUR", "Mercado Continuo"]]);
+    expect(read("Libellé;ISIN;Nombre;PRU\nTOTALENERGIES;FR0000120271;12;48,30\n")).toEqual([["FR0000120271", 12, 48.3, null, null]]);
+    expect(read("Naam;ISIN;Aantal;Gem. aankoopkoers;Valuta;Beurs\nASML;NL0010273215;3;612,40;EUR;Euronext Amsterdam\n"))
+      .toEqual([["NL0010273215", 3, 612.4, "EUR", "Euronext Amsterdam"]]);
+  });
+
+  test("numbers: 1.234,56, 1 234,56, 1'234.50, a currency's code beside the amount, and a column whose numbers say which mark it uses", () => {
+    const read = (text: string) => positions(parsePositionsFile(text, NOW));
+    // A decimal-comma file: 1.234 shares are twelve hundred, as its costs say.
+    expect(read("Symbol;Quantity;Avg Cost\nSAP;1.234;1.234,56\nALV;2;201,07\n")).toEqual({ SAP: [1234, 1234.56, null, null], ALV: [2, 201.07, null, null] });
+    // French grouping with a no-break and a narrow no-break space, and a euro sign after.
+    expect(read("Symbole;Quantité;PRU\nMC.PA;1\u00a0200;1\u202f234,50 €\n")).toEqual({ "MC.PA": [1200, 1234.5, null, null] });
+    expect(read("Symbol,Quantity,Avg Cost\nNESN.SW,1'234,1'234.50\n")).toEqual({ "NESN.SW": [1234, 1234.5, null, null] });
+    expect(read("Symbol,Quantity,Avg Cost,Currency\nAAPL,2,USD 189.50,USD\n")).toEqual({ AAPL: [2, 189.5, "USD", null] });
+    // Dashed and dotted dates are day first, two-digit years this century.
+    expect(read("Symbol;Quantity;Kaufdatum\nSAP;1;15-03-2021\nALV;1;02.11.20\n")).toEqual({ SAP: [1, null, null, "2021-03-15"], ALV: [1, null, null, "2020-11-02"] });
+  });
+
+  test("an ISIN reads by its check digit; a WKN alone is not looked up", () => {
+    expect(readIsin("us0378331005")).toBe("US0378331005");
+    expect(readIsin("US 0378 3310 05")).toBe("US0378331005");
+    expect(readIsin("US0378331006")).toBeNull();
+    expect(readIsin("AAPL")).toBeNull();
+    const file = parsePositionsFile("Bezeichnung;WKN;Stück\nSAP SE;716460;10\nAllianz SE;840400;2\n", NOW);
+    expect(file.positions).toEqual([]);
+    expect(skipped(file)).toEqual([["SAP SE", SKIP_REASONS.wknOnly], ["Allianz SE", SKIP_REASONS.wknOnly]]);
+    // A ticker cell holding an ISIN is the ISIN; a ticker beside one tells its listings apart.
+    const named = parsePositionsFile("Ticker,ISIN,Quantity,Exchange\nIWDA,IE00B4L5Y983,4,AMS\n", NOW);
+    expect(listings(named)).toEqual({ IWDA: ["IE00B4L5Y983", null, "AMS", null, "IWDA"] });
+    expect(named.positions[0]!.lookupSymbol).toBe("IE00B4L5Y983");
+  });
+
+  test("rows of one ISIN on different listings stay apart, each with a key of its own; rows that agree or say nothing add up", () => {
+    const file = parsePositionsFile([
+      "Ticker;ISIN;Quantity;Exchange;Currency",
+      "IWDA;IE00B4L5Y983;10;AMS;EUR",
+      "EUNL;IE00B4L5Y983;5;XETRA;EUR",
+      ";IE00B4L5Y983;2;;EUR",
+      "SAP;DE0007164600;3;Xetra;EUR",
+      "SAP;DE0007164600;4;XETRA;EUR",
+    ].join("\n"), NOW);
+    expect(file.positions.map((position) => [position.lookupSymbol, position.symbol, position.shares, position.exchange, position.lines])).toEqual([
+      // The third row names no ticker or venue: it is the first listing's.
+      ["IE00B4L5Y983@IWDA/AMS/EUR", "IWDA", 12, "AMS", [2, 4]],
+      ["IE00B4L5Y983@EUNL/XETRA/EUR", "EUNL", 5, "XETRA", [3]],
+      // Xetra and XETRA are one venue.
+      ["DE0007164600", "SAP", 7, "Xetra", [5, 6]],
+    ]);
+    // A symbol on two venues is two positions too. Keys have no spaces, so --listing can name each: a venue's
+    // own spaces become dashes, and two that would read alike take their line.
+    const shell = parsePositionsFile("Symbol,Quantity,Exchange\nSHEL,10,Euronext Amsterdam\nSHEL,4,LSE\nSHEL,2,London Stock Exchange\n", NOW);
+    expect(shell.positions.map((position) => [position.lookupSymbol, position.ticker, position.shares])).toEqual([
+      ["SHEL@SHEL/EURONEXT-AMSTERDAM", "SHEL", 10],
+      ["SHEL@SHEL/LSE", "SHEL", 4],
+      ["SHEL@SHEL/LONDON-STOCK-EXCHANGE", "SHEL", 2],
+    ]);
+    const currencies = parsePositionsFile("ISIN;Quantity;Currency\nIE00B4L5Y983;10;GBP\nIE00B4L5Y983;5;EUR\nIE00B4L5Y983;1;CHF\n", NOW);
+    expect(currencies.positions.map((position) => position.lookupSymbol)).toEqual(["IE00B4L5Y983@GBP", "IE00B4L5Y983@EUR", "IE00B4L5Y983@CHF"]);
+  });
+
+  test("a Currency column after the price or the value is the cost's currency too, and dates the file", () => {
+    const read = (text: string) => positions(parsePositionsFile(text, NOW));
+    expect(read("Symbol,Quantity,Price,Currency,Avg Cost\nVOD.L,100,72.5,GBp,68.2\n")).toEqual({ "VOD.L": [100, 68.2, "GBp", null] });
+    expect(read("Symbol,Quantity,Market Value,Currency,Cost per share,Purchase Date\nSAP,10,2000,EUR,118,04/03/2024\n"))
+      .toEqual({ SAP: [10, 118, "EUR", "2024-03-04"] });
+    // A Currency after the cost stays the cost's, whatever follows the price.
+    expect(read("Symbol,Quantity,Avg Cost,Currency,Price,Price Currency\nAPC,2,155,EUR,201,USD\n")).toEqual({ APC: [2, 155, "EUR", null] });
+  });
+
+  test("a security named Total is a holding when it has an ISIN, and skipped by its reason with only a WKN; the total row is neither", () => {
+    const file = parsePositionsFile("Libellé;Code ISIN;Quantité;PRU\nTOTAL SE;FR0000120271;10;50\nTotal;;;500\n", NOW);
+    expect(positions(file)).toEqual({ FR0000120271: [10, 50, null, null] });
+    expect(file.skipped).toEqual([]);
+    const wkn = parsePositionsFile("Bezeichnung;WKN;Stück\nTOTAL SE;850727;10\nSumme;;10\n", NOW);
+    expect(skipped(wkn)).toEqual([["TOTAL SE", SKIP_REASONS.wknOnly]]);
+  });
+
+  test("a bare Quote column is a price, never the share count; Italian fund units read by their own names", () => {
+    expect(() => parsePositionsFile("Symbol,Quote,Market Value\nAAPL,190.50,1905\n", NOW)).toThrow(/No positions table found/);
+    expect(positions(parsePositionsFile("Symbol,Quote,Shares\nAAPL,190.50,10\n", NOW))).toEqual({ AAPL: [10, null, null, null] });
+    expect(positions(parsePositionsFile("Titolo;ISIN;Numero quote;Prezzo medio\nFondo;LU1681043599;12,5;478,9\n", NOW)))
+      .toEqual({ LU1681043599: [12.5, 478.9, null, null] });
+  });
+
+  test("a Reference or Order ID column does not make a positions table an activity history; beside a time of day it does", () => {
+    expect(positions(parsePositionsFile("Symbol,Quantity,Avg Cost,Reference,Order ID\nAAPL,10,150,ABC123,9001\n", NOW)))
+      .toEqual({ AAPL: [10, 150, null, null] });
+    expect(() => parsePositionsFile("Date,Time,Product,ISIN,Quantity,Price,Order ID\n2026-01-05,10:00,APPLE INC,US0378331005,2,190.10,abc\n", NOW))
+      .toThrow(/activity history/);
+  });
+
+  test("the transaction exports of brokers with no positions export are refused saying so", () => {
+    expect(() => parsePositionsFile("datetime,date,category,type,asset_class,name,symbol,shares,price,amount,fee,tax,currency,transaction_id\n2026-01-05T10:00:00Z,2026-01-05,TRADING,BUY,STOCK,Apple,US0378331005,2,190.1,-380.2,1,0,EUR,abc\n", NOW))
+      .toThrow(/Trade Republic's transaction export/);
+    expect(() => parsePositionsFile("date;time;status;reference;description;assetType;type;isin;shares;price;amount;fee;tax;currency\n2026-01-05;10:00:00;Executed;REF1;Apple;Security;Buy;US0378331005;2;190,10;-380,20;0,99;0;EUR\n", NOW))
+      .toThrow(/Scalable Capital's transaction export/);
+    expect(() => parsePositionsFile("Date,Ticker,Type,Quantity,Price per share,Total Amount,Currency,FX Rate\n2026-01-05T10:00:00Z,AAPL,BUY - MARKET,2,USD 190.10,USD 380.20,USD,1.08\n2026-01-06T10:00:00Z,,CASH TOP-UP,,,USD 500,USD,1.08\n", NOW))
+      .toThrow(/Revolut's transaction export/);
+    expect(() => parsePositionsFile("Datum,Tijd,Product,ISIN,Beurs,Uitvoeringsplaats,Aantal,Koers,,Lokale waarde,,Waarde,,Wisselkoers,Transactiekosten en/of kosten van derden,,Totaal,,Order ID\n05-01-2026,10:00,APPLE INC,US0378331005,NDQ,XNAS,2,190.10,USD,-380.20,USD,-352.04,EUR,1.08,-1.00,EUR,-353.04,EUR,abc\n", NOW))
+      .toThrow(/export Portfolio instead/);
+  });
+
+  test("an Excel workbook's first sheet: shared and inline text, a number Excel wrote with an exponent, a date by its cell's format", () => {
+    const sheet = [
+      "<worksheet><sheetData>",
+      "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c><c r=\"C1\" t=\"s\"><v>2</v></c><c r=\"D1\" t=\"s\"><v>3</v></c><c r=\"E1\" t=\"s\"><v>4</v></c><c r=\"F1\" t=\"s\"><v>5</v></c></row>",
+      "<row r=\"3\"><c r=\"A3\" t=\"inlineStr\"><is><t>Apple Inc.</t></is></c><c r=\"B3\" t=\"s\"><v>6</v></c><c r=\"C3\"><v>1.5E1</v></c><c r=\"D3\"><v>155.25</v></c><c r=\"E3\" t=\"s\"><v>7</v></c><c r=\"F3\" s=\"1\"><v>45000</v></c></row>",
+      "</sheetData></worksheet>",
+    ].join("");
+    const strings = ["Instrument", "ISIN", "Quantity", "Open price", "Currency", "Open date", "US0378331005", "USD"];
+    // A phonetic reading (<rPh>, as Excel keeps beside Japanese text) is not the string's text.
+    const sharedStrings = strings.map((text) => text === "Quantity"
+      ? "<si><r><t>Quan</t></r><r><t>tity</t></r><rPh sb=\"0\" eb=\"2\"><t>kwonteti</t></rPh><phoneticPr fontId=\"1\"/></si>"
+      : `<si><t>${text}</t></si>`);
+    const workbook = zipSync({
+      "xl/workbook.xml": strToU8("<workbook><sheets><sheet name=\"Positions\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"),
+      "xl/_rels/workbook.xml.rels": strToU8("<Relationships><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/></Relationships>"),
+      "xl/sharedStrings.xml": strToU8(`<sst>${sharedStrings.join("")}</sst>`),
+      "xl/styles.xml": strToU8("<styleSheet><cellXfs count=\"2\"><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/></cellXfs></styleSheet>"),
+      "xl/worksheets/sheet1.xml": strToU8(sheet),
+    });
+    const file = parsePositionsBytes(workbook, NOW);
+    expect(positions(file)).toEqual({ US0378331005: [15, 155.25, "USD", "2023-03-15"] });
+    expect(file.positions[0]!.lines).toEqual([3]);
+
+    // An empty row written <row/> takes nothing after it.
+    const emptyRow = zipSync({
+      "xl/sharedStrings.xml": strToU8(`<sst>${strings.map((text) => `<si><t>${text}</t></si>`).join("")}</sst>`),
+      "xl/worksheets/sheet1.xml": strToU8(sheet.replace("<row r=\"3\">", "<row r=\"2\"/><row r=\"3\">")),
+    });
+    // (No styles part here, so the date cell is a plain number and no purchase date.)
+    expect(positions(parsePositionsBytes(emptyRow, NOW))).toEqual({ US0378331005: [15, 155.25, "USD", null] });
+    expect(() => parsePositionsBytes(zipSync({ "readme.txt": strToU8("not a workbook") }), NOW)).toThrow(/Could not read the workbook/);
+  });
+
+  test("a workbook of unclosed tags is read in time", () => {
+    const unclosed = (text: string) => strToU8(text.repeat(150_000));
+    const workbook = zipSync({
+      "xl/sharedStrings.xml": unclosed("<si><t>x"),
+      "xl/styles.xml": unclosed("<numFmt numFmtId=\"164\" <cellXfs><xf "),
+      "xl/worksheets/sheet1.xml": unclosed("<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v>"),
+    });
+    const started = performance.now();
+    expect(() => parsePositionsBytes(workbook, NOW)).toThrow(PositionsFileError);
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 

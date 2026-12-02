@@ -1,346 +1,260 @@
-import { MISSING_VALUE } from "../../../utils/format";
-import { afterEach, expect, test } from "bun:test";
-import { setCloudApiFetchTransport } from "../../../api-client";
-import { ApiRequestError } from "../../../api-client/errors";
-import { MemoryPluginPersistence } from "../../../test-support/plugin-persistence";
-import { cachedSupplyChain, fetchSupplyChain, loadSupplyChain, supplyChainCache, validateSupplyChain } from "./client";
-import { getThemeIds, getTheme, isDarkTheme, SUBTLE_TEXT_MIN, themeKeysDirection } from "../../../theme/themes";
-import { contrastRatio } from "../../../theme/color-utils";
-import { themedColorSet } from "../../../theme/series-colors";
-import { counterpartyKindLabel, counterpartyLabel, counterpartyName, disclosedValue, disclosureText, fitShareBasis, flowBands, focusCompanyLabel, focusCompanyName, percentage, periodText, receivablesConcentration, relationshipLabel, ROLE_SLOTS, shareParts, sortRows, sourceValueLabel, sourceValueText, supplyEmptyText, supplyRoleCounts } from "./model";
-import { entity, supplyPayload, supplyRow } from "./test-fixture";
+import { describe, expect, test } from "bun:test";
+import type { SupplyEntity, SupplyEvidenceItem, SupplyRow } from "../../../api-client/supply-chain";
+import { DEFAULT_GRAPH_OPTIONS, type GraphEvidence, type GraphPath, type GraphPayload } from "../../../api-client/supply-chain-graph";
+import { validateGraph } from "./graph-client";
+import { flowBands, mergeCompanyRows, shownSupplyRows, supplyRoleCounts } from "./model";
 import { supplyOptions } from "./trust";
 
-afterEach(() => { setCloudApiFetchTransport(null); supplyChainCache.reset(); });
+const ZERO = { customer: 0, supplier: 0, partner: 0, competitor: 0, investee: 0 };
+const FILING = "https://www.sec.gov/Archives/edgar/data/1375365/000137536526000022/smci-20260630.htm";
 
-test("untrusted disclosure rows cannot fabricate units, clickable schemes or anonymous tickers", () => {
-  for (const row of [supplyRow("x", { pctBasis: null }), supplyRow("x", { usd: 1, usdBasis: null }),
-    supplyRow("x", { quote: " " }), supplyRow("x", { pctOfRevenue: Number.NaN }), supplyRow("x", { pctOfRevenue: 101 }),
-    supplyRow("x", { filedDate: "2026-02-30" }), supplyRow("x", { confidence: 2 }), supplyRow("x", { filingUrl: "javascript:alert(1)" }),
-    supplyRow("x", { counterparty: { ...entity("anonymous"), anonymous: true } }), supplyRow("x", { periodMonths: 1.5 }), supplyRow("x", { periodMonths: -3 })]) {
-    expect(() => validateSupplyChain(supplyPayload({ says: [row] }))).toThrow("unreadable");
+function entity(id: string, name: string, ticker: string | null = null, extra: Partial<SupplyEntity> = {}): SupplyEntity {
+  return { id, name, ticker, exchange: ticker ? "NASDAQ" : null, country: null, kind: ticker ? "listed" : "private", identifiers: {}, anonymous: false, aggregate: false, ...extra };
+}
+
+const SMCI = entity("498", "Super Micro Computer, Inc.", "SMCI");
+
+function row(id: string, counterparty: SupplyEntity, extra: Partial<SupplyRow> = {}): SupplyRow {
+  return {
+    id, counterparty, reportingEntity: SMCI, role: "competitor", direction: "mutual",
+    pctOfRevenue: null, pctScope: null, pctBasis: null, usd: null, usdBasis: null,
+    period: "2026-06-30", fiscalYear: "2026", sourceKind: "filing_text", form: "10-K", filedDate: "2026-08-31",
+    asOf: "2026-06-30", confidence: 0.99, quote: `Passage ${id} names ${counterparty.name}.`, quoteLanguage: "en",
+    quoteMatchMode: "exact", filingUrl: FILING, accession: "0001375365-26-000022", tier: 1, claimType: "disclosed",
+    ...extra,
+  };
+}
+
+function evidence(id: string, quote: string): SupplyEvidenceItem {
+  return {
+    id, tier: 1, claimType: "disclosed", url: FILING, title: "Super Micro Computer, Inc. 10-K 2026-08-31",
+    publisher: "Super Micro Computer, Inc.", publishedAt: "2026-08-31T00:00:00.000Z", fetchedAt: "2026-09-01T00:00:00.000Z",
+    quote, quoteRights: "short", textOrigin: "publisher_text", quoteLanguage: "en", englishGloss: null,
+    originKey: "company:498", confidence: 0.99, status: "active", valueKind: null, value: null, valueUnit: null, currency: null,
+  };
+}
+
+describe("one row per company and role", () => {
+  // The SMCI 10-K names Cisco in two passages: one row from the core table, one from the extractor,
+  // and a third filed under another entity id, unlisted, by its legal name.
+  const core = row("36766", entity("23", "CISCO SYSTEMS, INC.", "CSCO"));
+  const extracted = row("l2:244", entity("23", "CISCO SYSTEMS, INC.", "CSCO"), {
+    evidence: [evidence("322", "Our principal competitors include Cisco, Dell and HPE."), evidence("310", "Our principal competitors include Cisco, Dell and HPE.")],
+  });
+  const otherId = row("l2:901", entity("9001", "Cisco Systems Inc"), { quote: "Cisco sells servers too." });
+  const dell = row("36767", entity("24", "Dell Technologies Inc.", "DELL"));
+
+  test("merges an issuer's rows under two entity ids and keeps every disclosure", () => {
+    const merged = mergeCompanyRows([core, dell, extracted, otherId]);
+    expect(merged.map((entry) => entry.counterparty.name)).toEqual(["CISCO SYSTEMS, INC.", "Dell Technologies Inc."]);
+    const cisco = merged[0]!;
+    // The listed row with the most evidence speaks for the company.
+    expect(cisco.id).toBe("l2:244");
+    const quotes = cisco.evidence!.map((item) => item.quote);
+    // The two items quoting one passage are one; the rows sent without evidence come as their own passages.
+    expect(quotes).toEqual([
+      "Our principal competitors include Cisco, Dell and HPE.",
+      "Passage 36766 names CISCO SYSTEMS, INC..",
+      "Cisco sells servers too.",
+    ]);
+    expect(cisco.evidence!.find((item) => item.id === "row:36766")).toMatchObject({ url: FILING, tier: 1 });
+  });
+
+  test("keeps roles, undisclosed customers and unconfirmed leads apart", () => {
+    const customer = row("c1", entity("23", "CISCO SYSTEMS, INC.", "CSCO"), { role: "customer", direction: "out" });
+    const lead = row("lead", entity("23", "CISCO SYSTEMS, INC.", "CSCO"), { leadStatus: "lead" });
+    const anonymousA = row("a1", entity("x1", "Customer A", null, { anonymous: true }), { role: "customer", direction: "out" });
+    const anonymousB = row("a2", entity("x2", "Customer A", null, { anonymous: true }), { role: "customer", direction: "out" });
+    expect(mergeCompanyRows([core, customer, lead, anonymousA, anonymousB, extracted]).map((entry) => entry.id))
+      .toEqual(["l2:244", "c1", "lead", "a1", "a2"]);
+  });
+
+  test("counts companies, not rows, in the header and the flow", () => {
+    const rows = [core, extracted, otherId, dell];
+    const data = { says: rows, names: [], counts: { says: { ...ZERO, competitor: 4 }, names: ZERO } };
+    const competitors = supplyRoleCounts(data, ["says"], supplyOptions()).find((count) => count.role === "competitor");
+    expect(competitors?.counterparties).toBe(2);
+    expect(flowBands(rows, 10).related.map((node) => node.row?.counterparty.ticker).sort()).toEqual(["CSCO", "DELL"]);
+  });
+
+  test("shows two cuts of one passage as one line of evidence, the longer", () => {
+    // The core table keeps the paragraph up to the list, the extractor the sentence from the list on.
+    const paragraph = row("36766", entity("23", "CISCO SYSTEMS, INC.", "CSCO"), {
+      quote: "In recent years, we have experienced increased competition from ODMs. We believe our principal competitors include: • global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise, and Lenovo;",
+    });
+    const sentence = row("l2:244", entity("23", "CISCO SYSTEMS, INC.", "CSCO"), {
+      evidence: [evidence("322", "We believe our principal competitors include: • global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise, and Lenovo; and • ODMs, such as Foxconn.")],
+    });
+    const other = row("36770", entity("23", "CISCO SYSTEMS, INC.", "CSCO"), { quote: "Cisco also resells our servers." });
+    expect(mergeCompanyRows([paragraph, sentence, other])[0]!.evidence!.map((item) => item.id)).toEqual(["row:36766", "row:36770"]);
+
+    // A cut the passage holds gives way to the passage, wherever it comes; a short quote inside it is not the passage.
+    const passage = "We believe our principal competitors include global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise, and Lenovo.";
+    const cut = "global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise";
+    const quoted = (id: string, quote: string) => row(id, entity("23", "CISCO SYSTEMS, INC.", "CSCO"), { evidence: [evidence(id, quote)] });
+    const evidenceOf = (rows: SupplyRow[]) => mergeCompanyRows(rows)[0]!.evidence!.map((item) => item.id);
+    expect(evidenceOf([quoted("cut", cut), quoted("passage", passage), quoted("other", "Cisco also resells our servers.")])).toEqual(["passage", "other"]);
+    expect(evidenceOf([quoted("passage", passage), quoted("cut", cut)])).toEqual(["passage"]);
+    expect(evidenceOf([quoted("short", "such as Cisco, Dell"), quoted("passage", passage)])).toEqual(["short", "passage"]);
+  });
+
+  test("counts the companies the table lists, with a filter on", () => {
+    // The default filter leaves out Acme Group's reported row: the table lists Acme and Acme Holdings as one company.
+    const customer = (id: string, counterparty: SupplyEntity, extra: Partial<SupplyRow> = {}) => row(id, counterparty, { role: "customer", direction: "out", ...extra });
+    const says = [customer("x1", entity("1", "Acme")), customer("x2", entity("2", "Acme Holdings")), customer("x3", entity("3", "Acme Group"), { tier: 4, sourceKind: "news" }),
+      customer("f1", entity("8828", "Fidelity")), customer("f2", entity("1136893", "Fidelity National Information Services, Inc.", "FIS", { exchange: "NYSE" }))];
+    // Names SMCI: names the says table never holds.
+    const names = [row("x4", entity("4", "Acme International"), { role: "supplier", direction: "in" }), row("f3", entity("280178", "Fidelity Investments"), { role: "supplier", direction: "in" })];
+    const data = { says, names, counts: { says: { ...ZERO, customer: 5 }, names: { ...ZERO, supplier: 2 } } };
+    const options = supplyOptions();
+    const listed = shownSupplyRows(says, options);
+    expect(listed.map((entry) => entry.counterparty.name)).toEqual(["Acme", "Fidelity", "Fidelity National Information Services, Inc."]);
+    expect(supplyRoleCounts(data, ["says"], options)).toEqual([{ role: "customer", counterparties: listed.length, locked: 0 }]);
+    // The flow over both views counts the cards it draws.
+    const flow = flowBands([...listed, ...shownSupplyRows(names, options)], 10);
+    expect(supplyRoleCounts(data, ["says", "names"], options).map((count) => [count.role, count.counterparties]))
+      .toEqual([["customer", flow.customers.length], ["supplier", flow.suppliers.length]]);
+  });
+});
+
+describe("one company under its name variants", () => {
+  const customer = (id: string, counterparty: SupplyEntity, extra: Partial<SupplyRow> = {}) => row(id, counterparty, { role: "customer", direction: "out", ...extra });
+  const names = (rows: SupplyRow[]) => mergeCompanyRows(rows).map((entry) => entry.counterparty.name);
+
+  test("never reads a name as a longer one that starts with it", () => {
+    // Each short name is a company of its own beside the one listed company whose name it starts.
+    const samsungSdi = entity("006400", "Samsung SDI Co., Ltd.", "006400", { exchange: "KRX" });
+    for (const [short, listed] of [
+      ["Fidelity", entity("1136893", "Fidelity National Information Services, Inc.", "FIS", { exchange: "NYSE" })],
+      ["American", entity("4962", "American Express Company", "AXP", { exchange: "NYSE" })],
+      ["Samsung", samsungSdi],
+      ["Mitsubishi", entity("6503", "Mitsubishi Electric Corporation", "6503", { exchange: "JPX" })],
+      // WMG's 10-K names Tencent Music Entertainment Group, listed, and in another passage "Tencent Music": the server's to link.
+      ["Tencent Music", entity("813", "Tencent Music Entertainment Group", "TME", { exchange: "NYSE" })],
+    ] as const) expect(names([customer("s", entity("9", short)), customer("l", listed)])).toEqual([short, listed.name]);
+    // Nor is an undisclosed customer whose label starts a company's name.
+    expect(names([customer("u", entity("29840", "Undisclosed customer (Samsung)", null, { anonymous: true })), customer("l", samsungSdi)]))
+      .toEqual(["Undisclosed customer (Samsung)", "Samsung SDI Co., Ltd."]);
+    // A group word that tells two names apart keeps them apart, and the bare name belongs to neither.
+    expect(names([customer("h", entity("1", "Acme Holdings Inc.")), customer("i", entity("2", "Acme International")), customer("a", entity("3", "Acme"))]))
+      .toEqual(["Acme Holdings Inc.", "Acme International", "Acme"]);
+  });
+
+  test("reads a filing's defined short name as the company it defines", () => {
+    const defined = row("77568", entity("612871", "Itochu Chemical Frontier Corporation (“Itochu”)"), { role: "supplier", direction: "in" });
+    const short = row("77573", entity("612876", "Itochu"), { role: "supplier", direction: "in" });
+    // Two filings' licensors are two companies: a defined term joins only a company bearing it as its name.
+    const licensorA = row("l1", entity("700", "Alpha Pharma Ltd. (“Licensor”)"), { role: "supplier", direction: "in" });
+    const licensorB = row("l2", entity("701", "Beta Bio Inc. (“Licensor”)"), { role: "supplier", direction: "in" });
+    const licensor = row("l3", entity("702", "Licensor"), { role: "supplier", direction: "in" });
+    expect(names([defined, short, licensorA, licensorB, licensor]))
+      .toEqual(["Itochu Chemical Frontier Corporation (“Itochu”)", "Alpha Pharma Ltd. (“Licensor”)", "Beta Bio Inc. (“Licensor”)", "Licensor"]);
+    // A short name a listing bears is that listing: the subsidiary that defined it stays apart.
+    const parent = row("p1", entity("8001", "ITOCHU Corporation", "8001", { exchange: "JPX" }), { role: "supplier", direction: "in" });
+    expect(names([defined, short, parent])).toEqual(["Itochu Chemical Frontier Corporation (“Itochu”)", "ITOCHU Corporation"]);
+  });
+
+  test("reads a customer with its subcontractors as the customer, under its listing", () => {
+    // HXL's tagged share names "Boeing company and its subcontractors"; its text row names BOEING CO, listed.
+    const tagged = customer("20702", entity("26009", "Boeing company and its subcontractors"), { sourceKind: "xbrl", pctOfRevenue: 13, pctBasis: "revenue" });
+    const listed = customer("64740", entity("107", "BOEING CO", "BA", { exchange: "NYSE" }));
+    const [boeing, ...rest] = mergeCompanyRows([tagged, listed]);
+    expect(rest).toEqual([]);
+    expect(boeing).toMatchObject({ id: "20702", pctOfRevenue: 13, counterparty: { ticker: "BA", name: "BOEING CO" } });
+  });
+
+  test("reads an undisclosed customer whose label is a company's name as that company", () => {
+    // WMG tags YouTube's share of revenue under an undisclosed member labelled with its name; a passage names YouTube.
+    const youtube = customer("93401", entity("29838", "Undisclosed customer (YouTube)", null, { anonymous: true }), { sourceKind: "xbrl", pctOfRevenue: 14, pctBasis: "revenue" });
+    const named = customer("93445", entity("289965", "YouTube"));
+    // A label that only starts a company's name is not that company.
+    const spotify = customer("93400", entity("29840", "Undisclosed customer (Spotify)", null, { anonymous: true }), { sourceKind: "xbrl", pctOfRevenue: 21, pctBasis: "revenue" });
+    const technology = customer("93398", entity("158", "Spotify Technology S.A.", "SPOT", { exchange: "NYSE" }), { sourceKind: "xbrl", pctOfRevenue: 18, pctBasis: "receivables" });
+    // A placeholder names no company, whatever company shares its word.
+    const placeholder = customer("s1", entity("11311", "Undisclosed customer (Commercial)", null, { anonymous: true }), { pctOfRevenue: 30, pctBasis: "revenue" });
+    const metals = customer("s2", entity("900", "Commercial Metals Company", "CMC", { exchange: "NYSE" }));
+    const merged = mergeCompanyRows([youtube, named, spotify, technology, placeholder, metals]);
+    expect(merged.map((entry) => [entry.counterparty.name, entry.pctOfRevenue, entry.pctBasis])).toEqual([
+      ["YouTube", 14, "revenue"], ["Undisclosed customer (Spotify)", 21, "revenue"], ["Spotify Technology S.A.", 18, "receivables"],
+      ["Undisclosed customer (Commercial)", 30, "revenue"], ["Commercial Metals Company", null, null],
+    ]);
+    // The flow sizes YouTube by its tagged share of revenue, against the largest one (30%).
+    expect(flowBands(merged, 10).customers.find((node) => node.row?.counterparty.name === "YouTube")?.weight).toBeCloseTo(14 / 30);
+  });
+
+  test("reads group words and the legal forms a name keeps as the same company", () => {
+    const adecco = row("a1", entity("482684", "Adecco"));
+    const group = row("a2", entity("304658", "The Adecco Group"));
+    const privateLimited = customer("n1", entity("562621", "Nephrocare Health Services Private Limited"));
+    const limited = customer("n2", entity("562623", "Nephrocare Health Services Limited"));
+    // Two listings stay two companies, whatever their names share.
+    const softbankGroup = row("s1", entity("9984", "SoftBank Group Corp.", "9984", { exchange: "JPX" }));
+    const softbank = row("s2", entity("9434", "SoftBank Corp.", "9434", { exchange: "JPX" }));
+    expect(names([adecco, group, privateLimited, limited, softbankGroup, softbank])).toEqual(["Adecco", "Nephrocare Health Services Private Limited", "SoftBank Group Corp.", "SoftBank Corp."]);
+  });
+});
+
+describe("one node per company in the graph", () => {
+  const listed = (id: string, name: string, ticker: string) => entity(id, name, ticker, { exchange: "NYSE" });
+  function link(id: string, from: SupplyEntity, to: SupplyEntity, relationship: GraphPayload["links"][number]["relationship"], quotes = [`${from.name} names ${to.name}.`]) {
+    const items: GraphEvidence[] = quotes.map((quote, index) => ({
+      id: `${id}:${index}`, fromEntity: from.id, toEntity: to.id, reportingEntity: from.id, from, to, reporter: from,
+      role: relationship === "commerce" ? "customer" : relationship, sourceKind: "filing_text", tier: "primary", jurisdiction: "US",
+      filingUrl: `https://www.sec.gov/Archives/edgar/data/${from.id}/000000000026000001/annual.htm`, form: "10-K", filedDate: "2026-03-01",
+      period: "2025-12-31", asOf: "2025-12-31", confidence: 0.9, quote,
+    }));
+    return { id, from: from.id, to: to.id, relationship, evidence: items, primaryEvidenceId: items[0]!.id, confidence: 0.9, weight: 0.5 };
   }
-  expect(validateSupplyChain(supplyPayload()).says[0]?.pctOfRevenue).toBe(22);
-  // A share basis sent as null is no basis read yet: the payload stays readable and the row carries none.
-  const unread = validateSupplyChain(supplyPayload({ says: [supplyRow("x", { pctScopeBasis: null })] })).says[0]!;
-  expect("pctScopeBasis" in unread).toBe(false);
-  expect(validateSupplyChain(supplyPayload({ says: [supplyRow("x", { pctScopeBasis: "total" })] })).says[0]?.pctScopeBasis).toBe("total");
-  expect(() => validateSupplyChain(supplyPayload({ says: [supplyRow("x", { pctScopeBasis: "segments" as never })] }))).toThrow("unreadable");
-});
+  const path = (id: string, nodes: SupplyEntity[], links: string[], score: number): GraphPath =>
+    ({ id, nodeIds: nodes.map((node) => node.id), linkIds: links, hops: links.length, score, confidence: 0.9, exposure: null });
+  const reach = (direction: "upstream" | "downstream", route: GraphPath) => ({ entityId: route.nodeIds.at(-1)!, direction, hops: route.hops, bestPath: route, shortestPath: route });
+  const graph = (focus: SupplyEntity, nodes: SupplyEntity[], links: GraphPayload["links"], lists: Partial<Pick<GraphPayload, "upstream" | "downstream" | "related">>): GraphPayload => ({
+    symbol: focus.ticker!, entity: focus, target: null, status: "available", nodes: [focus, ...nodes], links, upstream: [], downstream: [], related: [], ...lists, paths: [],
+    options: DEFAULT_GRAPH_OPTIONS, requestedDepth: 2, access: "full", maxDepth: 4, truncated: false,
+    search: { complete: true, reasons: [], exploredStates: 1, maxStates: 1 }, asOf: null, snapshotAt: "2026-11-30T00:00:00.000Z", methodology: "",
+  });
 
-test("cache partitions accounts and entitlements, preserves data on outage, refuses revoked access", async () => {
-  supplyChainCache.attach(new MemoryPluginPersistence());
-  let response = supplyPayload();
-  let code = 200;
-  setCloudApiFetchTransport(async () => Response.json(code === 200 ? response : { message: "Denied" }, { status: code }));
-  await loadSupplyChain("FOCUS", "alice:full");
-  expect(cachedSupplyChain("FOCUS", "alice:preview")).toBeNull();
-  expect(cachedSupplyChain("FOCUS", "bob:full")).toBeNull();
-  code = 502;
-  expect((await loadSupplyChain("FOCUS", "alice:full", true)).stale).toBe(true);
-  code = 403;
-  await expect(loadSupplyChain("FOCUS", "alice:full", true)).rejects.toThrow();
-  code = 200;
-  response = supplyPayload({ says: [], names: [], totalRows: 0, status: "unavailable" });
-  expect((await loadSupplyChain("FOCUS", "alice:full", true)).payload.says).toHaveLength(0);
-});
+  test("draws a company filed under two entities once and lists its best route once", () => {
+    // BBSI's competitors ManpowerGroup and Kelly each name Adecco, one as "The Adecco Group", one as "Adecco Group".
+    const bbsi = listed("1", "Barrett Business Services Inc", "BBSI"), man = listed("2", "ManpowerGroup Inc.", "MAN"), kelly = listed("3", "Kelly Services Inc", "KELYA");
+    const adecco = entity("304658", "The Adecco Group"), adeccoGroup = entity("482684", "Adecco Group");
+    const viaMan = path("p1", [bbsi, man, adecco], ["l1", "l2"], 0.5), viaKelly = path("p2", [bbsi, kelly, adeccoGroup], ["l3", "l4"], 0.4);
+    const data = validateGraph(graph(bbsi, [man, kelly, adecco, adeccoGroup],
+      [link("l1", bbsi, man, "competitor"), link("l2", man, adecco, "competitor"), link("l3", bbsi, kelly, "competitor"), link("l4", kelly, adeccoGroup, "competitor")],
+      { related: [reach("upstream", viaMan), reach("upstream", viaKelly), reach("downstream", viaMan), reach("downstream", viaKelly)] }));
+    expect(data.nodes.map((node) => node.name)).toEqual(["Barrett Business Services Inc", "ManpowerGroup Inc.", "Kelly Services Inc", "The Adecco Group"]);
+    expect(data.related.map((entry) => [entry.direction, entry.bestPath.nodeIds])).toEqual([["upstream", ["1", "2", "304658"]]]);
+    expect(data.links.find((entry) => entry.id === "l4")).toMatchObject({ from: "3", to: "304658" });
+  });
 
-test("native amounts retain their disclosed currency and scale without cross-currency comparisons", () => {
-  const yen = supplyRow("yen", { nativeAmount: 368_079, nativeCurrency: "JPY", nativeScale: 1_000_000, jurisdiction: "JP", quoteLanguage: "ja", quoteGloss: "Samsung Electronics represented 15.1% of revenue." });
-  expect(disclosedValue(validateSupplyChain(supplyPayload({ says: [yen] })).says[0]!)).toBe("368,079 JPY million");
-  const plainYen = supplyRow("plain-yen", { nativeAmount: 400_000_000_000, nativeCurrency: "JPY", nativeScale: 1 });
-  const won = supplyRow("won", { nativeAmount: 1, nativeCurrency: "KRW", nativeScale: 1_000 });
-  const usd = supplyRow("usd", { usd: 5_000_000, usdBasis: "disclosed" });
-  expect(sortRows([won, yen, plainYen, usd], { column: "usd", direction: "desc" }).map((row) => row.id)).toEqual(["plain-yen", "yen", "won", "usd"]);
-  expect(disclosedValue(supplyRow("zero", { nativeAmount: 0, nativeCurrency: "TWD", nativeScale: 1_000 }))).toBe("0 TWD thousand");
-  expect(flowBands([supplyRow("native-supplier", { ...yen, role: "supplier", pctOfRevenue: null, pctBasis: null })], 6).suppliers[0]?.weight).toBeNull();
-  for (const fields of [{ nativeCurrency: null }, { nativeCurrency: "yen" }, { nativeScale: 0 }, { nativeScale: Number.POSITIVE_INFINITY }, { nativeAmount: -1 }, { nativeAmount: 1e308, nativeScale: 1e308 }, { jurisdiction: "Japan" }, { quoteGloss: 42 }, { entityScope: "invented" }]) {
-    expect(() => validateSupplyChain(supplyPayload({ says: [{ ...yen, ...fields } as typeof yen] }))).toThrow("unreadable");
-  }
-  expect(disclosedValue(validateSupplyChain(supplyPayload()).says[0]!)).toBe(MISSING_VALUE);
-  // 万元 and 亿元 read in words, never as a bare multiplier.
-  expect(disclosedValue(supplyRow("wan", { nativeAmount: 12_345.67, nativeCurrency: "CNY", nativeScale: 10_000 }))).toBe("12,345.67 CNY ten thousand");
-  expect(disclosedValue(supplyRow("yi", { nativeAmount: 51.45, nativeCurrency: "CNY", nativeScale: 100_000_000 }))).toBe("51.45 CNY hundred million");
-});
+  test("drops a link inside one company from the routes over it", () => {
+    // ZTO's operating company under its own name: the route on to SF Express starts at ZTO.
+    const zto = listed("748", "ZTO Express (Cayman) Inc.", "ZTO"), operating = entity("278175", "ZTO Express Co., Ltd."), sf = entity("900", "SF Express");
+    const data = validateGraph(graph(zto, [operating, sf], [link("l1", zto, operating, "commerce"), link("l2", operating, sf, "commerce")], {
+      upstream: [reach("upstream", path("p1", [zto, operating], ["l1"], 0.9)), reach("upstream", path("p2", [zto, operating, sf], ["l1", "l2"], 0.5))],
+    }));
+    expect(data.nodes.map((node) => node.id)).toEqual(["748", "900"]);
+    expect(data.upstream.map((entry) => [entry.entityId, entry.hops, entry.bestPath.nodeIds, entry.bestPath.linkIds])).toEqual([["900", 1, ["748", "900"], ["l2"]]]);
+  });
 
-test("a related-party trade never reads as a plain supplier, and its source amounts keep their printed unit", () => {
-  // CSSC buys from its controlling shareholder's materials arm and its subsidiaries (X及其子公司).
-  const group = supplyRow("materials", { role: "supplier", direction: "in", pctOfRevenue: null, pctBasis: null, relatedParty: true, entityScope: "group" });
-  const sister = supplyRow("sister", { role: "customer", pctOfRevenue: null, pctBasis: null, relatedParty: true, entityScope: "entity" });
-  const validated = validateSupplyChain(supplyPayload({ says: [group, sister], counts: { says: { customer: 1, supplier: 1, partner: 0, competitor: 0, investee: 0 }, names: { customer: 0, supplier: 0, partner: 0, competitor: 0, investee: 0 } }, totalRows: 2 }));
-  expect(validated.says.map((row) => [relationshipLabel(row), counterpartyKindLabel(row), counterpartyKindLabel(row, true)])).toEqual([
-    ["Related-party supplier", "related-party group", "related group"],
-    ["Related-party customer", "related party", "related party"],
-  ]);
-  // A company with its subsidiaries that is no related party still reads as the group; a plain company has no label.
-  expect(counterpartyKindLabel(supplyRow("plain-group", { entityScope: "group" }), true)).toBe("group");
-  expect([relationshipLabel(supplyRow()), counterpartyKindLabel(supplyRow())]).toEqual(["Customer", null]);
-  expect(() => validateSupplyChain(supplyPayload({ says: [{ ...group, relatedParty: "yes" } as unknown as typeof group] }))).toThrow("unreadable");
-  const item = { valueKind: "related_party_group_purchases", value: 26_909_758_882.26, valueUnit: "units", currency: "CNY" };
-  expect([sourceValueLabel(item.valueKind), sourceValueText(item)]).toEqual(["Related-party purchases", "26,909,758,882.26 CNY"]);
-  expect(sourceValueText({ ...item, value: 9_771_378, valueUnit: "ten_thousands" })).toBe("9,771,378 CNY ten thousand");
-  // A line that names no currency takes its row's, or shows nothing: never "9,771,378 ten thousand".
-  expect(sourceValueText({ ...item, value: 9_771_378, valueUnit: "ten_thousands", currency: null }, "CNY")).toBe("9,771,378 CNY ten thousand");
-  expect(sourceValueText({ ...item, value: 9_771_378, valueUnit: "ten_thousands", currency: null })).toBeNull();
-  expect(sourceValueText({ ...item, value: 1_250, valueUnit: "units", currency: null }, null)).toBeNull();
-  // A total in units keeps its cents to two places, as the report prints each line.
-  expect(disclosedValue({ ...group, nativeAmount: 822_340_444.9, nativeCurrency: "CNY", nativeScale: 1 })).toBe("822,340,444.90 CNY");
-  expect(sourceValueText({ ...item, value: 203_664_060.2 })).toBe("203,664,060.20 CNY");
-  expect([sourceValueLabel("share_of_sales"), sourceValueText({ value: 4.5, valueUnit: "percent", currency: null })]).toEqual(["Share of sales", "4.5%"]);
-});
+  test("keeps a group and its listed subsidiary apart, and the link between them", () => {
+    const focus = listed("1", "Focus Corp", "FOC"), group = entity("2", "Samsung"), sdi = entity("006400", "Samsung SDI Co., Ltd.", "006400", { exchange: "KRX" });
+    const data = validateGraph(graph(focus, [group, sdi], [link("l1", focus, group, "commerce"), link("l2", group, sdi, "partner")], {
+      downstream: [reach("downstream", path("p1", [focus, group], ["l1"], 0.9)), reach("downstream", path("p2", [focus, group, sdi], ["l1", "l2"], 0.5))],
+    }));
+    expect(data.nodes.map((node) => node.id)).toEqual(["1", "2", "006400"]);
+    expect(data.links.map((entry) => entry.id)).toEqual(["l1", "l2"]);
+    expect(data.downstream.map((entry) => entry.bestPath.nodeIds)).toEqual([["1", "2"], ["1", "2", "006400"]]);
+  });
 
-test("missing route has an unavailable state, other request errors stay actionable", async () => {
-  await expect(fetchSupplyChain("X", { getCloudSupplyChain: async () => { throw new ApiRequestError("missing", 404); } })).rejects.toThrow("not available yet");
-  await expect(fetchSupplyChain("X", { getCloudSupplyChain: async () => { throw new ApiRequestError("offline", 502); } })).rejects.toThrow("offline");
-});
-
-test("70 relationships remain bounded and every band page is reachable without inventing weights", () => {
-  const rows = Array.from({ length: 70 }, (_, i) => supplyRow(`company-${i}`, { pctOfRevenue: i + 1 }));
-  const found = new Set<string>();
-  for (let page = 0; page < 14; page++) {
-    const band = flowBands(rows, 6, { customers: page }).customers;
-    expect(band).toHaveLength(6);
-    expect(band.at(-1)?.more).toBe(65);
-    for (const node of band) if (node.row) found.add(node.id);
-  }
-  expect(found.size).toBe(70);
-  const unknown = flowBands([supplyRow("unknown", { pctOfRevenue: null, pctBasis: null })], 6).customers[0]!;
-  expect(unknown.weight).toBeNull();
-  const mixed = flowBands([supplyRow("scoped", { pctOfRevenue: 99, pctScope: "Segment" }), supplyRow("revenue", { pctOfRevenue: 80 }), supplyRow("receivables", { pctOfRevenue: 99, pctBasis: "receivables" })], 6).customers;
-  expect(mixed.find((node) => node.id === "receivables")?.weight).toBeNull();
-  expect(mixed.find((node) => node.id === "scoped")?.weight).toBeNull();
-});
-
-test("shares rank by their basis, revenue before receivables, in the table and the flow", () => {
-  // NVIDIA's customer shares are scoped XBRL facts, so none sets a ribbon width and the order is the share sort's alone.
-  const rows = [
-    supplyRow("ar-a", { pctOfRevenue: 30, pctBasis: "receivables" }), supplyRow("rev-a", { pctOfRevenue: 21, pctScope: "Compute", sourceKind: "xbrl" }),
-    supplyRow("ar-b", { pctOfRevenue: 22, pctBasis: "receivables" }), supplyRow("rev-b", { pctOfRevenue: 16, pctScope: "Compute", sourceKind: "xbrl" }),
-    supplyRow("none", { pctOfRevenue: null, pctBasis: null }),
-  ];
-  expect(sortRows(rows, { column: "pct", direction: "desc" }).map((row) => row.id)).toEqual(["rev-a", "rev-b", "ar-a", "ar-b", "none"]);
-  expect(sortRows(rows, { column: "pct", direction: "asc" }).map((row) => row.id)).toEqual(["rev-b", "rev-a", "ar-b", "ar-a", "none"]);
-  expect(flowBands(rows, 12).customers.map((node) => node.id)).toEqual(["rev-a", "rev-b", "ar-a", "ar-b", "none"]);
-});
-
-test("role counts are companies the tab draws, with preview disclosures locked apart, the same for table and flow", () => {
-  // A free preview of FN: its filings name three of eleven customer disclosures, and the reverse
-  // view repeats NVIDIA twice. The flow draws three customer cards; the server counts disclosures.
-  const nvidia = entity("nvidia");
-  const says = [supplyRow("cisco"), supplyRow("nvidia", { counterparty: nvidia }), supplyRow("nokia"),
-    supplyRow("bench", { role: "competitor", direction: "mutual" }), supplyRow("cohort", { counterparty: { ...entity("cohort", "Four customers"), aggregate: true } }),
-    supplyRow("lead", { tier: 6, leadStatus: "lead" }), supplyRow("rejected", { leadStatus: "rejected" })];
-  const names = [supplyRow("nvidia-xbrl", { counterparty: nvidia, reportingEntity: nvidia }), supplyRow("nvidia-text", { counterparty: nvidia, reportingEntity: nvidia })];
-  const data = supplyPayload({ says, names, access: "preview", truncated: true });
-  data.counts.says = { customer: 11, supplier: 0, partner: 0, competitor: 10, investee: 0 };
-  data.counts.names = { customer: 2, supplier: 0, partner: 0, competitor: 0, investee: 0 };
-  const options = supplyOptions();
-  const table = supplyRoleCounts(data, ["says"], options);
-  expect(table).toEqual([{ role: "customer", counterparties: 3, locked: 5 }, { role: "competitor", counterparties: 1, locked: 9 }]);
-  expect(supplyRoleCounts(data, ["says", "names"], options)).toEqual(table);
-  expect(supplyRoleCounts(data, ["names"], options)).toEqual([{ role: "customer", counterparties: 1, locked: 0 }]);
-  // Exactly the companies the flow draws: one card per counterparty and role.
-  const bands = flowBands([...says, ...names], 12, {}, "FOCUS");
-  expect(bands.customers.filter((node) => node.row)).toHaveLength(table[0]!.counterparties);
-  // Leads stay out even when the evidence filter shows them; full access locks nothing.
-  expect(supplyRoleCounts(data, ["says"], supplyOptions("sec,unconfirmed"))[0]?.counterparties).toBe(3);
-  const full = supplyPayload({ says, names, counts: { says: { customer: 6, supplier: 0, partner: 0, competitor: 1, investee: 0 }, names: { customer: 2, supplier: 0, partner: 0, competitor: 0, investee: 0 } } });
-  expect(supplyRoleCounts(full, ["says", "names"], options).map((entry) => entry.locked)).toEqual([0, 0]);
-});
-
-test("flow keeps the latest counterparty role once and does not total reverse concentrations", () => {
-  const latest = supplyRow("latest", { counterparty: entity("same"), pctOfRevenue: 80 });
-  const old = supplyRow("old", { counterparty: entity("same"), asOf: "2025-01-31", pctOfRevenue: 10 });
-  expect(flowBands([old, latest], 6).customers.map((node) => node.id)).toEqual(["latest"]);
-  const reverse = supplyRow("reverse", { role: "supplier", direction: "in", reportingEntity: entity("CRUS"), pctOfRevenue: 91 });
-  expect(percentage(reverse)).toBe("91% revenue");
-  expect(flowBands([reverse], 6).suppliers[0]?.weight).toBeNull();
-  const reverseCustomer = supplyRow("buyer", { reportingEntity: entity("INGM"), pctOfRevenue: 21 });
-  expect(flowBands([reverseCustomer], 6, {}, "AAPL").customers[0]?.weight).toBeNull();
-  for (const direction of ["asc", "desc"] as const) expect(sortRows([latest, supplyRow("missing", { pctOfRevenue: null })], { column: "pct", direction }).at(-1)?.id).toBe("missing");
-});
-
-test("aggregate concentrations stay labeled table facts and never affect flow membership or scale", () => {
-  const group = supplyRow("group", { counterparty: { ...entity("group", "United States And Europe Based End Customers"), aggregate: true }, pctOfRevenue: 76 });
-  const payload = supplyPayload({ says: [group, supplyRow("one"), supplyRow("two", { pctOfRevenue: 14 })], totalRows: 3 });
-  payload.counts.says.customer = 3;
-  expect(validateSupplyChain(payload).says).toHaveLength(3);
-  expect(counterpartyName(group)).toStartWith("Group: ");
-  const nodes = flowBands(payload.says, 2, {}, "FOCUS").customers;
-  expect(nodes.map((node) => node.id)).toEqual(["one", "two"]);
-  expect(nodes.map((node) => node.weight)).toEqual([1, 14 / 22]);
-  const legacy = JSON.parse(JSON.stringify(payload));
-  delete legacy.says[1].counterparty.aggregate;
-  expect(validateSupplyChain(legacy).says[1]?.counterparty.aggregate).toBe(false);
-  legacy.says[1].counterparty.aggregate = "yes";
-  expect(() => validateSupplyChain(legacy)).toThrow("unreadable");
-});
-
-test("revenue ribbons share exact scope and period while dollar scales remain stable across pages", () => {
-  const scoped = (id: string, pct: number) => supplyRow(id, { pctScope: "Compute And Networking Segment", pctOfRevenue: pct });
-  const nodes = flowBands([scoped("one", 22), scoped("two", 14), supplyRow("other-scope", { pctScope: "Gaming", pctOfRevenue: 60 }),
-    supplyRow("old-period", { period: "2025-01-31", pctScope: "Compute And Networking Segment", pctOfRevenue: 95 })], 6, {}, "FOCUS").customers;
-  expect(nodes.find((node) => node.id === "one")?.weight).toBe(1);
-  expect(nodes.find((node) => node.id === "two")?.weight).toBe(14 / 22);
-  expect(nodes.find((node) => node.id === "other-scope")?.weight).toBeNull();
-  expect(nodes.find((node) => node.id === "old-period")?.weight).toBeNull();
-  // A quarter and a half ending on one date are different periods; a share of unstated length joins either.
-  const lengths = flowBands([supplyRow("q-1", { periodMonths: 3, pctOfRevenue: 20 }), supplyRow("q-2", { periodMonths: 3, pctOfRevenue: 10 }),
-    supplyRow("half", { periodMonths: 6, pctOfRevenue: 30 }), supplyRow("unstated", { pctOfRevenue: 5 })], 6, {}, "FOCUS").customers;
-  expect(lengths.map((node) => [node.id, node.weight])).toEqual([["q-1", 1], ["q-2", 0.5], ["unstated", 0.25], ["half", null]]);
-  const dollars = [149_000_000, 3_320_000, 1_000_000].map((usd, i) => supplyRow(`dollar-${i}`, { role: "supplier", usd, usdBasis: "disclosed", pctOfRevenue: null, pctBasis: null }));
-  dollars.unshift(supplyRow("unknown-dollars", { role: "supplier", pctOfRevenue: 99 }));
-  expect(flowBands(dollars, 2, { suppliers: 0 }).suppliers[0]?.id).toBe("dollar-0");
-  expect(flowBands(dollars, 2, { suppliers: 0 }).suppliers[0]?.weight).toBe(1);
-  expect(flowBands(dollars, 2, { suppliers: 1 }).suppliers[0]?.weight).toBe(3_320_000 / 149_000_000);
-});
-
-test("shares retain the reporter and distinguish tagged context from a prose denominator", () => {
-  const reverse = supplyRow("crus", { role: "supplier", direction: "in", reportingEntity: entity("CRUS"), pctOfRevenue: 91 });
-  expect(shareParts(reverse, "AAPL")).toMatchObject({ value: "91%", basis: "of CRUS revenue" });
-  expect(shareParts(supplyRow("own", { pctOfRevenue: 22.04 }), "FOCUS")).toMatchObject({ value: "22%", basis: "of revenue" });
-  expect(shareParts(supplyRow("seg", { sourceKind: "filing_text", pctOfRevenue: 14, pctScope: "Compute And Networking Segment" }), "FOCUS")?.basis).toBe("of Compute & Networking revenue");
-  expect(shareParts(supplyRow("ar", { sourceKind: "filing_text", pctOfRevenue: 47, pctBasis: "receivables", pctScope: "Vendor non-trade receivables" }), "FOCUS")?.basis).toBe("of vendor non-trade receivables (owed to Focus)");
-  expect(shareParts(supplyRow("none", { pctOfRevenue: null, pctBasis: null }), "FOCUS")).toBeNull();
-  // A multi-hop disclosure always names its reporter, even when it is the focus company.
-  expect(shareParts(supplyRow("path", { pctOfRevenue: 22.04, pctBasis: "revenue" }), "FOCUS", { includeReporter: true }))
-    .toMatchObject({ value: "22%", basis: "of FOCUS revenue" });
-  expect(shareParts(supplyRow("no-basis", { pctOfRevenue: 22, pctBasis: null }), undefined, { includeReporter: true })).toBeNull();
-  expect(shareParts(supplyRow("no-pct", { pctOfRevenue: null, pctBasis: "revenue" }), undefined, { includeReporter: true })).toBeNull();
-  const group = supplyRow("group", { counterparty: { ...entity("group", "United States And Europe Based End Customers"), aggregate: true, ticker: null } });
-  expect(counterpartyLabel(group)).toBe("United States and Europe based end customers");
-});
-
-test("a share's basis gives way to a shorter form and an ellipsis, never to nothing", () => {
-  const prose = shareParts(supplyRow("ar", { sourceKind: "filing_text", pctOfRevenue: 47, pctBasis: "receivables", pctScope: "Vendor non-trade receivables" }), "FOCUS")!;
-  expect(prose.forms).toEqual(["of vendor non-trade receivables (owed to Focus)", "of vendor non-trade receivables", "of receivables", "receivables"]);
-  expect([47, 31, 14, 13, 11].map((cells) => fitShareBasis(prose, cells))).toEqual(["of vendor non-trade receivables (owed to Focus)", "of vendor non-trade receivables", "of receivables", "receivables", "receivables"]);
-  expect([10, 4, 1].map((cells) => fitShareBasis(prose, cells))).toEqual(["receivabl…", "rec…", "…"]);
-  // A tagged dimension is dropped whole rather than cut: "(T…)" would claim a different one.
-  const tagged = shareParts(supplyRow("tagged", { sourceKind: "xbrl", pctOfRevenue: 47, pctScope: "Non Us" }), "FOCUS")!;
-  expect(tagged.forms).toEqual(["of revenue (non-US)", "revenue"]);
-  expect(fitShareBasis(tagged, 16)).toBe("revenue");
-  expect(shareParts(supplyRow("plain", { pctOfRevenue: 22 }), "FOCUS")!.forms).toEqual(["of revenue", "revenue"]);
-});
-
-test("a tagged share and its period read as the filing says them, the same in every view", () => {
-  // Newmont's 10-K: Standard Chartered was 27% of total revenue, from gold sales. Apple's: two vendors
-  // owed 45% and 27% of its vendor non-trade receivables at the year end. No XBRL word reaches a reader.
-  const gold = supplyRow("stan", { sourceKind: "xbrl", pctOfRevenue: 27, pctScope: "Gold", periodMonths: 12, period: "2025-12-31", reportingEntity: entity("NEM", "NEWMONT Corp /DE/"),
-    quote: "ConcentrationRiskByBenchmark=RevenueFromContractWithCustomerProductAndServiceBenchmark;ConcentrationRiskByType=CustomerConcentrationRisk;MajorCustomers=StandardChartered;ProductOrService=Gold;" });
-  const vendor = supplyRow("vendor", { sourceKind: "xbrl", role: "supplier", pctOfRevenue: 45, pctBasis: "receivables", pctScope: "Vendor non-trade receivables", periodMonths: 0, period: "2026-09-26",
-    reportingEntity: entity("AAPL", "Apple Inc."), quote: "ConcentrationRiskByType=SupplierConcentrationRisk;" });
-  expect(shareParts(gold, "NEM")).toMatchObject({ value: "27%", basis: "of total revenue (gold sales)" });
-  expect(shareParts(vendor, "AAPL")).toMatchObject({ value: "45%", basis: "of vendor non-trade receivables (owed to Apple)" });
-  // From the other company's page, or in the graph, the share names whose it is.
-  expect(shareParts(gold, "STAN")?.basis).toBe("of NEM total revenue (gold sales)");
-  expect(disclosureText(gold)).toBe("Customer concentration: 27% of NEM total revenue (gold sales)");
-  expect([periodText(gold), periodText(vendor), periodText({ period: "2025-12-31", periodMonths: null })]).toEqual(["year to 31 Dec 2025", "as of 26 Sep 2026", "31 Dec 2025"]);
-  for (const words of [shareParts(gold, "NEM")!.forms, shareParts(vendor, "AAPL")!.forms, [disclosureText(gold), periodText(vendor)]].flat())
-    expect(words).not.toMatch(/context:|instant/);
-});
-
-test("role colours read on every theme's page and stay apart in a colour-blind palette", () => {
-  for (const id of getThemeIds()) {
-    const theme = getTheme(id);
-    const roles = themedColorSet(ROLE_SLOTS, id);
-    for (const color of Object.values(roles)) expect(Math.min(contrastRatio(color, theme.bg), contrastRatio(color, theme.panel))).toBeGreaterThanOrEqual(SUBTLE_TEXT_MIN);
-    if (themeKeysDirection(id)) expect(new Set(Object.values(roles)).size).toBe(Object.keys(roles).length);
-    // A dark theme without a palette of its own keeps the series colours as they were.
-    if (isDarkTheme(id) && !themeKeysDirection(id)) expect(roles).toEqual(ROLE_SLOTS);
-  }
-});
-
-test("an empty supply chain says SPLC does not read a company's filings only when its country is known to be outside them", () => {
-  const empty = (country: string | null) => supplyEmptyText(supplyPayload({ symbol: "X", entity: { ...supplyPayload().entity!, country }, says: [], names: [] }))!;
-  expect(empty("TW")).toContain("SPLC reads company filings from the US and Korea and annual reports from Hong Kong, mainland China and Singapore");
-  // The server sends ISO codes or none: a missing or unreadable country is never read as an uncovered market.
-  for (const unknown of [null, "", "Taiwan"]) {
-    expect(empty(unknown)).not.toContain("SPLC reads");
-    expect(empty(unknown)).toContain("try the customer's side, such as SPLC AAPL.");
-  }
-  expect(empty("us")).toBe("Relationships for X are not yet available: no filing, announcement or call read so far names one.");
-});
-
-test("a Hong Kong, mainland or Singapore company with no relationship is in the markets whose annual reports SPLC reads", () => {
-  const empty = (country: string | null, exchange: string | null) =>
-    supplyEmptyText(supplyPayload({ symbol: "1299:HKEX", entity: { ...supplyPayload().entity!, country, exchange }, says: [], names: [] }))!;
-  // By its country, or by its listing when the company is incorporated elsewhere (Bermuda, the Cayman Islands).
-  for (const [country, exchange] of [["HK", "HKEX"], ["CN", "SSE"], ["SG", "SGX"], ["BM", "HKEX"], ["KY", "SZSE"], [null, "SGX"]] as const) {
-    const text = empty(country, exchange);
-    expect(text).toStartWith("Relationships for 1299:HKEX are not yet available: no annual report, announcement or call read so far names one.");
-    expect(text).toContain("try the customer's side, such as SPLC AAPL.");
-  }
-  expect(empty("JP", "JPX")).toStartWith("Relationships for 1299:HKEX are not yet available: SPLC reads");
-});
-
-test("NVDA geographic XBRL facts do not invent a denominator or quarterly duration", () => {
-  // 76% and 86%: Data Center sales to Taiwan-headquartered customers; 30%:
-  // total revenue from non-US customers over six months. Tags omit this prose.
-  for (const [pctOfRevenue, pctScope, form] of [[76, "TW", "10-K"], [86, "TW", "10-Q"], [30, "Non Us", "10-Q"]] as const) {
-    const row = supplyRow("nvda", { sourceKind: "xbrl", pctOfRevenue, pctScope, form });
-    expect(shareParts(row, "FOCUS")).toMatchObject({ value: `${pctOfRevenue}%`, basis: `of revenue (${pctScope === "TW" ? "TW" : "non-US"})` });
-    expect(shareParts(row, "OTHER")?.basis).toStartWith("of FOCUS revenue (");
-  }
-  expect(shareParts(supplyRow("ytd", { form: "10-Q" }), "FOCUS")?.basis).toBe("of revenue");
-  const scoped = [22, 14].map((pct, i) => supplyRow(`xbrl-${i}`, { sourceKind: "xbrl", pctScope: "TW", pctOfRevenue: pct }));
-  expect(flowBands(scoped, 6, {}, "FOCUS").customers.map(row => row.weight)).toEqual([null, null]);
-  const mixed = flowBands([...scoped, supplyRow("prose", { pctScope: "TW" })], 6, {}, "FOCUS").customers;
-  expect(mixed.find(row => row.id === "xbrl-0")?.weight).toBeNull();
-});
-
-test("receivables concentration takes the largest customer each period end, from the company's own filings, and needs three periods", () => {
-  const ar = (id: string, period: string, pct: number, overrides: Parameters<typeof supplyRow>[1] = {}) =>
-    supplyRow(id, { pctOfRevenue: pct, pctBasis: "receivables", period, asOf: period, sourceKind: "xbrl", ...overrides });
-  const rows = [
-    ar("a", "2025-10-31", 12), ar("b", "2026-01-31", 25), ar("c", "2026-01-31", 18), ar("d", "2026-04-30", 30), ar("e", "2026-07-31", 22),
-    // Not a single customer's receivables share at a period end of the focus company:
-    supplyRow("revenue", { pctOfRevenue: 40, period: "2026-07-31" }),
-    ar("scoped", "2026-07-31", 45, { pctScope: "Compute" }),
-    ar("reverse", "2026-07-31", 50, { reportingEntity: supplyRow("x").counterparty }),
-    ar("group", "2026-07-31", 60, { counterparty: { ...supplyRow("g").counterparty, aggregate: true } }),
-    ar("corporate-group", "2026-07-31", 65, { entityScope: "group" }),
-    ar("negative", "2026-07-31", -1), ar("nan", "2026-08-31", NaN),
-    ar("overflow-day", "2026-02-30", 90), ar("non-leap", "2025-02-29", 90),
-    ar("supplier", "2026-07-31", 70, { role: "supplier", direction: "in" }),
-    ar("announced", "2026-07-31", 75, { tier: 2, sourceKind: "press_release" }),
-    ar("lead", "2026-07-31", 80, { leadStatus: "lead" }),
-    ar("stale", "2026-07-31", 85, { leadStatus: "stale" }),
-    ar("implausible", "2026-07-31", 140),
-    // Not a balance-sheet date, so never a point of its own.
-    ar("quarter", "2026-Q1", 90), ar("year", "2026", 90), ar("ongoing", "ongoing", 90), ar("month13", "2026-13-01", 90),
-  ];
-  expect(receivablesConcentration(rows, "FOCUS")).toEqual([
-    { period: "2025-10-31", date: new Date("2025-10-31T00:00:00Z"), pct: 12, rowId: "a" }, { period: "2026-01-31", date: new Date("2026-01-31T00:00:00Z"), pct: 25, rowId: "b" },
-    { period: "2026-04-30", date: new Date("2026-04-30T00:00:00Z"), pct: 30, rowId: "d" }, { period: "2026-07-31", date: new Date("2026-07-31T00:00:00Z"), pct: 22, rowId: "e" },
-  ]);
-  // Two dated periods and odd labels are still not a trend.
-  expect(receivablesConcentration([rows[0]!, rows[1]!, ...rows.filter((row) => ["quarter", "year", "ongoing", "month13"].includes(row.id))], "FOCUS")).toEqual([]);
-  // Two points are not a trend.
-  expect(receivablesConcentration(rows.slice(1, 4), "FOCUS")).toEqual([]);
-  expect(receivablesConcentration(rows, null)).toEqual([]);
-});
-
-test("a numbered listing reads by its company's name, a ticker that is a word by itself", () => {
-  // Filed under its code or the exchange's short name, a Hong Kong line takes its listing's name.
-  expect(focusCompanyName("0700:HKEX", "0700:HKEX", "Tencent Holdings Limited")).toBe("Tencent Holdings Limited");
-  expect(focusCompanyName("MEITUAN-W", "3690:HKEX", "Meituan")).toBe("Meituan");
-  expect(focusCompanyLabel("0700:HKEX", "Tencent Holdings Limited")).toBe("Tencent Holdings");
-  // With no name at hand the code stays, and a word ticker keeps both its filed name and its symbol.
-  expect(focusCompanyName("0700:HKEX", "0700:HKEX", null)).toBe("0700:HKEX");
-  expect(focusCompanyLabel("1211:HKEX", null)).toBe("1211:HKEX");
-  expect(focusCompanyName("Apple Inc.", "AAPL", "Apple Inc")).toBe("Apple Inc.");
-  expect(focusCompanyLabel("AAPL", "Apple Inc.")).toBe("AAPL");
-  // SGX files CapitaLand Integrated Commercial Trust as "CapLand IntCom T": its code is no word, so its listing's name reads.
-  expect(focusCompanyName("CapLand IntCom T", "C38U:SGX", "CapitaLand Integrated Commercial Trust")).toBe("CapitaLand Integrated Commercial Trust");
-});
-
-test("a segment-tagged share reads as its filing says: of total revenue from the segment, of the segment's own, or as a tag while unread", () => {
-  // NVDA's 10-Q: one direct customer was 16% of total revenue, primarily attributable to Compute & Networking.
-  const tags = "BusinessSegments=ComputeAndNetworking;ConcentrationRiskByBenchmark=SalesRevenueNet;ConcentrationRiskByType=CustomerConcentrationRisk;MajorCustomers=RevenueCustomer1;";
-  const nvda = (pctScopeBasis?: "total" | "segment") => supplyRow("c1", { sourceKind: "xbrl", pctOfRevenue: 16, pctScope: "Compute And Networking", quote: tags, ...pctScopeBasis ? { pctScopeBasis } : {} });
-  expect(shareParts(nvda("total"), "FOCUS")?.forms).toEqual(["of total revenue, from Compute & Networking", "of total revenue", "revenue"]);
-  expect(shareParts(nvda("segment"), "FOCUS")?.basis).toBe("of Compute & Networking revenue");
-  // Never "of revenue (Compute & Networking)", which reads as the segment's own.
-  expect(shareParts(nvda(), "FOCUS")?.basis).toBe("of revenue, tagged Compute & Networking");
+  test("shows a link's two cuts of one passage once, the longer speaking for it", () => {
+    const smci = listed("498", "Super Micro Computer, Inc.", "SMCI"), cisco = listed("23", "CISCO SYSTEMS, INC.", "CSCO");
+    const passage = "We believe our principal competitors include global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise, and Lenovo.";
+    const evidenceOf = (quotes: string[]) => {
+      const [line] = validateGraph(graph(smci, [cisco], [link("l1", smci, cisco, "competitor", quotes)], {})).links;
+      return [line!.primaryEvidenceId, line!.evidence.map((item) => item.id)];
+    };
+    expect(evidenceOf(["global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise", passage])).toEqual(["l1:1", ["l1:1"]]);
+    expect(evidenceOf(["such as Cisco, Dell", passage])).toEqual(["l1:0", ["l1:0", "l1:1"]]);
+  });
 });

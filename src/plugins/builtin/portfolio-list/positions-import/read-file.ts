@@ -1,4 +1,4 @@
-import { decodePositionsFile, MAX_POSITIONS_FILE_BYTES } from "../../../../portfolio/positions-import/parse";
+import { MAX_POSITIONS_FILE_BYTES } from "../../../../portfolio/positions-import/parse";
 import { expandHomePath, loadNodeFileModules } from "../../../../utils/node-file-read";
 
 /**
@@ -6,7 +6,7 @@ import { expandHomePath, loadNodeFileModules } from "../../../../utils/node-file
  * at run time, so the web and desktop bundles, which pick the file with the
  * system dialog, never pull them in.
  */
-export async function readPositionsFilePath(rawPath: string): Promise<{ text: string; name: string }> {
+export async function readPositionsFilePath(rawPath: string): Promise<{ bytes: Uint8Array; name: string }> {
   const { fs, homedir, basename } = await loadNodeFileModules();
   const unquoted = rawPath.trim().replace(/^(['"])(.*)\1$/, "$2");
   const resolved = expandHomePath(unquoted, homedir);
@@ -20,5 +20,5 @@ export async function readPositionsFilePath(rawPath: string): Promise<{ text: st
     throw error;
   }
   if (size > MAX_POSITIONS_FILE_BYTES) throw new Error(`${unquoted} is too large to be a positions export.`);
-  return { text: decodePositionsFile(await fs.readFile(resolved)), name: basename(resolved) };
+  return { bytes: new Uint8Array(await fs.readFile(resolved)), name: basename(resolved) };
 }

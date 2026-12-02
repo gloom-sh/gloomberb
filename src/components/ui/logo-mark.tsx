@@ -22,6 +22,18 @@ const LETTER_STYLE: Record<LogoMarkSize, CSSProperties> = {
   lead: { fontSize: TILE.lead.type, lineHeight: 1, textBox: "trim-both cap alphabetic" } as CSSProperties,
 };
 
+/**
+ * How a logo tile that is not a `LogoMark` sets its initial (a header's logo,
+ * cut to the text beside it), by the tile's height in rows: up to one row the
+ * `row` tile's letter, taller the `lead` tile's. So an initial is one size on
+ * tiles of one height wherever it is drawn, and that size is a step of the
+ * type scale: one worked out from the tile's pixels lands between the steps
+ * (13px on a 32px tile).
+ */
+export function logoInitialStyle(tileRows: number): CSSProperties {
+  return LETTER_STYLE[tileRows > 1 ? "lead" : "row"];
+}
+
 export interface LogoMarkProps {
   /** The logo, an image URL; without one, while it loads and when it fails to load, the tile shows `name`'s initial. */
   src?: string | null;

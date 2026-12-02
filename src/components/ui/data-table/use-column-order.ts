@@ -17,6 +17,7 @@ import {
   sameIds,
 } from "./column-order";
 import type { DataTableColumn, DataTableColumnReorder } from "./types";
+import { unfittedTableColumns } from "../table-layout";
 
 /**
  * A pane's column list to write, or undefined where it is the pane's own default
@@ -33,6 +34,7 @@ const ID_SEPARATOR = "\u0000";
 export interface DataTableColumnOrder<C extends DataTableColumn> {
   /** The columns in the order the reader left them. */
   columns: C[];
+  unfittedColumns: readonly C[];
   /**
    * Another list of the table's columns (what a pane exports, drawn or not) in the order the reader left the
    * table's: the columns they share keep that order, and one the table does not draw stays after the one it
@@ -66,9 +68,14 @@ export function useDataTableColumnOrder<C extends DataTableColumn>(
   const anchored = Math.min(columns.length, options?.anchored ?? rowAnchorColumnCount(columns));
   // Kept under the column that names the row, so a mark before it that comes and goes with the width keeps the order.
   const key = options?.key ?? columns[anchored - 1]?.id ?? columns[0]?.id ?? "";
-  const enabled = options !== null && (control !== undefined || paneId !== null) && columns.length - anchored >= 2;
+  const canRemember = options !== null && (control !== undefined || paneId !== null);
+  const enabled = canRemember && columns.length - anchored >= 2;
+  const unfitted = unfittedTableColumns(columns);
+  const anchoredOption = options?.anchored;
+  const unfittedAnchored = Math.min(unfitted.length, anchoredOption ?? rowAnchorColumnCount(unfitted));
+  const remembersUnfitted = canRemember && unfitted.length - unfittedAnchored >= 2;
   const savedText = useAppSelector((state) => {
-    if (!enabled || control || !paneId) return null;
+    if ((!enabled && !remembersUnfitted) || control || !paneId) return null;
     const ids = readColumnOrders(findPaneInstance(state.config.layout, paneId)?.settings?.[COLUMN_ORDER_SETTING])[key];
     return ids ? ids.join(ID_SEPARATOR) : null;
   });
@@ -81,7 +88,9 @@ export function useDataTableColumnOrder<C extends DataTableColumn>(
     () => enabled ? orderColumns(columns, saved, anchored) : columns,
     [anchored, columns, enabled, saved],
   );
-  const anchoredOption = options?.anchored;
+  const unfittedColumns = useMemo(() => unfitted === columns ? ordered
+    : remembersUnfitted ? orderColumns(unfitted, saved, unfittedAnchored) : unfitted,
+  [columns, ordered, remembersUnfitted, saved, unfitted, unfittedAnchored]);
   const order = useCallback((others: readonly C[]): C[] => (enabled
     ? [...orderColumns(others, saved, Math.min(others.length, anchoredOption ?? rowAnchorColumnCount(others)))]
     : [...others]), [anchoredOption, enabled, saved]);
@@ -137,6 +146,7 @@ export function useDataTableColumnOrder<C extends DataTableColumn>(
 
   return {
     columns: ordered as C[],
+    unfittedColumns,
     order,
     onColumnMove: enabled ? onColumnMove : undefined,
     anchoredColumns: anchored,

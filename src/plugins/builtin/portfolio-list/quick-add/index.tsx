@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Text, type InputRenderable } from "../../../../ui";
 import { usePaneFooter } from "../../../../components";
-import { InlineQuickAddRow } from "../../../../components/ui";
+import { choiceDialog, InlineQuickAddRow } from "../../../../components/ui";
 import { useShortcut } from "../../../../react/input";
 import { isPlainKey } from "../../../../utils/keyboard";
-import { useAppDispatch, useAppSelector } from "../../../../state/app/context";
+import { useAppDispatch, useAppGetState, useAppSelector } from "../../../../state/app/context";
 import { useAppInputCapture } from "../../../../state/app/input-capture";
 import { t, tf } from "../../../../i18n";
 import { getSharedRegistry } from "../../../registry";
 import { usePluginAppActions } from "../../../runtime";
 import { isDialogOpen } from "../../../../ui/dialog-stack";
+import { useDialog } from "../../../../ui/dialog";
 import { colors, priceColor } from "../../../../theme/colors";
 import { MISSING_VALUE, formatPercentRaw } from "../../../../utils/format";
 import { formatMarketPrice, quoteFormatOptions } from "../../../../market-data/market/format";
@@ -17,23 +18,25 @@ import { listingChoiceQuery, upsertTickerFromSearchResult } from "../../../../ti
 import type { TickerRecord } from "../../../../types/ticker";
 import { addTickerToPortfolio, addTickerToWatchlist } from "../../../../portfolio/mutations";
 import { captureAttentionAction } from "../../../../telemetry/attention-counts";
-import { publicTickerKey } from "../../../../utils/exchanges";
+import { displayTickerKey, publicTickerKey } from "../../../../utils/exchanges";
 import { tickerChangeLine } from "../../../../tickers/ticker-changes";
+import { logFailure } from "../../../../utils/log-failure";
+import { addSymbolList, describeListAdd, refuseTypedChoice, withSavedTickers } from "../../../../components/command-bar/commands/collection-list";
+import type { SymbolRow } from "../../../../cli/symbol-rows";
+import { symbolInputKey } from "../../../../cli/symbol-args";
+import { listAddLookups } from "../../../../tickers/batched-lookups";
+import type { DataProvider } from "../../../../types/data-provider";
 import {
-  createQuickAddListMemo,
+  checkQuickAddList,
   IDLE_VALIDATION,
-  isPlausibleTickerQuery,
+  isPlausibleListingQuery,
   exchangeLabelFromValidation,
   mayBeQuickAddList,
   normalizeQuickAddQuery,
-  QUICK_ADD_LIST_MAX,
   QUICK_ADD_REFUSAL,
-  readQuickAddEntries,
-  resolveQuickAddList,
   resolveQuickAddValidation,
   tickerNameFromValidation,
   type QuickAddCollectionKind,
-  type QuickAddEntryValidation,
   type QuickAddValidation,
 } from "./resolution";
 
@@ -64,7 +67,10 @@ function QuickAddPreview({
   }
 
   if (validation.status === "checking") {
-    return <Text fg={colors.textDim}>{tf("{query} checking...", { query: validation.query })}</Text>;
+    const progress = validation.progress;
+    return <Text fg={colors.textDim}>{progress
+      ? tf("Checking {looked} of {total}...", { looked: progress.looked, total: progress.total })
+      : tf("{query} checking...", { query: validation.query })}</Text>;
   }
 
   if (validation.status === "missing" || validation.status === "error") {
@@ -77,8 +83,7 @@ function QuickAddPreview({
 
   if (validation.status === "list") {
     // What Enter adds, then what it leaves out, in the order they were pasted.
-    const { ready, left } = splitListEntries(validation.entries);
-    const cut = listCutText(validation);
+    const { ready, left } = splitListRows(validation.rows);
     return (
       <Box flexDirection="row" overflow="hidden">
         <Text fg={ready.length > 0 ? colors.textDim : colors.textMuted} flexShrink={0}>
@@ -86,10 +91,9 @@ function QuickAddPreview({
             ? t("Nothing to add")
             // "of 3" says some are left out even where a narrow row cuts the reasons after it.
             : left.length > 0
-              ? tf("Add {count} of {total}: {symbols}", { count: ready.length, total: validation.entries.length, symbols: ready.map((entry) => entry.symbol).join(" ") })
-              : tf("Add {count}: {symbols}", { count: ready.length, symbols: ready.map((entry) => entry.symbol).join(" ") })}
+              ? tf("Add {count} of {total}: {symbols}", { count: ready.length, total: validation.rows.length, symbols: ready.map(rowSymbol).join(" ") })
+              : tf("Add {count}: {symbols}", { count: ready.length, symbols: ready.map(rowSymbol).join(" ") })}
         </Text>
-        {cut ? <Text fg={colors.warning} flexShrink={0}>{`  ${cut}`}</Text> : null}
         {left.length > 0 ? <Text fg={colors.warning}>{`  ${listLeftOutText(left, collectionKind)}`}</Text> : null}
       </Box>
     );
@@ -131,37 +135,35 @@ function QuickAddPreview({
   );
 }
 
-type ReadyEntry = Extract<QuickAddEntryValidation, { status: "ready" }>;
-
-/** A list's entries Enter adds, and the others. */
-function splitListEntries(entries: readonly QuickAddEntryValidation[]): { ready: ReadyEntry[]; left: QuickAddEntryValidation[] } {
+/** A list's rows Enter adds, and the others. */
+function splitListRows(rows: readonly SymbolRow[]): { ready: SymbolRow[]; left: SymbolRow[] } {
   return {
-    ready: entries.filter((entry): entry is ReadyEntry => entry.status === "ready"),
-    left: entries.filter((entry) => entry.status !== "ready"),
+    ready: rows.filter((row) => row.status === "added"),
+    left: rows.filter((row) => row.status !== "added"),
   };
 }
 
-/** What a list leaves out and why: `not found: XYZ · already in Watchlist: AAPL · several listings: NET`. */
-function listLeftOutText(left: readonly QuickAddEntryValidation[], collectionKind: QuickAddCollectionKind): string {
-  const named = (status: QuickAddEntryValidation["status"][]) => left.filter((entry) => status.includes(entry.status))
-    .map((entry) => entry.status === "duplicate" ? entry.symbol : entry.query);
+/** The symbol a row adds, as the list shows it: its listing's symbol, else the entry as typed. */
+function rowSymbol(row: SymbolRow): string {
+  return row.symbol ?? symbolInputKey(row.input);
+}
+
+/**
+ * What a list leaves out and why, as `watchlist add` names them: `needs a choice: DISH PSKY · not found: ROG.SW ·
+ * already in Watchlist: AAPL · not added: GPS · not a symbol: N/A --`.
+ */
+function listLeftOutText(left: readonly SymbolRow[], collectionKind: QuickAddCollectionKind): string {
+  const named = (statuses: SymbolRow["status"][]) => left.filter((row) => statuses.includes(row.status))
+    .map((row) => row.status === "already_listed" ? rowSymbol(row) : row.status === "not_a_symbol" ? row.input.trim() : symbolInputKey(row.input));
   const parts: [string, string[]][] = [
-    [t("not found"), named(["missing"])],
-    [tf("already in {collection}", { collection: t(collectionKind === "portfolio" ? "Portfolio" : "Watchlist") }), named(["duplicate"])],
-    [t("several listings"), named(["choose"])],
-    [t("not looked up"), named(["error"])],
+    [t("needs a choice"), named(["needs_choice"])],
+    [t("not found"), named(["not_found"])],
+    [tf("already in {collection}", { collection: t(collectionKind === "portfolio" ? "Portfolio" : "Watchlist") }), named(["already_listed"])],
+    [t("not added"), named(["failed"])],
+    [t("not looked up"), named(["not_looked_up"])],
+    [t("not a symbol"), named(["not_a_symbol"])],
   ];
   return parts.filter(([, symbols]) => symbols.length > 0).map(([label, symbols]) => `${label}: ${symbols.join(" ")}`).join(" · ");
-}
-
-/** A paste longer than the row reads: `first 50 of 73 read`. */
-function listCutText(list: Extract<QuickAddValidation, { status: "list" }>): string | null {
-  return list.total ? tf("first {count} of {total} read", { count: QUICK_ADD_LIST_MAX, total: list.total }) : null;
-}
-
-/** The preview's phrase as a sentence of the toast. */
-function asSentence(text: string): string {
-  return `${text.charAt(0).toLocaleUpperCase()}${text.slice(1)}`;
 }
 
 export function QuickAddTickerInput({
@@ -182,6 +184,7 @@ export function QuickAddTickerInput({
   onFocusChange?: (focused: boolean) => void;
 }) {
   const dispatch = useAppDispatch();
+  const getState = useAppGetState();
   const { notify } = usePluginAppActions();
   const tickers = useAppSelector((state) => state.tickers);
   const financials = useAppSelector((state) => state.financials);
@@ -207,12 +210,19 @@ export function QuickAddTickerInput({
   // it instead of running on (OMV.VIREP.MC); the line under it still says what
   // failed until something is typed.
   const keepFailureRef = useRef(false);
-  // A list's entries as read and checked while it is edited, for this collection; a cleared row starts anew.
-  const listMemoRef = useRef(createQuickAddListMemo());
-  useEffect(() => { listMemoRef.current = createQuickAddListMemo(); }, [collectionId, collectionKind]);
+  // What a pasted list's check read, for this collection, so the next edit and the add that Enter makes ask only
+  // what is new; a cleared row starts anew.
+  const lookupsRef = useRef<Promise<DataProvider> | null>(null);
+  const listLookups = useCallback(() => {
+    const registry = getSharedRegistry();
+    if (!registry) return null;
+    lookupsRef.current ??= listAddLookups(registry.marketData);
+    return lookupsRef.current;
+  }, []);
+  useEffect(() => { lookupsRef.current = null; }, [collectionId, collectionKind]);
   const resetInput = useCallback(() => {
     keepFailureRef.current = false;
-    listMemoRef.current = createQuickAddListMemo();
+    lookupsRef.current = null;
     setInputValue("");
     // The field keeps its own text, cursor and scroll until told: an add that left them read the next symbol
     // scrolled by one ("+ SDTRY=X" for USDTRY=X).
@@ -277,24 +287,34 @@ export function QuickAddTickerInput({
       financials: financialsRef.current,
     });
   }, [collectionId, collectionKind]);
-  // Words or a pasted list are read as `watchlist add` reads them, in the case typed; one symbol among them is
-  // checked as one typed alone. An entry already read and checked is not looked up again at the next keystroke.
-  const validateInput = useCallback(async (value: string): Promise<QuickAddValidation> => {
+  // Words or a pasted list are read and decided as `watchlist add` reads and decides them, in the case typed, every
+  // entry of it; one symbol among them is checked as one typed alone.
+  const validateInput = useCallback(async (
+    value: string,
+    onProgress?: (looked: number, total: number) => void,
+  ): Promise<QuickAddValidation> => {
     const query = normalizeQuickAddQuery(value);
     if (!mayBeQuickAddList(value)) return validateQuery(query);
-    const memo = listMemoRef.current;
-    const { entries, total } = await readQuickAddEntries(value, memo);
-    return resolveQuickAddList({
-      query,
-      entries,
-      total,
-      memo,
-      collectionId,
-      collectionKind,
-      tickers: tickersRef.current,
-      financials: financialsRef.current,
-    });
-  }, [collectionId, collectionKind, validateQuery]);
+    const registry = getSharedRegistry();
+    const lookups = listLookups();
+    if (!registry || !lookups) return { status: "error", query, message: "Ticker lookup unavailable" };
+    try {
+      const checked = await checkQuickAddList({
+        value,
+        collectionId,
+        collectionKind,
+        dataProvider: await lookups,
+        tickerRepository: registry.tickerRepository,
+        getTickers: () => tickersRef.current,
+        onProgress,
+      });
+      if ("entry" in checked) return validateQuery(normalizeQuickAddQuery(checked.entry));
+      return { status: "list", query, ...checked };
+    } catch (error) {
+      logFailure("portfolio-list.quick-add", "Check a pasted list failed")(error);
+      return { status: "error", query, message: "Ticker lookup failed" };
+    }
+  }, [collectionId, collectionKind, listLookups, validateQuery]);
 
   useEffect(() => {
     const query = normalizeQuickAddQuery(inputValue);
@@ -317,15 +337,19 @@ export function QuickAddTickerInput({
     }
 
     // A pasted list's separators are no symbol's: each entry is checked on its own.
-    if (!mayBeQuickAddList(inputValue) && !isPlausibleTickerQuery(query)) {
+    if (!mayBeQuickAddList(inputValue) && !isPlausibleListingQuery(query)) {
       setValidation({ status: "missing", query, message: QUICK_ADD_REFUSAL });
       return;
     }
 
     setValidation({ status: "checking", query });
     const value = inputValue;
+    // A long list says how far its check has got.
+    const progress = (looked: number, total: number) => {
+      if (validationSeqRef.current === seq && total > 1) setValidation({ status: "checking", query, progress: { looked, total } });
+    };
     const timeoutId = setTimeout(() => {
-      void validateInput(value).then((result) => {
+      void validateInput(value, progress).then((result) => {
         if (validationSeqRef.current === seq) {
           setValidation(result);
         }
@@ -373,45 +397,49 @@ export function QuickAddTickerInput({
     return { symbol: result.ticker.metadata.ticker, note: tickerChangeLine(ready.change) ?? ready.formerIssuer?.note ?? null };
   }, [collectionId, collectionKind, dispatch]);
 
-  /** A pasted list: every entry that checked is added, and one notice says what was and what was left out. */
+  /**
+   * A pasted list: added as `watchlist add` adds it (`addSymbolList`), through the answers its check got, and one
+   * notice in the CLI's words says what was added and what was left out, and why.
+   */
   const submitList = useCallback(async (
     list: Extract<QuickAddValidation, { status: "list" }>,
     recordAttention: ReturnType<typeof captureAttentionAction>,
   ) => {
-    const { ready, left } = splitListEntries(list.entries);
-    const added: { symbol: string; note: string | null }[] = [];
-    const already: string[] = [];
-    for (const entry of ready) {
-      const result = await addReady(entry, recordAttention);
-      if (result) added.push(result);
-      else already.push(entry.symbol);
-    }
-    if (added.length > 0) onAdded(added[added.length - 1]!.symbol);
-    const cut = listCutText(list);
-    const skipped = [
-      ...cut ? [`${asSentence(cut)}.`] : [],
-      ...already.length > 0 ? [tf("Already in {collection}: {symbols}.", { collection: collectionName, symbols: already.join(", ") })] : [],
-      ...left.length > 0 ? [`${asSentence(listLeftOutText(left, collectionKind))}.`] : [],
-    ];
-    const notes = added.flatMap((entry) => entry.note ? [`${entry.note}.`] : []);
-    notify({
-      type: added.length === 0 ? "error" : skipped.length > 0 ? "info" : "success",
-      body: [
-        added.length > 0
-          ? tf("Added {symbols} to {collection}.", { symbols: added.map((entry) => entry.symbol).join(", "), collection: collectionName })
-          : t("Nothing added."),
-        ...notes,
-        ...skipped,
-      ].join(" "),
+    const registry = getSharedRegistry();
+    const lookups = listLookups();
+    if (!registry || !lookups) throw new Error("Ticker lookup unavailable.");
+    const before = new Map(tickersRef.current);
+    const { rows } = await addSymbolList({
+      list: list.list,
+      collection: { kind: collectionKind, id: collectionId },
+      dataProvider: await lookups,
+      tickerRepository: registry.tickerRepository,
+      getTickers: () => tickersRef.current,
+      onSaved: (saved) => {
+        dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(getState().tickers, saved) });
+        for (const ticker of saved) {
+          const previous = before.get(ticker.metadata.ticker);
+          if (!previous) registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
+          if (collectionKind === "watchlist" && ticker.metadata.watchlists.includes(collectionId) && !previous?.metadata.watchlists.includes(collectionId)) {
+            recordAttention(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), "watchlist_add");
+          }
+        }
+      },
     });
+    const added = rows.filter((row) => row.status === "added");
+    if (added.length > 0) onAdded(added[added.length - 1]!.symbol ?? symbolInputKey(added[added.length - 1]!.input));
+    const report = describeListAdd(rows, { kind: collectionKind, name: collectionName }, list.list.repeated, list.list.notes);
+    notify({ type: report.type, body: report.body, ...report.duration ? { duration: report.duration } : {} });
     // Something added, or nothing left to fix: done. Entries left out keep the row open on what to fix.
-    if (added.length > 0 || left.length === 0) closeAfterAdd();
+    const left = rows.some((row) => row.status !== "added" && row.status !== "already_listed");
+    if (added.length > 0 || !left) closeAfterAdd();
     else {
-      setValidation(list);
+      setValidation({ ...list, rows });
       queueMicrotask(() => inputRef.current?.focus?.());
     }
-  }, [addReady, closeAfterAdd, collectionKind, collectionName, notify, onAdded]);
+  }, [closeAfterAdd, collectionId, collectionKind, collectionName, dispatch, getState, listLookups, notify, onAdded]);
 
+  const dialog = useDialog();
   const submitInput = useCallback(async (submittedValue?: string) => {
     // Before any lookup: consent to count the add cannot be given after it.
     const recordAttention = captureAttentionAction();
@@ -425,9 +453,9 @@ export function QuickAddTickerInput({
 
     setSubmitting(true);
     try {
-      const currentValidation = (
+      let currentValidation = (
         validation.query === query
-        && (validation.status === "ready" || validation.status === "duplicate" || validation.status === "list")
+        && (validation.status === "ready" || validation.status === "duplicate" || validation.status === "list" || validation.status === "choose")
       )
         ? validation
         : await validateInput(value);
@@ -436,8 +464,17 @@ export function QuickAddTickerInput({
         return;
       }
       if (currentValidation.status === "choose") {
-        handOffListingChoice(`${query}:`);
-        return;
+        if (!currentValidation.listings) {
+          handOffListingChoice(`${query}:`);
+          return;
+        }
+        const key = await choiceDialog(dialog, {
+          title: tf("Choose listing for {symbol}", { symbol: currentValidation.query }),
+          choices: currentValidation.listings.map(({ key, name }) => ({ id: key, label: displayTickerKey(key), detail: name })),
+        });
+        if (!key) return;
+        currentValidation = await validateQuery(key);
+        if (currentValidation.status === "list" || currentValidation.status === "choose") return;
       }
       setValidation(currentValidation);
 
@@ -464,10 +501,16 @@ export function QuickAddTickerInput({
         return;
       }
 
-      if (!getSharedRegistry()) {
+      const registry = getSharedRegistry();
+      if (!registry) {
         notify({ type: "error", body: t("Ticker lookup unavailable.") });
         return;
       }
+      // A symbol a pasted list leaves for a choice (its company moved or its line stopped trading) is not added alone
+      // either: the notice says why and what to add instead, as the command bar's add says it.
+      const choice = await refuseTypedChoice(currentValidation.query, { tickerRepository: registry.tickerRepository, dataProvider: registry.marketData },
+        (body, options) => notify({ body, ...options }));
+      if (choice.refused) return;
       const added = await addReady(currentValidation, recordAttention);
       if (!added) {
         notify({
@@ -499,6 +542,7 @@ export function QuickAddTickerInput({
     clearFailedInput,
     closeAfterAdd,
     collectionName,
+    dialog,
     handOffListingChoice,
     inputValue,
     notify,
@@ -506,6 +550,7 @@ export function QuickAddTickerInput({
     submitList,
     submitting,
     validateInput,
+    validateQuery,
     validation,
   ]);
 

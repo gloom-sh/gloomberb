@@ -15,7 +15,9 @@ import { useAsyncResource } from "../../../react/async-resource";
 import { actionLabel, formatMoneyCompact, formatShares, formatWeightMaybe } from "./format";
 import { fundPositionType } from "./report-notes";
 import { FundDetailView } from "./pane";
-import { appendTickerHoldings, holdersTicker, loadCrowding, loadTickerHoldings, quarterFallbackFooter, type Crowding, type CrowdingRow, type TickerHolderRow } from "./signals";
+import { appendTickerHoldings, holdersTicker, loadCrowding, loadTickerHoldings, quarterFallbackFooter, quarterFallbackText, type Crowding, type CrowdingRow, type TickerHolderRow } from "./signals";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { SEC_FILINGS } from "../shared/report-freshness";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 
 export function ThirteenFTickerPane({ focused, width, height }: Pick<PaneProps, "focused" | "width" | "height">) {
@@ -69,6 +71,13 @@ export function ThirteenFTickerHoldingsView({ symbol, focused, width, height, qu
   usePaneRefreshKey(paged.reload, { focused, enabled: !fund });
   usePaneStatusFooter({ registrationId: "13f-ticker", enabled: !fund, loading, error, hints, info: quarterFallbackFooter(data) });
   usePaneNoticeFooter({ registrationId: "13f-ticker-notice", enabled: !fund, focused, notices: data?.warnings ?? [] });
+  // A report of the view (DES Ownership, whose footer a capture leaves out) says the quarter shown and why, and dates
+  // the holders as fn 13F does: the filings' quarter, from SEC EDGAR, not a feed.
+  const fallback = quarterFallbackText(data);
+  useRemoteUiNode(!fund && fallback ? { role: "report-notice", label: "13F quarter",
+    getMetadata: () => ({ text: fallback, key: "fallbackFromPeriod", value: data?.fallbackFromPeriod }) } : null);
+  useRemoteUiNode(!fund && data?.period ? { role: "report-freshness", label: "13F holders",
+    getMetadata: () => ({ source: SEC_FILINGS.source, status: SEC_FILINGS.status, basis: "13F filings", asOf: data.period }) } : null);
   const columns: DataTableColumn[] = [
     { id: "fund", label: "FUND", width: 20, align: "left", flexGrow: 1 },
     { id: "value", label: "VALUE", width: 12, align: "right" },

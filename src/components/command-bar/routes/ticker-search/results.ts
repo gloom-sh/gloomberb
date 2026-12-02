@@ -337,16 +337,18 @@ function commandWords(item: ResultItem): readonly string[] {
  * bar's own commands or actions (`commandWords`): "full" and "maxim" name
  * Fullscreen Pane. Such a word is the command, and a listing the same
  * letters make (EQ FULL) follows it. Capitals keep the symbol first, as a
- * ticker is written, and so does a word under four letters.
+ * ticker is written. Three letters name one only as its whole word: "ask"
+ * is Ask Gloom, ahead of EQ ASK, but "ful" begins too much to name anything.
  */
 export function wordNamesCommand(query: string, items: readonly ResultItem[]): boolean {
   return items.some((item) => commandNamedBy(query, item));
 }
 
 function commandNamedBy(query: string, item: ResultItem): boolean {
+  if (item.exactViewMatch) return true;
   const word = query.trim();
-  return /^[a-z]{4,}$/.test(word) && (item.kind === "command" || item.kind === "action") && !item.disabled
-    && commandWords(item).some((part) => part.startsWith(word));
+  return /^[a-z]{3,}$/.test(word) && (item.kind === "command" || item.kind === "action") && !item.disabled
+    && commandWords(item).some((part) => word.length >= 4 ? part.startsWith(word) : part === word);
 }
 
 /** The bar's own rows with the commands the word names first ("full": Fullscreen Pane before Research Search's "full text"). */

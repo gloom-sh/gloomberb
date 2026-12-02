@@ -4,12 +4,14 @@ import type { ThemeMember, ThemePeriod, ThemeSummary } from "../../../api-client
 import { splitDelayedStatus, DataTableStackView, DataTableView, PaneStatusBody, usePaneNoticeFooter, usePaneStatusFooter, type DataTableCell, type DataTableColumn } from "../../../components";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import type { ExtendedSession } from "../../../market-data/market/status";
-import { useAsyncResource, useAutoRefresh, usePluginPaneState, usePluginTickerActions, useUpdatedAgo } from "../../../public/react";
+import { useAsyncResource, useAutoRefresh, usePluginPaneState, usePluginTickerActions } from "../../../public/react";
+import { useUtcDay } from "../../../react/auto-refresh";
 import { usePaneInstance } from "../../../state/app/context";
 import { shownPriceColor } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box, Text } from "../../../ui";
 import { nextHeaderSort } from "../../../utils/sort-values";
+import { tickerCells } from "../shared/column-fit";
 import { useMembersMenu } from "../shared/members-menu";
 import { cachedMembers, cachedThemes, loadMembers, loadThemes } from "./client";
 import {
@@ -17,7 +19,6 @@ import {
   isLiveBoard, LIVE_BOARD_REFRESH_MS, SNAPSHOT_STALE_MS, snapshotFooterText, sortMembers, sortThemes, themeColumns, THEME_LISTING_SCOPE, type ThemeSort,
 } from "./model";
 
-const LIVE_LEAD = "live · ";
 type SnapshotPayload = { asOf: string; stale: boolean; access?: "realtime" | "delayed"; regularSessionDate?: string | null; regularSessionClosedAt?: number | null };
 
 /**
@@ -32,19 +33,12 @@ function useBoardRefresh(resource: { updatedAt: number | null; load: (force?: bo
 
 function useSnapshotFooter(id: string, resource: { loading: boolean; error: string | null; data: { payload: SnapshotPayload; stale: boolean; refreshError: string | null } | null }, focused: boolean, enabled = true) {
   const data = resource.data;
-  const age = useUpdatedAgo(data ? Date.parse(data.payload.asOf) : null);
+  // A close is dated until the UTC day it is from, so the footer is read again when the day turns.
+  const utcDay = useUtcDay();
   const payload = data?.payload;
-  // Outside the regular session the figures are a close, so the footer names it, not the snapshot's time.
-  const text = age && payload ? snapshotFooterText(payload, age) : null;
-  const info = useMemo(() => {
-    if (!text) return [];
-    // A live board says so as the other live panes do, before the snapshot's age.
-    if (text.startsWith(LIVE_LEAD)) {
-      return [{ id: "snapshot-live", parts: [{ text: "live", tone: "positive" as const }] },
-        { id: "snapshot", parts: [{ text: text.slice(LIVE_LEAD.length), tone: "muted" as const }] }];
-    }
-    return splitDelayedStatus({ id: "snapshot", parts: [{ text, tone: "muted" }] });
-  }, [text]);
+  // Outside the regular session the figures are a close, so the footer names it; a delayed board gets the clock.
+  const text = payload ? snapshotFooterText(payload) : "";
+  const info = useMemo(() => text ? splitDelayedStatus({ id: "snapshot", parts: [{ text, tone: "muted" }] }) : [], [text, utcDay]);
   // The server flag includes retained historical returns; it does not mean the daily board is old.
   const snapshotStale = !!data && Date.now() - Date.parse(data.payload.asOf) > SNAPSHOT_STALE_MS;
   usePaneStatusFooter({ registrationId: id, enabled, loading: resource.loading && !!data,
@@ -67,8 +61,9 @@ function Members({ id, width, height, focused }: { id: string; width: number; he
   const extendedSessionsKey = useMemo(() => memberExtendedSessions(data?.members ?? []).join(","), [data]);
   // YTD names the close it is measured from, `31 Dec`.
   const ytdBase = data ? boardYtdBase(data) : null;
-  const columns = useMemo(() => memberColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : [], ytdBase),
-    [extendedSessionsKey, width, ytdBase]);
+  const tickerRoom = useMemo(() => tickerCells((data?.members ?? []).map((row) => row.symbol)), [data]);
+  const columns = useMemo(() => memberColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : [], ytdBase, tickerRoom),
+    [extendedSessionsKey, tickerRoom, width, ytdBase]);
   useBoardRefresh(resource);
   usePaneRefreshKey(() => resource.reload(), { focused });
   useSnapshotFooter("themes:members", resource, focused);

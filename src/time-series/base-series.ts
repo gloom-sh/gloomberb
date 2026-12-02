@@ -1,4 +1,4 @@
-import { resolveAssetDisplayKind } from "../market-data/market/format";
+import { quoteFormatOptions, resolveAssetDisplayKind } from "../market-data/market/format";
 import { hasValidQuoteObservationTime } from "../market-data/quotes/freshness";
 import { getActiveQuoteDisplay, getRegularSessionDisplay } from "../market-data/market/status";
 import type { HistorySession } from "../types/price-history";
@@ -23,7 +23,7 @@ import { extractSecuritySeries } from "./market";
 import type { ValuationCurrencyContext } from "./valuation-currency";
 import { activeStudyInputSeriesIds } from "./studies/resolve";
 import { reportingCurrencySeries } from "./reporting-currency";
-import { compareChartQuoteRecency } from "./live-quotes";
+import { chartBellPairOf, compareChartQuoteRecency } from "./live-quotes";
 import { marketSeriesFrequency } from "./market";
 import { canonicalExchange, resolveExchangeTimeZone } from "../utils/exchanges";
 import { futuresGenericCaption, futuresGenericListing, futuresListingPriceBasis } from "../utils/futures-generic";
@@ -106,7 +106,7 @@ export function mergeHistory(
   exchange?: string,
   appendQuote = true,
   assetCategory?: string,
-  live?: { bars: LiveBarAccumulator; since?: number; session?: HistorySession; extendedHours?: boolean },
+  live?: { bars?: LiveBarAccumulator; since?: number; session?: HistorySession; extendedHours?: boolean; bellPair?: readonly [Quote, Quote] },
 ): TickerFinancials {
   const base = financials ?? emptyFinancials();
   const quote = latestQuote(base.quote, quoteOverride);
@@ -114,11 +114,11 @@ export function mergeHistory(
   if (!appendQuote || unknownHistoryBasis) return { ...base, quote, priceHistory: history };
   // Market bars fold every observed quote into the forming bar; other series
   // price their latest point from the current quote alone.
-  const priceHistory = live && liveBarResolution
-    ? live.bars.apply(history, quote, { now, resolution: liveBarResolution, exchange, liveSince: live.since, session: live.session,
-      extendedHours: live.extendedHours })
+  const priceHistory = live?.bars && liveBarResolution
+    ? live.bars.apply(history, quote, { now, resolution: liveBarResolution, exchange, assetCategory, liveSince: live.since, session: live.session,
+      extendedHours: live.extendedHours }, live.bellPair ?? chartBellPairOf(quoteOverride))
     : appendLiveQuotePoint(history, quote, liveBarResolution
-      ? { now, mode: "ohlc", resolution: liveBarResolution, exchange }
+      ? { now, mode: "ohlc", resolution: liveBarResolution, exchange, extendedHours: live?.extendedHours, assetCategory }
       : { now });
   return { ...base, quote, priceHistory };
 }
@@ -293,6 +293,9 @@ export function baseSecuritySeries(
   const fieldLabel = field.id === "market.volume" && volumeBasis ? INDEX_MEMBERS_VOLUME_LABEL
     : yieldIndex ? field.id === "market.ohlcv" ? "Yield" : `${field.shortLabel} Yield` : field.seriesLabel ?? field.shortLabel;
   const priceIssues = valuationPriceIssues(financials, spec.source, currencies);
+  // A listing whose tick is finer than its currency's minor unit (an HKEX fund's 0.002) prints its prices to the tick.
+  const listingTickTable = marketField && field.unitGroup === "price" && !unknownBondBasis
+    ? quoteFormatOptions(financials.quote).listingTickTable : undefined;
   // A source with closes only, such as a generic future, has flat bars (open,
   // high and low filled from the close): nothing to draw as candles.
   const closesOnly = marketField && points.length > 1
@@ -308,6 +311,7 @@ export function baseSecuritySeries(
     ...(statedUnit ? { statedUnit } : {}),
     priceAssetCategory: marketField && field.unitGroup === "price" && !unknownBondBasis
       ? financials.quote?.instrumentType || quoteMetadata?.instrumentType : undefined,
+    ...(listingTickTable ? { priceListingTickTable: listingTickTable } : {}),
     volumeUnit,
     ...(volumeBasis ? { volumeBasis } : {}),
     ...(priceIssues.length ? { valuationPriceIssues: priceIssues } : {}),

@@ -39,6 +39,8 @@ export const ALERT_ADD_FORMS: readonly AlertAddForm[] = [
   { name: "perpetual market", usage: "perps <market> <funding|oi|premium|closed-premium> <above|below> <percent>" },
   { name: "catalyst", usage: "catalyst [type <type> | agency <agency> | country <code>]" },
   { name: "catalyst", usage: "<symbol> catalyst" },
+  { name: "exchange disclosure", usage: "disclosure [country <code>]" },
+  { name: "exchange disclosure", usage: "<symbol> disclosure" },
   { name: "Congress trade", usage: "congress [member name]" },
   { name: "13F filing", usage: "13f <fund CIK>" },
 ];
@@ -70,7 +72,7 @@ export interface RuleAddRequest {
 /** Who checks a rule and how it reaches you, as docs/usage.md states it. */
 export function ruleDelivery(event: string): string {
   if (event.startsWith("catalyst")) return "the app checks it every five minutes while it is running and signed in with Pro";
-  if (event.startsWith("congress") || event.startsWith("thirteenf")) return "Gloom Cloud sends it to your phone for a signed-in account with Cloud sync";
+  if (event.startsWith("congress") || event.startsWith("thirteenf") || event.startsWith("disclosure")) return "Gloom Cloud sends it to your phone for a signed-in account with Cloud sync";
   return `Gloom Cloud checks it, not the app, for a signed-in account with Cloud sync${checkedOnlyWithPro({ kind: event }) ? " on Gloom Pro" : ""} and sends it to your phone`;
 }
 
@@ -162,6 +164,10 @@ function symbolRule(symbol: string, words: readonly string[]): RuleAddRequest | 
     if (words.length > 1) throw new Error(`A catalyst alert on a company takes nothing after it: ${example("catalyst")}; for an event type, agency or country leave the symbol out (alerts add catalyst type clinical).`);
     return { kind: "rule", event: "catalyst-ticker", symbol, listing: "any", values: {} };
   }
+  if (kind === "disclosure" || kind === "disclosures") {
+    if (words.length > 1) throw new Error(`A disclosure alert on a company takes nothing after it: ${example("disclosure")}; for a market leave the symbol out (alerts add disclosure country JP).`);
+    return { kind: "rule", event: "disclosure-listing", symbol, listing: "any", values: {} };
+  }
   return null;
 }
 
@@ -214,11 +220,22 @@ function catalystRule(words: readonly string[]): RuleAddRequest {
   throw new Error("A catalyst alert follows your portfolio and watchlists (alerts add catalyst), a company (alerts add PFE catalyst), an event type (alerts add catalyst type clinical), an agency (alerts add catalyst agency FDA) or a country (alerts add catalyst country US).");
 }
 
+/** `disclosure`, `disclosure country JP`: pan-Asia and global exchange disclosures with no company. */
+function disclosureRule(words: readonly string[]): RuleAddRequest {
+  if (words.length === 0) return { kind: "rule", event: "disclosure-watched", symbol: null, listing: "any", values: {} };
+  const [by, ...rest] = words;
+  const value = rest.join(" ").trim().toUpperCase();
+  if ((word(by) === "country" || word(by) === "market") && /^[A-Z]{2}$/.test(value)) {
+    return { kind: "rule", event: "disclosure-country", symbol: null, listing: "any", values: { value } };
+  }
+  throw new Error("A disclosure alert follows your portfolio and watchlists (alerts add disclosure), a company (alerts add 7203:JPX disclosure), or a market by 2-letter country code (alerts add disclosure country JP).");
+}
+
 /**
  * The forms of `alerts add` for the rest of what Add Event Alert offers:
  * 52-week range, unusual volume, filings, insider trades, short interest,
  * analyst changes and hiring on a symbol, perpetual markets, catalysts,
- * IPOs, Congress trades and 13F filings. Null for any other words; throws, naming
+ * exchange disclosures, IPOs, Congress trades and 13F filings. Null for any other words; throws, naming
  * the form, when one of them is mistyped. A symbol that spells a form word
  * (`PERPS above 10`) is still a price alert.
  */
@@ -228,6 +245,7 @@ export function parseRuleAddArgs(args: readonly string[]): RuleAddRequest | null
   if (!CONDITION_WORDS.has(word(rest[0]))) {
     if (lead === "perps" || lead === "perp") return perpsRule(rest);
     if (lead === "catalyst" || lead === "catalysts") return catalystRule(rest);
+    if (lead === "disclosure" || lead === "disclosures") return disclosureRule(rest);
     // The IPO ETF keeps its other alerts written with its venue (IPO:NYSEARCA 52-week high).
     if (lead === "ipo") return ipoRule(rest);
     if (lead === "congress") {

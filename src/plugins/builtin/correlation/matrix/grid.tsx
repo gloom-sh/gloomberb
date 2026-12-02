@@ -8,7 +8,8 @@ import { isPlainKey } from "../../../../utils/keyboard";
 import { colors } from "../../../../theme/colors";
 import { resolveHeatCellColors } from "../../../../theme/heat-colors";
 import { formatCorrelation } from "../compute";
-import { displaySymbol, MATRIX_CELL_WIDTH, MIN_MATRIX_CELL_WIDTH, ROW_HEADER_WIDTH } from "./model";
+import { displayWidth } from "../../../../utils/format";
+import { matrixSymbolLabels, MATRIX_CELL_WIDTH, MIN_MATRIX_CELL_WIDTH, ROW_HEADER_WIDTH } from "./model";
 import { clampMatrixCursor, matrixSelection, moveMatrixCursor, type MatrixCursor } from "./selection";
 import { SymbolLabelCell } from "./symbol-cell";
 
@@ -17,6 +18,8 @@ export interface CorrelationMatrixLayout {
   cellWidth: number;
   /** The header column and every cell after the one-cell inset. */
   rowWidth: number;
+  /** Each symbol's label in the header row and column (matrixSymbolLabels). */
+  labels: Map<string, string>;
 }
 
 /**
@@ -25,14 +28,15 @@ export interface CorrelationMatrixLayout {
  * (a map series' SUEZ.TANKER), and past the pane's width the matrix scrolls.
  */
 export function correlationMatrixLayout(symbols: readonly string[], width: number): CorrelationMatrixLayout {
-  const labelWidth = Math.max(0, ...symbols.map((symbol) => displaySymbol(symbol).length));
+  const labels = matrixSymbolLabels(symbols);
+  const labelWidth = Math.max(0, ...[...labels.values()].map(displayWidth));
   const rowHeaderWidth = Math.max(ROW_HEADER_WIDTH, Math.min(12, labelWidth + 2));
   const minCellWidth = Math.max(MIN_MATRIX_CELL_WIDTH, labelWidth + 2);
   const cellCount = Math.max(1, symbols.length);
   const availableCellWidth = Math.floor((Math.max(width - rowHeaderWidth - 4, cellCount * minCellWidth)) / cellCount);
   const cellWidth = Math.max(minCellWidth, Math.min(MATRIX_CELL_WIDTH, availableCellWidth));
   // Rows are exactly as wide as the matrix, so the zebra and hover bands stop at the last column.
-  return { rowHeaderWidth, cellWidth, rowWidth: 1 + rowHeaderWidth + symbols.length * cellWidth };
+  return { rowHeaderWidth, cellWidth, rowWidth: 1 + rowHeaderWidth + symbols.length * cellWidth, labels };
 }
 
 /** Whether the whole matrix shows at once: every column in `width`, the header and every row in `height`. */
@@ -190,7 +194,7 @@ export function CorrelationMatrixGrid({
 }: CorrelationMatrixGridProps) {
   const matrixScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const horizontalScrollRef = useRef<ScrollBoxRenderable | null>(null);
-  const { rowHeaderWidth, cellWidth, rowWidth } = correlationMatrixLayout(symbols, width);
+  const { rowHeaderWidth, cellWidth, rowWidth, labels } = correlationMatrixLayout(symbols, width);
   const horizontalBarRows = rowWidth > width - 1 ? 1 : 0;
   const selection = matrixSelection(symbols, cursor);
 
@@ -222,6 +226,7 @@ export function CorrelationMatrixGrid({
             <SymbolLabelCell
               key={symbol}
               symbol={symbol}
+              label={labels.get(symbol) ?? symbol}
               width={cellWidth}
               align="flex-end"
               color={colors.textDim}
@@ -242,6 +247,7 @@ export function CorrelationMatrixGrid({
                 <Box width={rowHeaderWidth} flexShrink={0} overflow="hidden">
                   <SymbolLabelCell
                     symbol={rowSymbol}
+                    label={labels.get(rowSymbol) ?? rowSymbol}
                     width={rowHeaderWidth}
                     color={rowColor(rowSymbol)}
                     hovered={hoveredSymbol === rowSymbol || selection?.[0] === rowSymbol}

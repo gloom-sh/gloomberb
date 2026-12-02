@@ -7,7 +7,7 @@ import { getPublishedUsEquityCalendarDay } from "../../../market-data/published-
  * business day before when it is not one, and on the month's last business day;
  * firms report two business days later and FINRA publishes seven business days
  * after the settlement. The dataset carries only the settlement date, so the
- * rest is read from that rule, against the US exchange holidays.
+ * rest is read from that rule where the US exchange holiday calendar is known.
  */
 const PUBLICATION_LAG_BUSINESS_DAYS = 7;
 const MID_MONTH_DAY = 15;
@@ -15,7 +15,7 @@ const DAY_MS = 86_400_000;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
-export interface ShortInterestSchedule {
+interface ShortInterestSchedule {
   /** The settlement the schedule is read from, `YYYY-MM-DD`. */
   settlement: string;
   /** When FINRA published that settlement. */
@@ -29,18 +29,20 @@ export interface ShortInterestSchedule {
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const parseDay = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
-/** A US business day: a weekday the exchanges are open. Years the calendar does not cover read as weekdays only. */
+/** Used for finding scheduled settlement candidates; publication requires calendar coverage. */
 function isBusinessDay(ms: number): boolean {
   const weekday = new Date(ms).getUTCDay();
   if (weekday === 0 || weekday === 6) return false;
   return getPublishedUsEquityCalendarDay("NYSE", isoDay(ms)) !== "closed";
 }
 
-function addBusinessDays(ms: number, count: number): number {
+function addBusinessDays(ms: number, count: number): number | null {
   let day = ms;
   for (let left = count; left > 0;) {
     day += DAY_MS;
-    if (isBusinessDay(day)) left -= 1;
+    const session = getPublishedUsEquityCalendarDay("NYSE", isoDay(day));
+    if (session === null) return null;
+    if (session === "session") left -= 1;
   }
   return day;
 }
@@ -71,16 +73,19 @@ function settlementAfter(ms: number): number {
   throw new Error(`No short interest settlement follows ${isoDay(ms)}.`);
 }
 
-/** The publication dates of a settlement and of the one after it; null for a date that is not `YYYY-MM-DD`. */
-export function shortInterestSchedule(settlement: string): ShortInterestSchedule | null {
+/** The publication dates of a settlement and the next one, where both are known. */
+function shortInterestSchedule(settlement: string): ShortInterestSchedule | null {
+  const published = shortInterestPublished(settlement);
+  if (!published) return null;
   const ms = parseDay(settlement);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(settlement) || !Number.isFinite(ms) || isoDay(ms) !== settlement) return null;
   const next = settlementAfter(ms);
+  const nextPublished = shortInterestPublished(isoDay(next));
+  if (!nextPublished) return null;
   return {
     settlement,
-    published: isoDay(addBusinessDays(ms, PUBLICATION_LAG_BUSINESS_DAYS)),
+    published,
     nextSettlement: isoDay(next),
-    nextPublished: isoDay(addBusinessDays(next, PUBLICATION_LAG_BUSINESS_DAYS)),
+    nextPublished,
   };
 }
 
@@ -96,7 +101,7 @@ function dayText(date: string, settlement: string): string {
  * `published Fri 9 Oct, next settlement Thu 15 Oct, published Mon 26 Oct`: what a
  * trader could see on a given day, beside the settlement date the report cites.
  */
-export function shortInterestScheduleText(schedule: ShortInterestSchedule): string {
+function shortInterestScheduleText(schedule: ShortInterestSchedule): string {
   const day = (date: string) => dayText(date, schedule.settlement);
   return `published ${day(schedule.published)}, next settlement ${day(schedule.nextSettlement)}, published ${day(schedule.nextPublished)}`;
 }
@@ -113,17 +118,25 @@ function shortInterestScheduleVariants(schedule: ShortInterestSchedule): string[
 
 /** When FINRA published a settlement (`YYYY-MM-DD`), by the schedule rule; null for a date that is not one. */
 export function shortInterestPublished(settlement: string): string | null {
-  return shortInterestSchedule(settlement)?.published ?? null;
+  if (getPublishedUsEquityCalendarDay("NYSE", settlement) !== "session") return null;
+  const ms = parseDay(settlement);
+  const day = new Date(ms);
+  if (!monthSettlements(day.getUTCFullYear(), day.getUTCMonth()).includes(ms)) return null;
+  const published = addBusinessDays(ms, PUBLICATION_LAG_BUSINESS_DAYS);
+  return published == null ? null : isoDay(published);
 }
 
 /** The report's freshness for the newest settlement it shows; nothing when no settlement is dated. */
 export function shortInterestFreshness(
   latestSettlement: string | null | undefined,
+  includeNext = true,
 ): { schedule: string; scheduleVariants: string[]; publishedAt: string } | undefined {
-  const schedule = latestSettlement ? shortInterestSchedule(latestSettlement) : null;
+  const publishedAt = latestSettlement ? shortInterestPublished(latestSettlement) : null;
+  if (!publishedAt || !latestSettlement) return undefined;
+  const schedule = includeNext ? shortInterestSchedule(latestSettlement) : null;
   return schedule
-    ? { schedule: shortInterestScheduleText(schedule), scheduleVariants: shortInterestScheduleVariants(schedule), publishedAt: schedule.published }
-    : undefined;
+    ? { schedule: shortInterestScheduleText(schedule), scheduleVariants: shortInterestScheduleVariants(schedule), publishedAt }
+    : { schedule: `published ${dayText(publishedAt, latestSettlement)}`, scheduleVariants: [], publishedAt };
 }
 
 /**

@@ -1,6 +1,6 @@
 import { AsciiText, Box, useContextMenu, useUiHost, type BoxRenderable } from "../../../ui";
 import { withPluginContextMenuItems } from "../../../ui/context-menu";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNativeRenderer, useRendererHost, useUiCapabilities } from "../../../ui";
 import { useShortcut, useViewport } from "../../../react/input";
 import { useDialogState } from "../../../ui/dialog";
@@ -86,9 +86,6 @@ import {
 import { requestPaneDocs } from "../../../docs/requests";
 import { DOCS_PANE_TEMPLATE_ID } from "../../../docs/content";
 
-export { resolveAppHeaderHeightCells } from "./chrome";
-export { buildNativeWindowState } from "./native/window-state";
-export { resolvePaneManagementShortcut } from "./shortcuts";
 
 interface ShellProps {
   pluginRegistry: PluginRegistry;
@@ -177,6 +174,9 @@ export function Shell({
     setHoveredMenuItemId(null);
   }, []);
   const overlayOpen = commandBarOpen || dialogOpen || !!menuState;
+  useLayoutEffect(() => {
+    if (commandBarOpen && menuStateRef.current) closePaneMenu();
+  }, [closePaneMenu, commandBarOpen]);
   useEffect(() => {
     if (commandBarOpen) setHoveredPaneId(null);
   }, [commandBarOpen]);
@@ -855,6 +855,7 @@ export function Shell({
     selectWindowModePane,
     setHoveredMenuItemId,
     setMenuState,
+    shellRef,
     transientFocusActive,
     updateWindowModePreviewLayout,
     visibleFloatingPanes: screenFloatingPanes,
@@ -879,6 +880,7 @@ export function Shell({
       height={nativePaneChrome ? undefined : contentHeight}
       position={nativePaneChrome ? "relative" : undefined}
       overflow="hidden"
+      data-gloom-role="workspace"
       {...(!nativePaneChrome
         ? {
           onMouseDown: handleMouse,

@@ -5,15 +5,29 @@ import { clipToDisplayWidth, displayWidth } from "../../utils/format";
 export interface TableWidthColumn {
   width: number;
   flexGrow?: number;
+  /** The fewest cells a fit narrows this column to, where the pane knows what its text needs (`tableColumnFitFloor`). */
+  fitFloor?: number;
   align?: string;
   label?: string;
 }
 
 const TRAILING_COLUMN_GUTTER_WIDTH = 1;
 const HIDDEN_COLUMNS = Symbol("hidden table columns");
+const UNFITTED_COLUMNS = Symbol("unfitted table columns");
 /** `restorable`: the table's own fit left it out, so its More draws it again; a pane's own choice needs a wider pane. */
 type HiddenColumn = { id: string; label: string; restorable?: boolean };
 type WithHiddenColumns = { [HIDDEN_COLUMNS]?: readonly HiddenColumn[] };
+
+export function unfittedTableColumns<C extends TableWidthColumn>(columns: readonly C[]): readonly C[] {
+  type WithUnfittedColumns = C & { [UNFITTED_COLUMNS]?: readonly C[] };
+  return (columns as readonly WithUnfittedColumns[]).find((column) => column[UNFITTED_COLUMNS])?.[UNFITTED_COLUMNS] ?? columns;
+}
+
+/** Preserve the pane's eligible columns for exports and reports, independently of its disclosure on screen. */
+export function keepUnfittedTableColumns<C extends TableWidthColumn & { id: string }>(shown: C[], eligible: readonly C[]): C[] {
+  if (!shown[0] || (shown.length >= eligible.length && unfittedTableColumns(shown) === shown)) return shown;
+  return [Object.assign({ ...shown[0] }, { [UNFITTED_COLUMNS]: eligible }), ...shown.slice(1)];
+}
 
 function hiddenColumnEntries(columns: readonly TableWidthColumn[]): HiddenColumn[] {
   return [...new Map(columns.flatMap((column: TableWidthColumn & WithHiddenColumns) => column[HIDDEN_COLUMNS] ?? [])
@@ -28,16 +42,34 @@ export function hiddenTableColumnRows(columns: readonly TableWidthColumn[], item
   return itemCount > 0 && columns.some((column: TableWidthColumn & WithHiddenColumns) => column[HIDDEN_COLUMNS]?.length) ? 1 : 0;
 }
 
-function hiddenColumnNames(labels: readonly string[]): string {
+function hiddenColumnNameList(labels: readonly string[]): string[] {
   const counts = new Map<string, number>();
   for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
-  return [...counts].map(([label, count]) => count > 1 ? `${label} ×${count}` : label).join(", ");
+  return [...counts].map(([label, count]) => count > 1 ? `${label} ×${count}` : label);
 }
 
-export function hiddenTableColumnText(columns: readonly TableWidthColumn[]): string | null {
+function hiddenColumnNames(labels: readonly string[]): string {
+  return hiddenColumnNameList(labels).join(", ");
+}
+
+/**
+ * `2 hidden · OPEN INT, OI DATE`, or null where nothing is hidden. Given the
+ * cells it has, it names as many columns as fit whole and ends on `…`
+ * (`7 hidden · SETTLE 25 Nov, VS 1W…`), down to the count alone, so a narrow
+ * pane never shows a name cut short or a trailing comma.
+ */
+export function hiddenTableColumnText(columns: readonly TableWidthColumn[], width = Number.POSITIVE_INFINITY): string | null {
   const hidden = hiddenTableColumns(columns);
   if (!hidden.length) return null;
-  return `${hidden.length} hidden · ${hiddenColumnNames(hidden)}`;
+  const count = `${hidden.length} hidden`;
+  const names = hiddenColumnNameList(hidden);
+  const whole = `${count} · ${names.join(", ")}`;
+  if (displayWidth(whole) <= width) return whole;
+  for (let kept = names.length - 1; kept > 0; kept--) {
+    const cut = `${count} · ${names.slice(0, kept).join(", ")}…`;
+    if (displayWidth(cut) <= width) return cut;
+  }
+  return count;
 }
 
 /**
@@ -76,7 +108,8 @@ export function markHiddenTableColumns<C extends TableWidthColumn & { id: string
   const hidden = [...hiddenColumnEntries(original), ...original.filter(({ id }) => !shown.some((column) => column.id === id))
     .map(({ id, label }) => ({ id, label: label?.trim() || id, ...(restorable ? { restorable: true } : {}) }))];
   if (!shown[0] || !hidden.length) return shown;
-  return [Object.assign({ ...shown[0] }, { [HIDDEN_COLUMNS]: hidden }), ...shown.slice(1)];
+  const marked = [Object.assign({ ...shown[0] }, { [HIDDEN_COLUMNS]: hidden }), ...shown.slice(1)];
+  return restorable ? marked : keepUnfittedTableColumns(marked, unfittedTableColumns(original));
 }
 const WEB_CELL_UNIT = "var(--cell-w)";
 
@@ -250,14 +283,17 @@ const FIT_TEXT_FLOOR = 12;
  * (`fitColumnsToWidth`). A column the pane set to grow (`flexGrow`) is the
  * one that takes up a change in the pane's width, so it gives up length
  * first: down to half its set width, never under `FIT_TEXT_FLOOR` cells or
- * its own header. Any other column is drawn at its set width or not at all,
- * since a figure or a date cut short reads as another one.
+ * its own header. A pane that knows what the column's text needs says so
+ * (`fitFloor`: the longest name a fixed list holds), and the least needed
+ * columns then leave before that text is cut. Any other column is drawn at
+ * its set width or not at all, since a figure or a date cut short reads as
+ * another one.
  */
 export function tableColumnFitFloor(column: TableWidthColumn): number {
   const width = tableColumnWidth(column);
   if (!((column.flexGrow ?? 0) > 0)) return width;
   const header = column.label ? displayWidth(column.label) + HEADER_RESERVED_WIDTH : 0;
-  return Math.min(width, Math.max(header, FIT_TEXT_FLOOR, Math.ceil(width / 2)));
+  return Math.min(width, Math.max(header, column.fitFloor ?? Math.max(FIT_TEXT_FLOOR, Math.ceil(width / 2))));
 }
 
 /**

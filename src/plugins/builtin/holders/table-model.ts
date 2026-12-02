@@ -40,14 +40,14 @@ export function hasHolderChanges(rows: readonly HolderRow[]): boolean {
   return rows.some((row) => row.changeShares != null || row.changePercent != null);
 }
 
-export function buildColumns(width: number, showChange: boolean): HolderColumn[] {
+export function buildColumns(width: number, showChange: boolean, showHeld = true): HolderColumn[] {
   const valueWidth = 10;
   const sharesWidth = 10;
   const changeWidth = 10;
   const changePercentWidth = 8;
-  const heldWidth = 7;
+  const heldWidth = showHeld ? 7 : 0;
   const dateWidth = 10;
-  const columnCount = showChange ? 7 : 5;
+  const columnCount = (showChange ? 7 : 5) - (showHeld ? 0 : 1);
   const fixedWidth = valueWidth + sharesWidth + heldWidth + dateWidth
     + (showChange ? changeWidth + changePercentWidth : 0);
   const holderWidth = Math.max(16, width - 2 - columnCount - fixedWidth);
@@ -60,13 +60,14 @@ export function buildColumns(width: number, showChange: boolean): HolderColumn[]
       { id: "changeShares", label: "CHG", width: changeWidth, align: "right" },
       { id: "changePercent", label: "CHG%", width: changePercentWidth, align: "right" },
     ] satisfies HolderColumn[] : []),
-    { id: "percentHeld", label: "HELD", width: heldWidth, align: "right" },
+    // No stake on any row: HELD is left out, not a column of dashes; the footer says why.
+    ...(showHeld ? [{ id: "percentHeld", label: "HELD", width: heldWidth, align: "right" }] satisfies HolderColumn[] : []),
     // One period for every holder is the footer's date, not a column.
     { id: "reportDate", label: "PERIOD", width: dateWidth, align: "right", omitWhenSame: true },
   ];
 }
 
-function sortValue(row: HolderRow, columnId: HolderColumnId, marketCap?: number): string | number | null {
+function sortValue(row: HolderRow, columnId: HolderColumnId): string | number | null {
   switch (columnId) {
     case "holder":
       return row.name;
@@ -79,16 +80,16 @@ function sortValue(row: HolderRow, columnId: HolderColumnId, marketCap?: number)
     case "changePercent":
       return row.changePercent ?? null;
     case "percentHeld":
-      return resolveHolderOwnershipPercent(row, marketCap) ?? null;
+      return resolveHolderOwnershipPercent(row) ?? null;
     case "reportDate":
       return row.reportDate ?? null;
   }
 }
 
-export function sortRows(rows: HolderRow[], preference: SortPreference, marketCap?: number): HolderRow[] {
+export function sortRows(rows: HolderRow[], preference: SortPreference): HolderRow[] {
   return [...rows].sort((left, right) => compareSortValues(
-    sortValue(left, preference.columnId, marketCap),
-    sortValue(right, preference.columnId, marketCap),
+    sortValue(left, preference.columnId),
+    sortValue(right, preference.columnId),
     preference.direction,
   ));
 }

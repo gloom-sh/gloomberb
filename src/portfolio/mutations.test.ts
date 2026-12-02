@@ -14,6 +14,7 @@ import {
   setManualPortfolioPosition,
   setPortfolioCash,
   type SetManualPortfolioPositionInput,
+  hundredthsCostSlip,
 } from "./mutations";
 import { portfolioCashBalances } from "./cash-balances";
 import { createTestTicker } from "../test-support/ticker";
@@ -251,6 +252,20 @@ describe("portfolio-list mutations", () => {
     // A corn future's cost is typed as corn is quoted, in US cents, unless a currency is typed.
     expect(resolveManualPositionCurrency("", makeTicker({ currency: "USD" }), portfolio, "USD", "USX")).toBe("USX");
     expect(resolveManualPositionCurrency("usd", makeTicker({ currency: "" }), portfolio, "USD", "USX")).toBe("USD");
+  });
+
+  test("a cost with no unit about a hundred times the last price of a line quoted in hundredths reads as those hundredths", () => {
+    // `portfolio position set P SHEL:LSE 1850 3450` stored £3,450 a share beside a £37.38 last: a P&L of -8.2M.
+    const shell = { price: 37.38, currency: "GBP", providerPriceDivisor: 100 };
+    expect(hundredthsCostSlip(3450, "GBP", shell)).toEqual({ minor: "GBp", times: expect.closeTo(92.3, 1) });
+    expect(hundredthsCostSlip(3450, "GBP", { price: 3738, currency: "GBp" })).toEqual({ minor: "GBp", times: expect.closeTo(92.3, 1) });
+    expect(hundredthsCostSlip(125_000, "ZAR", { price: 1310.5, currency: "ZAR", providerPriceDivisor: 100 })?.minor).toBe("ZAc");
+    // A cost near the price, one already in pence, a line quoted in whole pounds, a currency with no hundredths, no price.
+    expect(hundredthsCostSlip(34.5, "GBP", shell)).toBeNull();
+    expect(hundredthsCostSlip(3450, "GBp", shell)).toBeNull();
+    expect(hundredthsCostSlip(3450, "GBP", { price: 37.38, currency: "GBP" })).toBeNull();
+    expect(hundredthsCostSlip(32_500, "HKD", { price: 347, currency: "HKD", providerPriceDivisor: 100 })).toBeNull();
+    expect(hundredthsCostSlip(3450, "GBP", null)).toBeNull();
   });
 
   test("the first position in an empty manual portfolio sets its currency, with the default USD base only", () => {

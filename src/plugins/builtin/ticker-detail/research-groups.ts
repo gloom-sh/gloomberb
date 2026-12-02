@@ -1,3 +1,4 @@
+import { everyTranslation } from "../../../i18n";
 import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
 import { PHARMA_SIGNALS_TAB_ID } from "./pharma-signals/eligibility";
 
@@ -6,6 +7,8 @@ export interface TickerResearchTabSummary {
   id: string;
   name: string;
   order: number;
+  /** The tab's names for other kinds of instrument (`instrumentNames`), which open it too. */
+  otherNames?: readonly string[];
 }
 
 interface TickerResearchGroupDef {
@@ -50,11 +53,39 @@ const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
  * Dividend Yield, keeps no alias, as `--tab dividends` has always opened
  * Events > Dividends.
  */
-export const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
+const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
   financials: ["Financials"],
   "analyst-research": ["Analyst"],
   notes: ["Notes"],
+  sec: ["SEC"],
+  [ADR_PAIR_TAB_ID]: ["ADR vs Home"],
 };
+
+/**
+ * The names a typed tab (`--tab`, `?tab=`) opens a view, a group or Dividends
+ * by besides its id: its name in every language the app ships, as the pane
+ * labels it in any of them (`Resumen` is Overview), and the view's former
+ * names. The pane and the check before it opens read the same list.
+ */
+export function researchTabNames(id: string, name: string, otherNames: readonly string[] = []): string[] {
+  return [...everyTranslation(name), ...otherNames.flatMap((other) => everyTranslation(other)), ...FORMER_VIEW_NAMES[id] ?? []];
+}
+
+/**
+ * Every name `--tab` opens on some ticker: a registered view by id, name or
+ * former name, a group (Ownership), and Dividends, each in any language
+ * (`researchTabNames`). A command checks a typed tab against them before a
+ * pane opens, so one no ticker has fails at once; which of them a ticker
+ * shows, the pane says.
+ */
+export function researchTabChoices(tabs: readonly { id: string; name: string; otherNames?: readonly string[] }[]): Array<{ value: string; label: string; aliases?: readonly string[] }> {
+  return [
+    ...tabs.map((tab) => ({ value: tab.id, label: tab.name, aliases: researchTabNames(tab.id, tab.name, tab.otherNames) })),
+    ...TICKER_RESEARCH_GROUPS.filter((group) => !tabs.some((tab) => tab.id === group.id))
+      .map((group) => ({ value: group.id, label: group.name, aliases: researchTabNames(group.id, group.name) })),
+    ...(tabs.some((tab) => tab.name === "Dividends") ? [] : [{ value: "Dividends", label: "Dividends", aliases: researchTabNames("Dividends", "Dividends") }]),
+  ];
+}
 
 /** One top tab: a group with the views this ticker has, or a view of its own. */
 export interface TickerResearchTabGroup {
@@ -98,7 +129,19 @@ export function findTickerResearchGroup(groups: readonly TickerResearchTabGroup[
  */
 const NOT_REOPENED = new Set(["broker-trade"]);
 
-/** The view a group opens on: the one last chosen in it while it is there, else its first. */
-export function tickerResearchGroupView(group: TickerResearchTabGroup, remembered: string | undefined): string {
-  return remembered && !NOT_REOPENED.has(remembered) && group.views.some((view) => view.id === remembered) ? remembered : group.views[0]!.id;
+/**
+ * Views only a verified account opens: Thesis keeps its theses in the
+ * account, so without one it is a sign-in wall, and Notes opens on its
+ * Notebook, kept on this device, instead.
+ */
+const SIGN_IN_VIEWS = new Set(["thesis"]);
+
+/**
+ * The view a group opens on: the one last chosen in it while it is there,
+ * else its first, or without a verified account (`signedIn` false) its first
+ * that needs none.
+ */
+export function tickerResearchGroupView(group: TickerResearchTabGroup, remembered: string | undefined, signedIn = true): string {
+  if (remembered && !NOT_REOPENED.has(remembered) && group.views.some((view) => view.id === remembered)) return remembered;
+  return (group.views.find((view) => signedIn || !SIGN_IN_VIEWS.has(view.id)) ?? group.views[0]!).id;
 }

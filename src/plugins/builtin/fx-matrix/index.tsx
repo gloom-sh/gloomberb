@@ -13,7 +13,7 @@ import {
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
 import { getTableWidth, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { createDataTableCsv } from "../../../components/data-table/export";
-import { ageFooterSegment, savedCopyFooterSegment } from "../../../components/layout/pane/footer";
+import { savedCopyFooterSegment } from "../../../components/layout/pane/footer";
 import { CountryFlag } from "../../../components/ui/country-flag";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { useFxRatesMap } from "../../../market-data/hooks";
@@ -33,8 +33,8 @@ import { summarizeFxRates, fxStatusLabel } from "../../../utils/fx-status";
 import type { PluginModule } from "../plugin-module";
 import { fxRateObservations } from "../shared/fx-rate-freshness";
 import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
-import { useAutoRefresh, useUpdatedAgo, useUtcDay } from "../../../react/auto-refresh";
-import { reportFooterSegment } from "../shared/source-footer";
+import { useAutoRefresh, useUtcDay } from "../../../react/auto-refresh";
+import { reportFooterInfo } from "../shared/source-footer";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { fxBoardMoveDay, fxLegMoveReference, fxLegQuoteKey, fxLegReferenceRate, fxLegSavedAt, fxLegTargets, fxLegs, fxLegsBehind, liveFxLegEntry } from "./live-legs";
 import { CURRENCY_FLAG_REGIONS, FX_CURRENCIES, formatRate, resolveCurrencies, type FxCurrency } from "./pairs";
@@ -357,7 +357,6 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
 
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
 
-  const updatedAgo = useUpdatedAgo(status.latestFetchedAt || null);
   const utcDay = useUtcDay();
 
   usePaneFooter(FX_MATRIX_PANE_ID, () => {
@@ -365,21 +364,18 @@ function FxMatrixPane({ focused, width, height }: PaneProps) {
     // An amount the board cannot read: the one typed, else the one saved.
     const unreadAmount = amountError ?? (typedAmount && "error" in typedAmount ? typedAmount.error : null);
     if (unreadAmount) info.push({ id: "amount", parts: [{ text: unreadAmount, tone: "warning" }] });
-    if (status.loading > 0) info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+    if (status.loading > 0) info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     // Where the rates are from and when, as `fn FXC` ends, dates them: the rates' status then says only what is wrong,
     // naming the pair, never the oldest rate's time again.
     const observations = savedAt == null ? rateObservations() : [];
     const warns = !!(status.stale || status.unknownTime || status.unavailable);
     if (statusText && (warns || observations.length === 0)) info.push({ id: "rates", parts: [{ text: statusText, tone: warns ? "warning" : "muted" }] });
-    // Every cross is read through each currency's dollar pair, the amount column too; `fx` reads a pair's own quote.
-    info.push({ id: "cross", parts: [{ text: "via USD", tone: "muted" }] });
     if (savedAt != null) info.push(savedCopyFooterSegment("updated", savedAt));
     else {
-      if (observations.length) info.push(reportFooterSegment(fxMatrixHeadless, { rows: [], freshness: { observations } }));
-      if (updatedAgo) info.push(ageFooterSegment(updatedAgo, { verb: "fetched" }));
+      if (observations.length) info.push(...reportFooterInfo(fxMatrixHeadless, { rows: [], freshness: { observations } }));
     }
     return { info };
-  }, [amountError, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, updatedAgo, utcDay]);
+  }, [amountError, rates, savedAt, status.loading, status.stale, status.unavailable, status.unknownTime, statusText, typedAmount, utcDay]);
 
   const queryBar = (
     <QueryBar
@@ -493,7 +489,7 @@ const CONVERTER_WORDS = /^(?:convert|converter|currency converter)$/i;
  * board to type one. Only a figure is an amount: `fx EUR`, `fx usd/jpy`,
  * `convert yen` and `fx forwards` are left to the bar's own search.
  */
-export function fxConvertRows(query: string, open: (options: PaneTemplateCreateOptions) => void): CommandBarResultDef[] {
+function fxConvertRows(query: string, open: (options: PaneTemplateCreateOptions) => void): CommandBarResultDef[] {
   if (CONVERTER_WORDS.test(query.trim())) {
     return [{
       id: "convert", label: t("Convert an amount"), detail: t("In every currency on FX Cross Rates"), right: "FXC",

@@ -4,6 +4,8 @@
 
 `FA` has ratio tabs beside the Income, Cash Flow and Balance Sheet statements, behind the **Ratios** segment of the Statement bar: Profitability, Leverage, Liquidity, Efficiency and Valuation. Keys `1` to `8` open the statements and then each ratio tab in that order. `gloom fn FA <ticker> --statement valuation` prints the same table with every input.
 
+Search for a displayed metric, such as `interest coverage` or `EV/EBITDA`, in the command bar to open its FA tab. `gloom catalog "interest coverage"` shows the equivalent CLI command: `gloom fn FA <ticker> --statement leverage`.
+
 Each ratio opens (Enter, a click, or `e` for all) onto the inputs behind it. The second input starts with the operator that joins it, so the rows read as the formula: `Net Income`, then `÷ Avg Equity`. Inputs show the values as reported for the period, or the trailing year where marked `TTM`; the ratio applies any annualization.
 
 When a statement series has a verified reporting basis, such as consolidated accounts of an accounting predecessor, `gloom fn FA` names it for the figures that use it. It flags a newer filing still under review even if no basis is verified. In CSV these caveats appear in `export_notes` on the affected rows only. In JSON, look in `data.metadata` for `statementBasis` and `statementReview`, or `statementBasisByTicker` and `statementReviewByTicker` (review without basis) in long reports. Historical valuation denominators may be reported even when the listing's price cannot be paired with them to calculate a multiple.
@@ -102,9 +104,9 @@ Visa's FY2026 reads 3.6% and 4.1%: 1.671bn of capex on 45.90bn of revenue, and 1
 
 ## Leases
 
-Net debt, and the enterprise value built on it, adds the balance sheet's lease liabilities to total debt when the company reports under IFRS or a similar standard. IFRS 16 puts every lessee lease on the balance sheet and reports EBITDA before lease costs, so net debt / EBITDA with the leases in is like for like. The row under Net Debt says so: `incl. leases` with the amount added. IAG's June 2026 balance sheet holds 6.96bn of borrowings, 6.91bn of leases and 9.18bn of cash: 4.69bn of net debt, where total debt alone gave -2.21bn.
+Net debt, and the enterprise value built on it, adds the balance sheet's lease liabilities to total debt when the company reports under IFRS or a similar standard. IFRS 16 puts every lessee lease on the balance sheet and reports EBITDA before lease costs, so net debt / EBITDA with the leases in is like for like. The row under Net Debt reads `of which leases`: that amount is already part of Net Debt, not a separate charge. IAG's June 2026 balance sheet holds 6.96bn of borrowings, 6.91bn of leases and 9.18bn of cash: 4.69bn of net debt, where total debt alone gave -2.21bn.
 
-- **US GAAP.** A company reporting under US GAAP keeps its operating leases out, whatever form it files: a 10-K, or a 20-F as Alibaba, PDD and JD do. Its finance leases are already in total debt, and its operating lease cost is in EBITDA. The row reads `excl. op. leases`, with the amount left out (Delta's 5.98bn in September 2026). The standard is the one Gloom Cloud reads from the company's latest annual report to the SEC; a company that files none with the SEC is read as IFRS.
+- **US GAAP.** A company reporting under US GAAP keeps its operating leases out, whatever form it files: a 10-K, or a 20-F as Alibaba, PDD and JD do. Its finance leases are already in total debt, and its operating lease cost is in EBITDA. The row reads `leases not in debt`, with the amount net debt leaves out: the lease line less the finance leases total debt holds over its borrowing lines (long-term and current debt). Teradata's September 2026 balance sheet has 96M of lease liabilities and 89M of total debt, all of it finance leases, so the row reads 7M, and nothing is counted twice. It reads `not reported` where that cannot be read: no borrowing line beside total debt, or a lease line that is only the non-current part. The standard is the one Gloom Cloud reads from the company's latest annual report to the SEC; a company that files none with the SEC is read as IFRS.
 - **A missing lease line.** When a listing's balance sheets report lease liabilities, a period without that line reads `not reported` for net debt and EV. It is not computed without leases beside periods that have them.
 - **Totals that hold leases.** A data vendor's total that already holds the lease line (long-term debt + current debt + leases) is read as the borrowings beside it, so the leases count once.
 - **No lease line anywhere.** Net debt is total debt less cash, with no row about leases.
@@ -123,7 +125,9 @@ Liquidity's two runway rows say how many months available cash and short-term in
 
 ## Valuation at the period end
 
-The Valuation tab prices each period at its own period end, not today:
+The Valuation tab's newest column (TTM, else the latest year or quarter) is priced today, at the regular session's price and the market cap `RV` and the screener divide by, so its P/E, EV/EBITDA, P/S, P/B and FCF yield match theirs. It takes today's price only together with today's cap, both in the statements' currency: without either (no quote, no cap, or a cap or a rate it cannot convert yet) the whole column is priced at its period end like the others.
+
+Every older column is priced at its own period end, not today:
 
 - **Price** is the last daily close on or up to seven days before the period end; for TTM, the end of its last quarter. Weekly or monthly bars are never used, because their close can fall after the period end.
 - **Market cap** is that close × period-end shares outstanding from the balance sheet, never weighted-average shares.
@@ -131,6 +135,6 @@ The Valuation tab prices each period at its own period end, not today:
 - **Splits.** Closes are split-adjusted and statement EPS and share counts are on the current share basis, so a split since the period does not distort the multiple (NVIDIA's FY2023 reads 20.37 ÷ 0.174 = 117.0x).
 - **Currency.** The close is converted to the reporting currency at the daily FX close on or before the period end. GBp converts to GBP without an FX rate. A period without a comparable close or a nearby FX rate reads `no price`.
 
-Current multiples at today's price are in `DES` and `RV`; once the regular session is over they are measured at its close, never at an after-hours print.
+Current multiples at today's price are in the newest column, `DES` and `RV`; once the regular session is over they are measured at its close, never at an after-hours print.
 
 `gloom shot FA <ticker> --statement valuation` captures the same daily closes back to the oldest column. It stops with the reason when they are missing, fail to load or end more than a week before the latest period end. The shot's JSON reports `usable: false` while any column reads `no price`, and for any ratio tab when every ratio is `not reported` or `N/M`, or when the rendered cells differ from the table the captured data gives.

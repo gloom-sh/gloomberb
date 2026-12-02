@@ -20,7 +20,7 @@ import { isUsSymbolVenue, LOOKUP_TIMEOUT_MS, movedAwayChange, tickerChangeLine, 
 import { isVenueAbroad } from "../tickers/listing-fate";
 import { serviceMarkedOtherListing } from "../tickers/company-name-listing";
 import { companyNameCase, sameCompany, shortCompanyName } from "../tickers/company-name";
-import { tickerHasListingSuffix } from "../sources/listing-symbols";
+import { listingSuffixCandidate, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { canonicalExchange, exchangeLabel, isUsListingExchange, parsePublicTickerKey, resolveExchangeTimeZone, storedKeyListing } from "../utils/exchanges";
 import { resolveTickerInstrumentKind } from "../tickers/instrument-kind";
 import { futuresGenericListing, parseFuturesGeneric } from "../utils/futures-generic";
@@ -340,35 +340,41 @@ export const NO_MATCH = /^No ticker match found for /;
  * count is always there, the others when there are any, and the symbols that
  * went nowhere are named so the list can be fixed.
  */
-export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repeated: number): string {
+export function summarizeSymbolRows(rows: readonly SymbolRow[], verb: Verb, repeated: number, { names = Infinity }: {
+  /** The most symbols a group names, the rest counted (`and 12 more`): a notice has room for a few lines. */
+  names?: number;
+} = {}): string {
   // An entry that is no symbol, or was not looked up, is named as it was written: `$$$`, `philip morris intl`.
   const inputs = (status: SymbolStatus) => rows.filter((row) => row.status === status)
     .map((row) => status === "not_a_symbol" || status === "not_looked_up" ? row.input.trim() : symbolInputKey(row.input));
+  const listed = (named: readonly string[], separator = ", ") => named.length > names
+    ? `${named.slice(0, names).join(separator)} and ${named.length - names} more`
+    : named.join(separator);
   const counts = SETTLED[verb]
     .map(([status, word], index) => ({ count: inputs(status).length, word, index }))
     .filter(({ count, index }) => index === 0 || count > 0)
     .map(({ count, word }) => `${count} ${word}`);
   const missing = inputs("not_found");
-  if (missing.length > 0) counts.push(`${missing.length} not found: ${missing.join(", ")}`);
+  if (missing.length > 0) counts.push(`${missing.length} not found: ${listed(missing)}`);
   const groups = [counts.join(", ")];
   const choices = inputs("needs_choice");
-  if (choices.length > 0) groups.push(`${choices.length} need${choices.length === 1 ? "s" : ""} a choice: ${choices.join(", ")}`);
+  if (choices.length > 0) groups.push(`${choices.length} need${choices.length === 1 ? "s" : ""} a choice: ${listed(choices)}`);
   const failed = inputs("failed");
   // Codes left for a choice of exchange that all list on one venue: the flag that adds them there.
   const shared = verb === "add" ? sharedExchangeChoice(rows) : null;
   const flag = shared
     ? ` (${shared.inputs.length === failed.length ? "each lists" : `${shared.inputs.length} of them list`} on ${shared.exchange}: add them with --exchange ${shared.exchange})`
     : "";
-  if (failed.length > 0) groups.push(`${failed.length} not ${verb === "add" ? "added" : "removed"}: ${failed.join(", ")}${flag}`);
+  if (failed.length > 0) groups.push(`${failed.length} not ${verb === "add" ? "added" : "removed"}: ${listed(failed)}${flag}`);
   const unanswered = inputs("not_looked_up");
-  if (unanswered.length > 0) groups.push(`${unanswered.length} not looked up: ${unanswered.join(", ")}`);
+  if (unanswered.length > 0) groups.push(`${unanswered.length} not looked up: ${listed(unanswered)}`);
   const junk = inputs("not_a_symbol");
   if (junk.length > 0) {
-    groups.push(`${junk.length} not ${junk.length === 1 ? "a symbol" : "symbols"}: ${junk.join(junk.some((input) => input.includes(",")) ? "; " : ", ")}`);
+    groups.push(`${junk.length} not ${junk.length === 1 ? "a symbol" : "symbols"}: ${listed(junk, junk.some((input) => input.includes(",")) ? "; " : ", ")}`);
   }
   if (repeated > 0) groups.push(`${repeated} repeat${repeated === 1 ? "" : "s"} skipped`);
   // An add names the rows that landed off the list's main venues, to check or name with their venue (BP:LSE).
-  const off = verb === "add" ? offVenueSummary(rows) : null;
+  const off = verb === "add" ? offVenueSummary(rows, listed) : null;
   if (off) groups.push(off);
   return `${groups.join("; ")}.`;
 }
@@ -381,13 +387,21 @@ const MAIN_VENUE_SHARE = 0.1;
 /**
  * The rows of an add that landed outside the venues most of the list is on: a
  * London and Tokyo book's BP on NYSE and NTT on Warsaw, which a bare symbol
- * or a name can land on. Null for a short list, or one with no row off them.
+ * or a name can land on. A symbol typed with its venue (DANGCEM:NGX) went
+ * where it was asked to. Null for a short list, or one with no row off them.
  */
 function offVenueRows(rows: readonly SymbolRow[]): { main: string[]; rows: SymbolRow[] } | null {
   const { main, landed } = mainVenues(rows);
   if (landed.length < MAIN_VENUES_FROM) return null;
-  const off = landed.filter((row) => !main.includes(rowMarket(row)));
+  const off = landed.filter((row) => !main.includes(rowMarket(row)) && !typedWithItsVenue(row));
   return main.length > 0 && off.length > 0 ? { main, rows: off } : null;
+}
+
+/** Whether a row was typed with the venue it landed on (DANGCEM:NGX, DANGCEM.LG): asked for there, not landed there. */
+function typedWithItsVenue(row: SymbolRow): boolean {
+  const typed = symbolInputKey(row.input);
+  const venue = parsePublicTickerKey(typed).exchange || listingSuffixCandidate(typed)?.exchange;
+  return !!venue && rowMarket({ ...row, exchange: venue }) === rowMarket(row);
 }
 
 /** A pair or a coin has no venue to be off; the US exchanges are one market. */
@@ -426,14 +440,14 @@ export function sharedExchangeChoice(rows: readonly SymbolRow[]): { exchange: st
 const UNVENUED = new Set(["CCY", "CRYPTO", "FX"]);
 
 /** "8 landed outside the list's main venues (LSE, JPX): BP:NYSE, NTT:WSE, ...", each as typed beside the listing it went to. */
-function offVenueSummary(rows: readonly SymbolRow[]): string | null {
+function offVenueSummary(rows: readonly SymbolRow[], listed: (named: readonly string[]) => string = (named) => named.join(", ")): string | null {
   const off = offVenueRows(rows);
   if (!off) return null;
   const named = off.rows.map((row) => {
     const typed = symbolInputKey(row.input);
     return row.listing && typed !== row.listing ? `${typed} as ${row.listing}` : row.listing ?? typed;
   });
-  return `${off.rows.length} landed outside the list's main venues (${off.main.join(", ")}): ${named.join(", ")}`;
+  return `${off.rows.length} landed outside the list's main venues (${off.main.join(", ")}): ${listed(named)}`;
 }
 
 /** A message in a line's parentheses, without the subject the line already names or its closing stop. */

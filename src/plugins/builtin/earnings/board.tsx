@@ -11,23 +11,24 @@ import {
   type QueryBarFilter,
   type QueryBarView,
 } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { handleRefreshKey, usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { openFormModal } from "../../../components/form-modal";
+import { openConfirmModal, openFormModal } from "../../../components/form-modal";
 import { FILL_REST } from "../../../components/ui/fill";
 import type { EarningsCalendarQuery } from "../../../api-client/earnings";
 import { useAppSelector, usePaneAppConfig, usePaneSettingValue } from "../../../state/app/context";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
-import { useAsyncResource, useAutoRefresh, usePluginPaneState, useUpdatedAgo } from "../../../public/react";
+import { useAsyncResource, useAutoRefresh, usePluginPaneState } from "../../../public/react";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { withSavedCopyMarkOf } from "../../../data/saved-copies";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { earningsBoardHeadless } from "./headless";
 import type { EarningsEvent } from "../../../types/data-provider";
 import { getSharedRegistry } from "../../registry/shared";
 import { Box, useUiCapabilities } from "../../../ui";
+import { pluginCommandAvailable } from "../../../ui/context-menu";
 import { useAssetData, usePluginAppActions, usePluginTickerActions } from "../../runtime";
 import { earningsResultsAlertValues } from "../alerts/research-builder";
+import { eventAlertWriter } from "../alerts/event-alert-writer";
 import { cachedMembers, loadMembers } from "../members/client";
 import { isBoardRowLoading, useQuoteBoard } from "../shared/use-quote-board";
 import { usePlanAccess } from "../../../api-client/plan-access";
@@ -45,6 +46,7 @@ import {
   relativeDays,
   boardMove,
   boardReportKind,
+  withFallbackMarketCaps,
   type BoardKind,
   type BoardReport,
   type BoardRow,
@@ -70,16 +72,20 @@ import {
 import { cachedEarningsCalendar, earningsCalendarKey, loadEarningsBoard } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
 import { EarningsHistoryView } from "./history";
+import { listAlertNames, listAlertsConfirm, nothingToAddText, planListAlerts, saveListAlerts } from "./list-alerts";
 import {
   ALL_SCOPE,
+  COLLECTION_SETTING,
   earningsScopeOptions,
-  MINE_SCOPE,
   readEarningsScope,
+  requestedEarningsScope,
   fundSymbols,
   type EarningsScope,
 } from "./scope";
 
 const NO_SYMBOLS: string[] = [];
+/** ALRT's Add Event Alert, whose form and checks every earnings alert set here goes through. */
+const ADD_EVENT_ALERT = "set-event-alert";
 const NONE_EXPANDED: ReadonlySet<string> = new Set();
 
 /** The stored calendar reaches about three months ahead. */
@@ -147,6 +153,8 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
   // Before the Names filter, a Mine toggle; a layout saved with it on opens on Mine.
   const [mineOnly] = usePluginPaneState<boolean>("mineOnly", false);
   const [savedScope, setScope] = usePluginPaneState<string | null>("scope", null);
+  // PF's Earnings Calendar opens the board on the list on screen, by its Names value; a choice made in the pane wins.
+  const [openedOn] = usePaneSettingValue<string>(COLLECTION_SETTING, "");
   const [order, setOrder] = usePluginPaneState<Order>("order", "cap");
   const [sort, setSort] = usePluginPaneState<BoardSort>("sort", { column: "cap", direction: "desc" });
   // Keyed by symbol and date, so a reload or a shared layout keeps the row.
@@ -171,10 +179,10 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
   const desktop = useUiCapabilities().nativePaneChrome === true;
   const config = usePaneAppConfig();
   const scopeOptions = useMemo(
-    () => earningsScopeOptions({ portfolios: config.portfolios, watchlists: config.watchlists }),
-    [config.portfolios, config.watchlists],
+    () => earningsScopeOptions({ portfolios: config.portfolios, watchlists: config.watchlists }, savedScope == null ? openedOn : null),
+    [config.portfolios, config.watchlists, openedOn, savedScope],
   );
-  const scopeOption = readEarningsScope(savedScope ?? (mineOnly ? MINE_SCOPE : ALL_SCOPE), scopeOptions);
+  const scopeOption = readEarningsScope(requestedEarningsScope(savedScope, openedOn, mineOnly), scopeOptions);
   const scoped = scopedSymbols.length > 0;
   const scope = scoped ? MARKET_SCOPE : scopeOption.scope;
   const view: BoardView = !desktop ? "table"
@@ -199,7 +207,8 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
   const range = chosenRange ?? (requestedBoardRange(requestedDate, requestedWeek) || highlightedData?.report.date || "");
   // Keyed by content: ticker records change for many reasons, the board reloads only when the list's names do.
   const collectionKey = useMemo(() => {
-    if (scope.kind !== "portfolio" && scope.kind !== "watchlist") return "";
+    // A deleted list has no names, whatever tickers still carry its id.
+    if ((scope.kind !== "portfolio" && scope.kind !== "watchlist") || scope.deleted) return "";
     return [...tickers.values()]
       .filter(({ metadata }) => (scope.kind === "portfolio" ? metadata.portfolios : metadata.watchlists).includes(scope.id))
       .map(({ metadata }) => metadata.ticker.trim().toUpperCase())
@@ -252,7 +261,7 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
     // A listing abroad named by another of its company's lines (0939.HK) is covered by its row.
     const covered = new Set(reports.flatMap((report) => [report.symbol, ...report.listings ?? []]));
     const extra = fallback.status === "fulfilled"
-      ? fallback.value.filter((event) => !covered.has(event.symbol)).map((event) => fallbackReport(event, owned, today))
+      ? await withFallbackMarketCaps(fallback.value.filter((event) => !covered.has(event.symbol)).map((event) => fallbackReport(event, owned, today)), dataProvider)
       : [];
     const target = highlightedData?.report;
     if (target && target.date >= read.from && target.date <= read.to && ![...reports, ...extra].some((report) => boardRowOf(report, target.symbol))) {
@@ -366,9 +375,8 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
   }, [data, days, highlight, requestedKind, setKind, setSelectedKey, sort, today]);
 
   useAutoRefresh(resource.updatedAt, resource.load);
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
   const utcDay = useUtcDay();
-  // Its source and when the calendar was read, as `fn EVTS` ends; how long ago it loaded goes first on a narrow row.
+  // When the calendar was read when it is not today, as `fn EVTS` ends.
   const highlightMissing = market && highlight && !resource.loading && !highlightedReport.loading && !data?.reports.some((report) => boardRowOf(report, highlight));
   const footerInfo = useMemo(() => [
     ...(highlightMissing ? [{ id: "highlight", capture: true, parts: [{
@@ -377,9 +385,8 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
           : `No report date for ${highlight}.`,
       tone: "warning" as const,
     }] }] : []),
-    ...(data ? [reportFooterSegment(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : [])] : []),
-  ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, updatedAgo, utcDay]);
+    ...(data ? reportFooterInfo(earningsBoardHeadless, { rows: [], metadata: { asOf: data.asOf } }) : []),
+  ], [data, highlight, highlightedData, highlightedReport.error, highlightMissing, utcDay]);
   usePaneStatusFooter({
     registrationId: "earnings-board",
     enabled: !open,
@@ -390,25 +397,60 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
   });
   const symbol = open?.symbol ?? selectedReport?.symbol ?? null;
   // The desktop and the web only: the terminal's footer stays as it was.
-  const alerts = desktop && getSharedRegistry()?.commands.has("set-event-alert") === true;
+  const alerts = desktop && getSharedRegistry()?.commands.has(ADD_EVENT_ALERT) === true;
+  // On one of the person's lists, its names with a report to come each get a results-out earnings alert in one go,
+  // through Add Event Alert's checks, while ALRT is on. Never on the market, a fund or a list deleted or empty.
+  const list = !scoped && (scope.kind === "portfolio" || scope.kind === "watchlist") && !scope.deleted && named.length > 0 ? scope : null;
+  const registry = getSharedRegistry();
+  const listAlerts = !!list && !!registry && !!eventAlertWriter(registry) && pluginCommandAvailable(registry, ADD_EVENT_ALERT, config.disabledPlugins);
+  const listNames = useMemo(() => !listAlerts || !list ? [] : listAlertNames(
+    [...tickers.values()].filter(({ metadata }) => (list.kind === "portfolio" ? metadata.portfolios : metadata.watchlists).includes(list.id)),
+    kinds.upcoming,
+  ), [kinds.upcoming, list, listAlerts, tickers]);
+  const setListAlerts = useCallback(() => {
+    const saved = eventAlertWriter(registry)?.read();
+    if (!saved) return;
+    if (saved.error) {
+      notify({ body: saved.error, type: "error" });
+      return;
+    }
+    const plan = planListAlerts(listNames, saved.rules);
+    const confirm = listAlertsConfirm(plan);
+    if (!confirm) {
+      notify({ body: nothingToAddText(plan), type: "info" });
+      return;
+    }
+    const opened = openConfirmModal({
+      confirmId: "earnings-list-alerts",
+      ...confirm,
+      tone: "default",
+      onConfirm: async () => { notify(await saveListAlerts(listNames, eventAlertWriter(getSharedRegistry()))); },
+    });
+    if (!opened) notify({ body: "Open this from the main window.", type: "info" });
+  }, [listNames, notify, registry]);
   usePaneFooter("earnings-actions", () => ({
     order: 10,
-    hints: symbol
-      ? [
-          { id: "catalysts", key: "v", label: "iew catalysts", onPress: () => createPaneFromTemplate("catalysts-pane", { symbol }) },
-          { id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker(symbol) },
-          { id: "estimates", key: "e", label: "stimates", onPress: () => createPaneFromTemplate("earnings-estimates-pane", { symbol }) },
-          { id: "calls", key: "c", label: "alls", onPress: () => createPaneFromTemplate("earnings-calls-pane", { symbol }) },
-          { id: "analysts", key: "a", label: "nalysts", onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
-          // ALRT's earnings alert, set to go off when the results are out.
-          ...(alerts ? [{ id: "alert", key: "n", label: "otify", title: "Earnings alert", onPress: () => {
-            if (!openEarningsAlert(symbol)) notify({ body: "Open this from the main window.", type: "info" });
-          } }] : []),
-        ]
-      : [],
-  }), [alerts, createPaneFromTemplate, navigateTicker, notify, symbol]);
+    hints: [
+      ...symbol
+        ? [
+            { id: "catalysts", key: "v", label: "iew catalysts", onPress: () => createPaneFromTemplate("catalysts-pane", { symbol }) },
+            { id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker(symbol) },
+            { id: "estimates", key: "e", label: "stimates", onPress: () => createPaneFromTemplate("earnings-estimates-pane", { symbol }) },
+            { id: "calls", key: "c", label: "alls", onPress: () => createPaneFromTemplate("earnings-calls-pane", { symbol }) },
+            { id: "analysts", key: "a", label: "nalysts", onPress: () => createPaneFromTemplate("analyst-research-pane", { symbol }) },
+            // ALRT's earnings alert, set to go off when the results are out.
+            ...(alerts ? [{ id: "alert", key: "n", label: "otify", title: "Earnings alert", onPress: () => {
+              if (!openEarningsAlert(symbol)) notify({ body: "Open this from the main window.", type: "info" });
+            } }] : []),
+          ]
+        : [],
+      // The list's, on the board rather than in a company's history.
+      ...(listAlerts && !open ? [{ id: "list-alerts", key: "s", label: "et alerts", title: "Earnings alerts for the list",
+        disabled: listNames.length === 0, onPress: setListAlerts }] : []),
+    ],
+  }), [alerts, createPaneFromTemplate, listAlerts, listNames.length, navigateTicker, notify, open, setListAlerts, symbol]);
 
-  // t, e, c, a and n are footer hints, which bind their own keys.
+  // t, e, c, a, n and s are footer hints, which bind their own keys.
   const refresh = useCallback(() => { highlightedReport.reload(); resource.reload(); }, [highlightedReport.reload, resource.reload]);
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
   usePaneRefreshKey(refresh, { focused, enabled: calendar && !open });
@@ -465,7 +507,8 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
     ? kind === "upcoming" ? `Every report ${rangeWords ?? "these days"} is out.` : "None of these reports is out yet."
     : market ? noCalendarReportsTitle(rangeWords)
     : scope.kind === "mine" && named.length === 0 ? "No portfolio or watchlist names."
-      : (scope.kind === "portfolio" || scope.kind === "watchlist") && named.length === 0 ? `No tickers in ${scope.name}.`
+      : (scope.kind === "portfolio" || scope.kind === "watchlist") && named.length === 0
+        ? scope.deleted ? `This ${scope.kind} was deleted.` : `No tickers in ${scope.name}.`
         : rangeWords ? `No reports from these companies ${rangeWords}.` : "No upcoming reports.";
   // The table's two views. The week draws both kinds as logos, and a company's report history replaces the board.
   const { strip: kindStrip, rows: kindRows } = usePaneTabs(calendar || open ? null : {
@@ -562,5 +605,5 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
 
 /** ALRT's form for an earnings alert on `symbol`, set to go off when the results are out. */
 function openEarningsAlert(symbol: string): boolean {
-  return openFormModal({ kind: "plugin-command", commandId: "set-event-alert", values: earningsResultsAlertValues(symbol) });
+  return openFormModal({ kind: "plugin-command", commandId: ADD_EVENT_ALERT, values: earningsResultsAlertValues(symbol) });
 }

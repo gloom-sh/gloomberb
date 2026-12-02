@@ -1,4 +1,5 @@
 import { saveConfig } from "../../../../data/config/store";
+import { exitLeavingReadsBehind } from "../../../../cli/result";
 import { withConfigData } from "../../../../cli/scoped-context";
 import { withCollectionConfigData, withCollectionMarketData } from "../../../../cli/suffixed-listing-rows";
 import { countCollectionTickers, findWatchlist } from "../../../../cli/helpers";
@@ -30,7 +31,7 @@ import {
 } from "../../../../portfolio/watchlist-groups";
 import { collectionAddCommand, showCollection } from "./render";
 import { listingFields, misplacedSymbolList, refuseDryRun, takeCollectionName } from "./shared";
-import { addOneSymbol, addSymbols, FILE_OPTION, listAddLookups, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
+import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntries } from "../../../../cli/name-entries";
 import { CLI_COMMAND_GROUPS } from "../../../../cli/help";
 
@@ -163,16 +164,17 @@ async function addTickerToWatchlistCommand(
   await groupAdded(ctx, market.config, watchlist, added, group);
 }
 
-async function addToWatchlistCommand(args: string[], file: string | undefined, exchange: string | undefined, rawGroup: string | undefined, ctx: CliCommandContext) {
-  await withCollectionMarketData(ctx, async (market) => {
+/** Adds the symbols; true when a lookup that gave up is still waiting for room in the signed-out allowance. */
+async function addToWatchlistCommand(args: string[], file: string | undefined, exchange: string | undefined, rawGroup: string | undefined, ctx: CliCommandContext): Promise<boolean> {
+  return withCollectionMarketData(ctx, async (market) => {
     const { watchlist, rest } = requireWatchlistArgs(market.config, args, file, "add", ADD_USAGE, ctx);
     const group = requireGroupName(watchlist, rawGroup, ADD_USAGE, ctx);
     // Reading the names and looking the symbols up share their answers, so nothing is asked twice.
-    const lookups = await listAddLookups(market.dataProvider);
+    const lookups = await listAddLookups(market.dataProvider, { onWait: allowanceNotice(ctx) });
     const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, (entries) => readNameEntries(entries, lookups));
     if (list.single) {
       await addTickerToWatchlistCommand(watchlist, list.single, list.notes, exchange, ctx, market, group);
-      return;
+      return lookupsStillWaiting(lookups);
     }
     const retry = (key: string) => `gloom watchlist add ${shellWord(watchlist.name)} ${key}`;
     const dryRun = ctx.cliOptions.dryRun;
@@ -197,6 +199,7 @@ async function addToWatchlistCommand(args: string[], file: string | undefined, e
     });
     printSymbolRows(ctx, rows, { verb: "add", collection: { kind: "watchlist", name: watchlist.name }, repeated: list.repeated, notes: list.notes, retry, dryRun });
     await groupAdded(ctx, market.config, watchlist, added, group);
+    return lookupsStillWaiting(lookups);
   });
 }
 
@@ -439,7 +442,8 @@ export const watchlistCliCommand: CliCommandDef = {
     }
 
     if (action === "add") {
-      await addToWatchlistCommand(args.slice(1), file, exchange, group, ctx);
+      // A lookup that gave up may still be waiting for the allowance; the report is out, so it exits without it.
+      if (await addToWatchlistCommand(args.slice(1), file, exchange, group, ctx)) exitLeavingReadsBehind();
       return;
     }
 

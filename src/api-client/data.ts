@@ -1,10 +1,14 @@
 import type { JpxShortPositions } from "./jpx-short-positions";
 import type { SgxShortSales, KoreanShortPositions, KoreanVenue, MainlandLendingBalances, MainlandVenue, TaiwanShortBalances, TaiwanVenue } from "./exchange-short-balances";
+import type { StockConnectReport, StockConnectVenue } from "./stock-connect";
 import type { SfcShortPositions } from "./sfc-short-positions";
 import type { BuybacksPayload } from "./buybacks";
 import type {
+  HkCcassBigChangesOptions,
   HkCcassBigChangesPayload,
   HkCcassConcentrationPayload,
+  HkCcassMovesScope,
+  HkCcassOverviewPayload,
   HkCcassParticipantPortfolioPayload,
   HkCcassSouthboundPayload,
   HkCcassStockPayload,
@@ -36,6 +40,16 @@ import type { CatalystResponse, CatalystDetail, CatalystFilters, CatalystStatus,
 import type { KpisPayload, GuidancePayload, KpiQueryOptions } from "./company-kpis";
 import { companyDisclosurePath } from "./company-kpis";
 import { cloudExchangeAnnouncementsPath } from "./exchange-announcements";
+import {
+  cloudDisclosuresPath,
+  type CloudDisclosureDocumentPayload,
+  type CloudDisclosureMarketHealth,
+  type CloudDisclosuresPayload,
+  type CloudDisclosuresRequest,
+  type CloudDisclosureSummaryPayload,
+  type CloudExternalDisclosureDocumentRequest,
+  type CloudExternalDisclosureSummaryRequest,
+} from "./disclosures";
 import type { PowerBoard, PowerDetail, PowerFilter, PowerHistory } from "./power";
 import type { PerpBoardPayload, PerpEquitiesPayload, PerpEquityListing, PerpHistoryPayload, PerpRankingsPayload, PerpBoardQuery, PerpHistoryQuery,
   PerpMarketPayload, PerpLiquidationsPayload, PerpDepthPayload } from "./perps";
@@ -106,6 +120,7 @@ import {
 } from "./normalizers";
 import {
   cloudCdsHistoryPath,
+  cloudCdsLevelsPath,
   cloudCreditBoardPath,
   cloudCdsPath,
   cloudCongressHousePath,
@@ -589,14 +604,34 @@ export class CloudDataApi {
     );
   }
 
-  /** Market-wide Hong Kong CCASS big changes and pre-placement deposits. */
-  getHkCcassBigChanges(options: { depositsOnly?: boolean; minPct?: number; code?: string; limit?: number; signal?: AbortSignal } = {}) {
+  /** The Hong Kong CCASS market summary, whose big changes name the latest verified session. */
+  getHkCcassOverview(options: { signal?: AbortSignal } = {}) {
+    return this.request<HkCcassOverviewPayload>("/cloud/hk-ccass/overview", signalInit(options.signal));
+  }
+
+  /**
+   * Market-wide Hong Kong CCASS big changes and pre-placement deposits, of one
+   * session or, only when the scope says so, of every session on record.
+   */
+  getHkCcassBigChanges(scope: HkCcassMovesScope, options?: HkCcassBigChangesOptions): Promise<HkCcassBigChangesPayload>;
+  /** @deprecated Name the scope: `getHkCcassBigChanges({ date }, options)`, or `"history"` for every session on record. */
+  getHkCcassBigChanges(options?: Omit<HkCcassBigChangesOptions, "offset">): Promise<HkCcassBigChangesPayload>;
+  getHkCcassBigChanges(
+    scopeOrOptions: HkCcassMovesScope | Omit<HkCcassBigChangesOptions, "offset"> = {},
+    given: HkCcassBigChangesOptions = {},
+  ) {
+    // The old form names no scope, and reads every session as it always did.
+    const named = scopeOrOptions === "history" || "date" in scopeOrOptions;
+    const scope: HkCcassMovesScope = named ? scopeOrOptions : "history";
+    const options: HkCcassBigChangesOptions = named ? given : scopeOrOptions;
     return this.request<HkCcassBigChangesPayload>(
       queryPath("/cloud/hk-ccass/big-changes", {
+        date: scope === "history" ? undefined : scope.date,
         depositsOnly: options.depositsOnly ? "true" : undefined,
         minPct: options.minPct,
         code: options.code || undefined,
         limit: options.limit || undefined,
+        offset: options.offset || undefined,
       }),
       signalInit(options.signal),
     );
@@ -629,6 +664,65 @@ export class CloudDataApi {
   getCloudExchangeAnnouncements(params: import("./exchange-announcements").ExchangeAnnouncementsRequest) {
     return this.request<import("./exchange-announcements").ExchangeAnnouncementsPayload>(
       cloudExchangeAnnouncementsPath(params),
+    );
+  }
+
+  getCloudDisclosures(params: CloudDisclosuresRequest = {}, options: { signal?: AbortSignal } = {}) {
+    return this.request<CloudDisclosuresPayload>(
+      cloudDisclosuresPath(params),
+      signalInit(options.signal),
+    );
+  }
+
+  getCloudDisclosureMarkets(options: { signal?: AbortSignal } = {}) {
+    return this.request<{ markets: CloudDisclosureMarketHealth[]; retrievedAt: string }>(
+      "/cloud/disclosures/markets",
+      signalInit(options.signal),
+    );
+  }
+
+  getCloudDisclosureDocument(id: number, options: { signal?: AbortSignal } = {}) {
+    return this.request<CloudDisclosureDocumentPayload>(
+      `/cloud/disclosures/${encodeURIComponent(String(id))}/document`,
+      signalInit(options.signal),
+    );
+  }
+
+  getExternalCloudDisclosureDocument(
+    body: CloudExternalDisclosureDocumentRequest,
+    options: { signal?: AbortSignal } = {},
+  ) {
+    return this.request<CloudDisclosureDocumentPayload>(
+      "/cloud/disclosures/document",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        ...signalInit(options.signal),
+      },
+    );
+  }
+
+  summarizeCloudDisclosure(id: number, options: { force?: boolean; signal?: AbortSignal } = {}) {
+    const qs = options.force ? "?force=true" : "";
+    return this.request<CloudDisclosureSummaryPayload>(
+      `/cloud/disclosures/${encodeURIComponent(String(id))}/summary${qs}`,
+      { method: "POST", ...signalInit(options.signal) },
+    );
+  }
+
+  summarizeExternalCloudDisclosure(
+    body: CloudExternalDisclosureSummaryRequest,
+    options: { signal?: AbortSignal } = {},
+  ) {
+    return this.request<CloudDisclosureSummaryPayload>(
+      "/cloud/disclosures/summarize-external",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        ...signalInit(options.signal),
+      },
     );
   }
 
@@ -850,6 +944,13 @@ export class CloudDataApi {
     return this.#marketShortReport<TaiwanShortBalances>("taiwan-short-balances", symbol, `${exchange} short sale report unavailable.`, exchange, asOf);
   }
 
+  async getStockConnect(symbol: string, exchange: StockConnectVenue): Promise<StockConnectReport> {
+    const params = new URLSearchParams({ symbol, exchange });
+    const response = await this.request<CloudMarketResponse<StockConnectReport>>(`/market/stock-connect?${params}`);
+    if (!response.data) throw new Error(response.message || "Stock Connect list unavailable.");
+    return response.data;
+  }
+
   getSfcShortPositions(symbol: string, asOf?: string): Promise<SfcShortPositions> {
     return this.#marketShortReport("hk-short-positions", symbol, "SFC weekly positions unavailable.", undefined, asOf);
   }
@@ -902,10 +1003,15 @@ export class CloudDataApi {
   }
 
   /** Every listing of the company a listing belongs to (RCI and RCI.B:TSX are Rogers); empty for one the service does not hold. */
-  getCloudIssuerListings(symbol: string, exchange = "", options: { signal?: AbortSignal } = {}): Promise<CloudMarketResponse<IssuerListings>> {
+  getCloudIssuerListings(
+    symbol: string,
+    exchange = "",
+    options: { signal?: AbortSignal; related?: boolean } = {},
+  ): Promise<CloudMarketResponse<IssuerListings>> {
     return this.request(queryPath("/market/issuer-listings", {
       symbol: symbol.trim().toUpperCase(),
       exchange: exchange.trim().toUpperCase() || undefined,
+      related: options.related ? "1" : undefined,
     }), signalInit(options.signal));
   }
 
@@ -1402,7 +1508,7 @@ export class CloudDataApi {
   getCloudCds(params: CloudCdsParams = {}): Promise<CloudCdsResponse> { return this.request(cloudCdsPath(params)); }
   getCloudCdsHistory(params: CloudCdsHistoryParams): Promise<CloudCdsHistoryResponse> { return this.request(cloudCdsHistoryPath(params), timeoutInit(30_000)); }
   /** Every listed issuer's latest 5Y level in one request. */
-  getCloudCdsLevels(): Promise<CloudCdsLevelsResponse> { return this.request("/cloud/credit/cds/levels", timeoutInit(30_000)); }
+  getCloudCdsLevels(): Promise<CloudCdsLevelsResponse> { return this.request(cloudCdsLevelsPath(), timeoutInit(30_000)); }
   getCloudCdxBoard(params: CloudCreditBoardParams = {}): Promise<CdxBoardPayload> { return this.request(cloudCreditBoardPath("cdx", params), timeoutInit(30_000)); }
   getCloudSovrBoard(params: CloudCreditBoardParams = {}): Promise<SovrBoardPayload> { return this.request(cloudCreditBoardPath("sovr", params), timeoutInit(30_000)); }
   getCloudCongressHouse(params: CloudCongressHouseParams = {}, options?: { signal?: AbortSignal }): Promise<CloudCongressHousePayload> {

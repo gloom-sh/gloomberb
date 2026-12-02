@@ -3,6 +3,7 @@ import { setCurrentPluginTarget } from "../../../plugins/current-target";
 import { createRoot } from "react-dom/client";
 import { App } from "../../../app";
 import { applyLanguageFromConfig } from "../../../i18n";
+import { setReaderClockZone } from "../../../utils/utc-time";
 import { debugLog } from "../../../utils/debug-log";
 import { capturePaneImage } from "../../../utils/dom-screenshot";
 import { setStallSink } from "../../../utils/main-thread-stall";
@@ -48,6 +49,8 @@ import { activateUpdatedPlugins } from "../../../plugins/marketplace/activation"
 import { getMarketplaceHost, setPluginManager, type PluginManager } from "../../../plugins/marketplace/store";
 import { remoteNotesFilesIO, setNotesFilesIO } from "../../../plugins/builtin/notes/files";
 import { NOTES_FILES_CAPABILITY_ID } from "../../../capabilities";
+import { BROKER_SIGN_IN_CAPABILITY_ID } from "../../../capabilities/service-capabilities";
+import { remoteLoopbackHost, setBrokerLoopbackHost } from "../../../brokers/signed-in/loopback";
 import { loadOfficialPluginIds } from "../../../plugins/marketplace/feed";
 import { publishPluginSeedProgress } from "../../../plugins/seed-progress";
 import { crashReportsEnabled, installCrashReporter, reportCrash } from "../../../telemetry/crash-reports";
@@ -149,6 +152,11 @@ async function boot() {
   setNotesFilesIO((dataDir) => remoteNotesFilesIO(dataDir, (operationId, payload) => (
     backendRequest("capability.invoke", { capabilityId: NOTES_FILES_CAPABILITY_ID, operationId, payload })
   )));
+  // A broker sign-in that comes back to this device lands on a port only the
+  // Bun process can listen on.
+  setBrokerLoopbackHost(remoteLoopbackHost((operationId, payload) => (
+    backendRequest("capability.invoke", { capabilityId: BROKER_SIGN_IN_CAPABILITY_ID, operationId, payload })
+  )));
   const init = await measurePerfAsync("startup.electrobun.backend-init", () => backendInitPromise);
   // The main window does the app-wide work (account sync, the Dock badge,
   // remote control, the boot frame); every other window draws its tabs.
@@ -188,6 +196,8 @@ async function boot() {
     : init.desktopSnapshot;
   const config = desktopSnapshot?.config ?? init.config;
   applyLanguageFromConfig(config);
+  // News times and a footer's saved time read on the zone `config set timezone` names, from the first frame.
+  setReaderClockZone(config.timezone);
   // The plugins the launch is restoring, which the app brings in as they
   // land, as the terminal does; later changes come as messages.
   if (init.pluginSeed) publishPluginSeedProgress(init.pluginSeed);

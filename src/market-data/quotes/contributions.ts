@@ -222,6 +222,8 @@ export function mergeQuoteContribution(
     tradingExchangeName: next.tradingExchangeName,
     // Whether the listing no longer trades is said with each observation: a symbol that trades again drops it.
     delisting: next.delisting,
+    // So is a price being the venue's nominal close, nothing having traded: a quote after a trade drops it.
+    nominalPrice: next.nominalPrice,
     // So is a pair's price being its bar's close, and why a stale one stands; a bar's close is no trade.
     intradayBar: next.intradayBar,
     staleReason: next.staleReason,

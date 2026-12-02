@@ -1,5 +1,6 @@
 import type { DataTableColumn } from "../../../components";
-import { MISSING_VALUE, pickUnit } from "../../../utils/format";
+import { getTableWidth, TABLE_COLUMN_GAP } from "../../../components/ui/table-layout";
+import { displayWidth, MISSING_VALUE, pickUnit } from "../../../utils/format";
 import type {
   ReportedRevenueBreakdownPeriod,
   RevenueBreakdownPayload,
@@ -31,7 +32,7 @@ export const VIEW_NOUNS: Record<RevenueBreakdownView, { label: string; plural: s
   region: { label: "Region", plural: "region" },
 };
 
-type RevenueSortColumn = "label" | "trend" | "revenue" | "ttm" | "share" | "yoy" | `q${number}`;
+type RevenueSortColumn = "label" | "trend" | "mix" | "revenue" | "ttm" | "share" | "yoy" | `q${number}`;
 export interface RevenueSort {
   column: RevenueSortColumn;
   direction: "asc" | "desc";
@@ -149,7 +150,7 @@ function sortValue(row: RevenueBreakdownRow, column: RevenueSortColumn): number 
   }
   if (column === "revenue") return row.values.at(-1) ?? null;
   if (column === "ttm") return row.ttm;
-  if (column === "share") return row.share;
+  if (column === "share" || column === "mix") return row.share;
   if (column === "yoy") return row.yoy;
   return row.values[Number(column.slice(1))] ?? null;
 }
@@ -173,13 +174,44 @@ export function nextRevenueSort(current: RevenueSort, column: string): RevenueSo
 
 export const BAR_CELLS_PER_QUARTER = 2;
 const NUMBER_WIDTH = 9;
+/** Past this a longer share bar adds ink, not resolution (the debt wall's cap). */
+export const MIX_BAR_MAX_WIDTH = 48;
+/** Under this the share bars are too short to compare, and the names keep the room. */
+const MIX_BAR_MIN_WIDTH = 10;
+/** Cells the table's body keeps for its scrollbar. */
+const SCROLLBAR_RESERVE = 2;
 
+/**
+ * Bar lengths in 0..1 for the latest period's shares, measured against the
+ * largest row so the eye compares lengths down the column; null where the
+ * company gave no share, and nothing for a negative line (eliminations).
+ */
+export function mixLevels(rows: readonly RevenueBreakdownRow[]): Map<string, number | null> {
+  const largest = Math.max(0, ...rows.map((row) => row.share ?? 0));
+  return new Map(rows.map((row) => [
+    row.key,
+    row.share === null ? null : largest > 0 ? Math.max(0, row.share) / largest : 0,
+  ]));
+}
+
+/**
+ * The table's columns. A US filer's quarters draw as a run of bars after the
+ * names. A company that reports halves and years (`reported`: Hong Kong,
+ * Korea) has two or three periods and no run to draw, so in a pane `width`
+ * cells wide the same place holds each row's share of the latest period as
+ * one bar (`Mix`). The bar takes only the room the names leave: in a pane too
+ * narrow for both, for a company with one line, or without a `width`, the
+ * table is names and figures.
+ */
 export function revenueColumns(
   payload: RevenueBreakdownPayload,
   mode: RevenueMode,
   periodLabel = revenuePeriodLabeler(payload.periods),
+  width?: number,
+  /** Cells the names column keeps for a line the pane writes in it (the terminal's upgrade line). */
+  labelFloor = 0,
 ): DataTableColumn[] {
-  const labelWidth = Math.min(34, Math.max(12, ...payload.rows.map((row) => row.label.length + 2)));
+  const labelWidth = Math.max(labelFloor, Math.min(34, Math.max(12, ...payload.rows.map((row) => row.label.length + 2))));
   const latest = payload.periods.at(-1)!;
   const first = payload.periods[0]!;
   const reported = "kind" in latest;
@@ -198,12 +230,32 @@ export function revenueColumns(
       // Spare width goes to the bars, which sit right after the names.
       flexGrow: 1,
     }];
-  return [
-    { id: "label", label: VIEW_NOUNS[payload.view].label, width: labelWidth, align: "left", ...(mode === "text" || reported ? { flexGrow: 1 } : {}) },
+  const figures: DataTableColumn[] = [
     ...history,
     { id: "revenue", label: periodLabel(latest), width: NUMBER_WIDTH, align: "right" },
     ...(!reported ? [{ id: "ttm", label: "TTM", width: NUMBER_WIDTH - 1, align: "right" as const }] : []),
     { id: "share", label: "% Total", width: NUMBER_WIDTH, align: "right" },
     ...(!reported ? [{ id: "yoy", label: "YoY", width: NUMBER_WIDTH - 1, align: "right" as const }] : []),
   ];
+  const label: DataTableColumn = { id: "label", label: VIEW_NOUNS[payload.view].label, width: labelWidth, align: "left" };
+  // One line (a single operating segment) has no mix to compare. The Trend, Actual and Text switch is a US
+  // filer's: a reported table has no run of quarters to turn into text.
+  const compared = payload.rows.filter((row) => (row.share ?? 0) > 0).length > 1;
+  if (reported && compared && width !== undefined) {
+    // Beside the bars the names no longer grow, so they are set whole, however long the longest is.
+    const whole = { ...label, width: Math.max(labelWidth, ...payload.rows.map((row) => displayWidth(row.label) + 1)) };
+    const room = Math.floor(width) - SCROLLBAR_RESERVE - getTableWidth([whole, ...figures]) - TABLE_COLUMN_GAP;
+    if (room >= MIX_BAR_MIN_WIDTH) {
+      return [
+        whole,
+        // Spare width goes to the bars, which sit right after the names, where a US filer's quarters do.
+        {
+          id: "mix", label: "Mix", title: `Share of ${periodLabel(latest)} revenue, against the largest row`,
+          width: Math.min(MIX_BAR_MAX_WIDTH, room), align: "left", flexGrow: 1,
+        },
+        ...figures,
+      ];
+    }
+  }
+  return [{ ...label, ...(mode === "text" || reported ? { flexGrow: 1 } : {}) }, ...figures];
 }

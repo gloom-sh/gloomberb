@@ -1,4 +1,4 @@
-import { DEFAULT_CHAT_CHANNEL_ID, type ChannelRuntimeState } from "./state";
+import { DEFAULT_CHAT_CHANNEL_ID, SAFETY_REFRESH_BACKGROUND_LIMIT, type ChannelRuntimeState } from "./state";
 import type { ChatMessage } from "../../../../api-client";
 import { isSameMessageRevision } from "./messages";
 
@@ -14,10 +14,19 @@ export function closeAllChannelConnections(channelStates: Iterable<ChannelRuntim
   }
 }
 
+/**
+ * The channels one safety refresh reads: every channel a view has open, and of
+ * the others read live (notifications on, or subscribed on the socket) the
+ * SAFETY_REFRESH_BACKGROUND_LIMIT read longest ago, so each still comes round.
+ */
 export function getSafetyRefreshChannelIds(channelStates: Iterable<[string, ChannelRuntimeState]>): string[] {
-  const active = [...channelStates]
-    .filter(([, channel]) => channel.openViewCount > 0 || channel.notificationsEnabled || channel.wsConnection)
-    .map(([channelId]) => channelId);
+  const entries = [...channelStates];
+  const open = entries.filter(([, channel]) => channel.openViewCount > 0);
+  const live = entries
+    .filter(([, channel]) => channel.openViewCount === 0 && (channel.notificationsEnabled || channel.wsConnection))
+    .sort(([, a], [, b]) => a.lastRefreshedAt - b.lastRefreshedAt)
+    .slice(0, SAFETY_REFRESH_BACKGROUND_LIMIT);
+  const active = [...open, ...live].map(([channelId]) => channelId);
   return active.length > 0 ? active : [DEFAULT_CHAT_CHANNEL_ID];
 }
 

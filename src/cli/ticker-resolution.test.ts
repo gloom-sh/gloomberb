@@ -11,8 +11,9 @@ import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connec
 import { ApiRequestError, markAskedTwice } from "../api-client/errors";
 import { createProviderMiss, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../sources/provider-errors";
 import { ListingChoiceError, resolveCliTicker, resolveTickerForCli, resolveTickersForCli } from "./ticker-resolution";
-import { addSymbols, failedReason, failedRow } from "./symbol-rows";
+import { addSymbols, failedReason, failedRow, summarizeSymbolRows, type SymbolRow } from "./symbol-rows";
 import { resetBoardCoins } from "./board-coins";
+import { listLookups, RequestAllowance } from "../tickers/batched-lookups";
 
 const persistences: AppPersistence[] = [];
 
@@ -255,6 +256,83 @@ test("batched answers that leave a symbol out, answer it with nothing, or come b
   expect(alone.search.sort()).toEqual(["BBB", "CCC"]);
   expect(alone.changes).toEqual(["DDD"]);
   expect(alone.quote.sort()).toEqual(["BBB", "CCC"]);
+});
+
+test("a signed-out list asks a query its batch found nothing for alone after that, never in another batch, and says how long it waits for the allowance", async () => {
+  // A 300-symbol paste asked 14 such queries in a second batch, which spent the list allowance's last units and held
+  // the command a minute after its report.
+  const batches: string[][] = [];
+  const alone: string[] = [];
+  const dataProvider = createTestDataProvider({
+    searchBatch: async (queries) => {
+      batches.push([...queries]);
+      return new Map(queries.map((query) => [query, []]));
+    },
+    search: async (query) => {
+      alone.push(query);
+      return [];
+    },
+  });
+  let clock = 0;
+  const waits: number[] = [];
+  const allowance = (units: number) => new RequestAllowance(units, 60_000, () => clock, async (ms) => { clock += ms; }, (ms) => waits.push(ms));
+  const lookups = listLookups(dataProvider, { allowances: { shared: allowance(10), listLookups: allowance(1) } })!;
+  expect(await lookups.search("ZZZZ")).toEqual([]);
+  expect(await lookups.search("ZZZZ")).toEqual([]);
+  expect({ batches, alone, waits }).toEqual({ batches: [["ZZZZ"]], alone: ["ZZZZ", "ZZZZ"], waits: [] });
+  // The list allowance is spent: the next batch waits out the window and the trip's margin, told before it starts.
+  await lookups.searchBatch!(["YYYY"]);
+  expect(waits).toEqual([61_000]);
+});
+
+test("an add names the rows a bare symbol landed off the list's main venues, never one typed with the venue it went to", () => {
+  // A US and London paste's DANGCEM:NGX and DANGCEM.LG were named as "landed outside the list's main venues".
+  const row = (input: string, symbol: string, exchange: string): SymbolRow => ({
+    input, status: "added", listing: `${symbol}:${exchange}`, symbol, exchange, name: null, message: null, notes: null, hint: null,
+  });
+  const rows = [
+    ...["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOG", "JPM", "XOM", "KO", "PEP", "WMT", "V", "MA", "HD", "CVX", "PG"]
+      .map((symbol) => row(symbol, symbol, "NASDAQ")),
+    ...["SHEL", "BP", "HSBA", "AZN"].map((symbol) => row(`${symbol}:LSE`, symbol, "LSE")),
+    row("DANGCEM:NGX", "DANGCEM", "NGX"), row("MTNN.LG", "MTNN", "NGX"), row("SAP", "SAP", "XETRA"),
+  ];
+  expect(summarizeSymbolRows(rows, "add", 0)).toBe("23 added; 1 landed outside the list's main venues (US, LSE): SAP as SAP:XETRA.");
+});
+
+test("a list of US terminal codes asks its searches and changes in the first batches, not a small request per code", async () => {
+  // Rows of a pasted 300-name sheet: each code's search and change went out alone as its lookup reached it, about
+  // fifty change requests of one to four symbols that spent a signed-out caller's list allowance before the list did.
+  const codes = ["GT US Equity", "OPTU US Equity", "DISH US Equity", "PSKY US Equity", "SPR US Equity", "JWN US Equity"];
+  const symbols = codes.map((code) => code.split(" ")[0]!);
+  const row = (symbol: string) => ({ providerId: "test", symbol, name: `${symbol} Inc.`, exchange: "NYSE", currency: "USD", type: "Common Stock" });
+  const quote = (symbol: string) => createTestQuote({ symbol, name: `${symbol} Inc.`, listingExchangeName: "NYSE", exchangeName: "NYSE", lastUpdated: Date.now() });
+  const batches = { search: [] as string[][], changes: [] as string[][] };
+  const alone = { search: [] as string[], changes: [] as string[] };
+  const dataProvider = createTestDataProvider({
+    searchBatch: async (queries) => {
+      batches.search.push([...queries]);
+      return new Map(queries.map((query) => [query.toUpperCase(), symbols.includes(query.toUpperCase()) ? [row(query.toUpperCase())] : []]));
+    },
+    search: async (query) => {
+      alone.search.push(query);
+      return symbols.includes(query.toUpperCase()) ? [row(query.toUpperCase())] : [];
+    },
+    getTickerChangesBatch: async (asked) => {
+      batches.changes.push([...asked]);
+      return new Map(asked.map((symbol) => [symbol, null]));
+    },
+    getTickerChanges: async (symbol) => {
+      alone.changes.push(symbol);
+      return null;
+    },
+    getQuotesBatch: async (targets) => targets.map((target) => ({ target, quote: quote(target.symbol) })),
+    getQuote: async (symbol) => quote(symbol),
+  });
+  const results = await resolveTickersForCli(codes, tickerStore(), dataProvider, undefined, { retryWaitsMs: [] });
+  expect(results.map((result) => result.ticker?.metadata.ticker ?? result.error?.message)).toEqual(symbols);
+  expect(batches.changes).toEqual([symbols]);
+  expect(batches.search[0]).toEqual(expect.arrayContaining(symbols));
+  expect(alone).toEqual({ search: [], changes: [] });
 });
 
 test("a symbol whose company moved says where it trades now, as watchlist and portfolio adds print it; the symbol renamed into prints nothing", async () => {
@@ -521,4 +599,27 @@ test("a list's word the service marks as a company's name is that company, befor
   const results = await resolveTickersForCli(["VISA"], tickerStore(), dataProvider, undefined, { retryWaitsMs: [] }).finally(() => resetBoardCoins());
   expect(results.map((result) => result.ticker ? `${result.ticker.metadata.ticker}:${result.ticker.metadata.exchange}` : result.error?.message)).toEqual(["V:NYSE"]);
   expect(results[0]?.readAs).toBe('Read "VISA" as V:NYSE (Visa Inc.).');
+});
+
+test("a code its venue renamed is the line the service sends with the code as its alias there, saying so", async () => {
+  // The service's search for ROG:SWX once SIX renamed Roche's line ROP (17 Mar 2026), first rows: the old code on
+  // SWX lists nothing, so ROG.SW was "not found" though NESN.SW resolved.
+  const answer = [
+    { providerId: "gloomberb-cloud", symbol: "ROP", name: "Roche Holding AG", exchange: "SWX", type: "Common Stock", currency: "CHF",
+      primaryExchange: "SWX", homeListing: true, companyId: "isin:CH0012032113", searchAliases: ["ROG"] },
+    { providerId: "gloomberb-cloud", symbol: "ROG", name: "Rogers Corporation", exchange: "NYSE", type: "Common Stock", currency: "USD",
+      primaryExchange: "NYSE", companyId: "cik:84748" },
+  ];
+  const dataProvider = createTestDataProvider({
+    search: async (query) => /^ROG\b/i.test(query) ? answer : [],
+    getQuote: async (symbol, exchange) => {
+      if (symbol.startsWith("ROP")) return createTestQuote({ symbol: "ROP", name: "Roche Holding AG", currency: "CHF", listingExchangeName: "SWX", exchangeName: "SWX" });
+      throw createProviderMiss(`No quote provider available for ${symbol}:${exchange}`);
+    },
+  });
+  resetBoardCoins([]);
+  const results = await resolveTickersForCli(["ROG.SW", "ROG:SWX"], tickerStore(), dataProvider, undefined, { retryWaitsMs: [] }).finally(() => resetBoardCoins());
+  expect(results.map((result) => result.ticker ? `${result.ticker.metadata.ticker}:${result.ticker.metadata.exchange}` : result.error?.message))
+    .toEqual(["ROP:SWX", "ROP:SWX"]);
+  expect(results.map((result) => result.readAs)).toEqual(["Read ROG.SW as ROP:SWX (Roche Holding AG).", "Read ROG:SWX as ROP:SWX (Roche Holding AG)."]);
 });

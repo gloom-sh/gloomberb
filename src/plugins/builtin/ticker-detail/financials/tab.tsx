@@ -1,5 +1,9 @@
 import { formatDay } from "../../../../utils/day-format";
-import { Box, Text, useUiCapabilities } from "../../../../ui";
+import { statementTradingBasisNote } from "../../../../market-data/statement-split-basis";
+import { regularSessionValuationStamp, valuationColumnsPriceNote, valuationPriceFooter } from "../../../../market-data/quotes/regular-session-valuation";
+import { Box, Text, useRendererHost, useUiCapabilities } from "../../../../ui";
+import { useOptionalDialog } from "../../../../ui/dialog";
+import { choiceDialog } from "../../../../components/ui";
 import { TextAttributes, type ScrollBoxRenderable } from "../../../../ui";
 import { useShortcut } from "../../../../react/input";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
@@ -22,7 +26,9 @@ import { isNotMeaningful } from "../../../../utils/growth";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
 import { displayWidth } from "../../../../utils/format";
-import { filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, stalePeriodNote } from "../../../../utils/financial-statements";
+import { FILL_FIELDS, FINANCIAL_VINTAGE_NOTICE, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, stalePeriodNote } from "../../../../utils/financial-statements";
+import { filedFigureSource } from "../../../../utils/filed-figure-source";
+import { logFailure } from "../../../../utils/log-failure";
 import {
   FINANCIAL_COL_W,
   financialLabelWidth,
@@ -33,11 +39,13 @@ import {
   collectGroupIds,
   financialCellParts,
   financialColumnName,
+  financialColumnMonths,
   financialColumnPeriod,
   financialGrowthNotice,
   financialPeriodEnd,
   financialPeriodFiling,
   financialPeriodHeaderLabel,
+  financialReportFigure,
   formatFinancialCell,
   formatFinancialCellValue,
   financialStatementCurrency,
@@ -67,6 +75,7 @@ import {
   ratioOpenings,
   ratioPeriodEnd,
   ratioPeriods,
+  todaysRatioPricing,
   resolveFinancialSectionKey,
   visibleRatios,
   type RatioAmount,
@@ -83,6 +92,7 @@ import {
   type RatioTableColumn,
 } from "./ratio-table";
 import { useExchangeResultsNotes } from "./exchange-results";
+import { filedSourceChoices, type FiledFigureEntry } from "./filed-sources";
 import { ExchangeStatementTable } from "./exchange-table";
 import { latestBalanceSheetDate, useOfferingNote, useRunwayOfferings } from "./offerings";
 import { burnsCash, cashRunway, runwayOfferingNote } from "../../../../utils/cash-runway";
@@ -94,7 +104,9 @@ type FinancialView = FinancialPeriod | "exchange";
 
 type FinancialTableColumn = DataTableColumn & (
   | { id: "metric"; kind: "metric" }
-  | { id: string; kind: "statement"; statement: FinancialTableStatement; filingUrl?: string; /** The table's last column. */ last: boolean }
+  | { id: string; kind: "statement"; statement: FinancialTableStatement; /** Its place among the periods. */ index: number; filingUrl?: string; /** The table's last column. */ last: boolean }
+  /** A period's growth, which a rendered-view report's CSV and JSON carry in a column of its own; never drawn. */
+  | { id: string; kind: "growth"; statement: FinancialTableStatement }
 );
 
 const NO_COLLAPSED_GROUPS: ReadonlySet<string> = new Set();
@@ -104,15 +116,18 @@ const NO_COLLAPSED_GROUPS: ReadonlySet<string> = new Set();
  * and its name a cell apart, and says that width (`contentWidth`) so the table fits the column to it whole.
  * The desktop draws the disclosure as a path, not a glyph.
  */
-export function financialGroupNameCell(
+function financialGroupNameCell(
   row: Extract<FinancialTableRow, { kind: "group" }>,
   color: string,
   attributes: number,
-): Pick<DataTableCell, "text" | "contentWidth" | "content"> {
+): Pick<DataTableCell, "text" | "reportText" | "contentWidth" | "content"> {
   const indent = " ".repeat(row.depth * 2);
   const marker = row.toggleable ? (row.expanded ? "\u25be" : "\u25b8") : " ";
   return {
     text: `${indent}${marker} ${row.unitLabel}`,
+    // A report reads the line's name; the marker is a control drawn beside it. A folded group says which line its
+    // figures are (Per Share (Diluted EPS)), which the row drawn closed leaves to the eye.
+    reportText: row.summaryLabel ? `${row.unitLabel} (${row.summaryLabel})` : row.unitLabel,
     contentWidth: Math.max(1, displayWidth(indent)) + 1 + displayWidth(marker) + 1 + displayWidth(row.unitLabel),
     content: (
       <Box flexDirection="row" alignItems="center" gap={1}>
@@ -186,6 +201,8 @@ export function ResolvedFinancialsTab({
     ...ratiosExpanded ? [] : RATIO_TABS.flatMap((tab) => tab.ratios.map((ratio) => ratio.id)),
   ]));
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+  // `o` opens the sources of the line under the cursor (set below, once the lines are built).
+  const openSelectedSourcesRef = useRef<(() => void) | null>(null);
   const bodyScrollRef = useRef<ScrollBoxRenderable>(null);
   const headerScrollRef = useRef<ScrollBoxRenderable>(null);
   const { nativePaneChrome } = useUiCapabilities();
@@ -333,6 +350,10 @@ export function ResolvedFinancialsTab({
       event.preventDefault();
       event.stopPropagation();
       collapseCurrentGroups();
+    } else if (keyName === "o" && !event.repeat && openSelectedSourcesRef.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      openSelectedSourcesRef.current();
     } else if (/^[1-9]$/.test(keyName ?? "") && Number(keyName) <= FINANCIAL_SECTIONS.length) {
       event.preventDefault();
       event.stopPropagation();
@@ -421,6 +442,7 @@ export function ResolvedFinancialsTab({
       id: `statement:${statement.date}:${index}`,
       kind: "statement",
       statement,
+      index,
       filingUrl: financialPeriodFiling(periodFilings, statement, financialColumnPeriod(statement, resolvedPeriod, annualDates))?.url,
       last: index === displayStatements.length - 1,
       label: financialPeriodHeaderLabel(periodHeaders[index]!, periodWidth),
@@ -430,10 +452,70 @@ export function ResolvedFinancialsTab({
     })),
   ], [annualDates, displayStatements, metricHeader, nativePaneChrome, periodFilings, periodHeaders, periodWidth, resolvedPeriod, width]);
   const periodEnd = latestFinancialPeriodEnd(displayStatements);
+  // A report's CSV reads each period's growth in a column of its own (`Q2 FY27 YoY (%)`), its figures as numbers.
+  const growthColumns = useMemo<FinancialTableColumn[]>(() => displayStatements.map((statement, index) => ({
+    id: `growth:${statement.date}:${index}`,
+    kind: "growth",
+    statement,
+    label: `${periodHeaders[index]!.trim()} ${growthBasis}`,
+    width: FINANCIAL_COL_W,
+    align: "right",
+  })), [displayStatements, growthBasis, periodHeaders]);
+  // A figure read from the company's own filings opens its source: the filing at its page, or a quarter's two years to date.
+  const dialog = useOptionalDialog();
+  const rendererHost = useRendererHost();
+  const figureSource = useCallback((row: StatementTableRow, statement: FinancialTableStatement) => {
+    const field = row.kind === "metric" ? row.key : row.kind === "group" ? row.summaryKey : undefined;
+    if (!field) return null;
+    return filedFigureSource(statement, field, financialColumnMonths(statement, financialColumnPeriod(statement, resolvedPeriod, annualDates)));
+  }, [annualDates, resolvedPeriod]);
+  const openFigureSources = useCallback((row: StatementTableRow, entries: readonly FiledFigureEntry[]) => {
+    const { choices, urls } = filedSourceChoices(entries);
+    const open = (url: string | undefined) => {
+      if (url) void rendererHost.openExternal(url).catch(logFailure("ticker-detail.financials", "Open a figure's filing failed"));
+    };
+    if (!dialog) return open(urls.values().next().value);
+    const field = row.kind === "metric" ? row.key : row.kind === "group" ? row.summaryKey : undefined;
+    const words = field ? FILL_FIELDS[field as keyof typeof FILL_FIELDS] : undefined;
+    const line = words ? `${words.charAt(0).toUpperCase()}${words.slice(1)}` : row.kind === "period-end" ? "" : row.label;
+    void choiceDialog(dialog, {
+      title: comparisonCurrency ? `${line}, ${comparisonCurrency}` : line,
+      choices,
+      logSource: "ticker-detail.financials",
+      logMessage: "Open a figure's source failed",
+    }).then((id) => open(id ? urls.get(id) : undefined)).catch(logFailure("ticker-detail.financials", "Open a figure's source failed"));
+  }, [comparisonCurrency, dialog, rendererHost]);
+  const filedEntries = useCallback((row: StatementTableRow, columns: readonly { statement: FinancialTableStatement; index: number }[]): FiledFigureEntry[] => (
+    columns.flatMap(({ statement, index }) => {
+      const source = figureSource(row, statement);
+      return source ? [{ column: index, period: financialColumnName(statement, financialColumnPeriod(statement, resolvedPeriod, annualDates), yearEndMonth), source }] : [];
+    })
+  ), [annualDates, figureSource, resolvedPeriod, yearEndMonth]);
+  // The line under the cursor's filed figures, newest first, which `o` opens.
+  const selectedLine = ratioTab || showExchange ? undefined : rows.find((row) => row.id === selectedRowId);
+  const selectedSources = useMemo(
+    () => (selectedLine ? filedEntries(selectedLine, displayStatements.map((statement, index) => ({ statement, index }))) : []),
+    [displayStatements, filedEntries, selectedLine],
+  );
+  const openSelectedSources = useCallback(() => {
+    if (selectedLine && selectedSources.length) openFigureSources(selectedLine, selectedSources);
+  }, [openFigureSources, selectedLine, selectedSources]);
+  openSelectedSourcesRef.current = selectedSources.length ? openSelectedSources : null;
+  usePaneFooter("financials-source", () => selectedSources.length ? {
+    info: [],
+    hints: [{ id: "filing", key: "o", label: "pen filing", title: "Open Filing…", onPress: openSelectedSources }],
+  } : null, [openSelectedSources, selectedSources.length]);
+
   const renderCell = useCallback((
     row: StatementTableRow,
     column: FinancialTableColumn,
   ): DataTableCell => {
+    if (column.kind === "growth") {
+      if (row.kind === "period-end" || (row.kind === "group" && !row.summaryKey)) return { text: "" };
+      const { growth } = financialCellParts(row, column.statement, previousStatementMap.get(column.statement.date), comparisonCurrency);
+      const text = formatFinancialCell("", growth).growthText.trim();
+      return { text, value: typeof growth === "number" && Number.isFinite(growth) ? growth * 100 : null, reportValueUnit: "%" };
+    }
     if (row.kind === "period-end") {
       if (column.kind === "metric") return PERIOD_END_NAME_CELL;
       return periodEndCell(financialPeriodEnd(column.statement), column.width, nativePaneChrome || column.last, column.filingUrl);
@@ -469,11 +551,26 @@ export function ResolvedFinancialsTab({
     const { formattedValue, growth } = financialCellParts(row, column.statement, previousStatementMap.get(column.statement.date), comparisonCurrency);
     const cell = formatFinancialCell(formattedValue, growth, column.width);
     const growthColorValue = semanticGrowthValue(growth, row.growthDirection);
+    // The CSV reads the figure alone, as a number in its unit; its growth is a column of its own (growthColumns).
+    const figure = financialReportFigure(row, column.statement, comparisonCurrency ?? column.statement.currency);
+    // Pressing a figure read from the company's filings opens its source, as `o` does the line's.
+    const filed = filedEntries(row, [column]);
 
     return {
       text: `${cell.valueText}${cell.growthText}`,
+      value: figure.value,
+      ...(figure.unit ? { reportValueUnit: figure.unit } : {}),
+      ...(filed.length ? {
+        onMouseDown: (event: { button?: number; preventDefault?: () => void; stopPropagation?: () => void }) => {
+          if ((event?.button ?? 0) !== 0) return;
+          event.preventDefault?.();
+          event.stopPropagation?.();
+          setSelectedRowId(row.id);
+          openFigureSources(row, filed);
+        },
+      } : {}),
       content: (
-        <Box flexDirection="row" width={column.width}>
+        <Box flexDirection="row" width={column.width} {...(filed.length ? { cursor: "pointer" as const } : {})}>
           <Text
             attributes={row.kind === "group" ? TextAttributes.BOLD : TextAttributes.NONE}
             fg={colors.text}
@@ -490,7 +587,7 @@ export function ResolvedFinancialsTab({
         </Box>
       ),
     };
-  }, [comparisonCurrency, nativePaneChrome, previousStatementMap, toggleGroup]);
+  }, [comparisonCurrency, filedEntries, nativePaneChrome, openFigureSources, previousStatementMap, toggleGroup]);
   useEffect(() => {
     if (rows.length === 0) {
       if (selectedRowId !== null) setSelectedRowId(null);
@@ -522,11 +619,13 @@ export function ResolvedFinancialsTab({
       return (close === undefined ? null : currencies?.priceInStatementUnits(statement, close, date)) ?? "no-price";
     };
     const expanded = new Set(ratioTab.ratios.map((ratio) => ratio.id).filter((id) => !collapsedGroups.has(id)));
-    return buildRatioTableModel(ratioTab, ratioPeriods(displayStatements, openings, resolvedPeriod, price, { annual: annualStatements, quarterly: quarterlyStatements }), expanded, financials?.profile,
+    const todays = (statement: FinancialTableStatement) =>
+      isValuation && financials && currencies ? todaysRatioPricing(financials, currencies, statement) : undefined;
+    return buildRatioTableModel(ratioTab, ratioPeriods(displayStatements, openings, resolvedPeriod, price, { annual: annualStatements, quarterly: quarterlyStatements }, todays), expanded, financials?.profile,
       runwayPeriodEnd ? { periodEnd: runwayPeriodEnd, filings: runwayFilings } : undefined);
   }, [
     annualStatements, collapsedGroups, currencies, displayStatements, history.data, history.error, history.loading,
-    isValuation, quarterlyStatements, ratioTab, resolvedPeriod, financials?.profile, runwayPeriodEnd, runwayFilings,
+    isValuation, quarterlyStatements, ratioTab, resolvedPeriod, financials, runwayPeriodEnd, runwayFilings,
   ]);
   // The model's periods: a column the tab has nothing for is left out of it (buildRatioTableModel).
   const ratioColumns = useMemo<RatioTableColumn[]>(() => [
@@ -559,9 +658,29 @@ export function ResolvedFinancialsTab({
     [displayStatements, notInYet, resolvedPeriod, subTab, trailingNotInYet, yearEndMonth],
   );
   const blankRatioLine = ratioModel ? blankRatioPeriodsNote(ratioModel, resolvedPeriod, yearEndMonth) : null;
+  // EPS and share counts moved across a split no filing reflects yet, and when the first valuation column is priced.
+  const tradingBasisLine = useMemo(() => statementTradingBasisNote(displayStatements), [displayStatements]);
+  const priceStamp = isValuation && ratioModel?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials?.quote) : null;
+  const priceLine = priceStamp ? valuationColumnsPriceNote(priceStamp) : null;
+  // `fn DES --tab financials` is dated by the newest period the table shows, as `fn FA` is, not by the quote; a
+  // valuation tab names the price its first column is read at beside it, and says, as `fn FA` does, that the
+  // periods are as restated.
+  useRemoteUiNode(!showExchange && periodEnd ? {
+    role: "report-freshness",
+    label: "Statement periods",
+    getMetadata: () => ({ asOf: periodEnd, status: "not-a-feed", basis: "financial statements", asOfLabel: "latest period",
+      ...(priceStamp ? { note: valuationPriceFooter(priceStamp) } : {}) }),
+  } : null);
+  useRemoteUiNode(!showExchange && displayStatements.length ? {
+    role: "report-notice",
+    label: "Statement vintage",
+    getMetadata: () => ({ text: FINANCIAL_VINTAGE_NOTICE }),
+  } : null);
   usePaneNoticeFooter({
     registrationId: "financials-notices",
     notices: showExchange ? [] : [
+      ...(tradingBasisLine ? [tradingBasisLine] : []),
+      ...(priceLine ? [priceLine] : []),
       ...(notInYetLine ? [notInYetLine] : []),
       ...(blankRatioLine ? [blankRatioLine] : []),
       ...exchangeResults,
@@ -598,14 +717,14 @@ export function ResolvedFinancialsTab({
       filters={[
         // The ratio tabs sit behind one Ratios segment, so the statement strip
         // keeps its width; the open ratio tab is picked beside it.
-        { id: "statement", label: "Statement", inline: true,
+        { id: "statement", label: "Statement", inline: true, heading: !ratioTab,
           value: ratioTab ? RATIOS_SEGMENT : section.key,
           options: [
             ...FINANCIAL_SUB_TABS.map((tab) => ({ label: tab.name, value: tab.key })),
             { label: "Ratios", value: RATIOS_SEGMENT },
           ],
           onChange: (value: string) => selectSection(value === RATIOS_SEGMENT ? lastRatioKey : value) },
-        ...(ratioTab ? [{ id: "ratio", label: "Ratio",
+        ...(ratioTab ? [{ id: "ratio", label: "Ratio", heading: true,
           value: ratioTab.key,
           options: RATIO_TABS.map((tab) => ({ label: tab.name, value: tab.key })),
           onChange: selectSection }] : []),
@@ -692,11 +811,14 @@ export function ResolvedFinancialsTab({
           }}
           getRowBackgroundColor={financialRowBackground}
           renderCell={renderCell}
+          // A statement is a few dozen lines: a report reads every one, with each period's growth beside them.
+          reportEveryRow
+          reportColumns={growthColumns}
           emptyStateTitle="No financial data"
           getExportMetadata={() => [
             ...(financials.statementScope ? [["Statement basis", financials.statementScope.label]] : []),
+            // Each row's figures are in its own unit (CNY bn, CNY per share, %), which its currency_or_unit says.
             ["Currency", comparisonCurrency ?? "per column"],
-            ...(unit ? [["Unit", unit]] : []),
             ["Growth", growthBasis],
             ...(periodEnd ? [["As of", periodEnd]] : []),
             ...columns.flatMap((column) => column.kind === "statement" && column.filingUrl

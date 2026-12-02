@@ -13,7 +13,7 @@ import {
   type AssistRowHandlers,
 } from "../../assist/model";
 import { matchPrefix, type Command } from "../../commands/registry";
-import { pastedRootList } from "../../commands/collection-list";
+import { pastedRootList, type PastedRootList } from "../../commands/collection-list";
 import { isCollectionCommand, SECURITY_DESCRIPTION_SEARCH } from "../../helpers";
 
 /** A command's code that is a ticker's shape too: letters, as a US listing's symbol is written. */
@@ -157,16 +157,20 @@ function isAssistSectionVisible(
   return assist.auto;
 }
 
-/** "Add 4 symbols to a watchlist", which runs AW on the list as its entries, Bloomberg's codes kept whole. */
+/**
+ * "Add 4 symbols to a watchlist", which runs AW on the list as its entries, Bloomberg's codes kept whole; the sheet's
+ * cells it left out (`N/A`, `#REF!`, `Subtotal`) are named after them.
+ */
 function pastedListItem(
-  symbols: readonly string[],
+  { symbols, skipped }: PastedRootList,
   executeCollectionCommand: RootResultModelOptions["executeCollectionCommand"],
 ): ResultItem {
   const shown = symbols.slice(0, 6).join(", ");
+  const listed = symbols.length > 6 ? `${shown} and ${symbols.length - 6} more` : shown;
   return {
     id: `pasted-list:${symbols.length}:${symbols[0]}`,
     label: `Add ${symbols.length} symbols to a watchlist`,
-    detail: symbols.length > 6 ? `${shown} and ${symbols.length - 6} more` : shown,
+    detail: skipped.length > 0 ? `${listed} · leaves out ${skipped.join(" ")}` : listed,
     category: PASTED_LIST_CATEGORY,
     kind: "action",
     action: () => { void executeCollectionCommand("add-watchlist", symbols.join(", ")); },
@@ -218,15 +222,17 @@ function rankMatchBlock(
   blockItems: ResultItem[],
   query: string,
 ): ResultItem[] {
+  const namedViews = localItems.filter((item) => item.exactViewMatch);
+  const searchable = namedViews.length ? localItems.filter((item) => !item.exactViewMatch) : localItems;
   if (blockItems.length === 0) {
-    return fuzzyFilter(localItems, query, rootItemSearchText, (item) => item.label, rootItemIsFunction);
+    return [...namedViews, ...fuzzyFilter(searchable, query, rootItemSearchText, (item) => item.label, rootItemIsFunction)];
   }
   const block = new Set(blockItems);
-  const ranked = fuzzyFilter([...localItems, ...blockItems], query, rootItemSearchText, (item) => item.label, rootItemIsFunction);
+  const ranked = fuzzyFilter([...searchable, ...blockItems], query, rootItemSearchText, (item) => item.label, rootItemIsFunction);
   const firstBlockIndex = ranked.findIndex((item) => block.has(item));
   const local = ranked.filter((item) => !block.has(item));
-  if (firstBlockIndex < 0) return [...local, ...blockItems];
-  return [...local.slice(0, firstBlockIndex), ...blockItems, ...local.slice(firstBlockIndex)];
+  if (firstBlockIndex < 0) return [...namedViews, ...local, ...blockItems];
+  return [...namedViews, ...local.slice(0, firstBlockIndex), ...blockItems, ...local.slice(firstBlockIndex)];
 }
 
 function rootItemSearchText(item: ResultItem): string {

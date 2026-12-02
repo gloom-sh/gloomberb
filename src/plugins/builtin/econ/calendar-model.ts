@@ -161,7 +161,7 @@ export function shortCalendarEnd(
  * central bank's next decision, or a country's next CPI release as its
  * statistics office schedules it.
  */
-export function pastReleaseListing(event: Pick<EconEvent, "pastListing">): boolean {
+function pastReleaseListing(event: Pick<EconEvent, "pastListing">): boolean {
   return event.pastListing === true;
 }
 
@@ -216,6 +216,39 @@ export function calendarDisplayRows(sorted: readonly EconEvent[], now: number): 
  * Each level selects exactly its own events. "At least this impact" made the
  * lowest level identical to "all", which read as a broken filter.
  */
+/**
+ * The clock each country's releases come out on, where its statistics office
+ * and central bank sit: BLS, BEA and the Fed on New York's, ABS on Sydney's,
+ * Eurostat and the ECB on Central European time. The rows Gloom Cloud times
+ * itself name the same zones.
+ */
+const RELEASE_CLOCKS: Readonly<Record<string, string>> = {
+  US: "America/New_York", CA: "America/Toronto", MX: "America/Mexico_City", BR: "America/Sao_Paulo",
+  GB: "Europe/London", EU: "Europe/Berlin", DE: "Europe/Berlin", FR: "Europe/Paris", IT: "Europe/Rome",
+  ES: "Europe/Madrid", NL: "Europe/Amsterdam", CH: "Europe/Zurich", SE: "Europe/Stockholm", NO: "Europe/Oslo",
+  DK: "Europe/Copenhagen", PL: "Europe/Warsaw", TR: "Europe/Istanbul", RU: "Europe/Moscow",
+  ZA: "Africa/Johannesburg", EG: "Africa/Cairo", JP: "Asia/Tokyo", CN: "Asia/Shanghai", HK: "Asia/Hong_Kong",
+  SG: "Asia/Singapore", IN: "Asia/Kolkata", ID: "Asia/Jakarta", KR: "Asia/Seoul", AU: "Australia/Sydney",
+  NZ: "Pacific/Auckland",
+};
+
+/**
+ * A timed release's time on its publisher's clock (`08:30` in
+ * America/New_York for US payrolls at 13:30 UTC): the one Gloom Cloud states
+ * for a row it times itself, else its country's (RELEASE_CLOCKS). Null for a
+ * row with no release time, one whose publisher states none, and a country
+ * with no clock here.
+ */
+export function releaseClock(event: Pick<EconEvent, "date" | "time" | "timeNote" | "country" | "localTime" | "timeZone">): { localTime: string; timeZone: string } | null {
+  if (event.localTime && event.timeZone) return { localTime: event.localTime, timeZone: event.timeZone };
+  const zone = RELEASE_CLOCKS[event.country];
+  const time = event.date.getTime();
+  if (!zone || hasNoReleaseTime(event) || !Number.isFinite(time)) return null;
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(time);
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "00";
+  return { localTime: `${part("hour")}:${part("minute")}`, timeZone: zone };
+}
+
 export function matchesImpact(event: EconEvent, filter: ImpactFilter): boolean {
   return filter === "all" || event.impact === filter;
 }
@@ -569,7 +602,7 @@ export function figureGap(
  * A release past its time with a figure due is not: figureGap says it is
  * awaited for a day, and its blank after that is a figure the source lost.
  */
-export function actualMayBeBlank(
+function actualMayBeBlank(
   event: Pick<EconEvent, "actual" | "forecast" | "prior" | "date" | "time" | "timeNote">,
   now: number,
 ): boolean {
@@ -821,15 +854,6 @@ export function landedHighImpactPrints(
     if (event.impact !== "high" || !event.actual || !previous.has(event.id)) return false;
     return !previous.get(event.id);
   });
-}
-
-export function formatStaleness(fetchedAt: number, now: number): string {
-  const elapsed = now - fetchedAt;
-  if (elapsed < 60_000) return "updated just now";
-  const minutes = Math.floor(elapsed / 60_000);
-  if (minutes < 60) return `updated ${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  return `updated ${hours}h ago`;
 }
 
 function serializeEvents(events: EconEvent[]): PersistedEconEvent[] {

@@ -20,6 +20,22 @@ export const HK_CCASS_BUCKET_SHORT: Readonly<Record<HkCcassBucket, string>> = {
   local_broker: "Local",
 };
 
+/**
+ * The Stock Connect link each of the two China clearing house participants holds for: both are named
+ * `CHINA SECURITIES DEPOSITORY AND CLEARING`, so without it the Shanghai and Shenzhen rows read as one
+ * participant moving two ways on the same day.
+ */
+const CONNECT_PARTICIPANTS: Readonly<Record<string, string>> = {
+  A00003: "Shanghai Connect",
+  A00004: "Shenzhen Connect",
+};
+
+/** What tells a participant apart where its name alone does not (`(Shanghai Connect)`), with its leading space; "" for none. */
+export function ccassParticipantSuffix(ccassId: string | null | undefined): string {
+  const link = ccassId ? CONNECT_PARTICIPANTS[ccassId.trim().toUpperCase()] : undefined;
+  return link ? ` (${link})` : "";
+}
+
 const ADR_TO_HK_CODE: Readonly<Record<string, string>> = {
   BABA: "9988",
   JD: "9618",
@@ -208,6 +224,49 @@ export interface HkCcassBigChangesPayload {
   rows: HkCcassBigChangeRow[];
   total: number;
   latestDate: string | null;
+}
+
+/**
+ * Which sessions a big-changes read covers: one session's moves, or every
+ * session on record. Every read names one, so the whole history is only
+ * ever read when it was asked for.
+ */
+export type HkCcassMovesScope = { date: string } | "history";
+
+/** What a big-changes read narrows to, and which page of it. */
+export interface HkCcassBigChangesOptions {
+  depositsOnly?: boolean;
+  minPct?: number;
+  /** An HK code or a linked ADR. */
+  code?: string;
+  limit?: number;
+  offset?: number;
+  signal?: AbortSignal;
+}
+
+/** The market summary: its verified big changes come newest session first. */
+export interface HkCcassOverviewPayload {
+  latestDate: string | null;
+  topBigChanges: HkCcassBigChangeRow[];
+  topDeposits: HkCcassBigChangeRow[];
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * The latest session with verified big changes: the date of the overview's
+ * first one. Null when none is on record yet; an Error when the first one's
+ * date is not a calendar day, which is no session to ask for.
+ */
+export function latestVerifiedCcassSession(overview: Pick<HkCcassOverviewPayload, "topBigChanges">): string | null {
+  const rows = Array.isArray(overview?.topBigChanges) ? overview.topBigChanges : null;
+  if (!rows) throw new Error("The CCASS overview listed no big changes.");
+  const date = rows[0]?.date;
+  if (date === undefined) return null;
+  if (typeof date !== "string" || !ISO_DAY.test(date) || new Date(`${date}T00:00:00Z`).toJSON()?.slice(0, 10) !== date) {
+    throw new Error("The latest CCASS session could not be read.");
+  }
+  return date;
 }
 
 export interface HkCcassConcentrationPayload {

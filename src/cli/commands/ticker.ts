@@ -3,7 +3,7 @@ import { ebitdaLacksDepreciation } from "../../utils/ebitda";
 import { formatShortDate, parseDisplayDate } from "../../utils/datetime-format";
 import { formatReportedMoney, REPORTING_CURRENCY_NOT_SOURCED } from "../../utils/reported-money";
 import {
-  appTtmRate, computedEnterpriseValueNote, convertedPriceEarningsNote, enterpriseValueLabel,
+  appTtmRate, computedEnterpriseValueNote, convertedPriceEarningsNote, enterpriseValueCheck, enterpriseValueLabel,
   enterpriseValueReconciliationNote,
   epsConversionNote, financialEnterpriseValue, fundamentalsCurrency, isFinancialEnterpriseValueReason, reportedEnterpriseValue, trailingEpsFiscalYear, trailingEpsSourceNote, trailingPeriodNote, ttmAtAppRate, ttmConversionNote,
   withFinancialEnterpriseValue,
@@ -73,6 +73,7 @@ import { summaryRestatesHeadline } from "../../news/news-model";
 import type { TickerRecord } from "../../types/ticker";
 import type { CliCommandContext } from "../../types/plugin";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, lotCostFxRate, resolvePortfolioMarketValue, resolvePortfolioPositionPnl } from "../../portfolio/position-metrics";
+import { resolvePortfolioTotalsCurrency } from "../../portfolio/totals-currency";
 import { isFuturesTicker } from "../../portfolio/futures-positions";
 import { createBaseConverter, type BaseConverter } from "../base-converter";
 import { formatFxRate } from "../fx-pair";
@@ -457,35 +458,40 @@ function shouldFetchSecFilings(
 }
 
 async function appendTickerPositions(lines: string[], tickerFile: TickerRecord | null, quote: TickerFinancials["quote"],
-  config: AppConfig, toBase: ReportBaseConverter, rates: ReportRateNotes): Promise<void> {
+  config: AppConfig, toBase: ReportBaseConverter, rates: ReportRateNotes, converterFor: (currency: string) => ReportBaseConverter): Promise<void> {
   const quoteCurrency = quote?.currency?.trim() || tickerFile?.metadata.currency?.trim() || "";
   const codes = writesCurrencyCodes(config);
   const money = codes ? formatCurrencyCode : formatCurrency;
-  const converted = new Set<string>();
+  const conversions = new Map<string, { convert: ReportBaseConverter; currencies: Set<string> }>();
   if (tickerFile && tickerFile.metadata.positions.length > 0) {
     lines.push("");
     lines.push(renderSection("Positions"));
     const positions = tickerFile.metadata.positions.filter((position) => position.shares !== 0);
 
     for (const [index, position] of positions.entries()) {
-      const portfolioName = config.portfolios.find((portfolio) => portfolio.id === position.portfolio)?.name ?? position.portfolio;
+      const portfolio = config.portfolios.find((portfolio) => portfolio.id === position.portfolio);
+      const portfolioName = portfolio?.name ?? position.portfolio;
+      const currency = resolvePortfolioTotalsCurrency(portfolio, config.baseCurrency);
+      const valuation = conversions.get(currency) ?? { convert: currency === config.baseCurrency ? toBase : converterFor(currency), currencies: new Set<string>() };
+      conversions.set(currency, valuation);
+      const { convert, currencies: converted } = valuation;
       // A future counts contracts whether or not its lot states their size.
       const contracts = isFuturesTicker(tickerFile) || (position.multiplier ?? 1) > 1;
       const metrics = getPortfolioPositionMetrics({ ...tickerFile, metadata: { ...tickerFile.metadata, positions: [position] } }, undefined, quoteCurrency, undefined, quote);
       const positionCurrency = metrics.positionCurrency;
       const currentPrice = getPortfolioQuoteDisplay(metrics, quote)?.price ?? null;
-      const currentPriceBase = currentPrice != null && quoteCurrency ? await toBase(currentPrice, quoteCurrency) : null;
-      const positionRate = positionCurrency ? await toBase(1, positionCurrency) : Number.NaN;
+      const currentPriceBase = currentPrice != null && quoteCurrency ? await convert(currentPrice, quoteCurrency) : null;
+      const positionRate = positionCurrency ? await convert(1, positionCurrency) : Number.NaN;
       // By the major currency the converter states its rate in: pence (GBp, GBX) at GBP's.
       if (positionCurrency) converted.add(heldCurrencyUnit(positionCurrency).currency);
       if (quoteCurrency && currentPrice != null) converted.add(heldCurrencyUnit(quoteCurrency).currency);
       const baseMetrics = getPortfolioPositionMetrics({ ...tickerFile, metadata: { ...tickerFile.metadata, positions: [position] } }, undefined, quoteCurrency,
-        { currency: config.baseCurrency, convert: value => value * positionRate }, quote);
+        { currency, convert: value => value * positionRate }, quote);
       // A cost bought at an entered rate into the base currency converts at it, as its P&L does, and says so; any other at today's.
-      const boughtRate = positionCurrency ? lotCostFxRate(position, positionCurrency, config.baseCurrency) : null;
+      const boughtRate = positionCurrency ? lotCostFxRate(position, positionCurrency, currency) : null;
       const costBasisBase = !positionCurrency ? Number.NaN
         : boughtRate !== null ? baseMetrics.signedCost
-        : await toBase(metrics.signedCost, positionCurrency);
+        : await convert(metrics.signedCost, positionCurrency);
       const marketValueBase = resolvePortfolioMarketValue(baseMetrics, currentPriceBase)?.net ?? Number.NaN;
       const selectedPnl = resolvePortfolioPositionPnl(baseMetrics, currentPriceBase);
       const pnl = selectedPnl.value;
@@ -497,12 +503,12 @@ async function appendTickerPositions(lines: string[], tickerFile: TickerRecord |
           "Position",
           `${formatMarketQuantity(metrics.totalShares, { assetCategory: tickerFile.metadata.assetCategory, multiplier: position.multiplier, priceBasis: metrics.priceBasis, quantityCurrency: positionCurrency })} ${metrics.priceBasis === "percent-of-par" ? "@" : `${tickerFile.metadata.assetCategory === "BOND" ? "units" : contracts ? "contracts" : "shares"} @`} ${positionCurrency ? formatMarketCostWithCurrency(position.avgCost, positionCurrency, { assetCategory: tickerFile.metadata.assetCategory, multiplier: position.multiplier, priceBasis: metrics.priceBasis, currencyCode: codes }) : "—"}`,
         ],
-        ["Cost Basis", `${money(costBasisBase, config.baseCurrency)}${boughtRate !== null
-          ? ` (${formatFxRate(boughtRate)} ${config.baseCurrency.trim().toUpperCase()} per ${positionCurrency} when bought)` : ""}`],
-        ["Market Value", money(marketValueBase, config.baseCurrency)],
+        ["Cost Basis", `${money(costBasisBase, currency)}${boughtRate !== null
+          ? ` (${formatFxRate(boughtRate)} ${currency} per ${positionCurrency} when bought)` : ""}`],
+        ["Market Value", money(marketValueBase, currency)],
         [
           selectedPnl.basis === "broker-snapshot" ? "Broker P&L" : "P&L",
-          pnl === null ? "—" : colorBySign(formatSignedCurrency(pnl, config.baseCurrency, codes), pnl),
+          pnl === null ? "—" : colorBySign(formatSignedCurrency(pnl, currency, codes), pnl),
         ],
       ];
       if (position.markPrice != null) {
@@ -513,7 +519,9 @@ async function appendTickerPositions(lines: string[], tickerFile: TickerRecord |
         lines.push("");
       }
     }
-    for (const note of conversionNotes(toBase, converted, rates)) lines.push(cliStyles.muted(note));
+    for (const { convert, currencies } of conversions.values()) {
+      for (const note of conversionNotes(convert, currencies, rates)) lines.push(cliStyles.muted(note));
+    }
   }
 }
 
@@ -1010,9 +1018,8 @@ function fundamentalsNotes(
   const fundamentals = priced.fundamentals;
   const shown = (label: string) => metrics.some((metric) => metric.label === label && metric.text !== "—");
   // The cap shown is the share count times the price where the provider's sits more than 2% from it; the note names the provider's.
-  const shareBasis = shown("Market Cap")
-    ? marketCapBasisNote(viewMarketCapitalization(priced.quote, fundamentals, regularSessionValuationPrice(priced.quote)))
-    : undefined;
+  const capitalization = shown("Market Cap") ? viewMarketCapitalization(priced.quote, fundamentals, regularSessionValuationPrice(priced.quote)) : null;
+  const shareBasis = capitalization ? marketCapBasisNote(capitalization) : undefined;
   const conversion = [...TRAILING_MONEY_METRICS].some(shown) ? ttmConversionNote(fundamentals) : undefined;
   // Which twelve months the revenue, net income and margin are, as Financials' TTM column names them.
   const period = shown("Revenue (TTM)") || shown("Net Income (TTM)") ? trailingPeriodNote(fundamentals) : undefined;
@@ -1025,10 +1032,16 @@ function fundamentalsNotes(
   // A bank's EV line says why it is n/m.
   const bridged = metrics.some((metric) => metric.label === "Enterprise Value" && typeof metric.value === "number")
     && enterpriseValueLabel(fundamentals) === "unavailable";
-  const enterpriseValue = shown("Enterprise Value") && !metrics.some((metric) => isFinancialEnterpriseValueReason(metric.text))
+  const enterpriseValueNote = shown("Enterprise Value") && !metrics.some((metric) => isFinancialEnterpriseValueReason(metric.text))
     ? bridged ? listingNote : [enterpriseValueReconciliationNote(fundamentals, enterpriseValueCurrency(priced.quote, fundamentals), priced)
       ?? computedEnterpriseValueNote(fundamentals), listingNote].filter(Boolean).join(" ") || undefined
     : undefined;
+  // A bridge in another currency than the Market Cap row adds its own cap: said, so the two are not read as one figure.
+  const bridgeCurrency = enterpriseValueCheck(fundamentals)?.currency;
+  const enterpriseValue = enterpriseValueNote && capitalization && bridgeCurrency && capitalization.currency !== bridgeCurrency
+    && /\bis market cap \d/.test(enterpriseValueNote)
+    ? `${enterpriseValueNote} That market cap is in ${bridgeCurrency}, not the ${formatCompact(capitalization.value)} ${capitalization.currency} the Market Cap row shows.`
+    : enterpriseValueNote;
   // A cap Gloom Cloud withheld says why, as RV and EQS do.
   const withheld = withheldMarketCap(fundamentals)?.note;
   return [withheld, shareBasis, enterpriseValue, conversion, period, eps, epsSource, priceEarnings, withdrawnMultiplesNote(fundamentals, metrics),
@@ -1345,13 +1358,14 @@ interface TickerReportCommonInput {
   hiddenSecFilings?: HiddenFilings;
 }
 
-export async function buildTickerReport({
+async function buildTickerReport({
   symbol,
   listingExchange,
   tickerFile,
   financials,
   config,
   toBase,
+  converterFor,
   notes,
   quoteNote,
   listingNote,
@@ -1373,6 +1387,7 @@ export async function buildTickerReport({
   /** The exchange the command named, as a canonical code. */
   listingExchange?: string;
   toBase: ReportBaseConverter;
+  converterFor: (currency: string) => ReportBaseConverter;
   /** Why there is no quote, when a source said; "Quote unavailable." otherwise. */
   quoteNote?: string;
   /** "CAR = Avis Budget Group, NASDAQ (different companies on XETRA, ASX)", for a bare symbol several companies list. */
@@ -1638,7 +1653,7 @@ export async function buildTickerReport({
     link: filing.filingUrl,
   })), hiddenFilingsNote(hiddenSecFilings));
 
-  await appendTickerPositions(lines, tickerFile, quote, config, toBase, rates);
+  await appendTickerPositions(lines, tickerFile, quote, config, toBase, rates, converterFor);
 
   // A line wider than the terminal (a heading's venue and state, a note) wraps at it, as the stat blocks do.
   return lines.map(wrapToTerminal).join("\n");
@@ -2002,6 +2017,7 @@ export async function ticker(symbol: string, dependencies: TickerCommandDependen
       ...reportInput,
       listingExchange: listing.exchange,
       toBase,
+      converterFor: (currency) => createBaseConverter(dataProvider, currency),
       quoteNote,
       listingNote,
       fundFacts: await fundFacts,

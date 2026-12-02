@@ -1,9 +1,9 @@
-import { formatMarketPrice, formatMarketPriceWithCurrency, stablePriceFractionDigits, type MarketFormatOptions } from "../../../market-data/market/format";
+import { formatMarketPrice, formatMarketPriceWithCurrency, getCurrencySymbol, stablePriceFractionDigits, type MarketFormatOptions } from "../../../market-data/market/format";
 import { INDEX_POINTS_UNIT } from "../../../market-data/market/index-level";
 import type { ResolvedSeries, TimeSeriesPoint } from "../../../time-series/types";
 import type { CompositeAxisDomain, CompositePanelScene } from "./types";
 import { utcDay as utcDate } from "../../../utils/day-format";
-import { formatNumber, formatPercentRaw, formatSignificant } from "../../../utils/format";
+import { displayWidth, formatNumber, formatPercentRaw, formatSignificant } from "../../../utils/format";
 import { timeZoneLabel, zonedWallClockMs } from "../../../utils/zoned-date-time";
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
@@ -37,9 +37,17 @@ function unitCurrencyCode(unit: string): string | null {
   return CURRENCY_CODES.has(currency) ? currency : null;
 }
 
+/**
+ * The sign an axis label or a compact total leads with: $, €, HK$, A$. A
+ * second scale beside a dollar one (3046:HKEX's beside ETH-USD's) then says
+ * its currency on every label, not only on its price tag. A currency whose
+ * sign is its code (CHF) has none, as "CHF12" would read as one word.
+ */
 function currencyPrefix(unit: string): string {
   const currency = unitCurrencyCode(unit);
-  return currency ? CURRENCY_SYMBOLS[currency] ?? "" : "";
+  if (!currency) return "";
+  const sign = CURRENCY_SYMBOLS[currency] ?? getCurrencySymbol(currency);
+  return sign === currency ? "" : sign;
 }
 
 /** A price in full, as the crosshair tag and a live label read it: $343.46 in a currency, 7,805.45 in index points. */
@@ -77,18 +85,30 @@ export function seriesPriceReference(series: ResolvedSeries): number | undefined
   return pointPriceValue(series.points.at(-1));
 }
 
+type ListingTickTable = ResolvedSeries["priceListingTickTable"];
+
 /** A price label that moves with live data (the last price, the cursor, a
  * legend value) keeps one decimal count for its asset, read from a reference
- * price rather than the value itself: $150.10 does not become $150.1. */
-function stablePriceOptions(unit: string, assetCategory: string | undefined, referencePrice: number | undefined): MarketFormatOptions {
-  if (referencePrice === undefined) return {};
+ * price rather than the value itself: $150.10 does not become $150.1. A
+ * listing that trades on a finer tick than its currency's keeps the tick's
+ * decimals (HK$3.978 for an HKEX fund, not HK$3.98), as its quote does. */
+function stablePriceOptions(
+  unit: string,
+  assetCategory: string | undefined,
+  referencePrice: number | undefined,
+  listingTickTable?: ListingTickTable,
+): MarketFormatOptions {
+  const tick = listingTickTable ? { listingTickTable } : {};
+  if (referencePrice === undefined) return tick;
   return {
+    ...tick,
     referencePrice,
     fixedFractionDigits: stablePriceFractionDigits({
       assetCategory,
       currency: unitCurrencyCode(unit) ?? undefined,
       referencePrice,
       sessionPrices: [referencePrice],
+      ...tick,
     }),
   };
 }
@@ -438,14 +458,21 @@ export function formatCompositeSeriesValue(
     return formatMarketPrice(value, {
       assetCategory: series.priceAssetCategory,
       ...(currency ? { currency } : {}),
-      ...stablePriceOptions(series.unit, series.priceAssetCategory, referencePrice),
+      ...stablePriceOptions(series.unit, series.priceAssetCategory, referencePrice, series.priceListingTickTable),
     });
   }
-  return formatChartLegendValue(value, series.unit, series.unitGroup, series.priceAssetCategory, referencePrice);
+  return formatChartLegendValue(value, series.unit, series.unitGroup, series.priceAssetCategory, referencePrice, series.priceListingTickTable,
+    series.wholeValues);
 }
 
 function isPlainRatio(unit: string, unitGroup: string): boolean {
   return unitGroup.toLowerCase() === "ratio" || unit.trim().toLowerCase() === "ratio";
+}
+
+/** A total in a currency, which reads at its scale ($223.4B): a coin's volume, the value it traded, is one too. */
+export function isCurrencyTotal(unit: string, unitGroup: string): boolean {
+  const group = unitGroup.toLowerCase();
+  return group.split(":")[0] === "currency-total" || (group === "volume" && !!unitCurrencyCode(unit.trim()));
 }
 
 export function formatChartLegendValue(
@@ -455,11 +482,15 @@ export function formatChartLegendValue(
   assetCategory?: string,
   /** Set for a live series: its price keeps the decimals this reference calls for. */
   referencePrice?: number,
+  /** The tick table the price's listing trades on (`ResolvedSeries.priceListingTickTable`). */
+  listingTickTable?: ListingTickTable,
+  /** A series of counts (`ResolvedSeries.wholeValues`): a whole one under a thousand reads 41, not 41.0. */
+  wholeValues?: boolean,
 ): string {
   const trimmed = unit.trim();
   const group = unitGroup.toLowerCase();
   if (isPlainRatio(unit, unitGroup)) return `${formatSignificant(value)}x`;
-  const compact = compactNumber(value);
+  const compact = wholeValues && Number.isInteger(value) && Math.abs(value) < 1_000 ? String(value) : compactNumber(value);
   if (group === "price:%") return formatMarketPrice(value, { yieldIndex: true });
   if (group.includes("percent") || trimmed === "%" || trimmed.toLowerCase().includes("percent")) {
     return `${compact}%`;
@@ -472,8 +503,7 @@ export function formatChartLegendValue(
       ...(referencePrice === undefined ? {} : stablePriceOptions("USD", assetCategory, referencePrice)) });
   }
   if (group.startsWith("derived-unit:")) return `${compact} ${trimmed}`;
-  // A total in a currency reads at its scale ($223.4B), as a coin's volume, the value it traded, does too.
-  if (group.split(":")[0] === "currency-total" || (group === "volume" && unitCurrencyCode(trimmed))) {
+  if (isCurrencyTotal(unit, unitGroup)) {
     const scale = ([[1e12, "T"], [1e9, "B"], [1e6, "M"], [1e3, "K"]] as const)
       .find(([divisor]) => Math.abs(value) >= divisor);
     if (scale) {
@@ -482,12 +512,7 @@ export function formatChartLegendValue(
       return prefix ? `${value < 0 ? "-" : ""}${prefix}${amount}` : `${amount} ${trimmed}`.trim();
     }
   }
-  const fullPrice = formatFullCurrencyValue(
-    value,
-    trimmed,
-    assetCategory,
-    referencePrice === undefined ? {} : stablePriceOptions(trimmed, assetCategory, referencePrice),
-  );
+  const fullPrice = formatFullCurrencyValue(value, trimmed, assetCategory, stablePriceOptions(trimmed, assetCategory, referencePrice, listingTickTable));
   if (fullPrice) return fullPrice;
   return trimmed && trimmed.length <= 6 ? `${compact}${trimmed.startsWith("/") ? "" : " "}${trimmed}` : compact;
 }
@@ -562,14 +587,31 @@ export function formatCompositeCursorValue(value: number, domain: CompositeAxisD
   if (isPlainRatio(domain.unit, domain.unitGroup)) return `${formatSignificant(value)}x`;
   const group = domain.unitGroup.toLowerCase();
   if (group.startsWith("derived-unit:")) return compactNumber(value);
-  if (group.split(":")[0] === "currency-total") {
+  // A coin's volume tags at its scale as its legend reads, not as a price to the cent.
+  if (isCurrencyTotal(domain.unit, domain.unitGroup)) {
     return formatChartLegendValue(value, domain.unit, domain.unitGroup);
   }
   const fullPrice = formatAxisPriceValue(value, domain, (category) => (
-    stablePriceOptions(domain.unit, category, domain.priceReferences?.[category ?? ""])
+    stablePriceOptions(domain.unit, category, domain.priceReferences?.[category ?? ""], domain.priceListingTickTables?.[category ?? ""])
   ));
   if (fullPrice) return fullPrice;
   return formatCompositeAxisValue(value, domain);
+}
+
+export function fitCompositeAxisLabel(label: string, width: number): string {
+  if (displayWidth(label) <= width) return label;
+  if (label.endsWith("%")) {
+    const value = Number(label.slice(0, -1));
+    if (Number.isFinite(value) && value !== 0) {
+      for (const digits of [3, 2, 1]) {
+        const decimal = formatSignificant(value, digits).replace(/,/g, "");
+        if (Number(decimal) !== 0 && displayWidth(decimal) + 1 <= width) return `${decimal}%`;
+        const scientific = value.toExponential(digits - 1).replace(/e\+/, "e");
+        if (displayWidth(scientific) + 1 <= width) return `${scientific}%`;
+      }
+    }
+  }
+  return "…";
 }
 
 /**
@@ -656,7 +698,7 @@ function sameAxisDomainValue(left: unknown, right: unknown): boolean {
  * and records one level down. A chart builds its axes again on every tick,
  * and they come out the same until the price leaves the range.
  */
-export function sameCompositeAxisDomain(left: CompositeAxisDomain, right: CompositeAxisDomain): boolean {
+function sameCompositeAxisDomain(left: CompositeAxisDomain, right: CompositeAxisDomain): boolean {
   if (left === right) return true;
   return sameFields(
     left as unknown as Record<string, unknown>,
@@ -805,7 +847,7 @@ export function formatCompositePointDetails(point: TimeSeriesPoint | null | unde
 }
 
 /** Compact tick label on the chart's clock, selected from the full visible chart span. */
-export function formatCompositeTimeAxisDate(date: Date, startTime: number, endTime: number, timeZone?: string): string {
+function formatCompositeTimeAxisDate(date: Date, startTime: number, endTime: number, timeZone?: string): string {
   const { wall, zone } = onClock(date, timeZone);
   if (!isIntradaySpan(startTime, endTime)) return utcDate(wall);
   const startDate = utcDate(onClock(new Date(startTime), timeZone).wall);
@@ -850,6 +892,17 @@ export function formatCompositeDatasetDate(date: Date, endTime: number | undefin
   const text = `${date.getUTCDate()} ${MONTH_NAMES[date.getUTCMonth()]}`;
   const endYear = endTime === undefined ? null : new Date(endTime).getUTCFullYear();
   return endYear === null || endYear === date.getUTCFullYear() ? text : `${text} ${date.getUTCFullYear()}`;
+}
+
+/**
+ * The moment a tab's crosshair is pinned at, leading the legend that reads its
+ * values: `1 Dec 2025` (the year when the chart ends in another), and its time
+ * of day for bars shorter than a day.
+ */
+export function formatCompositePinnedStamp(date: Date, endTime: number, timeZone: string | undefined, intradayBars: boolean): string {
+  const { wall, zone } = onClock(date, timeZone);
+  const day = formatCompositeDatasetDate(wall, endTime);
+  return intradayBars ? `${day} ${utcTime(wall)} ${zone}` : day;
 }
 
 /**

@@ -10,7 +10,10 @@ import {
   compareDepositaryPair, dollarPairLabel, formatPairRate, isReceiptSide, listingDepositaryPair, pairListingKey, pairPriceInput, pairTimeText,
   premiumText, ratioCount, spotRateKind, type DepositaryPairComparison, type PairPriceInput, type PairSpotInput,
 } from "../../../../market-data/depositary-pair";
-import { AH_SPOT_LABEL, ahListingKey, type AhComparison } from "../../../../market-data/ah-pair";
+import {
+  AH_SPOT_LABEL, D_A_SPOT_LABEL, D_H_SPOT_LABEL, ahListingKey,
+  type AhComparison, type DShareComparison,
+} from "../../../../market-data/ah-pair";
 
 /** The DES tab a listing with a known receipt pair gets, and the function that opens DES on it. */
 export const ADR_PAIR_TAB_ID = "adr-vs-home";
@@ -115,7 +118,7 @@ export function adrPairFigures(comparison: DepositaryPairComparison): AdrPairFig
 }
 
 export interface AdrPairInputRow {
-  id: "home" | "receipt" | "spot" | "h-share" | "a-share" | "ah-spot";
+  id: "home" | "receipt" | "spot" | "h-share" | "a-share" | "d-share" | "ah-spot" | "d-a-spot" | "d-h-spot";
   listing: string;
   role: string;
   price: string;
@@ -215,7 +218,58 @@ export function ahPairInputRows(
   });
   return [
     ...listed.some((key) => ahListingKey(key) === h.symbol) ? [] : [leg("h-share", "H share", h, quotes.h)],
-    leg("a-share", "A share", a, quotes.a),
+    ...listed.some((key) => ahListingKey(key) === a.symbol) ? [] : [leg("a-share", "A share", a, quotes.a)],
     ...spot ? [{ id: "ah-spot" as const, listing: AH_SPOT_LABEL, role: "Spot", price: formatPairRate(spot.rate), asOf: time(spot.observedAt), session: "", opens: null }] : [],
+  ];
+}
+
+/** Figures for a Frankfurt CEINEX D share against its A share (and optional H share) at spot FX. */
+export function dShareFigures(
+  comparison: DShareComparison,
+  quotes: { a?: Quote | null; h?: Quote | null } = {},
+): AdrPairFigure[] {
+  const { vsAPercent, vsHPercent, dInCny, eurCny } = comparison;
+  return [
+    {
+      id: "d-vs-a", label: "D vs A",
+      value: vsAPercent == null ? MISSING_VALUE : premiumText(vsAPercent),
+      ...(vsAPercent == null ? {} : { detail: "at spot" }),
+    },
+    ...comparison.h ? [{
+      id: "d-vs-h", label: "D vs H",
+      value: vsHPercent == null ? MISSING_VALUE : premiumText(vsHPercent),
+      ...(vsHPercent == null ? {} : { detail: "at spot" }),
+    }] : [],
+    {
+      id: "d-in-cny", label: "D in CNY",
+      value: dInCny == null ? MISSING_VALUE
+        : formatMarketPriceWithCurrency(dInCny, "CNY", { ...legPriceOptions(comparison.a, quotes.a), currencyCode: true }),
+      ...(dInCny == null ? {} : { detail: "D × spot" }),
+    },
+    { id: "d-a-spot", label: `Spot ${D_A_SPOT_LABEL}`, value: eurCny ? formatPairRate(eurCny.rate) : MISSING_VALUE },
+  ];
+}
+
+/** Input rows for a D share comparison, omitting any listing already present in `listed`. */
+export function dShareInputRows(
+  comparison: DShareComparison,
+  quotes: { d: Quote | null | undefined; a: Quote | null | undefined; h?: Quote | null | undefined },
+  listed: readonly string[] = [],
+  now = Date.now(),
+): AdrPairInputRow[] {
+  const { d, a, h, eurCny, eurHkd } = comparison;
+  const hasListed = (symbol: string) => listed.some((key) => ahListingKey(key) === symbol);
+  const time = (value: number | null) => value == null ? MISSING_VALUE : pairTimeText(value, now).replace(/ UTC$/, "");
+  const leg = (id: "d-share" | "a-share" | "h-share", role: string, input: PairPriceInput, quote: Quote | null | undefined): AdrPairInputRow => ({
+    id, listing: input.symbol, role,
+    price: formatMarketPriceWithCurrency(input.price, input.currency, { ...legPriceOptions(input, quote), currencyCode: true }),
+    asOf: time(input.observedAt), session: sessionText(input), opens: input.symbol,
+  });
+  return [
+    ...hasListed(d.symbol) ? [] : [leg("d-share", "D share", d, quotes.d)],
+    ...h && !hasListed(h.symbol) ? [leg("h-share", "H share", h, quotes.h)] : [],
+    ...hasListed(a.symbol) ? [] : [leg("a-share", "A share", a, quotes.a)],
+    ...eurCny ? [{ id: "d-a-spot" as const, listing: D_A_SPOT_LABEL, role: "Spot", price: formatPairRate(eurCny.rate), asOf: time(eurCny.observedAt), session: "", opens: null }] : [],
+    ...eurHkd ? [{ id: "d-h-spot" as const, listing: D_H_SPOT_LABEL, role: "Spot", price: formatPairRate(eurHkd.rate), asOf: time(eurHkd.observedAt), session: "", opens: null }] : [],
   ];
 }

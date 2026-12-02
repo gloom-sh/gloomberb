@@ -31,6 +31,7 @@ import {
   valuePortfolioPositions,
   costAtTodaysRateNotes,
   unpricedCashNote,
+  totalWeight,
   type CollectionMatch,
   type PortfolioValuation,
 } from "./cli/render";
@@ -39,7 +40,7 @@ import { futuresQuantityText, isFuturesTicker } from "../../../portfolio/futures
 import { dailyFuturesHistory, loadPortfolioFuturesTerms } from "../../../portfolio/futures-terms";
 import { loadPurchaseDateCostFx } from "../../../portfolio/cost-fx";
 import {
-  extendedPrintTime, getCompletedRegularSessionDisplay, quoteHeadlineTime, type ExtendedSession,
+  extendedPrintTime, quoteHeadlineTime, regularSessionMove, type ExtendedSession,
 } from "../../../market-data/market/status";
 import {
   BROKER_ACCOUNT_MISSING_NOTE,
@@ -52,7 +53,7 @@ import {
   lotWeight,
   type PortfolioAllocation,
 } from "../../../portfolio/allocation";
-import { currencyPriceMinDigits, formatMarketPrice, formatMarketQuantity } from "../../../market-data/market/format";
+import { currencyPriceMinDigits, formatMarketCostWithCurrency, formatMarketPrice, formatMarketQuantity } from "../../../market-data/market/format";
 import { resolvePortfolioTotalsCurrency } from "./summary/totals";
 import { bookSource, brokerNameOf, quoteFreshnessFields } from "../shared/report-freshness";
 import { extendedPriceColumn, extendedPrintTimeColumn } from "../shared/extended-print";
@@ -63,10 +64,9 @@ import { clampLimit, limitOption } from "../shared/headless-options";
 import { readPriceWindow, type PriceWindow } from "../../../utils/price-window";
 import { loadPeriodPnl, periodBasisText, periodBoughtText, periodCurrencyParts, periodFxLabel, periodFxMarks, periodUnpricedText } from "./period-pnl";
 
-/** An extended print without a known regular close cannot supply a regular-session change. */
+/** The regular session's move (regularSessionMove), and its basis when there is one. */
 function regularChangeFields(quote: Quote | undefined, change: unknown) {
-  const known = quote && (!quote.marketState || quote.marketState === "REGULAR" || getCompletedRegularSessionDisplay(quote));
-  const value = known && typeof change === "number" && Number.isFinite(change) ? change : null;
+  const value = regularSessionMove(quote, change);
   return { changePercent: value, changeBasis: value == null ? null : "regular-session" };
 }
 
@@ -99,6 +99,18 @@ const unitMoney = (currencyKey: string) => (value: unknown, row: HeadlessPaneRow
     : formatNumber(undefined)
 );
 
+/**
+ * The average cost as Ccy reads it, or with its own unit where the position
+ * is held in another (3,450.00p beside a GBP Last), as `portfolio show` writes
+ * it: a cost in pence read as pounds was a hundred times Last.
+ */
+const avgCostText = (value: unknown, row: HeadlessPaneRow) => {
+  const held = textOf(row.positionCurrency);
+  return typeof value === "number" && held && held !== textOf(row.priceCurrency)
+    ? formatMarketCostWithCurrency(value, held, { assetCategory: textOf(row.assetCategory) })
+    : unitMoney("positionCurrency")(value, row);
+};
+
 function textOf(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
@@ -108,7 +120,9 @@ const POSITION_COLUMNS: HeadlessPaneColumn[] = [
   { key: "name", header: "Name" },
   { key: "exchange", header: "Exchange" },
   { key: "shares", header: "Qty", align: "right", format: quantity },
-  { key: "avgCost", header: "Avg Cost", align: "right", format: unitMoney("positionCurrency"), description: "Per unit, in the position's currency." },
+  { key: "avgCost", header: "Avg Cost", align: "right", format: unitMoney("positionCurrency"), textFormat: avgCostText, unitKey: "positionCurrency",
+    // The unit column came after the export's columns were set: it closes the row, so none of them moves.
+    unitColumn: "last", description: "Per unit, in the position's currency, which exports name in their last column." },
   { key: "price", header: "Last", align: "right", format: unitMoney("priceCurrency"), description: "In the quote's currency." },
   { key: "priceCurrency", header: "Ccy" },
   { key: "changePercent", header: "Regular %", align: "right", format: percent },
@@ -272,6 +286,9 @@ function unavailableFigureErrors(
 
 /** What a position line fills in; every other column of it prints blank. */
 const POSITION_LINE_KEYS = new Set(["symbol", "shares", "marketValue", "weight", "targetWeight", "drift", "tradeShares", "tradeValue"]);
+const TOTAL_SYMBOL = "TOTAL";
+/** What the TOTAL line fills in, as `portfolio show` does. */
+const TOTAL_LINE_KEYS = new Set(["symbol", "marketValue", "unrealizedPnl", "weight", "targetWeight"]);
 
 /**
  * The text report of a ticker held in several lots, or of cash held in
@@ -279,26 +296,29 @@ const POSITION_LINE_KEYS = new Set(["symbol", "shares", "marketValue", "weight",
  * lots gives the whole position: its shares, value, weight, target, drift and
  * trade, which no single lot owns. Each currency's cash (`CASH HKD`) weighs by
  * its own value too, and the `CASH` line under them is the whole cash line,
- * with its target. Null when there is neither, so the report is the rows as
- * they are. JSON and CSV keep one row per lot and per currency.
+ * with its target. The `total` line ends the report, as `portfolio show`'s
+ * TOTAL does. Null when there is none of them, so the report is the rows as
+ * they are. JSON and CSV keep one row per lot and per currency, and the
+ * totals in their metadata.
  */
 function withPositionLines(
   rows: readonly HeadlessPaneRow[],
   columns: HeadlessPaneColumn[],
   positions: ReadonlyMap<string, PortfolioAllocation["rows"][number]>,
   cash: PortfolioAllocation["cash"],
+  total: HeadlessPaneRow | null,
 ): { rows: HeadlessPaneRow[]; columns: HeadlessPaneColumn[] } | null {
   const lotted = (row: HeadlessPaneRow): row is HeadlessPaneRow & { lots: number } => typeof row.lots === "number";
   const cashPart = (row: HeadlessPaneRow): row is HeadlessPaneRow & { balances: number } => typeof row.balances === "number";
-  if (!rows.some(lotted) && !rows.some(cashPart)) return null;
+  if (!rows.some(lotted) && !rows.some(cashPart) && !total) return null;
   const lastLot = new Map<string, number>();
   rows.forEach((row, index) => { if (lotted(row)) lastLot.set(String(row.symbol), index); });
   const lastCash = rows.findLastIndex(cashPart);
   // What a line under several rows is called: AAPL (2 lots), or CASH under its currencies.
   const lineLabel = (row: HeadlessPaneRow) => typeof row.positionLots === "number" ? `(${row.positionLots} lots)` : null;
-  const isLine = (row: HeadlessPaneRow) => typeof row.positionLots === "number" || row.cashLine === true;
+  const isLine = (row: HeadlessPaneRow) => typeof row.positionLots === "number" || row.cashLine === true || row.totalLine === true;
   return {
-    rows: rows.flatMap((row, index): HeadlessPaneRow[] => {
+    rows: [...rows, ...total ? [{ ...total, totalLine: true, symbol: TOTAL_SYMBOL }] : []].flatMap((row, index): HeadlessPaneRow[] => {
       if (cashPart(row)) {
         const part = { ...row, cashLabel: cashLineLabel(String(row.priceCurrency ?? ""), "", true), weight: row.balanceWeight,
           targetWeight: null, drift: null, tradeShares: null, tradeValue: null };
@@ -326,7 +346,8 @@ function withPositionLines(
           : lineLabel(row) ? `${text(value, row)} ${lineLabel(row)}` : text(value, row) };
       }
       // The cash line counts no units: its quantity is blank, as everything else it does not fill in is.
-      const blank = (row: HeadlessPaneRow) => isLine(row) && (!POSITION_LINE_KEYS.has(column.key) || (row.cashLine === true && column.key === "shares"));
+      const blank = (row: HeadlessPaneRow) => isLine(row) && (row.totalLine === true ? !TOTAL_LINE_KEYS.has(column.key)
+        : !POSITION_LINE_KEYS.has(column.key) || (row.cashLine === true && column.key === "shares"));
       return { ...column, textFormat: (value, row) => blank(row) ? "" : text(value, row) };
     }),
   };
@@ -518,7 +539,12 @@ async function portfolioHoldings(
     withExtendedColumns(withBookCurrency([...positionColumns, ...(showTargets ? TARGET_COLUMNS : []), VALUATION_TIME_COLUMN], currency), extendedSessions),
     tickers,
   );
-  const lotted = withPositionLines(shown, columns, allocationBySymbol, allocation.cash);
+  // The TOTAL line under the rows: everything the book holds, cash included, as `portfolio show` totals it.
+  const totalLine = held.length > 0 || allocation.cash ? {
+    marketValue: allocation.total, unrealizedPnl: valuation.unavailablePnl.size > 0 ? null : valuation.totalPnl,
+    weight: totalWeight(allocation), targetWeight: showTargets ? allocation.targetSum : null,
+  } : null;
+  const lotted = withPositionLines(shown, columns, allocationBySymbol, allocation.cash, totalLine);
   const printTimeColumns = extendedSessions.map(extendedPrintTimeColumn);
 
   return {

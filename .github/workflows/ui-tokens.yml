@@ -7,7 +7,12 @@ name: UI tokens
 # text's size or weight, a kit element's corner radius or a pane body's left
 # inset off the tokens fails, unless src/architecture/ui-tokens-allowlist.json
 # covers it with a why. The literals in the code are held by
-# src/architecture/ui-literals.test.ts in Verify.
+# src/architecture/ui-literals.test.ts in Verify. Content a view draws past
+# the bottom of a box that cuts it off, with nothing to scroll it into view,
+# fails too: measured on the web with the window 480 px tall, and in the
+# terminal (scripts/pane-chrome/terminal-reach.tsx) at 110 by 24 cells on the
+# same snapshot, where a Hiring company on invented data must also scroll each
+# tab to its end by the keys and the wheel.
 #
 # Stable: the page reads Gloom Cloud only from a snapshot kept in the Actions
 # cache, offline, so a pull request is measured on the same data every time;
@@ -173,6 +178,22 @@ jobs:
             bun run check:ui-tokens --shard "$((SHARD - 1))/2" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
           fi
 
+      # Three apps at once on a third of the shard each. Recording, it reads live and keeps the
+      # terminal's reads in the snapshot beside the web's.
+      - name: Hold terminal views to their reach
+        if: ${{ !cancelled() && steps.keys.outcome == 'success' }}
+        env:
+          MODE: ${{ needs.scope.outputs.mode }}
+          ONLY: ${{ needs.scope.outputs.only }}
+          SHARD: ${{ matrix.shard }}
+          RECORD: ${{ github.ref == 'refs/heads/main' && steps.snapshot.outputs.cache-hit != 'true' && '--record' || '' }}
+        run: |
+          if [ "$MODE" = scoped ] && [ -n "$ONLY" ]; then
+            bun run check:terminal-reach --registry --jobs 3 --only "$ONLY" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay"
+          else
+            bun run check:terminal-reach --registry --jobs 3 --shard "$((SHARD - 1))/2" --replay "$HOME/.cache/gloomberb-pane-chrome/ui-replay" $RECORD
+          fi
+
       - name: Keep this week's snapshot
         if: github.ref == 'refs/heads/main' && steps.snapshot.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -188,6 +209,8 @@ jobs:
           path: |
             ~/.cache/gloomberb-pane-chrome/ui-tokens/results.jsonl
             ~/.cache/gloomberb-pane-chrome/ui-tokens/views.jsonl
+            ~/.cache/gloomberb-pane-chrome/terminal-reach/results-*.jsonl
+            ~/.cache/gloomberb-pane-chrome/terminal-reach/frames/
           if-no-files-found: ignore
 
   verdict:

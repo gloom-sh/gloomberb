@@ -2,6 +2,7 @@ import { logFailure } from "../utils/log-failure";
 import type { ResolvedPane } from "../layout/pane-manager";
 import type { PluginRegistry } from "../plugins/registry";
 import { panePersonalData } from "../shares/personal-pane";
+import { portablePaneInstance, portablePaneState } from "../shares/portable-layout";
 import { resolveTickerForPane, type AppState } from "../state/app/context";
 import type { LayoutConfig } from "../types/config";
 import type { PaneSharePrivateFields } from "../types/plugin";
@@ -75,9 +76,24 @@ export interface PaneAttachmentSource {
 }
 
 /**
+ * What a pane's own rewrite for sharing makes of one part of it; null when it
+ * throws, so that part is left out rather than sent as it is.
+ */
+function prepared<T>(prepare: () => T, failure: string): T | null {
+  try {
+    return prepare();
+  } catch (error) {
+    logFailure("ask-gloom.pane-context", failure)(error);
+    return null;
+  }
+}
+
+/**
  * What Ask Gloom is told about a pane: its function and arguments as the
- * user set them, and its text as drawn. Fields the pane keeps to itself when
- * shared (`portableShare.private`) stay out of its arguments.
+ * user set them, and its text as drawn. Its arguments go the way a share of
+ * the pane does: through its `prepare` and `prepareState`, then without the
+ * fields named in `portableShare.private`. A rewrite that throws leaves out
+ * the arguments it rewrites, and the rest of the pane still goes.
  */
 export function buildAskGloomPaneAttachment({
   registry,
@@ -90,15 +106,22 @@ export function buildAskGloomPaneAttachment({
 }: PaneAttachmentSource): AskGloomPaneAttachment {
   const { instance } = pane;
   const symbol = resolveTickerForPane(state, instance.instanceId);
-  const paneState = state.paneState[instance.instanceId];
+  const setup = prepared(
+    () => portablePaneInstance(pane.def, instance, { tickers: state.tickers }),
+    "Preparing the pane's setup for Ask Gloom failed",
+  );
+  const paneState = prepared(
+    () => portablePaneState(pane.def, state.paneState[instance.instanceId]),
+    "Preparing the pane's state for Ask Gloom failed",
+  );
   const privateFields = pane.def.portableShare?.private;
   const args: Record<string, string> = {};
   const tabs = activeTabs.map((tab) => tab.trim()).filter(Boolean);
   if (tabs.length > 0) args.tab = tabs.join(" > ").slice(0, MAX_ARG_VALUE_LENGTH);
   for (const [key, value] of [
-    ...scalarArgs(instance.params, privateFields?.params),
-    ...scalarArgs(instance.settings, privateFields?.settings),
-    ...scalarArgs(paneState, privateFields?.state),
+    ...scalarArgs(setup?.params, privateFields?.params),
+    ...scalarArgs(setup?.settings, privateFields?.settings),
+    ...scalarArgs(paneState ?? undefined, privateFields?.state),
   ]) {
     if (Object.keys(args).length >= MAX_ARGS) break;
     if (key in args || value === symbol) continue;

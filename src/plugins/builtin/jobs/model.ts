@@ -129,20 +129,11 @@ export function formatShare(share: number): string {
 
 
 /** "3d", "6w", "4mo" from an ISO date, with a `+` when the date is a floor. */
-export function formatAge(posted: string | null, precision: string | null, now = new Date()): string {
+function formatAge(posted: string | null, precision: string | null, now = new Date()): string {
   if (!posted) return "";
   const days = Math.max(0, Math.round((now.getTime() - utcDate(posted).getTime()) / 86_400_000));
   const text = days < 1 ? "today" : days < 14 ? `${days}d` : days < 60 ? `${Math.round(days / 7)}w` : `${Math.round(days / 30)}mo`;
   return precision === "floor" ? `${text}+` : text;
-}
-
-export function formatCollectedAgo(iso: string | null, now = new Date()): string {
-  if (!iso) return "";
-  const minutes = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
 }
 
 // Postings table ------------------------------------------------------------
@@ -251,6 +242,27 @@ export function buildShareBars(buckets: readonly CloudJobsBucket[], limit: numbe
   }
   const max = Math.max(1, ...rows.map((row) => row.count));
   return rows.map((row) => ({ ...row, ratio: row.count / max }));
+}
+
+/**
+ * Bars for a box of `room` rows: all of them when they fit, else the first
+ * ones and one row for the rest, so no bar is drawn past the box's edge.
+ */
+export function fitShareBars(rows: readonly ShareBarRow[], room: number, restLabel: (hidden: number) => string): ShareBarRow[] {
+  if (rows.length <= room) return [...rows];
+  const kept = rows.slice(0, Math.max(0, room - 1));
+  const hidden = rows.slice(kept.length);
+  const rest: ShareBarRow = {
+    key: "rest",
+    label: restLabel(hidden.length),
+    count: hidden.reduce((sum, row) => sum + row.count, 0),
+    share: hidden.reduce((sum, row) => sum + row.share, 0),
+    ratio: 0,
+    delta: null,
+  };
+  const fitted = [...kept, rest];
+  const max = Math.max(1, ...fitted.map((row) => row.count));
+  return fitted.map((row) => ({ ...row, ratio: row.count / max }));
 }
 
 // Movers table --------------------------------------------------------------

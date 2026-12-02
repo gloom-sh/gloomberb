@@ -37,6 +37,8 @@ import {
 } from "./report-rows";
 import { enumOption, limitOption } from "../shared/headless-options";
 import { noHoldersAnswer } from "./fund-holders";
+import { ccassCustodyReport } from "./ccass-report";
+import { hkCcassCode, type HkCcassStockPayload } from "../../../api-client/hk-ccass";
 import { companyDataNotes } from "../../../types/company-from";
 import { quarterFallbackText } from "../thirteenf/signals";
 import {
@@ -62,7 +64,6 @@ const BENEFICIAL_SORT_COLUMNS: Record<string, BeneficialColumnId> = {
 
 interface HolderSnapshot {
   data: HolderData;
-  marketCap?: number;
   /** Today's shares outstanding, which a 13D/13G percent of class is set against. */
   sharesOutstanding?: number | null;
   sharesOutstandingAsOf?: string | null;
@@ -70,7 +71,7 @@ interface HolderSnapshot {
   price?: number;
 }
 
-export interface HoldersHeadlessDependencies {
+interface HoldersHeadlessDependencies {
   loadSnapshot(
     symbol: string,
     args: HeadlessPaneLoadArgs,
@@ -87,6 +88,8 @@ export interface HoldersHeadlessDependencies {
     limit: number,
     ctx: HeadlessPaneContext,
   ): Promise<IndexedHolderList>;
+  /** A Hong Kong line's CCASS custody, the rows its CCASS tab lists. */
+  loadCcass(code: string, limit: number, ctx: HeadlessPaneContext): Promise<HkCcassStockPayload>;
 }
 
 /** Said when a US listing's 13F holder index could not be read, so the source's short list answers in its place. */
@@ -103,9 +106,15 @@ const defaultDependencies: HoldersHeadlessDependencies = {
     signal: ctx.signal,
   }),
   loadIndexedHolders: (ticker, limit, ctx) => loadIndexedHolders(ticker, limit, ctx.signal, ctx.apiClient),
+  loadCcass: (code, limit, ctx) => ctx.apiClient.getHkCcassStock(code, { limit, signal: ctx.signal }),
 };
 
-export function createHoldersHeadless(
+/** Said when an HKEX line no 13F filer reports answers with its CCASS custody, the ownership read there is for it. */
+function ccassInPlaceNote(symbol: string): string {
+  return `No SEC 13F filing reports ${symbol}. Its CCASS custody follows: the shares each broker and custodian holds in Hong Kong's clearing system, not who owns them.`;
+}
+
+function createHoldersHeadless(
   overrides: Partial<HoldersHeadlessDependencies> = {},
 ): HeadlessPaneDefinition<"rows"> {
   const dependencies = { ...defaultDependencies, ...overrides };
@@ -124,8 +133,8 @@ export function createHoldersHeadless(
         aliases: ["count", "rows"], defaultValue: 25, maximum: HOLDER_ROWS_MAX,
         description: "Maximum holder rows, largest first. A US listing's 13F holders are every filer fn 13F lists; a listing abroad has only the source's largest few.",
       }),
-      enumOption("view", ["table", "chart", { value: "13dg", aliases: ["beneficial"] }, "disclosures"], {
-        description: "Rendered pane view: the holder table, the ownership treemap, 13D/13G beneficial owners, or ownership disclosures for Hong Kong, Korea, Singapore and Taiwan.",
+      enumOption("view", ["table", "chart", { value: "13dg", aliases: ["beneficial"] }, "disclosures", "ccass"], {
+        description: "Rendered pane view: the holder table, the ownership treemap, 13D/13G beneficial owners, ownership disclosures for Hong Kong, Korea, Singapore and Taiwan, or a Hong Kong line's CCASS custody. A Hong Kong line no 13F filing reports answers with its CCASS custody.",
         defaultValue: "table", pluginState: { pluginId: "ticker-research", key: "viewMode" },
       }),
       enumOption("form", HOLDER_FORMS, {
@@ -155,6 +164,13 @@ export function createHoldersHeadless(
         const listing = disclosureListing(symbol) ?? disclosureListing(symbol, (await resolveHeadlessIssuerListing(ctx, symbol))?.exchange);
         if (!listing) throw new Error("Ownership disclosures cover HKEX, SGX, TWSE, TPEx, KRX and KOSDAQ listings.");
         return disclosureReport(await ctx.apiClient.getOwnershipDisclosures(listing, Number(args.options.limit ?? 25), ctx.signal));
+      }
+      if (args.options.view === "ccass") {
+        const ccass = hkCcassCode(symbol) ?? hkCcassCode(symbol, (await resolveHeadlessInstrument(ctx, symbol)
+          .catch(logFailure("holders.headless", "Resolve the listing's venue for its CCASS custody failed", null)))?.exchange);
+        if (!ccass) throw new Error("CCASS custody covers HKEX listings and the China ADRs dual-listed there.");
+        const limit = Number(args.options.limit);
+        return ccassCustodyReport(symbol, await dependencies.loadCcass(ccass.code, limit, ctx), limit);
       }
       const requestedForm = parseHolderForm(args.options.form) ?? "13f";
       // The 13D/G view reports what it shows when no form is asked for.
@@ -230,6 +246,11 @@ export function createHoldersHeadless(
       // A fund has no ownership breakdown, and a listing may have no holders on record: the report says so
       // in place of rows (with what reads a fund), and fails as no data.
       if ("message" in snapshot) {
+        // An HKEX line no 13F filer reports has its CCASS custody, which its pane's CCASS tab lists: that answers, said as such.
+        const ccass = hkCcassCode(symbol, exchange);
+        const custody = ccass ? await dependencies.loadCcass(ccass.code, limit, ctx)
+          .catch(logFailure("holders.headless", "Read the CCASS custody of a line no 13F filer reports failed", null)) : null;
+        if (custody?.holdings.length) return ccassCustodyReport(symbol, custody, limit, ccassInPlaceNote(symbol));
         return {
           columns: HOLDER_REPORT_COLUMNS,
           rows: [],
@@ -238,7 +259,6 @@ export function createHoldersHeadless(
           metadata: { symbol },
         };
       }
-      const { marketCap } = snapshot;
       const indexes = indexHolderTicker(symbol, exchange, snapshot.data) != null;
       const list = index === "unread" ? null : index;
       const indexed = !!list?.rows.length && indexes;
@@ -255,7 +275,7 @@ export function createHoldersHeadless(
         columnId: HOLDER_SORT_KEYS[String(args.options.sort)] ?? "value",
         direction: args.options.order === "asc" ? "asc" as const : "desc" as const,
       };
-      const sorted = holderReportRows(data, { marketCap, sort });
+      const sorted = holderReportRows(data, { sort });
       const rows = sorted.slice(0, limit);
       const total = data.summary?.institutionsCount ?? null;
       const { notices, valueBasis, positionsBasis, changeReported } = holderReportNotices({

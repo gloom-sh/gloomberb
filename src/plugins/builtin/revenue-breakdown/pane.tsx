@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Text, useRendererHost, useUiCapabilities } from "../../../ui";
+import { Text, useUiCapabilities } from "../../../ui";
 import {
   usePaneSettingValue,
   usePluginPaneState,
@@ -24,14 +24,14 @@ import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import type { PaneProps, TickerResearchTabProps } from "../../../types/plugin";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { usePaneResource } from "../shared/pane-resource";
-import { logFailure } from "../../../utils/log-failure";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { Blurred, LockedOverlay, UpgradeLabel } from "../shared/locked-rows";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { usePaneStatusLinkFooter } from "../../../components/layout/pane/status-footer";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { listingIdentity, useIssuerListing } from "../shared/ticker-request";
-import { QuarterBars, type BarHover } from "./bars";
+import { MixBar, QuarterBars, type BarHover } from "./bars";
 import {
   cachedRevenueBreakdown,
   loadRevenueBreakdown,
@@ -42,6 +42,7 @@ import {
   barLevels,
   filingPageUrl,
   growthPercent,
+  mixLevels,
   NO_BREAKDOWN_STATE,
   nextRevenueSort,
   REVENUE_MODES,
@@ -62,6 +63,7 @@ export const REVENUE_BREAKDOWN_PANE_ID = "revenue-breakdown";
 
 /** Placeholder rows drawn under a preview, whatever the number withheld. */
 const MAX_LOCKED_ROWS = 3;
+const MIX_FIRST = ["mix"] as const;
 
 type Item =
   | { kind: "row"; row: RevenueBreakdownRow }
@@ -77,7 +79,7 @@ function placeholderLevels(count: number, seed: number): number[] {
 
 function RevenueBreakdownView({ width, height, focused }: { width: number; height: number; focused: boolean }) {
   const colors = useThemeColors();
-  const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const { ticker, symbol: boundSymbol } = usePaneTickerIdentity();
   const session = useResearchCloudSession();
@@ -127,6 +129,8 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
     registrationId: "revenue-breakdown",
     focused,
     url: latest ? filingPageUrl(latest.filing) : null,
+    // An SEC filing opens in the SEC pane; an exchange's report in the browser, at its page.
+    onOpen: (url) => openFilingLink(url, { symbol }),
     showOpenHint: !!latest,
     loading: resource.loading,
     error: payload ? resource.error : null,
@@ -134,8 +138,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
       id: `filing:${period.end}`,
       parts: [{ text: `${periodLabel(period)} filed ${period.filing.filed}`, tone: "value" as const }],
       capture: true,
-      onPress: () => void host.openExternal(filingPageUrl(period.filing))
-        .catch(logFailure("revenue-breakdown", "Open filing link failed")),
+      onPress: () => openFilingLink(filingPageUrl(period.filing), { symbol }),
     })) : payload?.filed ? [{ id: "filed", parts: [{ text: `filed ${payload.filed}`, tone: "muted" as const }] }] : [],
     stale: !!payload && resource.data?.stale,
     hints: preview
@@ -145,6 +148,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
 
   const rows = useMemo(() => (payload ? sortRevenueRows(payload.rows, sort) : []), [payload, sort]);
   const sharedMax = useMemo(() => (payload ? sharedMaximum(payload.rows) : 0), [payload]);
+  const mix = useMemo(() => mixLevels(payload?.rows ?? []), [payload]);
   const items = useMemo<Item[]>(() => {
     const real = rows.map((row) => ({ kind: "row" as const, row }));
     if (!preview || !payload) return real;
@@ -154,14 +158,10 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
   }, [payload, preview, rows]);
   const columns = useMemo<DataTableColumn[]>(() => {
     if (!payload) return [];
-    const base = revenueColumns(payload, mode, periodLabel);
     // In the terminal the upgrade line sits in the label column, so it must fit there.
-    return preview && !isDesktopWeb
-      ? base.map((column) => column.id === "label"
-        ? { ...column, width: Math.max(column.width, `Upgrade to see every ${noun.plural}`.length + 4) }
-        : column)
-      : base;
-  }, [isDesktopWeb, mode, noun.plural, payload, periodLabel, preview]);
+    const labelFloor = preview && !isDesktopWeb ? `Upgrade to see every ${noun.plural}`.length + 4 : 0;
+    return revenueColumns(payload, mode, periodLabel, width, labelFloor);
+  }, [isDesktopWeb, mode, noun.plural, payload, periodLabel, preview, width]);
 
   // The quarter under the pointer. Moving between bars sends an out before
   // the next over, so clearing waits a beat and a new hover cancels it.
@@ -195,6 +195,11 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
         const bars = <QuarterBars levels={placeholderLevels(periods, item.index)} width={column.width} muted />;
         return { text: "", content: isDesktopWeb ? <Blurred>{bars}</Blurred> : bars };
       }
+      if (column.id === "mix") {
+        // Shorter than the rows shown, as the rows held back are.
+        const bar = <MixBar level={0.3 * placeholderLevels(1, item.index)[0]!} width={column.width} muted />;
+        return { text: "", content: isDesktopWeb ? <Blurred>{bar}</Blurred> : bar };
+      }
       const size = column.id === "label" ? 8 + ((item.index * 5) % 9) : 5;
       if (isDesktopWeb) {
         const sample = column.id === "label" ? "Hidden line of business".slice(0, size + 4) : "12.3B";
@@ -217,12 +222,13 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
         ),
       };
     }
+    if (column.id === "mix") return { text: "", content: <MixBar level={mix.get(row.key) ?? null} width={column.width} /> };
     if (column.id === "revenue") return { text: revenueAmount(row.values.at(-1) ?? null), color: colors.textBright };
     if (column.id === "ttm") return { text: revenueAmount(row.ttm), color: colors.text };
     if (column.id === "share") return { text: sharePercent(row.share), color: colors.text };
     if (column.id === "yoy") return { text: growthPercent(row.yoy), color: row.yoy === null ? colors.textDim : priceColor(row.yoy) };
     return { text: revenueAmount(row.values[Number(column.id.slice(1))] ?? null), color: colors.textDim };
-  }, [colors, hover, hoverRow, isDesktopWeb, mode, noun.plural, openUpgrade, payload?.periods.length, placeholder, sharedMax]);
+  }, [colors, hover, hoverRow, isDesktopWeb, mix, mode, noun.plural, openUpgrade, payload?.periods.length, placeholder, sharedMax]);
 
   if (!symbol) return <EmptyState title="Select a ticker." />;
   if (!payload && resource.error === NO_BREAKDOWN) {
@@ -240,6 +246,8 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
           columns={columns}
           // Reporting quarters in time order, then the latest and TTM.
           columnReorder={false}
+          // Should the table still come up short, the bars go before a figure does.
+          columnDropOrder={MIX_FIRST}
           items={items}
           focused={focused}
           rootWidth={width}

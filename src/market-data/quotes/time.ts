@@ -1,7 +1,7 @@
 import { MISSING_VALUE } from "../../utils/format";
 import type { Quote, QuoteDataSource } from "../../types/financials";
 import { getLanguage, tf } from "../../i18n";
-import { formatUtcDayTime, formatUtcWeekdayTime } from "../../utils/utc-time";
+import { formatUtcDayTime, formatUtcWeekdayTime, localTimeSuffix } from "../../utils/utc-time";
 import { formatShortDate } from "../../utils/datetime-format";
 import { formatDay } from "../../utils/day-format";
 import { isRegularSessionTime, quoteFeedDelayMinutes } from "../market/freshness";
@@ -44,11 +44,12 @@ function quoteFeedWord(quote: Quote): string | null {
 /**
  * `08:09 UTC` on today's UTC date, `Thu 08:09 UTC` within the week, `Thu 29 Oct
  * 08:09 UTC` before it: when a card's price, or an extended print, was observed.
+ * CLI text puts the reader's clock beside it when they set a zone (localTimeSuffix).
  */
 export function asOfClock(time: number, now = Date.now()): string {
   const iso = new Date(time).toISOString();
-  if (iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return `${iso.slice(11, 16)} UTC`;
-  return `${now - time < WEEK_MS ? formatUtcWeekdayTime(time) : formatUtcDayTime({ time, dateOnly: false }, now)} UTC`;
+  if (iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10)) return `${iso.slice(11, 16)} UTC${localTimeSuffix(time)}`;
+  return `${now - time < WEEK_MS ? formatUtcWeekdayTime(time) : formatUtcDayTime({ time, dateOnly: false }, now)} UTC${localTimeSuffix(time)}`;
 }
 
 /** What a book the source sent without its time says in place of one. */
@@ -127,7 +128,7 @@ export function quoteBookTimeParts(
   if (book.time == null) return [QUOTE_BOOK_UNDATED, book.sessionWords, feed].filter((part): part is string => part != null);
   if (book.current) return [asOfClock(book.time, now), ...(feed ? [feed] : [])];
   const dated = weekday ? formatUtcDayTime({ time: book.time, dateOnly: false }, now) : bookStamp(book.time, now);
-  return [`${dated} UTC`, book.sessionWords!, ...(feed ? [feed] : [])];
+  return [`${dated} UTC${localTimeSuffix(book.time)}`, book.sessionWords!, ...(feed ? [feed] : [])];
 }
 
 export function formatQuoteBookTime(quote: Quote | null | undefined, now = Date.now()): string | null {
@@ -232,7 +233,7 @@ export interface QuoteAgeFormatOptions {
   seconds?: boolean;
 }
 
-export function formatQuoteAge(lastUpdated: number | undefined, now = Date.now(), options: QuoteAgeFormatOptions = {}): string {
+function formatQuoteAge(lastUpdated: number | undefined, now = Date.now(), options: QuoteAgeFormatOptions = {}): string {
   const clamped = clampQuoteTimestamp(lastUpdated, now);
   if (clamped == null) return MISSING_VALUE;
 

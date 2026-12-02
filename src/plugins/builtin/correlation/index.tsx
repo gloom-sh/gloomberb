@@ -47,7 +47,7 @@ import {
 import { CorrelationMatrixGrid, correlationMatrixLayout, useCorrelationMatrixNavigation } from "./matrix/grid";
 import { correlationHeadless, relationshipHeadless } from "./headless";
 import { CORRELATION_HISTORY_RESOLUTION, CORRELATION_PRICE_RETURN_NOTE } from "./history";
-import { buildMatrixPairHistory, matrixPaneRows } from "./matrix/selection";
+import { buildMatrixPairHistory, matrixPairRead, matrixPaneRows } from "./matrix/selection";
 import { MatrixPairChart } from "./matrix/pair-chart";
 
 /** A map series' values and when they arrived; after a failed load, the error and any values kept from before. */
@@ -157,8 +157,10 @@ function CorrelationMatrixPane({ focused, width, height }: PaneProps) {
       createPaneFromTemplate("chart-composer-pane", { arg: symbol });
       return;
     }
-    if (tickers.has(symbol)) {
-      pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
+    const saved = tickers.get(symbol);
+    if (saved) {
+      // A saved row opens the listing it is (AAA held on ASX), not the one the bare symbol typed means.
+      pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, exchange: saved.metadata.exchange });
       return;
     }
     navigateTicker(symbol);
@@ -232,7 +234,12 @@ function CorrelationMatrixPane({ focused, width, height }: PaneProps) {
   const matrixRowWidth = correlationMatrixLayout(symbols, width).rowWidth;
   const noteRows = cellNote ? wrapTextLines(cellNote, Math.max(1, width - 2)).length : 0;
   const basisRows = wrapTextLines(CORRELATION_PRICE_RETURN_NOTE, Math.max(1, width - 2)).length;
-  const { chartRows, matrixHeight } = matrixPaneRows(width, height, symbols.length, matrixRowWidth, basisRows + noteRows, !!pair);
+  const fullPeriod = pair ? matrix.results.get(pairKey(...pair))?.correlation ?? null : null;
+  // The pair's figures under its chart, wrapped at word breaks rather than cut mid-number on a narrow pane.
+  const pairReadLines = pair && pairHistory ? wrapTextLines(matrixPairRead(pair, fullPeriod, pairHistory), Math.max(1, width - 2)) : [];
+  const { chartRows, matrixHeight } = matrixPaneRows(
+    width, height, symbols.length, matrixRowWidth, basisRows + noteRows, !!pair, Math.max(1, pairReadLines.length),
+  );
   const bodyStatus = settings.symbolsError
     ? <PaneStatusBody error={settings.symbolsError} />
     : symbols.length < 2
@@ -288,7 +295,8 @@ function CorrelationMatrixPane({ focused, width, height }: PaneProps) {
             <MatrixPairChart
               pair={pair}
               history={pairHistory}
-              fullPeriod={matrix.results.get(pairKey(...pair))?.correlation ?? null}
+              fullPeriod={fullPeriod}
+              readLines={pairReadLines}
               width={width}
               height={chartRows}
             />

@@ -4,6 +4,7 @@
  * makes, and each row's shares, cost and status.
  */
 import { formatMarketCost, formatMarketCostWithCurrency, formatMarketQuantity, withCurrencyMinorDigits } from "../../market-data/market/format";
+import { BROKER_LAYOUTS } from "./brokers";
 import { POSITIONS_LAYOUT_NAMES, type PositionsLayoutId } from "./parse";
 import { sameCost, type PositionsImportRow } from "./plan";
 
@@ -11,12 +12,17 @@ import { sameCost, type PositionsImportRow } from "./plan";
 export const PREVIEW_ROWS_SHOWN = 100;
 
 /** The broker a recognised export comes from, which names the portfolio it makes. */
-const LAYOUT_PORTFOLIO_NAMES: Readonly<Record<Exclude<PositionsLayoutId, "generic">, string>> = {
+const LAYOUT_PORTFOLIO_NAMES: Readonly<Partial<Record<PositionsLayoutId, string>>> = {
   fidelity: "Fidelity",
   schwab: "Schwab",
   vanguard: "Vanguard",
   etrade: "E*TRADE",
   merrill: "Merrill",
+  degiro: "DEGIRO",
+  boursobank: "BoursoBank",
+  comdirect: "comdirect",
+  consorsbank: "Consorsbank",
+  ing: "ING",
 };
 
 /** The file's name without its folder; null for standard input. */
@@ -27,8 +33,8 @@ function fileBaseName(path: string | null): string | null {
 
 /** The portfolio a file makes when none is named: the broker's name, else the file's. */
 export function defaultImportPortfolioName(layout: PositionsLayoutId, path: string | null): string {
-  if (layout !== "generic") return LAYOUT_PORTFOLIO_NAMES[layout];
-  return fileBaseName(path)?.replace(/\.[^.]+$/, "").trim() || "Imported positions";
+  return LAYOUT_PORTFOLIO_NAMES[layout] ?? BROKER_LAYOUTS.find(({ id }) => id === layout)?.name
+    ?? (fileBaseName(path)?.replace(/\.[^.]+$/, "").trim() || "Imported positions");
 }
 
 /** Where the positions come from, after "from": "the Fidelity positions export", "holdings.csv". */

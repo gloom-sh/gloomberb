@@ -7,14 +7,15 @@ import { usePaneResource } from "../shared/pane-resource";
 import { RatioBar } from "../../../components/ui/ratio-bar";
 import { useInputCapture, usePaneInstance, usePaneSettingValue, usePluginAppActions, usePluginPaneState, useShortcut } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
-import { Box, ScrollBox, Text, TextAttributes, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
+import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { SignInWall } from "../cloud/auth-actions";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useOpenDescription } from "../shared/open-description";
 import { UpgradeLabel } from "../shared/locked-rows";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { cachedGraph, graphOptions, loadGraph, validateGraph } from "./graph-client";
-import { entityKey, entityLabel, entityTicker, exposureLabel, pathLabel, relatedPartyLink } from "./graph-model";
+import { entityKey, entityLabel, entityTicker, exposureLabel, graphDisclosureDates, pathLabel, relatedPartyLink, supplyDisplayName } from "./graph-model";
 import { SupplyGraph } from "./graph";
 import { graphEvidenceRow } from "./graph-evidence";
 import { disclosedValue, dollars, nativeValue, periodText, relationshipLabel, ROLE_COLORS, roleLabel, shareParts } from "./model";
@@ -26,6 +27,7 @@ import { DATE_FIELD_EXAMPLES } from "../../../utils/calendar-date";
 import { MISSING_VALUE, displayWidth } from "../../../utils/format";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { logFailure } from "../../../utils/log-failure";
+import { footerDate, timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const PATH_COLUMNS: DataTableColumn[] = [{ id: "route", label: "Route", width: 40, align: "left" }, { id: "relationships", label: "Relationships", width: 22, align: "left" }, { id: "hops", label: "Hops", width: 6, align: "right" }, { id: "score", label: "Score", width: 9, align: "right" }, { id: "confidence", label: "Confidence", width: 12, align: "right" }, { id: "exposure", label: "Exposure", width: 35, align: "left" }];
 const SOURCE_LABELS = { xbrl: "Structured filing", filing_text: "Filing text", press_release: "Company release", call: "Earnings call", news: "News", web: "Website", import: "Imported record" };
@@ -57,7 +59,7 @@ function GraphInputs({ options, focused, width, onSave, onCancel }: { options: G
   </Box></ScrollBox>;
 }
 function PathEvidence({ data, path, width, focused, onRecenter }: { data: GraphPayload; path: GraphPath; width: number; focused: boolean; onRecenter: (entity: SupplyEntity) => void }) {
-  const colors = useThemeColors(), host = useRendererHost();
+  const colors = useThemeColors(), openFilingLink = useOpenFilingLink();
   const desktop = !!useUiCapabilities().nativePaneChrome;
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   useShortcut(event => {
@@ -88,7 +90,7 @@ function PathEvidence({ data, path, width, focused, onRecenter }: { data: GraphP
           return <Box key={evidence.id} flexDirection="column" paddingBottom={1}>
             <Box flexDirection="row" gap={1}><Badge tone={isUnconfirmed(row) ? "neutral" : "accent"} label={evidenceLabel(row)} />
               {row.leadStatus === "verified" ? <Badge tone="positive" label="Verified" /> : null}</Box>
-            <KeyValueRow label="Disclosure" value={`${evidence.reporter.name} · ${relationshipLabel(row)}`} color={ROLE_COLORS[evidence.role]} labelWidth={20} />
+            <KeyValueRow label="Disclosure" value={`${supplyDisplayName(evidence.reporter.name)} · ${relationshipLabel(row)}`} color={ROLE_COLORS[evidence.role]} labelWidth={20} />
             <KeyValueRow label="Evidence class" value={`${TIER_LABELS[evidence.tier]} · ${SOURCE_LABELS[evidence.sourceKind]}`} detail={`${Math.round(evidence.confidence * 100)}% confidence`} labelWidth={20} />
             <KeyValueRow label="Period" value={periodText(row)} detail={trustTier(row) === 1 ? `filed ${row.filedDate ?? MISSING_VALUE}` : `published ${evidenceDate(row)}`} labelWidth={20} />
             {row.entityScope === "group" && !row.counterparty.aggregate ? <KeyValueRow label="Metric scope" value="Corporate group" labelWidth={20} /> : null}
@@ -102,7 +104,9 @@ function PathEvidence({ data, path, width, focused, onRecenter }: { data: GraphP
             </> : null}
             {native || row.usd !== null ? <KeyValueRow label="Disclosed value" value={disclosedValue(row)} labelWidth={20} /> : null}
             {native && row.usd !== null ? <KeyValueRow label="USD amount" value={dollars(row)} labelWidth={20} /> : null}
-            <SupplySources row={row} width={width} onOpenSource={url => void host.openExternal(url)} />
+            {/* A filing opens in the SEC pane under its reporting company's listing; any other source in the browser. */}
+            <SupplySources row={row} width={width} sourceButtons onOpenSource={url => openFilingLink(url, { symbol: row.reportingEntity.ticker ? entityKey(row.reportingEntity) : null,
+              accession: url === row.filingUrl ? row.accession : null })} />
           </Box>;
         })}
         <ActionRow label={`Recenter on ${entityLabel(to)}`} onPress={() => onRecenter(to)} />
@@ -126,7 +130,7 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused }: { symbo
   const [visibleLinks, setVisibleLinks] = useState<string[]>([]);
   const [inputsOpen, setInputsOpen] = useState(false);
   const [snapshotSetting] = usePaneSettingValue<GraphPayload | null>("graphSnapshot", null);
-  const snapshot = useMemo(() => { try { return snapshotSetting ? validateGraph(snapshotSetting) : null; } catch (error) { return logFailure("supply-chain.graph-pane", "Validate supply chain graph snapshot failed", null)(error); } }, [snapshotSetting]);
+  const snapshot = useMemo(() => { try { return snapshotSetting ? validateGraph(snapshotSetting, options.asOf) : null; } catch (error) { return logFailure("supply-chain.graph-pane", "Validate supply chain graph snapshot failed", null)(error); } }, [snapshotSetting, options.asOf]);
   const loader = useCallback((force: boolean) => snapshot ? Promise.resolve({ payload: snapshot, stale: false, refreshError: null }) : loadGraph(focus, target, options, accessKey, force), [focus, target, options, accessKey, snapshot]);
   const resource = usePaneResource(tab === "path" && !target ? null : loader, { focused: focused && !inputsOpen && !targetActive, initialData: () => cachedGraph(focus, target, options, accessKey), clearOnError: isAccessDenied });
   const data = resource.data?.payload ?? null;
@@ -159,8 +163,13 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused }: { symbo
     ...(!openPath && (focus !== symbol || target) ? [{ id: "home", key: "z", label: "reset focus", title: "Reset Focus", onPress: () => { setFocus(symbol); applyTarget(""); setCollapsed([]); setSelected(null); } }] : []),
     ...(data?.access === "preview" ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", onPress: openUpgrade }] : []),
   ];
+  const shownLinks = new Set(openPath ? openPath.linkIds : tab === "graph" ? visibleLinks : paths.flatMap(path => path.linkIds));
+  const filedThrough = data ? graphDisclosureDates(data.links.filter(link => shownLinks.has(link.id))).latest : null;
   usePaneStatusFooter({ registrationId: "supply-graph", loading: resource.loading, error: data ? resource.error : null, stale: resource.data?.stale, hints,
-    info: data?.asOf ? [{ id: "as-of", parts: [{ text: `as of ${data.asOf}`, tone: "muted" }] }] : [] });
+    // The point in time asked for, whatever its day; the filings' and the coverage's dates only when they are not today's.
+    info: [data?.options.asOf ? { id: "known-by", parts: [{ text: `known by ${footerDate(data.options.asOf)?.day ?? data.options.asOf}`, tone: "muted" as const }] } : null,
+      timestampFooterSegment("filed", "filed through", filedThrough),
+      timestampFooterSegment("graph-through", "focus coverage to", data?.asOf)].filter(entry => entry !== null) });
   usePaneNoticeFooter({ registrationId: "supply-graph:notices", focused, notices: [...(resource.data?.refreshError ? [resource.data.refreshError] : []),
     ...(data && !data.search.complete ? [`Search limited: ${data.search.reasons.join(", ").replaceAll("_", " ")}. Narrow filters or reduce depth to inspect more routes.`] : []),
     ...(data?.access === "preview" ? [`Pro preview: depth ${data.options.depth}. Upgrade for four hops and the full graph.`] : []),
@@ -195,7 +204,7 @@ export function SupplyGraphPane({ symbol, tab, width, height, focused }: { symbo
                   {route.flatMap((node, index) => [
                     index ? <Text key={`arrow:${index}`} fg={state.selected ? colors.selectedText : colors.textMuted}>→</Text> : null,
                     node.ticker ? <Badge key={node.id} label={entityTicker(node)!} tone="accent" color={state.selected ? colors.selectedText : undefined} />
-                      : <Text key={node.id} fg={state.selected ? colors.selectedText : node.aggregate || node.anonymous ? colors.textDim : ink}>{node.name}</Text>,
+                      : <Text key={node.id} fg={state.selected ? colors.selectedText : node.aggregate || node.anonymous ? colors.textDim : ink}>{supplyDisplayName(node.name)}</Text>,
                   ])}
                 </Box> : undefined };
               }

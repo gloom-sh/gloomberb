@@ -16,7 +16,6 @@ import {
   Box,
   ScrollBox,
   Text,
-  useRendererHost,
   useUiCapabilities,
 } from "../../../ui";
 import { isPermanentClientError } from "../../../api-client/errors";
@@ -24,9 +23,11 @@ import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { formatFilingDate, formatShortDate } from "../../../utils/datetime-format";
 import { usePluginPaneState } from "../../runtime";
 import { useFilingYearReader } from "../shared/filing-year-reader";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
 import { useBoundTicker, useIssuerListing } from "../shared/ticker-request";
 import { getSavedRiskReport, getSavedRiskReports, loadRiskReport, loadRiskReports, noRiskFactorsTitle } from "./data";
+import { RISK_LOCK } from "./lock-note";
 
 export const RISK_FACTORS_PANE_ID = "risk-factors";
 
@@ -88,6 +89,7 @@ const RISK_WALL: ProFeatureWallCopy = {
   action: "read risk factors",
   title: "Risk factors are part of Gloom Cloud Pro.",
   message: "Every 10-K's risk factors grouped by theme, with what was added, dropped or rewritten since the year before.",
+  lock: RISK_LOCK,
 };
 
 interface RiskFactorsPaneProps {
@@ -119,7 +121,7 @@ function RiskFactorsReader({
   const displayScope = useCloudDisplayScope();
   const exchange = boundTicker?.metadata.exchange;
   const request = useMemo(() => ({ listing, displayScope, exchange }), [listing, displayScope, exchange]);
-  const rendererHost = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
 
   // The year is remembered with the pane; the ticker it was chosen on is the
   // one the pane opened with, so a restored year applies to it.
@@ -148,8 +150,8 @@ function RiskFactorsReader({
     if (year !== null) detail.reload();
   }, [list.reload, detail.reload, year]);
   const openFiling = useCallback(() => {
-    if (report?.docUrl) void rendererHost.openExternal(report.docUrl);
-  }, [rendererHost, report]);
+    if (report?.docUrl) openFilingLink(report.docUrl, { symbol: ticker });
+  }, [openFilingLink, report, ticker]);
   const selectYear = useCallback((next: number) => {
     setSelectedTicker(ticker);
     setSelectedYear(next);
@@ -170,7 +172,7 @@ function RiskFactorsReader({
   usePaneFooter(RISK_FACTORS_PANE_ID, () => {
     const info: PaneFooterSegment[] = [];
     if (list.loading || detail.loading)
-      info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+      info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     if (listError) info.push({ id: "list-error", parts: [{ text: `Report list: ${listError}`, tone: "warning" }] });
     if (reportError) info.push({ id: "report-error", parts: [{ text: `${year} report: ${reportError}`, tone: "warning" }] });
     info.push(...savedCopyFooterInfo([list.data?.savedAt, report?.savedAt]));

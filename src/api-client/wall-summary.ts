@@ -12,7 +12,7 @@ export interface WallSummary {
 }
 
 /** Keep the optional public route at its counts-and-dates boundary even on a mismatched API. */
-export function parseWallSummary(value: unknown): WallSummary | null {
+function parseWallSummary(value: unknown): WallSummary | null {
   if (!value || typeof value !== "object") return null;
   const summary = value as Record<string, unknown>;
   if (summary.kind !== "counts" || !Array.isArray(summary.items) || summary.items.length === 0 || summary.items.length > 4) return null;
@@ -34,16 +34,25 @@ export function parseWallSummary(value: unknown): WallSummary | null {
 // out of clients, such as public share pages, that never render Pro walls.
 const publicTransport = new CloudApiRequestTransport();
 
-/** Public aggregate facts only. Missing routes and empty summaries fall back to the frozen sample. */
-export async function getWallSummary(wall: string, symbol: string, exchange?: string): Promise<WallSummary | null> {
+/**
+ * Public aggregate facts only: null where the service has no summary for the
+ * symbol. A request that fails or times out rejects, for a caller that must
+ * tell a summary it could not read from one that is not there.
+ */
+export async function readWallSummary(wall: string, symbol: string, exchange?: string): Promise<WallSummary | null> {
   const query = new URLSearchParams({ wall, symbol });
   if (exchange) query.set("exchange", canonicalExchange(exchange));
   const controller = new AbortController();
+  const result = await withDeadline(publicTransport.request<unknown>(`/public/wall-summary?${query}`, {
+    signal: controller.signal,
+  }), 3_000, "Wall summary request timed out", (error) => controller.abort(error));
+  return parseWallSummary(result);
+}
+
+/** The same for a wall's preview, which a failed request costs nothing: missing routes and empty summaries fall back to the frozen sample. */
+export async function getWallSummary(wall: string, symbol: string, exchange?: string): Promise<WallSummary | null> {
   try {
-    const result = await withDeadline(publicTransport.request<unknown>(`/public/wall-summary?${query}`, {
-      signal: controller.signal,
-    }), 3_000, "Wall summary request timed out", (error) => controller.abort(error));
-    return parseWallSummary(result);
+    return await readWallSummary(wall, symbol, exchange);
   } catch (error) {
     logFailure("cloud-wall-summary", "Wall summary request failed")(error);
     return null;

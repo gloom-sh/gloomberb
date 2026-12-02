@@ -1,4 +1,5 @@
 import { formatDay } from "../../../components/ui/day-cell";
+import { keepUnfittedTableColumns } from "../../../components/ui/table-layout";
 import { MISSING_VALUE } from "../../../utils/format";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
@@ -37,6 +38,7 @@ import { Box, Text, type ScrollBoxRenderable } from "../../../ui";
 import { useSearchUpRootKeyDown } from "../../../components/input-search-bar";
 import { SEC_FILING_FETCH_LIMIT } from "../sec/forms";
 import { useOpenDescription } from "../shared/open-description";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { toneColor, type StateTone } from "../shared/research-cells";
 import {
   createCommentLettersLoader,
@@ -61,18 +63,17 @@ const AUTHOR_LABEL = { staff: "SEC staff", company: "Company" } as const;
 /** A staff letter is the regulator asking; the company's answer reads as plain text. */
 const AUTHOR_TONE: Record<CommentLetter["author"], StateTone> = { staff: "warning", company: "text" };
 
-function letterColumns(width: number, issuerView: boolean): LetterColumn[] {
-  return [
+export function letterColumns(width: number, issuerView: boolean): LetterColumn[] {
+  const columns: LetterColumn[] = [
     { id: "filed", label: "Filed", width: 11, align: "left" },
     { id: "from", label: "From", width: 9, align: "left" },
-    ...(width >= 64 || issuerView
-      ? [{ id: "form" as const, label: "Form", width: 7, align: "left" as const, ...(issuerView ? { flexGrow: 1 } : {}) }]
-      : []),
+    { id: "form", label: "Form", width: 7, align: "left", ...(issuerView ? { flexGrow: 1 } : {}) },
     ...(issuerView ? [] : [
       { id: "company" as const, label: "Company", width: 16, align: "left" as const, flexGrow: 1 },
-      ...(width >= 52 ? [{ id: "ticker" as const, label: "Ticker", width: 8, align: "left" as const }] : []),
+      { id: "ticker" as const, label: "Ticker", width: 8, align: "left" as const },
     ]),
   ];
+  return issuerView || width >= 64 ? columns : keepUnfittedTableColumns(columns.filter(({ id }) => id !== "form" && (id !== "ticker" || width >= 52)), columns);
 }
 
 const formatDate = (date: Date): string =>
@@ -158,11 +159,12 @@ export function CommentLettersPane({ width, height, focused }: PaneProps) {
   const linkLetter = openLetter ?? selected;
   const detailUrl = linkLetter ? linkLetter.primaryDocumentUrl ?? linkLetter.filingUrl : null;
   const info = useMemo<PaneFooterSegment[]>(() => [
-    ...(letters.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+    ...(letters.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
     ...(letters.moreError ? [{ id: "more-error", parts: [{ text: letters.moreError.message, tone: "warning" as const }] }] : []),
   ], [letters.loadingMore, letters.moreError]);
   // Funds and BDCs file without a ticker; their rows have nothing to open.
   const linkTicker = linkLetter?.tickers[0] ?? null;
+  const openFilingLink = useOpenFilingLink();
   const hints = useMemo<PaneHint[]>(() => [
     ...(openItemId ? [] : [{ id: "search", key: "/", label: "search", onPress: focusSearch }]),
     ...(linkTicker ? [{ id: "description", key: "d", label: "es", title: `Open ${linkTicker}`, onPress: () => openDescription(linkTicker) }] : []),
@@ -177,6 +179,7 @@ export function CommentLettersPane({ width, height, focused }: PaneProps) {
     info,
     hints,
     showOpenHint: !!detailUrl,
+    onOpen: (url) => openFilingLink(url, { symbol: linkTicker, accession: linkLetter?.accessionNumber }),
   });
   usePaneNoticeFooter({
     registrationId: `${COMMENT_LETTERS_PANE_ID}:window`,

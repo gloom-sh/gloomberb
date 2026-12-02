@@ -1,6 +1,7 @@
 import { dayCell } from "../../../components/ui/day-cell";
 import { useCallback, useMemo, useState } from "react";
-import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities } from "../../../ui";
+import { useOpenFilingLink } from "../shared/open-filing";
 import {
   DataTableView,
   EmptyState,
@@ -45,6 +46,7 @@ import {
 } from "./beneficial-model";
 import type { Holder13FMatch } from "./thirteenf-match";
 import type { HolderRow } from "./types";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 /**
  * A table line: a filer's row, or the line beneath it giving the same shares
@@ -96,7 +98,7 @@ export function BeneficialOwnersView({
   onCycleView: () => void;
   onRefreshHolders: () => void;
 }) {
-  const rendererHost = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const { createPaneFromTemplate } = usePluginAppActions();
   const session = useResearchCloudSession();
   const [sortPreference, setSortPreference] = usePluginPaneState<BeneficialSortPreference>(
@@ -139,8 +141,8 @@ export function BeneficialOwnersView({
 
   const openFilingUrl = useCallback(() => {
     const url = selectedRow?.filing.filingUrl;
-    if (url) void rendererHost.openExternal(url);
-  }, [rendererHost, selectedRow]);
+    if (url) openFilingLink(url, { symbol, accession: selectedRow?.filing.accessionNumber });
+  }, [openFilingLink, selectedRow, symbol]);
 
   const refresh = useCallback(() => {
     resource.reload();
@@ -245,7 +247,7 @@ export function BeneficialOwnersView({
   useCompanyDataFooter(payload?.companyFrom);
   usePaneFooter("holders-13dg", () => ({
     info: [
-      ...(payload?.asOf ? [{ id: "as-of", parts: [{ text: `as of ${payload.asOf.slice(0, 10)}`, tone: "muted" as const }] }] : []),
+      ...[timestampFooterSegment("as-of", "as of", payload?.asOf?.slice(0, 10))].filter((segment) => segment !== null),
       ...(payload && resource.data?.stale ? [STALE_SEGMENT] : []),
       ...loadingErrorFooterInfo(resource.loading, payload ? error : null),
     ],

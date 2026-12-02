@@ -8,12 +8,14 @@ import { ActionRow, choiceDialog, ExternalLinkText } from "../../../../../compon
 import { usePaneFooter } from "../../../../../components/layout/pane/footer";
 import { t } from "../../../../../i18n";
 import { useOptionalDialog } from "../../../../../ui/dialog";
+import { useOpenFilingLink } from "../../../shared/open-filing";
 import { useOpenTickerChoice } from "../../../shared/ticker-choice";
 import { collectNewsDisplayTickers } from "../../../../../news/ticker-symbols";
 import { useInlineTickers } from "../../../../../state/hooks/inline-tickers";
 import { truncateToDisplayWidth } from "../../../../../utils/format";
 import { wrapTextLines } from "../../../../../utils/text-wrap";
-import { formatDetailDate, formatDetailTime, formatShortDate } from "../../../../../utils/datetime-format";
+import { formatDetailDate, formatDetailTime, formatShortDate, readerClockZone } from "../../../../../utils/datetime-format";
+import { zonedDateKey } from "../../../../../utils/zoned-date-time";
 import { mergeNewsArticle, newsArticleRevision } from "../../../../../news/news-model";
 import { usePluginAppActions, usePluginPaneState } from "../../../../runtime";
 import { formatNewsCategory } from "../categories";
@@ -206,9 +208,14 @@ function TextLines({
   ));
 }
 
-/** The time alone, its zone named as the header's is, on the story's own day, which the header already dates; the date otherwise. */
+/**
+ * The time alone, its zone named as the header's is, on the story's own day, which the header already dates; the date
+ * otherwise. On the reader's clock, as the news lists' times are (newsTimeCell), its day counted there.
+ */
 function coverageTime(value: Date, storyDay: Date): string {
-  return value.toDateString() === storyDay.toDateString() ? formatDetailTime(value) : formatDetailDate(value);
+  const zone = readerClockZone();
+  return zonedDateKey(value.getTime(), zone) === zonedDateKey(storyDay.getTime(), zone)
+    ? formatDetailTime(value, undefined, zone) : formatDetailDate(value, undefined, zone);
 }
 
 function NewsStoryTimelineItemView({
@@ -256,11 +263,12 @@ function NewsStoryTimelineItemView({
 function StoryFilingView({ filing, width, nativePaneChrome }: { filing: NewsInsiderFiling; width: number; nativePaneChrome: boolean }) {
   const filed = `filed ${formatShortDate(`${filing.filedOn}T00:00:00Z`, { utc: true })}`;
   const label = `Form ${filing.form} ${filing.accession}`;
+  const openFilingLink = useOpenFilingLink();
   return (
     <Box flexDirection="column" width={nativePaneChrome ? "100%" : width} style={nativePaneChrome ? NATIVE_STRETCH_STYLE : undefined}>
       <Box height={nativePaneChrome ? undefined : 1} flexDirection="row" flexWrap={nativePaneChrome ? "wrap" : undefined} gap={nativePaneChrome ? 1 : undefined}>
         {filing.url
-          ? <ExternalLinkText url={filing.url} label={label} color={colors.textBright} />
+          ? <ExternalLinkText url={filing.url} label={label} color={colors.textBright} onOpen={(url) => openFilingLink(url, { symbol: filing.ticker, accession: filing.accession })} />
           : <Text fg={colors.textBright}>{label}</Text>}
         <Text fg={colors.textDim}>{nativePaneChrome ? filed : `  ${filed}`}</Text>
       </Box>
@@ -345,7 +353,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
       choices: coverage.map((entry, index) => ({
         id: String(index),
         label: entry.sourceName || entry.sourceKey,
-        detail: formatDetailDate(storyItemDate(entry.publishedAt)),
+        detail: formatDetailDate(storyItemDate(entry.publishedAt), undefined, readerClockZone()),
         description: entry.title,
       })),
       logSource: "news.detail-view",
@@ -406,7 +414,7 @@ export function NewsDetailView({ item, focused, width, showTitle = true }: {
     <ArticleReader
       articleKey={item.id}
       title={showTitle ? item.title : null}
-      meta={[item.source, formatDetailDate(lastUpdatedAt), categoryLabels]}
+      meta={[item.source, formatDetailDate(lastUpdatedAt, undefined, readerClockZone()), categoryLabels]}
       tickers={tickers}
       lead={item.summary}
       body={NO_BODY}

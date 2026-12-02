@@ -13,7 +13,7 @@ import type { TickerRecord } from "../../types/ticker";
 import { buildPaneTemplateWorkflowRoute } from "../command-bar/pane-templates/workflow-route";
 import { buildBrokerWorkflowRoute } from "../command-bar/workflow/broker";
 import { buildBuiltInWorkflowRoute } from "../command-bar/workflow/builtin";
-import { getFirstVisibleFieldId, normalizeWizardFields } from "../command-bar/workflow/fields";
+import { getFirstVisibleFieldId, getVisibleWorkflowFields, normalizeWizardFields } from "../command-bar/workflow/fields";
 import type { FormRoute } from "./model";
 import { getSharedMarketDataCoordinator } from "../../market-data/coordinator";
 import { resolveEntryData } from "../../market-data/selectors";
@@ -69,6 +69,7 @@ export function buildPluginCommandFormRoute(
   command: CommandDef,
   state: AppState,
   values?: Record<string, string>,
+  focus?: string,
 ): FormRouteResult {
   if (!command.wizard || command.wizard.length === 0) return { kind: "none" };
   let defaults: Record<string, string> | undefined = values;
@@ -92,7 +93,9 @@ export function buildPluginCommandFormRoute(
       description: normalized.description,
       fields: normalized.fields,
       values: initialValues,
-      activeFieldId: getFirstVisibleFieldId(normalized.fields, initialValues),
+      activeFieldId: focus && getVisibleWorkflowFields(normalized.fields, initialValues).some((field) => field.id === focus)
+        ? focus
+        : getFirstVisibleFieldId(normalized.fields, initialValues),
       submitLabel: command.label,
       pendingLabel: normalized.pendingLabel,
       successLabel: normalized.successLabel,

@@ -117,38 +117,28 @@ export function heatmapExtendedPrintTime(asset: { extendedSession?: string | nul
 /**
  * What a market board covers and when it is from, for the footer: how many of
  * the largest names it holds, the completed regular session it shows outside
- * that session, the time its figures are as of, in New York time, dated when
- * that day is not the session's (or, while the session trades, today's), and
- * when this client last checked, which is a separate figure. A board is as of
- * when its prices printed (`pricesAsOf`), a board of a completed session from
- * a server that gives only its close as of that close
- * (`regularSessionClosedAt`); otherwise the time is when the server put the
- * snapshot together, at least fifteen minutes after its prices, and says so.
- * A footer narrower than `maxWidth` loses the check
- * first, then that time, then the session; after a failed refresh (`failed`)
- * the age of the last good check outlasts the time. Null when not even the
- * count fits.
+ * that session, and otherwise the day and New York time its figures are as of
+ * when that day is not today's. Today's board is not dated: the delay clock
+ * says how late it is. A board is as of when its prices printed
+ * (`pricesAsOf`), otherwise when the server put the snapshot together, and
+ * says so. A footer narrower than `maxWidth` loses that time, then the
+ * session. Null when not even the count fits.
  */
 export function heatmapBoardCaption(
   board: { topCount: number; fetchedAt: number; regularSessionDate?: string | null; regularSessionClosedAt?: number | null; pricesAsOf?: number | null },
-  { now, checked = null, failed = false, maxWidth = Number.POSITIVE_INFINITY }:
-    { now: number; checked?: string | null; failed?: boolean; maxWidth?: number },
+  { now, maxWidth = Number.POSITIVE_INFINITY }: { now: number; maxWidth?: number },
 ): string | null {
   const sessionDate = board.regularSessionDate || null;
   // Display order; `rank` is the order they give way in, highest first.
   const parts: Array<{ text: string; rank: number }> = [{ text: `top ${board.topCount}`, rank: 0 }];
   if (sessionDate) parts.push({ text: `${dayLabel(sessionDate)} session`, rank: 1 });
-  const closedAt = sessionDate && isTimestamp(board.regularSessionClosedAt) ? board.regularSessionClosedAt : null;
-  const pricedAt = isTimestamp(board.pricesAsOf) ? board.pricesAsOf : closedAt;
-  const time = pricedAt ?? (isTimestamp(board.fetchedAt) ? board.fetchedAt : null);
-  if (time != null) {
+  // The session names the day of a completed session's board; its close time would say it again.
+  const pricedAt = isTimestamp(board.pricesAsOf) ? board.pricesAsOf : null;
+  const time = sessionDate ? null : pricedAt ?? (isTimestamp(board.fetchedAt) ? board.fetchedAt : null);
+  if (time != null && zonedDateKey(time, NEW_YORK) !== zonedDateKey(now, NEW_YORK)) {
     const { hour, minute } = zonedDateTimeParts(time, NEW_YORK);
-    const clock = `${twoDigits(hour)}:${twoDigits(minute)} ET`;
-    const day = zonedDateKey(time, NEW_YORK);
-    const text = `${pricedAt != null ? "as of" : "snapshot"} ${day === (sessionDate ?? zonedDateKey(now, NEW_YORK)) ? clock : `${dayLabel(day)} ${clock}`}`;
-    parts.push({ text, rank: failed ? 3 : 2 });
+    parts.push({ text: `${pricedAt != null ? "as of" : "snapshot"} ${dayLabel(zonedDateKey(time, NEW_YORK))} ${twoDigits(hour)}:${twoDigits(minute)} ET`, rank: 2 });
   }
-  if (checked) parts.push({ text: `checked ${checked}`, rank: failed ? 2 : 3 });
   const caption = () => parts.map((part) => part.text).join(" · ");
   while (parts.length > 0 && displayWidth(caption()) > maxWidth) {
     const weakest = parts.reduce((found, part, index) => (part.rank > parts[found]!.rank ? index : found), 0);

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import type { Quote } from "../../types/financials";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
 import {
@@ -18,10 +18,15 @@ import {
   quoteSessionColor,
   quoteSessionLabel,
   quoteSessionStateLabel,
+  regularSessionMove,
 } from "./status";
 import { parseListingDelisting } from "../quotes/delisting";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
+import { renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
+import { worldIndicesHeadless } from "../../plugins/builtin/world-indices/headless";
+import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
+import { resolveHeaderPromptGeometry } from "../../components/layout/shell/chrome";
 
 test("active after-hours price keeps daily change against previous close, including a regular-only primary quote", () => {
   const quote = { symbol: "NVDA", currency: "USD", price: 218.36, change: -5.31, changePercent: -2.374,
@@ -86,6 +91,13 @@ describe("regular and extended session displays", () => {
       previousClose: 2788, marketState: "CLOSED", listingExchangeName: "JPX", lastUpdated: Date.parse("2026-10-08T06:30:00Z") };
     expect(getRegularSessionDisplay(closed)).toEqual({ price: 2800, change: 12, changePercent: 0.43 });
     expect(getExtendedSessionDisplay(closed)).toBeNull();
+    // `fn PF`'s Regular % keeps that close's move, as `portfolio show` printed it; a US print after hours without a
+    // reported close cannot say the regular session's.
+    expect(regularSessionMove(closed, closed.changePercent)).toBe(0.43);
+    expect(regularSessionMove({ ...closed, listingExchangeName: "LSE", marketState: "PREPRE" }, 1.26)).toBe(1.26);
+    const { regularClose: _close, regularCloseSessionDate: _date, ...unclosed } = overnight;
+    expect(regularSessionMove(unclosed, unclosed.changePercent)).toBeNull();
+    expect(regularSessionMove(overnight, -4.2)).toBe(-4.2);
   });
 
   test("after hours without a reported close takes it from the after-hours move", () => {
@@ -467,4 +479,59 @@ test("a closed market's close stamped after the venue closed is dated at that cl
   expect(quoteHeadlineTime({ ...close, lastUpdated: intraday })).toBe(intraday);
   expect(quoteHeadlineTime({ ...close, marketState: "REGULAR" })).toBe(close.lastUpdated);
   expect(quoteHeadlineTime({ ...close, marketState: "POST" })).toBe(close.lastUpdated);
+});
+
+// KOSPI's close of Mon 30 Nov 2026 read 11:05 UTC in `fn WEI` and 07:00 in the WEI pane's TIME column.
+test("fn WEI dates each index row as the WEI pane's TIME column does", async () => {
+  const kospi = {
+    symbol: "^KS11", price: 5221.17, currency: "KRW", change: 305.49, changePercent: 6.21, previousClose: 4915.68,
+    changeSessionDate: "2026-11-30", marketState: "CLOSED", lastUpdated: Date.parse("2026-11-30T11:05:00Z"),
+    exchangeName: "KSC", listingExchangeName: "KSC",
+  } as Quote;
+  const marketData = { getQuotesBatch: async (targets: Array<{ symbol: string }>) => targets.map((target) => ({ target, quote: target.symbol === kospi.symbol ? kospi : null })) };
+  const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
+  const row = report.sections!.flatMap((section) => section.rows).find((entry) => entry.symbol === kospi.symbol)!;
+  const time = renderQuoteBoardCell("time", { quote: kospi, loading: false } as BoardQuoteState, { formatPrice: String, formatChange: String });
+  expect(row.lastUpdated).toBe(quoteHeadlineTime(kospi));
+  expect(time.value).toEqual(new Date(quoteHeadlineTime(kospi)));
+});
+
+// The Nikkei's feed, flagged stale, still answered Monday's CLOSED an hour into JPX's Tuesday session, and its row
+// read so. A stale row says where its market stands now, by its venue's calendar.
+test("fn WEI gives a stale index row its venue's session now, not its last print's", async () => {
+  const nikkei = {
+    symbol: "^N225", price: 50_123.45, currency: "JPY", change: 210.5, changePercent: 0.42, previousClose: 49_912.95,
+    changeSessionDate: "2026-11-30", marketState: "CLOSED", lastUpdated: Date.parse("2026-11-30T06:15:00Z"), stale: true,
+    exchangeName: "OSAKA", listingExchangeName: "OSAKA",
+  } as Quote;
+  const marketData = { getQuotesBatch: async (targets: Array<{ symbol: string }>) => targets.map((target) => ({ target, quote: target.symbol === nikkei.symbol ? nikkei : null })) };
+  const session = async (now: string) => {
+    setSystemTime(new Date(now));
+    try {
+      const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
+      const section = report.sections!.find((entry) => entry.rows.some((row) => row.symbol === nikkei.symbol))!;
+      const row = section.rows.find((entry) => entry.symbol === nikkei.symbol)!;
+      const column = section.columns!.find((entry) => entry.key === "marketState")!;
+      return [row.stale, row.marketState, column.format!(row.marketState, row)];
+    } finally {
+      setSystemTime();
+    }
+  };
+  // Tue 1 Dec 2026 at 10:00 and 17:00 Tokyo: JPX open, then closed.
+  expect(await session("2026-12-01T01:00:00Z")).toEqual([true, "REGULAR", "OPEN · STALE"]);
+  expect(await session("2026-12-01T08:00:00Z")).toEqual([true, "CLOSED", "CLOSED · STALE"]);
+});
+
+// At 80 columns the header showed `Hang Seng 22,902 +0.92%` with HKEX shut, a level that read as live.
+test("a closed market's header keeps its bare state beside the level before the move, in the terminal only", () => {
+  // `closed ` and `Hang Seng 24,533 +0.92% `, the move 7 of its cells.
+  const closed = { quoteWidth: 24, quoteMoveWidth: 7, stateWidths: { full: 12, short: 12, bare: 7 }, detailWidth: 0 };
+  expect(resolveMarketSummaryFit({ available: 24, ...closed })).toEqual({ showQuote: true, showQuoteMove: true, state: null, showDetail: false });
+  expect(resolveMarketSummaryFit({ available: 24, ...closed, stateOverMove: true })).toEqual({ showQuote: true, showQuoteMove: false, state: "bare", showDetail: false });
+  // With room for both, the move stays and the state takes its longer form.
+  expect(resolveMarketSummaryFit({ available: 36, ...closed, stateOverMove: true })).toEqual({ showQuote: true, showQuoteMove: true, state: "full", showDetail: false });
+  // The terminal gives that state its 24 columns at 80; the desktop, whose bold state runs wider than its cells, does not.
+  expect(resolveHeaderPromptGeometry({ termWidth: 80 }).marketColumns).toBe(24);
+  expect(resolveHeaderPromptGeometry({ termWidth: 80, nativePaneChrome: true }).marketColumns).toBe(21);
+  expect(resolveHeaderPromptGeometry({ termWidth: 80, nativePaneChrome: true, allowMarketExpansion: false }).marketColumns).toBe(21);
 });

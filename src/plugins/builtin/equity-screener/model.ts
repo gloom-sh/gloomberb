@@ -29,7 +29,8 @@ import {
   type ScreenRow,
 } from "../../../api-client/equity-screener";
 import { yearToDateBaseLabel } from "../../../market-data/market/year-to-date";
-import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../../../utils/exchanges";
+import { canonicalExchange, isUsListingExchange, parsePublicTickerKey, typedExchangeVenue } from "../../../utils/exchanges";
+import { SCREEN_INDUSTRIES, SCREEN_SECTORS } from "./categories";
 import { LATEST_DISTRIBUTION, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS } from "../../../utils/forward-dividend";
 import { MISSING_VALUE, formatCompact, formatNumber, formatPercentRaw } from "../../../utils/format";
 import { formatMarketPrice } from "../../../market-data/market/format";
@@ -328,6 +329,43 @@ export function metricDate(metric: ScreenMetric): { text: string; collected: boo
   if (metric.asOf) return { text: metric.asOf.slice(0, 10), collected: false };
   if (metric.value != null && metric.observedAt) return { text: metric.observedAt.slice(0, 10), collected: true };
   return { text: MISSING_VALUE, collected: false };
+}
+
+/** What makes a screen figure stale, said once wherever stale figures are shown: the report's State legend, the pane's notices. */
+export const STALE_FIGURE_RULE =
+  "older than its field allows, such as a price from before its exchange's latest session, a quote over 4 days old or fundamentals collected over 7 days ago";
+
+/** The pane's word on its amber cells, there only while a drawn cell is stale. */
+export const STALE_FIGURE_NOTICE = `A figure in amber is stale: ${STALE_FIGURE_RULE}. Its AS OF date says how old.`;
+
+/**
+ * Whether a cell the results draw in amber is there: a stale figure in a metric column, or the AS OF date of a stale
+ * figure of the sorted metric (`dated`, while that column is shown).
+ */
+export function screenShowsStale(
+  rows: readonly Pick<ScreenRow, "metrics">[],
+  fields: readonly NumericField[],
+  dated: NumericField | null,
+): boolean {
+  const shown = dated ? [...fields, dated] : fields;
+  return rows.some((row) => shown.some((field) => row.metrics[field]?.state === "stale"));
+}
+
+/**
+ * Whether the results' AS OF column says something about `metric` on the rows drawn: some row's figure is stale, or
+ * the rows' figures are of different days (fundamentals of fiscal years ending in different months). Read from the
+ * rows the cells are, so a live quote that freshens every row's market cap never leaves an empty column.
+ */
+export function screenAsOfInformative(rows: readonly Pick<ScreenRow, "metrics">[], metric: NumericField): boolean {
+  const days = new Set<string>();
+  for (const row of rows) {
+    const observation = row.metrics[metric];
+    if (!observation) continue;
+    if (observation.state === "stale") return true;
+    const date = metricDate(observation);
+    if (date.text !== MISSING_VALUE) days.add(date.text);
+  }
+  return days.size > 1;
 }
 
 const isNumeric = (field: string): field is NumericField => (NUMERIC_FIELDS as readonly string[]).includes(field);
@@ -690,7 +728,23 @@ export function parseCriterion(
       .filter(Boolean);
     const name = typedListName(field.id, operator, text);
     const listed = name ? readWatchlist?.(name)?.symbols ?? null : null;
-    const values = [...new Set(listed ?? typed)];
+    const normalizeCategoryEntry = (entry: string): string => {
+      if (field.id === "exchange") {
+        return typedExchangeVenue(entry) ?? canonicalExchange(entry);
+      }
+      if (field.id === "currency") return entry.trim().toUpperCase();
+      if (field.id === "sector") {
+        const lower = entry.trim().toLowerCase();
+        return SCREEN_SECTORS.find((sector) => sector.toLowerCase() === lower) ?? entry.trim();
+      }
+      if (field.id === "industry") {
+        const lower = entry.trim().toLowerCase();
+        return SCREEN_INDUSTRIES.find((industry) => industry.toLowerCase() === lower) ?? entry.trim();
+      }
+      return entry.trim();
+    };
+    const rawValues = listed ?? typed.map(normalizeCategoryEntry);
+    const values = [...new Set(rawValues.filter(Boolean))];
     const maximum = maxCategoryValues(field.id);
     if (operator !== "in" || !values.length || values.length > maximum || values.some((value) => value.length > 120))
       throw new Error(field.id === "symbol"
@@ -811,12 +865,28 @@ const MEMBERSHIP_OPERATORS: ScreenOperator[] = ["eq", "present", "missing"];
 const CATEGORY_OPERATORS: ScreenOperator[] = ["in", "present", "missing"];
 
 /**
- * The screen fields a name that is not one most likely means: the same name
- * in another case or without its unit (`payoutRatio` is payoutRatioPercent),
- * or the start of one (`dividendGrowth` is the 1Y and 3Y fields).
+ * Words a field is looked for by that its label does not say (the glossary's names for the same measures), so typing
+ * `nrr`, `ndr`, `retention`, `fcf`, `rule of 40` or `saas` in the field list finds it.
+ */
+export const SCREEN_FIELD_KEYWORDS: Readonly<Partial<Record<string, readonly string[]>>> = {
+  kpiNrrPercent: ["nrr", "ndr", "net dollar retention", "dollar-based net retention", "retention", "saas"],
+  kpiArr: ["arr", "annual recurring revenue", "saas"],
+  kpiRpo: ["rpo", "backlog", "saas"],
+  kpiCrpo: ["crpo", "saas"],
+  fcfYieldPercent: ["fcf", "free cash flow", "saas"],
+  revenueGrowthPercent: ["rule of 40", "growth", "saas"],
+  operatingMarginPercent: ["rule of 40", "margin", "saas"],
+};
+
+/**
+ * The screen fields a name that is not one most likely means: the fields it names (SCREEN_FIELD_KEYWORDS: `nrr` is
+ * kpiNrrPercent), the same name in another case or without its unit (`payoutRatio` is payoutRatioPercent), or the
+ * start of one (`dividendGrowth` is the 1Y and 3Y fields).
  */
 function nearScreenFields(field: string): string[] {
-  const wanted = field.toLowerCase();
+  const wanted = field.toLowerCase().trim();
+  const named = Object.entries(SCREEN_FIELD_KEYWORDS).filter(([, words]) => words?.includes(wanted)).map(([id]) => id);
+  if (named.length > 0) return named.slice(0, 3);
   if (wanted.length < 4) return [];
   const fields = [...NUMERIC_FIELDS, ...CATEGORY_FIELDS] as readonly string[];
   const same = fields.filter((known) => [known.toLowerCase(), known.toLowerCase().replace(/percent$/, "")].includes(wanted)

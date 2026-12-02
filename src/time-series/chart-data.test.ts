@@ -342,4 +342,19 @@ describe("appendLiveQuotePoint", () => {
 
     expect(extended).toBe(history);
   });
+
+  test("a price nothing traded at ends a daily or weekly chart on its session's close, though its last trade is weeks old", () => {
+    // 9046:HKEX: nothing traded since Fri 13 Nov, and Mon 30 Nov's nominal close is $0.4979; DES ended on 23 Nov's week.
+    const now = Date.parse("2026-12-01T10:00:00Z");
+    const nominal = quoteFixture({
+      symbol: "9046", price: 0.4979, listingExchangeName: "HKEX", marketState: "CLOSED", stale: true,
+      lastUpdated: Date.parse("2026-11-13T08:08:00Z"), nominalPrice: { session: "2026-11-30", lastTraded: "2026-11-13" },
+    });
+    const weekly: PricePoint[] = [{ date: new Date("2026-11-16T00:00:00Z"), close: 0.53 }, { date: new Date("2026-11-23T00:00:00Z"), close: 0.516 }];
+    expect(appendLiveQuotePoint(weekly, nominal, { now }).at(-1)).toEqual({ date: new Date("2026-11-30T08:10:00Z"), close: 0.4979, sessionClose: true });
+    // A bar of that session already holds its close; the same quote with a trade of its own would be stale, and adds nothing.
+    const daily: PricePoint[] = [{ date: new Date("2026-11-27T00:00:00Z"), close: 0.516 }, { date: new Date("2026-11-30T00:00:00Z"), close: 0.4979 }];
+    expect(appendLiveQuotePoint(daily, nominal, { now })).toBe(daily);
+    expect(appendLiveQuotePoint(weekly, { ...nominal, nominalPrice: undefined }, { now })).toBe(weekly);
+  });
 });

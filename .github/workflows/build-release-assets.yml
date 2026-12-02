@@ -252,6 +252,8 @@ jobs:
           test -f "$app/Contents/Resources/gloomberb-tui/tui-entry.js"
           test -f "$app/Contents/Resources/gloomberb-tui/node_modules/@opentui/core-darwin-arm64/index.js"
           test -f "$app/Contents/Resources/gloomberb-tui/node_modules/@opentui/core-darwin-arm64/libopentui.dylib"
+          # Without the URL relay, a gloomberb:// link that starts the app opens nothing.
+          test -f "$app/Contents/MacOS/liburl-open-relay.dylib"
           "$app/Contents/Resources/gloom" help
           "$app/Contents/Resources/gloomberb" help
           ditto -c -k --keepParent "$app" artifacts/stable-macos-arm64-Gloom.app.zip

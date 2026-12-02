@@ -4,6 +4,7 @@ import { loadResolvedHeadlessPaneModel, reportCoverage, reportGaps, type LoadedH
 import { createOutputFolder, writeOutputFile } from "../output-file";
 import type { Quote } from "../../types/financials";
 import { isRecord } from "../../utils/guards";
+import { displayTimeZone, readerClockSetting } from "../../utils/utc-time";
 import { savedCopyAt, savedCopyShownAt } from "../../data/saved-copies";
 import {
   prepareDesktopPaneShotView,
@@ -41,7 +42,7 @@ import { assessPaneScreenshot, shotLoadedNothing } from "./screenshot-assessment
  * state. A capture that loaded nothing gives the row back later
  * (`shotLoadedNothing`).
  */
-export function shotHasStatusLine(resolved: Pick<ResolvedPaneFunction, "pane" | "template">): boolean {
+function shotHasStatusLine(resolved: Pick<ResolvedPaneFunction, "pane" | "template">): boolean {
   return !declaredReportFreshness(resolved).local;
 }
 
@@ -81,7 +82,7 @@ function recordBridgedQuotes(bridge: DesktopPaneShotBridge, onSavedCopy?: (saved
  * view of a pane hosting several declares it on its template (DDIS in Fixed
  * Income), so its filings, not the issuer's stock quote, date the capture.
  */
-export function shotFreshness(
+function shotFreshness(
   resolved: Pick<ResolvedPaneFunction, "pane" | "template">,
   payload: Pick<DesktopPaneShotPayload, "financials" | "instrumentFinancials">,
   render: Pick<DesktopPaneShotRenderResult, "semanticUi" | "footerText" | "rows">,
@@ -113,9 +114,14 @@ export function shotFreshness(
     : quotesFreshness(quotes, { ...declared.source ? { source: declared.source } : {}, datesEachVenue: true }, now, sourceName);
   // The footer such a view keeps says what its note would.
   const { note: _note, noteVariants: _noteVariants, ...unnoted } = declared;
+  // A pane that publishes only a word on its view (HDS's on HELD) leaves the dating to its report, which says it too:
+  // `Source: SEC EDGAR · Tue 30 Jun 2026 · not a live feed (13F filings) · no HELD: ...`.
+  const { note, noteVariants, ...dating } = published;
+  const noted = note && report && !report.freshness.note && !ownStatus && Object.keys(dating).length === 0 && observed.length === 0
+    ? { ...report, freshness: { ...report.freshness, note: note.trim(), ...(noteVariants ? { noteVariants } : {}) } } : null;
   const line = captureStatusLine({
-    report,
-    selfDated: Object.keys(published).length > 0 || observed.length > 0,
+    report: noted ?? report,
+    selfDated: !noted && (Object.keys(published).length > 0 || observed.length > 0),
     quoted,
     rendered: () => deriveRenderedFreshness(ownStatus ? unnoted : declared, {
       footerText: render.footerText ?? "",
@@ -147,7 +153,7 @@ async function reportShotFreshness(
 }
 
 /** What a capture's report says about its own completeness (`fn`'s `complete`), as `reportCoverage` derives it. */
-export interface ShotReportCoverage {
+interface ShotReportCoverage {
   complete: boolean;
   unavailableSymbols: string[];
   gaps?: string;
@@ -158,7 +164,7 @@ export interface ShotReportCoverage {
  * capture's other uses of it. Undefined for a pane without a report, or when
  * it did not load.
  */
-export async function reportShotCoverage(
+async function reportShotCoverage(
   resolved: Pick<ResolvedPaneFunction, "headless">,
   loadModel: () => Promise<LoadedHeadlessPaneModel>,
 ): Promise<ShotReportCoverage | undefined> {
@@ -179,7 +185,7 @@ export async function reportShotCoverage(
  * report is partial too, whatever the rendered view shows. Whether the image
  * is fit to use stays what the render says.
  */
-export function withReportCoverage(result: PaneScreenshotResult, coverage: ShotReportCoverage | undefined): PaneScreenshotResult {
+function withReportCoverage(result: PaneScreenshotResult, coverage: ShotReportCoverage | undefined): PaneScreenshotResult {
   if (!coverage || coverage.complete) return result;
   return {
     ...result,
@@ -198,7 +204,7 @@ const SHOT_REPORT_WAIT_MS = 20_000;
  * says it stands in (`renderedReportOptions`: OVDV's stored close while the
  * chain is closed). Undefined when it shows what was asked.
  */
-export function shownReportOptions(
+function shownReportOptions(
   resolved: Pick<ResolvedPaneFunction, "headless" | "options">,
   semanticUi: readonly RemoteUiNodeSnapshot[],
 ): Record<string, string> | undefined {
@@ -214,7 +220,7 @@ export function shownReportOptions(
  * Wednesday's petroleum report, not by Thursday's gas storage. Undefined when
  * it shows the tab asked for.
  */
-export function shownReportTab(
+function shownReportTab(
   resolved: Pick<ResolvedPaneFunction, "headless" | "options">,
   semanticUi: readonly RemoteUiNodeSnapshot[],
 ): string | undefined {
@@ -275,7 +281,7 @@ export async function renderDesktopShot({
   watermark?: string | null;
   /** Draw the dated status line in the capture's footer. Reports and `--no-status` leave it out. */
   statusLine?: boolean;
-  /** No `--height` was asked for: a pane that fits its rows (FUT) grows to show them all. */
+  /** No `--height` was asked for: a pane that fits its rows (FUT) grows to show them all, and any pane a chart the bottom edge cuts. */
   fitRows?: boolean;
   /** A pane whose reader has a page open grows to show all of its text (a report's, which saves no image). */
   fitReader?: boolean;
@@ -347,6 +353,12 @@ export async function renderDesktopShot({
     if (statusLine && captureImage && shotHasStatusLine(resolved)) payload.statusLine = true;
     // A report reads the table's columns, not a picture of them: every one is drawn.
     if (!captureImage) payload.everyColumn = true;
+    // Its text puts the reader's clock beside each UTC time, as the CLI's does; a picture keeps UTC alone.
+    const readerZone = captureImage ? null : displayTimeZone();
+    if (readerZone) payload.readerTimeZone = readerZone;
+    // Its news and footer times read on the reader's clock, a picture's too (readerClockZone).
+    const clockZone = readerClockSetting();
+    if (clockZone) payload.readerClockZone = clockZone;
     const fitRoles = [
       ...(fitRows && paneFitsRows(resolved) ? ["data-table-body-scroll"] : []),
       ...(fitReader && resolved.pane.shotFitsReader ? ["detail-scroll-body"] : []),
@@ -355,6 +367,8 @@ export async function renderDesktopShot({
       payload.maxHeightCells = maxHeightCells ?? shotMaxHeightCells(scale ?? 1);
       payload.fitRoles = fitRoles;
     }
+    // A chart the body's bottom edge would cut grows a picture of any pane by the rows it needs.
+    if (fitRows && captureImage) payload.fitChartsHeightCells = maxHeightCells ?? shotMaxHeightCells(scale ?? 1);
     // Loads while the page renders.
     const report = payload.statusLine ? reportShotFreshness(resolved, loadModel) : undefined;
     // The same load says whether the report is complete, with or without a status line.
@@ -400,7 +414,7 @@ export async function renderDesktopShot({
 }
 
 /** "FRC did not load": a list's rows whose read failed, as the capture's status line marks them. */
-export function unreadRowsNote(rows: readonly string[] | undefined): string | null {
+function unreadRowsNote(rows: readonly string[] | undefined): string | null {
   if (!rows?.length) return null;
   const named = rows.length > 3 ? `${rows.slice(0, 3).join(", ")} and ${rows.length - 3} more` : rows.join(", ");
   return `${named} did not load`;

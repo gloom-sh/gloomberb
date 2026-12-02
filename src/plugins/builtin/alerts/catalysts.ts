@@ -6,7 +6,7 @@ import { EVENT_ALERTS_KEY, readEventAlerts, type EventAlertRule } from "./events
 
 export const CATALYST_POLL_STATUS = "catalystPollStatus";
 interface Cursor { since: string; cursor?: string; delivered: Record<string, string>; }
-export function catalystMatches(rule: EventAlertRule, event: CatalystEvent, watched: ReadonlySet<string>): boolean {
+function catalystMatches(rule: EventAlertRule, event: CatalystEvent, watched: ReadonlySet<string>): boolean {
   if (rule.kind !== "catalyst" || rule.status !== "active" || Date.parse(event.observedAt) < rule.createdAt) return false;
   const target = rule.value.toUpperCase();
   switch (rule.target) {
@@ -51,7 +51,8 @@ export function startCatalystAlerts(ctx: GloomPluginContext): () => void {
           if (state.delivered[ruleKey] && BigInt(state.delivered[ruleKey]!) >= BigInt(event.revisionId)) continue;
           if (!catalystMatches(rule, event, watched)) continue;
           ctx.notify({ body: `${event.title} · ${event.status}`, type: "info", desktop: "always", persistent: true, refId: `catalyst:${event.id}`,
-            action: { label: "Open catalyst", onClick: () => ctx.createPaneFromTemplate("catalysts-pane", { values: { event: event.id }, symbol: (() => { const party = event.parties.find((party) => party.ticker); return party?.ticker ? publicTickerKey(party.ticker, party.exchange ?? undefined) : undefined; })() }) } });
+            // The catalyst itself, in CATL on its company: what the alert is about, under the one label every alert's action has.
+            action: { label: "Open", onClick: () => ctx.createPaneFromTemplate("catalysts-pane", { values: { event: event.id }, symbol: (() => { const party = event.parties.find((party) => party.ticker); return party?.ticker ? publicTickerKey(party.ticker, party.exchange ?? undefined) : undefined; })() }) } });
           state.delivered[ruleKey] = event.revisionId;
         }
       }

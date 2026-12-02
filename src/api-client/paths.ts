@@ -228,7 +228,13 @@ export function cloudCdsPath(params: CloudCdsParams = {}): string {
 }
 
 export function cloudCdsHistoryPath(params: CloudCdsHistoryParams): string {
-  return queryPath("/cloud/credit/cds/history", { issuer: params.issuer.trim(), days: params.days });
+  // `upfrontDays`: the days of a line quoted upfront that only points read, with no spread, are sent too.
+  return queryPath("/cloud/credit/cds/history", { issuer: params.issuer.trim(), days: params.days, upfrontDays: 1 });
+}
+
+/** Every issuer's latest 5Y level, each the last day its history reads, a day only points read included. */
+export function cloudCdsLevelsPath(): string {
+  return queryPath("/cloud/credit/cds/levels", { upfrontDays: 1 });
 }
 
 /** `/cloud/credit/cdx` or `/cloud/credit/sovr`. */
@@ -400,12 +406,13 @@ export function cloudProxyStatementPath(ticker: string, year: number, listing?: 
 
 /**
  * The maturity schedule; a US symbol goes as given, as it always has.
- * `version=2` asks for schedules in a filing's own bands too, which servers
- * before them ignore.
+ * `version=3` asks for schedules in a filing's own bands too, and for the
+ * schedules a newer debt-free 10-K superseded under history; servers before
+ * it answer version 2 or 1.
  */
 export function cloudDebtMaturitiesPath(symbol: string, listing: IssuerListingParams = {}): string {
   const abroad = listingAbroad(symbol, listing.exchange, listing.name);
-  return queryPath("/cloud/debt-maturities", { symbol: abroad?.symbol ?? symbol, ...listingAbroadParams(abroad), version: "2" });
+  return queryPath("/cloud/debt-maturities", { symbol: abroad?.symbol ?? symbol, ...listingAbroadParams(abroad), version: "3" });
 }
 
 export function cloudRevenueBreakdownPath(symbol: string, view?: RevenueBreakdownView, listing: IssuerListingParams = {}): string {

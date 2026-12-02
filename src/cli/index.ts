@@ -58,7 +58,7 @@ import { primeBoardCoins } from "./board-coins";
 const { width: SHOT_WIDTH, height: SHOT_HEIGHT } = SHOT_SIZE_LIMITS;
 
 /** The commands the CLI itself defines (help, ticker, search, ...), which plugins' commands join. */
-export function createCoreCliCommands(
+function createCoreCliCommands(
   helpEntries: () => CliHelpEntry[],
   lookupCommand: (token: string) => CliCommandDef | null,
   allCommands: () => CliCommandDef[],
@@ -310,7 +310,7 @@ export function createCoreCliCommands(
         if (!name) {
           fail("Usage: gloom remove <plugin>");
         }
-        await removePlugin(await installedPluginArg(name));
+        await removePlugin(installedPluginArg(name));
       },
     },
     apiCliCommand,
@@ -429,7 +429,9 @@ export async function dispatchCli(args: string[], options: DispatchCliOptions = 
       parsed = parseCliGlobalArgs(args, { deferOutputCheck: true, ownsOutput: false });
       const rest = parsed.args.slice(2);
       const positionalCountry = parsed.literalStart > 2 && rest[0] && !rest[0].startsWith("-");
-      parsed.args = ["econ", ...(positionalCountry ? ["--country", ...rest] : rest)];
+      // ECO opens on the high-impact releases, as the pane and `catalog ECO` say; `econ` lists all by default.
+      const impact = rest.some((arg) => arg === "--impact" || arg.startsWith("--impact=")) ? [] : ["--impact", "high"];
+      parsed.args = ["econ", ...(positionalCountry ? ["--country", ...rest] : rest), ...impact];
       if (!positionalCountry) parsed.literalStart -= 1;
     }
   } catch (error) {

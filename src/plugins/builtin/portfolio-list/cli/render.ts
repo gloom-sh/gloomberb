@@ -752,7 +752,7 @@ function fxRatesLine(
 }
 
 /** What the TOTAL row weighs: all of a total; nothing on a gross base, where the weights net to the book's net over its gross. */
-function totalWeight(allocation: Pick<PortfolioAllocation, "weightBasis" | "total">): number | null {
+export function totalWeight(allocation: Pick<PortfolioAllocation, "weightBasis" | "total">): number | null {
   return allocation.weightBasis === "total" && allocation.total != null && allocation.total > 0 ? 100 : null;
 }
 

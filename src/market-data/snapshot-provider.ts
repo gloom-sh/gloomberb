@@ -243,12 +243,13 @@ export function createSnapshotDataProvider(snapshot: SnapshotMarketData, fallbac
       return fallback.getOptionsChain(symbol, exchange, expirationDate, context);
     },
     async getPriceHistory(symbol, exchange, range, context) {
-      const captured = history(symbol, exchange, undefined, context);
+      // A read asked afresh (what became of a listing with no quote, `loadNoQuoteEnding`) is the source's, not the capture's.
+      const captured = context?.cacheMode === "refresh" ? undefined : history(symbol, exchange, undefined, context);
       return captured ? clipPriceHistoryToRange(captured.points, range)
         : (await fetchHistoryResult(fallback, symbol, exchange, { kind: "range", range }, context))!.points;
     },
     async getPriceHistoryWithMetadata(symbol, exchange, range, context) {
-      const captured = history(symbol, exchange, undefined, context);
+      const captured = context?.cacheMode === "refresh" ? undefined : history(symbol, exchange, undefined, context);
       if (captured) return { ...captured, points: clipPriceHistoryToRange(captured.points, range), resolution: captured.resolution ?? null };
       return (await fetchHistoryResult(fallback, symbol, exchange, { kind: "range", range }, context))!;
     },

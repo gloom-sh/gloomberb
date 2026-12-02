@@ -433,7 +433,7 @@ export async function resolveCliTicker(
     ?? (listing.exchange ? null : await ownLineEnded(listing, saved.exchange, dataProvider));
   // Search listed it, so something trades there; its quote says whether that is the issuer that left.
   const current = named.quote ? tradingListing(named.quote) : { name: named.ticker.metadata.name };
-  return withChange({
+  const found = await withChange({
     ticker: named.ticker,
     notes: [...read, venueNote, ended].filter((note): note is string => !!note),
     ended,
@@ -441,6 +441,13 @@ export async function resolveCliTicker(
     otherVenues: bareNote ? bareVenues : others,
     ...uncheckedIf(listing, named, ended),
   }, current);
+  // A code its venue renamed, found as the line search sent with the code as an alias there, says what it was read
+  // as: ROG.SW is Roche's ROP:SWX since SIX renamed it.
+  const renamed = !!listing.exchange && normalizeTickerSymbol(result.symbol) !== listing.symbol
+    && !!result.searchAliases?.some((alias) => normalizeTickerSymbol(alias) === listing.symbol);
+  if (!renamed || found.readAs) return found;
+  const readAs = `Read ${exchange ? listing.key : symbol.trim().toUpperCase()} as ${saved.label}.`;
+  return { ...found, readAs, notes: [readAs, ...found.notes] };
 }
 
 /**
@@ -710,6 +717,11 @@ function listLookupPlan(input: string, exchange: string | undefined, currentSnap
   if (notASymbolError(input)) return { searches: [], changes: null };
   // A terminal's code abroad (`VOD LN`) is its listing as written: it asks only for its quote.
   const code = settledTerminalCode(input);
+  // One on the US composite (`DISH US Equity`) is looked up as its bare symbol is, its venue and any move included:
+  // its searches and change go in the first batches, not one small request each while the list waits its turn.
+  if (code && !code.exchange && /^[A-Z0-9][A-Z0-9.-]{0,11}$/.test(code.symbol)) {
+    return { searches: providerSearchQueries(code.symbol), changes: tickerChangeSymbol(code.symbol, code.exchange), quote: code.symbol };
+  }
   if (code || unreadBloombergCode(input)) return { searches: [], changes: null };
   // A company's name searches what its reading searched (`readNameEntries`), answered by the same batch.
   if (isCompanyNameInput(input)) return { searches: companyNameQueries(input), changes: null };

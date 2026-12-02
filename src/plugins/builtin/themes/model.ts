@@ -5,6 +5,7 @@ import { dropColumnsToFit, getTableWidth, TABLE_COLUMN_GAP } from "../../../comp
 import { extendedSessionStateLabel, type ExtendedSession } from "../../../market-data/market/status";
 import { yearToDateBaseLabel } from "../../../market-data/market/year-to-date";
 import { compareSortValues, type SortDirection } from "../../../utils/sort-values";
+import { fitTickerColumn } from "../shared/column-fit";
 
 const PERIOD_LABELS: Record<ThemePeriod, string> = { changePercent: "1D", return1WPercent: "1W", return1MPercent: "1M", return3MPercent: "3M", returnYtdPercent: "YTD" };
 
@@ -88,16 +89,15 @@ export function closeLabel(date: string): string {
 
 /**
  * How current the board is, for its footer. Outside the regular session the
- * close its figures describe and how old the snapshot is, `Fri 9 Oct close ·
- * snapshot 12m ago`; while a session trades, or from a server that does not
- * name the close, whether its prices are live (a Pro account's) or delayed,
- * and the snapshot's age, which the longer returns start from. `age` is the
- * relative age (`12m ago`).
+ * close its figures describe, when it is not today's (`Fri 9 Oct close`);
+ * while a session trades, `15m delayed` for a board whose prices are delayed,
+ * which the footer draws as its delay clock. Nothing for a live board (a Pro
+ * account's) or today's close: the header says where the market stands.
  */
-export function snapshotFooterText(payload: { regularSessionDate?: unknown; regularSessionClosedAt?: unknown; access?: unknown }, age: string): string {
+export function snapshotFooterText(payload: { regularSessionDate?: unknown; regularSessionClosedAt?: unknown; access?: unknown }, now = Date.now()): string {
   const close = boardClose(payload);
-  if (close) return `${closeLabel(close.date)} · snapshot ${age}`;
-  return `${isLiveBoard(payload) ? "live" : "15m delayed"} · snapshot ${age}`;
+  if (close) return close.date === new Date(now).toISOString().slice(0, 10) ? "" : closeLabel(close.date);
+  return isLiveBoard(payload) ? "" : "15m delayed";
 }
 
 /** Whether a board's prices are real-time: a Pro account's, priced from the server's live read. */
@@ -179,25 +179,27 @@ export function themeColumns(width: number, rows: readonly ThemeSummary[], ytdBa
  * each session in `extendedSessions`. Longer windows give way first, then
  * extended sessions; the name shortens when the daily columns need the room.
  */
-export function memberColumns(width: number, extendedSessions: readonly ExtendedSession[] = [], ytdBase: string | null = null): DataTableColumn[] {
+export function memberColumns(width: number, extendedSessions: readonly ExtendedSession[] = [], ytdBase: string | null = null, tickerCells = 0): DataTableColumn[] {
   const extended = extendedSessions.map((session) => column(session === "PRE" ? "preMarket" : "afterHours", extendedSessionStateLabel(session), 9));
   const [day, ...windows] = THEME_PERIODS.map((period) => column(period, periodLabel(period, ytdBase, 0), Math.max(9, periodLabel(period, ytdBase, 0).length + HEADER_ROOM)));
   const symbol = column("symbol", "Ticker", 7, "left");
   const price = column("price", "Price $", 10);
   const nameWidth = Math.max(8, Math.min(24, width - getTableWidth([symbol, price, day!]) - TABLE_COLUMN_GAP));
   const fitted = fitColumns([symbol, column("name", "Name", nameWidth, "left"), price, day!, ...extended, ...windows], width,
-    ["return3MPercent", "returnYtdPercent", "return1MPercent", "return1WPercent", "preMarket", "afterHours"]);
+    ["return3MPercent", "returnYtdPercent", "return1MPercent", "return1WPercent", "preMarket", "afterHours"], tickerCells);
   const ytd = fitted.find((col) => col.id === "returnYtdPercent");
   if (ytd) ytd.label = periodLabel("returnYtdPercent", ytdBase, ytd.width - HEADER_ROOM);
   return fitted;
 }
-function fitColumns(columns: DataTableColumn[], width: number, drop: string[]): DataTableColumn[] {
+function fitColumns(columns: DataTableColumn[], width: number, drop: string[], tickerCells = 0): DataTableColumn[] {
   columns = dropColumnsToFit(columns, width, drop);
   const used = () => getTableWidth(columns);
   const name = columns.find((col) => col.id === "name") ?? columns[0]!;
   const spare = width - used();
   name.width += Math.min(Math.max(0, spare), Math.max(0, 36 - name.width));
   name.flexGrow = 1;
+  // A ticker longer than its column takes the spare cells before the figures share them, then the name's.
+  columns = fitTickerColumn(columns, tickerCells, width, "symbol");
   // Wide boards share room across the figures instead of separating every name
   // from its daily move with an almost pane-wide blank name column.
   const figures = columns.filter((col) => col.align === "right" && col.id !== "memberCount");

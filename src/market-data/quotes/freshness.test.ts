@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { Quote } from "../../types/financials";
-import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession, noPrintsTodayText } from "./freshness";
+import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
+  noPrintsTodayText, withVerifiedIndexClose } from "./freshness";
+import { quoteFeedDelayMinutes } from "../market/freshness";
 import { quoteSessionLabel } from "../market/status";
+import { venueSessionNow } from "../market/venue-session";
 import { createDailyNavQuote } from "../../test-support/daily-nav";
 
 function quote(overrides: Partial<Quote>): Quote {
@@ -196,6 +199,97 @@ describe("quote freshness", () => {
     }
   });
 
+  // Fri 2026-11-27: the cash session closed at 13:00 New York (18:00Z) and the late sessions at 17:00 (22:00Z).
+  // The fields are Gloom Cloud's COHR quote read at 19:24 New York that evening.
+  test("after an early close the late session ends at 17:00 where the listing's tape documents it, and only a print from it stands", () => {
+    const at = (stamp: string) => Date.parse(stamp);
+    const printed = at("2026-11-27T21:59:58.499Z");
+    const evening = at("2026-11-28T00:24:00Z");
+    // CTA's abbreviated-day schedule covers NYSE, Arca and Cboe listings; UTP2026-34 covers Nasdaq's on this day.
+    for (const listingExchangeName of ["NYSE", "NASDAQ", "ARCA", "BATS"]) {
+      const cohr = quote({ symbol: "COHR", currency: "USD", listingExchangeName, exchangeName: listingExchangeName, price: 225.25,
+        regularClose: 223.79, lastTradePrice: 225.25, lastTradeTime: printed, lastUpdated: printed, marketState: "POSTPOST",
+        regularCloseSessionDate: "2026-11-27", changeSessionDate: "2026-11-27", stale: false });
+      const stale = (fields: Partial<Quote>, now: number) => isQuoteStaleForCurrentSession({ ...cohr, ...fields }, now);
+      expect(stale({}, evening), listingExchangeName).toBe(false);
+      expect(stale({}, at("2026-11-27T22:00:00Z")), listingExchangeName).toBe(false);
+      // Before 17:00 the late session still trades: a POSTPOST label is behind it, a POST one with its print is current.
+      expect(stale({}, at("2026-11-27T21:59:59Z")), listingExchangeName).toBe(true);
+      expect(stale({ marketState: "POST", postMarketPrice: 225.25 }, at("2026-11-27T21:59:59Z")), listingExchangeName).toBe(false);
+      // Wednesday's close is a session behind Friday's, and a server flag or an unusable stamp is never cleared.
+      expect(stale({ lastUpdated: at("2026-11-25T21:00:00Z"), lastTradeTime: undefined }, evening), listingExchangeName).toBe(true);
+      expect(stale({ stale: true }, evening), listingExchangeName).toBe(true);
+      expect(stale({ lastUpdated: Number.NaN }, evening), listingExchangeName).toBe(true);
+      // On Thanksgiving, Wednesday's late print is the price; Tuesday's is not.
+      expect(stale({ lastUpdated: at("2026-11-26T00:59:00Z") }, at("2026-11-27T00:24:00Z")), listingExchangeName).toBe(false);
+      expect(stale({ lastUpdated: at("2026-11-25T00:59:00Z") }, at("2026-11-27T00:24:00Z")), listingExchangeName).toBe(true);
+      // A full day's late session still runs to 20:00 (Wednesday, 19:24): a POSTPOST label then is behind it.
+      expect(stale({ lastUpdated: at("2026-11-25T21:59:00Z") }, at("2026-11-26T00:24:00Z")), listingExchangeName).toBe(true);
+      expect(venueSessionNow(listingExchangeName, at("2026-11-27T21:59:59Z"))?.phase).toBe("after-hours");
+      expect(venueSessionNow(listingExchangeName, at("2026-11-27T22:00:00Z"))?.phase).toBe("closed");
+      expect(venueSessionNow(listingExchangeName, at("2026-11-26T00:24:00Z"))?.phase).toBe("after-hours");
+      // A feed that stopped after 17:00 has missed nothing; one that stopped at 16:30 has.
+      expect(couldQuoteHavePrintedSince({ ...cohr, dataSource: "live" }, at("2026-11-27T22:30:00Z"), evening)).toBe(false);
+      expect(couldQuoteHavePrintedSince({ ...cohr, dataSource: "live" }, at("2026-11-27T21:30:00Z"), evening)).toBe(true);
+    }
+    // Where no tape documents a shortened late session, it is expected to run to 20:00 as before: Nasdaq listings on
+    // Christmas Eve 2026 (no UTP notice) and NYSE listings on 28 Nov 2025 (before CTA's abbreviated-day schedule).
+    // CTA's schedule does cover the NYSE listing on Christmas Eve 2026.
+    for (const [listingExchangeName, day, shortened] of [["NASDAQ", "2026-12-24", false], ["NYSE", "2025-11-28", false], ["NYSE", "2026-12-24", true]] as const) {
+      const late = quote({ symbol: "LATE", currency: "USD", listingExchangeName, exchangeName: listingExchangeName, price: 101,
+        regularClose: 100, lastTradePrice: 101, lastTradeTime: at(`${day}T21:59:00Z`), lastUpdated: at(`${day}T21:59:00Z`), marketState: "POSTPOST",
+        regularCloseSessionDate: day, changeSessionDate: day, stale: false });
+      const label = `${listingExchangeName} ${day}`;
+      expect(isQuoteStaleForCurrentSession(late, at(`${day}T23:00:00Z`)), label).toBe(!shortened);
+      expect(venueSessionNow(listingExchangeName, at(`${day}T22:30:00Z`))?.phase, label).toBe(shortened ? "closed" : "after-hours");
+      expect(couldQuoteHavePrintedSince({ ...late, dataSource: "live" }, at(`${day}T22:30:00Z`), at(`${day}T23:00:00Z`)), label).toBe(!shortened);
+    }
+  });
+
+  // Held at 19:24 New York on Fri 2026-11-27, after the 17:00 late close: a quote whose last print is that morning's
+  // 08:00 pre-market trade has nothing from the cash or late session since, though its date is the day's. That holds
+  // until the next session opens, across midnight and the weekend.
+  test("after the late close a print from the morning's pre-market is no price for the day until the next session; the cash and late sessions' prints are", () => {
+    const at = (stamp: string) => Date.parse(stamp);
+    const evening = at("2026-11-28T00:24:00Z");
+    for (const listingExchangeName of ["NYSE", "NASDAQ"]) {
+      const held = (printed: string, fields: Partial<Quote> = {}) => quote({ symbol: "COHR", currency: "USD", listingExchangeName,
+        exchangeName: listingExchangeName, price: 205, lastUpdated: at(printed), marketState: "POSTPOST", stale: false, ...fields });
+      const stale = (printed: string, fields: Partial<Quote> = {}, now = evening) => isQuoteStaleForCurrentSession(held(printed, fields), now);
+      expect(stale("2026-11-27T13:00:00Z", { preMarketPrice: 205, regularClose: 196.18, regularCloseSessionDate: "2026-11-25" }), listingExchangeName).toBe(true);
+      // The cash session's last print (12:59, no late trade), its open, and a late print (16:59) are the day's price.
+      expect(stale("2026-11-27T17:59:00Z", { regularClose: 223.79, regularCloseSessionDate: "2026-11-27" }), listingExchangeName).toBe(false);
+      expect(stale("2026-11-27T14:30:00Z", { regularClose: 223.79, regularCloseSessionDate: "2026-11-27" }), listingExchangeName).toBe(false);
+      expect(stale("2026-11-27T21:59:58Z", { regularClose: 223.79, regularCloseSessionDate: "2026-11-27", postMarketPrice: 225.25 }), listingExchangeName).toBe(false);
+      // That morning the same print is the pre-market's price.
+      expect(stale("2026-11-27T13:00:00Z", { marketState: "PRE", preMarketPrice: 205 }, at("2026-11-27T14:00:00Z")), listingExchangeName).toBe(false);
+      // A full day, after its 20:00 late close (Wed 25 Nov, 20:30): its 08:00 print is no price either, its 15:59 close is.
+      expect(stale("2026-11-25T13:00:00Z", {}, at("2026-11-26T01:30:00Z")), listingExchangeName).toBe(true);
+      expect(stale("2026-11-25T20:59:00Z", { regularClose: 196.18, regularCloseSessionDate: "2026-11-25" }, at("2026-11-26T01:30:00Z")), listingExchangeName).toBe(false);
+      // No session opens again until Monday: past midnight (Sat 00:01), over the weekend and before Monday's pre-market
+      // (03:00), labelled as the evening left it or as closed, Friday's 08:00 print stays no price and its cash and late
+      // prints stay the price.
+      for (const now of ["2026-11-28T05:01:00Z", "2026-11-29T17:00:00Z", "2026-11-30T08:00:00Z"]) {
+        for (const marketState of ["POSTPOST", "CLOSED"] as const) {
+          const label = `${listingExchangeName} ${now} ${marketState}`;
+          expect(stale("2026-11-27T13:00:00Z", { marketState, preMarketPrice: 205, regularClose: 196.18, regularCloseSessionDate: "2026-11-25" }, at(now)), label).toBe(true);
+          expect(stale("2026-11-27T17:59:00Z", { marketState, regularClose: 223.79, regularCloseSessionDate: "2026-11-27" }, at(now)), label).toBe(false);
+          expect(stale("2026-11-27T14:30:00Z", { marketState, regularClose: 223.79, regularCloseSessionDate: "2026-11-27" }, at(now)), label).toBe(false);
+          expect(stale("2026-11-27T21:59:58Z", { marketState, regularClose: 223.79, regularCloseSessionDate: "2026-11-27", postMarketPrice: 225.25 }, at(now)), label).toBe(false);
+        }
+      }
+      // Monday's pre-market (07:00): Friday's close is its price before a trade, Monday's own pre-market print is, and
+      // Friday's pre-market print is not.
+      const monday = at("2026-11-30T12:00:00Z");
+      expect(stale("2026-11-27T17:59:00Z", { marketState: "PRE", regularClose: 223.79, regularCloseSessionDate: "2026-11-27" }, monday), listingExchangeName).toBe(false);
+      expect(stale("2026-11-30T11:30:00Z", { marketState: "PRE", preMarketPrice: 226, regularClose: 223.79, regularCloseSessionDate: "2026-11-27" }, monday), listingExchangeName).toBe(false);
+      expect(stale("2026-11-27T13:00:00Z", { marketState: "PRE", preMarketPrice: 205 }, monday), listingExchangeName).toBe(true);
+      // Thanksgiving (Thu 26 Nov, 12:00) opens no session: Wednesday's 08:00 print is still no price, its close still is.
+      expect(stale("2026-11-25T13:00:00Z", { marketState: "CLOSED" }, at("2026-11-26T17:00:00Z")), listingExchangeName).toBe(true);
+      expect(stale("2026-11-25T20:59:00Z", { marketState: "CLOSED", regularClose: 196.18, regularCloseSessionDate: "2026-11-25" }, at("2026-11-26T17:00:00Z")), listingExchangeName).toBe(false);
+    }
+  });
+
   test("recorded NasdaqGM alias preserves active-session and old-date guards", () => {
     const active = Date.parse("2026-09-11T22:00:00Z");
     for (const listingExchangeName of ["NGM", "NasdaqGM", "NASDAQGM"]) {
@@ -221,7 +315,9 @@ describe("quote freshness", () => {
     expect(isQuoteStaleForCurrentSession({ ...retained, postMarketPrice: 168 }, preNow)).toBe(true);
     expect(isQuoteStaleForCurrentSession({ ...retained, preMarketPrice: 168 }, preNow)).toBe(false);
     expect(isQuoteStaleForCurrentSession({ ...retained, marketState: undefined, preMarketPrice: 168 }, preNow)).toBe(true);
-    expect(isQuoteStaleForCurrentSession({ ...retained, marketState: undefined }, Date.parse("2026-09-15T03:00:00Z"))).toBe(false);
+    // After the late close an unknown state is not stale by itself: the day's cash print stands, its 05:00 pre-market one does not.
+    expect(isQuoteStaleForCurrentSession({ ...retained, marketState: undefined, lastUpdated: Date.parse("2026-09-14T19:00:00Z") }, Date.parse("2026-09-15T03:00:00Z"))).toBe(false);
+    expect(isQuoteStaleForCurrentSession({ ...retained, marketState: undefined }, Date.parse("2026-09-15T03:00:00Z"))).toBe(true);
   });
 
   test("overnight labels cannot bypass explicit stale or the existing prior-session date check", () => {
@@ -462,6 +558,16 @@ test("a venue open by its calendar before its delayed feed's first print reads o
   expect(awaitingFirstDelayedPrint({ ...vod, lastUpdated: Date.parse("2026-11-06T08:01:00Z") }, at)).toBeNull();
 });
 
+test("a delayed quote states its venue's own lag: CME Group futures ten minutes, ICE Futures U.S. twenty, stocks fifteen", () => {
+  const cloud = (venue: string) => quote({ providerId: "gloomberb-cloud", listingExchangeName: venue, exchangeName: venue });
+  expect(["CBOT", "CME", "NY MERCANTILE", "COMEX"].map((venue) => quoteFeedDelayMinutes(cloud(venue)))).toEqual([10, 10, 10, 10]);
+  expect(quoteFeedDelayMinutes(cloud("NYBOT"))).toBe(20);
+  // Cotton trades on ICE Futures U.S. and arrives twenty minutes late, though its quote names NYMEX; crude there is ten.
+  expect(["CT=F", "CTZ26", "CL=F"].map((symbol) => quoteFeedDelayMinutes({ ...cloud("NY MERCANTILE"), symbol }))).toEqual([20, 20, 10]);
+  expect(quoteFeedDelayMinutes(cloud("NYSE"))).toBe(15);
+  expect(quoteFeedDelayMinutes({ ...cloud("CBOT"), dataSource: "live" })).toBeNull();
+});
+
 describe("whether a quote's market could have printed while its stream was down", () => {
   // Wed 11 Nov 2026: the quote stream dropped at 07:15 UTC, signed out on the delayed feed.
   const nvda = quote({ symbol: "NVDA", currency: "USD", price: 170.48, listingExchangeName: "NASDAQ", exchangeName: "NASDAQ",
@@ -499,4 +605,83 @@ describe("whether a quote's market could have printed while its stream was down"
     expect(couldQuoteHavePrintedSince(spx, Date.parse("2026-11-10T20:50:00Z"), Date.parse("2026-11-10T23:00:00Z"))).toBe(true);
     expect(couldQuoteHavePrintedSince(ftse, Date.parse("2026-11-11T08:00:00Z"), Date.parse("2026-11-11T08:20:00Z"))).toBe(true);
   });
+});
+
+// `quote ^VIX` on Sat 28 Nov 2026: 23.81 at 18:15 UTC was Cboe's 12:15 Chicago early close, but the source kept Friday's
+// session to its full-day 15:15 end, and listed Thanksgiving too, so the service served Friday's close stale.
+describe("an index's verified close", () => {
+  const window = (day: string, start = "08:00", end = "21:15") => ({ start: Date.parse(`${day}T${start}:00Z`), end: Date.parse(`${day}T${end}:00Z`) });
+  const friday = window("2026-11-27");
+  const vix = (overrides: Partial<Quote> = {}, closed: { fetchedAt?: string; asOf?: number } | null = {}) => {
+    const lastUpdated = overrides.lastUpdated ?? Date.parse("2026-11-27T18:15:00Z");
+    return quote({
+      symbol: "^VIX", price: 23.81, currency: "USD", change: -4.48, changePercent: -15.84, previousClose: 28.29, changeSessionDate: "2026-11-27",
+      listingExchangeName: "CBOE INDICES", exchangeName: "CBOE INDICES", instrumentType: "INDEX", marketState: "CLOSED", sessionConfidence: "explicit",
+      stale: true, lastUpdated,
+      indexSession: {
+        timeZone: "America/Chicago", current: friday,
+        regular: ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"].map((day) => window(day)).concat(friday),
+        ...closed ? { closedQuote: { fetchedAt: Date.parse(closed.fetchedAt ?? "2026-11-28T19:17:00Z"), asOf: closed.asOf ?? lastUpdated } } : {},
+      } as Quote["indexSession"],
+      ...overrides,
+    });
+  };
+  const saturday = Date.parse("2026-11-28T19:17:15Z");
+  const verified = (value: Quote, now = saturday) => withVerifiedIndexClose(value, now).stale !== true;
+
+  test("the close of the latest session its calendar required, at the index's own close, confirmed CLOSED, is not stale", () => {
+    const close = withVerifiedIndexClose(vix(), saturday);
+    expect(close.stale).toBeUndefined();
+    expect(isQuoteStaleForCurrentSession(close, saturday)).toBe(false);
+    // Its move, previous close and session are as served: from Wednesday, Thanksgiving closed.
+    expect([close.price, close.previousClose, close.changeSessionDate]).toEqual([23.81, 28.29, "2026-11-27"]);
+    // A report reads Friday's sessions to that close, so the print is the close, not a feed that stopped early.
+    const sessions = indexSessionToVerifiedClose(close, saturday)!;
+    expect([sessions.current.end, sessions.regular.at(-1)!.end]).toEqual([Date.parse("2026-11-27T18:15:00Z"), Date.parse("2026-11-27T18:15:00Z")]);
+    expect(sessions.regular[0]).toEqual(window("2026-11-26"));
+    expect(indexSessionToVerifiedClose(vix({ lastUpdated: Date.parse("2026-11-27T18:05:00Z") }), saturday)!.current).toEqual(friday);
+    // A full session's close is 15:15 Chicago, 15 minutes past the bell.
+    const wednesday = vix({ lastUpdated: Date.parse("2026-11-25T21:15:00Z"), changeSessionDate: "2026-11-25" }, { fetchedAt: "2026-11-25T23:00:00Z" });
+    expect(verified({ ...wednesday, indexSession: { ...wednesday.indexSession!, current: window("2026-11-25"), regular: [window("2026-11-24"), window("2026-11-25")] } },
+      Date.parse("2026-11-25T23:05:00Z"))).toBe(true);
+  });
+
+  test("a print before the index's close, an unconfirmed or old CLOSED answer, a session since and other quotes stay stale", () => {
+    // After the bell but before ^VIX's own close: a stalled feed, not the close.
+    expect(verified(vix({ lastUpdated: Date.parse("2026-11-27T18:05:00Z") }))).toBe(false);
+    expect(verified(vix({ lastUpdated: Date.parse("2026-11-27T17:00:00Z") }))).toBe(false);
+    // No CLOSED answer, one for another print, or one 20 minutes or more old confirms nothing.
+    expect(verified(vix({}, null))).toBe(false);
+    expect(verified(vix({}, { asOf: Date.parse("2026-11-27T18:14:00Z") }))).toBe(false);
+    expect(verified(vix({}, { fetchedAt: "2026-11-28T18:50:00Z" }))).toBe(false);
+    expect(verified(vix({ marketState: "REGULAR" }))).toBe(false);
+    expect(verified(vix({ sessionConfidence: "derived" }))).toBe(false);
+    // Monday: once its sessions run again, by the calendar or the ones the quote carries (overnight hours), Friday's close is old.
+    const monday = (at: string) => vix({}, { fetchedAt: at });
+    expect(verified(monday("2026-11-30T15:00:00Z"), Date.parse("2026-11-30T15:00:00Z"))).toBe(false);
+    const overnight = monday("2026-11-30T09:00:00Z");
+    expect(verified({ ...overnight, indexSession: { ...overnight.indexSession!, current: window("2026-11-30") } }, Date.parse("2026-11-30T09:00:00Z"))).toBe(false);
+    // A yield index keeps the bond market's days, and a share is no index.
+    expect(verified(vix({ symbol: "^TNX" }))).toBe(false);
+    expect(verified(vix({ symbol: "AAPL", instrumentType: "EQUITY", listingExchangeName: "NASDAQ", exchangeName: "NASDAQ" }))).toBe(false);
+  });
+});
+
+test("a share's latest close on a venue the service states no session for reads CLOSED, while a print before the close or a session since stays stale", () => {
+  // `quote DANGCEM:NGX` at 02:43 Lagos on Wed 2 Dec 2026: Tuesday's 14:30 close, served stale with no market state.
+  const { marketState: _state, ...served } = quote({
+    symbol: "DANGCEM", price: 1323, currency: "NGN", listingExchangeName: "NGX", exchangeName: "NGX", instrumentType: "EQUITY",
+    changeSessionDate: "2026-12-01", lastUpdated: Date.parse("2026-12-01T13:30:00Z"), stale: true,
+  });
+  const night = Date.parse("2026-12-02T01:43:00Z");
+  const placed = withVerifiedIndexClose(served, night);
+  expect([placed.stale, placed.marketState, isQuoteStaleForCurrentSession(placed, night), quoteSessionLabel(placed, night)])
+    .toEqual([undefined, "CLOSED", false, "CLOSED"]);
+  const stale = (value: Quote, now = night) => withVerifiedIndexClose(value, now).stale === true;
+  // A feed that stopped at noon, Wednesday's session running or closed since, a venue of unknown hours, a stated state.
+  expect(stale({ ...served, lastUpdated: Date.parse("2026-12-01T11:00:00Z") })).toBe(true);
+  expect(stale(served, Date.parse("2026-12-02T10:00:00Z"))).toBe(true);
+  expect(stale(served, Date.parse("2026-12-03T01:00:00Z"))).toBe(true);
+  expect(stale({ ...served, listingExchangeName: "ZSE", exchangeName: "ZSE" })).toBe(true);
+  expect(stale({ ...served, marketState: "REGULAR" })).toBe(true);
 });

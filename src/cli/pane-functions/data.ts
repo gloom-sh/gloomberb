@@ -5,6 +5,7 @@ export { clipPriceHistoryToRange } from "../../time-series/history-window";
 import { CHART_COMPOSER_PANE_ID, LEGACY_TICKER_DETAIL_PANE_ID } from "../../types/config";
 import { parseChartSpec } from "../../plugins/builtin/chart-composer/chart-spec";
 import { normalizeTickerInput } from "../../tickers/search";
+import { normalizeTickerSymbol } from "../../tickers/search/ranking";
 import type { MarketContext } from "../types";
 import { argumentNamesTicker, cleanTickerInput } from "./options";
 import { canonicalExchange, parsePublicTickerKey, publicTickerKey } from "../../utils/exchanges";
@@ -20,7 +21,7 @@ import { latestFinancialPeriodEnd } from "../../plugins/builtin/ticker-detail/fi
 import { oldestRatioPeriodEnd, periodEndClose, ratioStatements } from "../../plugins/builtin/ticker-detail/financials/ratios";
 import { shotFinancialPeriod } from "./financial-ratio-shot";
 import { loadReturnSeries } from "../../plugins/builtin/ticker-detail/data-panes/returns-history";
-import type { ReturnRange } from "../../plugins/builtin/ticker-detail/data-panes/returns-model";
+import { defaultReturnInterval, type ReturnRange } from "../../plugins/builtin/ticker-detail/data-panes/returns-model";
 import type { ManualChartResolution } from "../../time-series/resolution";
 
 const SHOT_PRICE_HISTORY_RANGE = "5Y" as const;
@@ -143,11 +144,12 @@ export async function withShotReturnHistory(
 ): Promise<TickerFinancials> {
   const support = await Promise.resolve(context.dataProvider.getChartResolutionSupport?.(instrument.symbol, exchange) ?? [])
     .catch(logFailure("cli.pane-functions-data", "Read chart resolution support failed", []));
+  const range = (resolved.options.range ?? "5D") as ReturnRange;
   const series = await loadReturnSeries(context.dataProvider, {
     symbol: instrument.symbol,
     exchange,
-    range: (resolved.options.range ?? "5D") as ReturnRange,
-    resolution: (resolved.options.interval ?? "1h") as ManualChartResolution,
+    range,
+    resolution: (resolved.options.interval ?? defaultReturnInterval(range)) as ManualChartResolution,
     support,
     now: Date.now(),
     forceRefresh: context.refresh,
@@ -229,13 +231,16 @@ export async function createFallbackTicker(symbol: string, financials: TickerFin
   const listing = instrument.exchange || known?.listingExchangeName
     ? known
     : await context.dataProvider.getQuoteMetadata?.(instrument.symbol, "").catch(logFailure("cli.pane-functions-data", "Read screenshot quote metadata failed", null)) ?? known;
+  const exchange = instrument.exchange ?? listing?.listingExchangeName ?? "";
+  // A listing with no quote (a retired note: STPP) is named as `search` lists it, so the pane names it and its type.
+  const searched = quote ? null : await searchedListingName(context, instrument.symbol, exchange);
   return {
     metadata: {
       // A listing key stays the key the pane is bound to (CAR:ASX), as a saved listing abroad is keyed.
       ticker: instrument.exchange ? symbol : instrument.symbol,
-      exchange: instrument.exchange ?? listing?.listingExchangeName ?? "",
+      exchange,
       currency: listing?.currency ?? "",
-      name: quote?.name ?? instrument.symbol,
+      name: quote?.name ?? searched ?? instrument.symbol,
       portfolios: [],
       watchlists: [],
       positions: [],
@@ -243,6 +248,16 @@ export async function createFallbackTicker(symbol: string, financials: TickerFin
       tags: [],
     },
   };
+}
+
+/** The name `search` lists a symbol's own row under, on `exchange` when one is known; null when no row is the symbol's. */
+async function searchedListingName(context: MarketContext, symbol: string, exchange: string): Promise<string | null> {
+  if (!context.dataProvider.search) return null;
+  const rows = await context.dataProvider.search(symbol)
+    .catch(logFailure("cli.pane-functions-data", "Search a listing with no quote failed", []));
+  const own = rows.filter((row) => normalizeTickerSymbol(row.symbol) === normalizeTickerSymbol(symbol)
+    && (!exchange || canonicalExchange(row.exchange) === canonicalExchange(exchange)));
+  return own.length === 1 ? own[0]!.name?.trim() || null : null;
 }
 
 export function collectShotSymbols(resolved: ResolvedPaneFunction, rawArg: string): string[] {

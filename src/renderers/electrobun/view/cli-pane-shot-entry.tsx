@@ -5,12 +5,13 @@ import { TapeClientContext } from "../../../plugins/builtin/time-sales/use-tape"
 import { createSnapshotTapeClient } from "../../../plugins/builtin/time-sales/snapshot-client";
 import { createSnapshotScannerClient, ScannerClientContext } from "../../../plugins/builtin/shared/scanner-capture";
 import type { TapeSnapshot } from "../../../api-client/tape";
-import { AppProvider, useAppDispatch } from "../../../state/app/context";
+import { AppProvider, useAppDispatch, useAppSelector } from "../../../state/app/context";
 import { createCliPaneShotConnectionHealth } from "./cli-pane-shot-health";
 import { changedThePage, createShotStabilityCheck, SHOT_MUTATION_OPTIONS } from "./cli-pane-shot-mutations";
 import { ChartSnapshotContext } from "../../../time-series/hooks";
 import { TableColumnFitContext } from "../../../components/ui/data-table/column-fit";
 import { decodeRpcValue } from "../shared/rpc-codec";
+import { ApiRequestError } from "../../../api-client/errors";
 import { createSnapshotDataProvider } from "../../../market-data/snapshot-provider";
 import { TickerSnapshotLoadTracker } from "../../../market-data/hooks";
 import { createAppRuntime } from "../../../core/app-runtime";
@@ -43,6 +44,7 @@ import type { RemoteUiNodeSnapshot } from "../../../remote/types";
 import { PaneShotFrame } from "./cli-pane-shot-frame";
 import { PaneContent } from "../../../components/layout/pane/content";
 import { getPaneDisplayTitle } from "../../../components/layout/pane/title";
+import { findPaneInstance } from "../../../types/config";
 import type {
   DataProvider,
   EarningsEvent,
@@ -75,6 +77,7 @@ import { statsCache } from "../../../plugins/builtin/econ-statistics/cache";
 import { apiClient, setCloudApiFetchTransport } from "../../../api-client";
 import { createGloomberbCloudCapabilities, createGloomberbCloudProvider } from "../../../sources/gloomberb-cloud";
 import { logFailure } from "../../../utils/log-failure";
+import { setDisplayTimeZone, setReaderClockZone } from "../../../utils/utc-time";
 import { markSavedCopy, stampRetrievedAt } from "../../../data/saved-copies";
 
 declare global {
@@ -94,6 +97,13 @@ declare global {
 // content contains the word "loading" (a changelog release note, a news
 // headline) wait forever and time out.
 const SHOT_LOADING_SELECTOR = "[data-gloom-status=\"loading\"]";
+/**
+ * How long a capture waits for the one read that stands in for a pane's
+ * quote stream. Past it the pane is drawn from what it loaded itself (an
+ * option chain's own quotes): a quote service slow to answer the visible
+ * contracts held `fn OMON` for close to a minute.
+ */
+const STREAMED_QUOTES_WAIT_MS = 4_000;
 const TRACKED_RESPONSE_METHODS = new Set<PropertyKey>([
   "arrayBuffer",
   "blob",
@@ -261,8 +271,11 @@ async function requestShotMarketReply<T>(operation: string, args: unknown[], sig
     const send = await shotSocket();
     return await send?.({ market: { operation, args } }, signal) ?? await viaFetch();
   })());
-  const result = await response.json() as { ok: boolean; data?: T; error?: string; savedAt?: number; retrievedAt?: number };
-  if (!result.ok) throw new Error(result.error ?? `Screenshot data request failed: ${operation}`);
+  const result = await response.json() as { ok: boolean; data?: T; error?: string; status?: number; retryAfterMs?: number; savedAt?: number; retrievedAt?: number };
+  if (!result.ok) {
+    const message = result.error ?? `Screenshot data request failed: ${operation}`;
+    throw typeof result.status === "number" ? new ApiRequestError(message, result.status, result.retryAfterMs) : new Error(message);
+  }
   return result;
 }
 
@@ -414,7 +427,7 @@ function createShotDataProvider(payload: DesktopPaneShotPayload): DataProvider {
         return true;
       });
       if (fresh.length > 0) {
-        void requestShotMarketData<QuoteBatchResult[]>("getQuotesBatch", [fresh, {}])
+        void requestShotMarketData<QuoteBatchResult[]>("getQuotesBatch", [fresh, {}], AbortSignal.timeout(STREAMED_QUOTES_WAIT_MS))
           .then((results) => results.forEach((result, index) => {
             const target = fresh[index];
             if (target && result?.quote) onQuote(target, result.quote);
@@ -539,7 +552,12 @@ function ShotPane({ payload, registry }: { payload: DesktopPaneShotPayload; regi
     config: payload.config,
     paneState: payload.paneState,
   } as Pick<AppState, "config" | "paneState">;
-  const title = getPaneDisplayTitle(titleState, instance, pane, registry.panes);
+  // The title the pane gives itself once open (RRG's "RRG vs BTC-USD"), as the app shows it, else the one it opened with.
+  const liveTitle = useAppSelector((state) => {
+    const live = findPaneInstance(state.config.layout, payload.paneId);
+    return live ? getPaneDisplayTitle(state, live, pane, registry.panes) : null;
+  });
+  const title = liveTitle ?? getPaneDisplayTitle(titleState, instance, pane, registry.panes);
   const width = payload.widthCells;
   const [height, setHeight] = useState(payload.heightCells);
   useEffect(() => {
@@ -576,6 +594,10 @@ async function render() {
   if (!payload) throw new Error("Missing CLI pane screenshot payload.");
   const rootElement = document.getElementById("root");
   if (!rootElement) throw new Error("Missing root element.");
+  // A report's text puts the reader's clock beside each UTC time, as the CLI's own text does.
+  setDisplayTimeZone(payload.readerTimeZone);
+  // News and footer times read on the clock the reader set, in a picture too, where UTC times stay alone.
+  setReaderClockZone(payload.readerClockZone);
   installShotFetchTracker();
   installShotCloudApiTransport();
   installShotHttpFetchTransport();

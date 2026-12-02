@@ -27,7 +27,7 @@ import { resolveTickerFinancialsQuoteState } from "../quotes/resolution";
 import { couldQuoteHavePrintedSince } from "../quotes/freshness";
 import { measurePerf } from "../../utils/perf-marks";
 import { startTickerChangeLookup, type TickerChangeLookup } from "../../tickers/ticker-changes";
-import { fateListing, loadListingFate, NO_FATE, type ListingFate } from "../../tickers/listing-fate";
+import { fateListing, loadListingFate, loadNoQuoteLastTraded, NO_FATE, type ListingFate, type NoQuoteLastTrade } from "../../tickers/listing-fate";
 import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
 import { hasUsablePriceHistory, normalizePriceHistory } from "../../utils/price-history";
 import { fxFreshUntil } from "../../utils/fx-market-hours";
@@ -199,6 +199,8 @@ export class MarketDataCoordinator {
    * (`reloadAfterOutage`).
    */
   private readonly reloads = new Map<string, RememberedReload>();
+  /** `loadNoQuoteEnding` answers, one per listing. */
+  private readonly noQuoteEndings = new Map<string, Promise<NoQuoteLastTrade | null>>();
   private reloadsPruneAt = REMEMBERED_RELOADS_PRUNE_AT;
   /** When the last sweep after an outage ran, and the one waiting out OUTAGE_RELOAD_MIN_INTERVAL_MS. */
   private lastOutageSweepAt = Number.NEGATIVE_INFINITY;
@@ -529,6 +531,26 @@ export class MarketDataCoordinator {
   }
 
   /**
+   * When a listing with no quote last traded (`loadNoQuoteLastTraded`), as
+   * `quote`, `ticker` and `history` say it ("STPP last traded 2020-07-16; no
+   * longer listed"): null for one that has a quote, traded within the month,
+   * or is a broker's contract. Read once per listing for every pane that asks.
+   */
+  loadNoQuoteEnding(instrument: InstrumentRef): Promise<NoQuoteLastTrade | null> {
+    const listing = fateListing(instrument);
+    if (!listing) return Promise.resolve(null);
+    const key = `${listing.symbol}\u001f${listing.exchange}`;
+    let pending = this.noQuoteEndings.get(key);
+    if (!pending) {
+      pending = this.loadQuote(instrument)
+        .then(resolveEntryData, logFailure("market-data.coordinator.index", "Loading a stopped listing's quote failed", null))
+        .then((quote) => quote ? null : loadNoQuoteLastTraded(listing, this.dataProvider));
+      this.noQuoteEndings.set(key, pending);
+    }
+    return pending;
+  }
+
+  /**
    * The instrument's dividends, splits and earnings dates from this coordinator's source,
    * which caches them; null from a source that has none.
    */
@@ -807,14 +829,20 @@ export class MarketDataCoordinator {
     return readsInBatches(this.dataProvider, "getOptionsChain");
   }
 
-  /** `batch`: one of many expiries asked at once, from a source that batches them (`batchesOptions`). */
+  /**
+   * `batch`: one of many expiries asked at once, from a source that batches them (`batchesOptions`).
+   * `current`: the caller ranks or values the chain, so a stored copy past its stale time waits for
+   * the refresh it starts (or joins the one already running) rather than standing in while the app
+   * reads it again in the background. One read either way; a refresh that fails leaves its error on
+   * the entry beside the stored copy.
+   */
   async loadOptions(
     request: OptionsRequest,
-    options: { forceRefresh?: boolean; batch?: boolean } = {},
+    options: { forceRefresh?: boolean; batch?: boolean; current?: boolean } = {},
   ): Promise<QueryEntry<OptionsChain>> {
     const key = buildOptionsKey(request);
     this.rememberReload(key, this.optionsStore, () => this.loadOptions(request, { batch: options.batch }));
-    const loadingKey = options.forceRefresh ? `${key}|refresh` : key;
+    const loadingKey = options.forceRefresh ? `${key}|refresh` : options.current ? `${key}|current` : key;
     const existing = this.optionsLoads.get(loadingKey);
     if (existing) return existing;
     const load = async (): Promise<QueryEntry<OptionsChain>> => {
@@ -845,7 +873,7 @@ export class MarketDataCoordinator {
         }
       }
       const context = { ...toMarketDataContext(request.instrument), ...(options.batch ? { batch: true } : {}) };
-      return this.loadCachedQuery("getOptionsChain", [request.instrument.symbol, request.instrument.exchange, request.expirationDate, context], key, this.optionsStore, options.forceRefresh, (value) => value.expirationDates.length === 0) ?? loadOptionsEntry({
+      return this.loadCachedQuery("getOptionsChain", [request.instrument.symbol, request.instrument.exchange, request.expirationDate, context], key, this.optionsStore, options.forceRefresh, (value) => value.expirationDates.length === 0, options.current) ?? loadOptionsEntry({
         dataProvider: this.dataProvider,
         forceRefresh: options.forceRefresh,
         batch: options.batch,
@@ -938,6 +966,8 @@ export class MarketDataCoordinator {
     store: QueryStore<CachedAssetValue<K>>,
     force = false,
     isEmpty: (value: CachedAssetValue<K>) => boolean = (value) => value == null,
+    /** Wait for a stale copy's refresh even where the provider revalidates in the background (`loadOptions`' `current`). */
+    current = false,
   ): Promise<QueryEntry<CachedAssetValue<K>>> | undefined {
     if (this.destroyed) return Promise.resolve(store.get(key));
     const query = this.dataProvider.getCachedQuery?.(method, args);
@@ -988,7 +1018,7 @@ export class MarketDataCoordinator {
     };
     // A CLI report exits before a background refresh lands, so it would
     // print a stale entry (options chains stay stored for two days).
-    return query.load({ force, background: this.dataProvider.revalidatesInBackground ?? true }).then(
+    return query.load({ force, background: !current && (this.dataProvider.revalidatesInBackground ?? true) }).then(
       () => settle(true),
       () => settle(false),
     );

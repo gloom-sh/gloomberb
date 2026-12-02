@@ -59,7 +59,7 @@ function shiftDays(day: string, days: number): string {
  * listing older than that, one the calendar does not have, or one whose
  * symbol two deals on its exchange share.
  */
-export async function loadListingIpo(
+async function loadListingIpo(
   client: Pick<HeadlessPaneApiClient, "getCloudIpoCalendar">,
   listing: { symbol: string; exchange?: string | null },
   { signal, now = new Date() }: { signal?: AbortSignal; now?: Date } = {},
@@ -134,6 +134,7 @@ export function ipoPriceNow(quote: Quote | null | undefined): IpoPriceNow | null
  * A deal's IPO in sentences, for a report's notes:
  * - "HAWK listed 2026-05-07 on NYSE at a $26 offer price; $16.62 at the 2026-11-24 close, -36.1% since the IPO."
  * - "GYGY listed 2026-07-30 on Nasdaq: direct listing, no offer price; $30.10 now, +33.8% since the first trade at $22.50."
+ * - "6157 was postponed: it was to list on HKEX."
  * - "HAWK lockup ends ~2026-11-02 (estimate): 180 days from the prospectus dated 2026-05-06; underwriters can release shares early."
  * - "Lock-up news 2026-08-31: HawkEye 360 Confirms Early Lock-up Release for September 2nd (PR Newswire)"
  */
@@ -141,9 +142,13 @@ export function ipoDetailSentences(deal: IpoDeal, quoted: IpoPriceNow | null | u
   const price = quoted?.price ?? null;
   const name = deal.symbol ?? deal.company;
   const day = deal.listingDate ?? deal.firstDay?.session ?? null;
-  const listed = deal.status === "listed" ? "listed"
-    : ipoBoardStatus(deal, now) === "delayed" ? "is delayed: it was expected to list" : "prices to list";
   const where = `${day ? ` ${day}` : ""}${deal.venue ? ` on ${deal.venue}` : ""}`;
+  // Each stage says where the deal stands: a postponed or withdrawn one never "prices to list".
+  const stopped = (word: string) => where ? `was ${word}: it was to list` : `was ${word}`;
+  const board = ipoBoardStatus(deal, now);
+  const listed = board === "listed" ? "listed" : board === "postponed" ? stopped("postponed") : board === "withdrawn" ? stopped("withdrawn")
+    : board === "filed" ? "has filed to list" : board === "priced" ? "priced to list"
+      : board === "delayed" ? "is delayed: it was expected to list" : "prices to list";
   const offer = deal.offerPrice != null ? ` at a ${formatIpoAmount(deal, deal.offerPrice)} offer price`
     : deal.listingType === "direct" ? `: ${formatIpoPrice(deal, { full: true })}` : "";
   // The table's Day 1 is the first day's return; the sentence says which is which.

@@ -1,10 +1,12 @@
-import { dayCell } from "../../../components/ui/day-cell";
-import { useCallback, useMemo, useState } from "react";
+import { dayCell, formatDay } from "../../../components/ui/day-cell";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { apiClient } from "../../../api-client";
 import {
   HK_CCASS_BUCKET_SHORT,
+  ccassParticipantSuffix,
   type HkCcassBigChangeRow,
   type HkCcassConcentrationRow,
+  type HkCcassMovesScope,
   type HkCcassParticipantHoldingRow,
   type HkCcassSouthboundRow,
 } from "../../../api-client/hk-ccass";
@@ -12,19 +14,35 @@ import {
   DataTableView,
   PaneStatusBody,
   QueryBar,
+  usePagedRows,
   usePaneFooter,
   usePaneTabs,
+  useTableLoadMore,
   type DataTableCell,
   type DataTableColumn,
+  type QueryBarFilter,
 } from "../../../components";
-import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
+import { handleRefreshKey, loadingErrorFooterInfo, usePaneRefreshKey } from "../../../components/data-table/table-pane";
+import { usePaneSettingValue, usePluginPaneState } from "../../../public/react";
 import { useAsyncResource } from "../../../react/async-resource";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
-import { Box, TextAttributes, useUiCapabilities } from "../../../ui";
+import { Box, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../utils/format";
 import { usePluginAppActions } from "../../runtime";
 import { useCommandTab, useCommandValue } from "../shared/command-tab";
+import {
+  CCASS_DEFAULT_MIN_MOVE,
+  CCASS_MIN_MOVE_OPTIONS,
+  ccassCodeFilter,
+  ccassMoveId,
+  ccassSettlementFreshness,
+  createCcassMovesLoader,
+  isCcassMinMove,
+  readLatestCcassSession,
+  type CcassMinMove,
+} from "./ccass-moves";
 
 export const CCASS_MARKET_PANE_ID = "ccass-market";
 export const CCASS_MARKET_TEMPLATE_ID = "ccass-market-pane";
@@ -38,6 +56,9 @@ const MARKET_TABS: Array<{ label: string; value: MarketTab }> = [
   { label: "Broker", value: "broker" },
 ];
 const TAB_IDS: readonly MarketTab[] = ["changes", "deposits", "concentration", "southbound", "broker"];
+
+/** Which sessions Big Changes and Deposits show: the latest verified one, or every one on record. */
+type SessionChoice = "latest" | "history";
 
 const fmtPct = (v: number | null | undefined) => (v == null ? MISSING_VALUE : `${formatNumber(v, 2)}%`);
 const fmtSignedPct = (v: number | null | undefined) =>
@@ -70,10 +91,42 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
     createPaneFromTemplate("ccass-pane", { symbol });
   }, [createPaneFromTemplate]);
 
-  const loadChanges = useCallback(
-    () => apiClient.getHkCcassBigChanges({ depositsOnly: activeTab === "deposits", limit: 150 }),
-    [activeTab],
-  );
+  const movesTab = activeTab === "changes" || activeTab === "deposits";
+  // Every session on record is read only when asked for, here or with `fn CCASSM --all-history`:
+  // the pane opens on the latest verified session and does not keep the choice.
+  const [allHistorySetting] = usePaneSettingValue<unknown>("allHistory", false);
+  const [sessionChoice, setSessionChoice] = useState<SessionChoice>(() => allHistorySetting === true ? "history" : "latest");
+  const [storedMinMove, setMinMove] = usePluginPaneState<CcassMinMove>("ccassMarket:minPct", CCASS_DEFAULT_MIN_MOVE);
+  const minMove = isCcassMinMove(storedMinMove) ? storedMinMove : CCASS_DEFAULT_MIN_MOVE;
+  const [code, setCode] = usePluginPaneState<string | null>("ccassMarket:code", null);
+  const [codeDraft, setCodeDraft] = useState(code ?? "");
+  const [codeInputActive, setCodeInputActive] = useState(false);
+
+  // The latest verified session is read when the moves are first shown, then kept while the pane is open:
+  // the other tab, a filter or another page never moves it. `r` reads it again.
+  const [sessionWanted, setSessionWanted] = useState(false);
+  if (!sessionWanted && movesTab && sessionChoice === "latest") setSessionWanted(true);
+  const loadSession = useCallback(() => readLatestCcassSession(apiClient), []);
+  const sessionRes = useAsyncResource(sessionWanted ? loadSession : null);
+  const sessionDate = sessionRes.data?.date ?? null;
+  // A session's date, "history", or null while there is no session to ask for.
+  const scopeKey = sessionChoice === "history" ? "history" : sessionDate;
+  const depositsOnly = activeTab === "deposits";
+  const loadMoves = useMemo(() => {
+    if (!movesTab || !scopeKey) return null;
+    const scope: HkCcassMovesScope = scopeKey === "history" ? "history" : { date: scopeKey };
+    return createCcassMovesLoader(apiClient, scope, { depositsOnly, minMove, code });
+  }, [movesTab, scopeKey, depositsOnly, minMove, code]);
+  const moves = usePagedRows(loadMoves, { getId: ccassMoveId });
+  const movesScrollRef = useRef<ScrollBoxRenderable | null>(null);
+  const loadMoreMoves = useTableLoadMore(movesScrollRef, moves.hasMore, moves.loadMore);
+  const { reload: reloadSession } = sessionRes;
+  const { reload: reloadMovesPage } = moves;
+  const reloadMoves = useCallback(() => {
+    if (sessionChoice === "latest") reloadSession();
+    reloadMovesPage();
+  }, [reloadMovesPage, reloadSession, sessionChoice]);
+
   const loadConcentration = useCallback(
     () => apiClient.getHkCcassConcentration({ sortBy: "top10", limit: 150 }),
     [],
@@ -87,7 +140,6 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
     [brokerId],
   );
 
-  const changesRes = useAsyncResource(activeTab === "changes" || activeTab === "deposits" ? loadChanges : null);
   const concRes = useAsyncResource(activeTab === "concentration" ? loadConcentration : null);
   const sbRes = useAsyncResource(activeTab === "southbound" ? loadSouthbound : null);
   const brokerRes = useAsyncResource(activeTab === "broker" ? loadBroker : null);
@@ -97,19 +149,43 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
       ? concRes
       : activeTab === "southbound"
         ? sbRes
-        : activeTab === "broker"
-          ? brokerRes
-          : changesRes;
+        : brokerRes;
+
+  // What the body and the footer say. The moves fail as unavailable, never as an empty list or
+  // another session's: no session to ask for is a failure too, unless none is on record yet.
+  const latestScope = sessionChoice === "latest";
+  const movesShown = moves.rows.length > 0;
+  const noSessionOnRecord = latestScope && !!sessionRes.data && sessionDate === null;
+  const body = movesTab
+    ? latestScope && !sessionRes.data
+      ? { loading: !sessionRes.error, error: sessionRes.error }
+      : { loading: moves.loading && !movesShown, error: movesShown ? null : moves.error?.message ?? null }
+    : { loading: activeRes.loading && !activeRes.data, error: activeRes.data ? null : activeRes.error };
+  const footerLoading = movesTab ? (latestScope && sessionRes.loading) || moves.loading : activeRes.loading;
+  const footerError = movesTab
+    ? (latestScope && sessionRes.data ? sessionRes.error : null) ?? (movesShown ? moves.error?.message ?? null : null)
+    : activeRes.data ? activeRes.error : null;
+  const loadingMore = movesTab && moves.loadingMore;
+  const moreFailed = movesTab && !!moves.moreError && !moves.loadingMore;
 
   const { strip: tabStrip } = usePaneTabs({
     tabs: MARKET_TABS,
     activeValue: activeTab,
     onSelect: (value) => setActiveTab(value as MarketTab),
-    focused: focused && !brokerInputActive,
+    focused: focused && !brokerInputActive && !codeInputActive,
     compact: true,
     variant: "bare",
     queryBarWidth: width,
   });
+
+  // The settlement day the tab's holdings are of; Big Changes over every session has none.
+  const settledOn = movesTab
+    ? sessionChoice === "latest" ? sessionDate : null
+    : activeTab === "concentration" ? concRes.data?.latestDate ?? null
+      : activeTab === "southbound" ? sbRes.data?.latestDate ?? null
+        : brokerRes.data?.asOfDate ?? null;
+  const settlement = ccassSettlementFreshness(settledOn);
+  useRemoteUiNode(settlement ? { role: "report-freshness", label: "CCASS settlement", getMetadata: () => ({ ...settlement }) } : null);
 
   usePaneFooter("ccass-market", () => ({
     info: [
@@ -117,15 +193,66 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
         id: "ccass-market-info",
         parts: [{
           text: activeTab === "broker" && brokerRes.data
-            ? `${brokerRes.data.participant.partId} ${brokerRes.data.participant.name} · ${brokerRes.data.participant.positionsCount} positions`
-            : "HKEX CCASS · Historical archive: Webb-site (CC BY 4.0)",
+            ? [`${brokerRes.data.participant.partId} ${brokerRes.data.participant.name}`, `${brokerRes.data.participant.positionsCount} positions`,
+              settledOn ? `CCASS ${settledOn}` : null].filter(Boolean).join(" · ")
+            : [settledOn ? `HKEX CCASS ${settledOn}` : "HKEX CCASS", "Historical archive: Webb-site (CC BY 4.0)"].join(" · "),
           tone: "muted" as const,
         }],
       },
-      ...loadingErrorFooterInfo(activeRes.loading, activeRes.data ? activeRes.error : null),
+      ...loadingErrorFooterInfo(footerLoading, footerError),
+      ...(loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+      // The rows loaded stay; scrolling to the end asks for the page again.
+      ...(moreFailed ? [{ id: "more-error", parts: [{ text: "More moves did not load", tone: "warning" as const }] }] : []),
     ],
     hints: [{ id: "open", key: "Enter", label: "open CCASS" }],
-  }), [activeRes.data, activeRes.error, activeRes.loading, activeTab, brokerRes.data]);
+  }), [activeTab, brokerRes.data, footerError, footerLoading, loadingMore, moreFailed, settledOn]);
+
+  const sessionDay = sessionDate ? formatDay(sessionDate) : null;
+  const filtered = minMove !== CCASS_DEFAULT_MIN_MOVE || code !== null;
+  const movesEmptyTitle = filtered
+    ? depositsOnly ? "No deposits match these filters." : "No moves match these filters."
+    : sessionChoice === "history" || !sessionDay
+      ? depositsOnly ? "No pre-placement deposits recorded." : "No CCASS big changes recorded."
+      : depositsOnly ? `No pre-placement deposits on ${sessionDay}.` : `No CCASS big changes on ${sessionDay}.`;
+  const movesFilters: QueryBarFilter[] = [
+    {
+      id: "session",
+      label: "Session",
+      inline: true,
+      value: sessionChoice,
+      options: [
+        { value: "latest", label: sessionDay ?? "Latest" },
+        { value: "history", label: "All history" },
+      ],
+      onChange: (next: SessionChoice) => setSessionChoice(next),
+    },
+    {
+      id: "minPct",
+      label: "Move",
+      inline: true,
+      value: minMove,
+      defaultValue: CCASS_DEFAULT_MIN_MOVE,
+      options: CCASS_MIN_MOVE_OPTIONS,
+      onChange: (next: CcassMinMove) => setMinMove(next),
+    },
+    {
+      id: "code",
+      kind: "text",
+      label: "Code",
+      value: codeDraft,
+      placeholder: "0700",
+      width: 8,
+      focused,
+      active: codeInputActive,
+      onActiveChange: setCodeInputActive,
+      onChange: (next) => {
+        setCodeDraft(next);
+        // Clearing the field (or its reset) shows every stock again at once.
+        if (!next.trim()) setCode(null);
+      },
+      onSubmit: (next) => setCode(ccassCodeFilter(next)),
+    },
+  ];
 
   const changeColumns: DataTableColumn[] = useMemo(() => {
     const fixed = 11 + 9 + 9 + 8 + 10;
@@ -195,23 +322,24 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
     onReload: () => void;
     emptyStateTitle: string;
     renderCell: (row: MarketRow, col: DataTableColumn) => DataTableCell;
-  } = activeTab === "changes" || activeTab === "deposits"
+  } = movesTab
     ? {
-      focused,
-      items: changesRes.data?.rows ?? [],
+      focused: focused && !codeInputActive,
+      items: moves.rows,
       columns: changeColumns,
-      getId: (row) => {
-        const r = row as HkCcassBigChangeRow;
-        return `${r.date}:${r.code}:${r.partId}`;
-      },
-      resetScrollKey: activeTab,
-      onReload: changesRes.reload,
-      emptyStateTitle: activeTab === "deposits" ? "No pre-placement deposits recorded." : "No CCASS big changes recorded.",
+      getId: (row) => ccassMoveId(row as HkCcassBigChangeRow),
+      resetScrollKey: `${activeTab}:${scopeKey}:${minMove}:${code ?? ""}`,
+      onReload: reloadMoves,
+      emptyStateTitle: movesEmptyTitle,
       renderCell: (row, col) => {
         const r = row as HkCcassBigChangeRow;
         switch (col.id) {
           case "date": return { ...dayCell(r.date), color: colors.textDim };
-          case "participant": return { text: r.participantName, color: colors.textMuted };
+          case "participant": {
+            // The two China clearing house rows share a name: the link each holds for tells them apart.
+            const suffix = ccassParticipantSuffix(r.ccassId);
+            return { text: `${r.participantName}${suffix}`, ...(suffix ? { keepEnd: suffix } : {}), color: colors.textMuted };
+          }
           case "type": return {
             text: r.isDeposit ? "DEPOSIT" : r.isWithdrawal ? "WITHDRAW" : "TRANSFER",
             color: r.isDeposit ? colors.warning : r.isWithdrawal ? colors.borderFocused : colors.textDim,
@@ -285,6 +413,8 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
             }
           },
         };
+  // `r` asks again from a failed or empty state too, where no table is mounted to take it.
+  usePaneRefreshKey(tableConfig.onReload, { focused, enabled: !brokerInputActive && !codeInputActive });
 
   return (
     <Box flexDirection="column" width={width} height={height}>
@@ -313,13 +443,17 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
           ]}
           meta={brokerRes.data ? HK_CCASS_BUCKET_SHORT[brokerRes.data.participant.bucket] : "e.g. B01955, A00003, C00019"}
         />
+      ) : movesTab ? (
+        <QueryBar width={width} filters={movesFilters} />
       ) : null}
 
       <PaneStatusBody
-        loading={activeRes.loading && !activeRes.data}
-        error={activeRes.data ? null : activeRes.error}
+        loading={body.loading}
+        error={body.error}
         subject="Hong Kong CCASS market data"
-        empty={false}
+        empty={movesTab && noSessionOnRecord}
+        emptyTitle="No verified large moves on record yet."
+        retry={{ onRetry: tableConfig.onReload }}
       >
         <DataTableView<MarketRow, DataTableColumn>
           focused={tableConfig.focused}
@@ -336,6 +470,8 @@ export function CcassMarketPane({ width, height, focused }: Pick<PaneProps, "wid
           }}
           getItemKey={tableConfig.getId}
           resetScrollKey={tableConfig.resetScrollKey}
+          scrollRef={movesTab ? movesScrollRef : undefined}
+          onBodyScrollActivity={movesTab ? loadMoreMoves : undefined}
           onActivate={(row) => openStockCcass(row.symbol)}
           onRootKeyDown={(event) => handleRefreshKey(event, tableConfig.onReload, { stopPropagation: true })}
           selectedTextOverridesCellColor

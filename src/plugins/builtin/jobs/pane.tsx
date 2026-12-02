@@ -8,6 +8,7 @@ import {
   CompositeChart,
   DataTableStackView,
   DataTableView,
+  DetailScrollBody,
   EmptyState,
   PaneStatusBody,
   SectionHeading,
@@ -29,6 +30,8 @@ import type { CompositeAxisDomain } from "../../../components/chart/composite/ty
 import type { ResolvedSeries } from "../../../time-series/types";
 import { handleRefreshKey, usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { useAsyncResource } from "../../../react/async-resource";
+import { useUtcDay } from "../../../react/auto-refresh";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 import { useShortcut } from "../../../react/input";
 import { colors } from "../../../theme/colors";
 import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
@@ -52,8 +55,8 @@ import {
   buildPostingRows,
   buildShareBars,
   changeTone,
+  fitShareBars,
   formatChange,
-  formatCollectedAgo,
   formatSalaryRange,
   formatShare,
   historyChartPoints,
@@ -72,8 +75,12 @@ import {
   uncoveredJobsState,
 } from "./model";
 import { ShareBars } from "./share-bars";
+import { JOBS_LOCK } from "./lock-note";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
+import { useTickerColumn } from "../shared/column-fit";
 import { listingIdentity } from "../shared/ticker-request";
+import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
+import { canonicalTickerKey } from "../../../utils/exchanges";
 
 export const JOBS_PANE_ID = "jobs";
 
@@ -86,7 +93,7 @@ type DetailTab = "roles" | "locations" | "seniority" | "salary";
 function HiringProWall({ symbol, exchange, width, height }: { symbol: string | null; exchange?: string; width: number; height: number }) {
   return (
     <ProWall
-      placement="jobs-wall"
+      placement="jobs-wall" lock={JOBS_LOCK}
       symbol={symbol} exchange={exchange} width={width} height={height}
       title="Hiring data is part of Gloom Cloud Pro."
       message={`Gloom reads every listed company's own careers system daily: open roles over time, hiring by function and location, new roles, and pay ranges.${symbol ? ` Open ${symbol}'s hiring picture with Pro.` : ""}`}
@@ -136,13 +143,14 @@ function companyFigures(summary: CloudJobsSummaryPayload, width: number): StatIt
 const COMPACT_AXIS_UNITS = [[1e9, "B"], [1e6, "M"], [1e3, "k"]] as const;
 const OPEN_ROLES_PANELS = [{ id: "main" }];
 const formatOpenRoles = (value: number) => formatNumber(value, 0);
+const moverTicker = (row: MoverRow) => row.ticker;
 
 /**
  * Open-role counts on the chart axis. Below 10k they read as whole counts
  * (2,025 / 2,000 / 1,975), where 1.9k would repeat down the gutter; above
  * that, compact with the decimals the tick step needs (160.0k / 159.5k).
  */
-export function formatOpenRolesAxisValue(value: number, domain: CompositeAxisDomain): string {
+function formatOpenRolesAxisValue(value: number, domain: CompositeAxisDomain): string {
   const magnitude = Math.max(Math.abs(domain.min), Math.abs(domain.max));
   if (magnitude < 10_000) return formatNumber(Math.round(value), 0);
   const [divisor, suffix] = COMPACT_AXIS_UNITS.find(([unit]) => magnitude >= unit)!;
@@ -171,7 +179,13 @@ function OpenRolesBand({ summary, series, functionRows, width, height, wide }: {
   height: number;
   wide: boolean;
 }) {
-  const ageRows = useMemo(() => buildAgeBars(summary), [summary]);
+  // Under each heading, the bars that fit and one row for the rest, which the
+  // Seniority section then lists whole: a bar past the band's edge is cut off.
+  const ageRows = useMemo(() => fitShareBars(buildAgeBars(summary), height - 1, () => "older"), [summary, height]);
+  const bandFunctionRows = useMemo(
+    () => (functionRows.length < height ? functionRows : buildShareBars(summary.functions, Math.max(0, height - 2))),
+    [functionRows, height, summary],
+  );
   const chartWidth = wide ? Math.floor(width * 0.58) : width;
   const barsWidth = wide ? width - chartWidth - 1 : 0;
   return (
@@ -207,7 +221,7 @@ function OpenRolesBand({ summary, series, functionRows, width, height, wide }: {
       {wide ? (
         <Box flexDirection="column" width={barsWidth} height={height} paddingX={1} overflow="hidden">
           <SectionHeading title="By function" />
-          <ShareBars rows={functionRows} width={barsWidth - 2} showDelta />
+          <ShareBars rows={bandFunctionRows} width={barsWidth - 2} showDelta />
         </Box>
       ) : null}
     </Box>
@@ -233,20 +247,14 @@ function Signals({ summary }: { summary: CloudJobsSummaryPayload }) {
 
 function SalaryPanel({ summary, width }: { summary: CloudJobsSummaryPayload; width: number }) {
   const salary = summary.salary;
-  if (!salary) {
-    return (
-      <Box paddingX={1} paddingY={1}>
-        <Text fg={colors.textDim}>No pay ranges in the postings collected so far.</Text>
-      </Box>
-    );
-  }
+  if (!salary) return <Text fg={colors.textDim}>No pay ranges in the postings collected so far.</Text>;
   const rows = buildShareBars(
     salary.byFunction.map((band) => ({ id: band.id, label: band.label, count: band.count, share: band.count / salary.count, previous: null })),
     8,
   );
   const bandFor = new Map(salary.byFunction.map((band) => [band.id, band]));
   return (
-    <Box flexDirection="column" paddingX={1}>
+    <Box flexDirection="column">
       <Box height={1} flexDirection="row">
         <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>
           {formatSalaryRange(salary.medianMin, salary.medianMax, salary.currency, salary.period)}
@@ -300,6 +308,10 @@ function CompanyView({
   embedded: boolean;
 }) {
   const rendererHost = useRendererHost();
+  // The footer dates the last read only once it is not today's, so it reads again at UTC midnight.
+  const utcDay = useUtcDay();
+  // Roles read under another line of the company (an H share's A share, a receipt's home line) say so, as HIRE does.
+  useCompanyDataFooter(summary.companyFrom);
   const [tab, setTab] = usePluginPaneState<DetailTab>("jobs:tab", "roles");
   const [sort, setSort] = usePluginPaneState<PostingSort>("jobs:sort", DEFAULT_POSTING_SORT);
   // Keyed by posting, not by position, so a reload or a shared layout keeps the row.
@@ -358,15 +370,12 @@ function CompanyView({
 
   usePaneFooter(registrationId, () => {
     const info: PaneFooterSegment[] = [];
-    if (loading) info.push({ id: "loading", parts: [{ text: "refreshing", tone: "muted" }] });
-    if (more.loadingMore) info.push({ id: "loading-more", parts: [{ text: "loading more roles", tone: "muted" }] });
+    if (loading) info.push({ id: "loading", progress: true, parts: [{ text: "refreshing", tone: "muted" }] });
+    if (more.loadingMore) info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more roles", tone: "muted" }] });
     if (error) info.push({ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" }] });
-    // The careers platform is where the roles were read, not what they are,
-    // so the footer says only when; `c` opens the company's own site.
-    const collected = formatCollectedAgo(summary.coverage.lastCollectedAt);
-    if (collected) {
-      info.push({ id: "source", parts: [{ text: `read ${collected}`, tone: "muted" }] });
-    }
+    // When the careers platform was last read, if not today: a read that stopped would otherwise look current.
+    const read = timestampFooterSegment("source", "read", summary.coverage.lastCollectedAt);
+    if (read) info.push(read);
     if (summary.coverage.daysObserved > 1) {
       info.push({ id: "history", parts: [{ text: `${summary.coverage.daysObserved}d of history`, tone: "muted" }] });
     }
@@ -379,7 +388,7 @@ function CompanyView({
       ...(embedded ? [{ id: "section", key: "1-4", label: "section", title: "Next Section", onPress: cycleTab }] : []),
     ];
     return { info, hints };
-  }, [loading, more.loadingMore, error, summary, tab, selected, openSelected, rendererHost, embedded, cycleTab]);
+  }, [loading, more.loadingMore, error, summary, utcDay, tab, selected, openSelected, rendererHost, embedded, cycleTab]);
 
   // Unstable dates are a limitation of every age on screen, so they sit
   // behind the footer notice rather than a standing line under the chart.
@@ -448,6 +457,10 @@ function CompanyView({
   const layout = useChartTableLayout({ ...header, height: bodyHeight });
   const bandRows = layout.mode === "full" ? layout.chartRows : layout.mode === "strip" ? 1 : 0;
   const lowerHeight = Math.max(1, bodyHeight - layout.figureRows - bandRows);
+  // A list the band shows whole under its heading; any other one the Seniority section lists.
+  const fullBandRows = layout.mode === "full" ? layout.chartRows : 0;
+  const functionsInBand = wide && fullBandRows > functionRows.length;
+  const agesInBand = !series && fullBandRows > ageRowCount;
 
   return (
     <Box flexDirection="column" width={width} height={height}>
@@ -487,24 +500,33 @@ function CompanyView({
             selectedTextOverridesCellColor
             emptyStateTitle="No open roles"
           />
-        ) : tab === "locations" ? (
-          <Box flexDirection="column" paddingX={1} paddingTop={1}>
-            {countryRows.length === 0
-              ? <Text fg={colors.textDim}>No locations in the postings collected so far.</Text>
-              : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.warning} showDelta flags />}
-          </Box>
-        ) : tab === "seniority" ? (
-          <Box flexDirection="column" paddingX={1} paddingTop={1}>
-            <ShareBars rows={seniorityRows} width={Math.min(width - 2, 80)} color={colors.neutral} showDelta />
-            {!wide ? (
-              <Box flexDirection="column" marginTop={1}>
-                <SectionHeading title="By function" />
-                <ShareBars rows={functionRows} width={Math.min(width - 2, 80)} showDelta />
-              </Box>
-            ) : null}
-          </Box>
         ) : (
-          <SalaryPanel summary={summary} width={width} />
+          // The other sections are read, not navigated: they scroll as one body.
+          <DetailScrollBody resetScrollKey={tab}>
+            {tab === "locations" ? (
+              countryRows.length === 0
+                ? <Text fg={colors.textDim}>No locations in the postings collected so far.</Text>
+                : <ShareBars rows={countryRows} width={Math.min(width - 2, 80)} color={colors.warning} showDelta flags />
+            ) : tab === "seniority" ? (
+              <Box flexDirection="column">
+                <ShareBars rows={seniorityRows} width={Math.min(width - 2, 80)} color={colors.neutral} showDelta />
+                {!functionsInBand ? (
+                  <Box flexDirection="column" marginTop={1}>
+                    <SectionHeading title="By function" />
+                    <ShareBars rows={functionRows} width={Math.min(width - 2, 80)} showDelta />
+                  </Box>
+                ) : null}
+                {!series && ageRowCount > 0 && !agesInBand ? (
+                  <Box flexDirection="column" marginTop={1}>
+                    <SectionHeading title="Open roles by posting age" />
+                    <ShareBars rows={buildAgeBars(summary)} width={Math.min(width - 2, 80)} color={colors.borderFocused} />
+                  </Box>
+                ) : null}
+              </Box>
+            ) : (
+              <SalaryPanel summary={summary} width={width} />
+            )}
+          </DetailScrollBody>
         )}
       </Box>
     </Box>
@@ -518,6 +540,7 @@ function CompanyView({
  */
 function CompanyPanel({
   symbol,
+  listing = symbol,
   exchange = "US",
   companyName,
   width,
@@ -527,6 +550,8 @@ function CompanyPanel({
   embedded = false,
 }: {
   symbol: string;
+  /** The listing the hiring is asked for, with its venue (600690:SSE): what HIRE asks for too. */
+  listing?: string;
   exchange?: string;
   companyName: string | null;
   width: number;
@@ -536,8 +561,8 @@ function CompanyPanel({
   embedded?: boolean;
 }) {
   const request = useCallback(
-    (force: boolean) => fetchJobs(symbol, { name: companyName, force }),
-    [symbol, companyName],
+    (force: boolean) => fetchJobs(listing, { name: companyName, force }),
+    [listing, companyName],
   );
   const resource = useAsyncResource<JobsCompanyState>(request);
   const { data, status, error, loading, reload, reloadAndWait } = resource;
@@ -554,7 +579,7 @@ function CompanyPanel({
 
   if (data?.kind === "denied") {
     if (data.status === 402) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
-    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification={data.status === 403} pro />;
+    return <SignInWall placement="jobs-detail-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification={data.status === 403} pro />;
   }
   if ((status === "idle" || status === "loading") && !data) {
     return <PaneStatusBody loading align="center" loadingLabel={`Loading ${symbol} hiring...`} />;
@@ -637,7 +662,9 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
   const rows = useMemo(() => sortMoverRows(buildMoverRows(movers), sort), [movers, sort]);
   const hasHistory = rows.some((row) => row.mover.change30d != null);
   const hasWeek = moversHaveWeekHistory(rows);
-  const columns = useMemo(() => buildMoverColumns(width, hasHistory, hasWeek), [width, hasHistory, hasWeek]);
+  const setColumns = useMemo(() => buildMoverColumns(width, hasHistory, hasWeek), [width, hasHistory, hasWeek]);
+  // A listing abroad's key shows whole out of the company's spare cells.
+  const columns = useTickerColumn(setColumns, rows, moverTicker, width);
   const selectedIdx = Math.max(0, rows.findIndex((row) => row.key === selectedKey));
   const selected = rows[selectedIdx] ?? null;
   const openMover: CloudJobsMoverPayload | null = useMemo(
@@ -665,9 +692,10 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
     info: detailOpen
       ? []
       : [
-          ...(status === "loading" ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-          ...(more.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more companies", tone: "muted" as const }] }] : []),
-          ...(error ? [{ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" as const }] }] : []),
+          ...(status === "loading" ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+          ...(more.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more companies", tone: "muted" as const }] }] : []),
+          // A failed refresh under the list; with nothing loaded the body says it, with its Retry.
+          ...(error && data ? [{ id: "error", parts: [{ text: error.slice(0, 60), tone: "warning" as const }] }] : []),
         ],
     hints: open || selected
       ? [{ id: "ticker", key: "t", label: "icker", onPress: () => navigateTicker((open ?? selected?.ticker)!) }]
@@ -754,12 +782,14 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   const { ticker, symbol: boundSymbol } = usePaneTickerIdentity();
   const symbol = ticker?.metadata.ticker ?? null;
   const exchange = listingIdentity(boundSymbol, ticker?.metadata.exchange)?.exchange;
+  // Asked with its venue, as HIRE asks: a bare code (600690) names no listing abroad.
+  const listing = symbol ? canonicalTickerKey(symbol, exchange) : null;
   const companyName = ticker?.metadata.name ?? null;
   const access = usePlanAccess();
   const registrationId = JOBS_PANE_ID;
 
-  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" pro />;
-  if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" needsVerification />;
+  if (!access.signedIn) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} pro />;
+  if (!access.emailVerified) return <SignInWall placement="jobs-signin" width={width} height={height} symbol={symbol} exchange={exchange} action="see who is hiring" lock={JOBS_LOCK} needsVerification />;
   if (!access.hasProAccess) return <HiringProWall symbol={symbol} exchange={exchange} width={width} height={height} />;
 
   if (!symbol) {
@@ -769,6 +799,7 @@ function JobsView({ width, height, focused, companyOnly = false }: JobsViewProps
   return (
     <CompanyPanel
       symbol={symbol}
+      listing={listing ?? symbol}
       exchange={exchange}
       companyName={companyName}
       width={width}

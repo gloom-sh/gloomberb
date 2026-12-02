@@ -78,6 +78,21 @@ export function kpiPeriodViews(rows: readonly Pick<CompanyRow, "period">[]): { v
 export function kpiPeriodView(stored: string | null | undefined, views: readonly { value: PeriodKind }[]): PeriodKind | null {
   return views.find((view) => view.value === stored)?.value ?? views[0]?.value ?? null;
 }
+/**
+ * Where a table's figures are when its Period view shows only some of them: "1 here, 1 under Balances and 1 under
+ * Other periods", so a count of what Free shows ("Of those, ...") matches what the views hold. Null when the view
+ * shows them all.
+ */
+export function kpiPeriodViewSplit(rows: readonly Pick<CompanyRow, "period">[], view: PeriodKind | null): string | null {
+  if (!view) return null;
+  const counts = new Map<PeriodKind, number>();
+  for (const row of rows) counts.set(row.period.kind, (counts.get(row.period.kind) ?? 0) + 1);
+  const elsewhere = kpiPeriodViews(rows).filter((option) => option.value !== view);
+  if (!elsewhere.length) return null;
+  const parts = elsewhere.map((option) => `${counts.get(option.value)} under ${option.label}`);
+  const others = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+  return `${counts.get(view) ?? 0} here, ${others}`;
+}
 /** What the change column sets a figure against, one comparison per view (observationChange). */
 const CHANGE_LABELS: Record<PeriodKind, string> = {
   quarter: "Q/Q change", half: "H/H change", ytd: "Y/Y change", year: "Y/Y change", instant: "Prior change", other: "Prior change",

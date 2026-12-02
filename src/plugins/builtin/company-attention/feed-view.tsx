@@ -11,10 +11,12 @@ import { useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "..
 import { logFailure } from "../../../utils/log-failure";
 import type { CloudResource } from "../shared/cloud-resource";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useTickerColumn } from "../shared/column-fit";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { useTickerJumpHints } from "../shared/open-description";
 import { listingCell, missingCell, withoutQuietColumns } from "../shared/research-cells";
-import { sortAttentionRows, type AttentionRow } from "./model";
+import { attentionRowTicker, sortAttentionRows, type AttentionRow } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 interface HiringCompanyNav { open: string | null; onOpen: (symbol: string | null) => void; render: (symbol: string, width: number, height: number) => ReactNode }
 export interface HiringTabProps { symbol?: string; width: number; height: number; focused: boolean; accessKey: string; company?: HiringCompanyNav }
@@ -115,7 +117,8 @@ export function HiringFeedView<TPayload, TFilter extends string, TView extends s
     ...Array.from({ length: lockedRows }, (_, index) => ({ id: `locked:${index}`, values: {} }) as TRow),
   ], [sectionRows, sort, lockedRows]);
   const dataRows = useMemo(() => rows.filter((row) => !locked(row)), [rows]);
-  const columns = useMemo(() => !section ? [] : withoutQuietColumns(section.columns, dataRows, (row, id) => row.values[id] ?? "", quietColumns), [section, dataRows, quietColumns]);
+  const shownColumns = useMemo(() => !section ? [] : withoutQuietColumns(section.columns, dataRows, (row, id) => row.values[id] ?? "", quietColumns), [section, dataRows, quietColumns]);
+  const columns = useTickerColumn(shownColumns, dataRows, attentionRowTicker, width, "symbol");
   const [selectedId, setSelected] = usePluginPaneState<string | null>(`${scope}:${sectionId}:selected`, null);
   const openCompany = company?.open ?? null;
   const [openRowId, setOpenRow] = usePluginPaneState<string | null>(`${scope}:open`, null);
@@ -145,7 +148,7 @@ export function HiringFeedView<TPayload, TFilter extends string, TView extends s
     registrationId: `${scope}:status`, enabled: !openCompany, loading: resource.loading || paged.loadingMore,
     error: data ? resource.error ?? paged.moreError?.message ?? paged.error?.message : null, stale: resource.data?.stale,
     info: [
-      ...(model?.asOf ? [{ id: "observed", asOf: true, parts: [{ text: `as of ${model.asOf.slice(0, 10)}`, tone: "muted" as const }] }] : []),
+      ...[timestampFooterSegment("observed", "as of", model?.asOf?.slice(0, 10))].flatMap((segment) => segment ? [{ ...segment, asOf: true }] : []),
       ...(model?.preview ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : []),
     ],
     hints,

@@ -1,6 +1,6 @@
 import { forwardFiscalYear, forwardPEAsked, formatPriceEarnings, NOT_MEANINGFUL } from "../../../../utils/price-earnings";
 import { formatDay } from "../../../../utils/day-format";
-import { convertMarketCapitalization } from "../../../../utils/market-capitalization";
+import { convertMarketCapitalization, withheldMarketCap } from "../../../../utils/market-capitalization";
 import { priceColor } from "../../../../theme/colors";
 import { notMeaningfulColor } from "../../../../components/ui/not-meaningful";
 import type { CryptoMarketAsset } from "../../../../api-client/crypto-markets";
@@ -38,6 +38,7 @@ import type { OverviewDividendState } from "./dividend";
 import { lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue, resolvePortfolioPositionPnl, portfolioPnlPercent, signedPositionDirection } from "../../../../portfolio/position-metrics";
 import { withPurchaseDateCostFx, type PurchaseDateCostFx } from "../../../../portfolio/cost-fx";
+import { resolvePortfolioTotalsCurrency } from "../../../../portfolio/totals-currency";
 import { listingDividendYield, liveForwardPE, liveTrailingPE } from "../../../../market-data/quotes/live-valuation";
 import { atRegularSessionPrice, regularSessionMarketCapitalization } from "../../../../market-data/quotes/regular-session-valuation";
 import { listingEnterpriseValue, type ListingEnterpriseValue } from "../../../../market-data/quotes/listing-enterprise-value";
@@ -73,7 +74,8 @@ export function buildOverviewBeta(stats: Pick<RelationshipRegressionStats, "beta
   if (!stats || stats.sampleSize < MIN_OVERVIEW_BETA_RETURNS || !finite(stats.beta)) return null;
   return {
     label: "Beta", value: formatNumber(stats.beta, 3),
-    detail: relationshipBetaBasis(DEFAULT_RELATIONSHIP_RANGE, DEFAULT_RELATIONSHIP_SECOND_SYMBOL),
+    // A narrow column keeps the benchmark at least.
+    detail: [relationshipBetaBasis(DEFAULT_RELATIONSHIP_RANGE, DEFAULT_RELATIONSHIP_SECOND_SYMBOL), `vs ${DEFAULT_RELATIONSHIP_SECOND_SYMBOL}`],
     link: RELATIONSHIP_GRAPH,
   };
 }
@@ -84,7 +86,7 @@ const DIVIDENDS: OverviewFunctionLink = { name: "Dividends", tabId: "dividend-yi
 const FUND_FACTS: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
 /** The company's statements: Financials' first view in this pane, otherwise FA. */
 export const FINANCIALS: OverviewFunctionLink = { name: "Financials", tabId: "financials", templateId: "financial-analysis-pane" };
-const ADR_PAIR: OverviewFunctionLink = { name: "ADR vs Home", tabId: ADR_PAIR_TAB_ID, templateId: ADR_PAIR_TEMPLATE_ID };
+const ADR_PAIR: OverviewFunctionLink = { name: "Cross-Listings", tabId: ADR_PAIR_TAB_ID, templateId: ADR_PAIR_TEMPLATE_ID };
 
 /** A bond fund's sponsor figures in a narrow grid: `SEC Yield 4.04% 2026-10-15`. */
 const BOND_STAT_LABELS = { secYield: "SEC Yield", yieldToWorst: "Yld to Worst" } as const;
@@ -93,6 +95,33 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const finite = (value: number | undefined): value is number => value != null && Number.isFinite(value);
+
+/**
+ * A float on another count than the shares outstanding beside it: above them by more than a count read a few days
+ * apart explains, or under 1% of them, where a dual-class issuer's float can be one class's count (BRK.B's 1.23M
+ * class A float beside 2.13B class B-equivalent shares). Under 1% may also be a free float that small: the two
+ * figures cannot tell which, so neither Float nor Short Float, a percent of it, is shown.
+ */
+const FLOAT_ABOVE_SHARES = 1.05;
+const FLOAT_BELOW_SHARES = 0.01;
+
+/**
+ * Why Float and Short Float are left out beside the shares outstanding, or null when the two counts agree
+ * (`FLOAT_ABOVE_SHARES`). Above them, the float is on another basis; under 1% of them, it may be one share class's
+ * count or a free float that small, and the note says no more than that.
+ */
+export function implausibleFloatNote(
+  fundamentals: { floatShares?: number; sharesOutstanding?: number } | null | undefined,
+): string | null {
+  const float = fundamentals?.floatShares;
+  const shares = fundamentals?.sharesOutstanding;
+  if (!finite(float) || float <= 0 || !finite(shares) || shares <= 0) return null;
+  if (float <= shares * FLOAT_ABOVE_SHARES && float >= shares * FLOAT_BELOW_SHARES) return null;
+  const lead = `Float and Short Float not shown: the ${formatCompact(float)} float is`;
+  return float > shares
+    ? `${lead} more than the ${formatCompact(shares)} shares outstanding, so the two counts are on different bases.`
+    : `${lead} under 1% of the ${formatCompact(shares)} shares outstanding and may count one share class only.`;
+}
 
 /** Whole calendar days from `today` to `date`, both YYYY-MM-DD. */
 function daysUntil(date: string, today: string): number {
@@ -112,7 +141,7 @@ function daysAhead(days: number, prefix?: string): string[] {
 
 /** What the Account column reads names from: the portfolios, the brokers' accounts and their profiles. */
 export interface PositionAccountNames {
-  portfolios: readonly Pick<Portfolio, "id" | "name" | "brokerAccountId" | "brokerInstanceId">[];
+  portfolios: readonly Portfolio[];
   /** Accounts each broker profile reported, by profile id. */
   brokerAccounts?: Readonly<Record<string, readonly Pick<BrokerAccount, "accountId" | "name">[]>>;
   brokerInstances?: readonly Pick<BrokerInstanceConfig, "id" | "label">[];
@@ -190,22 +219,20 @@ function overviewTrailingIncome(statements: OverviewStatements, fundamentals: Ti
   if (!listingOwnsSeries(statements) || trailing.aggregation?.kind === "annual-plus-interim" && !listingOwnsRow(statements.statementScope, trailing)) {
     return { difference: ["Different scope from Financials", "Different scope"] };
   }
-  const summaryEnd = fundamentals?.trailingPeriodEnd;
-  if (summaryEnd && summaryEnd !== end) {
-    return { difference: ["Different period from Financials", "Different period"] };
-  }
-  if (!summaryEnd && statements.quarterlyStatements.some((quarter) => quarter.date > end)) {
-    return { difference: ["Overview period unverified", "Period unverified"] };
-  }
+  // An undated summary is Financials' TTM, dated, even with a newer quarter on file that is not in yet: NVDA's
+  // undated 361.81B revenue sat beside Financials' 303.0B TTM to Q2 FY27, Q3 FY27 then only its EPS.
   const reportingCurrency = financialStatementCurrency(statements, [trailing])?.trim();
-  if (!currency || !reportingCurrency || currency !== reportingCurrency || fundamentals?.ttmConversion) {
+  const conversion = fundamentals?.ttmConversion;
+  const rate = currency && currency === reportingCurrency ? 1
+    : currency && reportingCurrency && conversion?.from === reportingCurrency && finite(conversion.rate) && conversion.rate > 0 ? conversion.rate : null;
+  if (rate === null) {
     return { difference: ["Different currency basis from Financials", "Currency basis differs"] };
   }
   const { totalRevenue, netIncome, operatingIncome } = trailing;
   if (!finite(totalRevenue) || !finite(netIncome) || hasStatementGap(trailing, "totalRevenue") || hasStatementGap(trailing, "netIncome")) {
     return { difference: ["Financials TTM income incomplete", "Incomplete TTM"] };
   }
-  return { income: { end, revenue: totalRevenue, netIncome, profitMargin: revenueMargin(netIncome, totalRevenue),
+  return { income: { end, revenue: totalRevenue * rate, netIncome: netIncome * rate, profitMargin: revenueMargin(netIncome, totalRevenue),
     operatingMargin: hasStatementGap(trailing, "operatingIncome") ? undefined : revenueMargin(operatingIncome, totalRevenue) } };
 }
 
@@ -222,7 +249,7 @@ export function buildOverviewStats({
   nextEarnings,
   depositaryReceipt = false,
   depositaryPair = null,
-  ahPair = null,
+  ahPairs = [],
   cedearRatio = null,
   boardLot = null,
   today,
@@ -249,10 +276,11 @@ export function buildOverviewStats({
   /** The receipt pair the listing is a side of, as Gloom Cloud serves it; `receiptSide` when the listing is the receipt. */
   depositaryPair?: { pair: DepositaryPair; receiptSide: boolean } | null;
   /**
-   * An A+H company's other line (`useAhPair`): the A share on the H line's DES, the H share on the A line's, with
-   * the H price over the A price at spot. The row opens that line's DES.
+   * Peer share-class lines of a China multi-class issuer (`useAhPair`): A, H,
+   * and CEINEX D shares with their spot premium/discount. Each row opens the
+   * Cross-Listings tab (or that peer listing's DES).
    */
-  ahPair?: { other: string; side: "h" | "a"; premiumPercent: number | null } | null;
+  ahPairs?: readonly { label: "A Share" | "H Share" | "D Share"; other: string; basis: "H" | "D"; premiumPercent: number | null }[];
   /** A Buenos Aires CEDEAR's ratio in its company's shares, as Gloom Cloud serves it. */
   cedearRatio?: CedearRatio | null;
   /** The shares one lot of the listing trades in, as its exchange states it (an HKEX or SGX line). */
@@ -308,11 +336,17 @@ export function buildOverviewStats({
   const capitalization = regularSessionMarketCapitalization({ quote, fundamentals })
     ?? (coin?.marketCap == null ? null : { value: coin.marketCap, currency: "USD" });
   if (capitalization) {
+    const detail = inBase(capitalization.value, capitalization.currency);
     stats.push({
       label: "Market Cap",
       value: formatCompactCurrency(capitalization.value, capitalization.currency, { fixedDecimals: true }),
-      detail: inBase(capitalization.value, capitalization.currency),
+      detail,
+      ...(detail ? { convertedDetail: true } : {}),
     });
+  } else {
+    // A cap Gloom Cloud withheld says why where it would be: a receipt priced as the company's ordinary shares.
+    const withheld = withheldMarketCap(fundamentals);
+    if (withheld) stats.push({ label: "Market Cap", value: "—", detail: withheld.gap });
   }
   if (coin?.circulatingSupply != null) stats.push({ label: "Circ Supply", value: formatCompact(coin.circulatingSupply) });
   if (coin?.maxSupply != null) stats.push({ label: "Max Supply", value: formatCompact(coin.maxSupply) });
@@ -323,10 +357,15 @@ export function buildOverviewStats({
     stats.push({
       label: "Shares Out",
       value: formatCompact(fundamentals.sharesOutstanding),
-      ...(depositaryReceipt ? { detail: ["ADR equivalent", "in ADRs"] } : counted(fundamentals.sharesOutstandingAsOf)),
+      // A receipt's count is in receipts, unless its cap was withheld for being on the company's ordinary shares.
+      ...(depositaryReceipt
+        ? { detail: fundamentals.marketCapUnavailable === "receipt-priced-as-ordinary" ? ["ordinary shares", "ordinaries"] : ["ADR equivalent", "in ADRs"] }
+        : counted(fundamentals.sharesOutstandingAsOf)),
     });
   }
-  if (finite(fundamentals?.floatShares) && fundamentals.floatShares > 0) {
+  // A float on another count than the shares outstanding is left out, and Short Float with it (implausibleFloatNote).
+  const floatShown = !implausibleFloatNote(fundamentals);
+  if (finite(fundamentals?.floatShares) && fundamentals.floatShares > 0 && floatShown) {
     stats.push({ label: "Float", value: formatCompact(fundamentals.floatShares), ...counted(fundamentals.floatSharesAsOf) });
   }
   // The shares one lot trades in, which an order on the venue is sized by.
@@ -341,14 +380,14 @@ export function buildOverviewStats({
       ? { label: "ADR Ratio", value: `1:${count}`, detail: [adrRatioText(pair.ratio, pair.ordinary[0])!, `${count} sh per ADR`], link: ADR_PAIR }
       : { label: "ADR", value: pair.receipt, detail: [`1 ADR = ${count} of these shares`, `1:${count}`], link: ADR_PAIR });
   }
-  // An A+H company's other line, and the H price over the A price at spot, as ADR vs Home shows them; the row opens that line.
-  if (ahPair) {
-    const premium = ahPair.premiumPercent == null ? null : premiumText(ahPair.premiumPercent);
+  // Peer share classes of a China A/H/D issuer with spot discount/premium; each row opens that line's DES.
+  for (const peer of ahPairs) {
+    const premium = peer.premiumPercent == null ? null : premiumText(peer.premiumPercent);
     stats.push({
-      label: ahPair.side === "h" ? "A Share" : "H Share",
-      value: ahPair.other,
-      ...(premium ? { detail: [`H ${premium} at spot`, `H ${premium.replace(/ (?:premium|discount|at par)$/, "")}`] } : {}),
-      opens: ahPair.other,
+      label: peer.label,
+      value: peer.other,
+      ...(premium ? { detail: [`${peer.basis} ${premium} at spot`, `${peer.basis} ${premium.replace(/ (?:premium|discount|at par)$/, "")}`] } : {}),
+      opens: peer.other,
     });
   }
   if (cedearRatio) {
@@ -358,7 +397,9 @@ export function buildOverviewStats({
   }
   const trailingPE = liveTrailingPE(quote, fundamentals);
   if (trailingPE != null) {
-    stats.push({ label: trailingEpsYear ? `P/E ${trailingEpsYear}` : "P/E (TTM)", value: formatPriceEarnings(trailingPE) });
+    const reason = fundamentals?.notMeaningful?.trailingPE;
+    stats.push({ label: trailingEpsYear ? `P/E ${trailingEpsYear}` : "P/E (TTM)", value: formatPriceEarnings(trailingPE),
+      ...(reason ? { detail: [reason, "basis unavailable"] } : {}) });
   }
   // Next fiscal year's consensus, and the year it is for: N/M over a loss, a dash when there is none.
   const forwardPE = liveForwardPE(quote, fundamentals);
@@ -426,11 +467,15 @@ export function buildOverviewStats({
     const end = income?.end ?? fundamentals?.trailingPeriodEnd;
     const revenue = money(revenueValue);
     const through = end && ISO_DATE.test(end) && !revenue.detail ? [formatDay(end), formatDay(end, "no-year")] : null;
-    stats.push({ label: "Revenue", ...revenue, ...(through ? { detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] } : {}) });
+    stats.push({ label: "Revenue", ...revenue, ...(through ? { detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] }
+      : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] }
+        // A figure Financials' TTM does not back says why, as the net income under it does.
+        : !revenue.detail && difference ? { detail: difference } : {}) });
   }
   if (netIncome != null) {
     const net = money(netIncome);
-    stats.push({ label: "Net Income", ...net, ...(!net.detail && difference ? { detail: difference } : {}) });
+    stats.push({ label: "Net Income", ...net, ...(!incomeCurrency && !(income?.end ?? fundamentals?.trailingPeriodEnd)
+      ? { detail: ["currency and period unsourced", "basis unsourced"] } : !net.detail && difference ? { detail: difference } : {}) });
   }
   if (fundamentals?.freeCashFlow != null) {
     const currency = (fundamentals.freeCashFlowCurrency === undefined ? fundamentals.financialCurrency : fundamentals.freeCashFlowCurrency)?.trim();
@@ -471,18 +516,29 @@ export function buildOverviewStats({
     const minority = (check?.minorityAndPreferred ?? 0) > 0 ? " + minority" : "";
     const leases = enterpriseValue.bridge?.leases ?? check?.leases ?? 0;
     const computedDetail = leases > 0 ? "computed" : [`cap + debt - cash${minority}`, "computed"];
+    // An insurer's: its investment book is not netted as cash.
+    const reached = enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
+      ? computedDetail
+      : check?.investmentsKept ? ["investments in", "inv. in"] : undefined;
+    const converted = inBase(enterpriseValue.value, enterpriseValue.currency);
+    // The base currency's figure first, as Market Cap's beside it, then how it was reached: GOOGL for a EUR reader
+    // read "3.51T USD computed" with no EUR figure. Every form keeps the figure, so the rate note stays with it, and
+    // "calc." keeps both in a 1280 px report's column.
+    const reachedForms = typeof reached === "string" ? [reached] : reached ?? [];
+    const besideBase = reachedForms.at(-1) === "computed" ? [...reachedForms, "calc."] : reachedForms;
+    const detail = converted && besideBase.length
+      ? [...besideBase.map((form) => `${converted}${form.includes(" ") ? " ·" : ""} ${form}`), converted]
+      : converted ?? reached;
     stats.push({
       label: "EV",
       value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency),
-      // An insurer's: its investment book is not netted as cash. How it was reached comes before the base figure.
-      detail: enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
-        ? computedDetail
-        : check?.investmentsKept ? ["investments in", "inv. in"] : inBase(enterpriseValue.value, enterpriseValue.currency),
+      detail,
+      ...(converted ? { convertedDetail: true } : {}),
     });
   } else if (fundamentals?.unavailableFields?.includes("enterpriseValue")) {
     stats.push({ label: "EV", value: MISSING_VALUE });
   }
-  if (finite(fundamentals?.shortPercentOfFloat)) {
+  if (finite(fundamentals?.shortPercentOfFloat) && floatShown) {
     stats.push({
       label: "Short Float",
       value: formatLevelPercent(fundamentals.shortPercentOfFloat),
@@ -532,12 +588,15 @@ export function buildProfileFields({
   return fields;
 }
 
+/** The cells Avg and Mark take in a positions table with no room for the whole prices. */
+const COMPACT_PRICE_WIDTH = 9;
+
 export function buildPositionRows({
   ticker,
   quote,
   quoteCurrency,
   baseCurrency,
-  toBase,
+  convert,
   purchaseDateFx,
   accountNames = NO_ACCOUNT_NAMES,
 }: {
@@ -545,20 +604,26 @@ export function buildPositionRows({
   quote: Quote | undefined;
   quoteCurrency: string;
   baseCurrency: string;
-  toBase: CurrencyConverter;
-  purchaseDateFx?: PurchaseDateCostFx;
+  convert: (value: number, from: string, into: string) => number;
+  purchaseDateFx?: ReadonlyMap<string, PurchaseDateCostFx>;
   accountNames?: PositionAccountNames;
 }): PositionTableRow[] {
-  const valuedTicker = purchaseDateFx ? withPurchaseDateCostFx([ticker], purchaseDateFx, baseCurrency)[0]! : ticker;
-  return valuedTicker.metadata.positions.filter((position) => position.shares !== 0).map((position) => {
+  const portfolios = new Map(accountNames.portfolios?.map((portfolio) => [portfolio.id, portfolio]));
+  return ticker.metadata.positions.filter((position) => position.shares !== 0).map((lot) => {
+    const currency = resolvePortfolioTotalsCurrency(portfolios.get(lot.portfolio), baseCurrency);
+    const single = { ...ticker, metadata: { ...ticker.metadata, positions: [lot] } };
+    const rates = purchaseDateFx?.get(currency);
+    const valued = rates ? withPurchaseDateCostFx([single], rates, currency)[0]! : single;
+    const position = valued.metadata.positions[0]!;
+    const toPortfolio = (value: number, from: string) => convert(value, from, currency);
     const positionCurrency = getPortfolioPositionMetrics(
-      { ...ticker, metadata: { ...ticker.metadata, positions: [position] } }, undefined, quoteCurrency, undefined, quote,
+      valued, undefined, quoteCurrency, undefined, quote,
     ).positionCurrency;
     const metrics = getPortfolioPositionMetrics(
-      { ...ticker, metadata: { ...ticker.metadata, positions: [position] } },
+      valued,
       undefined,
       quoteCurrency,
-      { currency: baseCurrency, convert: toBase },
+      { currency, convert: toPortfolio },
       quote,
     );
     const activeQuote = getPortfolioQuoteDisplay(metrics, quote);
@@ -568,36 +633,42 @@ export function buildPositionRows({
     const hasBrokerMark = metrics.brokerMarkPrice != null && Number.isFinite(metrics.brokerMarkPrice);
     const fallbackMarkPrice = currentPrice ?? (hasBrokerMark ? position.markPrice : undefined);
     const fallbackMarkCurrency = currentPrice != null ? quoteCurrency : positionCurrency;
-    const marketValueBase = resolvePortfolioMarketValue(metrics, currentPrice != null ? toBase(currentPrice, quoteCurrency) : null)?.gross ?? null;
+    const marketValueBase = resolvePortfolioMarketValue(metrics, currentPrice != null ? toPortfolio(currentPrice, quoteCurrency) : null)?.gross ?? null;
     const selectedPnl = resolvePortfolioPositionPnl(metrics,
-      currentPrice != null ? toBase(currentPrice, quoteCurrency) : null);
+      currentPrice != null ? toPortfolio(currentPrice, quoteCurrency) : null);
     const pnlValue = selectedPnl.value;
     const percent = portfolioPnlPercent(pnlValue, costBasisBase != null ? Math.abs(costBasisBase) : Number.NaN);
     const returnPercent = percent === null ? MISSING_VALUE : formatPercentRaw(percent);
     const unit = metrics.priceBasis === "percent-of-par" ? "" : ticker.metadata.assetCategory === "BOND" ? " units" : metrics.multiplierHint > 1 ? " ct" : " sh";
-
-    return {
-      account: positionAccountLabel(position, accountNames),
-      qty: `${formatMarketQuantity(metrics.totalShares, { assetCategory: ticker.metadata.assetCategory, multiplier: position.multiplier, priceBasis: metrics.priceBasis, quantityCurrency: positionCurrency, maxWidth: metrics.priceBasis === "percent-of-par" ? 11 : undefined })}${unit}`,
-      quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : undefined,
-      // Avg and Mark sit side by side, so both keep the currency's minor unit ($118.40 beside $224.36).
+    // Avg and Mark sit side by side, so both keep the currency's minor unit ($118.40 beside $224.36), whole as the
+    // header prints the price (NGN1,323.00) unless fitted to `maxWidth`.
+    const prices = (maxWidth: number | undefined) => ({
       avg: formatMarketCostWithCurrency(position.avgCost, positionCurrency, withCurrencyMinorDigits({
         assetCategory: ticker.metadata.assetCategory,
         multiplier: position.multiplier,
         priceBasis: metrics.priceBasis,
-        maxWidth: 9,
+        maxWidth,
       }, positionCurrency)),
       mark: fallbackMarkPrice != null && Number.isFinite(fallbackMarkPrice)
         ? formatMarketPriceWithCurrency(fallbackMarkPrice, fallbackMarkCurrency, withCurrencyMinorDigits({
             assetCategory: ticker.metadata.assetCategory,
             multiplier: position.multiplier,
             priceBasis: currentPrice != null ? quote?.priceBasis : metrics.priceBasis,
-            maxWidth: 9,
+            maxWidth,
           }, fallbackMarkCurrency))
         : MISSING_VALUE,
-      cost: costBasisBase != null ? formatCurrency(costBasisBase, baseCurrency) : MISSING_VALUE,
-      value: marketValueBase != null ? formatCurrency(marketValueBase, baseCurrency) : MISSING_VALUE,
-      pnl: pnlValue != null ? `${pnlValue >= 0 ? "+" : ""}${formatCurrency(pnlValue, baseCurrency)}` : MISSING_VALUE,
+    });
+
+    return {
+      account: positionAccountLabel(position, accountNames),
+      qty: `${formatMarketQuantity(metrics.totalShares, { assetCategory: ticker.metadata.assetCategory, multiplier: position.multiplier, priceBasis: metrics.priceBasis, quantityCurrency: positionCurrency, maxWidth: metrics.priceBasis === "percent-of-par" ? 11 : undefined })}${unit}`,
+      quantityUnit: metrics.priceBasis === "percent-of-par" ? "face" : undefined,
+      ...prices(undefined),
+      // Fitted to nine cells for a table with no room for the whole prices.
+      compact: prices(COMPACT_PRICE_WIDTH),
+      cost: costBasisBase != null ? formatCurrency(costBasisBase, currency) : MISSING_VALUE,
+      value: marketValueBase != null ? formatCurrency(marketValueBase, currency) : MISSING_VALUE,
+      pnl: pnlValue != null ? `${pnlValue >= 0 ? "+" : ""}${formatCurrency(pnlValue, currency)}` : MISSING_VALUE,
       ret: returnPercent,
       pnlValue,
       pnlBasis: selectedPnl.basis,

@@ -10,6 +10,7 @@ import { isPlainKey } from "../../../utils/keyboard";
 import { counterpartyKind, disclosedValue, disclosureText, dollars, isTaggedFact, nativeValue, periodText, relationshipLabel, ROLE_COLORS, shareParts, sourceLabel, sourceValueLabel, sourceValueText } from "./model";
 import { canShowQuote, corroborationLabel, evidenceDate, evidenceLabel, isUnconfirmed, tierLabel } from "./trust";
 import { DisclosureQuote } from "./disclosure-quote";
+import { supplyDisplayName } from "./graph-model";
 
 function SourceGloss({ text, width }: { text: string; width: number }) {
   const colors = useThemeColors();
@@ -32,11 +33,14 @@ export function SupplyVerification({ row }: { row: SupplyRow }) {
   </>;
 }
 
-/** Source history shares quoting rights and native values; Path supplies its scoped keyboard action. */
-export function SupplySources({ row, width, onOpenSource }: { row: SupplyRow; width: number; onOpenSource?: (url: string) => void }) {
-  const sourceLink = (url: string, label: string, compactLabel = label) => onOpenSource
+/**
+ * Source history shares quoting rights and native values. `onOpenSource` opens a link: an SEC filing in the SEC pane, any
+ * other page in the browser. Path draws it as its scoped keyboard action (`sourceButtons`), the table as links.
+ */
+export function SupplySources({ row, width, onOpenSource, sourceButtons = false }: { row: SupplyRow; width: number; onOpenSource: (url: string) => void; sourceButtons?: boolean }) {
+  const sourceLink = (url: string, label: string, compactLabel = label) => sourceButtons
     ? <Box flexDirection="row"><Button variant="plain" compact flush label={compactLabel} onPress={() => onOpenSource(url)} /></Box>
-    : <ExternalLink url={url} label={label} />;
+    : <ExternalLink url={url} label={label} onOpen={onOpenSource} />;
   return <>
     {row.evidence?.length ? [...row.evidence].sort((a, b) => Number(b.status === "active") - Number(a.status === "active") || a.tier - b.tier || b.publishedAt.localeCompare(a.publishedAt)).map((item) =>
       <Section key={item.id} title={item.title || item.publisher} width={Math.max(1, width - 2)}>
@@ -58,7 +62,7 @@ export function SupplySources({ row, width, onOpenSource }: { row: SupplyRow; wi
   </>;
 }
 
-export function RowEvidence({ row, focusId, width, height, focused }: { row: SupplyRow; focusId?: string; width: number; height: number; focused: boolean }) {
+export function RowEvidence({ row, focusId, width, height, focused, onOpenSource }: { row: SupplyRow; focusId?: string; width: number; height: number; focused: boolean; onOpenSource: (url: string) => void }) {
   const desktop = !!useUiCapabilities().nativePaneChrome;
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   useShortcut((event) => {
@@ -85,13 +89,13 @@ export function RowEvidence({ row, focusId, width, height, focused }: { row: Sup
       <Box flexDirection="column" paddingX={desktop ? 0 : 1} paddingTop={1}>
         <Box flexDirection="row" gap={1}><Badge tone={isUnconfirmed(row) ? "neutral" : "accent"} label={evidenceLabel(row)} />
           {row.leadStatus === "verified" ? <Badge tone="positive" label="Verified" /> : null}</Box>
-        <KeyValueRow label="Reporting company" value={row.reportingEntity.name} labelWidth={20} />
+        <KeyValueRow label="Reporting company" value={supplyDisplayName(row.reportingEntity.name)} labelWidth={20} />
         <KeyValueRow label="Relationship" value={`${relationshipLabel(row)} · ${row.direction === "in" ? "inbound" : row.direction === "out" ? "outbound" : "mutual"}`} color={ROLE_COLORS[row.role]} labelWidth={20} />
         {kind !== "company" ? <KeyValueRow label="Counterparty type" value={kind === "group" ? row.entityScope === "group" ? "Named corporate group" : "Aggregate concentration group" : "Undisclosed by the filer"} labelWidth={20} /> : null}
         {row.entityScope === "group" && !row.counterparty.aggregate ? <KeyValueRow label="Metric scope" value="Corporate group" labelWidth={20} /> : null}
         {native && row.usd !== null ? <KeyValueRow label="USD amount" value={dollars(row)} labelWidth={20} /> : null}
         <SupplyVerification row={row} />
-        <SupplySources row={row} width={width} />
+        <SupplySources row={row} width={width} onOpenSource={onOpenSource} />
       </Box>
     </DetailScrollBody>
   </Box>;

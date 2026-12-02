@@ -21,6 +21,8 @@ bun run desktop:dev   # desktop app
 
 Electrobun 2 keeps its SDK out of `node_modules`: `bun run desktop:sync` downloads the pinned release's into `.hutch/devkit` and applies our patch over it (`patches/electrobun-devkit@*.patch`). The desktop app, `bun run typecheck` and `bun test` read it from there. Run it again after `bun install` brings a new Electrobun version.
 
+On a Mac the desktop build also compiles one C file with `clang` from the Xcode Command Line Tools: the handler for `gloomberb://` links (`src/renderers/electrobun/native/url-open-relay.c`), which copies each link before Electrobun's native code frees it. A dev build without `clang` only warns, and a link that starts that build then arrives unreadable; a canary or stable build fails.
+
 CI runs `bun run desktop:sync:pinned` instead, which works the same way but runs no toolchain archive (Hutch, Bun, Cottontail, Electrobun's core and Chromium) whose sha256 is not in `scripts/electrobun-toolchain.json`, for the machines CI builds on: macOS on Arm, Linux x64, and Windows x64 and Arm. A bump of `electrobun` comes with new pins: run `bun scripts/electrobun-toolchain.ts pin` and commit the file it rewrites.
 
 Both use your real profile (`~/.gloomberb`, or the XDG folders on a Linux install that never had one). To develop against a throwaway profile, point `GLOOMBERB_HOME` somewhere else:
@@ -127,7 +129,7 @@ A promise must be handled: awaited, returned, ended with `.catch(handler)` or `.
 
 ### In-memory caches
 
-A built-in plugin that keeps loaded data in memory for a while uses `createTtlCache` (`src/data/ttl-cache.ts`): one rule for a fresh value, a load already out, a forced reload and a failed load, instead of a `Map` of timestamped entries with its own TTL constant. Data that must survive a restart, or fall back to the saved copy when a refresh fails, uses `createPluginCache`. `src/architecture/ttl-caches.test.ts` fails on a new hand-rolled cache in `src/plugins/builtin/`; a site that is not a cache of loaded data is listed with its reason in `src/architecture/ttl-caches-allowlist.json`.
+A built-in plugin that keeps loaded data in memory for a while uses `createTtlCache` (`src/data/ttl-cache.ts`): one rule for a fresh value, a load already out, a forced reload and a failed load, instead of a `Map` of timestamped entries with its own TTL constant. A cache whose keys are open-ended (one per ticker a reader opens) sets `maxEntries`, and `dropExpired` where its values are never read stale. Data that must survive a restart, or fall back to the saved copy when a refresh fails, uses `createPluginCache`. `src/architecture/ttl-caches.test.ts` fails on a new hand-rolled cache in `src/plugins/builtin/`; a site that is not a cache of loaded data is listed with its reason in `src/architecture/ttl-caches-allowlist.json`.
 
 ### One component for every renderer
 
@@ -141,7 +143,7 @@ Basic UI must use the shared kit: actions, selectable and expandable rows, field
 
 [PLUGINS.md](PLUGINS.md) is the guide to building a plugin and its APIs. [docs/pane-conventions.md](docs/pane-conventions.md) covers how a pane is put together: where actions, status and warnings go, detail stacks, load-more lists, tabs, forms, reserved keys, and a checklist for a new pane. The rules that come up most in review:
 
-- The pane footer shows what changes (loading, error, live or delayed, stale, auth state) and the pane's action keys. No fixed labels, row counts or generic keyboard hints there, and no button rows in the body.
+- The pane footer shows what changes (loading, error, stale, auth state), whose data it is when it is not Gloom Cloud's, its date when it is not today's, the delay clock and anything else that leads to Pro, and the pane's action keys. No Gloom Cloud, load ages, live or real-time words, fixed labels, row counts or generic keyboard hints there, and no button rows in the body. [What a footer says](docs/pane-conventions.md#what-a-footer-says) has the full rule.
 - Never show internal provider or source identifiers in a pane (`provider:*`, raw feed names). Say what the data is instead: real-time, 15m delayed, settlement, as of a date. Gloom Cloud is the public market-data service.
 - Say each thing once. When a pane title or detail header names the item, the body starts with metadata or content.
 - Methodology, model assumptions and usage explanations go in `docs/`, not in always-visible pane text or new info buttons. Units, source dates and active data failures stay in context.

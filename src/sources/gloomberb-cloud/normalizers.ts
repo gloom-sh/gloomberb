@@ -28,7 +28,8 @@ import { zonedDateTimeParts, zonedWallClockToUtcMs } from "../../utils/zoned-dat
 import { createProviderMiss } from "../provider-errors";
 import { parseOptionTicker } from "../../utils/options";
 import { reconcileQuoteDayRange } from "../../market-data/quotes/day-range";
-import { redactUnavailableFundamentals } from "../../utils/fundamentals";
+import { withVerifiedIndexClose } from "../../market-data/quotes/freshness";
+import { redactUnavailableFundamentals, withReceiptCapGuarded } from "../../utils/fundamentals";
 import { readWithdrawnObservations } from "../../utils/statement-gaps";
 import { isBankOrInsurerIndustry, withStatementEbitda } from "../../utils/ebitda";
 import { parseListingDelisting } from "../../market-data/quotes/delisting";
@@ -119,7 +120,8 @@ export function mapQuote(
     const price = normalizePriceValueByDivisor(value, divisor);
     return index && price != null && price <= 0 ? undefined : price;
   };
-  return withoutUndefinedFields(reconcileQuoteDayRange({
+  // A stale flag on a close the service could not place (Cboe's early close, a close on a venue it keeps no hours for) is dropped.
+  return withVerifiedIndexClose(withoutUndefinedFields(reconcileQuoteDayRange({
     ...quote,
     retrievedAt: serviceRetrievedAt(quote.retrievedAt),
     delisting: parseListingDelisting(quote.delisting),
@@ -152,6 +154,8 @@ export function mapQuote(
     rangeWidened: quote.rangeWidened === true ? true : undefined,
     // No live quote: the close of the latest daily bar of this session.
     dailyClose: readDailyClose(quote.dailyClose),
+    // Nothing traded: the price is the venue's nominal close of this session.
+    nominalPrice: readNominalPrice(quote.nominalPrice),
     bid: normalizePriceValueByDivisor(quote.bid, divisor),
     ask: normalizePriceValueByDivisor(quote.ask, divisor),
     // The book's own stamp, only beside a book: never borrowed from the trade.
@@ -215,13 +219,26 @@ export function mapQuote(
           },
         }
       : quote.provenance,
-  }));
+  })));
 }
 
 /** A daily close's session, an exchange-local `YYYY-MM-DD`; anything else is no daily close. */
 function readDailyClose(value: unknown): Quote["dailyClose"] {
   const session = value && typeof value === "object" ? (value as { session?: unknown }).session : undefined;
   return typeof session === "string" && /^\d{4}-\d{2}-\d{2}$/.test(session) ? { session } : undefined;
+}
+
+/**
+ * A nominal price's session and the last session traded in, exchange-local
+ * `YYYY-MM-DD` dates (`lastTraded` null when the bars reach back to none);
+ * anything else is no nominal price.
+ */
+function readNominalPrice(value: unknown): Quote["nominalPrice"] {
+  if (!value || typeof value !== "object") return undefined;
+  const { session, lastTraded } = value as { session?: unknown; lastTraded?: unknown };
+  const day = (text: unknown): text is string => typeof text === "string" && /^\d{4}-\d{2}-\d{2}$/.test(text);
+  if (!day(session) || !(lastTraded === null || day(lastTraded))) return undefined;
+  return { session, lastTraded };
 }
 
 /**
@@ -385,7 +402,7 @@ export function mapCloudFinancials(
   const exchange = rawQuote?.listingExchangeName ?? rawQuote?.exchangeName ?? "";
   const coin = isRoundTheClockCoin(rawQuote?.symbol, exchange);
   const derive = !isBankOrInsurerIndustry(financials.profile?.industry);
-  return captureScopedEarnings({
+  return withReceiptCapGuarded(captureScopedEarnings({
     quote,
     quoteMetadata: financials.quoteMetadata,
     quoteContributions: financials.quoteContributions,
@@ -394,6 +411,7 @@ export function mapCloudFinancials(
     fundamentals: mapCloudFundamentals(financials.fundamentals),
     financialCurrency: financials.financialCurrency,
     statementHistory: financials.statementHistory,
+    ...(financials.filedStatementsPending === true ? { filedStatementsPending: true as const } : {}),
     ...(financials.statementScope ? { statementScope: financials.statementScope } : {}),
     ...(financials.statementReview ? { statementReview: financials.statementReview } : {}),
     annualStatements: (financials.annualStatements ?? []).map((row) => mapCloudStatement(row, derive)),
@@ -409,7 +427,7 @@ export function mapCloudFinancials(
         : mapPricePoint(point as unknown as CloudPricePointPayload, divisor, exchange, coin),
     ),
     ...(financials.epsEstimates ? { epsEstimates: financials.epsEstimates } : {}),
-  });
+  }));
 }
 
 /**

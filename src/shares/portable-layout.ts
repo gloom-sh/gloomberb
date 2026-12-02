@@ -8,6 +8,7 @@ import {
   type DockLayoutNode,
   type LayoutConfig,
   type PaneBinding,
+  type PaneInstanceConfig,
 } from "../types/config";
 import type {
   PaneDef,
@@ -559,6 +560,18 @@ function publishableBinding(binding: PaneBinding | undefined, ids: ReadonlyMap<s
   return symbol ? { kind: "fixed", symbol } : { kind: "none" };
 }
 
+/**
+ * A pane's state as it leaves the device, in a share and in what Ask Gloom is
+ * told about the pane: rewritten by the pane's `prepareState` (ERN's Names
+ * drops one of the person's lists). Private names are dropped after this.
+ */
+export function portablePaneState(
+  def: Pick<PaneDef, "portableShare"> | undefined,
+  state: Readonly<Record<string, unknown>> | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  return state && def?.portableShare?.prepareState ? def.portableShare.prepareState(state) : state;
+}
+
 export interface PublishableLayoutContext {
   /** Local ticker records, so panes can pin listings the receiver cannot look up. */
   tickers?: ReadonlyMap<string, TickerRecord>;
@@ -567,6 +580,23 @@ export interface PublishableLayoutContext {
 }
 
 const NO_TICKERS: ReadonlyMap<string, TickerRecord> = new Map();
+
+/**
+ * A pane's setup as it leaves the device, in a share and in what Ask Gloom is
+ * told about the pane: rewritten by the pane's `prepare` (the venue map drops
+ * the person's home area). Private names are dropped after this.
+ */
+export function portablePaneInstance(
+  def: Pick<PaneDef, "portableShare"> | undefined,
+  instance: PaneInstanceConfig,
+  context: PublishableLayoutContext = {},
+): PaneInstanceConfig {
+  if (!def?.portableShare?.prepare) return instance;
+  return def.portableShare.prepare(instance, {
+    tickers: context.tickers ?? NO_TICKERS,
+    ...(context.pinnedTime != null ? { pinnedTime: context.pinnedTime } : {}),
+  });
+}
 
 function publishableLayout(
   publicLayout: LayoutConfig,
@@ -581,16 +611,14 @@ function publishableLayout(
     const def = panes.get(sourceInstance.paneId);
     // Every publish runs it, a gallery layout with no ticker records too, so
     // what a pane drops on the way out (a chart's held moment) never leaves.
-    const instance = def?.portableShare?.prepare
-      ? def.portableShare.prepare(sourceInstance, { tickers: context.tickers ?? NO_TICKERS, ...(context.pinnedTime != null ? { pinnedTime: context.pinnedTime } : {}) })
-      : sourceInstance;
+    const instance = portablePaneInstance(def, sourceInstance, context);
     const privacy = def?.portableShare?.private;
     // A pane from a plugin this terminal lacks arrived already scrubbed by
     // whoever published it; keep its config through the generic filter so
     // publishing from here never drops a teammate's pane.
     const params = sanitizeRecord(instance.params, privacy?.params);
     const settings = sanitizeRecord(instance.settings, privacy?.settings);
-    const state = sanitizeRecord(paneState[sourceInstance.instanceId], privacy?.state);
+    const state = sanitizeRecord(portablePaneState(def, paneState[sourceInstance.instanceId]), privacy?.state);
     if (state) projectedState[instanceId] = state as PaneRuntimeState;
     const title = !privacy?.title ? instance.title?.trim() : undefined;
     return {

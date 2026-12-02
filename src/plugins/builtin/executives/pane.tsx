@@ -14,6 +14,7 @@ import {
   type PaneHint,
 } from "../../../components";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { useAsyncResource } from "../../../react/async-resource";
 import { usePaneStateValue } from "../../../state/app/context";
 import { colors, getChartIndicatorColor } from "../../../theme/colors";
@@ -22,7 +23,6 @@ import {
   ScrollBox,
   Text,
   TextAttributes,
-  useRendererHost,
   useUiCapabilities,
 } from "../../../ui";
 import { isPermanentClientError } from "../../../api-client/errors";
@@ -31,6 +31,7 @@ import { useCloudDisplayScope, usePlanAccess } from "../../../api-client/plan-ac
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useFilingYearReader } from "../shared/filing-year-reader";
 import { UpgradeLabel } from "../shared/locked-rows";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
 import { useBoundTicker, useIssuerListing } from "../shared/ticker-request";
 import { SplitBar } from "../../../components/ui/split-bar";
@@ -279,7 +280,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
   guard: ReadGuard;
 }) {
   const nativePaneChrome = useUiCapabilities().nativePaneChrome === true;
-  const rendererHost = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const openUpgrade = useCloudUpgradeAction("exec");
   const [selectedYear, setYear] = usePaneStateValue<number | null>("proxyYear", null);
   const scope = useCloudDisplayScope();
@@ -311,8 +312,8 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
   }, [list.reload, detail.reload, year]);
 
   const openFiling = useCallback(() => {
-    if (statement?.docUrl) void rendererHost.openExternal(statement.docUrl);
-  }, [rendererHost, statement]);
+    if (statement?.docUrl) openFilingLink(statement.docUrl, { symbol: ticker });
+  }, [openFilingLink, statement, ticker]);
   const { scrollRef, yearStrip, yearFilters, yearHint } = useFilingYearReader({
     years,
     year,
@@ -329,11 +330,12 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
   usePaneFooter(EXECUTIVES_PANE_ID, () => {
     const info: PaneFooterSegment[] = [];
     if (loading)
-      info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+      info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
     if (listError) info.push({ id: "list-error", parts: [{ text: `Proxy list: ${listError}`, tone: "warning" }] });
     if (statementError) info.push({ id: "statement-error", parts: [{ text: `${year} proxy: ${statementError}`, tone: "warning" }] });
     info.push(...savedCopyFooterInfo([list.data?.data ? list.data.savedAt : null, statement ? detail.data?.savedAt : null]));
     if (statement) {
+      info.push({ id: "source", capture: true, parts: [{ text: "SEC EDGAR", tone: "muted" }] });
       info.push({
         id: "filed",
         parts: [
@@ -359,6 +361,12 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
     statement.fiscalYearLabel ? `pay for ${statement.fiscalYearLabel.replace(/^Fiscal/, "fiscal")}` : null,
     statement.meetingDate ? `meeting ${formatFiled(statement.meetingDate)}` : null,
   ].filter(Boolean).join(" · ") : "";
+  useRemoteUiNode(statement && meta ? {
+    role: "report-notice", label: "Proxy period", getMetadata: () => ({ text: meta }),
+  } : null);
+  useRemoteUiNode(statement ? {
+    role: "report-freshness", label: "Proxy statement", getMetadata: () => ({ source: "SEC EDGAR", asOf: statement.filedAt }),
+  } : null);
   const bodyWidth = Math.max(12, width - 2);
   const proseWidth = Math.min(bodyWidth, READING_WIDTH);
 

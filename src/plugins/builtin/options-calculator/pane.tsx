@@ -29,6 +29,7 @@ import type { ResolvedSeries } from "../../../time-series/types";
 import { OptionQuoteContext, optionQuoteContextHeight } from "../options/quote-context";
 import { useCalculatorEvidence, CALCULATOR_IGNORED_DIVIDENDS_NOTICE, type CalculatorScreenshotSnapshot } from "./evidence";
 import { calculatorValuationText, chainIvText } from "./valuation";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const SIDE_OPTIONS = [
   { label: "Call", value: "call" },
@@ -284,12 +285,10 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
     info: [
       ...(problem ? [{ id: "input", parts: [{ text: problem, tone: "warning" as const }] }] : []),
       ...(implied.note ? [{ id: "iv", parts: [{ text: implied.note, tone: "warning" as const }] }] : []),
-      ...(surfaceSource && surfaceResource.loading ? [{ id: "loading", parts: [{ text: "loading surface", tone: "muted" as const }] }] : []),
-      ...(surfaceSource && surface?.asOf ? [{ id: "surface-asof", parts: [{ text: `surface · ${surface.asOf}`, tone: "muted" as const }] }] : []),
+      ...(surfaceSource && surfaceResource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading surface", tone: "muted" as const }] }] : []),
+      ...[surfaceSource ? timestampFooterSegment("surface-asof", "surface as of", surface?.asOf) : null].filter((segment) => segment !== null),
       ...(effectiveSteps && effectiveSteps !== (draft.steps ?? 400) ? [{ id: "refined", parts: [{ text: `tree refined to ${effectiveSteps} steps`, tone: "muted" as const }] }] : []),
-      ...(liveInputs ? [liveInputs.delayed
-        ? delayedFooterSegment({ id: "market", detail: "Delayed market inputs" })
-        : { id: "market", parts: [{ text: "real-time market", tone: "muted" as const }] }] : []),
+      ...(liveInputs?.delayed ? [delayedFooterSegment({ id: "market", detail: "Delayed market inputs" })] : []),
     ],
     hints: activeFieldId ? [] : [
       // Names the cell Enter or `e` edits, which the grid does not mark.

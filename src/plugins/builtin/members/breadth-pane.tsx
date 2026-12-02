@@ -1,7 +1,7 @@
 import { MISSING_VALUE } from "../../../utils/format";
 import { useCallback, useMemo } from "react";
 import type { BreadthDay } from "../../../api-client/members";
-import { ChartTableHeader, DataTableView, PaneStatusBody, QueryBar, useChartTableSelection, usePaneNoticeFooter, usePaneStatusFooter, type DataTableColumn } from "../../../components";
+import { ChartTableHeader, DataTableView, PaneStatusBody, QueryBar, useChartTableSelection, usePaneNoticeFooter, usePaneStatusFooter, type DataTableColumn, type PaneFooterSegment } from "../../../components";
 import { staticSeries } from "../../../components/chart/static/series";
 import { fitChartTableColumns } from "../../../components/chart-table/layout";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
@@ -46,10 +46,7 @@ export function Breadth({ fund, width, height, focused, active }: Pick<PaneProps
   useAutoRefresh(resource.updatedAt, () => { if (active && visible && !sessionOpen) resource.load(data?.basis === "intraday"); });
   usePaneRefreshKey(() => resource.reload(), { focused, enabled: active });
   usePaneStatusFooter({ registrationId: "members:breadth", loading: !!data && resource.loading,
-    stale: !!data && (data.stale || resource.data!.stale || !!resource.error), info: latest ? [
-      { id: "as-of", asOf: true, parts: [{ text: `${data?.basis === "intraday" ? data.access === "realtime" ? "live" : "15m delayed" : "close"} ${latest.date}`, tone: "muted" }] },
-      { id: "coverage", parts: [{ text: `A/D ${latest.advanceDeclineEligible}/${latest.memberCount}`, tone: latest.advanceDeclineEligible < latest.memberCount * 0.8 ? "warning" : "muted" }] },
-    ] : [] });
+    stale: !!data && (data.stale || resource.data!.stale || !!resource.error), info: latest ? breadthFooterInfo(data!, latest) : [] });
   usePaneNoticeFooter({ registrationId: "members:breadth-notices", focused, notices: [
     ...(resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : []),
     ...(latest && [latest.advanceDeclineEligible, latest.ma20.eligible, latest.ma50.eligible, latest.ma200.eligible, latest.highLowEligible].some(n => n < latest.memberCount * 0.8)
@@ -80,4 +77,20 @@ export function Breadth({ fund, width, height, focused, active }: Pick<PaneProps
           formatAxisValue: metric === "adLine" ? value => decimal(value, 0) : percent, remoteKind: "member-breadth", empty: "History is awaiting sufficient daily bars." }} />}
     />}
   </PaneStatusBody>;
+}
+
+/**
+ * The breadth footer: the delay for a free account's intraday read, the day
+ * when it is not today's (`close 2026-11-27`), and the A/D count only when
+ * some members could not be counted. A live read of today says nothing.
+ */
+function breadthFooterInfo(data: { basis?: string; access?: string }, latest: { date: string; advanceDeclineEligible: number; memberCount: number }): PaneFooterSegment[] {
+  const today = latest.date === new Date().toISOString().slice(0, 10);
+  const lead = data.basis === "intraday" ? data.access === "realtime" ? "" : "15m delayed" : "close";
+  const text = [lead, today ? "" : latest.date].filter(Boolean).join(" ");
+  const partial = latest.advanceDeclineEligible < latest.memberCount;
+  return [
+    ...(text && !(today && lead === "close") ? [{ id: "as-of", asOf: true, parts: [{ text, tone: "muted" as const }] }] : []),
+    ...(partial ? [{ id: "coverage", parts: [{ text: `A/D ${latest.advanceDeclineEligible}/${latest.memberCount}`, tone: latest.advanceDeclineEligible < latest.memberCount * 0.8 ? "warning" as const : "muted" as const }] }] : []),
+  ];
 }

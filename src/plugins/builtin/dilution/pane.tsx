@@ -19,12 +19,12 @@ import { useAsyncResource } from "../../../react/async-resource";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
-import { Box, Text, TextAttributes, useRendererHost } from "../../../ui";
+import { Box, Text, TextAttributes } from "../../../ui";
 import { MISSING_VALUE } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
-import { logFailure } from "../../../utils/log-failure";
 import { usePluginAppActions } from "../../runtime";
 import { useCommandTab } from "../shared/command-tab";
+import { useOpenFilingLink } from "../shared/open-filing";
 import {
   buildCapacityBar,
   DILUTION_TAB_IDS,
@@ -46,7 +46,7 @@ export const DILUTION_PANE_ID = "equity-dilution";
 export const DILUTION_TEMPLATE_ID = "equity-dilution-pane";
 
 type ScannerMode = "form144" | "shelves" | "atm";
-type AccessionRow = { accession: string; sourceUrl: string };
+type AccessionRow = { accession: string; sourceUrl: string; symbol: string };
 const accessionOf = (row: { accession: string }) => row.accession;
 
 const SCANNER_OPTIONS: readonly { value: ScannerMode; label: string }[] = [
@@ -79,7 +79,7 @@ function renderForm144Cell(
 
 export function DilutionPane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
-  const host = useRendererHost();
+  const openFilingLink = useOpenFilingLink();
   const { symbol } = usePaneTickerIdentity();
   const { createPaneFromTemplate } = usePluginAppActions();
 
@@ -112,23 +112,24 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
     return planFilter === "plan" ? base.filter((r) => r.plan10b51Date != null) : base;
   }, [company?.form144, planFilter]);
 
-  const selectedSourceUrl = useMemo(() => {
+  const selectedSource = useMemo(() => {
     const activeRows: readonly AccessionRow[] | undefined =
       activeTab === "overview" ? company?.shelves
       : activeTab === "offerings" ? company?.offerings
       : activeTab === "form144" ? filteredCompany144
       : scannerMode === "form144" ? scan144Res.data?.rows
       : scanShelvesRes.data?.rows;
-    return (activeRows?.find((row) => row.accession === selectedId) ?? activeRows?.[0])?.sourceUrl ?? null;
+    return activeRows?.find((row) => row.accession === selectedId) ?? activeRows?.[0] ?? null;
   }, [activeTab, company, filteredCompany144, scan144Res.data, scanShelvesRes.data, scannerMode, selectedId]);
 
   const openTickerDilution = useCallback((sym: string) => {
     createPaneFromTemplate(DILUTION_TEMPLATE_ID, { symbol: sym });
   }, [createPaneFromTemplate]);
-  const openExternalFiling = useCallback((url: string) => {
-    void host.openExternal(url).catch(logFailure("equity-dilution", "open external filing failed"));
-  }, [host]);
-  const openFiling = useCallback(() => { if (selectedSourceUrl) openExternalFiling(selectedSourceUrl); }, [openExternalFiling, selectedSourceUrl]);
+  const openRowFiling = useCallback((row: AccessionRow) => {
+    openFilingLink(row.sourceUrl, { symbol: row.symbol, accession: row.accession });
+  }, [openFilingLink]);
+  const selectedSourceUrl = selectedSource?.sourceUrl ?? null;
+  const openFiling = useCallback(() => { if (selectedSource) openRowFiling(selectedSource); }, [openRowFiling, selectedSource]);
 
   usePaneFooter(
     DILUTION_PANE_ID,
@@ -279,7 +280,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                     {...sharedTable<DilutionShelfRow>()}
                     columns={shelfCols}
                     items={company.shelves}
-                    onActivate={(row) => openExternalFiling(row.sourceUrl)}
+                    onActivate={openRowFiling}
                     emptyStateTitle="No SEC shelf registrations on record."
                     renderCell={(row, col): DataTableCell => {
                       switch (col.id) {
@@ -303,7 +304,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                   {...sharedTable<DilutionOfferingRow>()}
                   columns={offCols}
                   items={company.offerings}
-                  onActivate={(row) => openExternalFiling(row.sourceUrl)}
+                  onActivate={openRowFiling}
                   emptyStateTitle={`No 424B5/424B7 offerings recorded for ${company.symbol}.`}
                   renderCell={(row, col): DataTableCell => {
                     switch (col.id) {
@@ -332,7 +333,7 @@ export function DilutionPane({ width, height, focused }: PaneProps) {
                     {...sharedTable<DilutionForm144Row>()}
                     columns={f144Cols}
                     items={filteredCompany144}
-                    onActivate={(row) => openExternalFiling(row.sourceUrl)}
+                    onActivate={openRowFiling}
                     emptyStateTitle={`No Form 144 notices on record for ${company.symbol}.`}
                     renderCell={(row, col) => renderForm144Cell(row, col, colors, true)}
                   />

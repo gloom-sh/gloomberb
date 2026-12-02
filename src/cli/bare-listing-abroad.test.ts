@@ -1,13 +1,17 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { apiClient } from "../api-client";
+import type { ExchangeAnnouncementsPayload } from "../api-client/exchange-announcements";
 import { AppPersistence } from "../data/app-persistence";
 import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { TickerRepository } from "../data/ticker-repository";
 import { getLoadablePlugins } from "../plugins/catalog";
+import { latestFilingRows, localFilingRows } from "../plugins/builtin/sec/exchange-filings";
 import { noProviderError } from "../sources/provider-errors";
 import { resolveTickerOpenTarget } from "../tickers/open-target";
 import { createDefaultConfig } from "../types/config";
 import type { DataProvider } from "../types/data-provider";
 import type { InstrumentSearchResult } from "../types/instrument";
+import { formatExchangeReleaseDate } from "../utils/exchange-announcements";
 import { createTestCliContext } from "../test-support/cli-context";
 import { captureConsole } from "../test-support/console";
 import { createTestDataProvider, createTestFinancials, createTestQuote } from "../test-support/data-provider";
@@ -71,6 +75,53 @@ afterEach(() => {
   process.exitCode = 0;
 });
 
+test("exchange filings keep the publisher's date or instant across text, exports and the pane", async () => {
+  const day = "2026-11-27";
+  const url = "https://static.cninfo.com.cn/finalpage/2026-11-27/123.pdf";
+  const instant = "2026-11-27T00:00:00.000Z";
+  const filing = { headline: "Quarterly report", types: ["Filing"], priceSensitive: null, fileSize: null };
+  const payload: ExchangeAnnouncementsPayload = {
+    symbol: "000001", exchange: "SZSE", name: "Ping An Bank", page: "https://www.cninfo.com.cn/new/index", total: 3, retrievedAt: instant,
+    announcements: [
+      { ...filing, date: instant, headline: "Timed notice", documentKey: "timed", url: url.replace("123", "124") },
+      { ...filing, date: "2026-11-26T16:00:00.000Z", releaseDay: day, documentKey: "day", url },
+      { ...filing, date: "2026-11-25", dateBasis: "catalogue", headline: "Investor material", documentKey: "catalogue", url: url.replace("123", "125") },
+    ],
+  };
+  const request = spyOn(apiClient, "getCloudExchangeAnnouncements").mockResolvedValue(payload);
+  try {
+    const dataProvider = createTestDataProvider({
+      getQuote: async () => createTestQuote({ symbol: payload.symbol, name: payload.name!, listingExchangeName: "SZSE", exchangeName: "SZSE" }),
+      getSecFilings: async () => [],
+    });
+    const cli = createTestCliContext({ dataProvider });
+    await marketDataCliCommands.find(command => command.name === "filings")!.execute(["000001:SZSE"], cli.context);
+    const { result, options } = cli.printed[0]!;
+    const print = (format: "text" | "json" | "csv" | "ndjson") => serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format, color: false }, options);
+    const pane = localFilingRows(payload, false);
+    expect(pane.map(row => formatExchangeReleaseDate(row.releasedAt))).toEqual(["27 Nov 2026 00:00 UTC", "27 Nov 2026", "25 Nov 2026"]);
+    expect(pane[1]?.filedAt).toBe("2026-11-26T16:00:00.000Z");
+    const sec = { filedAt: "2026-11-26T21:00:00.000Z", accessionNumber: "fixture" };
+    expect(latestFilingRows([sec], pane, 4).map(row => row.filedAt)).toEqual([instant, sec.filedAt, day, "2026-11-25"]);
+    expect(print("text").split("\n").find(line => line.includes("Quarterly report"))).toMatch(/^27 Nov 2026\s+Quarterly report/);
+    expect(print("text")).toContain("27 Nov 2026 00:00 UTC");
+    expect(print("text")).not.toContain("16:00 UTC");
+    expect(result.data.map((row: { date: string; url: string }) => [row.date, row.url])).toEqual([
+      [instant, payload.announcements[0]!.url], [day, url], ["2026-11-25", payload.announcements[2]!.url],
+    ]);
+    const csv = print("csv");
+    expect(csv).toContain(`${day},Quarterly report`);
+    expect(csv).toContain(`${instant},Timed notice`);
+    for (const format of ["json", "ndjson"] as const) {
+      expect(print(format)).toContain(`"${day}"`);
+      expect(print(format)).toContain(`"${instant}"`);
+      expect(print(format)).not.toContain("2026-11-26T16:00:00.000Z");
+    }
+  } finally {
+    request.mockRestore();
+  }
+});
+
 test("a bare code no source quotes is the listing quote reads it on, named; a code that quotes, or several companies list, stays as typed", async () => {
   const { dataProvider, asked } = frankfurtOnly();
   const o8a = await resolveCliListing("O8A", undefined, { store, dataProvider });
@@ -123,13 +174,17 @@ test("ticker and news read a bare code listed abroad alone on that listing, and 
 });
 
 async function runFrankfurtDes(config: ReturnType<typeof createDefaultConfig>) {
+  return (await runFrankfurtDesPrinted(config)).result;
+}
+
+async function runFrankfurtDesPrinted(config: ReturnType<typeof createDefaultConfig>) {
   const { dataProvider } = frankfurtOnly();
   const persistence = new AppPersistence(":memory:");
   const fn = createTestCliContext({ config, dataProvider, persistence, store: new TickerRepository(persistence.tickers) });
   fn.context.plugins = getLoadablePlugins();
   try {
     await captureConsole(() => runPaneFunction(["DES", "O8A"], fn.context));
-    return fn.printed[0]!.result;
+    return fn.printed[0]!;
   } finally {
     persistence.close();
   }
@@ -153,6 +208,44 @@ test("fn DES routes the bare code to Frankfurt and names the listing in a warnin
   }
 });
 
+test("a rendered table keeps the figures, notices and source beside it, and an empty part the view calls its answer is one", async () => {
+  const prepare = spyOn(paneShot, "prepareDesktopPaneShotView").mockImplementation(() => {});
+  const shown = { truncated: false, truncationReasons: [], loadingStateDetected: false, errorStateDetected: false, errorStateMarkers: [], emptyStateMarkers: [] };
+  const render = spyOn(paneShot, "renderDesktopPaneScreenshot").mockResolvedValueOnce({
+    ...shown, visibleText: "Period 30 Jun 2026 FUND VALUE JANE STREET GROUP, LLC $90.44M", emptyStateDetected: false,
+    rows: [{ tableIndex: 0, rowIndex: 0, selected: false, cells: [{ columnLabel: "FUND", text: "JANE STREET GROUP, LLC" }, { columnLabel: "VALUE", text: "$90.44M" }] }],
+    visibleKeyValues: [{ label: "Period", text: "Period 30 Jun 2026", value: "30 Jun 2026" },
+      { label: "Net funds", text: "Net funds -31 63 new, 94 exited", value: "-31", detail: "63 new, 94 exited" }],
+    semanticUi: [
+      { id: "ui:1", role: "report-notice", label: "13F quarter", actions: [], metadata: { text: "30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun" } },
+      { id: "ui:2", role: "report-freshness", label: "13F holders", actions: [], metadata: { source: "SEC EDGAR", status: "not-a-feed", basis: "13F filings", asOf: "2026-06-30" } },
+    ],
+  }).mockResolvedValueOnce({
+    ...shown, visibleText: "TTM yield 0.00% EX-DATE AMOUNT No cash distributions reported.", rows: [], emptyStateDetected: true,
+    semanticUi: [{ id: "ui:3", role: "report-empty-answer", label: "Cash distributions", actions: [], metadata: { text: "No cash distributions reported." } }],
+    visibleKeyValues: [{ label: "TTM yield", text: "TTM yield 0.00%", value: "0.00%" }, { label: "Fwd yield", text: "Fwd yield —", value: "—" }],
+  }).mockResolvedValueOnce({
+    // A Period and a count of 0 beside an empty state, which the view does not call its answer, are a view with no data.
+    ...shown, visibleText: "Period 30 Sep 2026 Holders 0 No holders reported.", rows: [], semanticUi: [], emptyStateDetected: true,
+    visibleKeyValues: [{ label: "Period", text: "Period 30 Sep 2026", value: "30 Sep 2026" }, { label: "Holders", text: "Holders 0", value: "0" }],
+  });
+  try {
+    const held = await runFrankfurtDesPrinted(config);
+    const text = held.options?.text?.(held.result.data) ?? "";
+    expect(text).toContain("30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun\n\nPeriod: 30 Jun 2026\nNet funds: -31 · 63 new, 94 exited");
+    expect(held.result.data.freshness).toMatchObject({ source: "SEC EDGAR", asOf: "2026-06-30", status: "not-a-feed" });
+    expect(held.result.failure).toBeUndefined();
+    const explained = await runFrankfurtDes(config);
+    expect(explained.data).toMatchObject({ empty: false, unavailableSymbols: [] });
+    expect(explained.failure).toBeUndefined();
+    const unexplained = await runFrankfurtDes(config);
+    expect(unexplained.failure).toBeDefined();
+  } finally {
+    render.mockRestore();
+    prepare.mockRestore();
+  }
+});
+
 test.skipIf(process.env.GLOOM_TEST_DES_RENDER !== "1")("renders DES in Chrome with fixture data", async () => {
   const profile = process.env.GLOOMBERB_HOME;
   if (!profile) throw new Error("Run this smoke check with bun --no-env-file scripts/smoke-des-render.ts.");
@@ -170,4 +263,37 @@ test("the command bar and a $O8A link open the code on the listing search finds 
     const target = await resolveTickerOpenTarget({ query: "O8A", tickers: new Map(), dataProvider, tickerRepository, publicOnly });
     expect(target?.ticker.metadata).toMatchObject({ ticker: "O8A", exchange: "FWB2", name: "Pelican Aqua Holding Plc" });
   }
+});
+
+// `quote AAPL aapl --json` printed one row, and D05.SI's repeat of D05:SGX could drop out of an export: every entry
+// keeps its row, a repeat naming the entry it repeats, in JSON and in CSV.
+test("quote exports a row for every repeated entry, naming the entry each repeats", async () => {
+  const D05 = createTestQuote({ symbol: "D05", name: "DBS Group Holdings Ltd", price: 41.2, currency: "SGD", listingExchangeName: "SGX", exchangeName: "SGX" });
+  const asked: string[] = [];
+  const { dataProvider } = frankfurtOnly({
+    getQuotesBatch: async (targets) => targets.map((target) => {
+      asked.push(`${target.symbol} ${target.exchange ?? ""}`.trim());
+      return { target, quote: target.symbol === "AAPL" ? AAPL : D05 };
+    }),
+  });
+  const quote = marketDataCliCommands.find((command) => command.name === "quote")!;
+  const run = async (format: "json" | "csv", args: string[]) => {
+    const cli = createTestCliContext({ dataProvider }, { format });
+    await quote.execute(args, cli.context);
+    return cli.printed[0]!;
+  };
+  const json = await run("json", ["AAPL", "aapl"]);
+  expect(json.result.data.map((row: { input?: string; duplicateOf?: string; quote: { price: number } | null }) => [row.input, row.duplicateOf ?? null, row.quote?.price]))
+    .toEqual([["AAPL", null, AAPL.price], ["aapl", "AAPL", AAPL.price]]);
+
+  const csv = await run("csv", ["D05:SGX", "D05.SI", "AAPL"]);
+  expect(asked.slice(1)).toEqual(["D05:SGX SGX", "AAPL"]);
+  const [header, ...lines] = serializeCliResult(csv.result, { ...DEFAULT_CLI_OPTIONS, format: "csv", color: false }, csv.options).trim().split("\n");
+  const cells = header!.split(",");
+  const column = (name: string) => cells.indexOf(name);
+  expect(column("input")).toBeGreaterThan(-1);
+  expect(column("duplicate_of")).toBeGreaterThan(-1);
+  const rows = lines.filter((line) => /^[A-Z"]/.test(line)).map((line) => line.split(","));
+  expect(rows.map((row) => [row[column("input")], row[column("duplicate_of")]]))
+    .toEqual([["D05:SGX", ""], ["D05.SI", "D05:SGX"], ["AAPL", ""]]);
 });

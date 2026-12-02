@@ -509,8 +509,8 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "Net debt", aliases: ["net debt/ebitda", "net debt to ebitda", "net leverage"], functions: ["FA"], shown: ["Net Debt"],
-    definition: "Total debt less cash and short-term investments, with the balance sheet's lease liabilities under IFRS (\"incl. leases\"); "
-      + "a company reporting under US GAAP (a 10-K, or a 20-F such as Alibaba's) keeps its operating leases out (\"excl. op. leases\"). Negative means more cash than debt. "
+    definition: "Total debt less cash and short-term investments, with the balance sheet's lease liabilities under IFRS (\"of which leases\"); "
+      + "a company reporting under US GAAP (a 10-K, or a 20-F such as Alibaba's) keeps its operating leases out (\"leases not in debt\": its finance leases are in total debt already). Negative means more cash than debt. "
       + "Net debt / EBITDA is how many years of EBITDA would repay it; FA divides by a year of EBITDA, the trailing four quarters in a quarterly column.",
   },
   {
@@ -518,6 +518,39 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
     functions: ["FA"],
     definition: "Trailing twelve months: the four latest quarters added up, a year that ends with the latest quarter rather than the fiscal year. "
       + "FA's quarterly leverage and valuation ratios (P/E, EV / EBITDA, P/S, FCF yield) read their flows over it, and show < 4 quarters when fewer are on file.",
+  },
+  // Software company measures: the screener's and KPIS' retention, FA's stock-based pay, free cash flow and its yield.
+  {
+    term: "Net revenue retention", short: "NRR",
+    aliases: ["nrr", "dollar-based net retention", "dbnrr", "net retention rate", "net retention"],
+    finds: ["ndr", "net dollar retention", "retention", "saas"],
+    functions: ["KPIS", "EQS"], shown: ["Net revenue retention", "Net revenue retention %", "NRR%"],
+    definition: "What a group of customers pays now as a share of what the same customers paid a year before, with their upgrades and price rises in "
+      + "and the customers who left out, under the company's own definition. Above 100% means existing customers alone grow revenue; "
+      + "software companies state it each quarter, often over the trailing twelve months.",
+  },
+  {
+    term: "Stock-based compensation", short: "SBC",
+    aliases: ["sbc", "share based compensation", "equity compensation", "stock-based comp"],
+    finds: ["stock-based", "stock based compensation", "share-based compensation"],
+    functions: ["FA"], shown: ["Stock-Based Comp"],
+    definition: "Pay in shares and options: an expense in operating income that uses no cash, so the cash flow statement adds it back. "
+      + "Free cash flow is counted before it, so a company that pays heavily in stock shows more free cash flow than it would paying the same staff in cash.",
+  },
+  {
+    term: "Free cash flow", short: "FCF",
+    aliases: ["fcf", "fcf yield", "free cash flow yield", "fcf margin"],
+    functions: ["FA", "RV", "EQS"], shown: ["Free Cash Flow", "FCF Yield", "FCF yield"],
+    definition: "Operating cash flow less capital expenditure: the cash a business makes after keeping up its assets. "
+      + "FCF yield is it over the market cap; RV, the screener and FA's newest valuation column divide by today's cap, FA's older columns by the cap at their period end.",
+  },
+  {
+    term: "Rule of 40",
+    aliases: ["rule of forty", "r40", "growth plus margin"],
+    finds: ["saas"],
+    functions: ["EQS", "RV"],
+    definition: "A software rule of thumb: revenue growth plus a profit margin (free cash flow or operating margin), both in percent, at 40 or more. "
+      + "EQS and RV show the operating-margin form's two halves, revenue growth and operating margin, and neither adds them; FCF yield is over the market cap, not revenue.",
   },
   // Funds (ETF). Named in what ETF says it cannot show yet.
   {

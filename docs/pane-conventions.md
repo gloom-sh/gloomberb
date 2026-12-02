@@ -97,7 +97,7 @@ column under 480px steps every reading level down together (13.2px body).
 | Fields and selects (`TextField`, `SelectField`, `SelectButton`) | One row tall, sunken fill, 1px control border, `md` radius, 8px padding, the placeholder in the placeholder colour; focused or open, the accent border (`fieldFrameStyle` for a field a pane frames itself, such as a text area). In a query bar they are its segments. A select in a form is `SelectButton variant="form"`: the label bold above the field, as a text field's. A search strip (`InputSearchBar` `strip`) is the band with the field's text at the inset. A block of code to copy is sunken too, `md` radius, 8 by 12px inside. |
 | Checkbox | 14px, `sm` radius, control border, sunken fill; checked, the accent. |
 | Links (`ExternalLinkText`) | The text around them, underlined; bright under the pointer or focus. |
-| Toolbars (`QueryBar`) | The band: 20px, hairline under it, segments split by hairlines with 8px padding, the first one at the inset. |
+| Toolbars (`QueryBar`) | The band: 20px, hairline under it, segments split by hairlines with 8px padding, the first one at the inset. In the terminal a row too narrow for every control draws each one whole or leaves it out, the last first, behind a dim `+N` that opens the ones left out, as the pane menu does (`Delta 0.30`, never `Delta 0`). |
 | Tables (`DataTable`) | Header 20px, bold dim on a fill; rows 18px, cell padding 0 8px; hover fill on rows; selection fill on the chosen row. No zebra. A table inside a column of prose (HELP's Basics) drops its cell padding so its rows line up with the text. |
 | Key-value rows (`KeyValueRow`, `StatGrid`, `FieldGrid`) | 18px rows, label dim, value regular or bold; no rule between rows. Grid bands keep their hairline below and between cells. |
 | Section headings (`SectionHeading`) | 12px bold bright in data panes; 16px in readers. |
@@ -158,7 +158,15 @@ system in CI, and both run locally:
   400 and 700, a kit element's corner off 0, 3, 6, 8 and 999px, and pane-body
   text closer than the inset (8px) to the pane's left edge. Labels a chart
   fits to its shapes, a chart's axes and legends, and a spinner's turning
-  glyph are left out. A deliberate exception is an entry in
+  glyph are left out. It fails as well on content out of reach: with the
+  window 480 px tall, text, a chart or a picture past the bottom of a box
+  that cuts it off (`overflow: hidden` or the window) with no scroll box
+  between the two (`scripts/pane-chrome/reach-measure.ts`). The same step
+  runs `bun run check:terminal-reach`, which opens the same views in the
+  terminal at 110 by 24 cells on the same snapshot and fails on rows past the
+  bottom of a box with nothing to scroll them into view, and opens a Hiring
+  company on invented data, whose tabs must scroll to their end and back by
+  End, Home and the wheel. A deliberate exception is an entry in
   `src/architecture/ui-tokens-allowlist.json` (the function, the measure, the
   value, the component, and why). The page reads Gloom Cloud only from a
   snapshot kept in the Actions cache, so a pull request is measured on the
@@ -210,8 +218,9 @@ Not covered by the checks, so the reviewer still looks: the right edge and
 vertical spacing (a wrapped line's box and a table that scrolls sideways reach
 the edge on purpose), colours (the audit's report lists them), hover and focus
 states, WebKit (Linux WebKit crashes on several panes; the local audit
-pictures it), signed-in and Pro panes beyond their walls, and the terminal
-(its own frames, held byte for byte by the terminal tests).
+pictures it), signed-in and Pro panes beyond their walls (but the Hiring
+company), and the terminal's look (its own frames, held byte for byte by the
+terminal tests; the reach check reads only what can be scrolled to).
 
 Where a chip's icon and letters sit is measured from their ink, in the font
 in question, not judged from font metrics: `bun run ui:badge-ink` pictures
@@ -230,10 +239,14 @@ slot and Feedback. A plugin puts a widget there only for app-wide state
 that matters outside its pane (unread count, account verification). Pane data
 never goes there. Its right side stays short for someone new: the account
 (`Log in`, or the chat's `@name`), the plan (`◷ 15m delayed` signed out or on
-Free, pressed for the upgrade; `Pro trial 5d` on a trial; nothing on Pro) and
+Free, pressed for the upgrade; `Pro trial 5d` or `Plus trial 5d` on a trial;
+nothing on Plus or Pro) and
 Feedback. Sign-in and the upgrade never take a chip each. The version and the
 changelog are in Help's Basics tab (About), and so is the desktop download in
 the browser, which the command bar also lists (Download Desktop App).
+Continuing in the desktop app is a command too (Open in Desktop App, listed
+signed in on a Mac with a ticker on screen), never a chip or a
+banner.
 
 **Pane chrome**, one per instance:
 
@@ -269,7 +282,7 @@ the browser, which the command bar also lists (Download Desktop App).
 | You have | It goes | Use |
 |---|---|---|
 | A pane action (add, edit, open source, sync, save search) | Footer hint | `usePaneFooter({ hints })` |
-| Changing status (loading, error, live/delayed, stale, updated 2m ago, saving) | Footer info | `usePaneStatusFooter`, `loadingErrorFooterInfo` |
+| Changing status (loading, error, stale, saving, the data's date when it is not today's) | Footer info, only what [a footer says](#what-a-footer-says) | `usePaneStatusFooter`, `loadingErrorFooterInfo` |
 | A message about one row of a list (a broker profile, an account, an alert, a plugin, an order, a team member, a name a screen could not price): its state, an action running on it, what that action came to | On that row: a short state in its status cell, the full reason in its detail. Never the footer, never a toast | [Row messages](#row-messages), `useRowNotes`, `RowNote`, a settings action's `setRowNote` |
 | Summary figures for the whole pane or an open detail (VWAP, spread, percentile, range) | Header zone, under the query bar | `StatGrid` |
 | A control that changes what the pane shows (range, window, scope, level) | Query bar, never a cycling footer hint | `QueryBar` |
@@ -280,7 +293,8 @@ the browser, which the command bar also lists (Download Desktop App).
 | No ticker, no selection, empty result | Body | `EmptyState` |
 | Refresh failed but last data exists | Keep the data, failure in footer info | `loading={loading && !data}`, `error={!data ? error : null}` |
 | Limitation on content still worth reading | Inline beside that content | `Notice` |
-| Account state blocks the pane (signed out, unverified, plan) | Body | `SignInWall` (`cloud/auth-actions.tsx`) |
+| Account state blocks the pane (signed out, unverified, plan) | Body | `SignInWall`, `ProWall` (`cloud/auth-actions.tsx`) |
+| What a wall's ticker can read without the account or plan | One line on the wall, `Free: ...`, from the lock the pane's `fn` note uses; never a second sentence written in the pane. A ticker no plan reads anything for gets a plain empty state, no wall | the walls' `lock` (`shared/pro-lock-note.ts`) |
 | Plan gating that only degrades the pane (delayed data, upgrade hint) | Footer, shared wording | `useCloudAccessFooter` (`shared/cloud-upgrade.ts`) |
 | Retry (or look again) from an empty or failed state | Inside that state, first, so it answers Enter | `PaneStatusBody`/`EmptyState` `retry` |
 | Upgrade or start button on an empty or failed state | Inside that state | `PaneStatusBody`/`EmptyState` `actions` |
@@ -311,12 +325,76 @@ the origin of a number. The one count the kit draws is the
 
 ## 3. Footer
 
+### What a footer says
+
+The footer is the pane's most valuable row: everything on it is something
+the reader needs at that spot and cannot see elsewhere on the screen. One
+rule for every pane and plugin, in the terminal, the desktop and the web.
+
+It says:
+
+- a state: loading, saving, an error, `stale`, `partial`, a saved copy, a
+  warning (`⚠`);
+- whose data it is when it is not Gloom Cloud's: an outside publisher
+  (`DTCC`, `... via FRED`, `SEC EDGAR`), a broker, an exchange, another
+  listing's company data;
+- the data's date when it is not today's (`Fri 27 Nov close`, `Mon 9 Nov`,
+  `Sep 2026`), unless the pane always dates it where it shows it (DES's
+  quote headline); a column a narrow pane can hide does not count;
+- what the figures cannot be read without that the pane says nowhere else
+  (the session an option chain's open interest is from, a currency);
+- the pane's action hints;
+- anything that leads to Pro, exactly as it is: the delay clock (`◷15m`),
+  `Pro preview`, a lock, a limit, the upgrade key.
+
+It never says:
+
+- Gloom Cloud, which is where the data is from unless the footer names
+  someone else;
+- how long ago the data loaded or was checked (`fetched just now`, `updated
+  5m ago`, `checked 14:02`): a date says when it is not today's, `stale`
+  says when it is too old. The footer leaves out a segment marked `age`;
+- that a feed is live or real-time, or its delay in words beside the clock;
+- where the market stands (`markets closed`, `regular session opens ...`):
+  the header says it;
+- today's date or time, or `as of` a moment of today;
+- a full count (`130/130 priced`), a fixed label (`via USD`), what kind of
+  data it is (`not a live feed (daily levels)`), when it is published, or
+  how it is computed: those are the report's (`gloom fn` ends with the full
+  line) and the docs'.
+
+`paneFooterLineVariants` (`cli/pane-functions/freshness.ts`) builds a
+report-dated pane's line by this rule, and `reportFooterInfo`,
+`quoteSourceFooterSegment` and `useShownObservationFooter` draw it; a line
+with nothing to say draws nothing. `reportFooterInfo` adds the clock when
+the report reads its data as delayed (`paneFooterDelay`), so a delay the
+line leaves out is never lost; a pane that draws the clock itself
+(`useQuoteDelayFooter`, `DELAYED_SEGMENT`) draws it once. A word for how
+quotes arrive (`polling`, `mixed`) is said only on a real-time list, where
+it means the stream is not delivering. `observationFooterSegment` and
+`timestampFooterSegment` give no segment for today's data. Today is the UTC
+day everywhere in a footer, and a past stamp is given in UTC. A date or
+stamp inside any other footer segment or notice is written the same way,
+never as the raw ISO string: `footerDate` (`27 Nov 2026`, `27 Nov 2026,
+21:59 UTC`) for a date shown whatever its day (`since`, `known by`, a
+range), `footerStamp` for the data's date, none when it is today's. Text reports,
+captures' status lines, exports, citations and the `report-freshness`
+metadata keep the full line for their readers.
+
+### Registering a footer
+
 - `usePaneFooter(registrationId, factory, deps)` returns `{ order?, info?, hints? }`;
   several registrations in one pane merge by `order`, then id. Wrappers:
   `usePaneStatusFooter` (loading, error, stale), `usePaneStatusLinkFooter` (plus an
   `o` hint opening the current item's URL), `usePaneNoticeFooter` (warnings).
 - Info is what changes. If a segment reads the same on every render of every
   instance, delete it.
+- A segment that only says work is under way (`loading`, `refreshing`,
+  `loading more`) is marked `progress`. It shows in a row the rest of the
+  footer keeps and never adds one: the desktop and the web draw no row for
+  an empty footer, so a refresh of data already on screen would otherwise
+  add the row and take it away again, moving the body each time.
+  `usePaneStatusFooter` and `loadingErrorFooterInfo` mark theirs.
 - Static pane captures print warning text instead of an icon that opens a
   dialog: the first note in full, wrapped separately from the status line,
   and how many more there are (`+3 more`), which the app opens from the ⚠.
@@ -336,7 +414,11 @@ the origin of a number. The one count the kit draws is the
   and an icon (`⚠`, `◷15m`) with one column, so two segments never read as one
   sentence. A pane neither adds its own `·` between segments nor starts one
   with it; what reads as one fact (`close 2026-09-25`) is one segment. A row
-  too narrow cuts from its end.
+  too narrow cuts from its end. A status it cuts keeps its date and what
+  qualifies the data (a delay, `not a live feed`, `2 stale`, `saved copy from
+  14:37`) whole and gives up the words before them first (`Sun 22 Nov`, never
+  `IMF PortWatch…`): `statusLineCuts` in `src/utils/status-line-fit.ts`, the
+  same cuts a capture's status line takes.
 - A short status (up to 24 cells, as much as a warning keeps) is never cut
   against the hints: the hints that no longer fit go under More first. A
   longer one gives way to the hints. This is the footer's own layout
@@ -390,7 +472,7 @@ the origin of a number. The one count the kit draws is the
 - Say each thing once. The header names the pane; the body does not. A
   detail's `detailTitle` names the item; the detail body starts with metadata
   or content. If the footer leads with the ticker, its freshness segment
-  (`15m delayed · 14:47 UTC`) does not repeat it.
+  (`Fri 27 Nov close`) does not repeat it.
 - Units, dates and failures stay in context: currency and as-of beside the
   value, a failed input as a footer warning or a chart gap, not a paragraph.
 - No standing explanations; docs are linked from README and Help.
@@ -548,7 +630,9 @@ at any width. A pane does nothing for this, except say what matters:
   half its set width, never under 12 cells or its header) before any column
   leaves, and "Full Column Widths" in the pane menu, or Shift+Right, draws it
   as set again. A figure, a date or a ticker is never narrowed: cut short it
-  reads as another one.
+  reads as another one. A pane that knows what its names need (BI's fixed
+  list of sectors) sets `fitFloor` on that column: the least needed columns
+  then leave before a name is cut.
 - Where a later column outranks an earlier one, pass `columnDropOrder`, least
   needed first. Give up a name that repeats its ticker, a second way of
   saying a figure and wording the row's detail holds, before an identifier,
@@ -726,7 +810,19 @@ gets the cell as it was. Lists of people, funds, indices and sectors, and
 columns of securities without a company behind them (options, cash), have no
 logo.
 
+**A logo tile's initial.** A tile shows a letter while its logo loads and when
+there is none, and every tile sets that letter the same way, whatever draws
+it: a `LogoMark`, the research pane's header logo (`CompanyLogo`), the company
+picker's tiles. A tile up to one row tall takes `--gloom-type-caption` and a
+taller one `--gloom-type-ui`, bold, centred by its capitals; a tile that is
+not a `LogoMark` gets this from `logoInitialStyle`
+(`components/ui/logo-mark.tsx`). No tile works the letter's size out from its
+own pixels: that lands between the steps of the type scale, where only a run
+that measures before the logo has loaded sees it.
+
 **A ticker column and its name.** A table that lists a company beside its ticker gives the ticker its own fixed column of `TickerBadgeList` chips and lets the name column take the spare width (`flexGrow`), so a name is cut only when the pane is out of room, never beside blank columns. Every row of the ticker column has one look: a chip for each symbol that resolves to a listing the app can look up and open, plain bold text for one it cannot. A number-only listing (`2330`) reads as money, so a source that names the venue passes the listing through `listings` (`{ "2330": "2330:TWSE" }`) and the chip shows the symbol as written and opens the listing; a source that names none passes `null` and gets plain text, never a chip of another look.
+
+**A ticker column's width.** A ticker column written as plain text is set for a US symbol (8 cells) and fitted to its rows by `fitTickerColumn`, or `useTickerColumn` in a pane that sets its columns apart from its rows (`plugins/builtin/shared/column-fit.ts`), so a listing with its venue (`SIE:XETRA`, `0700:HKEX`) shows whole instead of being cut beside a name with cells to spare. One rule for every pane, none of its own: the column grows to its longest ticker in the whole list (not the rows in view), up to `TICKER_COLUMN_MAX` (14 cells), and never narrows under the width the pane set. The cells come first from what the pane has past the set widths, then from the name (the text column that grows, or the one the pane names where it sizes the name itself), down to the floor a fit narrows it to. No price, weight or return gives a cell, the table is no wider than it was, and a pane too narrow for it gives up the same columns in the same order as before with the ticker at its set width. The desktop and the web need this because a fixed column is exactly its set width there; the terminal already fits a column to what it shows. A column already set for venue keys (`PORT`, `RV`), a chip column and a fixed-format code column (a CCASS id, an option contract) keep their own widths.
 
 **A table set inline.** A short table that sits in a page between prose (keys in Help, a plan comparison) takes `fitRows` with `virtualize={false}`: the terminal gives it its rows, the desktop and the web make it exactly as tall as its header and rows, where a count of rows is short by the taller header bar. Its box takes no height there either.
 
@@ -787,6 +883,17 @@ write it to lead with what names the item. Rules:
   scrolls vertically, with the wheel and, while the pane is focused, with the
   arrows, j/k, PageUp, PageDown, Home and End; `scrollY={false}` turns that off.
   A body does not bind those keys itself unless it wants to step by a line.
+- Whatever a pane draws can be read in a short pane. A tab or detail that can
+  outgrow its box (bar lists, label and value rows, sections one under
+  another) sits in a `DetailScrollBody` or a `ScrollBox`, never in a `Box`
+  that cuts it off. A band that keeps its height beside a chart shows the rows
+  that fit and ends in a rest row (`5 more`, the rows it leaves out summed),
+  not a row cut in half, and the whole list reads in a body below that
+  scrolls (Hiring's band and its Seniority tab).
+  The UI tokens check holds this on the web and in the terminal (Holding the
+  line). It leaves two cuts alone: a one-line row that wraps, so a ticker that
+  does not fit beside a long name drops, and a map's places outside the part
+  it shows, which a pan brings in.
 - A detail the user reads and comes back from is the stack, not a dialog or
   a floating pane. A new pane (`pinTicker`, `createPaneFromTemplate`) is for
   something kept beside the list.
@@ -862,7 +969,11 @@ legend runs short of width, a curve's caption gives way before any series
 name does. A series read against the right axis of a panel whose other
 series read against the left says so after its value, dim: `51.57 USD / troy
 oz -2.13% (right axis)`; names lose words before the note goes, and it gives
-way, to the tooltip, only where every name is down to its first word. In G, prices in one unit an order of magnitude apart (silver beside
+way, to the tooltip, only where every name is down to its first word. A
+price axis leads each label with its currency's sign (`$5K`, `HK$12`), so
+two scales in different currencies tell themselves apart without the note
+or their colours; a currency whose sign is its code (CHF) stays bare. A line
+drawn beside candles shows a line in the legend, not the candles' dot. In G, prices in one unit an order of magnitude apart (silver beside
 gold) take an axis each: the smaller goes right, with what is drawn in its
 price. Each is read at the median of its loaded bars, and the split is kept
 for that set of prices, so the axes never trade places on a new high or a
@@ -955,6 +1066,14 @@ header, with the detail's height.
   ticker or portfolio yet, or a detail that replaces the tabs by design.
   A conditional strip is listed with its reason in
   `src/architecture/pane-tabs-allowlist.json`, which a test holds.
+- In the terminal the active tab and the chosen segment are written between
+  brackets (`[DeFi]`, `[1Y]`) besides their weight and colour, so a plain
+  copy of the screen or a screen reader says which is open. `Tabs` and
+  `SegmentedControl` do it, a row of `Button`s offering a choice does it
+  with `selected`, and a pressed `IconButton` reads `[+1]`; a pane drawing
+  its own choice row does the same. The brackets take the cells of the
+  blanks either side of the label, so a strip, dense or not, never moves
+  when the choice does.
 - A tab or filter change that reloads keeps the query bar and figures where
   they are; only the body below them waits. Pass the state to the table
   (`DataTableView`/`DataTableStackView` `status`) instead of wrapping the
@@ -1095,7 +1214,14 @@ header, with the detail's height.
   saved with the pane or travel in a shared layout (a live conversation with
   an answer coming in, a transcript, a draft) goes in `usePaneSession` or
   `usePaneSessionState` (`src/state/pane-session.ts`): in memory, per pane,
-  released a moment after the pane closes.
+  released a moment after the pane closes. Another layout taking the screen
+  unmounts the pane and releases that memory too, so work that must outlive a
+  layout change (an answer coming in, the tool calls it runs) reports itself
+  with `SET_PANE_BUSY` while it runs: the layout change then takes the pane
+  along (`src/core/state/app/busy-panes.ts`), and only closing it ends the work.
+  The same report keeps the pane mounted under another pane made fullscreen
+  (`keepsPaneLayer`), and on the desktop keeps a popped-out pane's window open
+  whatever tab the main window shows (`keepBusyPopOuts`).
 - Live data: gate timers, polls and streams on `usePaneVisible()` (app
   visible and pane not covered), not on focus; `useAppVisible()` is for work
   that must continue while the pane is covered. A covered pane keeps its

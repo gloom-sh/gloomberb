@@ -53,7 +53,7 @@ irm https://gloom.sh/install.ps1 | iex
 bun install -g @gloom-sh/terminal
 ```
 
-然后运行 `gloom`（旧名称 `gloomberb` 仍可使用）。在 Apple Silicon Mac 上，脚本还会安装桌面应用 Gloom.app。Homebrew、Windows 桌面安装程序与手动下载详见[安装指南（英文）](docs/installation.md)。
+然后运行 `gloom`（旧名称 `gloomberb` 仍可使用，Windows 上通过 PowerShell 安装的除外）。在 Apple Silicon Mac 上，脚本还会安装桌面应用 Gloom.app。Homebrew、Windows 桌面安装程序与手动下载详见[安装指南（英文）](docs/installation.md)。
 
 在兼容 Kitty 图形协议的终端（如 Ghostty、Kitty、WezTerm）中，图表以图像显示；在其他终端中以文本显示。
 

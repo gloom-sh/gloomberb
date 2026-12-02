@@ -18,7 +18,7 @@ import {
 } from "../../../components";
 import { withCompanyLogo } from "../../../components/company-logo";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { getTableWidth } from "../../../components/ui/table-layout";
+import { getTableWidth, keepUnfittedTableColumns } from "../../../components/ui/table-layout";
 import { useInputCapture, useShortcut } from "../../../public/react";
 import { usePaneVisible } from "../../../state/app/activity";
 import { useAppSelector, usePaneInstanceId, usePaneStateValue } from "../../../state/app/context";
@@ -122,10 +122,10 @@ export function liveScanColumns(width: number, conditions: readonly LiveScanCond
     DISPLAY_ORDER.indexOf(a.id.startsWith("c:") ? "conditions" : a.id) - DISPLAY_ORDER.indexOf(b.id.startsWith("c:") ? "conditions" : b.id)
   ));
   let columns = order([...base, ...own]);
-  for (const column of OPTIONAL_COLUMNS) {
-    if (repeats.has(column.id) || (column.id === "status" && !withStatus)) continue;
+  const optional = OPTIONAL_COLUMNS.filter(({ id }) => !repeats.has(id) && (id !== "status" || withStatus));
+  for (const column of optional) {
     const next = order([...columns, column]);
-    if (getTableWidth(next) > width) break;
+    if (getTableWidth(next) > width) return keepUnfittedTableColumns(columns, order([...base, ...own, ...optional]));
     columns = next;
   }
   return columns;
@@ -190,7 +190,7 @@ function sortMatches(
     .map(({ match }) => match);
 }
 
-export function liveScanEmptyState(payload: LiveScanPayload | null): { title: string; hint?: string } {
+function liveScanEmptyState(payload: LiveScanPayload | null): { title: string; hint?: string } {
   if (payload?.status === "starting") return { title: "The scanner is starting.", hint: "Matches appear within a minute." };
   if (payload?.status === "closed") return { title: "Nothing matched at the close.", hint: "The scan runs again at the open." };
   return { title: "Nothing matches right now." };

@@ -9,7 +9,7 @@ import { readableStatus } from "../../utils/reason-codes";
 export function loadingErrorFooterInfo(loading: boolean, error: string | null | undefined): PaneFooterSegment[] {
   const message = readableStatus(error?.trim() ?? "");
   return [
-    ...(loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+    ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
     ...(message ? [{ id: "error", parts: [{ text: message, tone: "warning" as const }] }] : []),
   ];
 }

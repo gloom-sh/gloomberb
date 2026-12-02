@@ -33,7 +33,8 @@ import { logFailure } from "../../../utils/log-failure";
 import { nextHeaderSort } from "../../../utils/sort-values";
 import { useAssetData, usePluginAppActions, usePluginPaneState } from "../../runtime";
 import { THIRTEENF_TEMPLATE_ID } from "../thirteenf/model";
-import { quarterFallbackFooter } from "../thirteenf/signals";
+import { quarterFallbackFooter, quarterFallbackText } from "../thirteenf/signals";
+import { SEC_FILINGS } from "../shared/report-freshness";
 import { useInResearchTab } from "../ticker-detail/research-tab-keys";
 import {
   displayDate,
@@ -41,7 +42,8 @@ import {
   formatHolderOwnershipPercent,
   formatMoneyCompact,
   formatSignedCompact,
-  holderStakeMarketCap,
+  holderStakeFooterText,
+  holderStakesShown,
   holderValueCurrency,
   resolveHolderOwnershipPercent,
 } from "./format";
@@ -68,6 +70,7 @@ import type { HolderColumn, HolderColumnId, HolderRow, SortPreference, ViewMode 
 import { loadHolder13FMatches, type Holder13FMatch } from "./thirteenf-match";
 import { indexedHolderUnits, indexHolderTicker, loadIndexedHolderPage, withIndexedHolders } from "./index-holders";
 import { useSampledValue, useTickerQuoteStream } from "../../../state/hooks/live-ticker-financials";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const HOLDER_MARKET_CAP_SAMPLE_MS = 5_000;
 /** Rows past the end of the table that a scroll loads the next page within, as `useTableLoadMore` does. */
@@ -86,7 +89,7 @@ const BADGE_WIDTH = 5;
  * whose filing opens on Enter or o. The name gives way first, so the markers survive a narrow column;
  * the cell says how wide it draws whole (`contentWidth`), so the table fits the column to it.
  */
-export function holderNameCell(
+function holderNameCell(
   name: string,
   { receipts, fund }: { receipts: string; fund: boolean },
   color: string,
@@ -155,11 +158,13 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
     () => holderTabs({ hasDisclosures: !!localListing, hasCcass: !!ccassTarget }),
     [ccassTarget, localListing],
   );
-  const viewMode =
+  const chosenView =
     (!localListing && preferredView === "disclosures") ||
     (!ccassTarget && preferredView === "ccass")
       ? "table"
       : preferredView;
+  // The ticker a view was picked for: until one is, an HKEX line no 13F filer reports shows its CCASS custody.
+  const [viewPickedFor, setViewPickedFor] = useState<string | null>(null);
   const savedCurrency = ticker?.metadata.currency ?? "";
   const issuerListing = useIssuerListing(ticker);
   const loadHolders = useMemo(() => symbol ? async (forceRefresh: boolean) => {
@@ -176,6 +181,12 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
       : null,
     savedCopy: scope && dataProvider && symbol ? { key: ["holders", scope, dataProvider.id, symbol, exchange] } : null,
   });
+  const noFilers = !!symbol && !!ccassTarget && !data && error === noHoldersText(symbol, exchange, savedCurrency);
+  const viewMode: ViewMode = chosenView === "table" && noFilers && viewPickedFor !== symbol ? "ccass" : chosenView;
+  const pickView = useCallback((value: ViewMode) => {
+    setViewPickedFor(symbol ?? null);
+    setViewMode(value);
+  }, [setViewMode, symbol]);
 
   // A US line's 13F holders are every filer in the SEC holder index, paged
   // as fn 13F pages them and asked beside the source's short list, which
@@ -198,45 +209,54 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   // Index rows take the source's price; the quote's only when the source gave none, sampled so ticks do not re-sort.
   // The rows follow the units in use, so a quote that is not the price used leaves them as they are.
   const quotePrice = useSampledValue(financials?.quote?.price, HOLDER_MARKET_CAP_SAMPLE_MS, symbol ?? "");
-  const { price: unitPrice, classShares: unitClassShares } = indexedHolderUnits(base, quotePrice);
+  const { price: unitPrice } = indexedHolderUnits(base, quotePrice);
   const listData = useMemo(() => {
     const first = index.pages[0];
     if (!indexed || !first || !indexTicker) return data;
     return withIndexedHolders(base, indexTicker, { ...first, rows: index.rows }, {
       ...(unitPrice != null ? { price: unitPrice } : {}),
-      ...(unitClassShares != null ? { classShares: unitClassShares } : {}),
     });
-  }, [base, data, index.pages, index.rows, indexTicker, indexed, unitClassShares, unitPrice]);
+  }, [base, data, index.pages, index.rows, indexTicker, indexed, unitPrice]);
 
   // The values' own currency: dollars from the 13F filings on a London line, not its pence.
   const currency = holderValueCurrency(listData, ticker?.metadata.currency || "USD")!;
   // Dollars on a line priced in another currency (Alibaba's 9988) say USD, never a "$" read as Hong Kong dollars.
   const listingCurrency = listData?.currency?.trim() || ticker?.metadata.currency || currency;
   const currencyCode = currency !== listingCurrency;
-  // A stake without a reported percentage is the holding's value over the
-  // market cap, when both are in one currency. The stream keeps the cap
-  // current, about once a second; the stakes follow it at most every few
-  // seconds so ticks do not re-sort them.
   useTickerQuoteStream(ticker ? symbol : null, ticker, { surface: "detail", visible: false, weight: 30 });
-  const liveMarketCap = holderStakeMarketCap(financials?.quote?.marketCap, financials?.quote?.currency, currency);
-  const marketCap = useSampledValue(liveMarketCap, HOLDER_MARKET_CAP_SAMPLE_MS, `${symbol ?? ""}:${currency}`);
   // Today's share count, which a 13D/13G report's own base is checked against.
   const sharesOutstanding = classSharesToday(financials);
   const sharesOutstandingAsOf = classSharesAsOf(financials);
   const rows = useMemo(() => buildRows(listData), [listData]);
   const shortListShown = indexUnread && rows.length > 0;
-  // A report of the view says so after its date, which is the short list's.
-  useRemoteUiNode(shortListShown && viewMode !== "13dg" && viewMode !== "disclosures" ? {
-    role: "report-freshness", label: "Holder list",
-    getMetadata: () => ({ note: INDEX_UNREAD, noteVariants: ["short list"] }),
-  } : null);
+  const heldNote = useMemo(() => holderStakeFooterText(rows), [rows]);
+  // A report of the view says so after its date, which is the short list's, as it says what HELD is on:
+  // a capture's status line stands in for the footer, which carries both.
   const periodsDiffer = useMemo(() => holderPeriodsDiffer(rows), [rows]);
+  // The quarter the holders reported for dates the report, as the footer's `as of` does (the SEC index's 13F quarter,
+  // with the newer quarter it is not yet indexed for), unless the rows are of different periods.
+  const quarterNote = quarterFallbackText(indexed ? index.pages[0] : null);
+  const reportPeriod = !periodsDiffer && listData?.asOf ? listData.asOf : null;
+  const reportNotes = [quarterNote, shortListShown ? INDEX_UNREAD : null, heldNote].filter((note): note is string => !!note);
+  useRemoteUiNode((reportNotes.length > 0 || reportPeriod) && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
+    role: "report-freshness", label: "Holder list",
+    getMetadata: () => ({
+      // Worded as the 13F view words its holders (SEC_FILINGS): the filings' quarter, from SEC EDGAR, not a feed.
+      ...(reportPeriod ? { asOf: reportPeriod, status: SEC_FILINGS.status, basis: indexed ? "13F filings" : "holder filings", oldest: null } : {}),
+      ...(indexed ? { source: SEC_FILINGS.source } : {}),
+      ...(reportNotes.length ? {
+        note: reportNotes.join(" · "),
+        noteVariants: [[quarterNote, shortListShown ? "short list" : null, heldNote].filter(Boolean).join(" · ")],
+      } : {}),
+    }),
+  } : null);
   // The SEC index lists 13F filers only: a 13F mark on every row tells none apart, and Enter still opens each.
   const everyFund = rows.length > 1 && rows.every((row) => fundMatches.has(row.id));
-  const sortedRows = useMemo(() => sortRows(rows, sortPreference, marketCap), [marketCap, rows, sortPreference]);
+  const sortedRows = useMemo(() => sortRows(rows, sortPreference), [rows, sortPreference]);
   // Change columns only when the source reports a change; otherwise every row would read as missing.
   const showChange = useMemo(() => hasHolderChanges(rows), [rows]);
-  const columns = useMemo(() => buildColumns(width, showChange), [showChange, width]);
+  const showHeld = useMemo(() => holderStakesShown(rows), [rows]);
+  const columns = useMemo(() => buildColumns(width, showChange, showHeld), [showChange, showHeld, width]);
   const selectedIdx = selectedId
     ? sortedRows.findIndex((row) => row.id === selectedId)
     : -1;
@@ -312,8 +332,8 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   }, [setSortPreference]);
 
   const toggleView = useCallback(() => {
-    setViewMode(nextViewMode(viewMode, tabs));
-  }, [setViewMode, viewMode, tabs]);
+    pickView(nextViewMode(viewMode, tabs));
+  }, [pickView, viewMode, tabs]);
 
   const reloadIndex = index.reload;
   const refresh = useCallback(() => {
@@ -399,34 +419,35 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         };
       case "percentHeld":
         return {
-          text: formatHolderOwnershipPercent(resolveHolderOwnershipPercent(row, marketCap)),
+          text: formatHolderOwnershipPercent(resolveHolderOwnershipPercent(row)),
           color: colors.textDim,
         };
       case "reportDate":
         return { text: displayDate(row.reportDate), color: colors.textDim };
     }
-  }, [currency, currencyCode, everyFund, fundMatches, marketCap]);
+  }, [currency, currencyCode, everyFund, fundMatches]);
 
   // Holders read from the company's home line say whose; the SEC index's rows are the listing's own.
-  useCompanyDataFooter(indexed ? null : listData?.companyFrom, viewMode !== "13dg" && viewMode !== "disclosures");
-  // The 13D/G tab registers its own footer.
+  useCompanyDataFooter(indexed ? null : listData?.companyFrom, viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass");
+  // The 13D/G, disclosures and CCASS tabs register their own footers.
   usePaneFooter("holders", () => {
-    if (viewMode === "13dg" || viewMode === "disclosures") return null;
+    if (viewMode === "13dg" || viewMode === "disclosures" || viewMode === "ccass") return null;
     return {
       info: [
         ...quarterFallbackFooter(indexed ? index.pages[0] : null),
         // One date only when every holder's row is of it; the PERIOD column dates each row.
         ...(periodsDiffer
           ? [{ id: "as-of", parts: [{ text: "latest period per holder", tone: "muted" as const }] }]
-          : listData?.asOf ? [{ id: "as-of", parts: [{ text: listData.asOf, tone: "value" as const }] }] : []),
+          : [timestampFooterSegment("as-of", "as of", listData?.asOf)].filter((segment) => segment !== null)),
         // The index's first page replaces the source's list, so it is loading too; a failed one leaves that list.
         ...loadingErrorFooterInfo(loading || (indexPending && !!data), listData ? error : null),
-        ...(index.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+        ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
         // A later page that failed keeps the rows loaded; scrolling asks for it again.
         ...(indexed && index.moreError && !index.loadingMore
           ? [{ id: "more-error", parts: [{ text: "more holders could not be read", tone: "warning" as const }] }]
           : []),
         ...(fundMatching ? [{ id: "fund-matching", parts: [{ text: "13F matching", tone: "muted" as const }] }] : []),
+        ...(heldNote ? [{ id: "held", parts: [{ text: heldNote, tone: "muted" as const }] }] : []),
         ...(shortListShown ? [indexUnreadFooter(capture ? null : updatedAt, savedAt !== null)] : []),
       ],
       // The title-bar tabs (or the query bar inside Ticker Research) switch
@@ -436,9 +457,9 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         ...(selectedFundMatch ? [{ id: "fund", key: "o", label: "pen 13F", onPress: () => openFundDetail(selectedRow) }] : []),
       ],
     };
-  }, [capture, data, error, fundMatching, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
+  }, [capture, data, error, fundMatching, heldNote, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
 
-  const selectView = useCallback((value: string) => setViewMode(value as ViewMode), [setViewMode]);
+  const selectView = useCallback((value: string) => pickView(value as ViewMode), [pickView]);
   // As a research tab, h/l move between research tabs; `s` switches the view.
   const inResearchTab = useInResearchTab();
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({
@@ -462,6 +483,8 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   const chartHeight = Math.max(1, height - tabRows - (nativePaneChrome ? 1 : 0));
   // A line abroad lists US 13F filers, not its own market's register: the table says so above the holders.
   const registerCaveat = listData && sortedRows.length > 0 ? nonUsHolderCaveat(exchange || listData.exchange, listData.currency ?? "USD") : null;
+  // A report of the table (`fn DES D05:SGX --tab holders`) reads its rows, so it says the same above them.
+  useRemoteUiNode(registerCaveat && viewMode === "table" ? { role: "report-notice", label: "Holder list", getMetadata: () => ({ text: registerCaveat }) } : null);
 
   // A list shorter than the table cannot scroll to load more, so it pages on
   // until it fills the table, as a scroll would; a failed page waits for one.
@@ -529,7 +552,6 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           onActivate={openFundDetail}
           currency={currency}
           currencyCode={currencyCode}
-          marketCap={marketCap}
         />
       )}
     </Box>

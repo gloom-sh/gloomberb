@@ -1,4 +1,4 @@
-import { MISSING_VALUE, formatCurrency } from "../../../utils/format";
+import { MISSING_VALUE, formatCurrency, formatNumber } from "../../../utils/format";
 import {
   staticSeries,
   scalarPoint,
@@ -12,6 +12,7 @@ import {
   Button,
   ChartTableHeader,
   DataTableStackView,
+  DataTableView,
   EmptyState,
   formatPercentAxis,
   PaneStatusBody,
@@ -86,6 +87,10 @@ import { usePluginTickerActions } from "../../runtime";
 import { TICKER_RESEARCH_PANE_ID } from "../../../types/config";
 import { formatTickerListInput } from "../../../tickers/list";
 import { getTableWidth } from "../../../components/ui/table-layout";
+import { apiClient } from "../../../api-client";
+import { useAssetData } from "../../runtime";
+import { portfolioSectorReport } from "./risk-sectors";
+import type { HeadlessPaneRow } from "../../../types/headless";
 
 const titles = {
   risk: "Risk",
@@ -97,7 +102,13 @@ const titles = {
   attribution: "Attribution",
   greeks: "Greeks",
 };
-const tabs = RISK_VIEWS.map((value) => ({ value, label: titles[value] }));
+const tabs = [...RISK_VIEWS.map((value) => ({ value, label: titles[value] })), { value: "sectors", label: "Sectors" }];
+const sectorColumns: DataTableColumn[] = [
+  { id: "sector", label: "Sector", width: 23, flexGrow: 1, align: "left" },
+  { id: "portfolioWeightPercent", label: "Book %", width: 9, align: "right" },
+  { id: "benchmarkWeightPercent", label: "SPY %", width: 9, align: "right" },
+  { id: "activeWeightPp", label: "Active pp", width: 10, align: "right" },
+];
 const getKey = (row: RiskDisplayRow) => row.id;
 /** The two return rows chart the basket against its benchmark over the window they measure. */
 const RETURN_ROW_IDS: ReadonlySet<string> = new Set(["return", "benchmark"]);
@@ -353,6 +364,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     "risk:view",
     initialView,
   );
+  const sectorsView = savedView === "sectors";
   const view: RiskView = RISK_VIEWS.includes(savedView as RiskView)
     ? (savedView as RiskView)
     : "risk";
@@ -362,6 +374,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
   );
   // Imported evidence wins; otherwise the broker's own history supplies it when it can.
   const config = useAppSelector((state) => state.config);
+  const marketData = useAssetData();
   const brokerPerformance = useBrokerPortfolioPerformance(
     evidenceText.trim() ? null : portfolio ?? null,
     config,
@@ -428,6 +441,13 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     [localTickers, portfolio],
   );
   const session = useResearchCloudSession();
+  const loadSectors = useCallback((refresh: boolean) => portfolioSectorReport({
+    rawArgument: portfolio!.id, argument: portfolio!.id, symbols: [], options: {},
+  }, {
+    marketData: marketData!, apiClient, config, signal: new AbortController().signal, refresh,
+    resolvePortfolio: async () => ({ portfolio: portfolio!, tickers: localTickers }),
+  }), [config, localTickers, marketData, portfolio, session.displayScope]);
+  const sectors = useAsyncResource(sectorsView && portfolio && marketData ? loadSectors : null, { clearOnError: isAccessDenied });
   const loader = useCallback(
     async (force: boolean) => {
       const [market, brokerOptions] = await Promise.all([
@@ -609,7 +629,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
   }, [portfolios, portfolio?.id, setPortfolio, setOpen]);
   const hints = useMemo(
     () =>
-      frozen
+      frozen || sectorsView
         ? []
         : [
             {
@@ -618,24 +638,14 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
               label: "mport evidence",
               onPress: () => void importEvidence(),
             },
-            ...(portfolios.length > 1
-              ? [
-                  {
-                    id: "portfolio",
-                    key: "p",
-                    label: "ortfolio",
-                    onPress: nextPortfolio,
-                  },
-                ]
-              : []),
           ],
-    [frozen, importEvidence, portfolios.length, nextPortfolio],
+    [frozen, importEvidence, sectorsView],
   );
   // Only real data limitations raise the footer warning; the empty evidence
   // views say what they need in the body, with the import action. What
   // concerns one holding is its row's: a left-out holding's reason is its
   // detail, a holding's or an option's failure its note under the table.
-  const failures = [
+  const failures = sectorsView ? sectors.data?.errors ?? [] : [
     ...(model ? riskPaneWarnings(model) : []),
     ...(view === "performance" ? model?.performanceEstimate?.warnings ?? [] : []),
     ...shocks.errors,
@@ -643,7 +653,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     ...(resource.error ? [resource.error] : []),
   ];
   const notices = [
-    ...(model?.notes ?? []),
+    ...(sectorsView ? [] : model?.notes ?? []),
     ...failures,
   ];
   // What the basket views cover of the book and leave out, unless the body already says why they show nothing.
@@ -677,6 +687,11 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
   // claim about history.
   const tailMethodShort = view === "risk" && footerEvidence ? footerEvidence.replace(/^historical, 1-day, \d+%, /, "historical, ") : null;
   const infoSegments = useMemo((): PaneFooterSegment[] => {
+    if (sectorsView) {
+      const date = sectors.data?.metadata?.benchmarkAsOf;
+      return typeof date === "string" && date !== new Date().toISOString().slice(0, 10)
+        ? [{ id: "benchmark-date", parts: [{ text: `SPY holdings ${date}`, tone: "muted" }] }] : [];
+    }
     if (!model || basketBody) return [];
     const muted = (text: string) => [{ text, tone: "muted" as const }];
     const text = (id: string, value: string | null | undefined, extra: Partial<PaneFooterSegment> = {}): PaneFooterSegment[] =>
@@ -692,7 +707,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
       ...text("currency", returnsCurrency || coverageText || evidenceMissing ? null : model.portfolio.currency),
       ...text("evidence", EVIDENCE_VIEWS.has(view) && model.evidence ? model.evidence.source : null),
     ];
-  }, [asOfDate, basketBody, calendar, coverage, coverageText, evidenceMissing, footerEvidence, model, returnsCurrency, sourceText, tailMethodShort, view]);
+  }, [asOfDate, basketBody, calendar, coverage, coverageText, evidenceMissing, footerEvidence, model, returnsCurrency, sectors.data, sectorsView, sourceText, tailMethodShort, view]);
   usePaneNoticeFooter({
     registrationId: "portfolio-risk-notices",
     notices,
@@ -705,10 +720,11 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     "portfolio-risk",
     () => ({
       info: [
-        ...(resource.loading || (view === "stress" && episodeResource.loading)
+        ...((sectorsView ? sectors.loading : resource.loading || (view === "stress" && episodeResource.loading))
           ? [
               {
                 id: "loading",
+                progress: true,
                 parts: [
                   { text: "loading history", tone: "muted" as const },
                 ],
@@ -729,7 +745,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
       ],
       hints,
     }),
-    [resource.loading, view, episodeResource.loading, infoSegments, actionStatus, hints],
+    [resource.loading, view, episodeResource.loading, infoSegments, actionStatus, hints, sectors.loading, sectorsView],
   );
   useShortcut(
     (event) => {
@@ -747,6 +763,12 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
         event.preventDefault();
         event.stopPropagation();
         hint.onPress();
+      } else if (event.name === "p" && !frozen && portfolios.length > 1) {
+        event.preventDefault();
+        event.stopPropagation();
+        nextPortfolio();
+      } else if (event.name === "r" && sectorsView) {
+        sectors.reload();
       } else if (event.name === "r" && !frozen) {
         resource.reload();
         // The episodes too: a read that failed is asked again.
@@ -846,7 +868,7 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
   // bar, the holdings summary and the chart sit on the root view only.
   const { strip: tabStrip, rows: tabRows } = usePaneTabs(portfolio ? {
     tabs,
-    activeValue: view,
+    activeValue: sectorsView ? "sectors" : view,
     onSelect: selectView,
     focused: focused && !openRow,
     compact: true,
@@ -866,7 +888,9 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
   const matrixSymbols = matrixShown ? basketMatrix!.symbols : [];
   const { pinTicker, navigateTicker } = usePluginTickerActions();
   const openMatrixSymbol = useCallback((symbol: string) => {
-    if (tickers.has(symbol)) pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID });
+    // A holding opens the listing it is (AAA held on ASX), not the one the bare symbol typed means.
+    const saved = tickers.get(symbol);
+    if (saved) pinTicker(symbol, { floating: true, paneType: TICKER_RESEARCH_PANE_ID, exchange: saved.metadata.exchange });
     else navigateTicker(symbol);
   }, [navigateTicker, pinTicker, tickers]);
   // CORR's cursor, hover and keys; a pair opens in GR, as it does from CORR.
@@ -883,18 +907,6 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
         title="No local portfolio."
         hint="Add holdings in PF, then open PORT."
       />
-    );
-  if (!model)
-    return (
-      <Box width={width} height={height} flexDirection="column">
-        {tabStrip}
-        <PaneStatusBody
-          loading={resource.loading}
-          error={resource.error}
-          loadingLabel="Loading portfolio risk"
-          emptyTitle="Risk data unavailable"
-        />
-      </Box>
     );
   const portfolioQueryBar = (
     <QueryBar
@@ -913,6 +925,39 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
       }]}
     />
   );
+  if (sectorsView) {
+    const sectorRows = sectors.data?.sections[0]?.rows ?? [];
+    return (
+      <Box width={width} height={height} flexDirection="column">
+        {tabStrip}
+        {portfolioQueryBar}
+        {sectorRows.length ? <DataTableView<HeadlessPaneRow, DataTableColumn>
+          columns={sectorColumns}
+          items={sectorRows}
+          emptyStateTitle="No sector comparison available"
+          selection={{ kind: "none" }}
+          rootHeight={Math.max(1, rootHeight - 1)}
+          getItemKey={(row) => String(row.sector)}
+          renderCell={(row, column) => ({ text: column.id === "sector" ? String(row.sector)
+            : formatNumber(typeof row[column.id] === "number" ? row[column.id] as number : undefined, 2) })}
+          sortColumnId={null}
+          sortDirection="asc"
+        /> : <PaneStatusBody loading={sectors.loading} error={sectors.error} loadingLabel="Loading sectors" emptyTitle="No sector comparison available" />}
+      </Box>
+    );
+  }
+  if (!model)
+    return (
+      <Box width={width} height={height} flexDirection="column">
+        {tabStrip}
+        <PaneStatusBody
+          loading={resource.loading}
+          error={resource.error}
+          loadingLabel="Loading portfolio risk"
+          emptyTitle="Risk data unavailable"
+        />
+      </Box>
+    );
   if (matrixShown)
     return (
       <Box width={width} height={height} flexDirection="column">

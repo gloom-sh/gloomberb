@@ -1,5 +1,5 @@
 import type { BalanceSheetRate, EnterpriseValueCheck, FinancialStatement, TickerFinancials } from "../../types/financials";
-import { cashAndShortTermInvestments } from "../../utils/cash-runway";
+import { cashAndShortTermInvestments, holdsShortTermInvestments } from "../../utils/cash-runway";
 import { formatShortDate } from "../../utils/datetime-format";
 import { formatCompact } from "../../utils/format";
 import {
@@ -76,6 +76,8 @@ function shownMarketCap(priced: Pick<TickerFinancials, "quote" | "fundamentals">
   const shown = viewMarketCapitalization(priced.quote, priced.fundamentals, regularSessionValuationPrice(priced.quote));
   return shown && !shown.otherBasis && shown.currency.toUpperCase() === currency && shown.value > 0 ? shown.value : stored;
 }
+/** Why a served EV moved onto the cap a view shows is N/M: the words the screener uses for it. */
+const ENTERPRISE_VALUE_ON_CAP_NOT_POSITIVE = "Enterprise value at the market cap shown is not positive";
 /** A balance sheet older than this does not price today's EV, as Gloom Cloud's bridge holds. */
 const BALANCE_SHEET_MAX_AGE_DAYS = 550;
 
@@ -99,7 +101,20 @@ export function listingEnterpriseValue(financials: EnterpriseValueInputs, now = 
   const served = reportedEnterpriseValue(fundamentals);
   const currency = check?.currency ?? fundamentals?.marketCapCurrency ?? priced.quote?.currency;
   const fx = check?.fx && check.fx.from && finite(check.fx.rate) && check.fx.rate > 0 ? { fx: check.fx } : {};
-  if (served != null) return currency ? { kind: "value", value: served, currency, basis: "served", ...fx } : { kind: "unavailable" };
+  if (served != null) {
+    if (!currency) return { kind: "unavailable" };
+    // The EV's equity part is the cap it was measured on. A view that shows another (the shares shown times the price,
+    // viewMarketCapitalization) moves it by as much, so the EV and EV/EBITDA beside that cap rest on it: HF Sinclair's
+    // 14.3B on a 14.7B cap is 15.4B beside the 15.83B of its 171.37M shares at 92.35.
+    const measured = finite(check?.marketCap) && check.currency?.toUpperCase() === currency.toUpperCase() ? check.marketCap
+      : fundamentals?.marketCapCurrency?.toUpperCase() === currency.toUpperCase() && finite(fundamentals.marketCap) ? fundamentals.marketCap : undefined;
+    // A shown cap that differs from the measured one only by rounding moves nothing, so the served EV stays to the last bit.
+    const move = measured != null && measured > 0 ? shownMarketCap(priced, currency.toUpperCase(), measured) - measured : 0;
+    const value = Math.abs(move) <= (measured ?? 0) * 1e-9 ? served : served + move;
+    // At or below zero on the cap shown it is N/M on every view, as the screener says it, never a bridge read in its place.
+    return value > 0 || value === served ? { kind: "value", value, currency, basis: "served", ...fx }
+      : { kind: "not-meaningful", reason: ENTERPRISE_VALUE_ON_CAP_NOT_POSITIVE };
+  }
   if (!enterpriseValueWithdrawn(fundamentals)) return { kind: "unavailable" };
   if (check?.status === "withdrawn" && finite(check.computed) && check.currency) {
     const served = checkBridge(check, financials);
@@ -170,11 +185,29 @@ function bridgeSheet(financials: Pick<TickerFinancials, "annualStatements" | "qu
 }
 
 /**
+ * The sheets that say whether a listing holds short-term investments as of its bridge's sheet (`latest`): that
+ * period's and the period's before it that reports cash, quarterly and annual rows alike. A balance sheet a period
+ * back that shows short-term investments makes a total missing from the newest a missing line; one from years before
+ * says nothing of what the company holds now, so it never keeps the EV from being read (a filer that sold its last
+ * investments, or whose source stopped splitting them out).
+ */
+function recentCashSheets(sheets: readonly FinancialStatement[], latest: FinancialStatement): FinancialStatement[] {
+  const day = (row: FinancialStatement) => row.date.slice(0, 10);
+  const reportsCash = (row: FinancialStatement) => finite(row.cashAndCashEquivalents) || finite(row.cashCashEquivalentsAndShortTermInvestments);
+  const before = sheets.find((row) => day(row) < day(latest) && reportsCash(row));
+  return sheets.filter((row) => day(row) === day(latest) || (before != null && day(row) === day(before)));
+}
+
+/**
  * The bridge from the latest balance sheet here, where Gloom Cloud computed
  * none: one older than 550 days, one that states no currency, or one in
  * another currency without the close on its date (balanceSheetRate) is
  * refused, saying why. A line the sheet does not report is named, never
- * taken as zero; minority interest without its lines is named in the note.
+ * taken as zero (cash alone, where the sheet before shows short-term
+ * investments, among them: recentCashSheets); minority interest without its lines is
+ * named in the note. Leases are added by the listing's basis (leaseBasis): a
+ * home line abroad of a US GAAP filer states its US line's standard on its
+ * rows, so both leave operating leases out.
  */
 function statementBridge(
   financials: EnterpriseValueInputs & Pick<TickerFinancials, "annualStatements" | "quarterlyStatements">,
@@ -192,7 +225,9 @@ function statementBridge(
   if (!from) return { needs: `the currency of the ${day} balance sheet, which states none` };
   const debt = leaseBasis(sheets) === "included" ? debtAndLeases(latest)
     : finite(latest.totalDebt) ? { totalDebt: latest.totalDebt, leases: 0 } : undefined;
-  const cash = cashAndShortTermInvestments(latest);
+  // A listing whose recent sheets show short-term investments holds them: cash alone is a missing line. One whose total
+  // is its cash holds none, so cash alone is all there is; a line years old says nothing of today's (recentCashSheets).
+  const cash = cashAndShortTermInvestments(latest, holdsShortTermInvestments(recentCashSheets(sheets, latest)));
   const absent = [...!debt ? [finite(latest.totalDebt) ? "lease liabilities" : "total debt"] : [], ...!cash ? ["cash"] : []];
   if (absent.length) return { needs: `${listed(absent)} on the ${day} balance sheet` };
   const stored = fundamentals?.marketCap;

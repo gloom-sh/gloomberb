@@ -1,6 +1,7 @@
 import type { CliCommandContext } from "../../../../types/plugin";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { MarketContext } from "../../../../cli/types";
+import type { AllowanceWait } from "../../../../tickers/batched-lookups";
 import { listingFields, loadSavedListingOf, savedListingCandidates, savedListingName } from "../../../../cli/listing-arg";
 import { withSuggestion } from "../../../../cli/listing-suggestion";
 import { StagedTickerRepository } from "../../../../cli/staged-tickers";
@@ -10,7 +11,6 @@ import { readSymbolList, SymbolListError } from "../../../../cli/symbol-list";
 import { cliStyles } from "../../../../utils/cli-output";
 import { listProgressNotice } from "../../../../cli/list-progress";
 import { shellWord } from "../../../../utils/shell-word";
-import { logFailure } from "../../../../utils/log-failure";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { dryRunNote } from "../../../../cli/helpers";
 import {
@@ -30,9 +30,6 @@ import {
   type Verb,
 } from "../../../../cli/symbol-rows";
 import { failPortfolioCommand } from "./shared";
-import type { DataProvider } from "../../../../types/data-provider";
-import { apiClient } from "../../../../api-client";
-import { listLookups, signedOutAllowances } from "../../../../tickers/batched-lookups";
 
 export { addSymbols };
 
@@ -250,17 +247,28 @@ export async function addOneSymbol(
   });
 }
 
+export { listAddLookups, lookupsStillWaiting } from "../../../../tickers/batched-lookups";
+
+/** A wait shorter than this goes unsaid: the progress lines cover it. */
+const ALLOWANCE_NOTICE_MIN_MS = 3_000;
+
 /**
- * The data provider a list add reads through: reading its names and looking
- * its symbols up share their answers, and signed out, its requests keep to
- * the service's allowance, waiting for room rather than being refused. The
- * CLI holds only the saved session's token, so the session is checked first:
- * a verified account is not paced as a signed-out caller.
+ * A line on standard error when a signed-out add waits for room in Gloom
+ * Cloud's allowance, with how long, so a long paste never looks stuck: "Waiting
+ * 41 s for room in the signed-out lookup allowance (280 searches a minute); sign
+ * in to skip it." Said once for each wait, not for every request behind it.
  */
-export async function listAddLookups(dataProvider: DataProvider): Promise<DataProvider> {
-  const verified = await apiClient.ensureVerifiedSession()
-    .catch(logFailure("portfolio-list.bulk-symbols", "Checking the session before a list add failed", null));
-  return listLookups(dataProvider, { allowances: verified ? null : signedOutAllowances() });
+export function allowanceNotice(ctx: Pick<CliCommandContext, "cliOptions">): AllowanceWait {
+  let saidUntil = 0;
+  return ({ waitMs, allowance, units, windowMs }) => {
+    if (ctx.cliOptions.quiet || waitMs < ALLOWANCE_NOTICE_MIN_MS) return;
+    const until = Date.now() + waitMs;
+    if (until <= saidUntil + ALLOWANCE_NOTICE_MIN_MS) return;
+    saidUntil = until;
+    const what = allowance === "listLookups" ? "searches" : "quotes and searches";
+    const per = windowMs === 60_000 ? "a minute" : `per ${Math.round(windowMs / 1000)} s`;
+    console.error(cliStyles.muted(`Waiting ${Math.ceil(waitMs / 1000)} s for room in the signed-out lookup allowance (${units} ${what} ${per}); sign in to skip it.`));
+  };
 }
 
 /** A line on standard error while a long add waits to look symbols up again, so it never looks stuck. */

@@ -105,6 +105,7 @@ interface BindAppPanePluginRegistryOptions {
     rawSymbol: string,
     publicOnly?: boolean,
     canPresentFeedback?: () => boolean,
+    exchange?: string,
   ) => Promise<TickerOpenTarget | null>;
   resolvePaneTarget: (paneId: string, layout?: LayoutConfig) => string | null;
   selectTickerInPane: (symbol: string, preferredPaneId?: string | null) => void;
@@ -342,7 +343,7 @@ export function bindAppPanePluginRegistry({
       });
       (async () => {
         try {
-          const target = await resolveOpenTickerTarget(rawSymbol, false, canPresentFeedback);
+          const target = await resolveOpenTickerTarget(rawSymbol, false, canPresentFeedback, options?.exchange);
           if (!target || !ownsDestination()) return;
           const symbol = target.symbol;
 

@@ -51,6 +51,7 @@ import {
   type BondColumn,
   type BondSort,
 } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const NO_BONDS: CorporateBond[] = [];
 /** The tape is asked again for what was typed, once typing pauses. */
@@ -107,7 +108,7 @@ export function TraceBondsPane({ focused, width, height }: PaneProps) {
   const rows = useMemo(() => sortBonds(bonds, shownSort), [bonds, shownSort]);
   const tradeDate = answered ? data.tradeDate : null;
   const footerInfo = useMemo(
-    () => (tradeDate ? [{ id: "trade-date", parts: [{ text: tradeDate }] }] : []),
+    () => [timestampFooterSegment("trade-date", "as of", tradeDate)].filter((segment) => segment !== null),
     [tradeDate],
   );
   const notices = answered ? [...(data.truncated ? [TRUNCATED_TEXT] : []), ...data.failures] : [];

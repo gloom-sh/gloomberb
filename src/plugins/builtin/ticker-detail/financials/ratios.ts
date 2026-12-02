@@ -2,10 +2,15 @@ import { createValuationCurrencyContext, type ValuationCurrencyContext } from ".
 import type { CompanyProfile, FinancialStatement, PricePoint, TickerFinancials } from "../../../../types/financials";
 import { MISSING_VALUE, formatNumber, pickUnit } from "../../../../utils/format";
 import { pricePointIntegrity } from "../../../../utils/price-history-integrity";
+import { viewMarketCapitalization } from "../../../../utils/market-capitalization";
+import { resolveCurrencyUnit } from "../../../../utils/currency-units";
+import { regularSessionValuationPrice } from "../../../../market-data/quotes/regular-session-valuation";
+import { listingEnterpriseValue } from "../../../../market-data/quotes/listing-enterprise-value";
 import { formatPerShareNumber } from "../../../../utils/reported-money";
+import { normalizeLookupToken } from "../../../../utils/lookup-token";
 import { hasStatementGap } from "../../../../utils/statement-gaps";
 import { statementNopat } from "./nopat";
-import { debtAndLeases, leaseBasis, type LeaseBasis } from "../../../../utils/lease-liabilities";
+import { debtAndLeases, leaseBasis, leasesOutsideDebt, type LeaseBasis } from "../../../../utils/lease-liabilities";
 import { cashAndShortTermInvestments, cashFlowAfterCapex, excludesCashRunway, formatRunwayMonths, SHORT_RUNWAY_HISTORY, monthlyOperatingBurn, netProceedsAfter, QUARTER_MONTHS, reportsShortTermTotal, runwayMonths, YEAR_MONTHS, type OfferingFiling } from "../../../../utils/cash-runway";
 import {
   buildPreviousStatementMap,
@@ -61,8 +66,12 @@ export interface RatioPeriod {
    * neither is on file.
    */
   trailing?: FinancialTableStatement | null;
-  /** The close at the period end in the statement's currency. */
+  /** The close at the period end in the statement's currency; today's quote for the newest column (todaysRatioPricing). */
   price: RatioAmount;
+  /** The newest column's market cap: today's, the one RV and the screener divide by (todaysRatioPricing). */
+  marketCap?: RatioAmount;
+  /** The newest column's enterprise value: the listing's today, the one DES and RV show (todaysRatioPricing). */
+  enterpriseValue?: RatioAmount;
   /** The filer reports cash and short-term investments as a total in some period on file (utils/cash-runway). */
   shortTermTotalOnFile?: boolean;
   /** The filer reports receivables in some period on file, so a period without them is a missing line. */
@@ -99,6 +108,7 @@ interface RatioInputDef {
 export interface RatioDef {
   id: string;
   label: string;
+  searchAliases?: readonly string[];
   format: RatioFormat;
   /** The sign carries meaning (a loss, a negative return), so the value takes the sign colour. */
   signed?: boolean;
@@ -112,6 +122,7 @@ export interface RatioDef {
 export interface RatioTabDef {
   name: string;
   key: string;
+  aliases?: string[];
   ratios: RatioDef[];
 }
 
@@ -274,8 +285,12 @@ function dilutedEps({ statement }: RatioPeriod): RatioAmount {
   return reported(finite(statement.eps));
 }
 
-/** Period-end close times period-end shares outstanding, never weighted-average shares. */
+/**
+ * Period-end close times period-end shares outstanding, never weighted-average shares; the newest column's is
+ * today's (todaysRatioPricing).
+ */
 function marketCap(period: RatioPeriod): RatioAmount {
+  if (period.marketCap !== undefined) return period.marketCap;
   const shares = finite(period.statement.ordinarySharesNumber);
   if (shares === undefined) return "not-reported";
   if (isGap(period.price)) return period.price;
@@ -299,14 +314,18 @@ function netDebt(period: RatioPeriod): RatioAmount {
 }
 
 function enterpriseValue(period: RatioPeriod): RatioAmount {
+  if (period.enterpriseValue !== undefined) return period.enterpriseValue;
   const debt = netDebt(period);
   if (isGap(debt)) return debt;
   const cap = marketCap(period);
   return isGap(cap) ? cap : cap + debt;
 }
 
-/** The lease liabilities net debt includes, or a US GAAP filer's operating leases it leaves out. */
-const LEASE_ROW_LABEL: Record<LeaseBasis, string> = { included: "incl. leases", excluded: "excl. op. leases" };
+/**
+ * The lease liabilities net debt includes, or those a US GAAP filer's leaves out: its operating leases, the lease line
+ * less the finance leases total debt holds already (leasesOutsideDebt), so none is counted twice.
+ */
+const LEASE_ROW_LABEL: Record<LeaseBasis, string> = { included: "of which leases", excluded: "leases not in debt" };
 
 /** The ratio with a row naming the listing's lease liabilities under its net debt, when it reports any. */
 function withLeaseRow(def: RatioDef, basis: LeaseBasis | undefined): RatioDef {
@@ -316,7 +335,7 @@ function withLeaseRow(def: RatioDef, basis: LeaseBasis | undefined): RatioDef {
     label: LEASE_ROW_LABEL[basis],
     format: "money",
     memo: true,
-    value: ({ statement }) => reported(finite(statement.capitalLeaseObligations)),
+    value: ({ statement }) => reported(basis === "included" ? finite(statement.capitalLeaseObligations) : leasesOutsideDebt(statement)),
   };
   return { ...def, inputs: [...def.inputs.slice(0, at + 1), row, ...def.inputs.slice(at + 1)] };
 }
@@ -376,10 +395,12 @@ export const RATIO_TABS: RatioTabDef[] = [
   {
     name: "Profitability",
     key: "profitability",
+    aliases: ["ratios", "returns", "profit"],
     ratios: [
       {
         id: "roe",
         label: "ROE",
+        searchAliases: ["return on equity"],
         format: "percent",
         signed: true,
         inputs: [netIncome, { label: "Avg Equity", operator: "÷", format: "money", value: average(...equityLines) }],
@@ -391,6 +412,7 @@ export const RATIO_TABS: RatioTabDef[] = [
       {
         id: "roa",
         label: "ROA",
+        searchAliases: ["return on assets"],
         format: "percent",
         signed: true,
         inputs: [netIncome, { label: "Avg Total Assets", operator: "÷", format: "money", value: average(line("totalAssets")) }],
@@ -399,6 +421,7 @@ export const RATIO_TABS: RatioTabDef[] = [
       {
         id: "roic",
         label: "ROIC",
+        searchAliases: ["return on invested capital", "nopat"],
         format: "percent",
         signed: true,
         inputs: [
@@ -431,6 +454,7 @@ export const RATIO_TABS: RatioTabDef[] = [
       {
         id: "operating-margin",
         label: "Operating Margin",
+        searchAliases: ["margins"],
         format: "percent",
         signed: true,
         inputs: [flow("Operating Income", line("operatingIncome")), flow("Revenue", revenue, "÷")],
@@ -449,10 +473,12 @@ export const RATIO_TABS: RatioTabDef[] = [
   {
     name: "Leverage",
     key: "leverage",
+    aliases: ["coverage", "credit"],
     ratios: [
       {
         id: "net-debt-ebitda",
         label: "Net Debt / EBITDA",
+        searchAliases: ["net debt to EBITDA"],
         format: "multiple",
         inputs: [
           { label: "Net Debt", format: "money", netDebt: true, value: netDebt },
@@ -473,6 +499,7 @@ export const RATIO_TABS: RatioTabDef[] = [
       {
         id: "interest-coverage",
         label: "Interest Coverage",
+        searchAliases: ["interest coverage ratio", "coverage ratio"],
         format: "multiple",
         // Both flows over the same trailing year, as a lender reads cover.
         inputs: [
@@ -552,6 +579,7 @@ export const RATIO_TABS: RatioTabDef[] = [
   {
     name: "Efficiency",
     key: "efficiency",
+    aliases: ["working capital"],
     ratios: [
       DSO,
       DIO,
@@ -575,10 +603,12 @@ export const RATIO_TABS: RatioTabDef[] = [
   {
     name: "Valuation",
     key: "valuation",
+    aliases: ["multiples"],
     ratios: [
       {
         id: "pe",
         label: "P/E",
+        searchAliases: ["P/E ratio", "price to earnings"],
         format: "multiple",
         inputs: [
           { label: "Price", format: "perShare", value: ({ price }) => price },
@@ -740,20 +770,11 @@ export const FINANCIAL_SECTIONS: FinancialSection[] = [
   ...RATIO_TABS.map((tab): FinancialSection => ({ kind: "ratio", name: tab.name, key: tab.key, tab })),
 ];
 
-const RATIO_ALIASES: Record<string, string> = {
-  ratios: "profitability",
-  returns: "profitability",
-  profit: "profitability",
-  coverage: "leverage",
-  credit: "leverage",
-  workingcapital: "efficiency",
-  multiples: "valuation",
-};
-
 /** A statement or ratio tab key from a stored value or a report option. */
 export function resolveFinancialSectionKey(value: string | undefined): string {
-  const normalized = (value ?? "").trim().toLowerCase().replace(/[\s_-]+/g, "");
-  const ratio = RATIO_ALIASES[normalized] ?? RATIO_TABS.find((tab) => tab.key === normalized)?.key;
+  const normalized = normalizeLookupToken(value ?? "");
+  const ratio = RATIO_TABS.find((tab) => tab.key === normalized
+    || tab.aliases?.some((alias) => normalizeLookupToken(alias) === normalized))?.key;
   return ratio ?? resolveFinancialSubTabKey(value);
 }
 
@@ -786,18 +807,20 @@ export function ratioPeriods(
   price: (statement: FinancialTableStatement) => RatioAmount,
   /** Every statement on file, not only the columns shown, for quarterly columns' trailing years. */
   onFile: { annual: readonly FinancialStatement[]; quarterly: readonly FinancialStatement[] } = { annual: [], quarterly: [] },
+  /** The newest column's price and cap today (todaysRatioPricing); older columns keep their period-end prices. */
+  todays?: (statement: FinancialTableStatement) => TodaysRatioPricing | undefined,
 ): RatioPeriod[] {
   const shortTermTotalOnFile = reportsShortTermTotal([...onFile.annual, ...onFile.quarterly, ...statements]);
   const receivablesOnFile = [...onFile.annual, ...onFile.quarterly, ...statements].some((row) => receivables(row) !== undefined);
   const leases = leaseBasis([...onFile.annual, ...onFile.quarterly, ...statements]);
-  return statements.map((statement) => {
+  return statements.map((statement, index) => {
     const quarterly = period === "quarterly" && statement.date !== "TTM";
     return {
       statement,
       opening: openings.get(statement.date),
       quarterly,
       ...(quarterly ? { trailing: trailingYear(statement, onFile.annual, onFile.quarterly) } : {}),
-      price: price(statement),
+      ...((index === 0 ? todayPricing(todays?.(statement)) : undefined) ?? { price: price(statement) }),
       shortTermTotalOnFile,
       receivablesOnFile,
       ...(leases ? { leaseBasis: leases } : {}),
@@ -961,6 +984,57 @@ export function oldestRatioPeriodEnd(statements: readonly FinancialTableStatemen
   return oldest ? ratioPeriodEnd(oldest) : undefined;
 }
 
+export interface TodaysRatioPricing {
+  /** Today's regular-session price in the statement's units. */
+  price: number;
+  /** Today's market cap in the statement's units. */
+  marketCap: number;
+  /** The listing's enterprise value today in the statement's units (listingEnterpriseValue), where it has one; N/M where it says so. */
+  enterpriseValue?: number | "not-meaningful";
+}
+
+const todayPricing = (pricing: TodaysRatioPricing | undefined) => pricing && {
+  price: pricing.price, marketCap: pricing.marketCap, ...pricing.enterpriseValue !== undefined ? { enterpriseValue: pricing.enterpriseValue } : {},
+};
+
+/**
+ * The newest column's price and market cap (TTM, else the latest year or quarter with its trailing year): today's
+ * quote and the cap RV and the screener's earnings and FCF yields divide by (viewMarketCapitalization), so its P/E,
+ * EV/EBITDA, P/S, P/B and FCF yield read as theirs do: Dynatrace's TTM FCF yield is its 578.7M over today's cap, not
+ * over its 30 Sep close times its 30 Sep shares. Older columns stay priced at their period ends.
+ *
+ * Both or neither: undefined, so the whole column keeps its period end's close, unless the price and the cap are each
+ * usable in the statement's units. A receipt's cap served in its home currency is read in that currency; a quote in a
+ * sub-unit (GBp, ZAc) is scaled to the statement's unit; a cap under a sub-unit's code (GBX, ILA) may be served in the
+ * major unit, so it is not read. While the FX closes a cross-currency column needs are loading, the period-end price
+ * reads loading for the column, as every other column does.
+ */
+export function todaysRatioPricing(
+  financials: Pick<TickerFinancials, "quote" | "fundamentals"> & Partial<Pick<TickerFinancials, "profile" | "annualStatements" | "quarterlyStatements" | "balanceSheetRate">>,
+  currencies: ValuationCurrencyContext,
+  statement: FinancialTableStatement,
+  today = new Date().toISOString().slice(0, 10),
+): TodaysRatioPricing | undefined {
+  // RV's price: the regular session's, never an after-hours print, and none from a stale quote.
+  const quote = financials.quote?.stale === true ? undefined : financials.quote;
+  const quoted = regularSessionValuationPrice(quote);
+  if (!positive(quoted)) return undefined;
+  const cap = viewMarketCapitalization(quote, financials.fundamentals, quoted);
+  if (!cap || !positive(cap.value) || resolveCurrencyUnit(cap.currency).divisor !== 1) return undefined;
+  const price = currencies.priceInStatementUnits(statement, quoted, today);
+  const marketCap = currencies.amountInStatementUnits(statement, cap.value, cap.currency, today);
+  if (!positive(price) || !positive(marketCap)) return undefined;
+  // One EV for the listing today: the one DES, RV and the reverse DCF show, on the cap above (listingEnterpriseValue).
+  const listing = listingEnterpriseValue({ profile: undefined, ...financials, quote });
+  // N/M for the listing (a bank's, or one at or below zero on the cap shown) is N/M here too, never cap plus net debt.
+  if (listing.kind === "not-meaningful") return { price, marketCap, enterpriseValue: "not-meaningful" };
+  const enterpriseValue = listing.kind === "value" && resolveCurrencyUnit(listing.currency).divisor === 1
+    ? currencies.amountInStatementUnits(statement, listing.value, listing.currency, today) : null;
+  return { price, marketCap, ...positive(enterpriseValue) ? { enterpriseValue } : {} };
+}
+
+const positive = (value: number | null | undefined): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
+
 /**
  * A ratio tab for reports: the pane's columns and math, every ratio expanded.
  * Without a price history, valuation ratios read "no price".
@@ -983,7 +1057,8 @@ export function ratioTableForFinancials(
   };
   const openings = ratioOpenings(period, annual, quarterly, statements.find((statement) => statement.date === "TTM"));
   return {
-    ...buildRatioTableModel(tab, ratioPeriods(statements, openings, period, price, { annual, quarterly }), "all", financials.profile, proceeds),
+    ...buildRatioTableModel(tab, ratioPeriods(statements, openings, period, price, { annual, quarterly },
+      (statement) => todaysRatioPricing(financials, currencies, statement)), "all", financials.profile, proceeds),
     sourceStatements: statements,
     notInYet,
     trailingNotInYet,

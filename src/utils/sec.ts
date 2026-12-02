@@ -1,7 +1,8 @@
 import type { TickerRecord } from "../types/ticker";
 import { tickerHasListingSuffix } from "../sources/listing-symbols";
-import { canonicalExchange, exchangeLabel, isUsEquityExchange, parsePublicTickerKey, publicTickerKey, resolveExchangeTimeZone } from "./exchanges";
+import { canonicalExchange, canonicalTickerKey, exchangeLabel, isUsEquityExchange, isUsListingExchange, parsePublicTickerKey, publicTickerKey, resolveExchangeTimeZone } from "./exchanges";
 import { shortListingTitle } from "../tickers/company-name";
+import { classifyInstrumentType } from "../tickers/instrument-kind";
 
 /** Order-routing destinations, not listings. */
 const ROUTING_EXCHANGES = new Set(["SMART"]);
@@ -10,10 +11,14 @@ function normalize(value?: string): string {
   return (value ?? "").trim().toUpperCase();
 }
 
+/**
+ * A type not filled in yet, or one that names a company's shares: common
+ * stock, a depositary receipt, a REIT (EQIX, PLD, O as search types them), a
+ * limited partnership or a preferred. Each is a company that files with the
+ * SEC, its filings and insiders read as any US equity's.
+ */
 function isEquityType(value?: string): boolean {
-  const normalized = normalize(value).replace(/[\s_-]/g, "");
-  return normalized.length === 0
-    || ["STK", "EQUITY", "ADR", "AMERICANDEPOSITARYRECEIPT", "COMMONSTOCK", "DEPOSITARYRECEIPT"].includes(normalized);
+  return normalize(value).length === 0 || classifyInstrumentType(value) === "equity";
 }
 
 const FUND_TYPES = new Set(["ETF", "ETP", "FUND", "MUTUALFUND", "CEF", "CLOSEDEND", "CLOSEDENDFUND"]);
@@ -129,8 +134,8 @@ const US_TIME_ZONES = new Set(["America/New_York", "America/Chicago"]);
  * venues with no home market (futures, currency and crypto venues), which
  * such data reads by symbol.
  */
-export function listingAbroadVenue(key: string): string | null {
-  const venue = nonUsSecListingVenue(key);
+export function listingAbroadVenue(key: string, exchange?: string | null): string | null {
+  const venue = nonUsSecListingVenue(key, exchange ?? undefined);
   const zone = venue ? resolveExchangeTimeZone(venue) : null;
   return venue && zone && zone !== "UTC" && !US_TIME_ZONES.has(zone) ? venue : null;
 }
@@ -164,11 +169,15 @@ export function fundFactsAbroadKey(symbol: string, exchange?: string | null): st
  * listings only, rather than read its bare symbol, which can be another
  * company's US ticker (SAN:EPA is Sanofi, SAN in New York Banco Santander).
  */
+export function usListingsOnlyNote(what: string, key: string, exchange?: string | null): string | null {
+  const venue = listingAbroadVenue(key, exchange);
+  return venue ? `${what} covers US listings only, and ${parsePublicTickerKey(key.trim()).symbol}:${venue} is listed on ${exchangeLabel(venue)}.` : null;
+}
+
 export function usListingSymbol(key: string, what: string): string {
-  const parsed = parsePublicTickerKey(key.trim());
-  const venue = listingAbroadVenue(key);
-  if (venue) throw new Error(`${what} covers US listings only, and ${parsed.symbol}:${venue} is listed on ${exchangeLabel(venue)}.`);
-  return parsed.symbol.toUpperCase();
+  const note = usListingsOnlyNote(what, key);
+  if (note) throw new Error(note);
+  return parsePublicTickerKey(key.trim()).symbol.toUpperCase();
 }
 
 /**
@@ -188,8 +197,9 @@ const VENUE_COUNTRY: Readonly<Record<string, string>> = {
   SWX: "CH",
   XETRA: "DE", FWB2: "DE", EPA: "FR", AMS: "NL", BRU: "BE", LIS: "PT", BIT: "IT", MCE: "ES", ISE: "IE",
   SFB: "SE", HEL: "FI", CPH: "DK", OSL: "NO", ICEX: "IS", WSE: "PL", PSE: "CZ", VIE: "AT", WBDM: "AT",
-  JPX: "JP", HKEX: "HK", KRX: "KR", KOSDAQ: "KR", TWSE: "TW", TPEX: "TW", SSE: "CN", SZSE: "CN",
-  NSE: "IN", BSE: "IN", SGX: "SG", SET: "TH",
+  JPX: "JP", HKEX: "HK", KRX: "KR", KOSDAQ: "KR", TWSE: "TW", TPEX: "TW", SSE: "CN", SZSE: "CN", BJSE: "CN",
+  NSE: "IN", BSE: "IN", SGX: "SG", SET: "TH", JAKARTA: "ID", HOSE: "VN", HNX: "VN", UPCOM: "VN", XPHS: "PH", BURSAMY: "MY",
+  MSE: "MN", UZSE: "UZ", COLOMBO: "LK", KASE: "KZ", BVL: "PE", NGX: "NG",
   BMV: "MX", B3: "BR", BYMA: "AR", JSE: "ZA", TASE: "IL", BIST: "TR", TADAWUL: "SA",
 };
 
@@ -269,4 +279,108 @@ export function secFilingItemCodes(items: string | null | undefined): string | n
     .map((code) => code.trim())
     .filter((code) => /^\d{1,2}\.\d{2}$/.test(code));
   return codes.length > 0 ? codes.join(",") : null;
+}
+
+/**
+ * An accession number as EDGAR prints it, `0001375365-26-000022`, from either
+ * form it is written in: dashed, or the eighteen digits of a filing's folder.
+ * Null for anything else.
+ */
+export function secAccessionNumber(value: string | null | undefined): string | null {
+  const text = value?.trim() ?? "";
+  const match = /^(\d{10})-(\d{2})-(\d{6})$/.exec(text) ?? /^(\d{10})(\d{2})(\d{6})$/.exec(text);
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : null;
+}
+
+const SEC_HOSTS = new Set(["sec.gov", "www.sec.gov"]);
+
+function secHost(url: string | null | undefined): URL | null {
+  try {
+    const parsed = new URL(url ?? "");
+    return /^https?:$/.test(parsed.protocol) && SEC_HOSTS.has(parsed.hostname.toLowerCase()) ? parsed : null;
+  } catch {
+    // Intentional ignore: a link that is no URL is no SEC filing.
+    return null;
+  }
+}
+
+/**
+ * The filing an EDGAR link opens, by its filer's CIK and accession: an
+ * Archives path into a filing's folder (`.../data/1375365/000137536526000022/
+ * smci-20260630.htm`), its index page or full text without the folder
+ * (`.../data/1375365/0001375365-26-000022-index.htm`, `.txt`), and either
+ * through the inline XBRL viewer (`/ix?doc=/Archives/...`). Null for any
+ * other page, a company's folder and EDGAR's company search included.
+ */
+export function secFilingLink(url: string | null | undefined): { cik: string; accession: string } | null {
+  const parsed = secHost(url);
+  if (!parsed) return null;
+  const path = parsed.pathname.replace(/\/+$/, "") === "/ix" ? parsed.searchParams.get("doc") ?? "" : parsed.pathname;
+  const match = /^\/Archives\/edgar\/data\/(\d{1,10})\/([^/]+)/i.exec(path);
+  if (!match) return null;
+  const accession = secAccessionNumber(match[2])
+    ?? secAccessionNumber(/^(\d{10}-\d{2}-\d{6})(?:-index(?:-headers)?\.html?|\.txt)$/i.exec(match[2]!)?.[1]);
+  return accession ? { cik: String(Number(match[1])), accession } : null;
+}
+
+/**
+ * The key the SEC pane is opened on and a filing awaited under: a US listing
+ * by its bare symbol, as the pane names it (SMCI:XNAS and SMCI:NASDAQ are
+ * SMCI), a listing abroad by its venue's code (SAN:XPAR is SAN:EPA).
+ */
+export function secPaneSymbol(symbol: string): string {
+  const parsed = parsePublicTickerKey(symbol);
+  return parsed.exchange && isUsListingExchange(parsed.exchange) ? parsed.symbol : canonicalTickerKey(symbol);
+}
+
+/**
+ * The SEC filing a source link opens in the app, under the listing given:
+ * the accession its EDGAR link names, else the one a row carries beside a
+ * sec.gov link or no link at all (another venue's document ids can look like
+ * one). Null opens the link in the browser: any other page, or a filing with
+ * no listing to show it under.
+ */
+export function secFilingRoute(
+  url: string | null | undefined,
+  target: { symbol?: string | null; accession?: string | null } = {},
+): { symbol: string; accession: string } | null {
+  const symbol = target.symbol?.trim();
+  if (!symbol) return null;
+  const linked = secFilingLink(url);
+  if (linked) return { symbol, accession: linked.accession };
+  if (url?.trim() && !secHost(url)) return null;
+  const accession = secAccessionNumber(target.accession);
+  return accession ? { symbol, accession } : null;
+}
+
+/** What the SEC pane does with a filing it was asked to open. */
+export type SecFilingFocusStep = "show" | "supplements" | "filters" | "wait" | "browser" | "drop";
+
+/**
+ * What the SEC pane does with the filing `id` it was asked to open, by where
+ * its lists hold it: show the row; show the pricing supplements, or drop the
+ * Form and Filer filters, that hide it; wait while the list reads. A filing
+ * the company's list does not hold (an acquirer's own 8-K in a deal, one
+ * past the list) goes to the browser when it came with a link, as it opened
+ * before; a restored one gone from the list closes.
+ */
+export function secFilingFocusStep(id: string, pane: {
+  /** Ids of the rows the pane lists. */
+  shown: readonly string[];
+  /** Pricing supplements the Form and Filer filters keep and the pane hides. */
+  hiddenSupplements: readonly string[];
+  /** Every filing the pane read for the company. */
+  listed: readonly string[];
+  /** Whether a Form or Filer filter is on. */
+  filtered: boolean;
+  /** Whether every list has been read: none loading, none failed. */
+  settled: boolean;
+  /** Whether the filing came with a link the browser can open. */
+  link: boolean;
+}): SecFilingFocusStep {
+  if (pane.shown.includes(id)) return "show";
+  if (pane.hiddenSupplements.includes(id)) return "supplements";
+  if (pane.filtered && pane.listed.includes(id)) return "filters";
+  if (!pane.settled) return "wait";
+  return pane.link ? "browser" : pane.shown.length ? "drop" : "wait";
 }

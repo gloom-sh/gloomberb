@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { PaneFooterSegment, PaneHint } from "../../../components";
 import { delayedFooterSegment, savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
+import { footerDate } from "../../../components/layout/pane/footer/freshness";
 import { t, tf } from "../../../i18n";
 import type { OptionsChain } from "../../../types/financials";
 import { formatRelativeTime } from "../../../utils/datetime-format";
@@ -13,12 +14,12 @@ import type { optionSnapshotFreshness } from "../shared/volatility/option-snapsh
 
 /**
  * Stream coverage the pane reports once the account is entitled to real-time
- * options. Delayed quotes, all or some, are the footer's clock, its detail on
- * hover.
+ * options. Real-time quotes need no word; delayed quotes, all or some, are the
+ * footer's clock, its detail on hover.
  */
-export function optionsCoverageSegment(status: OptionQuoteCoverageStatus, delayLabel?: string): PaneFooterSegment | null {
+function optionsCoverageSegment(status: OptionQuoteCoverageStatus, delayLabel?: string): PaneFooterSegment | null {
   const id = "options-access";
-  if (status === "live") return { id, parts: [{ text: t("real-time options"), tone: "positive" }] };
+  if (status === "live") return null;
   if (status === "mixed") return delayedFooterSegment({ id, detail: t("mixed real-time and delayed options") });
   // The stream connects in the background; nothing to report until it answers.
   if (status === "connecting") return null;
@@ -32,7 +33,7 @@ export function optionsCoverageSegment(status: OptionQuoteCoverageStatus, delayL
  * left is the identity, how stale the two clocks are, and whatever the chain's
  * own columns cannot say about the quote.
  */
-export function optionContractFooterSegments(
+function optionContractFooterSegments(
   reference: OptionMarketReference | undefined,
   spreadColumnVisible = false,
   now = Date.now(),
@@ -76,7 +77,7 @@ export function optionContractFooterSegments(
   ];
 }
 
-export function resolveOptionsDelayLabel(chain: OptionsChain | null | undefined): string {
+function resolveOptionsDelayLabel(chain: OptionsChain | null | undefined): string {
   const delayMinutes = chain?.delayMinutes && chain.delayMinutes > 0
     ? chain.delayMinutes
     : CLOUD_QUOTE_DELAY_MINUTES;
@@ -130,21 +131,19 @@ export function useOptionsAccessFooter({
   // Trial accounts stream real-time too, but the countdown is the status worth the row. A broker's
   // chain streams from the broker whatever the plan, so its coverage is the status, and its delay
   // is the chain's own, not Gloom Cloud's.
-  const proCoverage = broker || (access.hasProAccess && !access.isTrialActive);
+  const proCoverage = broker || (access.hasLiveAccess && !access.isTrialActive);
   const coverageDelay = broker && !(chain?.delayMinutes && chain.delayMinutes > 0) ? undefined : delayLabel;
   const accessInfo = useMemo<PaneFooterSegment[]>(() => {
     if (unserved) return [];
     if (snapshot?.status === "stale" || snapshot?.status === "unreported") {
-      const stamp = snapshot.asOf?.replace("T", " ").replace(/(?:\.\d+)?Z$/, " UTC");
+      const stamp = footerDate(snapshot.asOf)?.full;
       const stale = snapshot.status === "stale";
       const title = stale ? `Stale options snapshot${stamp ? ` · ${stamp}` : ""}` : snapshot.note;
       const snapshotStatus: PaneFooterSegment = { ...segment, id: "options-snapshot", title,
         parts: [{ text: stale ? "stale snapshot" : "undated snapshot", tone: "warning" }] };
-      if (quoteCoverage.status === "live" || quoteCoverage.status === "mixed") {
-        const quotes: PaneFooterSegment = quoteCoverage.status === "live"
-          ? { id: "options-access", parts: [{ text: "live bids/asks", tone: "positive" }] }
-          : { id: "options-access", title: "Real-time bids/asks mixed with snapshot quotes", parts: [{ text: "mixed option quotes", tone: "warning" }] };
-        return [quotes, snapshotStatus];
+      // Live bids and asks need no word; mixed with the snapshot's, they are said.
+      if (quoteCoverage.status === "mixed") {
+        return [{ id: "options-access", title: "Real-time bids/asks mixed with snapshot quotes", parts: [{ text: "mixed option quotes", tone: "warning" }] }, snapshotStatus];
       }
       return [snapshotStatus];
     }

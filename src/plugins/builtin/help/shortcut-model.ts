@@ -75,7 +75,7 @@ export function resolveCommandShortcuts(registry: SharedRegistry): HelpShortcutE
         formatPlaceholder(command.argPlaceholder),
       ].filter((value): value is string => !!value),
       description: command.description,
-      searchFields: [command.label, ...getCommandPrefixes(command)],
+      searchFields: [command.label, ...getCommandPrefixes(command), ...command.keywords ?? []],
       category: command.category,
     }));
 

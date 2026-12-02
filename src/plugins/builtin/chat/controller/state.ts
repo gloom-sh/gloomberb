@@ -28,6 +28,17 @@ export const DRAFT_SYNC_MAX_WAIT_MS = 2_000;
 export const VERIFICATION_POLL_MS = 5_000;
 export const SESSION_RETRY_MS = 30_000;
 export const SAFETY_REFRESH_MS = 30_000;
+/**
+ * Of the channels read live that no view has open (conversations with
+ * notifications on), how many each safety refresh reads: the ones read longest
+ * ago. Their messages come over the socket as they are sent, so the refresh is
+ * a backstop; a reader with hundreds of conversations sent a read for every one
+ * of them each tick, and every other request of theirs (a search) waited
+ * behind those on a slow connection.
+ */
+export const SAFETY_REFRESH_BACKGROUND_LIMIT = 4;
+/** How many reads of channels no view has open go out at once (BackgroundReads). */
+export const BACKGROUND_READ_CONCURRENCY = 2;
 export const PENDING_RECONCILE_WINDOW_MS = 2 * 60_000;
 
 export interface PersistedSessionState {
@@ -170,6 +181,8 @@ export interface ChannelRuntimeState {
   draftSyncMaxTimer: ReturnType<typeof setTimeout> | null;
   openViewCount: number;
   focusedViewCount: number;
+  /** When this session last asked for the channel's latest messages (0: never), so the safety refresh reads the stalest first. */
+  lastRefreshedAt: number;
 }
 
 export function channelStateKey(channelId: string): string {
@@ -212,6 +225,7 @@ export function createEmptyChannelState(): ChannelRuntimeState {
     draftSyncMaxTimer: null,
     openViewCount: 0,
     focusedViewCount: 0,
+    lastRefreshedAt: 0,
   };
 }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiRequestError } from "../../../api-client/errors";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { ProWall, SignInWall } from "../cloud/auth-actions";
+import type { ProLock } from "./pro-lock-note";
 import { useBoundTicker } from "./ticker-request";
 
 export interface ProFeatureWallCopy {
@@ -13,6 +14,8 @@ export interface ProFeatureWallCopy {
   title: string;
   /** What Pro unlocks here. */
   message: string;
+  /** The pane's lock, shared with its `fn` note: each wall names the free route it offers for the pane's ticker. */
+  lock?: ProLock;
 }
 
 /** A pane's read, passed through so a refusal from the server becomes the wall. */
@@ -46,11 +49,11 @@ export function useProFeatureWall(copy: ProFeatureWallCopy, size: { width: numbe
   const gated = !options.preview;
   let wall: ReactNode = null;
   if ((gated && !access.signedIn) || refused === 401) {
-    wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} pro />;
+    wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} lock={copy.lock} pro />;
   } else if ((gated && !access.emailVerified) || refused === 403) {
-    wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} needsVerification />;
+    wall = <SignInWall placement={`${copy.placement.replace(/-wall$/, "")}-signin`} {...size} symbol={symbol} exchange={exchange} action={copy.action} lock={copy.lock} needsVerification />;
   } else if ((gated && !access.hasProAccess) || refused === 402) {
-    wall = <ProWall placement={copy.placement} title={copy.title} message={copy.message} {...size} symbol={symbol} exchange={exchange} />;
+    wall = <ProWall placement={copy.placement} title={copy.title} message={copy.message} lock={copy.lock} {...size} symbol={symbol} exchange={exchange} />;
   }
   return { wall, guard };
 }

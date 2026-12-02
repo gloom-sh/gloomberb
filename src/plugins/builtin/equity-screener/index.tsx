@@ -33,7 +33,16 @@ export const equityScreenerModule: PluginModule = {
         "discovery",
         "filter",
       ],
-      shortcut: { prefix: "EQS" },
+      shortcut: {
+        prefix: "EQS",
+        argKind: "text",
+        argPlaceholder: "exchange (e.g. HKEX, JPX)",
+        argOptional: true,
+        openWithoutArg: true,
+      },
+      createInstance: (_context, options) => ({
+        settings: options?.arg ? { arg: options.arg } : undefined,
+      }),
       headless: equityScreenerHeadless,
     },
   ],

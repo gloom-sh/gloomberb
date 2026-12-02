@@ -3,6 +3,7 @@ import {
   adjustedForText, adjustmentsAfter, demergerSuccessor, priceAdjustment, priceAdjustments, publishedDividend, publishedEps, withPriceAdjustmentKinds,
 } from "../../market-data/price-adjustments";
 import { logFailure } from "../../utils/log-failure";
+import { optionsChainSymbol } from "../../utils/options";
 import { isTransientFailure } from "../../api-client/errors";
 import { normalizeTickerSymbol } from "../../tickers/search/ranking";
 import type { CliCommandDef } from "../../types/plugin";
@@ -27,8 +28,8 @@ import type {
   TickerFinancials,
 } from "../../types/financials";
 import { currencyPriceMinDigits, formatMarketPrice, formatMarketPriceWithCurrency, nearParCoinPriceDigits, penceFigure, quoteFormatOptions, withCurrencyMinorDigits } from "../../market-data/market/format";
-import { INDEX_POINTS_EXPORT_UNIT, indexBarVolume, isIndexLevel, reportedQuoteVolume, YIELD_INDEX_EXPORT_UNIT } from "../../market-data/market/index-level";
-import { changeBasisJson, changeBasisLabel, changeBasisNote, closeDayLabel, futuresQuoteFromSettle, printPredatesChangeBasis, quoteChangeBasis, quotePreviousCloseDate, quoteSettleText } from "../../market-data/market/change-basis";
+import { INDEX_POINTS_EXPORT_UNIT, indexBarVolume, isIndexLevel, quoteVolumeCurrency, reportedQuoteVolume, YIELD_INDEX_EXPORT_UNIT } from "../../market-data/market/index-level";
+import { calendarVenue, changeBasisJson, changeBasisLabel, changeBasisNote, closeDayLabel, futuresQuoteFromSettle, printPredatesChangeBasis, quoteChangeBasis, quotePreviousCloseDate, quoteSettleText } from "../../market-data/market/change-basis";
 import { asOfClock } from "../../market-data/quotes/time";
 import {
   EXTENDED_SESSION_LABELS,
@@ -76,7 +77,7 @@ import {
   nominalSessionLabel,
 } from "../../market-data/quotes/freshness";
 import {
-  coinOptionsAlternativesText, isCoinWithoutOptions, isOptionsUnavailableError, optionsUnavailableDetails, optionsUnavailableTitle,
+  coinOptionsAlternativesText, isCoinWithoutOptions, isOptionsUnavailableError, optionsListingCoverageTitle, optionsUnavailableDetails, optionsUnavailableTitle,
 } from "../../market-data/options-alternatives";
 import {
   atReportTtmRate, cliFuturesContract, futuresContractMetrics, exportedDividendFundamentals, fundamentalsReportTables, loadDividendDistributions,
@@ -100,7 +101,7 @@ import {
   loadOptionModelInputs,
   loadOptionsChainOpenInterest,
   chainCoinCurrency,
-  chainHasFilledIv,
+  chainHasFilledIv, chainHasSolvedIv,
   formatCoinPremiumCell,
   formatOptionDeltaCell,
   formatOptionDollarCell,
@@ -131,9 +132,9 @@ import {
 import { calendarMonthsBefore, DATE_OPTION_EXAMPLES, isoDateOption, isoDateToday } from "../../utils/calendar-date";
 import { apiClient } from "../../api-client";
 import { CLOUD_QUOTE_DELAY_MINUTES } from "../../api-client/plan-rules";
-import type { ExchangeAnnouncementsPayload } from "../../api-client/exchange-announcements";
+import { exchangeReleaseDate, type ExchangeAnnouncementsPayload } from "../../api-client/exchange-announcements";
 import {
-  listingAnnouncementsPage, exchangeAnnouncementsPublisher, isRoutineReturn, listsExchangeAnnouncements, type ExchangeAnnouncementsPage,
+  listingAnnouncementsPage, exchangeAnnouncementsPublisher, formatExchangeReleaseDate, isRoutineReturn, listsExchangeAnnouncements, type ExchangeAnnouncementsPage,
 } from "../../utils/exchange-announcements";
 import { dailyFxLeg, fxCloseOnDate, fxCloseOnOrBefore, loadDailyFxCloses, type FxCloseReading } from "../../market-data/fx-closes";
 import { zonedDateTimeParts } from "../../utils/zoned-date-time";
@@ -246,7 +247,7 @@ import {
 } from "./news-search";
 import { displayTimeZone, formatUtcDayTime, formatUtcTime, localTimeSuffix, parseReportTime } from "../../utils/utc-time";
 import { localReportTiming } from "../../utils/report-timing";
-import { DAY_SO_FAR_TEXT, dailyOrLongerBarSize, withSessionBar } from "../../time-series/session-bar";
+import { DAY_SO_FAR_TEXT, dailyOrLongerBarSize, reconcileUsDailyClose, withSessionBar } from "../../time-series/session-bar";
 import { requestedBarSize } from "../../time-series/bar-spacing";
 import { isFiniteNumber } from "../../utils/guards";
 import { exportedFundamentals } from "../../utils/price-earnings";
@@ -337,7 +338,7 @@ import { withSavedCopy, type ReportFreshness } from "../pane-functions/freshness
 import { isNotATickerMessage } from "../not-a-ticker";
 import { useKnownCoins } from "../board-coins";
 import { suggestUsTicker, type ListingSuggestion } from "../listing-suggestion";
-import { quotedPhrase, securityInputKey, splitSymbolArgs, symbolInputKey, uniqueSecuritySymbols } from "../symbol-args";
+import { quotedPhrase, sameListingKey, securityInputKey, splitSymbolArgs, symbolInputKey, uniqueSecuritySymbols } from "../symbol-args";
 import { isCompanyNameInput } from "../../tickers/company-name-listing";
 import { readNameEntries, readNameEntryGroups, readPhraseArgument } from "../name-entries";
 import { readSymbolList, SymbolListError, type TypedForm } from "../symbol-list";
@@ -390,11 +391,13 @@ import {
   nonUsHolderCaveat,
   sharedReportDate,
 } from "../../plugins/builtin/holders/report-header";
-import { formatPercentHeld, holderStakeMarketCap, holderValueCurrency } from "../../plugins/builtin/holders/format";
+import { formatPercentHeld, holderValueCurrency } from "../../plugins/builtin/holders/format";
 import {
   holderReportColumns,
   holderReportDates,
   holderReportNotices,
+  holderPercentBasisNotes,
+  holderStakesReported,
   holderReportRows,
   holderReportUnits,
   unvaluedHoldersNote,
@@ -477,7 +480,7 @@ const HISTORY_RANGE_ALIASES = "5d, 1mo, 3mo, 6mo, 1y, 5y and max";
  * `1 month` are 1M, `1wk` and `5d` (a week's five sessions) 1W, `5yr` 5Y,
  * `max` ALL.
  */
-export function readHistoryRange(value: string): HistoryRange | null {
+function readHistoryRange(value: string): HistoryRange | null {
   const typed = value.trim().toUpperCase().replace(/\s+/g, "");
   if (typed === "MAX") return "ALL";
   const spelled = /^(\d+)(D|DAYS?|W|WKS?|WEEKS?|M|MOS?|MONTHS?|Y|YRS?|YEARS?)$/.exec(typed);
@@ -671,7 +674,7 @@ const CHANGE_BASIS_EXPORT_COLUMNS = [
  */
 function quoteTextColumns<Column extends { key: string }>(columns: Column[]): Array<Column | typeof CHANGE_BASIS_COLUMN> {
   const exported = new Set([...CHANGE_BASIS_EXPORT_COLUMNS, ...EXTENDED_CHANGE_EXPORT_COLUMNS, ...DAY_RANGE_EXPORT_COLUMNS, CHANGE_BP_EXPORT_COLUMN,
-    ...LIST_INPUT_EXPORT_COLUMNS, ...EXTENDED_TIME_EXPORT_COLUMNS].map((column) => column.key));
+    ...LIST_INPUT_EXPORT_COLUMNS, ...EXTENDED_TIME_EXPORT_COLUMNS, VOLUME_UNIT_EXPORT_COLUMN].map((column) => column.key));
   const kept = columns.filter((column) => !exported.has(column.key));
   const at = kept.findIndex((column) => column.key === "changePercent") + 1;
   return [...kept.slice(0, at), CHANGE_BASIS_COLUMN, ...kept.slice(at)];
@@ -835,6 +838,9 @@ const DAY_RANGE_EXPORT_COLUMNS = [
   { key: "dayHigh", header: "Day High", value: (row: QuoteRow) => exportFigure(row.rawDayHigh) },
 ];
 
+/** What an exported row's Volume counts, after every column compare's export already had, so one read by position stays where it was. */
+const VOLUME_UNIT_EXPORT_COLUMN = { key: "volumeUnit", header: "Volume unit", value: (row: QuoteRow) => row.volume == null ? null : row.volumeUnit || null };
+
 function compareColumns() {
   return [
     ...QUOTE_LEAD_COLUMNS,
@@ -850,7 +856,14 @@ function compareColumns() {
       value: (row: QuoteRow) => row.rawDayLow != null && row.rawDayHigh != null ? `${exportFigure(row.rawDayLow)}-${exportFigure(row.rawDayHigh)}` : "",
       format: (_value: unknown, row: QuoteRow) => row.dayRange,
     },
-    { key: "volume", header: "Volume", align: "right" as const, format: formatCountCell, stackPriority: 2 },
+    // A coin's volume is the value it traded, a stock's the shares: each cell says which, as one column holds both.
+    {
+      key: "volume", header: "Volume", align: "right" as const, stackPriority: 2,
+      format: (value: unknown, row: QuoteRow) => {
+        const count = formatCountCell(value);
+        return value == null || !row.volumeUnit ? count : `${count} ${row.volumeUnit}`;
+      },
+    },
     { key: "currency", header: "Cur", shrink: false, stackPriority: 3, format: currencyCell },
     ...CHANGE_BASIS_EXPORT_COLUMNS,
     ...EXTENDED_CHANGE_EXPORT_COLUMNS,
@@ -858,6 +871,19 @@ function compareColumns() {
     // After the columns an export already had, so one read by position stays where it was; the table shows them after Cur.
     ...FEED_COLUMNS,
   ];
+}
+
+/**
+ * What a quote's volume counts: a coin's traded value in its quote currency
+ * (`USD`, quoteVolumeCurrency), a future's or option's contracts, a stock's or
+ * fund's shares. Empty where it is not known (an index, a perpetual).
+ */
+function quoteVolumeUnit(quote: QuoteCliRecord["quote"]): string {
+  if (!quote) return "";
+  const currency = quoteVolumeCurrency(quote);
+  if (currency) return currency;
+  const kind = classifyInstrumentType(quote.instrumentType);
+  return kind === "future" || kind === "option" ? "contracts" : kind === "equity" || kind === "fund" ? "shares" : "";
 }
 
 /**
@@ -1022,6 +1048,7 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
         : "",
       // An index's 0 is volume nobody counts.
       volume: reportedQuoteVolume(quote),
+      volumeUnit: quoteVolumeUnit(quote),
       // The currency the service gives, an index's too (^MERV's ARS, ^N225's JPY), whether the row is current or
       // stale: its level stays in points, and the export's currency_or_unit says so.
       currency: quote?.currency ?? "",
@@ -1334,7 +1361,9 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
       }
     }));
     const unread = resolvedListings.flatMap((entry) => "error" in entry && entry.error ? [{ symbol: entry.symbol, error: entry.error }] : []);
-    const listings = resolvedListings.flatMap((entry) => "listing" in entry && entry.listing ? [entry.listing] : []);
+    // One listing typed in two notations (D05.SI and D05:SGX) is asked once; the later entry repeats the first.
+    const repeatedListings = listingRepeats(resolvedListings);
+    const listings = resolvedListings.flatMap((entry) => "listing" in entry && entry.listing && !repeatedListings.has(entry) ? [entry.listing] : []);
     if (listings.length === 0) {
       const [first] = unread;
       ctx.fail(first!.error.message, [...unread.slice(1).map(unreadLine), ...refused.length > 0 ? [refusedLine(refused)] : []].join("\n") || first!.error.details);
@@ -1380,8 +1409,17 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
     const quoted = await Promise.all(results.map((result, index) => answering.get(result) ?? answer(result, index)));
     progress?.(symbols.length, symbols.length);
     // "MTN Group" typed apart is MTN Group, one row, where "Group" alone would read as UnitedHealth Group.
-    const { answers, asked } = listed ? { answers: quoted, asked: results.map(listingOf) }
-      : await withJoinedCompanyNames(quoted, results.map(listingOf), market, request, ctx.cliOptions.refresh, true);
+    const quotedListings = results.map(listingOf);
+    const joined = listed ? { answers: quoted, asked: quotedListings }
+      : await withJoinedCompanyNames(quoted, quotedListings, market, request, ctx.cliOptions.refresh, true);
+    // A repeat of an entry the words beside it then made a company's name (MTN in `MTN Group`) repeats no row: it
+    // keeps a row of its own, with the quote its listing was asked for under that entry. No repeat is ever dropped.
+    const ownRows = [...repeatedListings].filter(([, first]) => !joined.asked.includes(first.listing));
+    for (const [entry] of ownRows) repeatedListings.delete(entry);
+    const { answers, asked } = ownRows.length === 0 ? joined : {
+      answers: [...joined.answers, ...ownRows.map(([entry, first]) => ({ ...quoted[quotedListings.indexOf(first.listing)]!, listing: entry.listing! }))],
+      asked: [...joined.asked, ...ownRows.map(([entry]) => entry.listing!)],
+    };
     const now = Date.now();
     const symbolChanges = await Promise.all(answers.map(async ({ result }, index) => {
       const listing = asked[index]!;
@@ -1392,8 +1430,17 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
       return { change: describeTickerChange(listing.symbol, payload, current), formerIssuer: describeFormerIssuer(listing.symbol, payload, current) };
     }));
     const tickerChanges = symbolChanges.map(({ change }) => change);
+    // Every entry that repeats an earlier one: the same spelling again (AAPL, aapl), a share class written another
+    // way (BRK-B for BRK.B), the same listing in another notation (D05.SI for D05:SGX). Each is quoted once; a line
+    // names the repeats, and an export has a row for each with duplicate_of.
+    const typedEntries = listed ? (list?.typedForms ?? []).map((form) => form.typed).filter(Boolean) : splitSymbolArgs(args);
+    const repeats = [
+      ...typedRepeats(typedEntries, symbols),
+      ...[...repeatedListings].map(([entry, first]) => ({ input: entry.symbol, of: first.symbol })),
+    ];
     // A list's rows name the entry each is for, and mark one that is the same listing as an earlier row.
-    const listInputs = listed && (symbols.length > 1 || !!list?.byLine) ? quoteListInputs(asked, resolvedListings) : null;
+    const listInputs = (listed && (symbols.length > 1 || !!list?.byLine)) || repeats.length > 0
+      ? quoteListInputs(asked, resolvedListings.filter((entry) => !repeatedListings.has(entry))) : null;
     const formerIssuers = symbolChanges.map(({ formerIssuer }) => formerIssuer);
     // A symbol with no quote whose bars stopped over a month ago says when it last traded, in place of why no quote
     // came: no longer listed on the service's record (FLAT, a retired ETN), else no trades since. Each costs a history
@@ -1484,6 +1531,7 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
     }));
     const notes = [
       ...list?.notes ?? [],
+      ...repeats.length > 0 ? [repeatsLine(repeats)] : [],
       ...refused.length > 0 ? [refusedLine(refused)] : [],
       ...unread.map(unreadLine),
       // FB now lists another security; the company that was FB trades as META. A symbol a
@@ -1534,12 +1582,15 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
     ];
     const holdsYield = data.some((row) => isYieldIndexSymbol(row.target.symbol));
     const columns = [...commandName === "compare" ? compareColumns() : quoteColumns(), ...holdsYield ? [CHANGE_BP_EXPORT_COLUMN] : [],
-      ...listInputs ? LIST_INPUT_EXPORT_COLUMNS : [], ...EXTENDED_TIME_EXPORT_COLUMNS];
+      ...listInputs ? LIST_INPUT_EXPORT_COLUMNS : [], ...EXTENDED_TIME_EXPORT_COLUMNS, ...commandName === "compare" ? [VOLUME_UNIT_EXPORT_COLUMN] : []];
     // An export of a list read from a file or standard input has a row for every line, in its order: one no listing was
     // read for says why in its status, as its line on stderr does. The table keeps a row per listing.
+    // A listing typed in a second notation has its row too, the first one's figures under its own input: every
+    // repeat left names a listing a row was asked for (a repeat of none has its own row above).
+    const repeatRows = [...repeatedListings].map(([entry, first]) => ({ ...data[asked.indexOf(first.listing)]!, input: entry.symbol }));
     const rows = listInputs && ctx.cliOptions.format !== "text"
-      ? listRows([...data, ...unread.map(unreadRow), ...list?.byLine ? refused.map((error) => unlistedQuoteRow(error.input)) : []],
-        symbols, list?.typedForms ?? [], unlistedQuoteRow)
+      ? listRows([...data, ...repeatRows, ...unread.map(unreadRow), ...list?.byLine ? refused.map((error) => unlistedQuoteRow(error.input)) : []],
+        symbols, listed ? list?.typedForms ?? [] : typedEntries.map((typed): TypedForm => ({ typed, key: symbolInputKey(typed) })), unlistedQuoteRow)
       : data;
     const basisNotes = changeBasisNotes(data, now);
     const midNotes = extendedMidNotes(data);
@@ -1624,6 +1675,50 @@ function unlistedQuoteRow(typed: string): QuoteCliRecord & { listing: ReturnType
   return { target: { symbol: typed }, listing: { symbol: typed, exchange: null, name: null }, quote: null, error: unlistedLineStatus(typed), input: typed };
 }
 
+/**
+ * The entries read as a listing an earlier entry was read as (D05.SI after D05:SGX), each with the first one's
+ * entry: asked once, quoted once.
+ */
+function listingRepeats<Entry extends { symbol: string; listing?: CliListing }>(
+  entries: readonly Entry[],
+): Map<Entry, { symbol: string; listing: CliListing }> {
+  const first = new Map<string, { symbol: string; listing: CliListing }>();
+  const repeats = new Map<Entry, { symbol: string; listing: CliListing }>();
+  for (const entry of entries) {
+    if (!entry.listing) continue;
+    const key = sameListingKey(entry.listing.request.symbol, entry.listing.request.exchange || entry.listing.exchange);
+    const earlier = first.get(key);
+    if (!earlier) first.set(key, { symbol: entry.symbol, listing: entry.listing });
+    else repeats.set(entry, earlier);
+  }
+  return repeats;
+}
+
+/**
+ * The typed entries a symbol list read once as an earlier one (`uniqueEntries`): the same spelling again (`AAPL aapl`)
+ * or a share class written another way (BRK-B for BRK.B), each with the entry kept.
+ */
+function typedRepeats(typed: readonly string[], kept: readonly string[]): Array<{ input: string; of: string }> {
+  const seen = new Set<string>();
+  return typed.flatMap((input) => {
+    const of = kept.find((entry) => securityInputKey(entry) === securityInputKey(input));
+    if (!of) return [];
+    const key = securityInputKey(input);
+    if (!seen.has(key) && symbolInputKey(of) === symbolInputKey(input)) {
+      seen.add(key);
+      return [];
+    }
+    seen.add(key);
+    return [{ input: input.trim(), of }];
+  });
+}
+
+/** The one line a quote prints for the entries it quoted once: `D05.SI is D05:SGX, BRK-B is BRK.B: each quoted once.` */
+function repeatsLine(repeats: ReadonlyArray<{ input: string; of: string }>): string {
+  const named = repeats.map(({ input, of }) => symbolInputKey(input) === symbolInputKey(of) ? `${of} twice` : `${input} is ${of}`);
+  return `${named.join(", ")}: ${repeats.length === 1 ? "quoted once" : "each quoted once"}.`;
+}
+
 type ListRow = Pick<QuoteCliRecord, "input" | "duplicateOf" | "quote"> & { listing: { symbol: string; exchange: string | null } };
 
 /**
@@ -1669,7 +1764,8 @@ function listRows<Row extends ListRow>(
   return [...placed, ...lines].sort((a, b) => a.at - b.at || a.index - b.index).map(({ row }) => {
     // A line that names no listing is no other line's repeat.
     if (!row.input?.trim() || notASymbolError(row.input)) return row;
-    const key = `${(row.quote?.symbol || row.listing.symbol).toUpperCase()}:${row.listing.exchange ?? ""}`;
+    const key = sameListingKey(row.quote?.symbol || row.listing.symbol,
+      canonicalExchange(row.quote?.listingExchangeName || row.quote?.exchangeName) || row.listing.exchange);
     const earlier = first.get(key);
     if (earlier === undefined) first.set(key, row.input ?? "");
     return earlier === undefined ? row : { ...row, duplicateOf: earlier };
@@ -2268,9 +2364,10 @@ async function loadListingHistory(
     ? requestedBarSize(loaded.points.map((point) => new Date(point.date).getTime()), asked as "1d" | "1wk" | "1mo") : null);
   // While the session trades the day's bar is the quote's, whatever range the history was cut for (withSessionBar).
   // A window that ended before today has no session in progress.
-  const points = window && isPastPriceWindow(window) ? loaded.points
-    : withSessionBar(loaded.points, quote, { now: Date.now(), venue: quote?.listingExchangeName || exchange || undefined,
-      ...dailyOrLongerBarSize(resolution) });
+  const barOptions = { now: Date.now(), venue: quote?.listingExchangeName || exchange || undefined, ...dailyOrLongerBarSize(resolution) };
+  const points = window && isPastPriceWindow(window)
+    ? resolution === "1d" ? reconcileUsDailyClose(loaded.points, quote, barOptions) : loaded.points
+    : withSessionBar(loaded.points, quote, barOptions);
   const fromQuote = points !== loaded.points;
   const identity = listingIdentity(listing, quote);
   // Without a quote currency, the listing metadata research reads (as `ticker` does) may still state it.
@@ -2341,6 +2438,7 @@ async function loadListingHistory(
   // A coin priced by an exchange's own trade is still a reader without real-time access, whose bars stay held back.
   const barsHeldBack = quote?.dataSource === "delayed" || (quote?.priceVenue != null && intraday && await cloudRealtimeAccess() === false);
   const delayedTail = barsHeldBack && !quote?.delisting && (dayToDate || (intraday && sessionTrading));
+  const usIndexCalendar = intraday ? usIndexBarCalendar(quote) : null;
   // The source that served the bars, a broker or another source when Gloom Cloud could not.
   const source = loaded.sourceName ? { source: loaded.sourceName } : {};
   // A coin's volume unit, or what an index's volume counts (a day's total, an intraday count).
@@ -2362,7 +2460,9 @@ async function loadListingHistory(
     cadenceExchange: venue || identity.exchange,
     // An intraday bar is dated by its open, so the line names its span: `last bar 15:00–16:00 UTC`.
     ...(intraday && interval && interval in CHART_RESOLUTION_STEP_MS ? { barMinutes: CHART_RESOLUTION_STEP_MS[interval] / 60_000 } : {}),
-    ...(loaded.extendedHours ? { barSession: "extended" as const } : loaded.session?.kind === "regular" ? { barSession: "regular" as const }
+    // An S&P, Dow Jones or Nasdaq index has no session past its venue's close: its bars are that regular session's.
+    ...(usIndexCalendar ? { barSession: "regular" as const, barSessionVenue: usIndexCalendar }
+      : loaded.extendedHours ? { barSession: "extended" as const } : loaded.session?.kind === "regular" ? { barSession: "regular" as const }
       : isUsEquityExchange(venue || identity.exchange) ? { barSession: "unreported" as const } : {}),
     ...(forming ? { periodToDate: forming.periodToDate } : closedDay ? { asOf: closedDay } : {}),
     ...(dayToDate ? { basis: "daily bars", ...(quote && Number.isFinite(quote.lastUpdated) ? { asOf: new Date(quote.lastUpdated).toISOString() } : {}) } : {}),
@@ -2375,6 +2475,8 @@ async function loadListingHistory(
     : range === "YTD" ? null : historyCoverageWarning(range, loaded);
   // A window before the listing's bars begin says where they do.
   const firstDay = data.length === 0 && window ? await historyFirstBarDay(market.dataProvider, symbol, exchange, context) : null;
+  // One decimal count for the table and its notes; an HKEX line's half cents keep their third decimal, as its quote does.
+  const decimals = historyPriceDecimals(data, listing.saved?.metadata.assetCategory, priceDivisor, quoteFormatOptions(quote).listingTickTable);
   const notes = [
     ...lastTraded ? [`${noQuoteLastTradeNote(listing.symbol, lastTraded)}.`] : [],
     // A window the source has no bar in (a typo, a weekend, a listing that had not started) is said, not an empty table alone.
@@ -2396,7 +2498,7 @@ async function loadListingHistory(
     historyVenueVolumeNote(data) ?? [],
     // NG=F's rows are November's to the 23rd and December's from the 26th: each roll named, and thin bars said.
     historyRollNote(listing.symbol, data, { mostTraded }) ?? [], historyThinNote(data) ?? [],
-    historyDemergerNote(data, demerged.breaks, historyPrice(historyPriceDecimals(data, listing.saved?.metadata.assetCategory, priceDivisor))) ?? [],
+    historyDemergerNote(data, demerged.breaks, historyPrice(decimals)) ?? [],
     splitNote ?? [],
     ...basisBreak ? [`${listing.symbol}: ${basisBreak.kind === "close" ? "close jumps" : "high/low range is"} ${priceBasisFactor(basisBreak.ratio)}× ${basisBreakDate} ${basisBreak.day} near the ${basisBreak.split!.date.slice(0, 10)} split. A consistent split-adjusted price basis cannot be verified; no split rescaling was applied and drawdown is withheld.`] : [],
     historyAdjustmentNote(listing.symbol, adjusted.adjustments) ?? [],
@@ -2405,7 +2507,7 @@ async function loadListingHistory(
   ].flat();
   return {
     listing, identity, unit, data, resolution, interval, intraday, volume, freshness, notes, mostTraded,
-    decimals: historyPriceDecimals(data, listing.saved?.metadata.assetCategory, priceDivisor),
+    decimals,
     ...demerged.breaks.length > 0 ? { demergers: demerged.breaks } : {},
     ...basisBreak ? { unverifiedPriceBasis: true } : {},
   };
@@ -2652,7 +2754,7 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
   if (backAdjust && currencyAsked) ctx.fail("--back-adjust stitches a future's prices in its contract's unit; --currency converts a listing's.");
   const raw = requireOneArg(args, HISTORY_USAGE, "symbol", ctx);
   await withMarketData(ctx, async (market) => {
-    const listing = await requireCliListing(raw, requestedExchange, market, ctx);
+    const listing = await requireCliListing(raw, requestedExchange, market, ctx, { command: "history" });
     const loaded = await loadListingHistory(listing, market, ctx, ask, { lookups: true }).catch((error: unknown) => {
       // A word no source serves that names a currency (`history yen`) says which pair to ask for.
       const currency = !requestedExchange && isNoProviderError(error) ? currencyNameMiss(raw, "history") : null;
@@ -2734,6 +2836,18 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
       exportIdentity: { symbolOrSeries: history.listing.key, currencyOrUnit: historyExportUnit(unit), interval },
     });
   });
+}
+
+/**
+ * The calendar whose session an S&P, Dow Jones or Nasdaq index's bars keep
+ * (SNP and DJI follow NYSE, Nasdaq's index feed Nasdaq), each day ending at
+ * that venue's close. Null for anything else, Cboe's indices included, whose
+ * hours run past the bell (^VIX closes 15 minutes after it).
+ */
+function usIndexBarCalendar(quote: Quote | null | undefined): string | null {
+  if (!quote || !isIndexLevel(quote.instrumentType)) return null;
+  const venue = calendarVenue(quote);
+  return venue === "NYSE" || venue === "NASDAQ" ? venue : null;
 }
 
 /** The deepest of the drawdowns measured within each run between demergers. */
@@ -2987,7 +3101,9 @@ async function runHistoryList(
       // A catalog series is no listing: it is read as a series below.
       if (catalogSeriesId(symbol)) return { typed: symbol, listing: null, error: null };
       try {
-        const listing = await resolveCliListing(symbol, exchange, market, { ownExchangeWins: true, companyWord: lookups && typedList, listingAbroad: lookups });
+        const listing = await resolveCliListing(symbol, exchange, market, {
+          ownExchangeWins: true, companyWord: lookups && typedList, listingAbroad: lookups, command: "history",
+        });
         return { typed: symbol, listing };
       } catch (error) {
         return { typed: symbol, listing: null, error };
@@ -3084,6 +3200,8 @@ async function runHistoryList(
       ctx.printResult(resultEnvelope(table.rows), {
         dateKey: "date",
         columns: table.columns,
+        // No symbol served a bar: the table says which, and each one's reason is in the warnings under it.
+        empty: `No history for ${listed.map((entry) => "history" in entry ? entry.history.listing.key : entry.symbol).join(", ")}.`,
         // The unit is in each close column's header; a row of several symbols has no one symbol or unit to name.
         exportIdentity: { symbolOrSeries: null, currencyOrUnit: null, interval: table.interval },
       });
@@ -3162,7 +3280,7 @@ const TYPED_SYMBOL = /^[A-Z0-9][A-Z0-9.:^=&-]{0,15}$/;
  * a list only when every part is a symbol as typed, so a company's name
  * (`"Bank of America"`) is still searched for. Null for one symbol.
  */
-export function comparedSymbols(args: readonly string[]): string[] | null {
+function comparedSymbols(args: readonly string[]): string[] | null {
   const words = args.flatMap((arg) => arg.split(/[\s,]+/)).filter(Boolean);
   if (words.length < 2) return null;
   if (args.length > 1 || args.some((arg) => arg.includes(","))) return words;
@@ -3702,7 +3820,7 @@ async function registrantUsExchange(market: MarketContext, symbol: string, regis
 
 /** ASX and HKEX announcements as `filings` lists them for a listing that files nothing with the SEC. */
 const ANNOUNCEMENT_COLUMNS = [
-  { key: "date", header: "Released", format: (value: unknown) => typeof value === "string" ? `${value.slice(0, 16).replace("T", " ")} UTC` : "" },
+  { key: "date", header: "Released", format: formatExchangeReleaseDate },
   { key: "headline", header: "Headline", maxWidth: 60 },
   { key: "type", header: "Type", maxWidth: 36 },
   { key: "priceSensitive", header: "Price sensitive", format: (value: unknown) => value === true ? "yes" : "" },
@@ -3717,7 +3835,7 @@ const exchangeAnnouncementsFreshness = (publisher: string) => ({
 
 function announcementRows(payload: ExchangeAnnouncementsPayload, all: boolean) {
   return payload.announcements.filter((item) => all || !isRoutineReturn(item)).map((item) => ({
-    date: item.date,
+    date: exchangeReleaseDate(item),
     headline: item.headline,
     type: item.types.join("; "),
     priceSensitive: item.priceSensitive,
@@ -4098,10 +4216,7 @@ async function runHolders(
     // A London line's values can be dollars from the 13F filings; the listing's currency is not their unit.
     const valueCurrency = holderValueCurrency(data, "USD")!;
     // The rows, their units and their order are HDS's, so `holders --csv` and `fn HDS --csv` agree.
-    const rows = holderReportRows(data, {
-      marketCap: holderStakeMarketCap(quote?.marketCap, quote?.currency, valueCurrency),
-      ownerTypes,
-    });
+    const rows = holderReportRows(data, { ownerTypes });
     const shownRows = windowRows(rows, ctx.cliOptions).rows;
     const shown = shownRows.length;
     const total = institutional ? data.summary?.institutionsCount ?? null : null;
@@ -4179,12 +4294,13 @@ async function runHolders(
           align: "right",
           value: (row) => row.value == null ? "" : formatCompact(Number(row.value)),
         },
-        {
+        // No stake on any row: the column is left out and the notes say why.
+        ...(holderStakesReported(shownRows) ? [{
           key: "percentHeld",
           header: "% Held",
-          align: "right",
-          format: (value) => isFiniteNumber(value) ? formatPercentHeld(value) : "",
-        },
+          align: "right" as const,
+          format: (value: unknown) => isFiniteNumber(value) ? formatPercentHeld(value) : "",
+        }] : []),
       ],
       // CSV and NDJSON are the HDS report's table and closing lines.
       tables: {
@@ -4194,6 +4310,7 @@ async function runHolders(
       exportIdentity: { symbolOrSeries: listing.key },
       summary: () => [
         [valueBasis ? `Value = ${valueBasis}.` : "", positionsBasis ?? "", shareBasisNote ?? "", unvaluedNote ?? ""].filter(Boolean).join(" "),
+        ...holderPercentBasisNotes(shownRows),
         insiderCommand ? insiderSummary(data, listing, identity, form4) : "",
       ].filter(Boolean).join("\n"),
       empty: `No holders reported for ${listingTitle(identity)}.`,
@@ -4324,7 +4441,8 @@ async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
   if (leapsOptions.given.length > 0) {
     ctx.fail(`${leapsOptions.given.join(", ")} only ${leapsOptions.given.length > 1 ? "apply" : "applies"} with --leaps.`, `Usage: gloom ${LEAPS_USAGE}`);
   }
-  const raw = requireOneArg(args, OPTIONS_USAGE, "symbol", ctx);
+  // ^GSPC's options are SPX's: its chain is read as the index's own.
+  const raw = optionsChainSymbol(requireOneArg(args, OPTIONS_USAGE, "symbol", ctx));
   let expirationDate: number | undefined;
   if (expirationOption.given) {
     const parsed = expiration == null ? null : parseOptionExpiration(expiration);
@@ -4337,7 +4455,9 @@ async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
     expirationDate = parsed;
   }
   await withMarketData(ctx, async (market) => {
-    const listing = await requireCliListing(raw, exchangeOption, market, ctx);
+    const listing = await requireCliListing(raw, exchangeOption, market, ctx, { venueSuffix: true, qualifyBareAbroad: true });
+    const refusal = optionsListingCoverageTitle(listing.key);
+    if (refusal) ctx.fail(refusal, optionsUnavailableDetails(listing.key, (symbol) => `gloom options ${symbol}`));
     const { symbol, exchange } = listing.request;
     const refresh = ctx.cliOptions.refresh;
     const venues = loadBareVenues(listing, market);
@@ -4413,6 +4533,7 @@ async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
     const snapshot = optionSnapshotFreshness(chain, now, expiryVenue, result?.refreshError != null);
     const basis: OptionsChainBasis = { spot: modelSpot, dividendYield: inputs.dividendYield ?? null,
       openInterest: await loadOptionsChainOpenInterest(symbol, chain), ivFilled: chainHasFilledIv(chain),
+      ivUnsolved: !!modelSpot && [...chain.calls, ...chain.puts].length > 0 && !chainHasSolvedIv(chain),
       volumeSession: optionQuoteSession(chain, identity.exchange || undefined), staleSnapshot: snapshot.status === "stale" };
     const basisFields = optionsBasisFields(basis);
     const currency = [...chain.calls, ...chain.puts].find((contract) => contract.currency?.trim())?.currency.trim().toUpperCase()

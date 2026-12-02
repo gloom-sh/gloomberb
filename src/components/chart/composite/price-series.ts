@@ -23,6 +23,9 @@ export interface PricePointsToResolvedSeriesOptions {
   providerId?: string;
   warning?: string;
   timeBasis?: ResolvedSeriesMarketTimeBasis;
+  /** The instrument's category and its listing's tick table, for the decimals its prices print to (`ResolvedSeries`). */
+  priceAssetCategory?: string;
+  priceListingTickTable?: ResolvedSeries["priceListingTickTable"];
 }
 
 // A chart re-resolves its series on every quote tick to append one live
@@ -100,6 +103,8 @@ export function pricePointsToResolvedSeries(
     panelId: options.panelId ?? "main",
     interpolation: "none",
     timeBasis: options.timeBasis,
+    ...(options.priceAssetCategory ? { priceAssetCategory: options.priceAssetCategory } : {}),
+    ...(options.priceListingTickTable ? { priceListingTickTable: options.priceListingTickTable } : {}),
     points: resolved,
     warning: [options.warning, priceHistoryIntegrityNotice(rejected)].filter(Boolean).join(" ") || undefined,
   };

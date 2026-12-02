@@ -4,15 +4,16 @@ import { scalarPoint, staticSeries } from "../../../../components/chart/static/s
 import { colors } from "../../../../theme/colors";
 import { Box, Text } from "../../../../ui";
 import type { buildMatrixPairHistory } from "./selection";
-import { matrixPairRead } from "./selection";
 
 const PANELS = [{ id: "main" }];
 const formatValue = (value: number) => value.toFixed(2);
 
-export function MatrixPairChart({ pair, history, fullPeriod, width, height }: {
+export function MatrixPairChart({ pair, history, fullPeriod, readLines, width, height }: {
   pair: [string, string];
   history: ReturnType<typeof buildMatrixPairHistory>;
   fullPeriod: number | null;
+  /** The pair's figures (matrixPairRead), wrapped to the pane: a line each under the chart. */
+  readLines: readonly string[];
   width: number;
   height: number;
 }) {
@@ -40,8 +41,8 @@ export function MatrixPairChart({ pair, history, fullPeriod, width, height }: {
           emptyMessage={history.unavailable ?? "No paired history"}
         />
       </Box>
-      <Box paddingX={1} height={1} flexShrink={0} overflow="hidden">
-        <Text fg={colors.textMuted} wrapMode="none">{matrixPairRead(pair, fullPeriod, history)}</Text>
+      <Box paddingX={1} height={readLines.length} flexShrink={0} flexDirection="column" overflow="hidden">
+        {readLines.map((line, index) => <Text key={index} fg={colors.textMuted} wrapMode="none">{line}</Text>)}
       </Box>
     </Box>
   );

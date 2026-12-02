@@ -1,7 +1,11 @@
+import type { OptionsChain } from "../types/financials";
 import { isRoundTheClockCoin } from "../utils/crypto-pair";
 import { currencyPairCode, isCurrencyCode } from "../utils/currency-pair";
 import { canonicalExchange, displayTickerKey, parsePublicTickerKey } from "../utils/exchanges";
 import { parseFuturesGeneric } from "../utils/futures-generic";
+import type { OptionsChainAnswer } from "../utils/options";
+import { listingAbroadVenue, usListingsOnlyNote } from "../utils/sec";
+import type { QueryEntry } from "./result-types";
 
 /** A US-listed fund whose options track an instrument that has none of its own. */
 export interface ListedOptionsAlternative {
@@ -144,6 +148,24 @@ export function isOptionsUnavailableError(error: unknown): boolean {
 }
 
 /**
+ * What the options path answered for an instrument's chain, from its first
+ * read (`defaultOptionsChainRequest`): `listed`, with expiries; `none`, where
+ * no source lists options on it or the answer holds no expiry; `pending`
+ * before it answers; `unknown` where it could not answer (offline, a
+ * timeout, a busy source) or nothing asked, which says nothing of the chain.
+ */
+export function optionsChainAnswer(
+  entry: Pick<QueryEntry<OptionsChain>, "phase" | "data" | "lastGoodData" | "error" | "attempts"> | null | undefined,
+): OptionsChainAnswer {
+  if (!entry) return "unknown";
+  if ((entry.data ?? entry.lastGoodData)?.expirationDates.length) return "listed";
+  if (entry.phase === "idle" || entry.phase === "loading") return "pending";
+  if (entry.attempts.at(-1)?.status === "retryable_error") return "unknown";
+  if (entry.error?.reasonCode === "NO_DATA" || isOptionsUnavailableError(entry.error?.message)) return "none";
+  return "unknown";
+}
+
+/**
  * "Options are not available for GC=F.": the dead end itself, before any
  * follow-up. A currency says what is not served: "Options on CME yen futures
  * (6J=F) are not served." CME lists them; this app does not. Nor does it
@@ -165,11 +187,26 @@ export function optionsUnavailableTitle(symbol: string, exchange?: string | null
   return `Options are not available for ${displayTickerKey(typed)}.`;
 }
 
+export function optionsListingCoverageTitle(symbol: string, exchange?: string | null): string | null {
+  const refusal = usListingsOnlyNote("Options data", symbol, exchange);
+  return refusal && unservedOptionsVenue(symbol, exchange) ? optionsUnavailableTitle(symbol, exchange) : refusal;
+}
+
+export function currentIvCoverageNote(symbol: string, exchange?: string | null): string | null {
+  const venue = listingAbroadVenue(symbol, exchange);
+  return venue ? `Options data covers US listings only, so ${parsePublicTickerKey(symbol).symbol}:${venue} has no current IV.` : null;
+}
+
 /**
  * The coins whose options Gloom Cloud serves, from Deribit, as BTC-USD and
  * ETH-USD: the standard options path (options, OMON, OPX, OVDV).
  */
 const COIN_OPTION_UNDERLYINGS: Readonly<Record<string, string>> = { BTC: "BTC-USD", ETH: "ETH-USD" };
+
+/** The exchange that lists a coin's options (BTC-USD's, ETH-USD's), as a chain names its venue; null for any other listing. */
+export function coinOptionsExchange(symbol: string): string | null {
+  return listedCoinOptions(symbol) ? "Deribit" : null;
+}
 
 /** BTC-USD or ETH-USD for a coin pair whose options are listed (on the coin board or bare); null otherwise. */
 export function listedCoinOptions(symbol: string): string | null {
@@ -191,7 +228,7 @@ export function isCoinWithoutOptions(symbol: string): boolean {
  * each as the command that reads it (`options`, or `fn OPX`).
  */
 export function coinOptionsAlternativesText(command = "options"): string {
-  const run = (symbol: string) => `gloomberb ${command} ${symbol}`;
+  const run = (symbol: string) => `gloom ${command} ${symbol}`;
   return `Listed crypto options cover BTC and ETH: ${run("BTC-USD")}, ${run("ETH-USD")}.`
     + ` Bitcoin-linked US listings have their own: ${run("IBIT")}.`;
 }
@@ -210,7 +247,7 @@ export function coinWithoutOptionsRefusal(code: string) {
 }
 
 /**
- * A CLI options function's `symbolAlias` (`gloomberb fn OPX BTC`, `shot`): a
+ * A CLI options function's `symbolAlias` (`gloom fn OPX BTC`, `shot`): a
  * bare BTC or ETH is read as the coin, with a note naming the Grayscale fund's
  * listing (BTC:ARCA) for its own options (`code` is the function, OPX). The
  * command bar and panes keep a bare BTC as the fund, as everywhere else.
@@ -219,7 +256,7 @@ export function coinOptionsAlias(code: string) {
   return (typed: string): { symbol: string; note: string } | null => {
     const key = typed.trim().toUpperCase();
     const pair = COIN_OPTION_UNDERLYINGS[key];
-    return pair ? { symbol: pair, note: `${key} read as ${pair}, the coin's options. For the US fund that trades as ${key}: gloomberb fn ${code} ${key}:ARCA` } : null;
+    return pair ? { symbol: pair, note: `${key} read as ${pair}, the coin's options. For the US fund that trades as ${key}: gloom fn ${code} ${key}:ARCA` } : null;
   };
 }
 

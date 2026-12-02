@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Box } from "../../../ui";
 import { DataTableView, usePaneFooter, usePaneTabs, type DataTableCell, type DataTableKeyEvent, type DataTableVisibleRange } from "../../../components";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
-import { ageFooterSegment, savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { connectionHealth, recoversDataRequests } from "../../../core/connection-health";
 import type { PaneProps } from "../../../types/plugin";
 import type { PluginModule } from "../plugin-module";
@@ -15,7 +15,7 @@ import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors"
 import type { QuoteSubscriptionTarget } from "../../../types/data-provider";
 import type { Quote } from "../../../types/financials";
 import type { ExtendedSession } from "../../../market-data/market/status";
-import { useAutoRefresh, useUpdatedAgo } from "../../../react/auto-refresh";
+import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { isStreamCarryingQuote, useVisibleBoardSymbols } from "../shared/use-quote-board";
 import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
@@ -53,6 +53,7 @@ import { sectorsHeadless } from "./headless";
 import { membersCache, themesCache } from "../themes/client";
 import { themesHeadless } from "../themes/headless";
 import { ThemesBoard, useOpenTheme } from "../themes/pane";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 
 /** Stable identity: a fresh literal here would refetch the board every render. */
@@ -361,7 +362,6 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
     }
   }, []);
 
-  const updatedAgo = useUpdatedAgo(refreshFailed ? null : lastRefreshMs);
   const returnAsOfDate = rows.map((row) => row.returnAsOfDate).filter((date): date is string => !!date).sort().at(-1);
   // A row with a value the source could not supply says so on that row: its
   // ETF in the warning colour, and the reason under the table while it is
@@ -371,7 +371,8 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
   const quoteDelay = useQuoteDelayFooter(rows.map((row) => (row.loading ? null : { dataSource: row.quoteDataSource })), "sectors-delay");
   usePaneFooter("sectors", () => {
     const info = loadingErrorFooterInfo(loading, savedAt == null ? loadError ?? (refreshFailed ? "Couldn't refresh sectors" : null) : null);
-    if (returnAsOfDate) info.push({ id: "return-as-of", parts: [{ text: `returns as of ${returnAsOfDate}`, tone: "muted" }] });
+    const returnsAsOf = timestampFooterSegment("return-as-of", "returns as of", returnAsOfDate);
+    if (returnsAsOf) info.push(returnsAsOf);
     // Keep the leading current failure readable when the pane is narrow; separate
     // flex children would each shrink it to a few characters beside routine status.
     return { info: [
@@ -379,10 +380,9 @@ function EtfBoard({ collectionId, focused, width, height, rootBefore }: EtfBoard
       ...(info.length > 0 ? [{ id: "status", parts: info.flatMap((segment, index) => [
         ...(index > 0 ? [{ text: "·", tone: "muted" as const }] : []), ...segment.parts,
       ]) }] : []),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo, { verb: "checked" })] : []),
       ...(quoteDelay ? [quoteDelay] : []),
     ] };
-  }, [loadError, loading, quoteDelay, refreshFailed, returnAsOfDate, savedAt, updatedAgo]);
+  }, [loadError, loading, quoteDelay, refreshFailed, returnAsOfDate, savedAt]);
 
   return (
     <DataTableView<SectorRow, SectorColumn>

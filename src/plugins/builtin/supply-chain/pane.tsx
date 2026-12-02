@@ -10,19 +10,20 @@ import {
 import { staticSeries } from "../../../components/chart/static/series";
 import { ClippedText } from "../../../components/ui/display";
 import { RatioBar } from "../../../components/ui/ratio-bar";
-import { getTableWidth, hiddenTableColumnRows, markHiddenTableColumns } from "../../../components/ui/table-layout";
+import { getTableWidth, hiddenTableColumnRows, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { chromeBarRows } from "../../../components/layout/pane/sizing";
 import { usePaneResource } from "../shared/pane-resource";
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
-import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../ui";
+import { Box, Text, TextAttributes, useUiCapabilities } from "../../../ui";
 import { MISSING_VALUE, displayWidth } from "../../../utils/format";
 import { formatFilingDate } from "../../../utils/datetime-format";
 import { SignInWall } from "../cloud/auth-actions";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useOpenDescription } from "../shared/open-description";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { Blurred, LockedOverlay, UpgradeLabel } from "../shared/locked-rows";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { cachedSupplyChain, loadSupplyChain, SUPPLY_UNAVAILABLE, validateSupplyChain } from "./client";
@@ -30,14 +31,14 @@ import { directoryColumns, directoryRows } from "./directories";
 import { useSupplyEvidence } from "./evidence";
 import { SupplyFlow } from "./flow";
 import { SupplyGraphPane } from "./graph-pane";
-import { entityTicker } from "./graph-model";
+import { entityKey, entityTicker, supplyDisplayName } from "./graph-model";
 import {
   cellText, counterpartyKind, disclosureText, isTaggedFact, counterpartyKindLabel, counterpartyLabel, counterpartyLabelEnd, counterpartyName, disclosedValue, earlierRows, fitShareBasis, focusCompanyLabel, focusCompanyName, receivablesConcentration, lockedDisclosures, nativeValue, percentage, relationshipLabel, ROLE_COLORS, openingSupplyView, rowRoleLabel,
-  periodDate, shareParts, sortRows, supplyEmptyText, supplyPreviewNote, supplyRoleCounts, type SupplySort,
+  periodDate, shareParts, shownSupplyRows, sortRows, supplyEmptyText, supplyPreviewNote, supplyRoleCounts, type SupplySort,
 } from "./model";
 import { RowEvidence } from "./row-evidence";
 import { DisclosureQuote } from "./disclosure-quote";
-import { canShowQuote, evidenceDate, evidenceLabel, isUnconfirmed, matchesSupplyOptions, supplyOptions, TIER_OPTIONS } from "./trust";
+import { canShowQuote, evidenceDate, evidenceLabel, isUnconfirmed, supplyOptions, TIER_OPTIONS } from "./trust";
 import { logFailure } from "../../../utils/log-failure";
 
 type Item = { kind: "edge"; row: SupplyRow } | { kind: "locked"; id: string };
@@ -105,24 +106,23 @@ export function tableColumns(width: number, desktop: boolean, locked: boolean, v
   const shareWidth = !bases.length ? SHARE_BAR_MIN_CELLS + 1
     : Math.max(wide ? 34 : medium ? 30 : 26, Math.min(wide ? 64 : medium ? 52 : 26, (wide ? 8 : 5) + SHARE_FIGURE_CELLS + 2 + whole));
   const share: DataTableColumn = { id: "pct", label: "Share", width: shareWidth, align: "left" };
-  let columns: DataTableColumn[] = [
+  const allColumns: DataTableColumn[] = [
     name,
     // One kind of evidence for every row (filings alone) is no column; the filter names the kinds shown.
     { id: "evidence", label: "Evidence", width: 12, align: "left", omitWhenSame: true },
     // A listing as every function writes it: 000063:SZSE whole.
-    ...(medium ? [{ id: "ticker", label: "Ticker", width: 11, align: "left" as const }] : []),
+    { id: "ticker", label: "Ticker", width: 11, align: "left" },
     { id: "role", label: "Role", width: 11, align: "left" },
     share,
     ...(valueWidth !== null ? [{ id: "usd", label: "Value", width: Math.max(medium ? 10 : 8, valueWidth), align: "right" as const }] : []),
     { id: "fy", label: "Period", width: periodWidth, align: "left" },
-    ...(wide ? [
-      // A day as the Period column writes it: 03 Nov 2026.
-      { id: "filed", label: "Published", width: 11, align: "left" as const },
-      // One publisher (the company's own filings) or one origin for every row is no column either.
-      { id: "publisher", label: "Publisher", width: 16, align: "left" as const, omitWhenSame: true },
-      { id: "corroboration", label: "Origins", width: 8, align: "right" as const, omitWhenSame: true },
-    ] : []),
+    // A day as the Period column writes it: 03 Nov 2026.
+    { id: "filed", label: "Published", width: 11, align: "left" },
+    // One publisher (the company's own filings) or one origin for every row is no column either.
+    { id: "publisher", label: "Publisher", width: 16, align: "left", omitWhenSame: true },
+    { id: "corroboration", label: "Origins", width: 8, align: "right", omitWhenSame: true },
   ];
+  let columns = wide ? allColumns : allColumns.filter(({ id }) => id === "ticker" ? medium : !["filed", "publisher", "corroboration"].includes(id));
   const preferred = { share: share.width, name: name.width };
   // The table ignores its last trailing gutter when deciding whether it fits.
   const original = columns;
@@ -159,7 +159,7 @@ export function tableColumns(width: number, desktop: boolean, locked: boolean, v
   if (overflow() > 0 && shares) fit(plain + bare);
   if (overflow() > 0) fit(shares ? plain + bare : SHARE_FIGURE_CELLS + 2, 12);
   if (overflow() > 0 && shares) fit(plain + SHARE_BASIS_LAST_CELLS, 12);
-  return markHiddenTableColumns(original, columns);
+  return keepUnfittedTableColumns(markHiddenTableColumns(original, columns), allColumns);
 }
 
 /**
@@ -224,10 +224,11 @@ export function SupplyChainPane({ width, height, focused }: PaneProps) {
 }
 function SupplyView({ symbol, listingName, width, height, focused }: Pick<PaneProps, "width" | "height" | "focused"> & { symbol: string | null; listingName: string | null }) {
   const colors = useThemeColors();
-  const host = useRendererHost();
-  const openSource = (url: string) => {
-    void host.openExternal(url).catch(logFailure("supply-chain.pane", "Open source document failed"));
-  };
+  // A filing opens in the SEC pane under its reporting company's listing; any other source in the browser.
+  const openFilingLink = useOpenFilingLink();
+  const openSource = (url: string, row?: SupplyRow, accession = row?.accession) => openFilingLink(url, row ? { symbol: filerListing(row), accession } : {});
+  /** The listing a row's own filing is read under: its reporting company's, or this pane's when that is the company. */
+  const filerListing = (row: SupplyRow) => row.reportingEntity.ticker ? entityKey(row.reportingEntity) : row.reportingEntity.id === data?.entity?.id ? symbol : null;
   const desktop = !!useUiCapabilities().nativePaneChrome;
   const { createPaneFromTemplate } = usePluginAppActions();
   const openDescription = useOpenDescription();
@@ -235,7 +236,6 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const { accessKey } = session;
   const openUpgrade = useCloudUpgradeAction("splc");
   const [snapshotSetting] = usePaneSettingValue<SupplyChainPayload | null>("supplySnapshot", null);
-  const snapshot = useMemo(() => { try { return snapshotSetting ? validateSupplyChain(snapshotSetting) : null; } catch (error) { return logFailure("supply-chain.pane", "Validate supply chain snapshot failed", null)(error); } }, [snapshotSetting]);
   const [openingTab] = usePaneSettingValue("tab", "table");
   const [savedTab, setTab] = usePluginPaneState<string>("supply:tab", openingTab);
   const graphTab = savedTab === "graph" || savedTab === "path";
@@ -245,6 +245,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const options = useMemo(() => supplyOptions(savedTiers), [savedTiers]);
   // `--as-of`: the disclosures known by that day, read by the server and never shown past it.
   const [asOfSetting] = usePaneSettingValue<string>("asOf", "");
+  const snapshot = useMemo(() => { try { return snapshotSetting ? validateSupplyChain(snapshotSetting, asOfSetting) : null; } catch (error) { return logFailure("supply-chain.pane", "Validate supply chain snapshot failed", null)(error); } }, [snapshotSetting, asOfSetting]);
   const read = useMemo(() => ({ ...options, ...asOfSetting ? { asOf: asOfSetting } : {} }), [options, asOfSetting]);
   const loader = useCallback((force: boolean) => snapshot ? Promise.resolve({ payload: snapshot, stale: false, refreshError: null }) : loadSupplyChain(symbol!, accessKey, force, read), [symbol, accessKey, snapshot, read]);
   const resource = usePaneResource(symbol && !graphTab ? loader : null, {
@@ -266,11 +267,12 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const [selectedId, setSelected] = usePluginPaneState<string | null>(`supply:selected:${view}`, null);
   const [openingEvidence] = usePaneSettingValue("evidence", false);
   const [openId, setOpen] = usePluginPaneState<string | null>("supply:evidence", null);
-  const allRows = useMemo(() => data ? [...data.says, ...data.names].filter((row) => matchesSupplyOptions(row, options)) : [], [data, options]);
+  // One row per company and role in each direction, however many disclosures the server sends for it.
+  const allRows = useMemo(() => data ? (["says", "names"] as const).flatMap((key) => shownSupplyRows(data[key], options)) : [], [data, options]);
   const [flowIds, setFlowIds] = useState<string[]>([]);
-  const rows = useMemo(() => data ? sortRows(data[view].filter((row) => matchesSupplyOptions(row, options)), sort) : [], [data, view, sort, options]);
+  const rows = useMemo(() => data ? sortRows(shownSupplyRows(data[view], options), sort) : [], [data, view, sort, options]);
   // Shares from before the reporter's latest period: their own section, never among the current rows or the flow.
-  const earlier = useMemo(() => data ? sortRows(earlierRows(data, view).filter((row) => matchesSupplyOptions(row, options)), sort) : [], [data, view, sort, options]);
+  const earlier = useMemo(() => data ? sortRows(shownSupplyRows(earlierRows(data, view), options), sort) : [], [data, view, sort, options]);
   const tableRows = useMemo(() => [...rows, ...earlier], [rows, earlier]);
   const selectionRows = tab === "flow" ? allRows.filter((row) => flowIds.includes(row.id)) : tableRows;
   const selected = tab === "flow" && selectedId?.startsWith("more:") ? null
@@ -298,7 +300,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
     { id: "source", key: "o", label: "pen source", onPress: () => openSource(selectedDirectory.sourceUrl) },
     ...(directories?.some(report => report.total > report.entries.length) ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", onPress: openUpgrade }] : []),
   ] : [
-    ...(current ? [{ id: "source", key: "o", label: "pen source", onPress: () => openSource(current.filingUrl) }] : []),
+    ...(current ? [{ id: "source", key: "o", label: "pen source", onPress: () => openSource(current.filingUrl, current) }] : []),
     ...(!openRow && selected ? [{ id: "evidence", key: "e", label: "vidence", onPress: evidence }] : []),
     ...(selected?.counterparty.ticker ? [
       { id: "description", key: "d", label: "es", onPress: () => openDescription(selected.counterparty.ticker!, selected.counterparty.exchange ?? undefined) },
@@ -432,14 +434,15 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   // A short flow keeps one row of figures, dropping the last roles, so the cards keep their room.
   const flowFigures = bodyHeight < 26 ? figures.slice(0, flowFigureColumns) : figures;
   const selectedShare = selected ? shareParts(selected, focusId) : null;
-  const flowMeta = selected ? `${entityTicker(selected.reportingEntity) ?? selected.reportingEntity.name} ${evidenceLabel(selected)} · ${selectedShare ? `${selectedShare.value} ${selectedShare.basis}`
+  const flowMeta = selected ? `${entityTicker(selected.reportingEntity) ?? supplyDisplayName(selected.reportingEntity.name)} ${evidenceLabel(selected)} · ${selectedShare ? `${selectedShare.value} ${selectedShare.basis}`
     : nativeValue(selected) !== null || selected.usd !== null ? disclosedValue(selected) : `${relationshipLabel(selected)}, no figure disclosed`}` : undefined;
   return <Box width={width} height={height} flexDirection="column">
     {strip}
     <PaneStatusBody loading={!data && resource.loading} error={!data && resource.error !== SUPPLY_UNAVAILABLE ? resource.error : null}
       empty={!data && resource.error === SUPPLY_UNAVAILABLE} emptyTitle={SUPPLY_UNAVAILABLE} subject="supply chain disclosures">
       {data ? <PageStackView focused={focused} detailOpen={!!openRow} onBack={() => setOpen("")} detailTitle={openRow ? counterpartyName(openRow) : undefined}
-        detailContent={openRow ? <RowEvidence row={openRow} focusId={focusId} width={width} height={bodyHeight - 1} focused={focused} /> : null}
+        detailContent={openRow ? <RowEvidence row={openRow} focusId={focusId} width={width} height={bodyHeight - 1} focused={focused}
+          onOpenSource={(url) => openSource(url, openRow, url === openRow.filingUrl ? openRow.accession : null)} /> : null}
         rootContent={tab === "flow" ? <Box flexDirection="column" flexGrow={1} flexBasis={0} minHeight={0}>
           <QueryBar width={width} filters={[tierFilter]} meta={flowMeta} />
           <StatGrid items={flowFigures} width={width} columns={flowFigureColumns} />

@@ -2,13 +2,14 @@ import { MISSING_VALUE } from "../../../utils/format";
 import type { FundChange, FundMember, FundMembersPayload, MemberFundsPayload, StockFund, StockFundsPayload } from "../../../api-client/members";
 import type { DataTableColumn } from "../../../components";
 import { buildSectionedRows, type SectionedRow } from "../../../components/data-table/sections";
-import { getTableWidth } from "../../../components/ui/table-layout";
+import { getTableWidth, keepUnfittedTableColumns } from "../../../components/ui/table-layout";
 import { isRegularSessionTime, latestRegularSessionClose } from "../../../market-data/market/freshness";
 import { listingSuffixExchange, listingSuffixVenue } from "../../../sources/listing-symbols";
 import { isUsOtcVenue, parsePublicTickerKey } from "../../../utils/exchanges";
 import { listingAbroadVenue, nonUsSecListingVenue } from "../../../utils/sec";
 import { compareSortValues, type SortPreference } from "../../../utils/sort-values";
 import { rankTickerMatches } from "../../../utils/ticker-match-order";
+import { fitTickerColumn } from "../shared/column-fit";
 import { closeLabel } from "../themes/model";
 import { WORLD_INDICES } from "../world-indices/indices";
 export type MembersTab = "members" | "movers" | "changes" | "breadth";
@@ -63,6 +64,30 @@ export function indexNotCoveredMessage(index: MemberIndex, surface: "report" | "
   const named = index.symbol && index.symbol !== index.name ? `${index.name} (${index.symbol})` : index.name;
   return { title: `${named} members are not covered.`,
     message: surface === "pane" ? "MEMB with no fund lists the funds and indexes it covers." : "The covered funds and indexes: gloom fn MEMB." };
+}
+/**
+ * A stock holding the server names no listing for: no ticker matched its identifiers, so it has no quote at all,
+ * which is not the same as a quote that is not fresh. A swap, a bond or another position with a `kind` has no
+ * ticker by nature.
+ */
+export const unresolvedHolding = (row: Pick<FundMember, "symbol" | "kind">) => !row.symbol && !row.kind;
+/** "20 holdings unresolved": how many stock holdings have no ticker; null when every one has. */
+export function unresolvedText(members: readonly Pick<FundMember, "symbol" | "kind">[]) {
+  const count = members.filter(unresolvedHolding).length;
+  return count ? `${count} ${count === 1 ? "holding" : "holdings"} unresolved` : null;
+}
+/**
+ * What the report's dashes mean: an unresolved holding has no ticker matched to its identifiers, so no quote; a
+ * dash in 1D beside a ticker is a quote that is not fresh. Neither is counted in the 1D coverage.
+ */
+export function coverageGapsText(data: Pick<FundMembersPayload, "members" | "aggregate">, live: boolean) {
+  const unresolved = unresolvedText(data.members);
+  const unquoted = data.members.length - data.members.filter(unresolvedHolding).length > data.aggregate.fresh1D;
+  const parts = [
+    unresolved ? `${unresolved}: no ticker matches their identifiers, so no quote` : "",
+    unquoted ? `1D -- ${unresolved ? "beside a ticker " : ""}means no fresh ${live ? "" : "delayed "}quote` : "",
+  ].filter(Boolean);
+  return parts.length ? `${parts.join(" | ")}; ${parts.length > 1 ? "neither is" : "those holdings are not"} counted` : "";
 }
 /** "Partial 1D 334/504 · 91.5% wt": how many holdings have a fresh 1D return, and their share of the fund. */
 export function coverageText(aggregate: FundMembersPayload["aggregate"], short = false) {
@@ -185,7 +210,7 @@ export function percent(value: number | null, suffix = "%", digits = 2) {
   return `${value > 0 ? "+" : ""}${fixed}${suffix}`;
 }
 export const decimal = (value: number | null, digits = 2) => value == null || !Number.isFinite(value) ? MISSING_VALUE : value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-export function sortMembers(rows: readonly FundMember[], sort: SortPreference<string>) {
+function sortMembers(rows: readonly FundMember[], sort: SortPreference<string>) {
   return [...rows].sort((a, b) => compareSortValues(a[sort.columnId as keyof FundMember] as number | string | null,
     b[sort.columnId as keyof FundMember] as number | string | null, sort.direction) || a.id.localeCompare(b.id));
 }
@@ -202,21 +227,26 @@ export function memberRows(rows: readonly FundMember[], tab: MembersTab, query: 
 }
 const column = (id: string, label: string, width: number, align: "left" | "right" = "right"): DataTableColumn => ({ id, label, width, align });
 function fit(columns: DataTableColumn[], width: number, drops: string[]) {
+  const original = columns;
   for (const id of drops) { if (getTableWidth(columns) <= width) break; columns = columns.filter((col) => col.id !== id); }
   const flexible = columns.find((col) => col.id === "name" || col.id === "reason") ?? columns[0]!;
   flexible.width = Math.max(6, flexible.width + Math.max(0, width - getTableWidth(columns)));
   flexible.flexGrow = 1;
-  return columns;
+  return keepUnfittedTableColumns(columns, original);
 }
-export function memberColumns(width: number, movers = false): DataTableColumn[] {
+/**
+ * A fund's member table at `width`. `tickerCells` is the room its longest ticker takes (`tickerCells`): a listing
+ * abroad's (`SIE:XETRA`) shows whole out of the name's spare cells, and the figures keep theirs (`fitTickerColumn`).
+ */
+export function memberColumns(width: number, movers = false, tickerCells = 0): DataTableColumn[] {
   const compact = width < 50;
-  return fit([column("symbol", "Ticker", 8, "left"), column("name", "Name", 22, "left"),
+  return fitTickerColumn(fit([column("symbol", "Ticker", 8, "left"), column("name", "Name", 22, "left"),
     column("weight", compact ? "Wt. %" : "Weight %", compact ? 7 : 10), ...(movers ? [column("contribution", compact ? "pp" : "Contrib. pp", compact ? 7 : 13)] : []),
     ...(!movers ? [column("shares", "Shares", 14), column("price", "Price $", 11)] : []),
     column("changePercent", "1D", compact ? 8 : 9), ...(!movers ? [column("return1WPercent", "1W", 9), column("return1MPercent", "1M", 9), column("returnYtdPercent", "YTD", 9),
       // Most sponsors' holdings files give no sector (SPDR's, Invesco's, Vanguard's); iShares' do.
       { ...column("sector", "Sector", 22, "left"), omitWhenEmpty: true }] : [])], width,
-    ["sector", "shares", "returnYtdPercent", "return1MPercent", "return1WPercent", "price", "name"]);
+    ["sector", "shares", "returnYtdPercent", "return1MPercent", "return1WPercent", "price", "name"]), tickerCells, width, "symbol");
 }
 export function stockHoldingLabel(row: StockFund): string | undefined {
   if (row.holdingType === "ordinary") return "Ordinary shares";
@@ -232,11 +262,11 @@ export function stockFundRows(rows: readonly StockFund[]): SectionedRow<StockFun
 }
 /** Whether a stock's fund table has room for each row's whole "as of 30 Jun 2026 (N-PORT, filed 26 Aug)". */
 export const stockFundAsOfFits = (width: number) => width >= 96;
-export function stockFundColumns(width: number) {
+export function stockFundColumns(width: number, tickerCells = 0) {
   const compact = width < 50;
   const whole = stockFundAsOfFits(width);
-  return fit([column("ticker", "Fund", 8, "left"), column("name", "Name", whole ? 24 : 14, "left"), column("weight", compact ? "Wt. %" : "Weight %", compact ? 7 : 10),
-    column("asOf", whole ? "Holdings" : "As of", whole ? 46 : compact ? 26 : 30, "left")], width, ["name"]);
+  return fitTickerColumn(fit([column("ticker", "Fund", 8, "left"), column("name", "Name", whole ? 24 : 14, "left"), column("weight", compact ? "Wt. %" : "Weight %", compact ? 7 : 10),
+    column("asOf", whole ? "Holdings" : "As of", whole ? 46 : compact ? 26 : 30, "left")], width, ["name"]), tickerCells, width);
 }
 export function changeColumns(width: number) {
   const compact = width < 50;

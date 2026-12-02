@@ -1,7 +1,7 @@
 {
  "format": 1,
  "site": "https://gloom.sh",
- "updatedAt": "2026-11-27",
+ "updatedAt": "2026-12-01",
  "categories": [
   {
    "id": "research",
@@ -1381,6 +1381,15 @@
    "lesson": "/academy/compare-screen-follow-money/filings-and-attention/sec-filings"
   },
   {
+   "code": "DISC",
+   "name": "Asia exchange disclosures",
+   "description": "Live company announcements across Asia",
+   "detail": "Announcements from 15 Asian markets as they are released, with English headlines; All markets adds US SEC filings. Filter by market, category or your lists; Enter reads the filing with a summary and translation. FIL opens it too.",
+   "category": "ownership",
+   "arg": "0700.HK, 7203.T",
+   "shot": "https://gloom.sh/screenshots/fn/DISC.png"
+  },
+  {
    "code": "HDS",
    "name": "Holders",
    "description": "Institutional holders",
@@ -1880,7 +1889,7 @@
     },
     {
      "type": "paragraph",
-     "text": "Run the [desktop installer](/download/desktop). If SmartScreen says \"Windows protected your PC\", click **More info**, then **Run anyway**. With Smart App Control on, use [term.gloom.sh](https://term.gloom.sh) instead."
+     "text": "Run the [desktop installer](/download/desktop). If SmartScreen says \"Windows protected your PC\", click **More info**, then **Run anyway**. If Smart App Control blocks it, use [term.gloom.sh](https://term.gloom.sh) instead."
     },
     {
      "type": "paragraph",
@@ -2293,13 +2302,19 @@
     "dividends",
     "import positions",
     "broker CSV",
+    "ISIN",
     "Fidelity",
     "Schwab",
     "Vanguard",
     "E*TRADE",
-    "Merrill"
+    "Merrill",
+    "DEGIRO",
+    "BoursoBank",
+    "comdirect",
+    "Consorsbank",
+    "ING"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-01",
    "blocks": [
     {
      "type": "image",
@@ -2342,11 +2357,37 @@
     {
      "type": "list",
      "items": [
-      "Download your positions page as a CSV. Fidelity, Schwab, Vanguard, E*TRADE and Merrill exports work, as does any table with symbol and quantity columns.",
+      "Download your positions page as a CSV or Excel file. Exports from these brokers are recognised:"
+     ],
+     "ordered": true
+    },
+    {
+     "type": "list",
+     "items": [
+      "US: Fidelity, Schwab, Vanguard, E*TRADE and Merrill.",
+      "Europe: DEGIRO (Portfolio), BoursoBank, comdirect and Consorsbank (Depotübersicht) and ING (Depotbewertung)."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Any other table works too, Saxo, Bourse Direct and Fortuneo included, when it has a symbol or ISIN column and a quantity column. Headers can be in English, French, German, Italian, Spanish or Dutch, and numbers written `1.234,56` or `1 234,56`."
+    },
+    {
+     "type": "list",
+     "items": [
       "In `PF`, open the pane menu (`.` or the `...` button) and choose **Import Positions…**.",
       "Check the preview, choose a new portfolio, **Merge** or **Replace**, then **Import**."
      ],
-     "ordered": true
+     "ordered": true,
+     "start": 2
+    },
+    {
+     "type": "paragraph",
+     "text": "A holding named by ISIN goes to the listing on the exchange the file names, else the one in its currency, else the company's home listing. When the file leaves several possible, the preview lists it under **Choose a listing**: press **Choose listings…** (`c`) to pick one or skip it."
+    },
+    {
+     "type": "paragraph",
+     "text": "Trade Republic, Scalable Capital and Revolut export only transactions, not holdings, so their files are refused. Put your holdings in a table with ISIN and Quantity columns and import that."
     },
     {
      "type": "heading",
@@ -2841,10 +2882,13 @@
     {
      "type": "list",
      "items": [
-      "`TEAM invite link`: a link that lasts seven days, optionally capped to a number of uses.",
-      "`TEAM invite @name`: someone on Gloom. They accept from `TEAM`.",
-      "An email address: someone not on Gloom yet."
+      "In the terminal, run `TEAM invite link` and share the resulting link.",
+      "In your [Gloom account](/cloud/account?view=teams), open Teams, select your team, then choose **Invite links** → **New link** and share the resulting link."
      ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Invite links last seven days by default."
     },
     {
      "type": "paragraph",
@@ -3972,6 +4016,75 @@
    ]
   },
   {
+   "slug": "disclosures",
+   "title": "Asia exchange disclosures (DISC)",
+   "lead": "Follow company announcements across 15 Asian markets as they are released, with English headlines and each filing readable in the app.",
+   "category": "Understand the data",
+   "tags": [
+    "DISC",
+    "FIL",
+    "disclosures",
+    "announcements",
+    "filings",
+    "Asia"
+   ],
+   "updatedAt": "2026-12-01",
+   "blocks": [
+    {
+     "type": "paragraph",
+     "text": "Run `DISC` to follow company announcements across Asia as they are released, in one list with English headlines. `FIL` opens the same pane."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Open it"
+    },
+    {
+     "type": "list",
+     "items": [
+      "`DISC`: every Asian market, newest first",
+      "`DISC JP`: one market by country code, or by exchange: `DISC HKEX`",
+      "`DISC 0700.HK, 7203.T`: just these tickers",
+      "`DISC watched`: your watchlists and holdings. A watchlist or portfolio name opens just that list."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "The markets are Hong Kong, Japan, mainland China, Singapore, South Korea, Taiwan, Indonesia, Vietnam, the Philippines, Thailand, Malaysia, Mongolia, Uzbekistan, Sri Lanka and Kazakhstan. Set **Market** to **All markets** to add US SEC filings."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "What you see"
+    },
+    {
+     "type": "list",
+     "items": [
+      "**Local Time:** the release time in the exchange's own time zone, such as `14:03 HKT`.",
+      "**Ticker · Exchange:** the listing, colored by category.",
+      "**Disclosure:** the company and its headline, in English when translated. ★ marks a price-sensitive announcement."
+     ]
+    },
+    {
+     "type": "paragraph",
+     "text": "Filter by **Scope**, **Market** and **Category** (results, guidance, dividends and buybacks, capital raising, M&A, ownership, investor Q&A, corporate), or type to search tickers, companies and headlines. Routine administrative filings stay hidden until you turn on **Show routine**. New announcements arrive at the top while the pane is open; `r` refreshes."
+    },
+    {
+     "type": "heading",
+     "level": 2,
+     "text": "Read a filing"
+    },
+    {
+     "type": "paragraph",
+     "text": "Press Enter on a row to read it in the app: a summary with key takeaways, an English translation of a short notice when one is available, then the full document and the original-language title. `n` and `p` read the next and previous filing, `o` opens the original filing (a US one opens in [SEC](/docs/functions#sec)) and `d` opens the company in [DES](/docs/functions#des)."
+    },
+    {
+     "type": "paragraph",
+     "text": "The list and full documents need no account. Summaries and translations need a signed-in Gloom account with a verified email."
+    }
+   ]
+  },
+  {
    "slug": "functions",
    "title": "All functions",
    "lead": "Every command-bar function, grouped by task, with what it shows and which plan it needs.",
@@ -4602,7 +4715,7 @@
     "DRIP",
     "reinvest"
    ],
-   "updatedAt": "2026-11-24",
+   "updatedAt": "2026-12-01",
    "blocks": [
     {
      "type": "code",
@@ -4641,11 +4754,11 @@
     },
     {
      "type": "code",
-     "code": "# preview, nothing saved\ngloom portfolio import positions.csv --dry-run\ngloom portfolio import positions.csv --name Fidelity --merge\n# a manager's latest 13F, as weights\ngloom portfolio import --13f 0001067983"
+     "code": "# preview, nothing saved\ngloom portfolio import positions.csv --dry-run\ngloom portfolio import positions.csv --name Fidelity --merge\n# a DEGIRO export: the listing of a fund it names by ISIN\ngloom portfolio import Portfolio.csv --listing IE00B4L5Y983=IWDA:AMS\n# a manager's latest 13F, as weights\ngloom portfolio import --13f 0001067983"
     },
     {
      "type": "paragraph",
-     "text": "`--replace` also removes holdings the file does not list."
+     "text": "`--replace` also removes holdings the file does not list. When an ISIN in the file trades in several places and the file does not say where, the output lists its listings; pass the one you hold with `--listing`, once per ISIN."
     },
     {
      "type": "heading",
@@ -4749,7 +4862,7 @@
     "terminal",
     "remote control"
    ],
-   "updatedAt": "2026-11-25",
+   "updatedAt": "2026-11-30",
    "blocks": [
     {
      "type": "paragraph",
@@ -4781,8 +4894,20 @@
      "code": "export GLOOM_MCP_KEY=gloom_mcp_...\ncodex mcp add gloom --url https://api.gloom.sh/mcp --bearer-token-env-var GLOOM_MCP_KEY"
     },
     {
+     "type": "paragraph",
+     "text": "In Windows PowerShell:"
+    },
+    {
+     "type": "code",
+     "code": "$env:GLOOM_MCP_KEY=\"gloom_mcp_...\"\ncodex mcp add gloom --url https://api.gloom.sh/mcp --bearer-token-env-var GLOOM_MCP_KEY"
+    },
+    {
      "type": "code",
      "code": "{\n  \"mcpServers\": {\n    \"gloom\": {\n      \"url\": \"https://api.gloom.sh/mcp\",\n      \"headers\": { \"Authorization\": \"Bearer gloom_mcp_...\" }\n    }\n  }\n}"
+    },
+    {
+     "type": "paragraph",
+     "text": "**From the app.** `MCP` in the command bar opens this setup, with the command or config for each client and a button that creates a key. `ACM` > Advanced > Assistants (MCP) opens it too, once you are signed in."
     },
     {
      "type": "heading",
@@ -4858,11 +4983,11 @@
     },
     {
      "type": "paragraph",
-     "text": "`sec.filings`, `sec.filing_content`, `sec.insider_transactions`, `sec.thirteenf`, `congress.trades`, `company.transcripts`, `research.search`, `company.filings_intel`"
+     "text": "`sec.filings`, `sec.filing_content`, `sec.insider_transactions`, `sec.thirteenf`, `congress.trades`, `company.transcripts`, `research.search`, `company.filings_intel`, `market.disclosures`, `company.disclosures`, `company.disclosure_read`"
     },
     {
      "type": "paragraph",
-     "text": "`sec.filing_content` lists filing exhibits and reads cleaned filing text with paging. `company.transcripts` lists earnings calls and reads full transcripts and Q&A. `research.search` runs full-text search across SEC filings, transcripts and news. `company.filings_intel` covers segment revenue breakdowns, 10-K risk factors, executive pay proxies, M&A deals, IPOs, depositary receipts and Hong Kong CCASS custody flows."
+     "text": "`sec.filing_content` lists filing exhibits and reads cleaned filing text with paging. `company.transcripts` lists earnings calls and reads full transcripts and Q&A. `research.search` runs full-text search across SEC filings, transcripts and news. `company.filings_intel` covers segment revenue breakdowns, 10-K risk factors, executive pay proxies, M&A deals, IPOs, depositary receipts and Hong Kong CCASS custody flows. `market.disclosures`, `company.disclosures` and `company.disclosure_read` cover Pan-Asia and global exchange announcements, with English summaries and extracted document text."
     },
     {
      "type": "heading",

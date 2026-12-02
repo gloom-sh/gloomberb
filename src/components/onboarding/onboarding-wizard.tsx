@@ -33,6 +33,7 @@ import {
   OnboardingHeader,
   OnboardingModal,
   OnboardingTitle,
+  onboardingDescriptionExtraRows,
   TERMINAL_CARD_INSET,
   terminalCardSize,
   type OnboardingSectionId,
@@ -44,6 +45,7 @@ import { useOnboardingBrokerSync } from "./wizard-broker-sync";
 import { useOnboardingPositions } from "./wizard-positions";
 import { DesksStep, toggleDeskChoice } from "./desks-step";
 import { TickersStep } from "./tickers-step";
+import { COMPACT_HOME_LIST_SHARE } from "./first-run-workspace";
 import { useOnboardingTickers } from "./wizard-tickers";
 import { getOnboardingProgress, isOnboardingWorkspaceBuilt, previousOnboardingStage } from "./wizard-model";
 import {
@@ -54,8 +56,8 @@ import {
   BROWSER_SIGN_IN_KEY,
   SKIP_DESKS_KEY,
   SKIP_TICKERS_KEY,
-  SKIP_PORTFOLIO_KEY,
   SKIP_KEY,
+  positionsSkipKey,
   CONTINUE_KEY,
   BACK_KEY,
   type PositionsButton,
@@ -88,7 +90,7 @@ const STAGE_ACTIVITY: Partial<Record<OnboardingStage, ResearchActivity>> = {
  * a field the letter is typed (the Skip button's `s` went into the Ticker
  * field), and it acts on the card once Esc leaves the field.
  */
-export function cardKey(key: string, editingField: boolean): string | undefined {
+function cardKey(key: string, editingField: boolean): string | undefined {
   return editingField && key.length === 1 ? undefined : key;
 }
 
@@ -104,7 +106,7 @@ function paneIdsOf(config: AppConfig): Set<string> {
  * it would otherwise cover a pane the user opened under it (a floating 13F
  * pane at the top right), and its keys would compete with that pane's.
  */
-export function coachStepsAside(shownWith: ReadonlySet<string> | null, config: AppConfig): boolean {
+function coachStepsAside(shownWith: ReadonlySet<string> | null, config: AppConfig): boolean {
   if (!shownWith) return false;
   for (const id of paneIdsOf(config)) if (!shownWith.has(id)) return true;
   return false;
@@ -369,14 +371,14 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   /** Back and Esc: to the step the user came from, never one that is done for good. */
   const goBack = useCallback(() => {
     if (finishingRef.current || isBrokerCommitting) return;
-    const back = previousOnboardingStage(progress, visitedRef.current, { pro: planAccess.hasProAccess });
+    const back = previousOnboardingStage(progress, visitedRef.current, { pro: planAccess.hasLiveAccess });
     if (!back) return;
     visitedRef.current = back.visited;
     backTargetRef.current = back.stage;
     setEditingField(false);
     if (back.stage === "portfolio") setPortfolioSub("positions");
     saveProgressInBackground({ stage: back.stage });
-  }, [isBrokerCommitting, planAccess.hasProAccess, progress, saveProgressInBackground]);
+  }, [isBrokerCommitting, planAccess.hasLiveAccess, progress, saveProgressInBackground]);
 
   const sectionAvailability: Partial<Record<OnboardingSectionId, boolean>> = {
     portfolio: !isBrokerCommitting && !workspaceBuilt,
@@ -416,6 +418,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     const ticker = progress.tickerSymbol ?? t("your company");
     return <OnboardingCoach step={t("YOUR WORKSPACE")}
       title={tf("Built around {ticker}", { ticker })}
+      clearOfLeft={COMPACT_HOME_LIST_SHARE}
       actions={<>
         {/* Each button shows its key, as Connect shows Alt+Enter; in the
             terminal the second wraps under the first where the row is short.
@@ -488,8 +491,12 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     actionsHint?: ReactNode;
     actions: ReactNode;
     children?: ReactNode;
-  }) => (
-    <OnboardingModal width={width} height={height} desktopWidth={desktopWidth}>
+  }) => {
+    // The description wraps at the card's content width; a narrow window wraps it onto more rows than the step's
+    // height counted, and the card grows by them.
+    const cardColumns = terminalCardSize({ width: viewportWidth, height: viewportHeight }, width, height).width - TERMINAL_CARD_INSET.columns;
+    const descriptionRows = desktop ? 0 : onboardingDescriptionExtraRows(description, cardColumns, compact);
+    return <OnboardingModal width={width} height={height + descriptionRows} desktopWidth={desktopWidth}>
       <OnboardingHeader
         active={active}
         available={sectionAvailability}
@@ -506,6 +513,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
         titleSuffix={titleSuffix}
         description={description}
         compact={compact}
+        {...desktop ? {} : { columns: Math.max(8, cardColumns) }}
       />
       {children}
       {persistenceError ? (
@@ -515,8 +523,8 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       ) : null}
       {afterError}
       <OnboardingActions hint={actionsHint}>{actions}</OnboardingActions>
-    </OnboardingModal>
-  );
+    </OnboardingModal>;
+  };
 
   if (stage === "portfolio") {
     const selectedBroker = selectedBrokerId
@@ -610,10 +618,9 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
             <OnboardingButton
               label="Skip"
               variant="ghost"
-              // The terminal's first run: Skip is F10 on every step, in the Ticker field or not (s still skips
-              // outside it). From Settings F10 leaves setup, so in the field Skip shows no key (Tab reaches it).
-              // On a Mac's keyboard F10 is a media key: the desktop's Skip is pressed by its letter or a click.
-              shortcut={rerun || desktop ? (editingField ? (rerun ? undefined : SKIP_KEY) : SKIP_PORTFOLIO_KEY) : SKIP_KEY}
+              // The key that presses it, in the Ticker field or not: Esc on the first run (s still skips outside
+              // the field, and F10 anywhere). From Settings Esc only leaves the field, so there it shows none.
+              shortcut={positionsSkipKey({ editingField, rerun, desktop })}
               active={activePositionsButton === "skip"}
               disabled={positions.submitting}
               onPress={skipPositions}
@@ -792,12 +799,13 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
 
   if (stage === "upgrade") {
     const proCopy = proStepCopy(offer);
-    const primaryLabel = planAccess.hasProAccess ? t("Continue with Pro") : proCopy.confirmLabel;
+    const onPlus = planAccess.tier === "plus";
+    const primaryLabel = planAccess.hasLiveAccess ? onPlus ? t("Continue with Plus") : t("Continue with Pro") : proCopy.confirmLabel;
     const price = formatCloudPrice(pricing, billingInterval);
     const monthsFree = monthsFreeYearly(pricing);
     const yearlyLabel = monthsFree > 0 ? tf("Yearly, {months} months free", { months: monthsFree }) : t("Yearly");
     const priceNote = billingInterval === "year" && monthsFree > 0 ? tf("{months} months free", { months: monthsFree }) : null;
-    const proNote = planAccess.hasProAccess
+    const proNote = planAccess.hasLiveAccess
       ? t("This account already has real-time Cloud data.")
       : proCopy.note;
     // Ranked: the data itself first, then what reads it.
@@ -816,10 +824,10 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       rows: card.height - TERMINAL_CARD_INSET.rows,
       columns: card.width - TERMINAL_CARD_INSET.columns,
       note: proNote,
-      interval: !planAccess.hasProAccess,
+      interval: !planAccess.hasLiveAccess,
       error: persistenceError,
       actions: [
-        ...(planAccess.hasProAccess ? [] : [terminalButtonColumns({ label: "Keep Free for now", shortcut: KEEP_FREE_KEY })]),
+        ...(planAccess.hasLiveAccess ? [] : [terminalButtonColumns({ label: "Keep Free for now", shortcut: KEEP_FREE_KEY })]),
         terminalButtonColumns({ label: primaryLabel, shortcut: CONTINUE_KEY }),
       ],
       descriptions: features.map((feature) => feature.description),
@@ -830,13 +838,13 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       active: "pro",
       showDismiss: false,
       step: t("GLOOM CLOUD PRO"),
-      title: planAccess.hasProAccess ? t("Pro is active") : price,
-      titleSuffix: !planAccess.hasProAccess && priceNote ? priceNote : undefined,
+      title: planAccess.hasLiveAccess ? onPlus ? t("Plus is active") : t("Pro is active") : price,
+      titleSuffix: !planAccess.hasLiveAccess && priceNote ? priceNote : undefined,
       description: proNote,
       compact: layout?.compact,
       children: (
         <>
-          {!planAccess.hasProAccess ? (
+          {!planAccess.hasLiveAccess ? (
             <Box flexDirection="row" style={desktop ? { marginTop: 12 } : undefined} paddingTop={desktop || layout?.compact ? undefined : 1}>
               <SegmentedControl
                 options={[
@@ -859,7 +867,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       ),
       actions: (
         <>
-          {!planAccess.hasProAccess ? (
+          {!planAccess.hasLiveAccess ? (
             <OnboardingButton label="Keep Free for now" variant="secondary" shortcut={KEEP_FREE_KEY} onPress={continueFree} />
           ) : null}
           <OnboardingButton label={primaryLabel} variant="primary" shortcut={CONTINUE_KEY} onPress={primaryUpgradeAction} />

@@ -19,6 +19,8 @@ export interface ChoiceDialogChoice {
   group?: string;
   description?: string;
   detail?: string;
+  /** Other words typing in the filter box finds the choice by, never shown: `nrr` for Net revenue retention. */
+  keywords?: readonly string[];
   disabled?: boolean;
   /** Tints the label, e.g. a status in its tone. */
   color?: string;
@@ -38,9 +40,9 @@ function getChoiceDescription(choice: ChoiceDialogChoice | undefined): string {
   return choice?.description ?? "";
 }
 
-/** What typing in a long list's filter box matches: the words on the row and its group. */
+/** What typing in a long list's filter box matches: the words on the row, its group and its keywords. */
 function matchesChoice(choice: ChoiceDialogChoice, needle: string): boolean {
-  return [choice.label, choice.group, choice.description, choice.detail]
+  return [choice.label, choice.group, choice.description, choice.detail, ...(choice.keywords ?? [])]
     .some((text) => text?.toLowerCase().includes(needle));
 }
 

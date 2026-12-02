@@ -4,7 +4,8 @@ import type { CloudQuotePayload } from "../../api-client";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "../../market-data/quotes/contributions";
 import { resolveCanonicalQuote, resolveTickerFinancialsQuoteState } from "../../market-data/quotes/resolution";
 import { deriveQuarterlyStatements } from "../../time-series/fundamentals";
-import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, quoteFormatOptions } from "../../market-data/market/format";
+import { formatMarketChangeWithCurrency, formatMarketPriceWithCurrency, liveQuoteFormatOptions, quoteFormatOptions } from "../../market-data/market/format";
+import { barPriceDecimals, formatBarPrice } from "../../cli/history-rows";
 import { sessionQuotes } from "../../test-support/test-fixture-session-quotes";
 import type { Quote } from "../../types/financials";
 import { statedYearRange } from "../../market-data/quotes/live-valuation";
@@ -39,6 +40,73 @@ test("daily fund NAV mapping separates its observation kind from monetary price 
   for (const priceBasis of ["NAV", "unknown", 1]) {
     expect(() => mapQuote({ ...raw, priceBasis } as CloudQuotePayload)).toThrow("Unsupported quote price basis");
   }
+});
+
+test("an HKEX stock's half-cent close prints whole in its quote, its move and its bars, so the close less the move is the close before", () => {
+  // 0017:HKEX closed at 1.835 from 1.82: `quote` and DES printed HK$1.84 +0.01, HP 1.83.
+  const quote = mapQuote({
+    symbol: "0017", currency: "HKD", instrumentType: "EQUITY", exchangeName: "HKEX", listingExchangeName: "HKEX",
+    price: 1.835, previousClose: 1.82, open: 1.82, change: 0.015, changePercent: 0.8241758241758,
+    changeSessionDate: "2026-11-27", lastUpdated: Date.parse("2026-11-27T08:08:00Z"),
+    providerId: "gloomberb-cloud", dataSource: "delayed", stale: false, sessionConfidence: "explicit",
+  });
+  const options = quoteFormatOptions(quote);
+  const price = (value: number) => formatMarketPriceWithCurrency(value, "HKD", { ...options, minimumFractionDigits: 2 });
+  expect([price(quote.price), price(quote.previousClose!), formatMarketChangeWithCurrency(quote.change, "HKD", options, quote.price)])
+    .toEqual(["HK$1.835", "HK$1.82", "+HK$0.015"]);
+  const live = liveQuoteFormatOptions(quote, "HKD");
+  expect([formatMarketPriceWithCurrency(quote.price, "HKD", live), formatMarketChangeWithCurrency(quote.change, "HKD", live, quote.price)])
+    .toEqual(["HK$1.835", "+HK$0.015"]);
+  // A move of whole cents, and float residue on a flat day, keep cents.
+  expect([formatMarketChangeWithCurrency(1.83 - 1.82, "HKD", options, 1.83), formatMarketChangeWithCurrency(1e-16, "HKD", options, 1.82)])
+    .toEqual(["+HK$0.01", "HK$0.00"]);
+  // Its 25 to 27 Nov bars, as Gloom Cloud served them: one half cent prints the table to the tick.
+  const bars = [
+    { open: 2, high: 2, low: 1.82, close: 1.83 },
+    { open: 1.855, high: 1.88, low: 1.7, close: 1.82 },
+    { open: 1.82, high: 1.885, low: 1.79, close: 1.835 },
+  ];
+  const decimals = barPriceDecimals(bars, options.assetCategory, 1, options.listingTickTable);
+  expect(bars.map((bar) => formatBarPrice(bar.close, decimals))).toEqual(["1.830", "1.820", "1.835"]);
+  expect(barPriceDecimals(bars.slice(0, 1), options.assetCategory, 1, options.listingTickTable)).toBe(2);
+  // A stock priced in cents keeps them; over 10 its tick is cents.
+  expect([price(5.33), price(25.32)]).toEqual(["HK$5.33", "HK$25.32"]);
+});
+
+test("a price nothing traded at stays nominal through the merge and the canonical quote, and a quote after a trade drops it", () => {
+  // 9046:HKEX at Mon 30 Nov's nominal close: DES read STALE where `quote` read NO TRADES.
+  const raw: CloudQuotePayload = {
+    symbol: "9046", currency: "USD", instrumentType: "ETF", exchangeName: "HKEX", listingExchangeName: "HKEX",
+    price: 0.4979, previousClose: 0.516, change: -0.0181, changePercent: -3.5078, changeSessionDate: "2026-11-30",
+    lastUpdated: Date.parse("2026-11-13T08:08:00Z"), stale: true, marketState: "CLOSED",
+    nominalPrice: { session: "2026-11-30", lastTraded: "2026-11-13" },
+    providerId: "gloomberb-cloud", dataSource: "delayed", sessionConfidence: "explicit",
+  };
+  const now = Date.parse("2026-12-01T09:00:00Z");
+  const contribution = normalizeQuoteContribution(JSON.parse(JSON.stringify(mapQuote(raw))))!;
+  const nominal = { session: "2026-11-30", lastTraded: "2026-11-13" };
+  expect(resolveCanonicalQuote({ "gloomberb-cloud": contribution }, now).quote?.nominalPrice).toEqual(nominal);
+  const merged = mergeQuoteContribution(contribution, { ...contribution, lastUpdated: contribution.lastUpdated + 1 });
+  expect(resolveCanonicalQuote({ "gloomberb-cloud": merged }, now).quote?.nominalPrice).toEqual(nominal);
+  const { nominalPrice: _nominal, ...traded } = contribution;
+  expect(mergeQuoteContribution(contribution, { ...traded, price: 0.51, lastUpdated: now }).nominalPrice).toBeUndefined();
+  // A malformed one is none.
+  expect(mapQuote({ ...raw, nominalPrice: { session: "30 Nov", lastTraded: null } } as unknown as CloudQuotePayload).nominalPrice).toBeUndefined();
+});
+
+test("a coin's move prints at its price's decimals, never the float tail of a computed difference", () => {
+  // TON-USD at $0.9872 moved +0.01000001 between two composite prices: DES printed it whole.
+  const quote = mapQuote({
+    symbol: "TON-USD", currency: "USD", instrumentType: "CRYPTOCURRENCY", price: 0.9872, previousClose: 0.9772,
+    change: 0.01000001, changePercent: 1.0233, lastUpdated: Date.parse("2026-12-01T06:02:00Z"),
+    providerId: "gloomberb-cloud", dataSource: "live", stale: false, sessionConfidence: "explicit",
+  });
+  const live = liveQuoteFormatOptions(quote, "USD");
+  expect([formatMarketPriceWithCurrency(quote.price, "USD", live), formatMarketChangeWithCurrency(quote.change, "USD", live, quote.price)])
+    .toEqual(["$0.9872", "+$0.0100"]);
+  // A half-yen trade after whole-yen closes keeps its half yen in the move: only a coin's move is held to its price's decimals.
+  const yen = { ...liveQuoteFormatOptions({ instrumentType: "EQUITY", price: 1234.5, previousClose: 1234 }, "JPY") };
+  expect(formatMarketChangeWithCurrency(0.5, "JPY", yen, 1234.5)).toBe("+¥0.5");
 });
 
 test("intraday boundaries use venue time or explicit UTC while daily dates stay UTC calendar dates", () => {
@@ -165,6 +233,12 @@ test("a null last-session move from the service is no move", () => {
 });
 
 describe("mapCloudFinancials", () => {
+  test("keeps the service's word that the statements stood in for the filed ones, and nothing else as it", () => {
+    const base = { annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    expect(mapCloudFinancials({ ...base, filedStatementsPending: true }).filedStatementsPending).toBe(true);
+    expect("filedStatementsPending" in mapCloudFinancials({ ...base, filedStatementsPending: "yes" as never })).toBe(false);
+  });
+
   test("divides GBp history with the raw quote currency, not the normalized GBP quote", () => {
     const financials = mapCloudFinancials({
       quote: {

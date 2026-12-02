@@ -355,7 +355,7 @@ function FlowPane({ focused, width, height }: PaneProps) {
     if (history.error) {
       return { id: "flow-history", parts: [{ text: "older prints unavailable", tone: "warning" }] };
     }
-    if (history.loading) return { id: "flow-history", parts: [{ text: "loading older prints", tone: "muted" }] };
+    if (history.loading) return { id: "flow-history", progress: true, parts: [{ text: "loading older prints", tone: "muted" }] };
     return null;
   }, [history.error, history.loading, session.data, session.error, tab]);
   useScannerStatusFooter("flow", feed, focused, statusFooter, status === "closed");

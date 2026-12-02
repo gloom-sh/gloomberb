@@ -8,7 +8,7 @@ import {
 } from "./format";
 import type { HolderRow } from "./types";
 
-export function HoldersTreemap({ rows, width, height, selectedId, onSelect, onActivate, currency, currencyCode = false, marketCap, emptyStateTitle }: {
+export function HoldersTreemap({ rows, width, height, selectedId, onSelect, onActivate, currency, currencyCode = false, emptyStateTitle }: {
   rows: HolderRow[];
   width: number;
   height: number;
@@ -18,12 +18,11 @@ export function HoldersTreemap({ rows, width, height, selectedId, onSelect, onAc
   currency: string;
   /** Dollars by their code too: values in dollars on a line priced in another currency. */
   currencyCode?: boolean;
-  marketCap?: number;
   /** Loading, error, and no-ticker states the pane resolves for both views. */
   emptyStateTitle?: string;
 }) {
   const items = useMemo<Array<MetricTreemapItem<HolderRow>>>(() => rows.map((row) => {
-    const ownership = formatHolderOwnershipLine(row, marketCap);
+    const ownership = formatHolderOwnershipLine(row);
     const change = row.changePercent != null ? formatHolderChangePercent(row.changePercent) : "No change";
     return {
       id: row.id,
@@ -37,7 +36,7 @@ export function HoldersTreemap({ rows, width, height, selectedId, onSelect, onAc
       tertiaryText: ownership ? change : null,
       data: row,
     };
-  }), [currency, currencyCode, marketCap, rows]);
+  }), [currency, currencyCode, rows]);
 
   return (
     <MetricTreemapSurface

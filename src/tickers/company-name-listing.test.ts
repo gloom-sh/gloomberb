@@ -147,7 +147,8 @@ test("a company's name opens the listing search calls its primary, not a one-off
   await search("lufthansa", { initMarketData, printResult: (result) => { printed.push(result); } });
   const primary = (printed[0]!.data as Array<{ category: string; symbol: string; exchange: string }>)
     .find((item) => item.category === "Primary Listing");
-  expect(primary).toMatchObject({ symbol: "LHA", exchange: "XETRA" });
+  // Frankfurt's floor lists LHA too, so the line carries its venue, as `quote` takes it.
+  expect(primary).toMatchObject({ symbol: "LHA:XETRA", exchange: "XETRA" });
   for (const [typed, options] of [["lufthansa", { oneWord: true }], ["Lufthansa", {}], ["Deutsche Lufthansa", {}]] as const) {
     expect(await findListingOfCompanyName(service, typed, options), typed).toMatchObject({ symbol: "LHA", exchange: "XETRA" });
   }
@@ -406,4 +407,28 @@ test("a company listed twice under one symbol names its other line, never anothe
     row("LL6 | MTN Group Ltd. | XDUS | Common Stock"),
   ];
   expect((await findListingOfCompanyName({ search: async () => mtn }, "MTN Group"))?.otherLines).toBeUndefined();
+});
+
+test("a US fund's old name is its US line when the service marks that line with it, never a receipt on another fund or a copy abroad", async () => {
+  // `fn DES vanguard total stock`, 2026-11-29, trimmed: VTI is "Vanguard Morningstar Total Stock Market ETF" at home
+  // while its lines abroad keep the old name, and the answer read VT03, a Thai receipt on the Total World fund. The
+  // service now answers the name with VTI's US line first, marked as its home and with the name typed.
+  const vtiAbroad = [
+    "VTSAX | Vanguard Total Stock Market Index Fund Admiral Shares | NASDAQ | Mutual Fund",
+    "VTI | Vanguard Total Stock Market ETF | BMV | ETF",
+    "VTI | Vanguard Morningstar Total Stock Market ETF | IEX | ETF",
+    "0LOS | Vanguard Total Stock Market ETF | LSE | ETF",
+    "025J | Vanguard Total Stock Market ETF | MUNICH | ETF",
+  ];
+  const service = answering({
+    "VANGUARD TOTAL STOCK": ["VTI | Vanguard Morningstar Total Stock Market ETF | ARCA | ETF | home | vanguard total stock", ...vtiAbroad],
+    "VANGUARD TOTAL": [
+      "VT | Vanguard Total World Stock Index ETF | ARCA | ETF",
+      "VT03 | Vanguard Total World Stock ETF Depositary Receipt | SET | Depositary Receipt",
+      "VTI | Vanguard Morningstar Total Stock Market ETF | ARCA | ETF",
+    ],
+  });
+  for (const options of [{}, { meant: true }]) {
+    expect(await findListingOfCompanyName(service, "vanguard total stock", options)).toMatchObject({ symbol: "VTI", exchange: "ARCA" });
+  }
 });

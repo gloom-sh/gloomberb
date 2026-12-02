@@ -1,0 +1,12 @@
+Investment Account Overview
+Securities Account Summary
+Name of Securities,Stock Code,Quantity / Nominal Value,Base CCY,Coupon Rate,Maturity Date,Reference Market Price,Price Date,Reference Market Value in Base CCY
+Stock
+Synthetic HK stock,700,25,HKD,N/A,,400,2025-01-31,10000
+Bond and Note
+Synthetic bond,,1000,USD,3.5%,2030-01-31,98,2025-01-31,980
+Pending Settlement
+Name of Securities,Stock Code,Quantity / Nominal Value,Base CCY,Coupon Rate,Maturity Date,Execution Price,Transaction Date,Pending Settlement Value in Base CCY
+Synthetic pending buy,0700,35,HKD,N/A,,420,2025-01-31,14700
+Linked Deposit Summary (Outstanding)
+Notes

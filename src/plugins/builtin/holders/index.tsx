@@ -43,6 +43,13 @@ export const holdersModule: PluginModule = {
       defaultMode: "floating",
       defaultFloatingSize: { width: 108, height: 32 },
       tableExport: true,
+      // Big Changes and Deposits open on the latest verified session; the whole record only when asked for.
+      reportOptions: [{
+        key: "allHistory",
+        type: "boolean",
+        description: "Big Changes and Deposits over every session on record, instead of the latest verified session.",
+        example: "--all-history",
+      }],
     },
   ],
 
@@ -76,7 +83,7 @@ export const holdersModule: PluginModule = {
         "ccass",
       );
       const withDefaultHk = (context: PaneTemplateContext): PaneTemplateContext =>
-        context.activeTicker ? context : { ...context, activeTicker: "0700.HK" };
+        context.activeTicker ? context : { ...context, activeTicker: "0700:HKEX" };
       return {
         ...ccassTemplate,
         canCreate: (context, createOptions) => ccassTemplate.canCreate?.(withDefaultHk(context), createOptions) ?? true,
@@ -93,6 +100,8 @@ export const holdersModule: PluginModule = {
       ],
       shortcut: {
         prefix: "CCASSM",
+        // A tab or a participant ID, never a ticker: `fn CCASSM deposits` opens Deposits.
+        argKind: "text",
         argOptional: true,
         openWithoutArg: true,
         argOnlySelects: true,

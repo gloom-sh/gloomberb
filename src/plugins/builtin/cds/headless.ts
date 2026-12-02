@@ -30,6 +30,7 @@ import {
   DEFAULT_TRADE_SORT,
   ISSUER_LIST_SORTS,
   cdsFreshness,
+  cdsObservationOf,
   displayIssuerName,
   formatBp,
   formatEventStamp, formatEventTime,
@@ -47,11 +48,13 @@ import {
   sharedTradeCoupon,
   quotedLevel,
   lastTradeOf,
+  newerPrintThanLevel,
   noLevelMessage,
   noTradesMessage,
   sortIssuers,
   sortTrades,
   spreadSummary,
+  staleLevelText,
   summarizeIssuers,
   withSpreadLevels,
   type CdsIssuerSummary,
@@ -212,10 +215,16 @@ const tradeColumns = (points: boolean): HeadlessPaneColumn[] => (
  * bp, or for a name quoted upfront in points with its coupon. JSON keeps the
  * numbers; text and CSV read as the pane does, CSV with its days in ISO.
  */
-function spreadEntries(history: CdsSpreadHistory): HeadlessPaneEntry[] {
+function spreadEntries(history: CdsSpreadHistory, trades: readonly CdsTrade[] = []): HeadlessPaneEntry[] {
   const summary = spreadSummary(history);
   if (!summary) return [];
   const { unit } = summary;
+  // A level well before the name's newest print is flagged stale beside its date, with the print named.
+  const newer = newerPrintThanLevel(summary, trades);
+  const date: HeadlessPaneEntry = newer
+    ? { key: "date", label: "Date", value: summary.date, formatted: `${summary.date} · ${staleLevelText(newer, (day) => day)}` }
+    : { key: "date", label: "Date", value: summary.date };
+
   const range = summary.range ? {
     key: "range",
     label: "Range",
@@ -230,7 +239,7 @@ function spreadEntries(history: CdsSpreadHistory): HeadlessPaneEntry[] {
     return [
       { key: "upfrontPts", label: "5Y upfront", value: summary.level, formatted: formatPoints(summary.level), unit: "pts" },
       { key: "couponBp", label: "Coupon", value: summary.couponBp, formatted: formatBp(summary.couponBp) },
-      { key: "date", label: "Date", value: summary.date },
+      date,
       ...kind,
       { key: "change1wPts", label: "1W change", value: summary.change1w, formatted: formatPointsMove(summary.change1w), unit: "pts" },
       { key: "change1mPts", label: "1M change", value: summary.change1m, formatted: formatPointsMove(summary.change1m), unit: "pts" },
@@ -239,7 +248,7 @@ function spreadEntries(history: CdsSpreadHistory): HeadlessPaneEntry[] {
   }
   return [
     { key: "spreadBp", label: "5Y spread", value: summary.level, formatted: formatBp(summary.level) },
-    { key: "date", label: "Date", value: summary.date },
+    date,
     ...kind,
     { key: "change1wBp", label: "1W change", value: summary.change1w, formatted: formatSpreadMove(summary.change1w) },
     { key: "change1mBp", label: "1M change", value: summary.change1m, formatted: formatSpreadMove(summary.change1m) },
@@ -269,7 +278,7 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
     // A name that matched no covered issuer, with no trades and no line under it on the tape either.
     const unmatched = activity.unmatched && !activity.trades.length && line && !line.issuer ? activity.unmatched : null;
     const empty = noTradesMessage({ query: activity.query, issuer: activity.issuer, days: activity.days, unmatched });
-    const entries = line ? spreadEntries(line) : [];
+    const entries = line ? spreadEntries(line, activity.trades) : [];
     // The name the tape was queried for heads the figures, as in the pane, so a ticker says what it became;
     // a name sent as typed takes the one the tape answered with.
     const name = displayIssuerName((activity.unmatched ? line?.issuer : null) ?? activity.issuer ?? line?.issuer ?? activity.query);
@@ -312,8 +321,17 @@ function projectCdsHeadless({ activity, history, levels, sort, days = DAILY_DAYS
         ...metadata,
         ...(line?.noLevelReason ? { noLevelReason: line.noLevelReason } : {}),
         ...(line?.points.length ? { quote: spreadSummary(line)!.unit === "pts" ? "upfront" : "spread" } : {}),
+        // The level is stale beside a newer print: when, on which contract, and its quote in the level's unit.
+        ...(() => {
+          const newer = line ? newerPrintThanLevel(spreadSummary(line), activity.trades) : null;
+          return newer ? { staleLevel: { newestPrintAt: new Date(newer.at).toISOString(), newestPrintDate: newer.date,
+            maturity: newer.maturity, value: newer.value, unit: newer.unit, daysAfterLevel: newer.days } } : {};
+        })(),
       },
-      freshness: cdsFreshness(lastTradeOf(activity.trades, line?.points)),
+      freshness: (() => {
+        const lastTrade = lastTradeOf(activity.trades, line?.points);
+        return cdsFreshness(lastTrade, cdsObservationOf(lastTrade, line?.points));
+      })(),
       ...(errors.length ? { errors } : {}),
       ...(notes.length ? { notes } : {}),
     };
@@ -342,7 +360,7 @@ function settled<T>(pending: Promise<T>): Promise<T | Error> {
   return pending.catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
 }
 
-export interface CdsHeadlessDependencies {
+interface CdsHeadlessDependencies {
   load(
     args: HeadlessPaneLoadArgs,
     issuer: string | null,
@@ -362,7 +380,7 @@ const defaultDependencies: CdsHeadlessDependencies = {
   loadLevels: loadCdsSpreadLevels,
 };
 
-export function createCdsHeadless(
+function createCdsHeadless(
   dependencies: CdsHeadlessDependencies = defaultDependencies,
 ): HeadlessPaneDefinition<"bundle"> {
   const loadHistory = dependencies.loadHistory ?? defaultDependencies.loadHistory!;

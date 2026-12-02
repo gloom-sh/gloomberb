@@ -23,17 +23,64 @@ export function redactUnavailableFundamentals(value: Fundamentals | undefined): 
   return result;
 }
 
+/** Two share counts on one basis sit within 30% of each other; a receipt's tell from the ordinaries when twice that apart. */
+const RECEIPT_COUNT_WINDOW = Math.log(1.3);
+const nearCount = (value: number, target: number) => value > 0 && target > 0 && Math.abs(Math.log(value / target)) <= RECEIPT_COUNT_WINDOW;
+const positiveCount = (value: number | undefined): value is number => value != null && Number.isFinite(value) && value > 0;
+
+/**
+ * Financials whose market cap is a depositary receipt's price x the company's ordinary shares, with that cap, the
+ * quote's and the EV on it withheld as Gloom Cloud withholds them (`receipt-priced-as-ordinary`): the cap's implied
+ * count (cap over price) is the statements' latest balance sheet count, not their income averages', and the receipt
+ * is not known to be one share (SMSN in London, a GDR of 25 Samsung shares, at 24T USD). Statements whose income
+ * averages and balance sheet agree say the receipt is one share. A guard for payloads served or cached before the
+ * service checked them; anything else is returned as it came.
+ */
+export function withReceiptCapGuarded(financials: TickerFinancials): TickerFinancials {
+  const { quote, fundamentals } = financials;
+  if (!fundamentals || fundamentals.unavailableFields?.includes("marketCap")) return financials;
+  if (quote?.isDepositaryReceipt !== true && fundamentals.isDepositaryReceipt !== true) return financials;
+  const ratio = quote?.adrRatio ?? fundamentals.adrRatio;
+  const cap = quote?.marketCap ?? fundamentals.marketCap;
+  const price = quote?.price;
+  if (ratio === 1 || !positiveCount(cap) || !positiveCount(price)) return financials;
+  if (fundamentals.marketCapCurrency && quote?.marketCap == null && fundamentals.marketCapCurrency !== quote?.currency) return financials;
+  const anchor = cap / price;
+  const rows = [...financials.annualStatements ?? [], ...financials.quarterlyStatements ?? []]
+    .filter((row) => !row.shareBasis && typeof row.date === "string")
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const income = (row: (typeof rows)[number]) => [row.dilutedShares, row.basicShares].find(positiveCount);
+  const latestBalance = rows.map((row) => row.ordinarySharesNumber).filter(positiveCount).at(-1);
+  const latestIncome = rows.map(income).filter(positiveCount).at(-1);
+  if (latestBalance === undefined || !nearCount(anchor, latestBalance)) return financials;
+  if (latestIncome !== undefined && nearCount(anchor, latestIncome)) return financials;
+  const quotients = rows.flatMap((row) => {
+    const averages = income(row);
+    return averages && positiveCount(row.ordinarySharesNumber) ? [row.ordinarySharesNumber / averages] : [];
+  }).sort((a, b) => a - b);
+  if (quotients.length && Math.abs(Math.log(quotients[Math.floor(quotients.length / 2)]!)) <= 2 * RECEIPT_COUNT_WINDOW) return financials;
+  const withheld: Fundamentals = {
+    ...fundamentals,
+    unavailableFields: [...new Set([...fundamentals.unavailableFields ?? [], "marketCap" as const, "enterpriseValue" as const, "enterpriseToRevenue" as const])],
+    marketCapUnavailable: "receipt-priced-as-ordinary",
+  };
+  for (const field of RETRACTED_FUNDAMENTALS_FIELDS) delete withheld[field];
+  delete withheld.enterpriseValueCheck;
+  const { marketCap: _quoteCap, ...unpricedQuote } = quote ?? {};
+  return { ...financials, fundamentals: withheld, ...quote ? { quote: unpricedQuote as Quote } : {} };
+}
+
 /**
  * What a bank's enterprise value reads wherever one is shown: its deposits are
  * its funding, not debt, so market cap + debt - cash measures nothing of it.
  * Its reported cash flow stays as reported.
  */
-export const BANK_ENTERPRISE_VALUE = "n/m for banks";
+const BANK_ENTERPRISE_VALUE = "n/m for banks";
 /**
  * An insurer's: its float (the policyholders' money it invests) is its business, not debt or spare cash, so market
  * cap + debt - cash says nothing of what the business is worth.
  */
-export const INSURER_ENTERPRISE_VALUE = "n/m for insurers";
+const INSURER_ENTERPRISE_VALUE = "n/m for insurers";
 const FINANCIAL_ENTERPRISE_VALUES: ReadonlySet<string> = new Set([BANK_ENTERPRISE_VALUE, INSURER_ENTERPRISE_VALUE]);
 
 /**
@@ -43,7 +90,7 @@ const FINANCIAL_ENTERPRISE_VALUES: ReadonlySet<string> = new Set([BANK_ENTERPRIS
  * advisers, trading venues and bitcoin miners whose EV measures their business (Evercore, Houlihan Lokey,
  * MarketAxess, Tradeweb, Riot Platforms), so their EV is shown as the source serves it.
  */
-export function financialEnterpriseValueReason(industry: string | null | undefined): string | null {
+function financialEnterpriseValueReason(industry: string | null | undefined): string | null {
   const text = industry ?? "";
   if (/\bbanks?\b/i.test(text)) return BANK_ENTERPRISE_VALUE;
   if (/\b(?:insurance|reinsurance|insurers?)\b/i.test(text) && !/\bbrokers?\b/i.test(text)) return INSURER_ENTERPRISE_VALUE;
@@ -258,7 +305,7 @@ const OVERVIEW_ENTERPRISE_VALUE_GAP = 0.1;
  * are theirs.
  */
 export function enterpriseValueReconciliationNote(
-  fundamentals: Parameters<typeof reportedEnterpriseValue>[0],
+  fundamentals: (NonNullable<Parameters<typeof reportedEnterpriseValue>[0]> & Pick<Fundamentals, "marketCapUnavailable">) | undefined,
   currency: string | undefined = fundamentals?.marketCapCurrency,
   /** The statements on file, whose balance sheet says what the check's cash holds (checkCashBasis). */
   statements?: BalanceSheets,
@@ -268,7 +315,11 @@ export function enterpriseValueReconciliationNote(
   if (isFinancialEnterpriseValueReason(notMeaningful)) return undefined;
   if (notMeaningful) return `EV N/M: ${notMeaningful.charAt(0).toLowerCase()}${notMeaningful.slice(1)}.`;
   const check = enterpriseValueCheck(fundamentals);
-  if (!check && enterpriseValueWithdrawn(fundamentals)) return "EV unavailable: the provider's figure failed validation.";
+  if (!check && enterpriseValueWithdrawn(fundamentals)) {
+    return fundamentals?.marketCapUnavailable
+      ? "EV unavailable: it is built on the market cap, which is withheld."
+      : "EV unavailable: the provider's figure failed validation.";
+  }
   const reason = check?.reason?.trim().replace(/\.$/, "");
   if (check?.status === "withdrawn" && !finiteNumber(check.computed) && reason) {
     return `EV unavailable: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}.`;

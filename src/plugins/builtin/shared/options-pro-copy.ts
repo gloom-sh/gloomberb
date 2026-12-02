@@ -4,14 +4,17 @@
 // `alerts add` and `alerts list`. Short on purpose, and kept here so they
 // read the same everywhere.
 
-/** What a free account has instead of options flow. */
-export const FLOW_FREE = "Free: OMON chain, price and move alerts.";
+/** What a free account has instead of options flow, as FLOW's lock names it for its walls. */
+export const FLOW_FREE_ROUTE = "OMON chain, price and move alerts";
+
+/** The same as a line of its own, as the alert surfaces say it. */
+const FLOW_FREE = `Free: ${FLOW_FREE_ROUTE}.`;
 
 /** What a free account has instead of an IV spike alert: the IV level alert the app checks comes first. */
 const IV_SPIKE_FREE = "Free: IV level alerts, OMON chain, price and move alerts.";
 
-/** The FLOW wall's line for a signed-out reader: options flow is Pro, and what is free. */
-export const FLOW_PRO_NOTE = `Options flow is Pro. ${FLOW_FREE}`;
+/** The FLOW wall's line for a signed-out reader, before what its lock names as free. */
+export const FLOW_PRO_NOTE = "Options flow is Pro.";
 
 /** What is free instead of a Pro alert of `kind`; an IV spike's list leads with IV level alerts. */
 export function proAlertFree(kind: string): string {

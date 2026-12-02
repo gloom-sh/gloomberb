@@ -37,7 +37,7 @@ export function updateBuildoutFooterInfo(
   },
 ): PaneFooterSegment[] {
   if (state.status === "loading") {
-    return [{ id: "loading", parts: [{ text: "loading", tone: "muted" }] }];
+    return [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] }];
   }
 
   if (state.status === "error") {
@@ -49,7 +49,7 @@ export function updateBuildoutFooterInfo(
   if (activeTab === "themes" || activeTab === "companies") {
     info.push({
       id: "undated", capture: true, holdsPlace: true, title: BUILDOUT_UNDATED_FIGURES,
-      parts: [{ text: "cap, growth and 1Y undated", tone: "muted" }],
+      parts: [{ text: "Mkt cap, growth, 1Y undated", tone: "muted" }],
       variants: [[{ text: "figures undated", tone: "muted" }]],
     });
   }
@@ -63,7 +63,7 @@ export function updateBuildoutFooterInfo(
     info.push({ id: "partial", onPress: messages.onUpgrade, parts: [{ text: "partial list", tone: "warning" }] });
   }
   if (state.refreshing) {
-    info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+    info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
   }
   if (state.refreshError) {
     info.push({ id: "refresh-error", parts: [{ text: state.refreshError, tone: "warning" }] });
@@ -71,7 +71,7 @@ export function updateBuildoutFooterInfo(
 
   const page = activeBuildoutPage(state, activeTab, selectedList);
   if (page?.loadingMore) {
-    info.push({ id: "loading-more", parts: [{ text: "loading more", tone: "muted" }] });
+    info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" }] });
   }
   if (page?.error) {
     info.push({ id: "page-error", parts: [{ text: page.error, tone: "negative" }] });

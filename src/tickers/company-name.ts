@@ -41,7 +41,7 @@ const SHARE_NOISE = new Set(["common", "ordinary", "stock", "shares", "share"]);
 const SHARE_WORD_FORMS: Readonly<Record<string, string>> = { pref: "preferred", pfd: "preferred" };
 
 /** A company's name for comparing its listings: "Kotobuki Spirits Co., Ltd." is "kotobuki spirits". */
-function companyKey(name: string): string {
+export function companyKey(name: string): string {
   const words = foldNameLetters(name).toLowerCase()
     .replace(/\([^)]*\)/g, " ")
     .replace(/\b(?:(?:american|global) )?depositary (?:shares?|receipts?)\b/g, " ")

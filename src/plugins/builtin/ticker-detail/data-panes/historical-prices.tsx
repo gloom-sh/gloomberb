@@ -23,7 +23,7 @@ import { publicTickerKey } from "../../../../utils/exchanges";
 import { exportedListingSymbol } from "../../../../portfolio/listed-symbol";
 import { indexBarVolume } from "../../../../market-data/market/index-level";
 import { quoteExportUnit } from "../../../../market-data/quotes/export-identity";
-import { isPenceQuotedLine, penceFigure, quoteFormatOptions } from "../../../../market-data/market/format";
+import { isPenceQuotedLine, penceFigure, quoteFormatOptions, type MarketFormatOptions } from "../../../../market-data/market/format";
 import {
   barPriceDecimals, formatBarPrice, historyAllStart, historyBarFlags, historyBarsAfterHole, historyBarValues, historyChangeBaseNote,
   historyMissingPeriodsNote, priceTableIntegrityNotice, quotedPriceDivisor,
@@ -98,8 +98,12 @@ function formatMaybePrice(value: number | null | undefined, decimals: number, wi
 }
 
 /** The decimals the table's prices need: the one rule `history` and `fn HP` print by (barPriceDecimals). */
-function historicalPriceDecimals(rows: readonly HistoricalPriceRow[], assetCategory?: string, priceDivisor = 1): number {
-  return barPriceDecimals(rows.map(({ point }) => point), assetCategory, priceDivisor);
+function historicalPriceDecimals(
+  rows: readonly HistoricalPriceRow[],
+  { assetCategory, listingTickTable }: Pick<MarketFormatOptions, "assetCategory" | "listingTickTable">,
+  priceDivisor = 1,
+): number {
+  return barPriceDecimals(rows.map(({ point }) => point), assetCategory, priceDivisor, listingTickTable);
 }
 
 /** The exported price: the digits the table shows, without the width limit. */
@@ -308,13 +312,16 @@ export function HistoricalPricesPane({ focused, width, height }: PaneProps) {
   // Daily and longer bars are dates; only intraday bars carry a time.
   const intraday = rows.length > 0 ? rows.some((row) => row.timed) : range === "1D" || range === "1W";
   const newestRowDate = rows[0]?.date ?? "";
-  const assetCategory = quoteFormatOptions(
+  const { assetCategory, listingTickTable } = quoteFormatOptions(
     financials?.quote,
     ticker?.metadata.assetCategory,
     financials?.quoteMetadata?.instrumentType,
-  ).assetCategory;
+  );
   const priceDivisor = quotedPriceDivisor(quote);
-  const priceDecimals = useMemo(() => historicalPriceDecimals(rows, assetCategory, priceDivisor), [assetCategory, priceDivisor, rows]);
+  const priceDecimals = useMemo(
+    () => historicalPriceDecimals(rows, { assetCategory, listingTickTable }, priceDivisor),
+    [assetCategory, listingTickTable, priceDivisor, rows],
+  );
   // A London line's close reads in pence too (6.385 638.5p): the close column asks for room for the widest.
   const pence = isPenceQuotedLine(quote);
   const closeWidth = useMemo(() => !pence ? 0 : rows.reduce((widest, row) => {

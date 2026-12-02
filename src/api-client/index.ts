@@ -49,6 +49,7 @@ import type {
   CloudYearlyResult,
   CloudYearlyReview,
   CloudSyncSnapshotResponse,
+  PaidCloudPlan,
   PersistedAuthUser
 } from "./types";
 
@@ -184,6 +185,15 @@ const NOTES_METHOD_MAP = {
   deleteCloudNote: "deleteNote",
 } as const satisfies Record<string, keyof CloudNotesApi>;
 
+/**
+ * Auth methods the client runs itself rather than forwards: each changes or
+ * reads the session (a sign-in goes through withSessionTransition) or the
+ * user it holds. The type below and the forwarder skip the same names.
+ */
+const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signInWithGoogle", "signOut", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
+/** Sent only with a signed-in session, which the client checks first. */
+const TELEMETRY_OWN_METHODS = ["reportCommandSearch"] as const satisfies readonly (keyof CloudTelemetryApi)[];
+
 function parseRetentionOfferBase(body: { offer?: unknown; extendedTrialEndsAt?: unknown } | null): {
   offer: CloudRetentionOffer | null;
   extendedTrialEndsAt: string | null;
@@ -200,7 +210,7 @@ function requireLayoutData<T>(value: T | null, errorMessage: string): T {
 }
 
 interface GloomApiClient
-  extends Omit<SubApiMethods<CloudAuthApi>, "restoreCachedUser" | "signUp" | "signIn" | "signInWithGoogle" | "signOut" | "getSession">,
+  extends Omit<SubApiMethods<CloudAuthApi>, (typeof AUTH_OWN_METHODS)[number]>,
     SubApiMethods<CloudDataApi>,
     SubApiMethods<CloudTeamsApi>,
     SubApiMethods<CloudThesesApi>,
@@ -210,7 +220,7 @@ interface GloomApiClient
     SubApiMethods<CloudRoadmapApi>,
     SubApiMethods<CloudWaitlistApi>,
     SubApiMethods<CloudHeardFromApi>,
-    Omit<SubApiMethods<CloudTelemetryApi>, "reportCommandSearch">,
+    Omit<SubApiMethods<CloudTelemetryApi>, (typeof TELEMETRY_OWN_METHODS)[number]>,
     MappedSubApi<CloudChatApi, typeof CHAT_METHOD_MAP>,
     MappedSubApi<CloudApiSocket, typeof SOCKET_METHOD_MAP>,
     MappedSubApi<CloudNotesApi, typeof NOTES_METHOD_MAP> {}
@@ -515,8 +525,15 @@ class GloomApiClient {
     if (changed) this.transport.forgetSharedReads();
     if (confirmSession) {
       this.clearSessionRevalidationTimer();
-      this.verifiedSessionIdentity = user ? {} : null;
-      this.verifiedSessionCredential = this.transport.getSessionToken();
+      const credential = this.transport.getSessionToken();
+      // The same account on the same credential, confirmed again, is the same
+      // session: every launch restores one and then checks it, and a new
+      // identity for that answer retired the first sync while it was reading
+      // the workspace, which was then read a second time before it applied.
+      const sameSession = sameAccount && this.verifiedSessionIdentity !== null && this.verifiedSessionCredential === credential;
+      if (!user) this.verifiedSessionIdentity = null;
+      else if (!sameSession) this.verifiedSessionIdentity = {};
+      this.verifiedSessionCredential = credential;
     } else if (!sameAccount || !user) {
       this.verifiedSessionIdentity = null;
     }
@@ -543,6 +560,7 @@ class GloomApiClient {
       user.plan,
       // A trial starting or lapsing changes the stream entitlement without touching `plan`.
       user.effectivePlan,
+      user.tier,
     ].join(":");
   }
 
@@ -568,8 +586,9 @@ class GloomApiClient {
     return user?.emailVerified ? user : null;
   }
 
-  signUp = (email: string, username: string, name: string, password: string) =>
-    this.withSessionTransition((isCurrent) => this.auth.signUp(email, username, name, password, isCurrent));
+  signUp(email: string, username: string, name: string, password: string) {
+    return this.withSessionTransition((isCurrent) => this.auth.signUp(email, username, name, password, isCurrent));
+  }
   signIn(email: string, password: string) {
     return this.withSessionTransition((isCurrent) => this.auth.signIn(email, password, isCurrent));
   }
@@ -747,17 +766,39 @@ class GloomApiClient {
   }
 
   /**
-   * Creates a Stripe checkout session for Cloud Pro. `link` is a short link to
+   * Creates a Stripe checkout session for a Cloud plan, Pro when none is named. `link` is a short link to
    * the same checkout, to read or scan on another device, and the page the
    * browser opens: it leads through the server, which sees what the browser
    * carries (an invite link it opened). `url` is Stripe's page, which older
    * servers send alone. `lang` is the app's language, for the text the server
    * adds to the checkout page.
    */
-  async createCloudCheckout(returnTo?: string, interval: "month" | "year" = "month"): Promise<{ url: string; link?: string }> {
+  async createCloudCheckout(
+    returnTo?: string,
+    interval: "month" | "year" = "month",
+    plan: PaidCloudPlan = "pro",
+  ): Promise<{ url: string; link?: string }> {
     return this.request<{ url: string; link?: string }>("/stripe/checkout", {
       method: "POST",
-      body: JSON.stringify({ returnTo, interval, lang: getLanguage() }),
+      // Pro is what a server from before Plus sells whatever it is sent, so it is left unsaid.
+      body: JSON.stringify({ returnTo, interval, lang: getLanguage(), ...(plan === "plus" ? { plan } : {}) }),
+    });
+  }
+
+  /**
+   * Moves the account's own subscription to the other plan, on the billing
+   * interval it has. Moving up charges the difference for the days left;
+   * during a trial nothing is charged. Rejects with the server's reason when
+   * the subscription cannot move (no subscription, a declined card).
+   */
+  async switchCloudPlan(
+    plan: PaidCloudPlan,
+    /** Set when the move is taken in the cancel flow instead of cancelling: why they were leaving. */
+    leaving?: CloudCancelFeedback,
+  ): Promise<{ plan: PaidCloudPlan; interval: "month" | "year"; amount: number; trialing: boolean }> {
+    return this.request("/stripe/subscription/plan", {
+      method: "POST",
+      body: JSON.stringify(leaving ? { plan, source: "cancel_flow", ...cancelFeedbackBody(leaving) } : { plan, source: "plans" }),
     });
   }
 
@@ -790,7 +831,8 @@ class GloomApiClient {
     options: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(broker)) throw new Error(`Invalid broker id "${broker}".`);
-    if (path !== "" && (!/^\/[A-Za-z0-9/_.~%?=&-]*$/.test(path) || path.includes(".."))) {
+    // A path, or a query alone (`connectors` takes `?loopback=1`).
+    if (path !== "" && (!/^[/?][A-Za-z0-9/_.~%?=&-]*$/.test(path) || path.includes(".."))) {
       throw new Error(`Invalid broker path "${path}".`);
     }
     return this.request<T>(`/brokers/${broker}${path}`, {
@@ -885,11 +927,16 @@ class GloomApiClient {
       ...(options?.signal ? { signal: options.signal } : {}),
     });
     const kept = body?.keptPrice;
+    const plus = body?.plusOffer;
     return {
       ...parseRetentionOfferBase(body),
       keptPrice: kept && Number.isFinite(kept.amount) && Number.isFinite(kept.listAmount)
         && (kept.interval === "month" || kept.interval === "year")
         ? { amount: kept.amount, listAmount: kept.listAmount, interval: kept.interval }
+        : null,
+      // Plus instead of leaving; a server from before Plus sends none.
+      plusOffer: plus && Number.isFinite(plus.amount) && (plus.interval === "month" || plus.interval === "year")
+        ? { amount: plus.amount, interval: plus.interval }
         : null,
     };
   }
@@ -1104,6 +1151,12 @@ class GloomApiClient {
     this.transport.dispose();
   }
 
+  /**
+   * The sub-APIs' methods on the client, as the interface above declares
+   * them: every method of a sub-API but the ones the client runs itself
+   * (`own`), and the chat, socket and notes methods by their mapped names. A
+   * name the client defines is never replaced.
+   */
   static {
     const proto = GloomApiClient.prototype as unknown as Record<string, unknown>;
     const bind = (get: (client: GloomApiClient) => object, targetKey: string, sourceKey: string) => {
@@ -1112,16 +1165,21 @@ class GloomApiClient {
         return (get(this ?? apiClient) as Record<string, (...a: unknown[]) => unknown>)[sourceKey]!(...args);
       };
     };
-    const forward = (get: (client: GloomApiClient) => object, ctor: { prototype: object }) => {
+    const forward = <Api extends object>(
+      get: (client: GloomApiClient) => Api,
+      ctor: { prototype: Api },
+      own: readonly (keyof Api)[] = [],
+    ) => {
       const sourceProto = ctor.prototype as Record<string, unknown>;
+      const skipped = new Set<PropertyKey>(own);
       for (const key of Object.getOwnPropertyNames(sourceProto)) {
-        if (key !== "constructor" && typeof sourceProto[key] === "function") bind(get, key, key);
+        if (key !== "constructor" && !skipped.has(key) && typeof sourceProto[key] === "function") bind(get, key, key);
       }
     };
     const forwardMap = (get: (client: GloomApiClient) => object, aliases: Record<string, string>) => {
       for (const [targetKey, sourceKey] of Object.entries(aliases)) bind(get, targetKey, sourceKey);
     };
-    forward((c) => c.auth, CloudAuthApi);
+    forward((c) => c.auth, CloudAuthApi, AUTH_OWN_METHODS);
     forward((c) => c.data, CloudDataApi);
     forward((c) => c.teams, CloudTeamsApi);
     forward((c) => c.theses, CloudThesesApi);
@@ -1131,7 +1189,7 @@ class GloomApiClient {
     forward((c) => c.roadmap, CloudRoadmapApi);
     forward((c) => c.waitlist, CloudWaitlistApi);
     forward((c) => c.heardFrom, CloudHeardFromApi);
-    forward((c) => c.telemetry, CloudTelemetryApi);
+    forward((c) => c.telemetry, CloudTelemetryApi, TELEMETRY_OWN_METHODS);
     forwardMap((c) => c.chat, CHAT_METHOD_MAP);
     forwardMap((c) => c.socket, SOCKET_METHOD_MAP);
     forwardMap((c) => c.notes, NOTES_METHOD_MAP);

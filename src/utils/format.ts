@@ -150,7 +150,7 @@ export function distributionAmountsDigits(values: readonly number[], currency = 
 }
 
 /** Signs a fixed-decimal move; one that rounds to zero is unsigned (0.00, never +0.00 or -0.00). */
-function signedFixed(value: number, decimals: number): string {
+export function signedFixed(value: number, decimals: number): string {
   const fixed = Math.abs(value).toFixed(decimals);
   if (!/[1-9]/.test(fixed)) return fixed;
   return `${value > 0 ? "+" : "-"}${fixed}`;

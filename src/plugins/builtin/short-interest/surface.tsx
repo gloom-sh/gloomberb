@@ -12,6 +12,7 @@ import { useCommandTab } from "../shared/command-tab";
 import { ShortVolumePane } from "../short-volume/pane";
 import { ShortInterestView } from "./pane";
 import { ShortSidePublicationPane } from "./publications-pane";
+import { RemoteUiShownScope } from "../../../remote/semantic-tree";
 
 type ShortSideTab = "interest" | "volume" | "ftd" | "ats";
 const TABS: { value: ShortSideTab; label: string }[] = [{ value: "interest", label: "Interest" }, { value: "volume", label: "Daily volume" },
@@ -47,13 +48,13 @@ export function ShortInterestSurface({ nested = false, ...props }: Pick<PaneProp
   return <Box width={props.width} height={props.height} flexDirection="column">
     {tabStrip}
     {TABS.map(({ value }) => mounted.has(value) || value === tab ? <Box key={value} visible={value === tab} height={height} flexGrow={1} flexBasis={0} overflow="hidden">
-      <PaneFooterScope active={value === tab}>
+      <RemoteUiShownScope shown={value === tab}><PaneFooterScope active={value === tab}>
         {value === "volume" && sgx ? <ExchangePositionsPane key={sgx} symbol={sgx} venue="SGX" {...props} height={height} focused={props.focused && value === tab} />
           : value === "volume" ? <ShortVolumePane {...props} height={height} focused={props.focused && value === tab} />
           : value === "ftd" || value === "ats" ? <ShortSidePublicationPane {...props} kind={value} height={height} focused={props.focused && value === tab} />
           : listing ? <ExchangePositionsPane key={listing.symbol + listing.exchange} symbol={listing.symbol} venue={listing.exchange} {...props} height={height} focused={props.focused && value === tab} />
           : <ShortInterestView {...props} height={height} focused={props.focused && value === tab} />}
-      </PaneFooterScope>
+      </PaneFooterScope></RemoteUiShownScope>
     </Box> : null)}
   </Box>;
 }

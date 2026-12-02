@@ -6,6 +6,7 @@ import { applyKeybindingCliSet } from "../../cli/commands/keybindings";
 import { createDefaultConfig } from "../../types/config";
 import { listCursorMove } from "../../components/ui/list-view";
 import { directionFromWindowEditKey } from "../../components/layout/window-edit/mode";
+import { positionsEscape, positionsSkipKey } from "../../components/onboarding/onboarding-keyboard";
 
 const bindings = resolveKeybindings({ actions: {
   "navigate-left": ["C", "Left"], "navigate-right": "T",
@@ -67,4 +68,22 @@ test("only an explicit layout binding accepts shifted Bépo digits decoded from 
   expect(matchKeybinding(defaults, toKeyEventLike(alt))).toBeNull();
   expect(matchKeybinding(shifted, toKeyEventLike(alt))).toMatchObject({ id: "switch-layout", digit: 1 });
   expect(matchKeybinding(defaults, { name: "1", meta: true, shift: true })).toBeNull();
+});
+
+// The first run's portfolio step showed Esc on Skip while Esc, with a ticker typed, only left the Ticker field.
+test("Esc on setup's portfolio step presses Skip wherever Skip shows Esc, and a letter shows only outside the field", () => {
+  for (const rerun of [false, true]) for (const desktop of [false, true]) for (const editingField of [false, true]) {
+    const label = JSON.stringify({ rerun, desktop, editingField });
+    const shown = positionsSkipKey({ editingField, rerun, desktop });
+    const escape = positionsEscape({ editingField, positionCount: 0, rerun, submitting: false });
+    if (shown === "Esc") expect(escape, label).toBe("skip");
+    if (shown && shown !== "Esc") expect(editingField, label).toBe(false);
+    // The first run, holding nothing, skips from the field too; a run from Settings leaves the field, then setup.
+    expect(escape, label).toBe(rerun ? editingField ? "leave-field" : "leave-setup" : "skip");
+  }
+  // While a typed ticker is looked up Skip is disabled, so Esc only leaves the field; holding a position, it leaves
+  // the field and then setup.
+  expect(positionsEscape({ editingField: true, positionCount: 0, rerun: false, submitting: true })).toBe("leave-field");
+  expect(positionsEscape({ editingField: true, positionCount: 1, rerun: false, submitting: false })).toBe("leave-field");
+  expect(positionsEscape({ editingField: false, positionCount: 1, rerun: false, submitting: false })).toBe("leave-setup");
 });

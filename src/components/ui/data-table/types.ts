@@ -23,6 +23,14 @@ export type DataTableColumn = Pick<
   title?: string;
   flexGrow?: number;
   /**
+   * With `flexGrow`: the fewest cells a table fitted to its width narrows
+   * this column to, where the pane knows what its text needs (the longest
+   * name in a fixed list). The least needed columns then leave before that
+   * text is cut, and More draws them again. Unset, the column narrows to
+   * half its set width, never under 12 cells (`tableColumnFitFloor`).
+   */
+  fitFloor?: number;
+  /**
    * This column says what each row is though it does not come first: a
    * chain's strike between its calls and its puts. A table fitted to its
    * width never leaves it out, wherever the reader moved the other columns
@@ -65,6 +73,11 @@ export type DataTableColumn = Pick<
 
 export interface DataTableCell {
   text: string;
+  /**
+   * What a report, an export or a rendered-view capture reads for the cell where the drawn `text` leans on
+   * the pane around it: FDA's Drug cell, blank under the drug the search names, reports that drug's name.
+   */
+  reportText?: string;
   /** Muted context after `text`, shown whole only when both fit on one line. Does not change the exported value. */
   note?: string;
   /**
@@ -87,7 +100,7 @@ export interface DataTableCell {
    * header: MCAP (USD).
    */
   valueUnit?: string;
-  /** A rendered-view report must export this cell's numeric value (or null) in this unit, rather than interpreting its text. */
+  /** A rendered-view report and the pane's Export CSV export this cell's numeric value (or null) in this unit, rather than interpreting its text. */
   reportValueUnit?: string;
   /**
    * This row owes no value here, with nothing missing: it comes after an event
@@ -304,6 +317,19 @@ export interface DataTableProps<
   onShowAllColumns?: () => void;
   /** Set by `DataTable`: the column to scroll sideways into view, each time `version` changes. */
   scrollToColumn?: { id: string; version: number };
+  /**
+   * Set by `DataTable`: the columns it left out because every drawn cell is blank beside the context that names
+   * it while the cells still carry a `reportText` (FDA's Drug column when every report is of the drug the search
+   * names), each with the index among the drawn columns it would sit at. No renderer draws them; a row the DOM
+   * draws carries their report text for a rendered-view capture (`data-gloom-row-report-cells`).
+   */
+  reportTextColumns?: ReadonlyArray<{ column: C; at: number }>;
+  /**
+   * Set by `DataTable`: the table's own node in the semantic tree. The DOM draws it as `data-gloom-ui-node`, so a
+   * rendered-view capture reads each drawn table's columns from its own node, never from another table's (one kept
+   * mounted in a hidden tab, or below the fold) at the same index.
+   */
+  semanticNodeId?: string | null;
   /** Set by `DataTableView`: the table's fit, for the keys that step it sideways. */
   columnFitRef?: RefObject<DataTableColumnFit | null>;
   headerScrollRef: RefObject<ScrollBoxRenderable | null>;
@@ -417,6 +443,8 @@ export interface DataTableProps<
    * the reader's order with it.
    */
   exportCsv?: (inReaderOrder: (columns: readonly C[]) => C[]) => string;
+  /** The eligible columns in reader order, before a pane's width fit. `DataTableView` resolves this when it owns column order. */
+  unfittedColumns?: readonly C[];
   /**
    * The rows Export CSV writes in place of `items`, for a table that draws
    * fewer rows than it holds: a watchlist writes the rows of a collapsed group too.
@@ -432,8 +460,9 @@ export interface DataTableProps<
    * Columns a rendered-view report's JSON and CSV carry after the drawn ones,
    * which the table never draws and its text report leaves out: figures a
    * script reads that the view has no room for (FUT's 3M, 6M and 1Y
-   * returns). `renderCell` renders them like any column. Read only with
-   * `reportEveryRow`.
+   * returns). `renderCell` renders them like any column. A report reads them
+   * only with `reportEveryRow`; the pane's Export CSV writes them after the
+   * drawn columns.
    */
   reportColumns?: readonly C[];
   scrollToIndex?: number | null;

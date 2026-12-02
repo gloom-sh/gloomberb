@@ -27,7 +27,9 @@ import {
 } from "./selectors";
 import { instrumentIdentityKey } from "../utils/instrument-identity";
 import { createBaselineChartRequest } from "./coordinator/chart";
-import { fateListing, LATE_CHANGE_WAIT_MS, listingChangeLine, listingFateGate, tradingListing, type ListingFateGate } from "../tickers/listing-fate";
+import { optionsChainAnswer } from "./options-alternatives";
+import type { OptionsChainAnswer } from "../utils/options";
+import { fateListing, LATE_CHANGE_WAIT_MS, listingChangeLine, listingFateGate, tradingListing, type ListingFateGate, type NoQuoteLastTrade } from "../tickers/listing-fate";
 import { describeFormerIssuer, describeTickerChange, type TickerChangeLookup } from "../tickers/ticker-changes";
 import type { TickerChanges } from "../types/ticker-changes";
 
@@ -456,6 +458,30 @@ export function useTickerChangeNote(symbol: string | null | undefined, ticker: T
 }
 
 /**
+ * When a listing a pane has no quote for last traded (`loadNoQuoteEnding`),
+ * read once `enabled` says the pane found no quote: `ended` is null for one
+ * that trades or cannot be told, and `pending` while the read is out, so a
+ * pane can hold its empty or failed state until it knows why.
+ */
+export function useNoQuoteEnding(ticker: TickerRecord | null | undefined, enabled: boolean): { ended: NoQuoteLastTrade | null; pending: boolean } {
+  const coordinator = getSharedMarketDataCoordinator();
+  const instrument = useTickerInstrument(ticker?.metadata.ticker, ticker);
+  const instrumentKey = instrument ? instrumentIdentityKey(instrument) : null;
+  const active = enabled && !!coordinator && !!instrument;
+  const [answer, setAnswer] = useState<{ key: string; ended: NoQuoteLastTrade | null } | null>(null);
+  useEffect(() => {
+    if (!active || !instrumentKey) return;
+    let current = true;
+    coordinator!.loadNoQuoteEnding(instrument!).then((ended) => {
+      if (current) setAnswer({ key: instrumentKey, ended });
+    }, logFailure("market-data.hooks", "Read a stopped listing's last trade failed"));
+    return () => { current = false; };
+  }, [active, instrumentKey]);
+  const settled = answer?.key === instrumentKey;
+  return { ended: active && settled ? answer.ended : null, pending: active && !settled };
+}
+
+/**
  * Observe quote entries already populated by the shared stream without issuing
  * one HTTP snapshot request per instrument.
  */
@@ -585,6 +611,30 @@ export function useOptionsQuery(
   }, [refreshIntervalMs, requestKey, visible]);
 
   return entry;
+}
+
+/**
+ * The options path's answer for a chain (`optionsChainAnswer`), from the read
+ * OMON opens on (`defaultOptionsChainRequest`): asked once a session and
+ * never refreshed, with no footer of its own. A view reads it before it
+ * offers an index's Options tab; the tab, once opened, reads the same entry.
+ */
+export function useOptionsChainAnswer(request: OptionsRequest | null | undefined): OptionsChainAnswer {
+  const requestKey = request ? buildOptionsKey(request) : null;
+  useCoordinatorKeysVersion(requestKey ? [requestKey] : []);
+  const coordinator = getSharedMarketDataCoordinator();
+  const entry = coordinator && request ? coordinator.getOptionsEntry(request) : null;
+
+  useEffect(() => {
+    const coordinator = getSharedMarketDataCoordinator();
+    if (!coordinator || !request) return;
+    // A chain, or the answer that there is none, is not asked for again; a read that could not answer is.
+    const answer = optionsChainAnswer(coordinator.getOptionsEntry(request));
+    if (answer === "listed" || answer === "none") return;
+    void coordinator.loadOptions(request).catch(logFailure("market-data.hooks", "Asking whether a chain is listed failed"));
+  }, [requestKey]);
+
+  return optionsChainAnswer(entry);
 }
 
 function useCoordinatorSingleEntry<T>(

@@ -57,6 +57,7 @@ function inForm(registration: RemoteUiNodeRegistration): RemoteUiNodeRegistratio
   return {
     get role() { return registration.role; },
     get paneId() { return registration.paneId; },
+    get hidden() { return registration.hidden; },
     get label() { return registration.label; },
     get disabled() { return registration.disabled; },
     get actions() { return registration.actions; },

@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from "react";
 import { listingIdentity } from "../shared/ticker-request";
 import { Box, ScrollBox, useUiCapabilities } from "../../../ui";
-import { usePaneSettingValue, usePluginPaneState, useUpdatedAgo } from "../../../public/react";
+import { usePaneSettingValue, usePluginPaneState } from "../../../public/react";
+import { useUtcDay } from "../../../react/auto-refresh";
 import { ChartTableHeader, DataTableStackView, EmptyState, formatPercentAxis, KeyValueRow, PaneStatusBody, useChartTableSelection, usePaneNoticeFooter, usePaneStatusLinkFooter, type DataTableCell, type StatItem } from "../../../components";
-import { ageFooterSegment } from "../../../components/layout/pane/footer";
 import { colors } from "../../../theme/colors";
 import type { ShortVolumeObservation } from "../../../api-client/short-volume";
 import { isAccessDenied } from "../../../api-client/errors";
@@ -15,7 +15,7 @@ import { SignInWall } from "../cloud/auth-actions";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { cachedShortVolume, loadShortVolume } from "./client";
 import { shortVolumeHeadless } from "./headless";
-import { reportFooterSegment } from "../shared/source-footer";
+import { reportFooterInfo } from "../shared/source-footer";
 import { formatDay } from "../../../components/ui/day-cell";
 import { exactQuantity, sortedVolumeHistory, VOLUME_COLUMNS, volumeChange, volumeHistoryPoints, volumePercent, volumePointStatus, volumeQuantity, volumeRowStatus, type VolumeColumn, type VolumeSort } from "./model";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
@@ -63,7 +63,8 @@ export function ShortVolumePane({ width, height, focused }: Pick<PaneProps, "wid
   const selectedIndex = Math.max(0, rows.findIndex((row) => rowKey(row) === selectedId));
   const openRow = rows.find((row) => rowKey(row) === openId);
   const selected = openRow ?? rows[selectedIndex];
-  const updatedAgo = useUpdatedAgo(resource.updatedAt);
+  // The footer dates the data once it is not today's, so the pane draws again when the UTC day turns.
+  useUtcDay();
   // The legend names the series, so it reads the same as the SHORT % column.
   const series = useMemo(() => [staticSeries(data ? volumeHistoryPoints(data) : [], {
     id: "daily-short-ratio", label: scope === "otc" ? "OTC short %" : "Short %", color: colors.warning, calendarSpaced: true,
@@ -86,9 +87,8 @@ export function ShortVolumePane({ width, height, focused }: Pick<PaneProps, "wid
     notices: [...(data?.warnings ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   usePaneStatusLinkFooter({ registrationId: "short-volume", focused, loading: resource.loading, error: resource.error,
     url: selected?.sourceUrl ?? data?.source.url ?? null, showOpenHint: true,
-    // Its source and newest day, as `fn SIV` ends; how long ago it loaded goes first on a narrow row.
-    info: data ? [reportFooterSegment(shortVolumeHeadless, { sections: [{ title: "", columns: [], rows: data.history.map((point) => ({ date: point.date })) }] }),
-      ...(updatedAgo ? [ageFooterSegment(updatedAgo)] : [])] : [],
+    // Its source and newest day when it is not today's.
+    info: data ? reportFooterInfo(shortVolumeHeadless, { sections: [{ title: "", columns: [], rows: data.history.map((point) => ({ date: point.date })) }] }) : [],
     stale: !!data && resource.data?.stale,
   });
   if (!data && isCloudSessionRequired(resource.error)) return <SignInWall placement="short-volume-signin" action="view daily short volume" needsVerification={session.needsVerification} />;

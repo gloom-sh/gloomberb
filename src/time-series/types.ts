@@ -230,6 +230,7 @@ export interface ResolvedSeries {
    * source gave none to reinvest (`warning` says why).
    */
   returnBasis?: "total" | "price";
+  returnBasisReason?: string;
   returnRollNote?: string;
   /** The listing currency a price series was converted from into the chart's `viewport.currency`. */
   convertedFrom?: string;
@@ -243,10 +244,22 @@ export interface ResolvedSeries {
   /** Source instrument category used only for monetary market-price precision. */
   priceAssetCategory?: string;
   /**
+   * The tick table the price's listing trades on, where its tick is finer than
+   * its currency's minor unit (`AssetDisplayContext.listingTickTable`): an HKEX
+   * fund's HK$3.978 keeps its third decimal in the legend and on the axis.
+   */
+  priceListingTickTable?: "hkex-reduced" | "hkex";
+  /**
    * The decimals a value worked out from prices (a formula, a spread, a price
    * over an FX rate) prints at: the most its legs print, from two to four.
    */
   valueDecimals?: number;
+  /**
+   * Every value counts whole things (vessels through a strait in a day): a
+   * count under a thousand prints whole, 41 rather than 41.0. A value that is
+   * not whole (an average of them) keeps its decimals.
+   */
+  wholeValues?: true;
   /**
    * The grid a price quoted in fractions of a point moves on (a Treasury
    * future's half or quarter 32nd): its axis ticks fall on multiples of it,

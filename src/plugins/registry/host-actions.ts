@@ -12,6 +12,7 @@ import type {
   BrokerInstanceCreateOptions,
   BrokerInstanceUpdateOptions,
   PaneSettingField,
+  NavigateTickerOptions,
   PaneTemplateCreateOptions,
   PinTickerOptions,
 } from "../../types/plugin";
@@ -70,7 +71,7 @@ export interface PluginHostActions {
   hidePane(paneId: string): void;
   focusPane(paneId: string, layout?: LayoutConfig): void;
   pinTicker(symbol: string, options?: PinTickerOptions): void;
-  navigateTicker(symbol: string, options?: { sourcePaneId?: string | null }): void;
+  navigateTicker(symbol: string, options?: NavigateTickerOptions): void;
 
   getLayout(): LayoutConfig;
   updateLayout(layout: LayoutConfig): void;

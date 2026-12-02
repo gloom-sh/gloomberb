@@ -212,7 +212,7 @@ function definedFields<T extends object>(row: T): T {
 /** Corporate-actions earnings rows, as events, EE and the `earnings` resolution read them. */
 const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
   slot: (row) => ({ date: row.date, dateStatus: earningsDateStatus(row.dateStatus), epsActual: row.epsActual }),
-  reported(row, epsActual) {
+  reported({ reportedRevenue: _revenue, ...row }, epsActual) {
     if (epsActual == null) return { ...row, dateStatus: "reported" };
     const { epsActualSource: _source, difference: _difference, surprisePercent: _surprise, ...inputs } = row;
     return { ...inputs, dateStatus: "reported", epsActual, epsBasis: null };
@@ -220,7 +220,7 @@ const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
   fromCalendar(report, row) {
     // The calendar's consensus goes with its date; without one, the record's stays.
     const estimate = report.epsEstimate != null;
-    const { epsActualSource: _source, difference: _difference, surprisePercent: _surprise, ...inputs } = row ?? {};
+    const { reportedRevenue: _revenue, epsActualSource: _source, difference: _difference, surprisePercent: _surprise, ...inputs } = row ?? {};
     return definedFields<EarningsAction>({
       ...inputs,
       date: report.date,
@@ -238,7 +238,7 @@ const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
 };
 
 /** A company's corporate-actions earnings rows, newest first, resolved against its calendar event. */
-export function resolveEarningsActions(earnings: readonly EarningsAction[], event: EarningsEvent | null | undefined, today: string): EarningsAction[] {
+function resolveEarningsActions(earnings: readonly EarningsAction[], event: EarningsEvent | null | undefined, today: string): EarningsAction[] {
   return resolveReportRows(earnings, event, today, ACTION_ROWS).sort((left, right) => right.date.localeCompare(left.date));
 }
 

@@ -1,10 +1,12 @@
 import type { ChatMessage } from "../../../../api-client";
 import {
+  BACKGROUND_READ_CONCURRENCY,
   DEFAULT_CHAT_CHANNEL_ID,
   normalizeChannelId,
   type ChannelRuntimeState,
   type MergeMessagesOptions,
 } from "./state";
+import { BackgroundReads } from "./background-reads";
 import {
   fetchLatestChannelMessages,
   fetchOlderChannelMessages,
@@ -20,6 +22,8 @@ interface ChatControllerMessageLoadingOptions {
 }
 
 export class ChatControllerMessageLoading {
+  private readonly backgroundReads = new BackgroundReads(BACKGROUND_READ_CONCURRENCY);
+
   constructor(private readonly options: ChatControllerMessageLoadingOptions) {}
 
   refreshMessages(): Promise<void> {
@@ -30,17 +34,28 @@ export class ChatControllerMessageLoading {
     return this.runMessagesRefresh(normalizeChannelId(channelId), { showLoading: true });
   }
 
-  runMessagesRefresh(channelId: string, options: { showLoading: boolean }): Promise<void> {
+  /**
+   * Reads a channel's latest messages, once at a time per channel. A
+   * `background` read of a channel no view has open waits its turn behind the
+   * other channels' (BackgroundReads); any other read goes out at once, and
+   * sends one still waiting for the channel with it.
+   */
+  runMessagesRefresh(channelId: string, options: { showLoading: boolean; background?: boolean }): Promise<void> {
     const channel = this.options.ensureChannelState(channelId);
-    if (channel.refreshMessagesPromise) return channel.refreshMessagesPromise;
+    const background = options.background === true && channel.openViewCount === 0;
+    if (channel.refreshMessagesPromise) {
+      if (!background) this.backgroundReads.promote(channelId);
+      return channel.refreshMessagesPromise;
+    }
 
     channel.messagesError = null;
+    channel.lastRefreshedAt = Date.now();
     if (options.showLoading) {
       channel.messagesLoading = true;
       this.options.emit(channelId);
     }
 
-    const request = fetchLatestChannelMessages(channelId, channel, {
+    const read = () => fetchLatestChannelMessages(channelId, channel, {
       mergeMessages: (nextChannelId, messages, mergeOptions) => {
         this.options.mergeMessages(nextChannelId, messages, mergeOptions);
       },
@@ -48,7 +63,8 @@ export class ChatControllerMessageLoading {
         this.options.persistChannelState(nextChannelId);
       },
       readerId: () => this.options.getReaderId?.() ?? null,
-    })
+    });
+    const request = (background ? this.backgroundReads.run(channelId, read) : read())
       .catch((error: unknown) => {
         channel.messagesError = error instanceof Error && error.message.trim()
           ? error.message

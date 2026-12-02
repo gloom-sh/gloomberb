@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { FinancialStatement, PricePoint } from "../../../../types/financials";
+import type { FinancialStatement, PricePoint, TickerFinancials } from "../../../../types/financials";
 import type { AssetDataProvider } from "../../../../types/data-provider";
 import { createTestFinancials, createTestQuote } from "../../../../test-support/data-provider";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { cashRunway } from "../../../../utils/cash-runway";
+import { createValuationCurrencyContext } from "../../../../time-series/valuation-currency";
 import { FINANCIAL_LABEL_W } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
@@ -11,8 +12,10 @@ import {
   evaluateRatio,
   periodEndClose,
   ratioPeriodEnd,
+  ratioPeriods,
   ratioTableForFinancials,
   resolveFinancialSectionKey,
+  todaysRatioPricing,
   type RatioAmount,
   type RatioDef,
   type RatioPeriod,
@@ -117,6 +120,61 @@ describe("financial ratios", () => {
     expect(evaluateRatio(ratio("pe"), period(statement, undefined, { ...quarter, trailing: { ...statement, eps: 4 } })).value).toBe(5);
     expect(evaluateRatio(ratio("pe"), period(statement, undefined, { ...quarter, trailing: null })).value).toBe("short-history");
     expect(evaluateRatio(ratio("pe"), period(statement, undefined, { price: "loading" })).value).toBe("loading");
+  });
+
+  test("the newest column is priced at today's quote and cap, the ones RV and the screener divide by", () => {
+    // Dynatrace on 1 Dec 2026: 578.732M of trailing free cash flow, 46.675 a share, a 13,363,085,405 cap.
+    const financials = createTestFinancials({ quote: createTestQuote({ price: 46.675, currency: "USD", marketCap: 13_363_085_405 }) });
+    const ttm = { date: "TTM", currency: "USD", freeCashFlow: 578_732_000, eps: 1.3, ordinarySharesNumber: 300_000_000 } as never;
+    const todays = todaysRatioPricing(financials, createValuationCurrencyContext(financials), ttm, "2026-12-01")!;
+    expect(todays).toEqual({ price: 46.675, marketCap: 13_363_085_405 });
+    const priced = period(ttm, undefined, todays);
+    expect(evaluateRatio(ratio("fcf-yield"), priced).value).toBeCloseTo(578_732_000 / 13_363_085_405, 12);
+    expect(evaluateRatio(ratio("pe"), priced).value).toBeCloseTo(46.675 / 1.3, 12);
+    // Without a quote price the newest column keeps its period end's close.
+    const unquoted = createTestFinancials({ quote: undefined });
+    expect(todaysRatioPricing(unquoted, createValuationCurrencyContext(unquoted), ttm)).toBeUndefined();
+  });
+
+  test("the newest column is priced today only when its price and its cap both are, else wholly at its period end", () => {
+    const newest = (financials: TickerFinancials, statement: FinancialStatement, periodEnd: RatioAmount, fx?: Parameters<typeof createValuationCurrencyContext>[1]) => {
+      const currencies = createValuationCurrencyContext(financials, fx);
+      return ratioPeriods([statement as never], new Map(), "annual", () => periodEnd, { annual: [], quarterly: [] },
+        (row) => todaysRatioPricing(financials, currencies, row, "2026-12-01"))[0]!;
+    };
+    const read = (column: RatioPeriod) => ["pe", "ps", "fcf-yield"].map((id) => evaluateRatio(ratio(id), column).value);
+
+    // A USD receipt of a TWD filer whose cap is served in TWD: the price converts at the day's close, the cap is read as it is.
+    const twd = { date: "TTM", currency: "TWD", eps: 40, totalRevenue: 3_000e9, freeCashFlow: 900e9, ordinarySharesNumber: 26e9 } as FinancialStatement;
+    const receipt = createTestFinancials({
+      quote: createTestQuote({ symbol: "TSM", currency: "USD", price: 250 }),
+      fundamentals: { marketCap: 32_000e9, marketCapCurrency: "TWD" },
+      financialCurrency: "TWD",
+    });
+    const closes = { currency: "TWD", closes: new Map([["2026-11-30", 0.032]]), first: "2020-01-02", asOf: "2026-11-30" };
+    const priced = newest(receipt, twd, "loading", new Map([["TWD", closes]]));
+    expect(priced.price).toBeCloseTo(250 / 0.032, 9);
+    expect(priced.marketCap).toBe(32_000e9);
+    expect(read(priced)).toEqual([250 / 0.032 / 40, 32_000e9 / 3_000e9, 900e9 / 32_000e9]);
+    // While the FX closes load, the whole column reads loading, never no price beside a priced P/E.
+    expect(read(newest(receipt, twd, "loading"))).toEqual(["loading", "loading", "loading"]);
+
+    // A quote in pence beside a cap in pounds: the price is scaled to the statement's pounds.
+    const gbp = { date: "TTM", currency: "GBP", eps: 0.2, totalRevenue: 30e9, freeCashFlow: 1e9, ordinarySharesNumber: 5e9 } as FinancialStatement;
+    const pence = createTestQuote({ symbol: "IAG", currency: "GBp", price: 250, marketCap: 12_500_000_000 });
+    const london = newest(createTestFinancials({ quote: pence, fundamentals: { marketCap: 12.5e9, marketCapCurrency: "GBP" } }), gbp, 2);
+    expect([london.price, london.marketCap]).toEqual([2.5, 12.5e9]);
+    expect(read(london)).toEqual([2.5 / 0.2, 12.5e9 / 30e9, 1e9 / 12.5e9]);
+    // The quote's own cap under GBp is no cap (selectMarketCapitalization), and one under GBX may be in pounds: period end.
+    const periodEnd = [2 / 0.2, (2 * 5e9) / 30e9, 1e9 / (2 * 5e9)];
+    expect(read(newest(createTestFinancials({ quote: pence }), gbp, 2))).toEqual(periodEnd);
+    expect(read(newest(createTestFinancials({ quote: { ...pence, currency: "GBX" } }), gbp, 2))).toEqual(periodEnd);
+
+    // No cap at all: the price alone is not taken, so P/E and P/S share the period end's close.
+    const usd = { date: "TTM", currency: "USD", eps: 5, totalRevenue: 400, freeCashFlow: 40, ordinarySharesNumber: 10 } as FinancialStatement;
+    const capless = newest(createTestFinancials({ quote: createTestQuote({ price: 120 }) }), usd, 90);
+    expect([capless.price, capless.marketCap]).toEqual([90, undefined]);
+    expect(read(capless)).toEqual([90 / 5, 900 / 400, 40 / 900]);
   });
 
   test("a missing line reads not reported and a meaningless denominator reads N/M, never zero", () => {
@@ -231,21 +289,31 @@ describe("financial ratios", () => {
     expect(netDebt[0]!.value).toBeCloseTo((7.272 + 6.995 - 8.29) / 7.951);
     // A balance sheet without its lease line has no net debt, never one without leases beside years with them.
     expect(netDebt[2]).toEqual({ value: "not-reported", inputs: ["not-reported", "not-reported", 6.214 * B] });
-    expect(table.rows.filter((row) => row.kind === "input").slice(0, 3).map((row) => row.label)).toEqual(["Net Debt", "incl. leases", "\u00f7 EBITDA"]);
+    expect(table.rows.filter((row) => row.kind === "input").slice(0, 3).map((row) => row.label)).toEqual(["Net Debt", "of which leases", "\u00f7 EBITDA"]);
     // A total that already holds the lease line counts the leases once.
     const held = annual({ ...year("2025-12-31", 7.272, 6.995, 8.29, 7.951), totalDebt: (7.272 + 6.995) * B });
     expect(ratioTableForFinancials(held, leverage, "annual").cells.get("net-debt-ebitda")![0]!.inputs[0] as number / B).toBeCloseTo(7.272 + 6.995 - 8.29);
     // Valuation's EV is market cap plus the same net debt.
     const valuation = ratioTableForFinancials(iag, RATIO_TABS.find((tab) => tab.key === "valuation")!, "annual", [day("2025-12-31", 4)]);
     expect(valuation.cells.get("ev-ebitda")![0]!.inputs[0] as number / B).toBeCloseTo(4 * 4.9 + 7.272 + 6.995 - 8.29);
-    // Delta's statements are dated by its 10-Q: finance leases are in total debt, operating leases are not added.
-    const delta = annual({
-      date: "2026-09-30", currency: "USD", dateSource: "sec", totalDebt: 12.851 * B, capitalLeaseObligations: 5.984 * B,
-      cashCashEquivalentsAndShortTermInvestments: 3.787 * B, ebitda: 9.3 * B,
+    // Teradata's statements are dated by its 10-Q: its finance leases are its whole total debt (89M over no
+    // borrowings), and the row under net debt names the 7M of operating leases left out, never the 96M lease line.
+    const M = 1_000_000;
+    const teradata = annual({
+      date: "2026-09-30", currency: "USD", dateSource: "sec", totalDebt: 89 * M, longTermDebt: 0, currentDebt: 0,
+      capitalLeaseObligations: 96 * M, longTermCapitalLeaseObligation: 48 * M, currentDebtAndCapitalLeaseObligation: 48 * M,
+      cashCashEquivalentsAndShortTermInvestments: 432 * M, ebitda: 216 * M,
     });
-    const gaap = ratioTableForFinancials(delta, leverage, "annual");
-    expect(gaap.cells.get("net-debt-ebitda")![0]).toEqual({ value: (12.851 - 3.787) / 9.3, inputs: [(12.851 - 3.787) * B, 5.984 * B, 9.3 * B] });
-    expect(gaap.rows.find((row) => row.id === "net-debt-ebitda:1")!.label).toBe("excl. op. leases");
+    const gaap = ratioTableForFinancials(teradata, leverage, "annual");
+    expect(gaap.cells.get("net-debt-ebitda")![0]).toEqual({ value: (89 - 432) / 216, inputs: [(89 - 432) * M, 7 * M, 216 * M] });
+    expect(gaap.rows.find((row) => row.id === "net-debt-ebitda:1")!.label).toBe("leases not in debt");
+    // Without a borrowing line beside the total, or with only the non-current lease line, what it leaves out is unknown.
+    const delta = annual({ date: "2026-09-30", currency: "USD", dateSource: "sec", totalDebt: 12.851 * B, capitalLeaseObligations: 5.984 * B,
+      cashCashEquivalentsAndShortTermInvestments: 3.787 * B, ebitda: 9.3 * B });
+    expect(ratioTableForFinancials(delta, leverage, "annual").cells.get("net-debt-ebitda")![0]!.inputs[1]).toBe("not-reported");
+    const sandisk = annual({ date: "2026-07-03", currency: "USD", dateSource: "sec", totalDebt: 0, longTermDebt: 0, currentDebt: 0,
+      capitalLeaseObligations: 177 * M, longTermCapitalLeaseObligation: 177 * M, cashCashEquivalentsAndShortTermInvestments: 1.5 * B, ebitda: 12.5 * B });
+    expect(ratioTableForFinancials(sandisk, leverage, "annual").cells.get("net-debt-ebitda")![0]!.inputs[1]).toBe("not-reported");
     // The basis follows the standard the issuer reports in, not the form: Alibaba's 20-F is US GAAP, though no
     // 10-K or 10-Q dates its rows.
     const alibaba = annual({
@@ -253,7 +321,7 @@ describe("financial ratios", () => {
       capitalLeaseObligations: 21 * B, cashCashEquivalentsAndShortTermInvestments: 500 * B, ebitda: 190 * B,
     });
     expect(ratioTableForFinancials(alibaba, leverage, "annual").rows.find((row) => row.id === "net-debt-ebitda:1")!.label)
-      .toBe("excl. op. leases");
+      .toBe("leases not in debt");
     // No lease line anywhere: no row about them.
     expect(ratioTableForFinancials(annual(year("2025-12-31", 7.272, undefined, 8.29, 7.951)), leverage, "annual")
       .rows.filter((row) => row.def.id === "net-debt-ebitda").map((row) => row.label)).toEqual(["Net Debt / EBITDA", "Net Debt", "\u00f7 EBITDA"]);

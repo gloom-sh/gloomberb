@@ -14,6 +14,7 @@ import { getSharedRegistry } from "../../registry/shared";
 import { usePaneInstance } from "../../../state/app/context";
 import { SignInWall } from "../cloud/auth-actions";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useTickerColumn } from "../shared/column-fit";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
@@ -25,9 +26,12 @@ import { PowerPricesView } from "./prices";
 import { blendHex } from "../../../theme/colors";
 import { missingCell, PartsBar, signedColor, toneColor, withoutQuietColumns, type StateTone } from "../shared/research-cells";
 import { POWER_DATE_COLUMNS, powerStampText, COVERAGE_COLUMNS, EXPOSURE_COLUMNS, HISTORY_COLUMNS, GENERATION_COLUMNS, UTILITY_COLUMNS, POWER_TABS, PROJECT_COLUMNS, RATE_COLUMNS, RECORD_COLUMN_DROP_ORDER, UTILITY_COLUMN_DROP_ORDER, COVERAGE_COLUMN_DROP_ORDER, historyDate, historyId, historySeries, otherRows, powerCoverageNote, powerFigures, powerRegion, powerNumber, powerPercent, powerTab, powerTickerEmpty, projectRows, titleCase, UNMAPPED, type PowerRow, type PowerTickerScope } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const rowId = (r: PowerRow) => r.id;
 const isRecord = (r: PowerRow) => !r.section;
+/** The listed companies a record names, as its ticker cell writes them. */
+const rowTickers = (r: PowerRow) => typeof r.cells.ticker === "string" ? r.cells.ticker : null;
 /** One tone per state across queue, outcomes and coverage: done is green, gone is quiet, late is amber. */
 const STATUS_TONES: Record<string, StateTone> = { Active: "text", Completed: "positive", Operating: "positive", Withdrawn: "muted", Suspended: "warning", Current: "positive", Stale: "warning", Disabled: "muted", Failed: "negative" };
 /** Columns that only repeat a default on every row. */
@@ -154,8 +158,9 @@ function PowerView({ width, height, focused, scope, canSave, needsVerification }
   const error = pages.error?.message ?? (tab === "history" ? historyPages.error?.message : null);
   usePaneStatusFooter({ registrationId: "power", loading: pages.loading || historyPages.loading,
     error: board ? error : null, stale: pages.pages.some((p) => p.stale) || historyData?.stale,
-    info: [...(pages.loadingMore || historyPages.loadingMore ? [{ id: "more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
-      ...(active?.project ? [{ id: "as-of", parts: [{ text: active.project.asOf ? `as of ${active.project.asOf}` : `observed ${active.project.observedAt.slice(0, 10)}`, tone: "muted" as const }] }] : [])], hints });
+    info: [...(pages.loadingMore || historyPages.loadingMore ? [{ id: "more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+      ...[active?.project ? active.project.asOf ? timestampFooterSegment("as-of", "as of", active.project.asOf)
+        : timestampFooterSegment("as-of", "observed", active.project.observedAt.slice(0, 10)) : null].filter((segment) => segment !== null)], hints });
   // Unavailable queues are a coverage gap in plain words; per-source reasons live on the Coverage tab.
   const notices = [pages.moreError?.message, historyPages.moreError?.message, ...pages.pages.map((p) => p.refreshError), historyData?.refreshError,
     board && tab !== "capacity" ? powerCoverageNote(board.coverage) : null].filter((v): v is string => !!v);
@@ -164,7 +169,8 @@ function PowerView({ width, height, focused, scope, canSave, needsVerification }
   const { strip, rows: tabRows } = usePaneTabs(!signInWall ? { tabs: [...POWER_TABS], activeValue: tab, onSelect: setTab, focused, dense: true } : null);
   const baseColumns = tab === "capacity" && context === "generation" ? GENERATION_COLUMNS : tab === "capacity" && context === "utility" ? UTILITY_COLUMNS : projectTab ? PROJECT_COLUMNS : tab === "history" ? HISTORY_COLUMNS : tab === "outcomes" ? RATE_COLUMNS : tab === "utilities" ? EXPOSURE_COLUMNS : COVERAGE_COLUMNS;
   const records = useMemo(() => rows.filter(isRecord), [rows]);
-  const columns = useMemo(() => withoutQuietColumns(baseColumns, records, (r, id) => r.cells[id] ?? "", QUIET_COLUMNS), [baseColumns, records]);
+  const shownColumns = useMemo(() => withoutQuietColumns(baseColumns, records, (r, id) => r.cells[id] ?? "", QUIET_COLUMNS), [baseColumns, records]);
+  const columns = useTickerColumn(shownColumns, records, rowTickers, width);
   const chartLink = useChartTableSelection({ rows, getId: rowId, getDate: rowDate, selectedId: selected?.id ?? null, onSelect: setSelectedId, focused: focused && !openRow });
   const series = useMemo(() => historySeries(historyPages.hasMore ? EMPTY_HISTORY : historyData?.payload.points ?? EMPTY_HISTORY, selected?.history, colors.warning), [historyPages.hasMore, historyData, selected?.history, colors.warning]);
   const choices = (values: string[] | undefined) => [{ value: "", label: "All" }, ...[...new Set(values ?? [])].map((value) => ({ value, label: titleCase(value) }))];

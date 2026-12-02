@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from "react";
+import { useSyncExternalStore, type RefObject } from "react";
+import type { InputRenderable } from "../../../ui/host";
 import { createListenerSet } from "../../../utils/listeners";
 import type { DialogKeyHint } from "../../ui/frame";
 
@@ -25,6 +26,39 @@ export interface CommandBarPromptBinding {
 
 let binding: CommandBarPromptBinding | null = null;
 const listeners = createListenerSet();
+
+/**
+ * The prompt's field while the bar is open, so the bar's own editing keys
+ * (Ctrl+W, Ctrl+U) act at the caret the person sees, as in every other field,
+ * and leave the caret where the text was cut.
+ */
+let promptInput: RefObject<InputRenderable | null> | null = null;
+let pendingCaret: { query: string; caret: number } | null = null;
+
+export function attachCommandBarPromptInput(input: RefObject<InputRenderable | null>): () => void {
+  promptInput = input;
+  return () => {
+    if (promptInput === input) promptInput = null;
+  };
+}
+
+/** Where the prompt's caret is now, or null with no prompt open. */
+export function commandBarPromptCaret(): number | null {
+  const offset = promptInput?.current?.cursorOffset;
+  return typeof offset === "number" ? offset : null;
+}
+
+/** Asks the prompt to put its caret at `caret` once it shows `query`. */
+export function placeCommandBarPromptCaret(query: string, caret: number): void {
+  pendingCaret = { query, caret };
+}
+
+/** The caret asked for with `query`, once: the prompt reads it when it shows that query. */
+export function takeCommandBarPromptCaret(query: string): number | null {
+  const pending = pendingCaret;
+  pendingCaret = null;
+  return pending && pending.query === query ? pending.caret : null;
+}
 
 function sameBinding(a: CommandBarPromptBinding | null, b: CommandBarPromptBinding | null): boolean {
   if (a === b) return true;

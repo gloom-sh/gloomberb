@@ -9,6 +9,7 @@ import {
 } from "../../../components";
 import { dropColumnsToFit } from "../../../components/ui/table-layout";
 import { useAsyncResource } from "../../../react/async-resource";
+import { resolveOptionScreenListings } from "../../../market-data/options-listings";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { usePaneSettingValue, usePluginAppActions } from "../../../public/react";
@@ -47,11 +48,12 @@ const COLUMNS: DataTableColumn[] = [
   { id: "midYield", label: "Mid yield/yr", width: 12, align: "right" },
   { id: "bidYield", label: "Bid yield/yr", width: 12, align: "right" },
   { id: "ivRank", label: "IVR", width: 4, align: "right" },
-  { id: "earnings", label: "Earnings", width: 13, align: "left" },
+  { id: "earnings", label: "Earnings", width: 15, align: "left" },
 ];
 
 /** At a narrow width the put screen keeps the put, its yield and its risks; its expiry and the mid's yield give way first. */
 const PUT_DROP_ORDER = ["midYield", "expiry", "otm", "ask", "bid", "rank", "delta"];
+export const fitPutColumns = (width: number) => dropColumnsToFit(COLUMNS, width - 1, PUT_DROP_ORDER);
 
 /** The Trade column fits the longest trade listed, so a condor's bought wings show beside its sold legs. */
 const TRADE_WIDTH = { min: 14, max: 40 };
@@ -79,7 +81,7 @@ const tradeColumns = (strategy: ScreenFamily, tradeColumnWidth: number): DataTab
       : { id: "rewardRisk", label: "Reward/risk", width: 9, align: "right", title: "Max gain over max loss" },
     { id: "ivRank", label: "IVR", width: 4, align: "right" },
     { id: "spread", label: "Spread", width: 11, align: "right" },
-    { id: "earnings", label: "Earnings", width: 13, align: "left" },
+    { id: "earnings", label: "Earnings", width: 15, align: "left" },
   ];
 };
 /**
@@ -167,7 +169,8 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    const instruments = symbols.map((symbol) => parsePublicTickerKey(symbol));
+    const instruments = await resolveOptionScreenListings(symbols.map((symbol) => parsePublicTickerKey(symbol)), assetData);
+    current.signal.throwIfAborted();
     const dependencies = { scenario: createScenarioDependencies(), earnings: assetData };
     if (criteria.trade) return { kind: "trade" as const, screen: await loadStrategyScreen(instruments, criteria.trade, dependencies, current.signal) };
     return { kind: "csp" as const, screen: await loadCspScreen(instruments, criteria.value!, dependencies, current.signal) };
@@ -200,7 +203,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
   usePaneNoticeFooter({ registrationId: "csp-screen-notices", notices, focused });
   // The bar names the delta and the expiry; the footer says only what changes.
   usePaneFooter("csp-screen", () => ({ info: [
-    ...(resource.loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+    ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
   ] }), [resource.loading]);
   const now = Date.now();
   // The expiry reads day first in the pane; the report's heading keeps the ISO day `--expiration` takes.
@@ -243,7 +246,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       case "midYield": return { text: percentText(row.midYield, 2), color: colors.textDim };
       case "bidYield": return { text: percentText(row.bidYield, 2), color: colors.positive };
       case "ivRank": return { text: typeof row.ivRank === "number" ? row.ivRank.toFixed(0) : MISSING_VALUE };
-      // The export keeps the flag with the ISO day (`before 2026-11-04`), or the word for none.
+      // The export keeps the ISO day with the flag (`2026-11-04 before expiry`), or the word for none.
       case "earnings": return { text: cspEarningsCell(row), value: String(row.earnings), color: row.earningsBeforeExpiry === true ? colors.warning : colors.textDim };
       default: return { text: "" };
     }
@@ -308,7 +311,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       ...(strategy === "csp" ? [] : [["money", STRATEGY_MONEY_UNIT] as [string, string]])],
   };
   // Whole columns give way, least needed first, so nothing scrolls sideways; a vertical scrollbar takes a cell.
-  const putColumns = useMemo(() => dropColumnsToFit(COLUMNS, width - 1, PUT_DROP_ORDER), [width]);
+  const putColumns = useMemo(() => fitPutColumns(width), [width]);
   // The first column past the symbol wide enough for a state's few words.
   const putStateColumn = putColumns.find((column) => column.id !== "rank" && column.id !== "symbol" && (column.width ?? 0) >= STATE_WIDTH)?.id;
   const tradeColumnWidth = tradeWidth(tradeRows);
@@ -318,9 +321,10 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
   const firstSymbol = shownRows[0]?.symbol ?? "";
   const selectedSymbol = selected ?? firstSymbol;
   const selection = { kind: "id" as const, selectedId: selectedSymbol, getId: (row: { symbol: string }) => row.symbol, onChange: (id: string) => setSelected(id) };
-  // The selected name's whole reason, under the table: the row has room for its few words only.
+  // The selected name's whole reason, under the table: the row has room for its few words only. Its quote
+  // times name it too, as each name's chain is read at its own time, never one time for the screen.
   const rowNote = (row: ScreenRow | TradeRow) => row.source.note ? `${row.symbol}: ${row.source.note}`
-    : row.source.quoteTimes ? scenarioQuoteTimesLabel(row.source.quoteTimes) : null;
+    : row.source.quoteTimes ? `${row.symbol}: ${scenarioQuoteTimesLabel(row.source.quoteTimes)}` : null;
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     {tabStrip}
     <QueryBar width={width} filters={filters} meta={strategy === "csp" ? undefined : STRATEGY_MONEY_UNIT} />

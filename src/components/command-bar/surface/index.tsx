@@ -79,15 +79,20 @@ export function CommandBar({
     themePickerRef,
     visibleListStateRef,
   } = env;
-  const canExit = useRendererHost().canExit !== false;
+  const rendererHost = useRendererHost();
+  const canExit = rendererHost.canExit !== false;
+  const planAccess = usePlanAccess();
+  // Only the web app on a computer whose desktop app opens links (a Mac) can hand one to it, and only an account has one to continue in.
+  const handsOffToDesktopApp = !!rendererHost.openInDesktopApp && planAccess.signedIn;
   // Without an updater (the web terminal) neither checking nor a channel means anything.
   const availableCommands = useMemo(() => allAvailableCommands.filter((command) => {
     if (command.id === "check-for-updates" || command.id === "release-channel") return !!onCheckForUpdates;
     if (command.id === "run-setup-again") return !!onRunSetupAgain;
     // A browser tab is closed by the browser; the page cannot quit.
     if (command.id === "quit") return canExit;
+    if (command.id === "open-in-desktop-app") return handsOffToDesktopApp;
     return true;
-  }), [allAvailableCommands, canExit, onCheckForUpdates, onRunSetupAgain]);
+  }), [allAvailableCommands, canExit, handsOffToDesktopApp, onCheckForUpdates, onRunSetupAgain]);
   const {
     applyThemePreview,
     clearThemePreview,
@@ -248,7 +253,6 @@ export function CommandBar({
     closeBar,
   });
 
-  const planAccess = usePlanAccess();
   const buildAssistInventory = useCallback(() => buildAssistCommandInventory({
     commands: availableCommands,
     pluginCommands: getAvailablePluginCommands(),

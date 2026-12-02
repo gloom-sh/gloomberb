@@ -2,6 +2,7 @@
 export interface MultiSelectOption {
   value: string;
   label: string;
+  group?: string;
   description?: string;
   disabled?: boolean;
 }

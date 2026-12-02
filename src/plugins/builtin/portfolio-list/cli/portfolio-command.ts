@@ -10,7 +10,7 @@ import { takeFlag, takeFlagOption, takeOption } from "../../../../cli/commands/c
 import { EXCHANGE_OPTION, listingKeys, loadSavedListing, parseListingArg, requireSavedListing, savedListingCandidates, savedListingName, type ListingArg } from "../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../utils/cli-output";
 import { CLI_COMMAND_GROUPS, suggestCliCommand } from "../../../../cli/help";
-import { formatMarketCostWithCurrency, formatMarketQuantity } from "../../../../market-data/market/format";
+import { formatMarketCostWithCurrency, formatMarketPriceWithCurrency, formatMarketQuantity } from "../../../../market-data/market/format";
 import type { FuturesContractTermsPayload } from "../../../../api-client/futures-curve";
 import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futures-positions";
 import { loadFuturesEntrySize } from "../../../../portfolio/futures-terms";
@@ -32,6 +32,7 @@ import {
   positionQuantityLabel,
   removeTickerFromPortfolio,
   resolveManualPositionCurrency,
+  hundredthsCostSlip,
   setManualPortfolioPosition,
   LotCostFxMergeError,
   type SetManualPortfolioPositionInput,
@@ -62,7 +63,9 @@ import {
 import { lotCostFxRate, sameCurrency } from "../../../../portfolio/position-metrics";
 import { formatFxRate } from "../../../../cli/fx-pair";
 import { createBaseConverter } from "../../../../cli/base-converter";
-import { heldCurrencyUnit } from "../../../../utils/currency-units";
+import { currencyUnitLabel, heldCurrencyUnit, minorUnitCode } from "../../../../utils/currency-units";
+import { commandWord } from "../../../../utils/shell-word";
+import { logFailure } from "../../../../utils/log-failure";
 import { isCurrencyCode } from "../../../../utils/currency-pair";
 import { parseTypedNumber, readCurrencyAmount } from "../../../../utils/decimal-comma";
 import { DATE_OPTION_EXAMPLES } from "../../../../utils/calendar-date";
@@ -79,7 +82,7 @@ import {
   requirePortfolio,
   takeCollectionName,
 } from "./shared";
-import { addOneSymbol, addSymbols, FILE_OPTION, listAddLookups, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
+import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntries } from "../../../../cli/name-entries";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
 import { readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
@@ -251,15 +254,16 @@ async function addTickerToPortfolioCommand(
   });
 }
 
-async function addToPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext) {
-  await withCollectionMarketData(ctx, async (market) => {
+/** Adds the symbols; true when a lookup that gave up is still waiting for room in the signed-out allowance. */
+async function addToPortfolioCommand(args: string[], file: string | undefined, exchange: string | undefined, ctx: CliCommandContext): Promise<boolean> {
+  return withCollectionMarketData(ctx, async (market) => {
     const { portfolio, rest } = requirePortfolioArgs(market.config, args, file, "add", ADD_USAGE, ctx);
     // Reading the names and looking the symbols up share their answers, so nothing is asked twice.
-    const lookups = await listAddLookups(market.dataProvider);
+    const lookups = await listAddLookups(market.dataProvider, { onWait: allowanceNotice(ctx) });
     const list = await requireSymbolList(ctx, rest, file, ADD_USAGE, (entries) => readNameEntries(entries, lookups));
     if (list.single) {
       await addTickerToPortfolioCommand(portfolio, list.single, list.notes, exchange, ctx, market);
-      return;
+      return lookupsStillWaiting(lookups);
     }
     const retry = (key: string) => `gloom portfolio add ${shellWord(portfolio.name)} ${key}`;
     const dryRun = ctx.cliOptions.dryRun;
@@ -278,6 +282,7 @@ async function addToPortfolioCommand(args: string[], file: string | undefined, e
       member: (ticker) => ticker.metadata.portfolios.includes(portfolio.id),
     });
     printSymbolRows(ctx, rows, { verb: "add", collection: { kind: "portfolio", name: portfolio.name }, repeated: list.repeated, notes: list.notes, retry, dryRun });
+    return lookupsStillWaiting(lookups);
   });
 }
 
@@ -385,6 +390,28 @@ async function setPositionCommand(
       const future = isFuturesTicker(ticker);
       const size = await loadFuturesEntrySize(ticker, futuresTerms);
       const currency = resolveManualPositionCurrency(rawCurrency, ticker, portfolio, config.baseCurrency, size?.currency);
+      // A cost about a hundred times the last price of a line quoted in pence is pence typed with no unit: asked, never stored.
+      // Only a currency quoted in a hundredth (GBP as GBp) can be slipped so; the rest set the position without a quote.
+      if (!rawCurrency?.trim() && !future && minorUnitCode(currency)) {
+        const quote = await dataProvider.getQuote(ticker.metadata.ticker, ticker.metadata.exchange ?? "")
+          .catch(logFailure("portfolio-list.position-set", "Reading the last price to check a cost's unit failed", null));
+        const slip = hundredthsCostSlip(avgCost, currency, quote);
+        if (slip && quote) {
+          const retry = (unit: string) => ["gloom", "portfolio", "position", "set", portfolio.name, symbol, sharesValue, avgCostValue, unit,
+            ...exchange ? ["--exchange", exchange] : [], ...cost.date ? ["--date", cost.date] : [],
+            ...cost.costFx != null ? ["--cost-fx", String(cost.costFx)] : []].map(commandWord).join(" ");
+          const listing = savedListingName(ticker).key;
+          const options = { assetCategory: ticker.metadata.assetCategory };
+          throw new PortfolioCliError(
+            `${avgCostValue} is ${Math.round(slip.times)} times ${listing}'s last price, `
+              + `${formatMarketPriceWithCurrency(quote.price, currency, options)}, and ${listing} trades in ${currencyUnitLabel(slip.minor)}: give the cost's currency.`,
+            [
+              `${formatMarketCostWithCurrency(avgCost, slip.minor, options)} (${formatMarketCostWithCurrency(avgCost / 100, currency, options)}) a share: ${retry(slip.minor)}`,
+              `${formatMarketCostWithCurrency(avgCost, currency, options)} a share: ${retry(currency)}`,
+            ].join("\n"),
+          );
+        }
+      }
       // The first position of an empty manual portfolio sets its currency; the cost converts into the currency
       // `portfolio show` values the portfolio in once it is set, which is the base currency when that is not USD.
       const firstPosition = !hasOpenPortfolioPositions(portfolio.id, await store.loadAllTickers());
@@ -875,6 +902,13 @@ function parseImportOptions(args: string[], ctx: CliCommandContext): ThirteenFIm
 /** `portfolio import <file>`: the file, the portfolio to fill and how; a 13F's options are refused. */
 function parsePositionsImportOptions(args: string[], ctx: CliCommandContext): PositionsImportOptions {
   const name = takeImportValue(args, "--name", ctx);
+  // --listing IE00B4L5Y983=IWDA:AMS, as often as there are positions to choose for.
+  const listings = new Map<string, string>();
+  for (let listing = takeImportValue(args, "--listing", ctx); listing; listing = takeImportValue(args, "--listing", ctx)) {
+    const match = /^([^=\s]+)=(\S+)$/.exec(listing);
+    if (!match) ctx.fail(`--listing needs an ISIN or symbol and the listing to use, as in --listing IE00B4L5Y983=IWDA:AMS; got ${listing}.`, POSITIONS_IMPORT_USAGE);
+    listings.set(match![1]!.toUpperCase(), match![2]!.toUpperCase());
+  }
   const merge = takeFlag(args, "--merge");
   const replace = takeFlag(args, "--replace");
   if (merge && replace) ctx.fail("Give --merge or --replace, not both.", POSITIONS_IMPORT_USAGE);
@@ -886,7 +920,7 @@ function parsePositionsImportOptions(args: string[], ctx: CliCommandContext): Po
   if (args.length > 1) {
     ctx.fail(`portfolio import reads one file; got ${args.join(" ")}.`, `Quote a path with spaces, and name the portfolio with --name.\n${POSITIONS_IMPORT_USAGE}`);
   }
-  return { path: args[0]!, name: name || undefined, mode: merge ? "merge" : replace ? "replace" : null };
+  return { path: args[0]!, name: name || undefined, mode: merge ? "merge" : replace ? "replace" : null, ...listings.size > 0 ? { listings } : {} };
 }
 
 /**
@@ -1015,7 +1049,7 @@ const LISTED_ACTIONS = ["list", "show", "create", "delete", "add", "remove", "po
  * is close, and the command that shows a book's drift and the trades that
  * rebalance it, with the portfolio the rest names.
  */
-export function unknownPortfolioAction(args: readonly string[], config: AppConfig): { message: string; details: string } | null {
+function unknownPortfolioAction(args: readonly string[], config: AppConfig): { message: string; details: string } | null {
   const [word = "", ...rest] = args;
   const near = suggestCliCommand(word, LISTED_ACTIONS);
   // One word close to no subcommand is a collection's name mistyped, which the generic answer lists.
@@ -1097,7 +1131,7 @@ export const portfolioCliCommand: CliCommandDef = {
       "portfolio target set <portfolio> <symbol|CASH> <weight%>",
       "portfolio target clear <portfolio> [symbol|CASH]",
       "portfolio target show <portfolio>",
-      "portfolio import <file> [--name <portfolio>] [--merge | --replace] [--dry-run]",
+      "portfolio import <file> [--name <portfolio>] [--merge | --replace] [--listing <ISIN>=<listing>] [--dry-run]",
       "portfolio import --13f <CIK|fund name> [--top N] [--name <portfolio>] [--notional <amount>] [--replace]",
     ],
     options: [
@@ -1115,6 +1149,7 @@ export const portfolioCliCommand: CliCommandDef = {
       { flags: "--name <portfolio>", description: "portfolio import: the portfolio to create or fill (default: the broker's name for a file, the manager's name and 13F for --13f)" },
       { flags: "--notional <amount>", description: "portfolio import: the USD total the shares add up to at the filing's prices (default 100,000)" },
       { flags: "--merge", description: "portfolio import <file>: update a portfolio that holds tickers with the file's positions, keeping the rest" },
+      { flags: "--listing <ISIN=listing>", description: "portfolio import <file>: the listing to use for a position the file names by that ISIN or symbol, or by the key the output gives it (IE00B4L5Y983=IWDA:AMS); repeat it for each" },
       { flags: "--replace", description: "portfolio import: replace the positions of an existing portfolio of that name (a file's: remove holdings it does not list)" },
       { flags: "--currency <code>", description: "portfolio create: the currency the portfolio totals in, whatever the base currency (a name's last word in capitals, such as THB, is read as one too)" },
       { flags: "--date <purchase date>", description: `position set: the day it was bought, as ${DATE_OPTION_EXAMPLES}; a holding in another currency converts its cost at that day's FX close` },
@@ -1145,6 +1180,7 @@ export const portfolioCliCommand: CliCommandDef = {
       "portfolio show Research --from 2026-10-26 --to 2026-10-30",
       "portfolio import Portfolio_Positions.csv --dry-run",
       "portfolio import ~/Downloads/positions.csv --name Research --merge",
+      "portfolio import Portfolio.csv --listing IE00B4L5Y983=IWDA:AMS",
       "portfolio import --13f 0001067983 --top 10",
     ],
     sections: [VALUE_HELP, POSITION_HELP, INCOME_HELP, AMOUNTS_HELP, SYMBOL_LIST_HELP, POSITIONS_IMPORT_HELP],
@@ -1256,7 +1292,8 @@ export const portfolioCliCommand: CliCommandDef = {
     }
 
     if (action === "add") {
-      await addToPortfolioCommand(args.slice(1), file, exchange, ctx);
+      // A lookup that gave up may still be waiting for the allowance; the report is out, so it exits without it.
+      if (await addToPortfolioCommand(args.slice(1), file, exchange, ctx)) exitLeavingReadsBehind();
       return;
     }
 

@@ -6,7 +6,47 @@ import { PaneFooterProvider, datesPaneData, hasPaneFooterContent, type PaneFoote
 import { noteLineParts } from "../../../components/layout/pane/footer/model";
 import { resolvePaneBodyFrame } from "../../../components/layout/pane/sizing";
 import { Prose } from "../../../components/ui/prose";
+import { bottomEdgeCuts } from "../../../cli/scroll-truncation";
+import { fitStatusLine } from "../../../utils/status-line-fit";
+import { wrapTextLines } from "../../../utils/text-wrap";
 import { useThemeColors } from "../../../theme/theme-context";
+
+/**
+ * The most lines a capture's notes take above its status line: a long one (an EV bridge) must not crowd the body out.
+ * The second gives way when that shows the body's last line or chart whole (fitShotNotes).
+ */
+const CAPTURE_NOTE_LINES = 2;
+
+/**
+ * A capture's notes in at most `lines` lines of `width` cells: the first note whole where it fits them, else cut
+ * after a whole word, then how many more there are (`+2 more`), as the footer's note line says them.
+ */
+function captureNoteText(notes: readonly string[], width: number, lines: number): string {
+  const text = (room: number) => noteLineParts(notes, room).map((part) => part.text).join(" ");
+  const fits = (line: string) => wrapTextLines(line, width).length <= lines;
+  const whole = text(Number.POSITIVE_INFINITY);
+  if (fits(whole)) return whole;
+  for (let room = width * lines; room > 0; room -= 1) {
+    const cut = text(room);
+    if (fits(cut)) return cut;
+  }
+  return text(0);
+}
+
+/**
+ * Gives the body the notes' second line when that line is all that cuts the body's last line or chart (a research
+ * tab's last line under a two-line EV note): those then show whole. Kept at two lines when one more row would not
+ * make them whole, or when nothing is cut. `setLines` draws the notes in that many lines and resolves once drawn.
+ */
+async function fitShotNotes(wraps: boolean, setLines: (lines: number) => Promise<void>): Promise<void> {
+  if (!wraps) return;
+  const root = document.getElementById("root") ?? document.body;
+  const cut = bottomEdgeCuts(root).map((entry) => entry.element);
+  if (cut.length === 0) return;
+  await setLines(1);
+  const still = new Set(bottomEdgeCuts(root).map((entry) => entry.element));
+  if (cut.some((element) => still.has(element))) await setLines(CAPTURE_NOTE_LINES);
+}
 
 /** What a capture's status line dates (`CaptureStatusLine`): the pane's own data, the quotes on screen, or neither. */
 type ShotLineDates = "data" | "quotes" | null;
@@ -15,8 +55,9 @@ declare global {
   interface Window {
     /**
      * Set by a capture that carries a status line: shows the first of the
-     * variants (longest first) that fits the footer, cut in the middle when
-     * none does, and resolves to the text shown. `dates` says what the line
+     * variants (longest first) that fits the footer, else its shorter forms,
+     * its date and qualifiers kept whole (fitStatusLine), and resolves to the
+     * text shown. `dates` says what the line
      * dates, so the pane's own text that says the same goes. `ownStatus`: the
      * view dates its data in its own footer (a DES research tab), which stays
      * whole beside the line. With no variants the pane has nothing to date:
@@ -39,80 +80,6 @@ function nextFrames(count: number): Promise<void> {
   });
 }
 
-/** What a cut line's ends do not start or end on beside the ellipsis: a separator or a space. */
-const LOOSE_END = /^[\s·,;:]+|[\s·,;:]+$/gu;
-
-/**
- * Keeps the start and the end of a line that does not fit, `keep` characters
- * in all, in whole words ("US trading day Mon … 15 min delayed"), never a
- * word cut ("Mon 1…ose"); by characters only where not a word fits either end.
- */
-export function middleEllipsis(text: string, keep: number): string {
-  if (keep >= text.length) return text;
-  const headRoom = Math.ceil(keep / 2);
-  const tailRoom = Math.max(0, keep - headRoom);
-  const words = text.split(" ");
-  let head = "";
-  for (const word of words) {
-    const next = head ? `${head} ${word}` : word;
-    if (next.length > headRoom) break;
-    head = next;
-  }
-  let tail = "";
-  for (const word of [...words].reverse()) {
-    const next = tail ? `${word} ${tail}` : word;
-    if (next.length > tailRoom) break;
-    tail = next;
-  }
-  head = head.replace(LOOSE_END, "");
-  tail = tail.replace(LOOSE_END, "");
-  if (head && tail) return `${head} … ${tail}`;
-  if (head) return `${head}…`;
-  return `${text.slice(0, headRoom).trimEnd()}…${tailRoom > 0 ? text.slice(text.length - tailRoom).trimStart() : ""}`;
-}
-
-/**
- * The first variant that fits; else, when the footer can make room (the
- * pane's own `as of` gives way), the first that fits then; else the last one
- * cut in the middle, between words, as little as it must be. A note line
- * keeps its share of the row (fitPaneFooterInfo): its first words say more
- * than the rest of a status line. `show` puts a text on screen and resolves
- * once it is drawn.
- */
-async function fitStatusLine(
-  variants: readonly string[],
-  show: (text: string) => Promise<void>,
-  overflows: () => boolean,
-  makeRoom: () => Promise<boolean> = async () => false,
-): Promise<string> {
-  const firstFit = async () => {
-    for (const variant of variants) {
-      await show(variant);
-      if (!overflows()) return variant;
-    }
-    return null;
-  };
-  const fit = await firstFit() ?? (await makeRoom() ? await firstFit() : null);
-  if (fit != null) return fit;
-  const last = variants.at(-1) ?? "";
-  let low = 1;
-  let high = last.length - 1;
-  let best = middleEllipsis(last, 1);
-  while (low <= high) {
-    const keep = Math.floor((low + high) / 2);
-    const text = middleEllipsis(last, keep);
-    await show(text);
-    if (overflows()) {
-      high = keep - 1;
-    } else {
-      best = text;
-      low = keep + 1;
-    }
-  }
-  await show(best);
-  return best;
-}
-
 function footerOverflows(): boolean {
   const footer = document.querySelector('[data-gloom-role="pane-footer"]');
   if (!footer) return false;
@@ -131,7 +98,7 @@ interface ShotStatusLineState {
   ownStatus: boolean;
 }
 
-function useShotStatusLine(enabled: boolean, hasAsOf: () => boolean): ShotStatusLineState {
+function useShotStatusLine(enabled: boolean, hasAsOf: () => boolean, fitNotes: () => Promise<void>): ShotStatusLineState {
   const [text, setText] = useState<string | null>(PENDING_STATUS);
   const [dates, setDates] = useState<ShotLineDates>(null);
   const [crowded, setCrowded] = useState(false);
@@ -146,23 +113,28 @@ function useShotStatusLine(enabled: boolean, hasAsOf: () => boolean): ShotStatus
       if (variants.length === 0) {
         setText(null);
         await nextFrames(2);
+        await fitNotes();
         return "";
       }
       const show = async (next: string) => {
         setText(next);
         await nextFrames(2);
       };
-      return fitStatusLine(variants, show, footerOverflows, async () => {
+      // A note line keeps its share of the row (fitPaneFooterInfo): its first words say more than the rest of a status line.
+      const shown = await fitStatusLine(variants, show, footerOverflows, async () => {
         if (!hasAsOf()) return false;
         setCrowded(true);
         await nextFrames(2);
         return true;
       });
+      // The body's height is settled once the footer row is: the notes give way last.
+      await fitNotes();
+      return shown;
     };
     return () => {
       delete window.__GLOOM_CLI_SHOT_FIT_STATUS__;
     };
-  }, [enabled, hasAsOf]);
+  }, [enabled, fitNotes, hasAsOf]);
   return { text, dates, crowded, ownStatus };
 }
 
@@ -190,7 +162,15 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
 }) {
   const shownAsOf = useRef(false);
   const hasAsOf = useCallback(() => shownAsOf.current, []);
-  const { text: statusText, dates, crowded, ownStatus } = useShotStatusLine(statusLine, hasAsOf);
+  const [noteLines, setNoteLines] = useState(CAPTURE_NOTE_LINES);
+  // Whether the notes drawn now take more than one line, so one can give way.
+  const notesWrap = useRef(false);
+  const fitNotes = useCallback(() => fitShotNotes(notesWrap.current, async (lines) => {
+    setNoteLines(lines);
+    // The note box is measured after it draws, and the body resized after that.
+    await nextFrames(4);
+  }), []);
+  const { text: statusText, dates, crowded, ownStatus } = useShotStatusLine(statusLine, hasAsOf, fitNotes);
   const datesData = statusLine && dates === "data";
   const palette = useThemeColors();
   const [noteHeight, setNoteHeight] = useState(0);
@@ -212,6 +192,11 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
       && !(datesPaneData(segment) && (datesData || crowded))
       && !(segment.quoteStatus && statusLine && dates !== null));
     shownAsOf.current = info.some(datesPaneData);
+    // The note box's inset takes a cell each side.
+    const noteWidth = Math.max(8, width - 2);
+    const noteTexts = warnings.map((segment) => captureNoteText(
+      segment.notes ?? [segment.label ?? segment.title ?? segment.parts.map((part) => part.text).join(" ")], noteWidth, noteLines));
+    notesWrap.current = noteLines > 1 && noteTexts.some((text) => wrapTextLines(text, noteWidth).length > 1);
     const footer = { info: [...info, ...status], hints: [], menu: [], keys: [] };
     const bodyFrame = resolvePaneBodyFrame({
       width,
@@ -233,13 +218,9 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
       showActions={false}
       footer={footer}
       footerSupplement={warnings.length > 0 ? <div ref={measureNotes} style={{ flexShrink: 0, padding: "var(--gloom-space-xs) var(--gloom-space-sm)" }}>
-        {warnings.map((segment) => {
-          const notes = segment.notes ?? [segment.label ?? segment.title ?? segment.parts.map((part) => part.text).join(" ")];
-          const text = noteLineParts(notes, Number.POSITIVE_INFINITY).map((part) => part.text).join(" ");
-          return <div key={segment.id} data-gloom-role="pane-footer-notes">
-            <Prose text={text} width={width} color={palette.warning} figures={false} />
-          </div>;
-        })}
+        {warnings.map((segment, index) => <div key={segment.id} data-gloom-role="pane-footer-notes">
+          <Prose text={noteTexts[index]!} width={width} color={palette.warning} figures={false} />
+        </div>)}
       </div> : null}
     >
       <PaneCaptureContext.Provider value>

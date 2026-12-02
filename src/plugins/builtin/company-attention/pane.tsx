@@ -18,6 +18,7 @@ import { Box, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } fro
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import { SignInWall } from "../cloud/auth-actions";
 import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useTickerColumn } from "../shared/column-fit";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
@@ -25,10 +26,11 @@ import { humanLabel, listingCell, missingCell, shareCell, signedColor, toneColor
 import { AppRankView } from "./app-rank";
 import { useAttentionEvidence } from "./evidence";
 import { cachedAttention, fetchAttention, fetchPostingDetail, loadAttention, validateAttention, type AttentionPayload } from "./client";
-import { appsModel, attentionNumber, attentionPaneTabs, attentionSeries, count, hiringModel, OBSERVED_LABELS, remoteText, SIGNED_COLUMNS, sortAttentionRows, type AttentionKind, type AttentionPaneTab, type AttentionRow, type AttentionTab } from "./model";
+import { appsModel, attentionNumber, attentionPaneTabs, attentionRowTicker, attentionSeries, count, hiringModel, OBSERVED_LABELS, remoteText, SIGNED_COLUMNS, sortAttentionRows, type AttentionKind, type AttentionPaneTab, type AttentionRow, type AttentionTab } from "./model";
 import { HiringMovesView } from "./moves";
 import { HiringSignalsView } from "./signals";
 import { HiringBuildingView } from "./building";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 type Size = Pick<PaneProps, "width" | "height" | "focused">;
 const rowId = (row: AttentionRow) => row.id;
@@ -155,9 +157,10 @@ function AttentionView({ kind, symbol, width, height, focused, initialTab }: Siz
   // A company's own apps all carry its ticker; the column only earns its room on the board.
   // The day a whole list was observed on is the footer's, not a column: once every page is in, one shared date leaves.
   const complete = !paginated || (paged.status !== "idle" && !paged.hasMore);
-  const columns = useMemo(() => !section ? [] : withoutQuietColumns(section.columns.filter((column) => !(column.id === "symbol" && kind === "apps" && symbol && tab !== "peers")),
+  const shownColumns = useMemo(() => !section ? [] : withoutQuietColumns(section.columns.filter((column) => !(column.id === "symbol" && kind === "apps" && symbol && tab !== "peers")),
     dataRows, (row, id) => row.values[id] ?? "", QUIET_COLUMNS).map((column) => complete && OBSERVED_LABELS.has(column.label) ? { ...column, omitWhenSame: true } : column),
   [complete, section, dataRows, kind, symbol, tab]);
+  const columns = useTickerColumn(shownColumns, dataRows, attentionRowTicker, width, "symbol");
   const maxShare = Math.max(0, ...dataRows.map((row) => typeof row.values.share === "number" ? row.values.share : 0));
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null;
   const evidence = rows.find((row) => row.id === openEvidence) ?? null;
@@ -169,7 +172,7 @@ function AttentionView({ kind, symbol, width, height, focused, initialTab }: Siz
     [postingKey, snapshot]);
   const postingResource = useAsyncResource(postingLoader);
   const posting = postingKey ? postingResource.data : null;
-  const tabLabels: Record<AttentionTab, string> = { table: "Table", chart: "Chart", mix: kind === "hiring" ? "Mix" : "Markets", peers: kind === "apps" && !symbol ? "Companies" : "Peers", evidence: "Evidence" };
+  const tabLabels: Record<AttentionTab, string> = { table: "Table", chart: "Chart", mix: kind === "hiring" ? "Mix" : "Markets", peers: kind === "hiring" ? "Peer postings" : !symbol ? "Companies" : "Peers", evidence: "Evidence" };
   const tabs = attentionPaneTabs(kind, symbol).map((value) => ({ value, label: value === "moves" ? "Moves" : value === "expansion" ? "Expansion" : value === "anomalies" ? "Anomalies" : value === "building" ? "Building" : tabLabels[value] }));
   const signInWall = !data && isCloudSessionRequired(resource.error);
   const { strip, rows: tabRows } = usePaneTabs(!signInWall && !openCompany && !app ? { tabs, activeValue: paneTab, onSelect: (value) => { setTab(value); setOpenEvidence(null); }, focused, dense: true } : null);
@@ -191,7 +194,7 @@ function AttentionView({ kind, symbol, width, height, focused, initialTab }: Siz
     ...(model?.preview ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade }] : []),
   ];
   usePaneStatusFooter({ registrationId: `${kind}:status`, enabled: !openCompany && !app && !moves, loading: resource.loading || paged.loadingMore || (!!evidence && postingResource.loading), error: data ? resource.error ?? paged.moreError?.message ?? paged.error?.message : null, stale: resource.data?.stale,
-    info: [...(model?.asOf ? [{ id: "observed", asOf: true, parts: [{ text: `as of ${model.asOf.slice(0, 10)}`, tone: "muted" as const }] }] : []), ...(model?.preview ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])], hints });
+    info: [...[timestampFooterSegment("observed", "as of", model?.asOf?.slice(0, 10))].flatMap((segment) => segment ? [{ ...segment, asOf: true }] : []), ...(model?.preview ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])], hints });
   usePaneNoticeFooter({ registrationId: `${kind}:notices`, enabled: !openCompany && !app && !moves, focused, notices: [...(model?.notices ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   // A receipt's or foreign line's hiring or apps are its company's, read from the home line.
   useCompanyDataFooter(data && "companyFrom" in data ? data.companyFrom : null, !openCompany && !app && !moves);
@@ -225,7 +228,8 @@ function AttentionView({ kind, symbol, width, height, focused, initialTab }: Siz
           status={!data ? { loading: resource.loading, error: resource.error, subject: kind === "hiring" ? "hiring momentum" : "app attention" }
             : !model || !section ? { empty: true, emptyTitle: "Observations are not available yet." } : undefined}
           rootBefore={<ChartTableHeader width={width} height={bodyHeight} tableRows={rows.length} tableColumns={columns} query={query} figures={model?.figures}
-            chart={model && tab === "chart" ? { series, ...chartSelection, formatValue: (value) => kind === "hiring" ? count(value) : value.toFixed(1), empty: series.length ? undefined : model.unmapped ?? (model.preview ? "Full history requires Pro."
+            // A company with no apps mapped has nothing to chart: the table says why, once.
+            chart={model && tab === "chart" && !model.unmapped ? { series, ...chartSelection, formatValue: (value) => kind === "hiring" ? count(value) : value.toFixed(1), empty: series.length ? undefined : (model.preview ? "Full history requires Pro."
               : model.chart.since ? `Collecting history since ${model.chart.since.slice(0, 10)}` : "Collecting history"), remoteKind: `${kind}-history` } : null} />}
           selection={{ kind: "id", selectedId: selected?.id ?? null, getId: rowId, onChange: setSelected }} getItemKey={rowId}
           sortColumnId={sort.column} sortDirection={sort.direction} onHeaderClick={(column) => setSort((old) => ({ column, direction: old.column === column && old.direction === "desc" ? "asc" : "desc" }))}

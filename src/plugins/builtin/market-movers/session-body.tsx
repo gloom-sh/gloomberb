@@ -6,6 +6,7 @@ import type {
 import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope, usePlanAccess } from "../../../api-client/plan-access";
 import { isPermanentClientError, sourceDidNotAnswer } from "../../../api-client/errors";
 import { useListDelayFooter } from "../shared/cloud-upgrade";
+import { useTickerColumn } from "../shared/column-fit";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, type DataTableKeyEvent } from "../../../components";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
@@ -45,6 +46,7 @@ const DEFAULT_SORT: SessionMoverSortPreference = { columnId: null, direction: "a
 const LIST_REFRESH_MS = 60_000;
 const NO_ROWS: SessionMoverRow[] = [];
 const rowKey = (row: Pick<SessionMoverRow, "symbol" | "exchange">) => publicTickerKey(row.symbol, row.exchange);
+const rowSymbol = (row: { symbol: string }) => row.symbol;
 
 /**
  * Pre-market, after-hours and gap lists. Pre-market and after hours open on
@@ -67,7 +69,7 @@ export function SessionMoversBody(props: {
   const [denied, setDenied] = useState(false);
   const deny = useCallback(() => setDenied(true), []);
   // A refusal is about the plan the account had then; a new plan asks again.
-  useEffect(() => setDenied(false), [access.signedIn, access.emailVerified, access.hasProAccess]);
+  useEffect(() => setDenied(false), [access.signedIn, access.emailVerified, access.tier]);
   const entitled = !proOnly || (access.emailVerified && access.hasProAccess && !denied);
   // Behind a wall the footer still carries the index summary; the list registers its own.
   usePaneFooter("market-movers-wall", () => (
@@ -86,8 +88,8 @@ export function SessionMoversBody(props: {
       />
     );
   }
-  // A new plan reads the list again: live with Pro, a delay before without.
-  return <SessionMoversTable key={access.hasProAccess ? "pro" : "free"} {...props} onDenied={proOnly ? deny : undefined} />;
+  // A new plan reads the list again: live with Plus or Pro, a delay before without.
+  return <SessionMoversTable key={access.tier} {...props} onDenied={proOnly ? deny : undefined} />;
 }
 
 function SessionMoversTable({ view, session, focused, width, summaryQuotes, liveStreaming, onDenied }: {
@@ -149,7 +151,13 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
     freshnessScopeKey: `market-movers:${listKey}`,
     liveStreaming,
   });
-  const columns = useMemo(() => buildSessionMoverColumns(view, width, { float: minFloat != null }), [minFloat, view, width]);
+  const sessionDate = payload?.session;
+  const setColumns = useMemo(
+    () => buildSessionMoverColumns(view, width, { float: minFloat != null, sessionDate }),
+    [minFloat, sessionDate, view, width],
+  );
+  // A ticker longer than the column shows whole out of the name's cells.
+  const columns = useTickerColumn(setColumns, listRows, rowSymbol, width, "symbol", "name");
   // The sort survives a change of list, but not onto a column this list or width does not show.
   const sort = columns.some((column) => column.id === sortPreference.columnId) ? sortPreference : DEFAULT_SORT;
   const rows = useMemo(
@@ -175,19 +183,18 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
     info: [
       ...(loadError ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
-      ...(payload ? moverFreshnessFooter(payload.asOf, savedAt == null ? updatedAt : null, shownSession) : []),
+      ...(payload ? moverFreshnessFooter(payload.asOf, shownSession, freshnessNow) : []),
       ...(sessionLabel ? [{ id: "session", parts: [{ text: sessionLabel, tone: "muted" as const }] }] : []),
-      ...(loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      ...(feedStatus ? [{
-        id: "feed",
-        parts: [{ text: feedStatus === "live" ? "quotes live" : feedStatus, tone: feedStatus === "live" ? "value" as const : "muted" as const }],
-      }] : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+      // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
+      // streamed and polled quotes, or only polling, says so.
+      ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
       ...(payload?.stale && savedAt == null ? [STALE_SEGMENT] : []),
       // A float the source does not date says so once, while the FLOAT column shows.
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),
       ...summaryFooterSegments(summaryQuotes),
     ],
-  }), [columns, feedStatus, loadError, loading, payload, quoteDelay, rows, savedAt, sessionLabel, summaryQuotes, updatedAt]);
+  }), [columns, feedStatus, freshnessNow, loadError, loading, payload, quoteDelay, rows, savedAt, sessionLabel, shownSession, summaryQuotes]);
 
   const openRow = useCallback((row: SessionMoverRow) => {
     pinTicker(rowKey(row), { floating: true, paneType: TICKER_RESEARCH_PANE_ID, instrument: null });

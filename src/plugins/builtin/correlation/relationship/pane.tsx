@@ -10,6 +10,7 @@ import {
   usePaneStatusFooter,
   type CompositeAxisDomain,
 } from "../../../../components";
+import { savedCopyFooterInfo } from "../../../../components/layout/pane/footer";
 import { formatCompositeAxisValue, formatCompositeCursorValue, formatCompositeSeriesValue } from "../../../../components/chart/composite/format";
 import { StaticScatterChartSurface } from "../../../../components/chart/static";
 import { scalarPoint, staticSeries } from "../../../../components/chart/static/series";
@@ -112,7 +113,7 @@ function panelSeries(series: MultiLineChartSeries[], panelId: string): ResolvedS
  * lowest-priority piece instead of squeezing every plot, and anything hidden
  * hands its rows to the chart.
  */
-export function relationshipLayout(
+function relationshipLayout(
   rows: number,
   { showCorrelation, showScatter }: { showCorrelation: boolean; showScatter: boolean },
 ): { chartRows: number; scatterRows: number; ratio: boolean; correlation: boolean } {
@@ -240,16 +241,19 @@ export function RelationshipGraphPane({ focused, width, height }: PaneProps) {
   usePaneNoticeFooter({
     registrationId: "relationship-warnings", focused,
     notices: [
-      ...(error ? [`${error}${data && updatedAt ? ` Retained history retrieved ${new Date(updatedAt).toISOString()}.` : ""}`] : []),
+      ...(error ? [error] : []),
       ...(analysis?.correlationUnavailableReason ? [analysis.correlationUnavailableReason] : []),
     ],
   });
 
   // The legend reads the values at the cursor and the axis carries its date,
   // so the footer only reports loading.
-  const rollInfo = useMemo(() => analysis?.rollNotes.length
-    ? [{ id: "rolls", parts: [{ text: analysis.rollNotes.join(" · "), tone: "muted" as const }] }] : undefined, [analysis]);
-  usePaneStatusFooter({ registrationId: "relationship-graph", loading, ...(rollInfo ? { info: rollInfo } : {}) });
+  // History kept from before a failed refresh is a saved copy, dated as every pane dates one.
+  const rollInfo = useMemo(() => [
+    ...(error && data && updatedAt ? savedCopyFooterInfo([updatedAt]) : []),
+    ...(analysis?.rollNotes.length ? [{ id: "rolls", parts: [{ text: analysis.rollNotes.join(" · "), tone: "muted" as const }] }] : []),
+  ], [analysis, data, error, updatedAt]);
+  usePaneStatusFooter({ registrationId: "relationship-graph", loading, ...(rollInfo.length ? { info: rollInfo } : {}) });
 
   if (!pair) {
     return (

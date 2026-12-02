@@ -13,6 +13,11 @@ export interface RemoteUiNodeRegistration {
   role: string;
   /** The pane instance the node is drawn in, set from RemoteUiPaneScope. */
   paneId?: string;
+  /**
+   * Drawn in a tab kept mounted behind the one on screen (RemoteUiShownScope): the tree leaves it out, so what reads
+   * the pane (`ui://tree`, a rendered-view capture) reads the tab on screen and not the ones visited before it.
+   */
+  hidden?: boolean;
   label?: string;
   disabled?: boolean;
   actions?: Record<string, RemoteUiAction | undefined>;
@@ -42,6 +47,7 @@ export interface RemoteUiRegistry {
   snapshotRole?(role: string): RemoteUiNodeSnapshot[];
   /** One node as the tree has it, with its detail; null when it is not on screen. */
   detail(nodeId: string): RemoteUiNodeSnapshot | null;
+  /** Runs one of a node's actions; a node not on screen (unknown, or hidden) throws the same error. */
   invoke(nodeId: string, action: string, input?: unknown): Promise<unknown>;
 }
 
@@ -69,6 +75,7 @@ export function remoteUiNodeSnapshot(id: string, registration: RemoteUiNodeRegis
 
 export function createRemoteUiRegistry(): RemoteUiRegistry {
   const nodes = new Map<string, RegisteredRemoteUiNode>();
+  const shown = () => [...nodes.values()].filter((node) => !node.registration.hidden);
 
   return {
     register(id, registration) {
@@ -78,21 +85,23 @@ export function createRemoteUiRegistry(): RemoteUiRegistry {
       nodes.delete(id);
     },
     snapshot() {
-      return [...nodes.values()].map(nodeSnapshot);
+      return shown().map(nodeSnapshot);
     },
     snapshotRole(role) {
-      return [...nodes.values()].filter((node) => node.registration.role === role).map(nodeSnapshot);
+      return shown().filter((node) => node.registration.role === role).map(nodeSnapshot);
     },
     detail(nodeId) {
       const node = nodes.get(nodeId);
-      if (!node) return null;
+      if (!node || node.registration.hidden) return null;
       const snapshot = nodeSnapshot(node);
       const detail = node.registration.getDetail?.();
       return detail ? { ...snapshot, metadata: { ...snapshot.metadata, ...detail } } : snapshot;
     },
     async invoke(nodeId, action, input) {
       const node = nodes.get(nodeId);
-      if (!node) throw new Error(`Unknown UI node "${nodeId}".`);
+      // A node in a tab behind the one shown is not on screen, so it runs nothing and
+      // answers as a node that does not exist: what is behind a tab cannot be found by id.
+      if (!node || node.registration.hidden) throw new Error(`No UI node "${nodeId}" is on screen.`);
       const registration = node.registration;
       if (registration.disabled) throw new Error(`UI node "${nodeId}" is disabled.`);
       const handler = registration.actions?.[action];
@@ -148,6 +157,19 @@ export function RemoteUiPaneScope({ paneId, children }: { paneId: string; childr
   return <RemoteUiPaneContext value={paneId}>{children}</RemoteUiPaneContext>;
 }
 
+const RemoteUiShownContext = createContext(true);
+
+/**
+ * Marks what is drawn below as on screen or not: a tab kept mounted behind the
+ * one shown (`Box visible={active}`) wraps its body in this with `shown={active}`,
+ * and its nodes leave the tree until it is shown again. A scope inside a hidden
+ * one stays hidden.
+ */
+export function RemoteUiShownScope({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const outer = useContext(RemoteUiShownContext);
+  return <RemoteUiShownContext value={outer && shown}>{children}</RemoteUiShownContext>;
+}
+
 let nextRemoteNodeSequence = 0;
 
 /**
@@ -164,6 +186,9 @@ export function useRemoteUiNode(registration: RemoteUiNodeRegistration | null | 
   registrationRef.current = registration;
   const paneIdRef = useRef(paneId);
   paneIdRef.current = paneId;
+  const shown = useContext(RemoteUiShownContext);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   const dynamicRegistrationRef = useRef<RemoteUiNodeRegistration | null>(null);
   const registered = registration != null;
   if (registered && !nodeIdRef.current) {
@@ -172,6 +197,7 @@ export function useRemoteUiNode(registration: RemoteUiNodeRegistration | null | 
     dynamicRegistrationRef.current = {
       get role() { return registrationRef.current?.role ?? "unknown"; },
       get paneId() { return registrationRef.current?.paneId ?? paneIdRef.current ?? undefined; },
+      get hidden() { return registrationRef.current?.hidden === true || !shownRef.current; },
       get label() { return registrationRef.current?.label; },
       get disabled() { return registrationRef.current?.disabled; },
       get actions() { return registrationRef.current?.actions; },

@@ -24,6 +24,7 @@ import {
 } from "./model";
 import { MACRO_EVENT_KINDS, MACRO_EVENT_LABELS, MACRO_SURPRISE_LABELS, MACRO_SURPRISES, staleMacroReleasesNotice, type MacroEventKind,
   type MacroSurprise } from "./releases";
+import { footerDate } from "../../../components/layout/pane/footer/freshness";
 
 export const LOOKBACK_OPTIONS = [{ value: "1", label: "1Y" }, { value: "2", label: "2Y" }, { value: "3", label: "3Y" }, { value: "5", label: "5Y" }];
 const RELEASE_OPTIONS = [{ value: "all", label: "All" }, ...MACRO_EVENT_KINDS.map((kind) => ({ value: kind, label: MACRO_EVENT_LABELS[kind] }))];
@@ -50,7 +51,7 @@ const FIGURES = [["actual", "Actual"], ["forecast", "Forecast"], ["prior", "Prio
  * Whether the print came in hot, cool or in line, in words, so it never rests on the Actual's colour alone; a
  * surprise read from another print than the headline's names it: "Hot (core m/m)".
  */
-export function macroSurpriseText(event: Pick<MacroDayEvent, "figures">): string {
+function macroSurpriseText(event: Pick<MacroDayEvent, "figures">): string {
   const surprise = macroSurpriseOf(event.figures);
   if (!surprise) return "";
   const basis = macroSurpriseBasisLabel(event.figures);
@@ -70,7 +71,7 @@ function figureColumns(rows: readonly MacroDayEvent[]): DataTableColumn[] {
  * With every release listed, the release's name, widened to take a policy decision and the earnings marker where a row
  * has them. With one selected, a column only for those: every row would repeat the name.
  */
-export function columnsFor(release: string, rows: readonly MacroDayEvent[], basis: MacroDayMoveBasis = "return"): DataTableColumn[] {
+function columnsFor(release: string, rows: readonly MacroDayEvent[], basis: MacroDayMoveBasis = "return"): DataTableColumn[] {
   const values = [...figureColumns(rows), ...moveColumns(basis)];
   if (release === "all") return [DATE, { id: "release", label: "Release", align: "left",
     width: tableColumnWidth({ label: "Release", width: Math.max(6, ...rows.map((event) => displayWidth(macroDayEventLabel(event)))) }) }, ...values];
@@ -80,7 +81,7 @@ export function columnsFor(release: string, rows: readonly MacroDayEvent[], basi
 }
 
 /** By the sign the text shows: an average that rounds to 0.00% (or 0.0bp) is neither up nor down. */
-export const moveTone = (value: number | null, basis: MacroDayMoveBasis = "return") =>
+const moveTone = (value: number | null, basis: MacroDayMoveBasis = "return") =>
   value == null || !/[1-9]/.test((value * 100).toFixed(macroDayMoveDecimals(basis))) ? undefined
     : value > 0 ? "positive" as const : "negative" as const;
 
@@ -182,7 +183,6 @@ function MacroDayComparisonPane({ width, height, focused, list }: PaneProps & { 
   const stale = history.data?.targets.some((target) => target.stale);
   usePaneFooter("macro-day-comparison", () => ({ info: [
     ...(stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
-    { id: "basis", parts: [{ text: "daily close-to-close", tone: "muted" as const }] },
   ] }), [stale]);
   const renderCell = (event: MacroDayComparisonRow, column: DataTableColumn): DataTableCell => {
     if (column.id === "date") return dayCell(event.date);
@@ -251,9 +251,9 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
     notices: [...new Set([identityError, history.error, history.data?.error, releasesNotice, earningsNotice, excluded, ...figureGaps]
       .filter((value): value is string => !!value))] });
   usePaneFooter("macro-day", () => ({ info: [
-    ...(history.loading ? [{ id: "loading", parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
+    ...(history.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading history", tone: "muted" as const }] }] : []),
     ...(history.data?.stale || history.data?.earnings.stale ? [{ id: "stale", parts: [{ text: "stale history", tone: "warning" as const }] }] : []),
-    ...(model?.asOf ? [{ id: "date", parts: [{ text: `daily closes ${model.start} to ${model.asOf}`, tone: "muted" as const }] }] : []),
+    ...(model?.asOf ? [{ id: "date", parts: [{ text: `daily closes ${footerDate(model.start)?.day ?? MISSING_VALUE} to ${footerDate(model.asOf)?.day ?? model.asOf}`, tone: "muted" as const }] }] : []),
   ] }), [history.loading, history.data?.stale, history.data?.earnings.stale, model?.start, model?.asOf]);
 
   const renderCell = useCallback((event: MacroDayEvent, column: DataTableColumn): DataTableCell => {

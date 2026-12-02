@@ -22,12 +22,13 @@ import type { TickerPick } from "./tickers-step-model";
 
 /**
  * Card keys, shown on the buttons they press. Letters only act while no field
- * is being typed in (Esc leaves the field first), and Tab from a field reaches
+ * is being typed in (Esc leaves the field first, save where it is the key
+ * Skip shows: `positionsEscape`), and Tab from a field reaches
  * the buttons too. F10, the old skip key, leaves setup wherever it can be left
  * (a run from Settings, the later steps). On the first run's portfolio step,
- * holding nothing, and on its Desks step it presses Skip instead, the one key
- * that button shows on both (review, 12 Nov 2026: F10 on one step and s on
- * the next).
+ * holding nothing, and on its Desks step it presses Skip instead. The key
+ * Skip shows on both is Esc (review, 12 Nov 2026: F10 on one step and s on
+ * the next; 1 Dec 2026: F10 is a media key on a laptop without Fn).
  */
 export const SKIP_SETUP_KEY = "s";
 export const KEEP_FREE_KEY = "f";
@@ -40,9 +41,41 @@ export const SKIP_DESKS_KEY = "s";
  * search, as in the app's other search fields), and F10 skips it at once.
  */
 export const SKIP_TICKERS_KEY = "Esc";
-export const SKIP_PORTFOLIO_KEY = "s";
-/** What presses the first run's Skip on its portfolio and Desks steps, in a field or not. */
-export const SKIP_KEY = "F10";
+const SKIP_PORTFOLIO_KEY = "s";
+/**
+ * What presses the first run's Skip on its portfolio and Desks steps, in the
+ * Ticker field or not, whatever is typed there (`positionsEscape`). F10 still
+ * does too.
+ */
+export const SKIP_KEY = "Esc";
+
+/** What Esc does on the portfolio step's positions: leave the Ticker field, press Skip, or leave setup. */
+type PositionsEscape = "leave-field" | "skip" | "leave-setup";
+
+/**
+ * Esc on the portfolio step's positions. On the first run, holding nothing, it
+ * presses Skip, the key Skip shows there (`positionsSkipKey`), from the Ticker
+ * field too and with a ticker typed in it; only while a typed ticker is being
+ * looked up, when Skip is disabled, does it leave the field. From Settings, or
+ * holding a position, it leaves the field first, then setup.
+ */
+export function positionsEscape(state: { editingField: boolean; positionCount: number; rerun: boolean; submitting: boolean }): PositionsEscape {
+  const firstRunEmpty = state.positionCount === 0 && !state.rerun;
+  if (state.editingField && (!firstRunEmpty || state.submitting)) return "leave-field";
+  return firstRunEmpty ? "skip" : "leave-setup";
+}
+
+/**
+ * The key the portfolio step's Skip shows (it shows only while nothing is
+ * held): on the first run Esc, in the Ticker field or not (`positionsEscape`),
+ * and outside the field on the desktop its letter, which reads easier there.
+ * From Settings Esc only leaves the field, so Skip shows its letter outside
+ * the field and no key in it (Tab reaches it).
+ */
+export function positionsSkipKey(state: { editingField: boolean; rerun: boolean; desktop: boolean }): string | undefined {
+  if (state.rerun) return state.editingField ? undefined : SKIP_PORTFOLIO_KEY;
+  return state.desktop && !state.editingField ? SKIP_PORTFOLIO_KEY : SKIP_KEY;
+}
 /** The portfolio step's buttons Tab reaches from its fields, in the order they are drawn. */
 export type PositionsButton = "broker" | "skip" | "continue";
 /** Each step's primary button (Continue, Start exploring) and its Back. */
@@ -175,8 +208,10 @@ export function useOnboardingKeyboard({
 
     const handled = ((): boolean => {
       if (!chord && name === "escape" && stage === "portfolio" && portfolioSub === "positions" && !isBrokerCommitting) {
-        if (editingField) setEditingField(false);
-        else if (positionCount === 0 && !progress.rerun) skipPositions();
+        // The first run, holding nothing: Esc is the key Skip shows, so it presses Skip from the Ticker field too.
+        const action = positionsEscape({ editingField, positionCount, rerun: !!progress.rerun, submitting: positions.submitting });
+        if (action === "leave-field") setEditingField(false);
+        else if (action === "skip") skipPositions();
         else skipSetup();
         return true;
       }
@@ -197,7 +232,7 @@ export function useOnboardingKeyboard({
         }
         // The first run needs a holding; a run from Settings can be left as it was.
         if (isBrokerCommitting || ((stage === "portfolio" || stage === "desks") && !progress.rerun)) return true;
-        if (stage === "upgrade" && !planAccess.hasProAccess) continueFree();
+        if (stage === "upgrade" && !planAccess.hasLiveAccess) continueFree();
         else void finish(true);
         return true;
       }
@@ -380,11 +415,11 @@ export function useOnboardingKeyboard({
           primaryUpgradeAction();
         } else if (escape) {
           goBack();
-        } else if (!planAccess.hasProAccess && letter(KEEP_FREE_KEY)) {
+        } else if (!planAccess.hasLiveAccess && letter(KEEP_FREE_KEY)) {
           continueFree();
-        } else if (!planAccess.hasProAccess && matchesNavigationKey(keybindings, "left", event)) {
+        } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "left", event)) {
           setBillingInterval("month");
-        } else if (!planAccess.hasProAccess && matchesNavigationKey(keybindings, "right", event)) {
+        } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "right", event)) {
           setBillingInterval("year");
         } else {
           return false;

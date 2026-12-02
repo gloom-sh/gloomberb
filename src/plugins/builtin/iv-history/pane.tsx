@@ -14,12 +14,15 @@ import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
 import { isPlainKey } from "../../../utils/keyboard";
+import { usListingsOnlyNote } from "../../../utils/sec";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { loadRealizedVolatilityHistory } from "../realized-vol/client";
 import { IvHistoryChart } from "./charts";
 import { loadIvHistory } from "./client";
 import { formatRank, formatStat, statSource } from "./format";
 import { HV_WINDOWS, type HvWindow, type IvLookback, type IvStatRow, projectIvHistory } from "./model";
+import { footerDate, footerStamp } from "../../../components/layout/pane/footer/freshness";
+import { dailyBarQuoteKey } from "../../../time-series/daily-bar-state";
 
 /** Pane borders, the footer's padding and its [s]urface hint. */
 const FOOTER_RESERVE = 16;
@@ -38,7 +41,7 @@ const STAT_COLUMNS: DataTableColumn[] = [
 
 export function IvHistoryPane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
-  const { symbol, ticker, error: identityError } = usePaneTicker();
+  const { symbol, ticker, financials, error: identityError } = usePaneTicker();
   const { createPaneFromTemplate } = usePluginAppActions();
   const [lookbackValue, setLookback] = usePaneSettingValue("lookback", "1Y");
   const [hvValue, setHvWindow] = usePaneSettingValue("hvWindow", "20");
@@ -59,16 +62,23 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
     return { payload, prices };
   }, [instrumentKey]);
   // An FX pair has no implied volatility history: the pane says what stands in, and asks for nothing.
-  const fxNote = symbol ? fxVolatilityNote(symbol, ticker?.metadata.exchange) : null;
+  const quote = financials?.quote;
+  const exchange = instrument?.exchange || quote?.listingExchangeName || quote?.exchangeName;
+  const coverageNote = symbol ? fxVolatilityNote(symbol, exchange) ?? usListingsOnlyNote("Implied volatility history", symbol, exchange) : null;
   const scope = useCloudDisplayScope();
-  const resource = useAsyncResource(scope && instrument && !fxNote ? loader : null, {
+  const resource = useAsyncResource(scope && instrument && !coverageNote ? loader : null, {
     savedCopy: scope && !instrument?.instrument ? { key: ["iv-history", scope, instrumentKey] } : null,
   });
-  useEffect(() => () => controller.current?.abort(), [loader]);
+  useEffect(() => () => controller.current?.abort(), [loader, coverageNote]);
   useAutoRefresh(resource.updatedAt, resource.load);
+  // The quote can verify a US cash close at the bell for HV; only what decides that is a dependency, not every tick.
+  const quoteRef = useRef(quote);
+  quoteRef.current = quote;
+  const barQuoteKey = dailyBarQuoteKey(quote);
   const model = useMemo(() => resource.data
-    ? projectIvHistory(resource.data.payload, resource.data.prices.history, { lookback, hvWindow }) : null,
-  [resource.data, lookback, hvWindow]);
+    ? projectIvHistory(resource.data.payload, resource.data.prices.history, { lookback, hvWindow,
+      listing: instrument ? { symbol: instrument.symbol, exchange: instrument.exchange, quote: quoteRef.current } : null, now: Date.now() }) : null,
+  [resource.data, lookback, hvWindow, instrumentKey, barQuoteKey]);
   // A queued symbol backfills within minutes; check back while it does.
   useEffect(() => {
     if (!model || model.status === "ready" || model.status === "unavailable") return;
@@ -92,18 +102,21 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
     event.preventDefault(); event.stopPropagation();
   }, { enabled: focused });
   // In a pane too narrow for the whole footer, the history start drops its prefix.
-  const sinceText = model?.since ? `trade closes since ${model.since}` : null;
-  const footerText = [sinceText, model?.oneYearNote, model?.asOf].filter(Boolean).join(" ");
-  const since = sinceText && footerText.length + FOOTER_RESERVE > width ? `since ${model!.since}` : sinceText;
+  const sinceDay = model?.since ? footerDate(model.since)?.day ?? model.since : null;
+  // The latest close's date only when it is not today's, as every footer dates its data.
+  const asOfDay = footerStamp(model?.asOf)?.day ?? null;
+  const sinceText = sinceDay ? `trade closes since ${sinceDay}` : null;
+  const footerText = [sinceText, model?.oneYearNote, asOfDay].filter(Boolean).join(" ");
+  const since = sinceText && footerText.length + FOOTER_RESERVE > width ? `since ${sinceDay}` : sinceText;
   usePaneFooter("iv-history", () => ({ info: [
-    ...(resource.loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+    ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
     ...(since ? [{ id: "since", parts: [{ text: since, tone: "muted" as const }] }] : []),
     ...(model?.oneYearNote ? [{ id: "one-year", parts: [{ text: model.oneYearNote, tone: "muted" as const }] }] : []),
-    ...(model?.asOf ? [{ id: "date", parts: [{ text: model.asOf, tone: "muted" as const }] }] : []),
+    ...(asOfDay ? [{ id: "date", parts: [{ text: asOfDay, tone: "muted" as const }] }] : []),
   ], hints: [
     // Lookback (y) and realized window (w) keep their keys; the query bar shows them.
     ...(symbol ? [{ id: "surface", key: "s", label: "urface", onPress: openSurface }] : []),
-  ] }), [resource.loading, since, model?.oneYearNote, model?.asOf, lookback, hvWindow, symbol]);
+  ] }), [resource.loading, since, model?.oneYearNote, asOfDay, lookback, hvWindow, symbol]);
 
   const statsHeight = model ? model.stats.length + 1 : 0;
   const statSelection = statSelectionValue ?? model?.stats[0]?.id ?? "";
@@ -131,7 +144,7 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
       { id: "lookback", label: "Lookback", value: lookback, options: LOOKBACKS, onChange: setLookback },
       { id: "realized", label: "Realized", value: String(hvWindow), options: HV_OPTIONS, onChange: setHvWindow },
     ]} />
-    {!symbol ? <EmptyState title="Select a ticker." /> : fxNote ? <PaneStatusBody empty emptyTitle={fxNote} /> : <PaneStatusBody subject="implied volatility history" loading={resource.loading && !model}
+    {!symbol ? <EmptyState title="Select a ticker." /> : coverageNote ? <PaneStatusBody empty emptyTitle={coverageNote} /> : <PaneStatusBody subject="implied volatility history" loading={resource.loading && !model}
       error={!model ? resource.error ?? identityError ?? null : null} empty={!!model && !model.iv30.length && !model.quoteIv30.length}
       emptyTitle={model?.status === "queued" || model?.status === "backfilling" ? `Backfilling ${symbol} implied volatility history...` : undefined}>
       {model ? <>

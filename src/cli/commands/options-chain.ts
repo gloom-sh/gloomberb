@@ -192,7 +192,7 @@ export async function loadOptionModelInputs(
 }
 
 /** The chain with each contract's modeled `iv` and `delta` added; every provider field is kept. */
-export function chainWithModelFigures(chain: OptionsChain, inputs: OptionModelInputs): OptionsChain {
+function chainWithModelFigures(chain: OptionsChain, inputs: OptionModelInputs): OptionsChain {
   const figures = optionModelFigures(chain, inputs);
   const add = (contract: OptionContract) => ({ ...contract, iv: figures.get(contract)?.iv ?? null, ivFilled: figures.get(contract)?.ivFilled ?? false,
     delta: figures.get(contract)?.delta ?? null });
@@ -212,7 +212,14 @@ export interface OptionsChainBasis {
   volumeSession?: string | null;
   /** A strike's IV is filled from its neighbours (`chainHasFilledIv`), which the closing line says. */
   ivFilled?: boolean;
+  /** No strike's IV could be solved (`chainHasSolvedIv`), which the closing line says why. */
+  ivUnsolved?: boolean;
   staleSnapshot?: boolean;
+}
+
+/** Whether any contract has an IV, solved or filled: a chain whose out-of-the-money side nobody bids has none. */
+export function chainHasSolvedIv(chain: OptionsChain): boolean {
+  return [...chain.calls, ...chain.puts].some((contract) => (contract as OptionContract & OptionModelFigures).iv != null);
 }
 
 /** Whether any contract's IV was read off the neighbouring strikes (see `ChainVolatilities.filled`). */
@@ -275,7 +282,7 @@ export function optionsBasisFootnote(basis: OptionsChainBasis, chain?: OptionsCh
       // An unknown yield is valued as none, and says so rather than read as a stated 0%.
       + `dividend yield ${basis.dividendYield == null ? "unknown (valued at 0%)" : `${Number((basis.dividendYield * 100).toFixed(2))}%`}, `
       + `rate ${Number((OPTION_MODEL_RATE * 100).toFixed(2))}%`);
-    parts.push(ivSolvedNote(basis.ivFilled === true));
+    parts.push(ivSolvedNote(basis.ivFilled === true, basis.ivUnsolved !== true));
   }
   // A quote that cannot be priced is shown, and its IV cell says why it values nothing.
   if (chain && [...chain.calls, ...chain.puts].some((contract) => contract.quoteStale)) {

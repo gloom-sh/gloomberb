@@ -639,16 +639,15 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     return withCloudFallback(
       async () => {
         const response = await apiClient.getCloudQuote(target.symbol, target.exchange);
-        const answered = mapQuote(
-          unwrapRequiredCloudResponse(response, `Cloud quotes are unavailable for ${ticker}`),
-          response.providerMeta,
-        );
-        if (pricesOtherListing(answered, target)) throw otherListingMiss(ticker, answered);
-        const quote = retainRequestedQuoteSymbol(answered, ticker);
+        const payload = unwrapRequiredCloudResponse(response, `Cloud quotes are unavailable for ${ticker}`);
         // A stale answer is the last price the service has. It stays flagged, so
         // no freshness check passes it and only a request with no current quote
-        // from any source falls back to it.
-        return isStaleCloudResponse(response) ? { ...quote, stale: true } : quote;
+        // from any source falls back to it. A close the service could not place,
+        // an index's verified one or a share's on a venue it keeps no hours for,
+        // is not stale (mapQuote's withVerifiedIndexClose).
+        const answered = mapQuote(isStaleCloudResponse(response) ? { ...payload, stale: true } : payload, response.providerMeta);
+        if (pricesOtherListing(answered, target)) throw otherListingMiss(ticker, answered);
+        return retainRequestedQuoteSymbol(answered, ticker);
       },
       `Cloud quotes are unavailable for ${ticker}`,
     );
@@ -723,12 +722,12 @@ export class GloomberbCloudProvider implements AssetDataProvider {
         // that read brings none. A listing that no longer trades has only
         // that last quote too.
         if ((item.status === "success" || item.status === "partial") && item.data) {
-          const answered = mapQuote(item.data);
+          // Flagged stale before it is read, so a close the service could not place is placed once (mapQuote).
+          const answered = mapQuote(item.stale === true ? { ...item.data, stale: true } : item.data);
           if (pricesOtherListing(answered, cloudInstrumentTarget(target.symbol, target.exchange))) {
             return { target, quote: null, error: otherListingMiss(target.symbol, answered) };
           }
-          const quote = retainRequestedQuoteSymbol(answered, target.symbol);
-          return { target, quote: item.stale === true ? { ...quote, stale: true } : quote };
+          return { target, quote: retainRequestedQuoteSymbol(answered, target.symbol) };
         }
         return {
           target,
@@ -929,7 +928,7 @@ export class GloomberbCloudProvider implements AssetDataProvider {
     return cloudTickerChangesBatch(symbols, options);
   }
 
-  async getIssuerListings(symbol: string, exchange = "", options: { signal?: AbortSignal } = {}): Promise<IssuerListings | null> {
+  async getIssuerListings(symbol: string, exchange = "", options: { signal?: AbortSignal; related?: boolean } = {}): Promise<IssuerListings | null> {
     const response = await apiClient.getCloudIssuerListings(symbol, exchange, options);
     // "empty" is an answer: the service holds no company for the listing.
     return response.status === "success" || response.status === "partial" ? response.data : null;

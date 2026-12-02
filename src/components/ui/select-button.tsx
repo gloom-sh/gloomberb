@@ -23,6 +23,8 @@ export interface SelectButtonOption<T extends string = string> {
   /** Trigger wording when the full label is too wide for a pane header. */
   short?: string;
   description?: string;
+  /** Other words the terminal's choice filter finds the option by, never shown (ChoiceDialogChoice.keywords). */
+  keywords?: readonly string[];
   disabled?: boolean;
   /** A key that picks this option, shown beside it where there is room (e.g. "1"). */
   hint?: string;
@@ -130,6 +132,7 @@ export function SelectButton<T extends string = string>({
         label: option.label,
         group: option.group,
         description: option.description,
+        keywords: option.keywords,
         disabled: option.disabled,
         color: option.color,
       })),

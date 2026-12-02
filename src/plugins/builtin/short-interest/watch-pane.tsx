@@ -10,6 +10,7 @@ import {
 } from "../../../components";
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
+import { useTickerColumn } from "../shared/column-fit";
 import { usePaneResource } from "../shared/pane-resource";
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState, useTickers } from "../../../public/react";
 import { colors } from "../../../theme/colors";
@@ -92,11 +93,12 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
   // A date every row shares moves to the query bar; a column no row fills is left out.
   const settled = useMemo(() => sharedDate(rows, "settlementDate"), [rows]);
   const closed = useMemo(() => sharedDate(rows, "closeDate"), [rows]);
-  const columns = useMemo(() => COLUMNS.map((column) => column.id === "setup"
+  const shownColumns = useMemo(() => COLUMNS.map((column) => column.id === "setup"
     ? { ...column, width: Math.max(column.width, ...rows.map((row) => Math.min(32, displayWidth(rowSetup(row))))) } : column)
     .filter((column) => !(column.id === "settlementDate" && settled)
     && !(column.id === "closeDate" && closed)
     && !(column.id === "percentFloat" && rows.length > 0 && rows.every((row) => row.percentFloat == null))), [rows, settled, closed]);
+  const columns = useTickerColumn(shownColumns, rows, rowKey, width, "symbol");
   const [selected, setSelected] = usePluginPaneState<string | null>("short-watch:selected", null);
 
   usePaneNoticeFooter({

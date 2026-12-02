@@ -15,6 +15,7 @@ import {
   ScrollBox,
   Text,
   TextAttributes,
+  useCommandBarShortcut,
   useRendererHost,
   useUiCapabilities,
   type BoxRenderable,
@@ -73,7 +74,7 @@ import { createASKGPaneSession, disposeASKGPaneSession } from "./pane-session";
 import { getSharedRegistry } from "../../../registry";
 import {
   answerReadNothing,
-  answerSources,
+  answerSourcesByTurn,
   answerWithSourceLinks,
   createSourceResolver,
   formatSourceCommand,
@@ -152,16 +153,24 @@ const MAX_COMPOSER_LINES = 6;
 const LOW_QUOTA = 20;
 /** What unlocks Ask Gloom: a free account with a verified email; a paid plan only changes the model. */
 const ASKG_WALL_HINT = "Free with a verified Gloom account.";
+/** The AI that runs on the reader's own provider key instead: AGENT, from the BYOK AI plugin, which typing AGENT installs. */
+const ASKG_WALL_OWN_KEY = "Or use your own AI provider key: AGENT, from the BYOK AI plugin.";
 
 /**
- * The wall's hint, with the functions the catalog finds for a question asked
- * behind it: "Without one, these functions answer it: WEI World Equity
- * Indices, CMP Comparison Chart." Each is typed by its code in the command bar,
- * with the argument the question names (`GC JGB`, `ECO JP,AU`).
+ * The wall's hint, the routes `fn ASKG`'s note gives (`askgLockNote`): the
+ * account, the AI on the reader's own key, and what answers without AI. For
+ * a question asked behind the wall, the functions the catalog finds for it:
+ * "Without AI, these functions answer it: WEI World Equity Indices, CMP
+ * Comparison Chart." Each is typed by its code in the command bar, with the
+ * argument the question names (`GC JGB`, `ECO JP,AU`). With no question (the
+ * pane opened bare, or on a pane), the command bar, which finds a function
+ * by its topic.
  */
-function askgWallHint(found: readonly FunctionForQuestion[]): string {
-  if (found.length === 0) return ASKG_WALL_HINT;
-  return `${ASKG_WALL_HINT} Without one, these functions answer it: ${found.map((entry) => `${entry.input ?? entry.code} ${entry.label}`).join(", ")}.`;
+function askgWallHint(found: readonly FunctionForQuestion[], commandBarKey: string): string {
+  const withoutAi = found.length > 0
+    ? `Without AI, these functions answer it: ${found.map((entry) => `${entry.input ?? entry.code} ${entry.label}`).join(", ")}.`
+    : `Without AI, type a topic in the command bar${commandBarKey ? ` (${commandBarKey})` : ""} to find its function.`;
+  return `${ASKG_WALL_HINT} ${ASKG_WALL_OWN_KEY} ${withoutAi}`;
 }
 
 /** The functions the catalog finds for a question asked behind the sign-in wall (`functionsForQuestion`); none without one. */
@@ -344,6 +353,7 @@ function AnswerFeedback({
                   variant="ghost"
                   compact
                   active={feedback?.reason === entry.reason}
+                  selected={feedback?.reason === entry.reason}
                   shortcut={entry.key}
                   onPress={() => onReason(entry.reason)}
                 />
@@ -538,10 +548,8 @@ function TurnView({
   // lines before them, which would open a gap under the answer. A first
   // line keeps its indent: it can start a block of code.
   const answerText = turn.answer.replace(/^(?:[ \t]*\r?\n)+/, "").trimEnd();
-  // A citation opens its source; one that opens nothing stays the text it was.
-  const answer = useMemo(() => linkCitations(answerText, new Set(sources.flatMap((source) => (
-    source.ref !== null && source.target.kind === "pane" ? [source.ref] : []
-  )))), [answerText, sources]);
+  // A citation opens its source and shows its chip's number; one that opens nothing stays text.
+  const answer = useMemo(() => linkCitations(answerText, sources), [answerText, sources]);
   const openLink = useCallback((href: string) => {
     const ref = sourceRefFromHref(href);
     const source = ref === null ? undefined : sources.find((entry) => entry.ref === ref);
@@ -651,6 +659,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       config,
       remoteHandler,
       getAppState,
+      dispatch,
       context: { symbol: activeSymbol, paneId },
     }),
     disposeASKGPaneSession,
@@ -660,6 +669,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   session.bindings.config = config;
   session.bindings.remoteHandler = remoteHandler;
   session.bindings.getAppState = getAppState;
+  session.bindings.dispatch = dispatch;
   session.bindings.context = { symbol: activeSymbol, paneId };
 
   // The pane the conversation on screen is about, read whenever a question
@@ -695,6 +705,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
   const queuedQuestionRef = useRef<string | null>(null);
   // A question asked behind the sign-in wall is offered the functions that answer it without an account.
   const wallFunctions = useWallQuestionFunctions(planAccess.emailVerified ? null : queuedQuestion);
+  const commandBarKey = useCommandBarShortcut();
   // The conversation list is a drawer: open only while it has the keyboard or
   // the pointer, so it never takes the left of the pane unasked.
   const [sidebarFocused, setSidebarFocused] = useState(false);
@@ -1283,9 +1294,9 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       : null;
   }, [feedbackFollowUpTurnId, state]);
 
-  // What each answer cites, as the commands that show it.
+  // What each answer cites, as the commands that show it, one per pane.
   const turnSources = useMemo(
-    () => state.turns.map((_turn, index) => answerSources(state.turns, index, sourceResolver)),
+    () => answerSourcesByTurn(state.turns, sourceResolver),
     [sourceResolver, state.turns],
   );
   // The answer `o` and Copy Answer with Source Links act on, as `g` and `b`
@@ -1370,10 +1381,10 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       const linkOf = (source: ASKGAnswerSource) => (
         source.target.kind === "pane" ? links.get(formatSourceCommand(source.target.command)) ?? null : null
       );
-      const text = answerWithSourceLinks(turn.answer, sources.map((source) => ({
+      const text = answerWithSourceLinks(turn.answer, sources, (source) => ({
         label: answerSourceLabel(source, displayContext),
         url: linkOf(source),
-      })));
+      }));
       await rendererHost.copyText(text);
       const unlinked = openableSources.filter((source) => linkOf(source) === null);
       if (unlinked.length === 0) {
@@ -1773,7 +1784,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         placement="gp-signin"
         action="ask questions about anything on screen"
         needsVerification={planAccess.signedIn}
-        hint={askgWallHint(wallFunctions)}
+        hint={askgWallHint(wallFunctions, commandBarKey)}
       />
     );
   }

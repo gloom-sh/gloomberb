@@ -1,5 +1,5 @@
-import { basename, join, resolve } from "path";
-import { existsSync, lstatSync, readFileSync } from "fs";
+import { basename, join, resolve, sep } from "path";
+import { existsSync, lstatSync, readFileSync, statSync } from "fs";
 import {
   DEPRECATED_HOST_EXPORTS,
   REMOVED_HOST_EXPORTS,
@@ -21,7 +21,7 @@ import {
 import { linkHostPackages } from "../../plugins/host-link";
 import {
   installedPluginDirectories,
-  installedPluginDirectoriesById,
+  installedPluginDirectoriesNamed,
   installedPluginId,
   loadRegistryListings,
   readPluginRemote,
@@ -66,15 +66,31 @@ function absorbedNotice(absorbed: AbsorbedPlugin, directory: string | null): str
  * folder, a linked plugin's included; fails when none, or more than one,
  * answers to it.
  */
-export async function installedPluginArg(name: string): Promise<string> {
-  const matches = await installedPluginDirectoriesById(name);
-  if (matches.length > 1) fail(`"${name}" is the id of ${matches.length} installed plugins: ${matches.join(", ")}.`, "Name one by its folder.");
+export function installedPluginArg(name: string): string {
+  const matches = installedPluginDirectoriesNamed(name);
+  if (matches.length > 1) fail(`"${name}" is the id of ${matches.length} installed plugins: ${matches.sort().join(", ")}.`, "Name one by its folder.");
   if (matches.length === 0) fail(`Plugin "${name}" was not found.`, PLUGINS_DIR);
   return matches[0]!;
 }
 
+function resolvePluginCheckout(nameOrPath: string): string {
+  if (!nameOrPath.startsWith(".") && !nameOrPath.includes("/") && !nameOrPath.includes(sep)) {
+    return join(PLUGINS_DIR, installedPluginArg(nameOrPath));
+  }
+  const path = resolve(nameOrPath);
+  if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) fail(`No plugin directory at "${path}".`);
+  return path;
+}
+
+export function readPluginInfo(nameOrPath: string) {
+  const path = resolvePluginCheckout(nameOrPath);
+  const directory = basename(path);
+  const { id, name, ...metadata } = readPluginManifest(path);
+  return { id: id ?? directory, name: name ?? directory, ...metadata, directory, path };
+}
+
 export async function updatePlugins(name?: string) {
-  const dirs = name ? [await installedPluginArg(name)] : installedPluginDirectories();
+  const dirs = name ? [installedPluginArg(name)] : installedPluginDirectories();
 
   if (dirs.length === 0) {
     console.log(cliStyles.muted("No plugins installed."));
@@ -152,7 +168,7 @@ function hostCovered(host: string, declared: readonly string[]): boolean {
  * Hosts are found by a regex over the source, so a page the plugin only opens
  * as a link is found too; gloom.json `linkHosts` names those.
  */
-export function pluginHostChecks(
+function pluginHostChecks(
   sources: readonly string[],
   exported: readonly string[],
   manifest: { hosts: readonly string[] | null; linkHosts: readonly string[] },
@@ -212,8 +228,7 @@ function listedHostImports<T>(
  * build the desktop and web app need actually compiles.
  */
 async function doctorPlugin(nameOrPath: string): Promise<PluginDoctorReport> {
-  const candidate = nameOrPath.includes("/") || nameOrPath.startsWith(".") ? resolve(nameOrPath) : join(PLUGINS_DIR, await installedPluginArg(nameOrPath));
-  if (!existsSync(candidate)) fail(`Plugin "${nameOrPath}" was not found.`, PLUGINS_DIR);
+  const candidate = resolvePluginCheckout(nameOrPath);
   const directory = basename(candidate);
   const linked = lstatSync(candidate).isSymbolicLink();
   const checks: PluginCheck[] = [];

@@ -19,6 +19,11 @@ import { createPaneCatalog } from "./discovery";
 import { parsePaneCatalogArgs } from "./options";
 import { parseViewSpec } from "../../plugins/builtin/custom-view/view-spec";
 import { findPaneFunction } from "./resolver";
+import { normalizeCapabilityOptions } from "./capabilities";
+import { appCommandPointer, appCommandStop, commandPointer, commandPointerLeads } from "../known-gaps";
+import { buildRegistryHelpIndex, parseHelpArgument } from "../../plugins/builtin/help/function-index";
+import { resolveCommandShortcuts } from "../../plugins/builtin/help/shortcut-model";
+import { matchesFunctionSearch } from "../../utils/function-search";
 
 test("limitations read as sentences, so one does not run into the next", () => {
   const limitations = ["Daily medians of public DTCC prints on the on-the-run 5Y contract", "HY and EM quote in price"];
@@ -44,11 +49,11 @@ test("a function's code or alias is found in any case, with what it takes; a key
     paneTemplates: new Map(templates.map((entry) => [entry.id, entry])),
     destroy() {},
   } as never;
-  expect(findFunctionCode(registry, "OVDV")).toEqual({ argument: "<ticker>" });
-  expect(findFunctionCode(registry, "ovdv")).toEqual({ argument: "<ticker>" });
-  expect(findFunctionCode(registry, "eeo")).toEqual({ argument: "<ticker>" });
-  expect(findFunctionCode(registry, "ern")).toEqual({ argument: "<tickers>" });
-  expect(findFunctionCode(registry, "FLOW")).toEqual({ argument: "" });
+  expect(findFunctionCode(registry, "OVDV")).toMatchObject({ argument: "<ticker>" });
+  expect(findFunctionCode(registry, "ovdv")).toMatchObject({ argument: "<ticker>" });
+  expect(findFunctionCode(registry, "eeo")).toMatchObject({ argument: "<ticker>" });
+  expect(findFunctionCode(registry, "ern")).toMatchObject({ argument: "<tickers>" });
+  expect(findFunctionCode(registry, "FLOW")).toMatchObject({ argument: "" });
   expect(findFunctionCode(registry, "volatility")).toBeNull();
   expect(findFunctionCode(registry, "OVDX")).toBeNull();
   expect(findFunctionCode(registry, "")).toBeNull();
@@ -136,6 +141,8 @@ test("the morning's European words lead to the index board, a question asked sig
     for (const query of ["dax", "xetra", "stoxx", "germany", "european indices"]) expect(codes(query), query).toContain("WEI");
     expect(codes("germany")).toContain("GC");
     expect(codes("dax")).toContain("CMP");
+    // Time and Sales lists each trade, the one view finer than a minute: "intraday" found the 1-minute bars and the quotes without it.
+    for (const query of ["intraday", "seconds", "tick", "tick data", "prints"]) expect(codes(query), query).toContain("TAS");
     // The question's asking words ("what", "did", "do") name nothing: "do" found DOE and DOCS.
     const found = await functionsForQuestion(registry, "what did the DAX do yesterday?");
     expect(found.map((entry) => entry.code).sort()).toEqual(["CMP", "WEI"]);
@@ -168,6 +175,7 @@ test("the morning's European words lead to the index board, a question asked sig
     // A question no function answers gets none, not the closest noise (ECO, ATS and DOE; Time and Sales).
     expect(await ask("Why did airline stocks fall this week?")).toEqual([]);
     expect(await ask("Is now a good time to buy?")).toEqual([]);
+    expect((await ask("altcoin rotation vs BTC last week")).map(([command]) => command)).toEqual(["gloom fn RRG <symbol-list>"]);
     // A bank, an index or an indicator in capitals took the price functions as a ticker; RSI took the one-ticker functions from NVDA.
     expect(await ask("How has the RBNZ cash rate moved?")).toEqual([["gloom fn CBR", null], ["gloom fn GC --tab world", null], ["gloom fn ECO NZ", "ECO NZ"]]);
     expect(await ask("How did DXY do?")).toEqual([["gloom fn WEI", null]]);
@@ -239,6 +247,10 @@ test("a function with no code is listed by its name when the command line runs i
     expect(paneFunctionCode(registry.paneTemplates.get("news-story-pane"), registry.panes.get("news-story")!, withTwin)).toBe("story");
     const listed = await buildPaneCatalogEntries(withTwin, context);
     expect(listed.filter((entry) => entry.paneId === "news-story").map((entry) => entry.token)).toEqual(["story", "story-twin"]);
+    // The whole list names a function under each code it answers to: DES among the D's, as well as T.
+    const full = renderPaneCatalogReport(await buildPaneCatalogEntries(registry, context), parsePaneCatalogArgs(["--all"])).replace(/\x1b\[[0-9;]*m/g, "");
+    expect(full).toMatch(/^DES +Ticker Research .*Same as T: /m);
+    expect(full).toMatch(/^T +Ticker Research /m);
   } finally {
     registry.destroy();
     channels.mockRestore();
@@ -369,6 +381,23 @@ test("a memo's figures find FA with the tab that shows them, and an option's val
     for (const query of ["roic", "return on invested capital", "operating margin", "capex", "free cash flow"]) {
       expect(filterPaneCatalogEntries(entries, query).slice(0, 3).map((entry) => entry.token), query).toContain("FA");
     }
+    for (const [query, tab] of [
+      ["interest coverage", "leverage"], ["coverage ratio", "leverage"], ["net debt/EBITDA", "leverage"],
+      ["current ratio", "liquidity"], ["quick ratio", "liquidity"], ["ROE", "profitability"], ["margins", "profitability"],
+      ["asset turnover", "efficiency"], ["EV/EBITDA", "valuation"], ["P/E", "valuation"],
+    ] as const) {
+      expect(filterPaneCatalogEntries(entries, query)[0]?.token, query).toBe("FA");
+      expect(searched(query).replace(/\s+/g, " "), query).toContain(`gloom fn FA <ticker> --statement ${tab}`);
+    }
+    for (const [query, code] of [["short interest", "SI"], ["yield curve", "GC"]] as const) {
+      expect(filterPaneCatalogEntries(entries, query)[0]?.token, query).toBe(code);
+    }
+    const fa = entries.find((entry) => entry.token === "FA")!;
+    for (const alias of ["coverage", "credit"]) {
+      expect(normalizeCapabilityOptions(fa.capability, { statement: alias }).statement).toBe("leverage");
+    }
+    expect(searched("FA").replace(/\s+/g, " ")).toContain("leverage (coverage, credit)");
+    expect(() => normalizeCapabilityOptions(fa.capability, { statement: "invalid" })).toThrow("leverage (coverage, credit)");
     expect(searched("roic")).toStartWith('"roic": gloom fn FA <ticker> --statement profitability\n\nFA  Financial Analysis');
     expect(searched("capex")).toStartWith('"capex": gloom fn FA <ticker> --statement cashflow');
     // GF still answers a margin across companies, by the metric its option takes.
@@ -428,4 +457,52 @@ test("a risk term a function shows reaches it from catalog, fn's hint and the co
     channels.mockRestore();
     geo.mockRestore();
   }
+});
+
+test("font, text size, zoom and accessibility find the font size, FONT+ and FONT-, in catalog and in HELP", () => {
+  const plain = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, "");
+  const fontSize = commandPointer("font");
+  expect(fontSize).toStartWith("Font size: in the app (gloom), run FONT+ for larger text or FONT- for smaller from the command bar (Ctrl+P)");
+  for (const query of ["fonts", "font size", "text size", "accessibility", "a11y", "larger text", "increase font size"]) {
+    expect([query, commandPointer(query)]).toEqual([query, fontSize]);
+    expect(commandPointerLeads(query)).toBe(true);
+  }
+  // `catalog font` read "No functions match"; it now says where the setting is.
+  const report = plain(renderPaneCatalogReport([], parsePaneCatalogArgs(["font"]), lookupGlossary("font"), null, [], fontSize, true));
+  expect(report).toContain("FONT+");
+  expect(report).not.toContain("No functions match");
+  // "zoom" is the catalog's alone (appCommandPointer): in `search` it is Zoom Communications.
+  expect(commandPointer("zoom")).toBeNull();
+  expect(appCommandPointer("zoom")).toBe(fontSize);
+  expect(appCommandPointer("zoom in")).toBe(fontSize);
+  expect(appCommandPointer("chart zoom")).toBeNull();
+  expect(commandPointer("text")).toBeNull();
+  expect(commandPointer("position size")).toBeNull();
+
+  // `HELP zoom` in the command bar, and the Help pane's search, list FONT+ and FONT-.
+  const index = buildRegistryHelpIndex({ commands: new Map(), paneTemplates: new Map() });
+  const rows = resolveCommandShortcuts(null as never);
+  for (const query of ["font", "zoom", "accessibility", "text size"]) {
+    const request = parseHelpArgument(query, index);
+    expect([query, request.kind === "search" ? request.matches.map((fn) => fn.code) : []]).toEqual([query, expect.arrayContaining(["FONT+", "FONT-"])]);
+    const listed = rows.filter((row) => matchesFunctionSearch(query, [...row.badges, row.description, ...row.searchFields ?? []]));
+    expect([query, listed.map((row) => row.badges[0])]).toEqual([query, expect.arrayContaining(["FONT+", "FONT-"])]);
+  }
+});
+
+test("the command bar's list commands setup names are answered by catalog, never by functions their letters start", () => {
+  // Setup says "Later: Ctrl+P, then AP."; `catalog AP` listed APPS, CATL and DOCS as if AP were nothing.
+  expect(appCommandPointer("AP")).toBe("Add to Portfolio: in the app, run it from the command bar (Ctrl+P, then AP <ticker>); from the shell, gloom portfolio add <portfolio> <ticker>.");
+  expect(appCommandPointer("aw")).toContain("gloom watchlist add <watchlist> <ticker>");
+  expect(appCommandPointer("APPS")).toBeNull();
+  // VF acts at once in the app: the shell is told what it does and the setting that does the same.
+  expect(appCommandStop("vf")?.message).toBe("VF turns quote flashing on or off in the app; it is not a function the command line runs.");
+  expect(appCommandStop("VF")?.details).toContain("gloom config set valueFlashingEnabled false (or true)");
+  // `fn AW AAPL` and `fn RP SPY` were unknown functions offering AWARDS and RIPL: they give the shell form on the ticker.
+  expect(appCommandStop("AW", "AAPL")).toEqual({
+    message: "AW (Add to Watchlist) is a command of the app's command bar; it is not a function the command line runs.",
+    details: "From the shell: gloom watchlist add <watchlist> AAPL\nIn the app: run gloom, then Ctrl+P and AW <ticker>.",
+  });
+  expect(appCommandStop("rp", "SPY")?.details).toStartWith("From the shell: gloom portfolio remove <portfolio> SPY\n");
+  expect(appCommandStop("AP")?.details).toStartWith("From the shell: gloom portfolio add <portfolio> <ticker>\n");
 });

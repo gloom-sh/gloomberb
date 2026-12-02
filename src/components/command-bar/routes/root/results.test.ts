@@ -1,11 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { PaneTemplateDef } from "../../../../types/plugin";
+import type { PluginRegistry } from "../../../../plugins/registry";
+import { tickerDetailModule } from "../../../../plugins/builtin/ticker-detail";
 import type { Command } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
 import { orderListResults, type ResultItem } from "../../list/model";
-import { PLUGIN_INSTALL_CATEGORY } from "../../view-model";
-import { mergePlainRootTickerResults } from "../ticker-search/results";
+import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../pane-templates/items";
+import { exactMatchAfterCommands, PLUGIN_INSTALL_CATEGORY } from "../../view-model";
+import { mergePlainRootTickerResults, wordNamesCommand } from "../ticker-search/results";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
+import { joinPastedLines } from "../../../../utils/pasted-lines";
 
 /** The AI's rows, as the assist model files them. */
 const ASSIST_CATEGORY = "Ask AI";
@@ -78,6 +82,44 @@ const documentRow: ResultItem = {
   lines: [{ segments: [{ text: "margin pressure", emphasis: "match" }] }],
   action: () => {},
 };
+
+test("exact FA metrics lead the pane matches and open the named ratio tab", () => {
+  const template = tickerDetailModule.paneTemplates!.find((entry) => entry.shortcut?.prefix === "FA")!;
+  const registry = { getPaneTemplatePluginId: () => null, allPlugins: new Map(), panes: new Map() } as unknown as PluginRegistry;
+  for (const [query, label, statement] of [
+    ["interest coverage", "Leverage", "leverage"], ["coverage ratio", "Leverage", "leverage"],
+    ["net debt/EBITDA", "Leverage", "leverage"], ["current ratio", "Liquidity", "liquidity"], ["quick ratio", "Liquidity", "liquidity"],
+    ["ROE", "Profitability", "profitability"], ["margins", "Profitability", "profitability"], ["asset turnover", "Efficiency", "efficiency"],
+    ["P/E", "Valuation", "valuation"], ["EV/EBITDA", "Valuation", "valuation"],
+  ] as const) {
+    const ran: unknown[] = [];
+    const { items } = buildRootResultModel(rootOptions({
+      rootQuery: query,
+      paneShortcutItems: () => [
+        { ...paneRow, label: query },
+        ...buildPaneShortcutItems({
+          templates: [template], searchedQuery: query, registry,
+          createItem: (entry, options) => buildPaneTemplateItem({
+            template: entry, pluginRegistry: registry, ...options,
+            runPaneTemplateShortcut: (_template, arg, preset) => { ran.push([arg, preset]); },
+            shouldOpenTemplateConfig: () => false, openPaneTemplateWorkflow: () => {}, openPaneTemplateDirect: () => {},
+          }),
+        }),
+      ],
+    }));
+    const first = orderListResults(items)[0];
+    expect(first, query).toMatchObject({ label: "Financial Analysis", name: label, right: "FA" });
+    first!.action();
+    expect(ran, query).toEqual([["", { statement }]]);
+    if (query === "ROE") {
+      const listing: ResultItem = { ...paneRow, id: "ticker:ROE", label: "ROE", kind: "ticker", category: "Exact Match", right: "NYSE ARCA" };
+      const categoryPriorities = wordNamesCommand(query, items) ? exactMatchAfterCommands() : undefined;
+      const results = orderListResults(mergePlainRootTickerResults(query, [listing], items), { sectionOrder: "app-first", categoryPriorities });
+      expect(results[0]).toBe(first);
+      expect(results.some((result) => result.id === listing.id)).toBe(true);
+    }
+  }
+});
 
 describe("provider rows in the root result model", () => {
   test("land after the local matches instead of displacing them", () => {
@@ -565,11 +607,31 @@ describe("a pasted list in the root result model", () => {
     }
   });
 
+  test("a sheet's noise among a pasted column is left out and named, never the reason the list is a search", () => {
+    // Rows of a 300-line paste, as the bar joins them: one cell of its noise, a code with a venue suffix or a ticker
+    // in lower case made the whole list a search for Ask AI.
+    const lines = [
+      "  GT US Equity  ", "OPTU US Equity", "KSS US Equity", "NAVI US Equity", "F US Equity", "0017.HK", "D05.SI", "VOD.L", "005930.KS",
+      "GARAN.IS", "    gt    ", "oPtU ", " kss", "UNIT", "  MPW  ", "SLG", "OP", "OPI", "N/A", "--", "#REF!", "1.234,50", "Subtotal",
+    ];
+    const first = (rootQuery: string) => {
+      const ordered = orderListResults(buildRootResultModel(rootOptions({ rootQuery, assist })).items);
+      return [ordered[0]?.label, ordered[0]?.detail];
+    };
+    expect(first(joinPastedLines(lines.join("\n"), true))).toEqual([
+      "Add 18 symbols to a watchlist",
+      "GT US Equity, OPTU US Equity, KSS US Equity, NAVI US Equity, F US Equity, 0017.HK and 12 more · leaves out N/A -- #REF! 1.234,50 Subtotal",
+    ]);
+    expect(first(joinPastedLines(["  GT US Equity  ", "OPTU US Equity", "UNIT", "  MPW  ", "N/A", "#REF!", "1.234,50", "Subtotal"].join("\n"), "list"))).toEqual([
+      "Add 4 symbols to a watchlist", "GT US Equity, OPTU US Equity, UNIT, MPW · leaves out N/A #REF! 1.234,50 Subtotal",
+    ]);
+  });
+
   test("a sentence with a comma or a name in capitals is no list, and the AI keeps its rows", () => {
     // Review of the first cut: these led with "Add N symbols" and the AI's rows were gone.
     for (const rootQuery of [
       "how did NVDA do today, and why?", "NEW FORTRESS ENERGY INC", "BANK OF AMERICA", "Hello, world",
-      "palo alto networks", "AAPL MSFT", "what is NFE", "NFE US Equity", "SAP SE SIEMENS AG",
+      "palo alto networks", "AAPL MSFT", "what is NFE", "NFE US Equity", "SAP SE SIEMENS AG", "is NVDA up vs AMD and INTC",
     ]) {
       const { items: rows } = buildRootResultModel(rootOptions({ rootQuery, assist }));
       expect(rows.some((item) => item.id.startsWith("pasted-list:")), rootQuery).toBe(false);

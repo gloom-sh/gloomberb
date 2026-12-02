@@ -53,7 +53,7 @@ bun install -g @gloom-sh/terminal
 
 `npm install -g @gloom-sh/terminal` da çalışır, ancak komut Bun üzerinde çalıştığı için önce [Bun](https://bun.sh) kurun.
 
-Ardından `gloom` komutunu çalıştırın (eski adı olan `gloomberb` de hâlâ çalışır). Apple Silicon üzerinde betik, masaüstü uygulaması Gloom.app'i de kurar. Homebrew, Windows masaüstü yükleyicisi ve manuel indirmeler [kurulum kılavuzunda](docs/installation.md) yer almaktadır.
+Ardından `gloom` komutunu çalıştırın (eski adı olan `gloomberb` de hâlâ çalışır, Windows PowerShell kurulumu dışında). Apple Silicon üzerinde betik, masaüstü uygulaması Gloom.app'i de kurar. Homebrew, Windows masaüstü yükleyicisi ve manuel indirmeler [kurulum kılavuzunda](docs/installation.md) yer almaktadır.
 
 Grafikler Ghostty, Kitty ve WezTerm gibi Kitty uyumlu terminallerde görsel olarak, diğerlerinde ise metin olarak çizilir.
 

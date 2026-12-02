@@ -32,12 +32,14 @@ export interface FeedDataTableItem {
   /** What an export writes for the title when it differs from the text: its days in ISO where the text puts them first. */
   titleValue?: string;
   timestamp?: Date | string | null;
+  timestampDisplay?: { text: string; value: string };
   detailTitle?: string;
   /** Short lines over the text; the terminal's form of the facts when both are given. */
   detailMeta?: string[];
   /** Label and value pairs the desktop and the web show as a block over the text. */
   detailFacts?: DetailFact[];
   detailBody?: string | null;
+  detailBodyFormat?: "text" | "markdown";
   detailNote?: string | null;
 }
 
@@ -321,7 +323,9 @@ export function FeedDataTableStackView({
     switch (column.id) {
       case "time":
         return {
-          text: row.item.timestamp ? (timeColumn ? timeColumn.format(row.item.timestamp) : formatTimeAgo(row.item.timestamp)) : "",
+          ...(row.item.timestampDisplay ?? {
+            text: row.item.timestamp ? (timeColumn ? timeColumn.format(row.item.timestamp) : formatTimeAgo(row.item.timestamp)) : "",
+          }),
           color: colors.textDim,
         };
       case "source":
@@ -353,6 +357,7 @@ export function FeedDataTableStackView({
       meta={openItem.detailMeta}
       facts={openItem.detailFacts}
       body={openItem.detailBody}
+      bodyFormat={openItem.detailBodyFormat ?? "text"}
       note={openItem.detailNote}
     />
   ) : (

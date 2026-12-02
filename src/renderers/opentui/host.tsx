@@ -26,6 +26,21 @@ export { useKeyboard, useTerminalDimensions };
 
 const terminalMedia = createTerminalMediaReaper({ stateFile: terminalMediaStateFile() });
 
+/**
+ * Frames a second while something follows the pointer: what the fastest
+ * common displays show. The renderer otherwise starts a frame no sooner than
+ * a sixtieth of a second after the last, and a pointer report that comes just
+ * after one waits all of it, though a frame takes a few ms to draw: what is
+ * dragged trails the pointer by a frame, and at a hand's speed moves two or
+ * three cells at a time. Over SSH every frame crosses the network, and twice
+ * the frames is twice the bytes, so the usual pace stays.
+ */
+const POINTER_FRAME_RATE = 120;
+
+function isRemoteSession(env: NodeJS.ProcessEnv = process.env): boolean {
+  return [env.SSH_CONNECTION, env.SSH_CLIENT, env.SSH_TTY].some((value) => (value ?? "").trim() !== "");
+}
+
 export interface OpenTuiHost {
   renderer: CliRenderer;
   rendererHost: RendererHost;
@@ -151,6 +166,9 @@ export async function createOpenTuiHost(): Promise<OpenTuiHost> {
   installMarketDataFrameDriver(withLoadPacing(createTimerFrameDriver(TERMINAL_DATA_FRAME_INTERVAL_MS)));
   const stopInteractionPerformanceRecorder = installInteractionPerformanceRecorder(renderer);
   renderer.once("destroy", stopInteractionPerformanceRecorder);
+  // What is following the pointer now, and the pace to go back to when nothing is.
+  let pointerFollowers = 0;
+  let restingMaxFps: number | null = null;
 
   const rendererHost: RendererHost = {
     requestExit: () => renderer.destroy(),
@@ -276,6 +294,23 @@ export async function createOpenTuiHost(): Promise<OpenTuiHost> {
       if (typeof capture === "function") {
         capture.call(renderer, renderable);
       }
+    },
+    followPointer() {
+      if (pointerFollowers === 0 && !isRemoteSession() && renderer.maxFps < POINTER_FRAME_RATE) {
+        restingMaxFps = renderer.maxFps;
+        renderer.maxFps = POINTER_FRAME_RATE;
+      }
+      pointerFollowers += 1;
+      let following = true;
+      return () => {
+        if (!following) return;
+        following = false;
+        pointerFollowers -= 1;
+        if (pointerFollowers === 0 && restingMaxFps !== null) {
+          renderer.maxFps = restingMaxFps;
+          restingMaxFps = null;
+        }
+      };
     },
     write(data) {
       if (renderer.isDestroyed) return false;

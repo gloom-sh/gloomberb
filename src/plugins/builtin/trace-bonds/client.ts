@@ -8,6 +8,7 @@ import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { httpFetch } from "../../../utils/http-transport";
 import { isoDateOrNull, numericOrNull, recordOrNull, textOrNull } from "../../../utils/guards";
 import { logFailure } from "../../../utils/log-failure";
+import { debtIssuingEntity } from "../shared/debt-issuers";
 import { zonedDateKey } from "../../../utils/zoned-date-time";
 
 const ENDPOINT = "https://services-dynarep.ddwa.finra.org/public/reporting/v2/data/group/FixedIncomeMarket/name/corporateAndAgencySecurities";
@@ -89,7 +90,7 @@ function cusipCheckDigit(base: string): number | null {
   return (10 - (sum % 10)) % 10;
 }
 
-export function isCusip(text: string): boolean {
+function isCusip(text: string): boolean {
   return /^[0-9A-Z*@#]{8}\d$/.test(text) && cusipCheckDigit(text) === Number(text[8]);
 }
 
@@ -125,7 +126,7 @@ interface DomainFilter {
 }
 
 /** One request to the tape, and what its rows must be: checked again before they merge, so no filter is taken on trust. */
-export interface BondRequest {
+interface BondRequest {
   filters: CompareFilter[];
   /** The issues asked for by CUSIP, when a company's links name them. */
   domain?: DomainFilter[];
@@ -159,6 +160,27 @@ function rootFilters(root: string): CompareFilter[] {
   ];
 }
 
+/**
+ * Words the tape abbreviates in issuer names, as CUSIP issuer descriptions
+ * write them: CSC Holdings prints as `CSC HLDGS LLC`, Goodyear Tire & Rubber
+ * as `GOODYEAR TIRE & RUBR CO`, General Motors as `GENERAL MTRS CO`.
+ */
+const TAPE_ABBREVIATIONS: Readonly<Record<string, string>> = {
+  HOLDINGS: "HLDGS", HOLDING: "HLDG", CORPORATION: "CORP", COMPANY: "CO", INCORPORATED: "INC", LIMITED: "LTD",
+  INTERNATIONAL: "INTL", FINANCIAL: "FINL", OPERATING: "OPER", RUBBER: "RUBR", MOTOR: "MTR", MOTORS: "MTRS",
+  INDUSTRIES: "INDS", MANAGEMENT: "MGMT", SERVICES: "SVCS", RESOURCES: "RES", BROTHERS: "BROS", PETROLEUM: "PETE",
+};
+
+/**
+ * An issuer name as it was typed and as the tape abbreviates it (`CSC
+ * HOLDINGS` and `CSC HLDGS`), each asked: the tape spells most issuers its
+ * own way, and a few as written.
+ */
+function tapeNameSpellings(name: string): string[] {
+  const abbreviated = name.replace(/[.,]/g, "").split(" ").map((word) => TAPE_ABBREVIATIONS[word] ?? word).join(" ");
+  return abbreviated === name ? [name] : [name, abbreviated];
+}
+
 /** One or two letters start too many names (`GE` starts GENERAL MOTORS and GEORGIA POWER), so they are a first word. */
 function nameFilter(name: string): CompareFilter {
   return { fieldName: "issuerName", compareType: "BEGINS_WITH", fieldValue: name.length < 3 ? `${name} ` : name };
@@ -176,15 +198,16 @@ function unmatured(bond: Pick<CorporateBond, "maturityDate">, today: string): bo
  * take the page; a filter on the date also drops perpetuals, which have
  * none, so each is asked twice, once for each.
  */
-export function bondTapeRequests(query: BondQuery | null, today: string): BondRequest[] {
+function bondTapeRequests(query: BondQuery | null, today: string): BondRequest[] {
   if (!query) return [{ filters: [TRADED], accepts: anyBond }];
   if (query.kind === "cusip") {
     return [{ filters: [{ fieldName: "cusip", compareType: "EQUAL", fieldValue: query.cusip }, TRADED], accepts: anyBond }];
   }
   const live = (bond: CorporateBond) => unmatured(bond, today);
-  const name = nameFilter(query.name);
   const terms: Array<{ filters: CompareFilter[]; accepts: (bond: CorporateBond) => boolean }> = [
-    { filters: [name], accepts: (bond) => live(bond) && bond.issuerName.toUpperCase().startsWith(name.fieldValue!) },
+    ...tapeNameSpellings(query.name).map(nameFilter).map((name) => ({
+      filters: [name], accepts: (bond: CorporateBond) => live(bond) && bond.issuerName.toUpperCase().startsWith(name.fieldValue!),
+    })),
     ...(query.root ? [{ filters: rootFilters(query.root), accepts: (bond: CorporateBond) => live(bond) && issueOfRoot(bond, query.root!) }] : []),
   ];
   return terms.flatMap(({ filters, accepts }) => [
@@ -446,11 +469,12 @@ async function askTape(token: string, requests: readonly BondRequest[], signal: 
  * A company's name as the tape spells its issuers: upper case, without its
  * legal form, a closing "Holdings" (the tape writes `HLDGS`) or periods.
  * `Cumulus Media Inc.` is `CUMULUS MEDIA`, which starts `CUMULUS MEDIA NEW
- * HLDGS INC`. Null for a name with nothing left.
+ * HLDGS INC`. Null for a name with nothing left. A debt issuer's own name
+ * keeps its "Holdings" (`keepHoldings`): `CSC HOLDINGS`, asked as `CSC HLDGS` too.
  */
-export function tapeIssuerName(company: string): string | null {
-  const name = shortCompanyName(company).toUpperCase().replace(/[.,]/g, "").replace(/\s+/g, " ")
-    .replace(/ HOLDINGS?$/, "").slice(0, MAX_QUERY_LENGTH).trim();
+function tapeIssuerName(company: string, { keepHoldings = false } = {}): string | null {
+  const spelled = shortCompanyName(company).toUpperCase().replace(/[.,]/g, "").replace(/\s+/g, " ");
+  const name = (keepHoldings ? spelled : spelled.replace(/ HOLDINGS?$/, "")).slice(0, MAX_QUERY_LENGTH).trim();
   return name.length >= 2 ? name : null;
 }
 
@@ -506,6 +530,8 @@ export interface BondIssuer {
   name: string;
   /** Its bonds were asked by the CUSIPs linked to the company, not by name. */
   linked?: true;
+  /** The company is the entity that issues the ticker's debt (OPTU's CSC Holdings), not one its quote was read as. */
+  issuing?: true;
 }
 
 export interface BondTape {
@@ -571,6 +597,18 @@ export async function fetchBondTape(input: string, options: BondTapeOptions = {}
       }
     }
   }
+  // A ticker whose debt another entity issues (OPTU's is CSC Holdings'): that entity's bonds, as CDS reads its swaps.
+  const entity = !issuer && first.bonds.length === 0 && query?.kind === "issuer" && query.ticker
+    ? debtIssuingEntity(parsePublicTickerKey(query.ticker).symbol) : null;
+  const entityName = entity ? tapeIssuerName(entity, { keepHoldings: true }) : null;
+  if (entity && entityName) {
+    const found = await askTape(token, bondTapeRequests({ kind: "issuer", text: entityName, name: entityName, root: null, ticker: null }, today), deadline)
+      .catch((error: unknown) => ({ bonds: [], truncated: false, failures: [errorMessage(error)] }));
+    if (found.bonds.length > 0) {
+      issuer = { company: entity, name: tapeNameSpellings(entityName).at(-1)!, issuing: true };
+      answer = { ...found, failures: [...new Set([...first.failures, ...found.failures])] };
+    }
+  }
   if (!issuer && first.bonds.length === 0 && query?.kind === "issuer" && query.ticker && options.companyName) {
     const company = await options.companyName(query.ticker).catch((error: unknown) => {
       options.signal?.throwIfAborted();
@@ -609,13 +647,14 @@ export function noPrintsText(query: BondQuery, tradeDate: string | null, issuer:
 
 /**
  * What a ticker read as its company says: `Showing bonds for CUMULUS MEDIA
- * (Cumulus Media Inc.): none trade under CMLSQ.`, and `Showing the bonds
- * linked to PING AN INSURANCE.` when its links named them.
+ * (Cumulus Media Inc.): none trade under CMLSQ.`, `Showing the bonds
+ * linked to PING AN INSURANCE.` when its links named them, and `Showing the
+ * bonds of CSC Holdings, LLC, which issues OPTU's debt.` for a known issuer.
  */
 export function issuerFallbackText(query: BondQuery, issuer: BondIssuer): string {
-  return issuer.linked
-    ? `Showing the bonds linked to ${issuer.company}.`
-    : `Showing bonds for ${issuer.name} (${issuer.company}): none trade under ${query.text}.`;
+  if (issuer.linked) return `Showing the bonds linked to ${issuer.company}.`;
+  if (issuer.issuing) return `Showing the bonds of ${issuer.company}, which issues ${query.text}'s debt.`;
+  return `Showing bonds for ${issuer.name} (${issuer.company}): none trade under ${query.text}.`;
 }
 
 /** A query that matched more issues than one page holds. */

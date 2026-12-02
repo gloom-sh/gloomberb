@@ -23,7 +23,7 @@ const POSITION_COLUMN_GAP = 1;
 const ACCOUNT_MIN_WIDTH = 8;
 
 interface PositionColumn {
-  key: keyof Omit<PositionTableRow, "pnlValue" | "pnlBasis" | "quantityUnit">;
+  key: keyof Omit<PositionTableRow, "pnlValue" | "pnlBasis" | "quantityUnit" | "compact">;
   label: string;
   width: number;
   align?: "left" | "right";
@@ -216,7 +216,7 @@ const undatedInWords = (part: string) => part === QUOTE_BOOK_UNDATED ? t("not da
  * - A clock that would touch its label (`TimeThu 26 Nov 00:59 UTC`, in a book
  *   24 cells wide) gives up its weekday before it wraps.
  */
-export function quoteBookTimeLines(parts: readonly string[], shortParts: readonly string[], width: number): { clockLines: string[]; contextLines: string[] } {
+function quoteBookTimeLines(parts: readonly string[], shortParts: readonly string[], width: number): { clockLines: string[]; contextLines: string[] } {
   const [clock, ...context] = parts;
   if (!clock) return { clockLines: [], contextLines: [] };
   // The label, and a blank after it.
@@ -244,9 +244,6 @@ export function QuoteBook({ quote, assetCategory, width, desktopWidth }: {
   const priceOptions = liveQuoteFormatOptions(quote, quote.currency, assetCategory);
   const bidPrice = quote.bid != null ? formatMarketPriceWithCurrency(quote.bid, quote.currency, priceOptions) : MISSING_VALUE;
   const askPrice = quote.ask != null ? formatMarketPriceWithCurrency(quote.ask, quote.currency, priceOptions) : MISSING_VALUE;
-  // A coin's book is sized in fractions (0.0412 x $61,606.17), which whole-share rounding would show as 0.
-  const bidText = quote.bidSize != null && quote.bidSize > 0 ? `${formatTradeSize(quote.bidSize)} x ${bidPrice}` : bidPrice;
-  const askText = quote.askSize != null && quote.askSize > 0 ? `${formatTradeSize(quote.askSize)} x ${askPrice}` : askPrice;
   let spreadText = MISSING_VALUE;
   // A crossed book (a closing auction's last bid above its ask, Tencent's HK$430.80 / HK$430.40) has no spread to show.
   if (quote.bid != null && quote.ask != null && quote.ask >= quote.bid) {
@@ -263,6 +260,18 @@ export function QuoteBook({ quote, assetCategory, width, desktopWidth }: {
     width,
   );
   const row = (label: string, value: string, color: string): ColumnGridCell[] => [{ text: label, color: colors.textDim }, { text: value, color }];
+  const bookRows = (label: string, price: string, size: number | undefined): ColumnGridCell[][] => {
+    const room = Math.max(1, width - BOOK_LABEL_WIDTH);
+    const quantity = price !== MISSING_VALUE && size != null && size > 0 ? formatTradeSize(size) : null;
+    const combined = quantity ? `${quantity} x ${price}` : price;
+    if (displayWidth(combined) <= room) return [row(label, combined, colors.textBright)];
+    const compact = quantity ? `${formatTradeSize(size, { compact: true })} x ${price}` : null;
+    if (compact && displayWidth(compact) <= room) return [row(label, compact, colors.textBright)];
+    return [
+      ...wrapTextLines(price, room).map((line, index) => row(index === 0 ? label : "", line, colors.textBright)),
+      ...(quantity ? wrapTextLines(`x ${quantity}`, room).map((line) => row("", line, colors.textDim)) : []),
+    ];
+  };
   return (
     <Box flexDirection="column" width={nativePaneChrome ? undefined : width} flexShrink={0} style={nativePaneChrome ? { width: desktopWidth } : undefined}>
       <ColumnGrid
@@ -271,8 +280,8 @@ export function QuoteBook({ quote, assetCategory, width, desktopWidth }: {
         role="quote-book"
         rows={[
           // Neutral: a red ask would read as a loss.
-          row(t("Bid"), bidText, colors.textBright),
-          row(t("Ask"), askText, colors.textBright),
+          ...bookRows(t("Bid"), bidPrice, quote.bidSize),
+          ...bookRows(t("Ask"), askPrice, quote.askSize),
           row(t("Spr"), spreadText, colors.textDim),
           ...clockLines.map((line, index) => row(index === 0 ? t("Time") : "", line, colors.textDim)),
         ]}
@@ -380,6 +389,37 @@ export function FunctionLinkRow({ link, onOpen }: { link: OverviewFunctionLink; 
   return <ActionRow label={label} onPress={() => onOpen(link)} />;
 }
 
+function fundamentalsGridWidths(width: number, columns?: number): number[] {
+  const columnCount = columns ?? fundamentalsGridColumns(width);
+  const availableWidth = width - STAT_COLUMN_GAP * (columnCount - 1);
+  const baseColWidth = Math.floor(availableWidth / columnCount);
+  const extraWidth = availableWidth - baseColWidth * columnCount;
+  return Array.from({ length: columnCount }, (_, index) => baseColWidth + (index === columnCount - 1 ? extraWidth : 0));
+}
+
+/** The detail a field of the grid shows in a column that wide: the first of its forms with room, else none (""). */
+function shownStatDetail(field: StatField, colWidth: number, nativePaneChrome: boolean): string {
+  const valueWidth = Math.max(1, colWidth - gridLabelWidth(colWidth));
+  // A long value (an industry, a SIC title) is cut from the end, never from the label side:
+  // ColumnGridPair cuts it, and its detail, in cells or by CSS. This is the room the cut value leaves.
+  const valueCells = nativePaneChrome ? Math.min(displayWidth(field.value), valueWidth) : displayWidth(truncateToDisplayWidth(field.value, valueWidth));
+  const detailRoom = valueWidth - valueCells - 1;
+  const details = typeof field.detail === "string" ? [field.detail] : field.detail ?? [];
+  // A cut "in 4..." misleads; a title cut to "Semicond..." still names it.
+  return details.find((text) => displayWidth(text) <= detailRoom)
+    ?? (field.clipDetail && details[0] && detailRoom >= 4 ? nativePaneChrome ? details[0] : truncateToDisplayWidth(details[0], detailRoom) : "");
+}
+
+/**
+ * Whether the grid at that width shows any field's base-currency figure (`convertedDetail`): the rate note
+ * that explains it is said only then, never under a pane whose cells are too narrow to show one.
+ */
+export function fundamentalsGridShowsConverted(fields: readonly StatField[], width: number, nativePaneChrome: boolean, columns?: number): boolean {
+  const colWidths = fundamentalsGridWidths(width, columns);
+  return fields.some((field, index) => field.convertedDetail === true
+    && shownStatDetail(field, colWidths[index % colWidths.length]!, nativePaneChrome) !== "");
+}
+
 export function FundamentalsGrid({
   fields,
   width,
@@ -397,11 +437,9 @@ export function FundamentalsGrid({
   onOpenListing?: (ticker: string) => void;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
-  const columnCount = columns ?? fundamentalsGridColumns(width);
-  const availableWidth = width - STAT_COLUMN_GAP * (columnCount - 1);
-  const baseColWidth = Math.floor(availableWidth / columnCount);
-  const extraWidth = availableWidth - baseColWidth * columnCount;
-  const colWidths = Array.from({ length: columnCount }, (_, index) => baseColWidth + (index === columnCount - 1 ? extraWidth : 0));
+  const colWidths = fundamentalsGridWidths(width, columns);
+  const columnCount = colWidths.length;
+  const baseColWidth = colWidths[0]!;
   // Equal columns on the desktop too, sharing the pane's width there.
   // A column never gets narrower than its labels, so a label cannot reach the next column.
   const gridColumns: ColumnGridColumn[] = colWidths.map((colWidth, index) => ({
@@ -416,15 +454,7 @@ export function FundamentalsGrid({
       if (!field) return null;
       const colWidth = colWidths[offset] ?? baseColWidth;
       const labelWidth = gridLabelWidth(colWidth);
-      const valueWidth = Math.max(1, colWidth - labelWidth);
-      // A long value (an industry, a SIC title) is cut from the end, never from the label side:
-      // ColumnGridPair cuts it, and its detail, in cells or by CSS. This is the room the cut value leaves.
-      const valueCells = nativePaneChrome ? Math.min(displayWidth(field.value), valueWidth) : displayWidth(truncateToDisplayWidth(field.value, valueWidth));
-      const detailRoom = valueWidth - valueCells - 1;
-      const details = typeof field.detail === "string" ? [field.detail] : field.detail ?? [];
-      // A cut "in 4..." misleads; a title cut to "Semicond..." still names it.
-      const detail = details.find((text) => displayWidth(text) <= detailRoom)
-        ?? (field.clipDetail && details[0] && detailRoom >= 4 ? nativePaneChrome ? details[0] : truncateToDisplayWidth(details[0], detailRoom) : "");
+      const detail = shownStatDetail(field, colWidth, nativePaneChrome === true);
       const content = (
         <ColumnGridPair
           label={t(field.label)}
@@ -469,18 +499,31 @@ const POSITION_COLUMNS: readonly PositionColumn[] = [
   { key: "ret", label: "Ret", width: 7, align: "right", color: (row) => priceColor(row.pnlValue ?? 0), minPaneWidth: 84 },
 ];
 
-function createPositionColumns(width: number, hasFaceQuantity: boolean): PositionColumn[] {
-  const columns = POSITION_COLUMNS.filter((column) => width >= (column.minPaneWidth ?? 0)).map((column) => ({
-    ...column, width: column.key === "qty" && hasFaceQuantity ? 11 : column.width,
+/**
+ * The positions table's columns at `width`: each figure as wide as its widest
+ * cell, so `45,000 sh` and `NGN1,323.00` read whole, as the header prints the
+ * price, while the account keeps its least; else the narrow table's fixed
+ * widths, with Avg and Mark fitted to them (`compact`). The account takes what
+ * the figures leave.
+ */
+export function createPositionColumns(width: number, rows: readonly PositionTableRow[]): { columns: PositionColumn[]; compact: boolean } {
+  const face = rows.some((row) => row.quantityUnit === "face");
+  const narrow = POSITION_COLUMNS.filter((column) => width >= (column.minPaneWidth ?? 0)).map((column) => ({
+    ...column, width: column.key === "qty" && face ? 11 : column.width,
   }));
-  const fixedWidth = columns.reduce((sum, column) => sum + column.width, 0) + POSITION_COLUMN_GAP * (columns.length - 1);
-  const accountColumn = columns[0]!;
-  accountColumn.width = Math.max(ACCOUNT_MIN_WIDTH, width - fixedWidth);
-  return columns;
+  const whole = narrow.map((column) => column.key === "account" ? column : {
+    ...column, width: Math.max(column.width, displayWidth(t(column.label)), ...rows.map((row) => displayWidth(row[column.key]))),
+  });
+  const fixedWidth = (columns: readonly PositionColumn[]) => columns.slice(1).reduce((sum, column) => sum + column.width, 0)
+    + POSITION_COLUMN_GAP * (columns.length - 1);
+  const compact = fixedWidth(whole) + ACCOUNT_MIN_WIDTH > width;
+  const columns = compact ? narrow : whole;
+  columns[0] = { ...columns[0]!, width: Math.max(ACCOUNT_MIN_WIDTH, width - fixedWidth(columns)) };
+  return { columns, compact };
 }
 
 export function PositionTable({ rows, width }: { rows: PositionTableRow[]; width: number }) {
-  const columns = createPositionColumns(width, rows.some(row => row.quantityUnit === "face"));
+  const { columns, compact } = createPositionColumns(width, rows);
   const pnlLabel = portfolioPnlLabel(rows.map((row) => row.pnlBasis));
   const gridColumns: ColumnGridColumn[] = columns.map((column, index) => ({
     width: column.width,
@@ -494,7 +537,7 @@ export function PositionTable({ rows, width }: { rows: PositionTableRow[]; width
     color: colors.textDim,
   }));
   const body = rows.map((row): ColumnGridCell[] => columns.map((column) => ({
-    text: row[column.key],
+    text: compact && (column.key === "avg" || column.key === "mark") ? row.compact[column.key] : row[column.key],
     color: column.color?.(row) ?? (column.key === "account" ? colors.textBright : colors.text),
   })));
 

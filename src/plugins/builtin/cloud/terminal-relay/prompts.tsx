@@ -7,25 +7,18 @@ import { t, tf } from "../../../../i18n";
 import { RemoteUiScope } from "../../../../remote/semantic-tree";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { type DialogApi, type PromptContext, useDialogKeyboard } from "../../../../ui/dialog";
-import { isPlainKey } from "../../../../utils/keyboard";
 import type { AssistantDecision } from "./grants";
 import { CONFIRM_WINDOW_MS, type ApprovalAnswer, type ConfirmationAnswer, type RelayCaller, type RelayPrompts } from "./engine";
 import { RELAY_PROMPT_SCOPE } from "./policy";
+import { APPROVAL_KEYS, CONFIRMATION_KEYS, KEY_GRACE_MS, relayPromptKeyAnswer } from "./prompt-keys";
 import type { CallSummary } from "./summary";
 import { logFailure } from "../../../../utils/log-failure";
 
 const WIDTH = 56;
-/** Keys typed just before a prompt appeared do not answer it. */
-const KEY_GRACE_MS = 600;
 
 /** A fixed width in the terminal; on the desktop and the web, up to it, so a phone fits. */
 function usePromptWidth(): { width: number | string; maxWidth?: number } {
   return useUiHost().kind === "opentui" ? { width: WIDTH } : { width: "100%", maxWidth: WIDTH };
-}
-
-function useKeyGrace(graceMs: number): () => boolean {
-  const openedAt = useRef(Date.now());
-  return useCallback(() => Date.now() - openedAt.current >= graceMs, [graceMs]);
 }
 
 /**
@@ -62,13 +55,14 @@ interface PromptProps {
   keyGraceMs?: number;
 }
 
-function RelayPromptFrame({
+function RelayPromptFrame<A extends string>({
   title,
   footer,
   signal,
   keyGraceMs = KEY_GRACE_MS,
+  keys,
+  onAnswer,
   onDeny,
-  onKey,
   actions,
   actionHints,
   children,
@@ -77,23 +71,23 @@ function RelayPromptFrame({
   footer: string;
   signal: AbortSignal;
   keyGraceMs?: number;
+  /** The keys that answer it besides Esc, `n` and `d`, which deny (relayPromptKeyAnswer). */
+  keys: Readonly<Record<string, A>>;
+  onAnswer: (answer: A) => void;
   onDeny: () => void;
-  onKey: (event: Parameters<Parameters<typeof useDialogKeyboard>[0]>[0]) => void;
   actions: ReactNode;
   actionHints?: { note: string };
   children: ReactNode;
 }) {
   const size = usePromptWidth();
-  const keysReady = useKeyGrace(keyGraceMs);
+  const openedAt = useRef(Date.now());
   useCloseOnAbort(signal, onDeny);
   useDialogKeyboard((event) => {
     event.stopPropagation();
     event.preventDefault();
-    if (event.name === "escape" || isPlainKey(event, "n", "d")) {
-      onDeny();
-      return;
-    }
-    if (keysReady()) onKey(event);
+    const answer = relayPromptKeyAnswer(keys, event, Date.now() - openedAt.current, keyGraceMs);
+    if (answer === "deny") onDeny();
+    else if (answer !== null) onAnswer(answer as A);
   }, { allowEditable: true });
 
   return (
@@ -110,7 +104,7 @@ function RelayPromptFrame({
 }
 
 /** First time an assistant asks to drive this terminal. */
-export function AssistantApprovalDialog({
+function AssistantApprovalDialog({
   resolve,
   caller,
   signal,
@@ -124,11 +118,9 @@ export function AssistantApprovalDialog({
       footer={t("S this session · A always · N or Esc deny")}
       signal={signal}
       keyGraceMs={keyGraceMs}
+      keys={APPROVAL_KEYS}
+      onAnswer={resolve}
       onDeny={deny}
-      onKey={(event) => {
-        if (isPlainKey(event, "s")) resolve("session");
-        else if (isPlainKey(event, "a")) resolve("always");
-      }}
       actions={(
         <>
           <Button label={t("Allow for this session")} variant="primary" desktopShortcut="s" onPress={() => resolve("session")} />
@@ -148,11 +140,8 @@ export function AssistantApprovalDialog({
   );
 }
 
-/**
- * Every call that can reach an outside service. There is no "always" here,
- * and only `y` allows: `a` means "always" in the approval prompt.
- */
-export function CallConfirmationDialog({
+/** Every call that can reach an outside service; its keys are CONFIRMATION_KEYS. */
+function CallConfirmationDialog({
   resolve,
   caller,
   summary,
@@ -171,8 +160,9 @@ export function CallConfirmationDialog({
       footer={tf("Y allow · N or Esc deny · denied after {seconds} s", { seconds: Math.round(CONFIRM_WINDOW_MS / 1_000) })}
       signal={signal}
       keyGraceMs={keyGraceMs}
+      keys={CONFIRMATION_KEYS}
+      onAnswer={resolve}
       onDeny={deny}
-      onKey={(event) => { if (isPlainKey(event, "y")) resolve("allow"); }}
       actionHints={{ note: tf("Denied in {seconds} s", { seconds: secondsLeft }) }}
       actions={(
         <>

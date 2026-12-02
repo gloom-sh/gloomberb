@@ -13,7 +13,15 @@ import {
 import { tickerSelectionFromSearchResult } from "./selection";
 import { normalizeTickerSymbol } from "./search/ranking";
 import type { TickerOpenTarget } from "./search/types";
-import { isSharedExchangeCode, parsePublicTickerKey, typedExchangeCode } from "../utils/exchanges";
+import {
+  canonicalExchange,
+  canonicalTickerKey,
+  isSharedExchangeCode,
+  isUsListingExchange,
+  parsePublicTickerKey,
+  publicTickerKey,
+  typedExchangeCode,
+} from "../utils/exchanges";
 import { getListingSymbol, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { settleTypedListingKey } from "./listing-venues";
 import { isProviderBusy, type ProviderBusyError } from "../sources/provider-errors";
@@ -29,6 +37,30 @@ export function tickerOpenFailureMessage(symbol: string): string {
   return `Could not open ${symbol}: no quote or listing found.`;
 }
 
+/** Whether a saved row is a listing on `venue` (canonical). The US venues share one namespace: any of them is the US line. */
+function rowOnVenue(row: TickerRecord, venue: string): boolean {
+  const saved = canonicalExchange(row.metadata.exchange || parsePublicTickerKey(row.metadata.ticker).exchange);
+  return saved === venue || (isUsListingExchange(saved) && isUsListingExchange(venue));
+}
+
+/**
+ * The saved row of the listing a list row, a holding or a badge shows under
+ * `key` on `exchange`: the row saved under the key, the bare symbol or the
+ * venue's key (AAA, AAA:ASX) that is a listing on that venue. Null when none
+ * is, and the key reads as typed.
+ */
+export function savedListingRow(key: string, exchange: string, tickers: ReadonlyMap<string, TickerRecord>): TickerRecord | null {
+  const typed = key.trim().toUpperCase();
+  const { symbol, exchange: keyVenue } = parsePublicTickerKey(typed);
+  // A venue in the key wins over the one beside it, as `canonicalTickerKey` reads them.
+  const venue = keyVenue ?? canonicalExchange(exchange);
+  for (const candidate of new Set([typed, symbol, publicTickerKey(symbol, venue), canonicalTickerKey(symbol, venue)])) {
+    const row = tickers.get(candidate);
+    if (row && rowOnVenue(row, venue)) return row;
+  }
+  return null;
+}
+
 export async function resolveTickerOpenTarget({
   query,
   tickers,
@@ -36,6 +68,7 @@ export async function resolveTickerOpenTarget({
   tickerRepository,
   searchContext,
   publicOnly = false,
+  exchange,
 }: {
   query: string;
   tickers: ReadonlyMap<string, TickerRecord>;
@@ -43,14 +76,23 @@ export async function resolveTickerOpenTarget({
   tickerRepository: AppTickerRepositoryPort;
   searchContext?: SearchRequestContext;
   publicOnly?: boolean;
+  /**
+   * The venue of the listing the caller shows under `query` (a list row's, a
+   * holding's, a badge's): its saved row opens as it is (`savedListingRow`).
+   */
+  exchange?: string;
 }): Promise<TickerOpenTarget | null> {
   const typed = normalizeTickerInput(null, query);
   if (!typed) return null;
+  // What a row shows is what it opens: a bare key saved for a listing abroad (AAA on ASX) is that
+  // listing, never the US one the same bare symbol typed in the command bar means.
+  const shown = exchange !== undefined ? savedListingRow(query, exchange, tickers) : null;
+  if (shown && publicOnly) return { symbol: shown.metadata.ticker, ticker: shown, created: false };
   // A code that names several venues (7203:TSE, from a link, a chat message or
   // the command bar) opens the one its symbol trades on, under that listing's
   // own key (7203:JPX), as every command reads it. A symbol on several of them
   // is a choice; one nothing could read is left to search.
-  const symbol = (await settleTypedListingKey(typed, {
+  const symbol = (await settleTypedListingKey(shown?.metadata.ticker ?? typed, {
     store: { loadTicker: (key) => tickerRepository.loadTicker(key), loadAllTickers: async () => [...tickers.values()] },
     dataProvider,
   })).toUpperCase();
@@ -67,6 +109,7 @@ export async function resolveTickerOpenTarget({
       tickers,
       dataProvider,
       searchContext,
+      savedRow: !!shown && symbol === shown.metadata.ticker.toUpperCase(),
     });
   } catch (error) {
     if (error instanceof AmbiguousTickerError) throw error;

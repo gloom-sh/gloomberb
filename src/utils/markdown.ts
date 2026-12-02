@@ -30,10 +30,11 @@ export interface InlineMarkdownOptions {
 // opens before a character and closes after one, so "2 * 3 * 4" is
 // arithmetic, and an underscore inside a word (snake_case, a_b_c) is not one.
 // An italic span may hold a bold one ("*covers **96%** of value*").
+const BARE_ADDRESS = String.raw`\b(?:https?:\/\/|www\.)[^\s<>"']+`;
 const INLINE_RE = new RegExp([
   String.raw`\\(?<escaped>[\\` + "`" + String.raw`*_~#>[\]()-])`,
   String.raw`(?<!!)\[(?<linkLabel>(?:\\.|[^[\]\\])+)\]\((?<linkHref>(?:[^()\s]|\([^()\s]*\))+)\)`,
-  String.raw`(?<url>\b(?:https?:\/\/|www\.)[^\s<>"']+)`,
+  `(?<url>${BARE_ADDRESS})`,
   "(?<!`)(?<ticks>`{1,3})(?!`)(?<code>[^`]|[^`].*?[^`])\\k<ticks>(?!`)",
   String.raw`\*\*(?![\s*])(?<bold>[^*]+?)(?<!\s)\*\*`,
   String.raw`(?<!\*)\*(?![\s*])(?<italic>(?:[^*]|\*\*[^*]+\*\*)+?)(?<!\s)\*(?!\*)`,
@@ -105,6 +106,43 @@ function isPlain(segment: MarkdownSegment): boolean {
 }
 
 export const MARKDOWN_HEADING_RE = /^(#{1,3})\s+(.+)$/;
+
+/**
+ * A bare address as escaping leaves it: up to a `|` too, where a table row
+ * would cut it into cells and the rest would read as markdown of its own.
+ */
+const ADDRESS_UP_TO_CELL = new RegExp(String.raw`\b(?:https?:\/\/|www\.)[^\s<>"'|]+`, "gi");
+
+/** Each of `marks` escaped, except inside a bare address, which the parser reads whole, as written. */
+function escapeOutsideAddresses(text: string, marks: RegExp): string {
+  let escaped = "";
+  let cursor = 0;
+  for (const address of text.matchAll(ADDRESS_UP_TO_CELL)) {
+    escaped += text.slice(cursor, address.index).replace(marks, "\\$&") + address[0];
+    cursor = address.index + address[0].length;
+  }
+  return escaped + text.slice(cursor).replace(marks, "\\$&");
+}
+
+/**
+ * Text from outside the app (a filing, its translation, its summary) set into
+ * markdown: it opens no link or code of its own, and a heading in it reads as
+ * a bold line, so it cannot pass for a heading of the text around it. Its
+ * stars, underscores and tildes read as written too, unless `styles` keeps
+ * them as marks (text written in markdown). List items keep their shape.
+ */
+export function escapeMarkdown(text: string, { styles = false }: { styles?: boolean } = {}): string {
+  // Every bracket, backtick and backslash, in an address too, so none opens a
+  // link or code wherever a mark, an address or a table cell starts and ends.
+  // An address with one in it shows the escape.
+  const escaped = text.replace(/[\\`[\]]/g, "\\$&");
+  return (styles ? escaped : escapeOutsideAddresses(escaped, /[*_~]/g)).split("\n").map((line) => {
+    const heading = line.match(MARKDOWN_HEADING_RE)?.[2]?.trim();
+    if (heading === undefined) return line;
+    // Bold cannot hold a star, so a heading with one keeps its marks, escaped, as plain text.
+    return heading && !heading.includes("*") ? `**${heading}**` : `\\${line}`;
+  }).join("\n");
+}
 
 const LIST_ITEM_RE = /^(\s*)([-*]|\d+\.)\s(.*)$/;
 

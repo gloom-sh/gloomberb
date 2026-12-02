@@ -15,11 +15,14 @@ import { Box, type ScrollBoxRenderable } from "../../../ui";
 import { nextHeaderSort, type SortPreference } from "../../../utils/sort-values";
 import { stopSearchFocusNavigation } from "../../../utils/search-focus-navigation";
 import { useSearchFocusUp } from "../../../components/input-search-bar";
+import { fitTickerColumn, tickerCells } from "../shared/column-fit";
+import { RemoteUiShownScope } from "../../../remote/semantic-tree";
 import { useMembersMenu, type MemberList } from "../shared/members-menu";
 import { cachedChanges, cachedFunds, cachedMembers, cachedStockFunds, loadChanges, loadFunds, loadMembers, loadStockFunds } from "./client";
 import { canonicalFund, changeColumns, changeLabel, changeReason, coverageText, coveredFund, decimal, DEFAULT_SORT, holdingsBasisText, holdingsCaveats, indexNotCoveredMessage, isTab,
   type MemberIndex, memberColumns, memberIndex, memberRows, membersFeed, membersTitle, noStockFundsMessage, percent, stockFundAsOf, stockFundAsOfFits, stockFundColumns, stockFundRows, stockListingInput, TABS,
-  type MembersTab } from "./model";
+  type MembersTab, unresolvedText } from "./model";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 type ViewProps = Pick<PaneProps, "width" | "height" | "focused"> & { fund: string; active: boolean };
 const rowKey = (row: SectionedRow<FundMember>) => row.key;
@@ -38,7 +41,9 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
   const search = useQueryBarSearch();
   const movers = tab === "movers";
   const rows = useMemo(() => memberRows(data?.members ?? [], tab, query, sort), [data, tab, query, sort]);
-  const columns = useMemo(() => memberColumns(width, movers), [width, movers]);
+  // The fund's longest ticker, not the search's: the column keeps its width while the reader types.
+  const tickerRoom = useMemo(() => tickerCells((data?.members ?? []).map((row) => row.symbol)), [data]);
+  const columns = useMemo(() => memberColumns(width, movers, tickerRoom), [width, movers, tickerRoom]);
   // Movers is a ranked slice of the fund, not its members, so the entries stay on the Members tab.
   const memberList = useMemo((): MemberList | null => {
     if (!data || tab !== "members") return null;
@@ -65,16 +70,18 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
     // An N-PORT fund's holdings are a quarter's report: always said, with its date and filing day, never as today's.
     const holdingsText = holdingsBasisText(data);
     const nport = data.basis === "nport";
+    // Today's quotes are not dated, and a full count of priced members says nothing.
+    const today = new Date().toISOString().slice(0, 10);
     return [
-      { id: "coverage", parts: [{ text: coverageText(data.aggregate, width < 60), tone: partial ? "warning" : "muted" }] },
+      ...(partial ? [{ id: "coverage", parts: [{ text: coverageText(data.aggregate, width < 60), tone: "warning" as const }] }] : []),
       // A capture's status line says the quotes' date and delay too; it does not say returns are unavailable.
       ...(data.quotesUnavailable
         ? [{ id: "quote-date", title: `${date ?? "Quote date unavailable"} · ${feedText} · ${holdingsText}`, parts: [{ text: "returns unavailable", tone: "muted" as const }] }]
         : [
-          feed.kind === "live" ? { id: "quote-live", quoteStatus: true, parts: [{ text: "live", tone: "positive" as const }] }
-            : feed.kind === "close" ? { id: "quote-close", title: `${feed.label} · ${holdingsText}`, quoteStatus: true, parts: [{ text: feed.label, tone: "muted" as const }] }
-            : delayedFooterSegment({ id: "quote-delay", detail: "15m delayed", delay: "15m", quoteStatus: true }),
-          ...(date && !dateSaid ? [{ id: "quote-date", title: `${date} · ${feedText} · ${holdingsText}`, quoteStatus: true,
+          ...(feed.kind === "live" ? []
+            : feed.kind === "close" ? feed.date === today ? [] : [{ id: "quote-close", title: `${feed.label} · ${holdingsText}`, quoteStatus: true, parts: [{ text: feed.label, tone: "muted" as const }] }]
+            : [delayedFooterSegment({ id: "quote-delay", detail: "15m delayed", delay: "15m", quoteStatus: true })]),
+          ...(date && !dateSaid && date !== today ? [{ id: "quote-date", title: `${date} · ${feedText} · ${holdingsText}`, quoteStatus: true,
             parts: [{ text: width < 60 && dates.length === 1 ? date.slice(5) : date, tone: "muted" as const }] }] : []),
         ]),
       // A shot keeps an N-PORT fund's (capture): a picture of its rows cannot say they are a quarter's report.
@@ -87,6 +94,8 @@ function Holdings({ fund, tab, width, height, focused, active }: ViewProps & { t
     stale: !!data && (data.stale || resource.data!.stale || !!resource.error), info });
   usePaneNoticeFooter({ registrationId: "members:notices", focused, notices: [
     ...(resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : []),
+    // A holding no ticker matched has no quote at all, which a missing 1D return does not say; first, as a capture prints the first note.
+    ...(data && unresolvedText(data.members) ? [`${unresolvedText(data.members)}: no ticker matches their identifiers, so they have no quote.`] : []),
     ...(data && data.aggregate.fresh1D < data.aggregate.total ? [`Fresh 1D: ${data.aggregate.fresh1D}/${data.aggregate.total} holdings, ${decimal(data.aggregate.coveredWeight * 100, 1)}% of whole-fund weight. Missing returns are excluded.`] : []),
     ...(data ? holdingsCaveats(data, movers) : []),
   ] });
@@ -134,7 +143,7 @@ function Changes({ fund, width, height, focused, active }: ViewProps) {
   usePaneRefreshKey(() => resource.reload(), { focused, enabled: active });
   useExternalLinkFooter({ registrationId: "members:source", focused, url: selectedRow?.url });
   usePaneStatusFooter({ registrationId: "members:changes", loading: !!data && resource.loading, stale: !!data && (data.stale || resource.data!.stale || !!resource.error),
-    info: data?.asOf ? [{ id: "updated", parts: [{ text: `as of ${data.asOf.slice(0, 10)}`, tone: "muted" }] }] : [] });
+    info: [timestampFooterSegment("updated", "as of", data?.asOf?.slice(0, 10))].filter((segment) => segment !== null) });
   usePaneNoticeFooter({ registrationId: "members:changes-notices", focused, notices: resource.error || resource.data?.refreshError ? [resource.error ?? resource.data!.refreshError!] : [] });
   const renderCell = useCallback((row: FundChange, column: DataTableColumn): DataTableCell => {
     if (column.id === "effectiveDate") return { text: row.effectiveDate ?? MISSING_VALUE };
@@ -175,15 +184,15 @@ function FundView({ fund, ...props }: Pick<PaneProps, "width" | "height" | "focu
   const height = Math.max(1, props.height - rows);
   return <Box width={props.width} height={props.height} flexDirection="column">
     {strip}
-    {visited.holdings && <Box visible={holdings} flexGrow={1} flexBasis={0} overflow="hidden"><PaneFooterScope active={holdings}>
+    {visited.holdings && <Box visible={holdings} flexGrow={1} flexBasis={0} overflow="hidden"><RemoteUiShownScope shown={holdings}><PaneFooterScope active={holdings}>
       <Holdings fund={fund} {...props} height={height} tab={tab} active={holdings} focused={props.focused && holdings} />
-    </PaneFooterScope></Box>}
-    {visited.breadth && <Box visible={tab === "breadth"} flexGrow={1} flexBasis={0} overflow="hidden"><PaneFooterScope active={tab === "breadth"}>
+    </PaneFooterScope></RemoteUiShownScope></Box>}
+    {visited.breadth && <Box visible={tab === "breadth"} flexGrow={1} flexBasis={0} overflow="hidden"><RemoteUiShownScope shown={tab === "breadth"}><PaneFooterScope active={tab === "breadth"}>
       <Breadth fund={fund} {...props} height={height} active={tab === "breadth"} focused={props.focused && tab === "breadth"} />
-    </PaneFooterScope></Box>}
-    {visited.changes && <Box visible={tab === "changes"} flexGrow={1} flexBasis={0} overflow="hidden"><PaneFooterScope active={tab === "changes"}>
+    </PaneFooterScope></RemoteUiShownScope></Box>}
+    {visited.changes && <Box visible={tab === "changes"} flexGrow={1} flexBasis={0} overflow="hidden"><RemoteUiShownScope shown={tab === "changes"}><PaneFooterScope active={tab === "changes"}>
       <Changes fund={fund} {...props} height={height} active={tab === "changes"} focused={props.focused && tab === "changes"} />
-    </PaneFooterScope></Box>}
+    </PaneFooterScope></RemoteUiShownScope></Box>}
   </Box>;
 }
 function FundPicker({ width, height, focused, choose }: Pick<PaneProps, "width" | "height" | "focused"> & { choose: (fund: string) => void }) {
@@ -193,7 +202,8 @@ function FundPicker({ width, height, focused, choose }: Pick<PaneProps, "width" 
   usePaneStatusFooter({ registrationId: "members:picker", loading: resource.loading && !!resource.data, stale: resource.data?.stale });
   return <PaneStatusBody subject="covered funds" loading={!resource.data && resource.loading} error={!resource.data ? resource.error : null}>
     {resource.data && <DataTableView items={resource.data.payload.funds} emptyStateTitle="No covered funds." rootWidth={width} rootHeight={height} focused={focused}
-      columns={[{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16 }]}
+      columns={fitTickerColumn<DataTableColumn>([{ id: "ticker", label: "Fund", align: "left", width: 8 }, { id: "name", label: "Index", align: "left", width: 24, flexGrow: 1 }, { id: "asOf", label: "Holdings as of", align: "left", width: 16 }],
+        tickerCells(resource.data.payload.funds.map((fund) => fund.ticker)), width)}
       getItemKey={(row) => row.ticker} selection={{ kind: "id", selectedId: selected, getId: (row) => row.ticker, onChange: (id) => setSelected(String(id)) }}
       onActivate={(row) => choose(row.ticker)} sortColumnId={null} sortDirection="asc" renderCell={(row, col) => col.id === "asOf" ? dayCell(row.asOf) : ({ text: String(row[col.id as "ticker"] ?? MISSING_VALUE) })} />}
   </PaneStatusBody>;
@@ -212,6 +222,7 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
   const data = resource.data?.payload;
   const [selected, setSelected] = usePluginPaneState<string | null>(`holding:${symbol}`, null);
   const rows = useMemo(() => stockFundRows(data?.funds ?? []), [data]);
+  const columns = useMemo(() => stockFundColumns(width, tickerCells((data?.funds ?? []).map((row) => row.ticker))), [data, width]);
   usePaneRefreshKey(() => resource.reload(), { focused });
   usePaneStatusFooter({ registrationId: "members:stock-funds", loading: !!data && resource.loading, stale: !!data && (resource.data!.stale || !!resource.error) });
   usePaneNoticeFooter({ registrationId: "members:stock-funds-notices", focused, notices: resource.error && data ? [resource.error] : [] });
@@ -226,7 +237,7 @@ function StockFunds({ symbol, width, height, focused }: ListProps & { symbol: st
   const none = noStockFundsMessage(data?.symbol ?? symbol, "pane");
   return <PaneStatusBody subject="funds holding the stock" loading={!data && resource.loading} error={!data ? resource.error : null}
     empty={!!data && !data.funds.length} emptyTitle={none.title} emptyMessage={none.message}>
-    {data && !!data.funds.length && <DataTableView<SectionedRow<StockFund>> items={rows} columns={stockFundColumns(width)} rootWidth={width} rootHeight={height} focused={focused}
+    {data && !!data.funds.length && <DataTableView<SectionedRow<StockFund>> items={rows} columns={columns} rootWidth={width} rootHeight={height} focused={focused}
       selection={{ kind: "id", selectedId: selected, getId: stockFundKey, onChange: (id) => setSelected(String(id)) }} getItemKey={stockFundKey}
       isNavigable={isSectionedItemRow} renderSectionHeader={renderSectionedRowHeader} sortColumnId={null} sortDirection="desc"
       onActivate={(row) => { if (isSectionedItemRow(row)) pinTicker(row.item.ticker, { floating: true, instrument: null }); }}

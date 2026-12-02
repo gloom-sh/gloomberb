@@ -120,11 +120,14 @@ describe("CloudApiRequestTransport market deadlines", () => {
       return new Promise<Response>((resolve) => setTimeout(() => resolve(Response.json({ prices: [42] })), 12_000));
     } });
     const read = transport.request("/market/history?symbol=LMT").catch((error: unknown) => error);
-    jest.advanceTimersByTime(4_000);
+    jest.advanceTimersByTime(3_000);
+    await flush();
+    jest.advanceTimersByTime(1_000);
     await flush();
     jest.advanceTimersByTime(8_000);
     expect(await read).toEqual({ prices: [42] });
-    expect(paths).toEqual(["/market/history", "/health"]);
+    // Sent once more at three seconds, beside the first, which is not given up: its answer is the one taken.
+    expect(paths).toEqual(["/market/history", "/market/history", "/health"]);
   });
 
   test("a stalled health check gets a second chance within the same answer deadline", async () => {
@@ -177,6 +180,40 @@ describe("CloudApiRequestTransport market deadlines", () => {
     expect((await research).message).toContain("45000ms");
   });
 
+  // The Hiring list sat on its spinner: its read went out on a connection that
+  // had died, the health check answered, and so the read was given a save's
+  // two minutes. The API cuts a request off at 30 s itself.
+  test("an attention pane's read with nothing back fails at 30 s on a service that answers, into the pane's error", async () => {
+    jest.useFakeTimers();
+    const health = new ConnectionHealthRegistry();
+    registerGloomCloudConnectionSources(health);
+    const signals: AbortSignal[] = [];
+    const transport = new CloudApiRequestTransport({ connectionHealth: health, fetchTransport: async (url, init) => {
+      if (new URL(url).pathname === "/health") return Response.json({ ok: true });
+      signals.push(init!.signal!);
+      return new Promise<Response>(() => {});
+    } });
+    const reads = ["/cloud/jobs?limit=200", "/cloud/jobs/AAPL", "/cloud/hiring?limit=100&offset=0", "/cloud/app-attention/board", "/cloud/attention"];
+    const failures = new Map<string, unknown>();
+    for (const path of reads) void transport.request(path).catch((error: unknown) => { failures.set(path, error); });
+    jest.advanceTimersByTime(4_000);
+    await flush();
+    jest.advanceTimersByTime(25_999);
+    await flush();
+    expect(failures.size).toBe(0);
+    jest.advanceTimersByTime(1);
+    await flush();
+    expect([...failures.keys()]).toEqual(reads);
+    for (const failure of failures.values()) {
+      expect(failure).toBeInstanceOf(OperationTimeoutError);
+      expect((failure as Error).message).toBe("Cloud request timed out after 30000ms");
+    }
+    // Both tries of every read are stopped, and a service that answers is no outage.
+    expect(signals).toHaveLength(reads.length * 2);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(health.unreachableSince("gloom-cloud-http")).toBeNull();
+  });
+
   // A proxy that accepts and never answers left `quote` and `search` running
   // and printing nothing, or "No quote provider available", long after a
   // refused connection would have said "couldn't reach".
@@ -186,10 +223,12 @@ describe("CloudApiRequestTransport market deadlines", () => {
     registerGloomCloudConnectionSources(health);
     const asked: string[] = [];
     const signals = new Map<string, AbortSignal>();
+    let saves = false;
     const transport = new CloudApiRequestTransport({ connectionHealth: health, fetchTransport: async (url, init) => {
       const path = new URL(url).pathname;
-      asked.push(path);
+      asked.push(`${init?.method ?? "GET"} ${path}${init?.keepalive === false ? " on a fresh connection" : ""}`);
       signals.set(path, init!.signal!);
+      if (saves && init?.method === "POST") return Response.json({ saved: true });
       return new Promise<Response>(() => {});
     } });
     const quote = transport.request("/market/quote?symbol=AAPL").catch(error => error);
@@ -207,11 +246,20 @@ describe("CloudApiRequestTransport market deadlines", () => {
     expect(signals.get("/market/quote")?.aborted).toBe(true);
     expect(signals.get("/market/dividends")?.aborted).toBe(true);
     expect(health.unreachableSince("gloom-cloud-http")).not.toBeNull();
+    // Each read was sent a second time, on a fresh connection, before it failed.
+    expect(asked.filter((line) => line.includes("/market/quote"))).toEqual(["GET /market/quote", "GET /market/quote on a fresh connection"]);
+    const checks = asked.filter((line) => line.includes("/health"));
+    expect(checks.length).toBeGreaterThan(0);
+    expect(checks.every((line) => line === "GET /health on a fresh connection")).toBe(true);
 
     asked.length = 0;
     await expect(transport.request("/market/financials?symbol=AAPL")).rejects.toBeInstanceOf(DataServiceUnreachableError);
     await expect(transport.request("/cloud/ipo/calendar")).rejects.toBeInstanceOf(DataServiceUnreachableError);
     expect(asked).toEqual([]);
+    // A write is still sent: what the reads went through says nothing of whether a save gets through.
+    saves = true;
+    await expect(transport.request("/activity/research", { method: "POST", body: "{}" })).resolves.toEqual({ saved: true });
+    expect(asked).toEqual(["POST /activity/research"]);
     transport.dispose();
   });
 
@@ -395,7 +443,8 @@ describe("CloudApiRequestTransport market deadlines", () => {
     expect(await search).toEqual([{ symbol: "INSW" }]);
 
     expect(await transport.request("/market/quote?symbol=INSW")).toEqual([{ symbol: "INSW" }]);
-    expect(asked).toEqual(["/market/search", "/health", "/market/quote"]);
+    // The search is sent once more at two seconds, beside the first, whose answer is taken.
+    expect(asked).toEqual(["/market/search", "/health", "/market/search", "/market/quote"]);
   });
 
   test("injected deadlines also govern research requests", async () => {
@@ -571,6 +620,149 @@ describe("CloudApiRequestTransport reads cut off by a server restart", () => {
     });
     await expect(giveUp.transport.request("/teams", { signal: controller.signal })).rejects.toThrow("cancelled by caller");
     expect(giveUp.asked).toEqual(["GET /teams"]);
+  });
+});
+
+// Over a long network route about one request in fifteen got no answer at
+// all, while the same read sent again was answered in under half a second.
+// Each lost one put "couldn't reach its data service" in a pane, and for five
+// seconds after, the requests beside it failed unsent.
+describe("CloudApiRequestTransport reads lost on the way", () => {
+  afterEach(() => jest.useRealTimers());
+
+  const flush = async () => {
+    for (let index = 0; index < 20; index += 1) await Promise.resolve();
+  };
+  const never = () => new Promise<Response>(() => {});
+  const refused = () => Object.assign(new Error("Unable to connect. Is the computer able to access the url?"), { code: "ConnectionRefused" });
+
+  /** Each try is answered by `answer`, given its line and how many times that line was sent before. */
+  function transportAnswering(answer: (line: string, earlier: number) => Response | Promise<Response>) {
+    const sent: Array<{ line: string; fresh: boolean; signal: AbortSignal }> = [];
+    const health = new ConnectionHealthRegistry();
+    registerGloomCloudConnectionSources(health);
+    const transport = new CloudApiRequestTransport({ connectionHealth: health, fetchTransport: async (url, init) => {
+      const { pathname, search } = new URL(url);
+      const line = `${init?.method ?? "GET"} ${pathname}${search}`;
+      const earlier = sent.filter((entry) => entry.line === line).length;
+      sent.push({ line, fresh: init?.keepalive === false, signal: init!.signal! });
+      return answer(line, earlier);
+    } });
+    const lines = () => sent.map(({ line, fresh }) => `${line}${fresh ? " on a fresh connection" : ""}`);
+    return { sent, lines, health, transport };
+  }
+
+  test("a read with nothing back is sent again on a fresh connection, and its answer comes with no outage", async () => {
+    jest.useFakeTimers();
+    const lost = transportAnswering((_line, earlier) => (earlier === 0 ? never() : Response.json({ volume: [1] })));
+    const read = lost.transport.request("/cloud/short-volume?symbol=600690").catch((error: unknown) => error);
+    await flush();
+    jest.advanceTimersByTime(2_999);
+    await flush();
+    expect(lost.sent).toHaveLength(1);
+    jest.advanceTimersByTime(1);
+    expect(await read).toEqual({ volume: [1] });
+    expect(lost.lines()).toEqual(["GET /cloud/short-volume?symbol=600690", "GET /cloud/short-volume?symbol=600690 on a fresh connection"]);
+    // The lost try is let go once the second is answered.
+    expect(lost.sent[0]!.signal.aborted).toBe(true);
+    expect(lost.health.unreachableSince("gloom-cloud-http")).toBeNull();
+
+    // A read that could not connect at all is sent again at once.
+    const unconnected = transportAnswering((_line, earlier) => {
+      if (earlier === 0) throw refused();
+      return Response.json({ price: 1 });
+    });
+    expect(await unconnected.transport.request("/market/quote?symbol=AAPL")).toEqual({ price: 1 });
+    expect(unconnected.lines()).toEqual(["GET /market/quote?symbol=AAPL", "GET /market/quote?symbol=AAPL on a fresh connection"]);
+    expect(unconnected.health.unreachableSince("gloom-cloud-http")).toBeNull();
+  });
+
+  test("a read lost on both tries fails alone: the requests beside it and after it, reads and writes, are sent and answered", async () => {
+    jest.useFakeTimers();
+    const { lines, health, transport } = transportAnswering((line) => (line.includes("symbol=LOST") ? never() : Response.json({ ok: true })));
+    const lost = transport.request("/market/quote?symbol=LOST").catch((error: unknown) => error);
+    expect(await transport.request("/market/quote?symbol=AAPL")).toEqual({ ok: true });
+    jest.advanceTimersByTime(3_000);
+    await flush();
+    // Past the ten seconds a request waits for any answer.
+    jest.advanceTimersByTime(7_500);
+    await flush();
+    expect(await transport.request("/market/history?symbol=AAPL")).toEqual({ ok: true });
+    expect(await transport.request("/sync/snapshot", { method: "PUT", body: "{}" })).toEqual({ ok: true });
+    expect(health.unreachableSince("gloom-cloud-http")).toBeNull();
+
+    jest.advanceTimersByTime(15_000);
+    const failure = await lost;
+    expect(failure).toBeInstanceOf(OperationTimeoutError);
+    expect(isNetworkFailure(failure)).toBe(false);
+    expect(lines().filter((line) => line.includes("LOST"))).toEqual(["GET /market/quote?symbol=LOST", "GET /market/quote?symbol=LOST on a fresh connection"]);
+    expect(health.unreachableSince("gloom-cloud-http")).toBeNull();
+    transport.dispose();
+  });
+
+  test("a read refused on both tries fails at once as unreachable, and while it is, a refused read is not sent again", async () => {
+    const { lines, health, transport } = transportAnswering(() => { throw refused(); });
+    await expect(transport.request("/market/quote?symbol=AAPL")).rejects.toBeInstanceOf(DataServiceUnreachableError);
+    expect(lines()).toEqual(["GET /market/quote?symbol=AAPL", "GET /market/quote?symbol=AAPL on a fresh connection"]);
+    expect(health.unreachableSince("gloom-cloud-http")).not.toBeNull();
+
+    await expect(transport.request("/market/quote?symbol=MSFT")).rejects.toBeInstanceOf(DataServiceUnreachableError);
+    expect(lines().slice(2)).toEqual(["GET /market/quote?symbol=MSFT"]);
+    transport.dispose();
+  });
+
+  test("a write is sent once, whether it gets no answer or cannot connect", async () => {
+    jest.useFakeTimers();
+    const hung = transportAnswering(() => never());
+    const save = hung.transport.request("/sync/snapshot", { method: "PUT", body: "{}" }).catch((error: unknown) => error);
+    for (const step of [3_000, 1_000, 3_000, 3_000]) {
+      jest.advanceTimersByTime(step);
+      await flush();
+    }
+    expect(await save).toBeInstanceOf(DataServiceUnreachableError);
+    expect(hung.lines().filter((line) => !line.includes("/health"))).toEqual(["PUT /sync/snapshot"]);
+    hung.transport.dispose();
+    jest.useRealTimers();
+
+    const unconnected = transportAnswering(() => { throw refused(); });
+    await expect(unconnected.transport.request("/activity/research", { method: "POST", body: "{}" })).rejects.toBeInstanceOf(DataServiceUnreachableError);
+    expect(unconnected.lines()).toEqual(["POST /activity/research"]);
+    unconnected.transport.dispose();
+  });
+
+  // A kept-open connection can go quiet: the request sent on it gets nothing
+  // back, and another taken from the same pool may be as quiet.
+  test("the second try goes out on a new connection, not on another kept-open one that went quiet", async () => {
+    const quiet = new Set<number>();
+    let quieted = false;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request, self) {
+        const port = self.requestIP(request)?.port ?? -1;
+        if (!quieted) quiet.add(port);
+        else if (quiet.has(port)) return new Promise<Response>(() => {});
+        // Long enough that the two warming requests need two connections.
+        await Bun.sleep(20);
+        return Response.json({ port });
+      },
+    });
+    const local = `http://127.0.0.1:${server.port}`;
+    try {
+      // Two connections kept open by earlier requests, which then go quiet.
+      await Promise.all([1, 2].map(async () => (await fetch(`${local}/warm`)).text()));
+      expect(quiet.size).toBe(2);
+      quieted = true;
+      const transport = new CloudApiRequestTransport({
+        marketRequestTimeoutMs: 1_000,
+        fetchTransport: (url, init) => fetch(`${local}${new URL(url).pathname}${new URL(url).search}`, init),
+      });
+      const answer = await transport.request<{ port: number }>("/market/quote?symbol=AAPL");
+      expect(quiet.has(answer.port)).toBe(false);
+      transport.dispose();
+    } finally {
+      await server.stop(true);
+    }
   });
 });
 

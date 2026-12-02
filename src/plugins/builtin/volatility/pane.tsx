@@ -4,6 +4,7 @@ import { ChartTableHeader, CurveSurface, curveGhostColors, DataTableView, format
   usePaneFooter, usePaneNoticeFooter, usePaneTabs, type DataTableColumn, type StatItem } from "../../../components";
 import { curveStrip, curveSurfaceMinRows } from "../../../components/chart/curve";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
+import { footerStamp } from "../../../components/layout/pane/footer/freshness";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { dropColumnsToFit, hiddenTableColumnRows } from "../../../components/ui/table-layout";
 import { usePaneResource } from "../shared/pane-resource";
@@ -48,6 +49,7 @@ const BOARD_COLUMNS: DataTableColumn[] = [
  * the change in points beside the change in percent, then the percentile.
  */
 const BOARD_DROP_ORDER = ["label", "change1d", "percentile1y"];
+export const fitBoardColumns = (width: number) => dropColumnsToFit(BOARD_COLUMNS, width - 1, BOARD_DROP_ORDER);
 const TERM_HISTORY_TARGETS = VOLATILITY_INDICES.filter((definition) => definition.id === "vix" || definition.id === "vix3m");
 const CURVE_COLUMNS: DataTableColumn[] = [
   { id: "tenor", label: "Tenor", width: 7, align: "left" },
@@ -165,20 +167,21 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   const observationTime = intraday ? new Date(intraday.observedAt).toISOString()
     : sparse ? selected.history.at(-1)?.observedAt : null;
   const observationBasis = intraday ? "intraday" : sparse ? "observation" : settled ? "close" : DAY_SO_FAR_TEXT;
+  const stamp = asOf ? footerStamp(observationTime ?? asOf) : null;
   usePaneFooter("volatility", () => ({ info: [
-    ...(resource.loading ? [{ id: "loading", parts: [{ text: "loading volatility", tone: "muted" as const }] }] : []),
+    ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading volatility", tone: "muted" as const }] }] : []),
     // A saved copy answering a failed refresh says when it was saved; other stale closes say only that.
     ...savedCopyFooterInfo([result?.savedAt]),
     ...(result?.stale && result.savedAt == null ? [STALE_SEGMENT] : []),
-    // One fact, "close 2026-09-25": the basis and its date read as one segment.
-    ...(data || asOf ? [{ id: "basis", parts: [
+    // One fact, "close 25 Sep 2026": the basis and its date read as one segment, the date only when it is not today's.
+    ...(data || stamp ? [{ id: "basis", parts: [
       ...(data ? [{ text: observationBasis, tone: "muted" as const }] : []),
-      ...(asOf ? [{ text: observationTime ? `${observationTime.slice(0, 16).replace("T", " ")} UTC` : asOf, tone: "muted" as const }] : []),
-    ] }] : []),
-  ], hints: [{ id: "view", key: "v", label: "iew", onPress: cycleTab }] }), [resource.loading, result?.stale, result?.savedAt, data, asOf, observationTime, observationBasis, cycleTab]);
+      ...(stamp ? [{ text: stamp.full, tone: "muted" as const }] : []),
+    ], variants: stamp && stamp.full !== stamp.day ? [[...(data ? [{ text: observationBasis, tone: "muted" as const }] : []), { text: stamp.day, tone: "muted" as const }]] : [] }] : []),
+  ], hints: [{ id: "view", key: "v", label: "iew", onPress: cycleTab }] }), [resource.loading, result?.stale, result?.savedAt, data, stamp?.full, stamp?.day, observationBasis, cycleTab]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
   const contentHeight = Math.max(5, height - tabRows);
-  const boardColumns = useMemo(() => dropColumnsToFit(BOARD_COLUMNS, width - 1, BOARD_DROP_ORDER), [width]);
+  const boardColumns = useMemo(() => fitBoardColumns(width), [width]);
   // The board needs only its rows; the selected index history takes the rest.
   const boardHeight = Math.max(5, Math.min(rows.length + 2 + hiddenTableColumnRows(boardColumns, rows.length), Math.floor(contentHeight * 0.62)));
   const curve = data?.curve;
@@ -227,7 +230,8 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
         rootBefore={<ChartTableHeader width={width} height={curveHeight} tableRows={curveRows.length} figures={curveStats} chart={curveBandStrip ? {
           render: (size) => <CurveSurface series={curveSeries} width={size.width} height={size.height} display="chart"
             caption={CURVE_CAPTION} xScale="log" formatValue={formatIv} formatAxisValue={formatPercentAxis}
-            selectedPointId={curveSelectedId} onSelectedPointChange={(id) => setSelectedId(id)} />,
+            selectedPointId={curveSelectedId} selectionPicked={curveSelectedId === selectedId}
+            onSelectedPointChange={(id) => setSelectedId(id)} />,
           minRows: curveSurfaceMinRows({ series: curveSeries, width, caption: CURVE_CAPTION }),
           strip: curveBandStrip,
         } : null} />} />}

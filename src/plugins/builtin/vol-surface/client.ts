@@ -37,7 +37,7 @@ const SURFACE_TENOR_RATIO = 1.35;
  * still loaded when the catalogue is short; a larger limit adds the skipped
  * expiries starting from the longest tenor.
  */
-export function selectSurfaceExpiries(catalogue: readonly number[], limit: number, now: number): number[] {
+function selectSurfaceExpiries(catalogue: readonly number[], limit: number, now: number): number[] {
   const sorted = [...new Set(catalogue)].sort((a, b) => a - b);
   const kept: number[] = [];
   const skipped: number[] = [];
@@ -53,7 +53,8 @@ export function selectSurfaceExpiries(catalogue: readonly number[], limit: numbe
 }
 
 export interface SurfaceLoaderDependencies {
-  loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean; batch?: boolean }): Promise<QueryEntry<OptionsChain>>;
+  /** `current`: a stored copy past its freshness waits for its refresh rather than come back as it is. */
+  loadOptions(request: OptionsRequest, options?: { forceRefresh?: boolean; batch?: boolean; current?: boolean }): Promise<QueryEntry<OptionsChain>>;
   loadYieldCurve(): Promise<YieldPoint[]>;
   /** Whether `loadOptions` reaches a source that batches expiries asked together; absent, four are read at a time. */
   batchesExpiries?(): boolean | Promise<boolean>;

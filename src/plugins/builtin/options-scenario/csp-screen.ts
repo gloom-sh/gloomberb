@@ -8,6 +8,7 @@ import { numberErrorMessage, wholeNumberOptionMessage } from "../../../utils/dec
 import { errorMessage } from "../../../utils/errors";
 import { expirationHint, expiredExpiryText, expiryIsoDate, isLiveOptionExpiry, readOptionExpiration } from "../../../utils/option-expiry";
 import { zonedDateKey } from "../../../utils/zoned-date-time";
+import { usListingsOnlyNote } from "../../../utils/sec";
 import { ivRankReason, loadIvScreen, type ImpliedVolatilityApi, type IvScreenRow } from "../iv-history/client";
 import { scenarioFreshness, scenarioQuoteTimes, type ScenarioQuoteTimes } from "./freshness";
 import { loadScenarioMarket, scenarioPositionFromSettings, scenarioSpotBasis, type ScenarioLoaderDependencies, type ScenarioMarketSnapshot } from "./client";
@@ -124,7 +125,7 @@ const bidYield = (row: CspScreenRow) => row.csp?.quote?.bidAnnualizedYield ?? nu
  * rest and flagged, never left out. A put with no yield to rank (it expires
  * today) follows, then the names with no put, by symbol.
  */
-export function rankCspScreen(rows: readonly Omit<CspScreenRow, "rank">[]): CspScreenRow[] {
+function rankCspScreen(rows: readonly Omit<CspScreenRow, "rank">[]): CspScreenRow[] {
   const tier = (row: Omit<CspScreenRow, "rank">) => bidYield(row as CspScreenRow) != null ? 0 : row.csp ? 1 : 2;
   const sorted = [...rows].sort((left, right) => tier(left) - tier(right)
     || (bidYield(right as CspScreenRow) ?? 0) - (bidYield(left as CspScreenRow) ?? 0)
@@ -167,7 +168,9 @@ export async function loadScreenMarket(
   }
   const expiration = nearestListedExpiry(first.expirationDates, target);
   if (expiration == null) {
-    throw new ScreenNameError(first.warnings.find((warning) => warning.startsWith("Options chain")) ?? "No listed option expiries", "no chain");
+    throw unreadChainError(first)
+      ?? new ScreenNameError(first.missingExpiry ?? first.chainUnavailable
+        ?? first.warnings.find((warning) => warning.startsWith("Options chain")) ?? "No listed option expiries", "no chain");
   }
   const loaded = first.chain ? [...first.chain.puts, ...first.chain.calls][0]?.expiration : undefined;
   return requireScreenInputs(loaded != null && expiryIsoDate(loaded) === expiryIsoDate(expiration)
@@ -185,10 +188,27 @@ export class ScreenNameError extends Error {
   }
 }
 
+/**
+ * Why a name's chain could not be read now, apart from none being listed or
+ * the expiry being past: the data service did not answer (`retry`, its own
+ * words on when to ask again), or the copy the app holds is past its stale
+ * time and reading it again failed (`stale`). Null when the chain is current
+ * or the answer is that there is none.
+ */
+export function unreadChainError(market: ScenarioMarketSnapshot): ScreenNameError | null {
+  if (market.missingExpiry) return null;
+  if (market.chainRetry && market.chainUnavailable) return new ScreenNameError(market.chainUnavailable, "retry");
+  // A chain that answered with no expiry is the answer that none is listed, not a copy out of date.
+  if (market.chain?.expirationDates.length && market.warnings.includes("Options chain is stale")) {
+    return new ScreenNameError(`The ${market.symbol} options chain is out of date and could not be read again`, "stale");
+  }
+  return null;
+}
+
 /** The market a name's trade is valued at, or why it cannot be: its chain, price, Treasury rate and dividend yield, in that order. */
 function requireScreenInputs(market: ScenarioMarketSnapshot): ScenarioMarketSnapshot {
   if (!market.chain || market.warnings.includes("Options chain is stale")) {
-    throw new ScreenNameError(market.missingExpiry ?? "No current options chain", "no chain");
+    throw unreadChainError(market) ?? new ScreenNameError(market.missingExpiry ?? market.chainUnavailable ?? "No current options chain", "no chain");
   }
   if (market.spot == null) throw new ScreenNameError("No current price for the underlying", "no price");
   if (market.rate == null) throw new ScreenNameError("No Treasury rate to value its options at", "no rate");
@@ -270,15 +290,19 @@ export async function screenNames<T>(
   let curve: ReturnType<ScenarioLoaderDependencies["loadYieldCurve"]> | null = null;
   const scenario: ScenarioLoaderDependencies = { ...dependencies.scenario, loadYieldCurve: () => curve ??= dependencies.scenario.loadYieldCurve() };
   const symbols = instruments.map((instrument) => instrument.symbol.trim().toUpperCase());
-  const [ivRanks, earnings] = await Promise.all([
-    loadIvRanks(symbols, signal, dependencies.ivApi),
-    loadNextEarningsDates(dependencies.earnings, symbols, zonedDateKey(now, "America/New_York")),
-  ]);
+  const coverage = instruments.map(({ symbol, exchange }) => usListingsOnlyNote("Options data", symbol, exchange));
+  const covered = symbols.filter((_symbol, index) => !coverage[index]);
+  const [ivRanks, earnings] = covered.length ? await Promise.all([
+    loadIvRanks(covered, signal, dependencies.ivApi),
+    loadNextEarningsDates(dependencies.earnings, covered, zonedDateKey(now, "America/New_York")),
+  ]) : [{ rows: new Map<string, IvScreenRow>(), error: null }, EARNINGS_CALENDAR_UNAVAILABLE] as const;
   signal?.throwIfAborted();
   const markets: ScenarioMarketSnapshot[] = [];
   const missingRanks: string[] = [];
   const names = await mapWithConcurrency(instruments, CONCURRENCY, async (instrument, index): Promise<ScreenedName<T>> => {
     const symbol = symbols[index]!;
+    const refusal = coverage[index];
+    if (refusal) return { symbol, ivRank: null, value: null, note: refusal, state: "not covered" };
     const ivRow = ivRanks.rows.get(symbol);
     const rank = ivRow?.iv30?.rank;
     const ivRank = rank != null && Number.isFinite(rank) ? rank : null;
@@ -324,21 +348,26 @@ export function cspScreenCriteriaText(criteria: CspScreenCriteria, now: number):
     + (criteria.expiration == null ? ` (${criteria.days} days)` : "");
 }
 
-/** `before 28 Oct`: a screen's Earnings cell, the flag and the day without its year, which the next report never needs. */
+/**
+ * `28 Oct pre-exp`, `19 Jan post-exp`: a screen's Earnings cell, the next
+ * report's day without its year (which it never needs), then whether it falls
+ * before the expiry or after it. The date leads, so the flag reads as the
+ * report's against the expiry, never as the expiry's against the date.
+ */
 export function cspEarningsCell(row: { earningsDate?: unknown; earningsBeforeExpiry?: unknown; earnings?: unknown }): string {
   const date = typeof row.earningsDate === "string" ? row.earningsDate : null;
   if (!date || typeof row.earningsBeforeExpiry !== "boolean") return String(row.earnings ?? MISSING_VALUE);
-  return `${row.earningsBeforeExpiry ? "before" : "after"} ${formatDay(date, "no-year")}`;
+  return `${formatDay(date, "no-year")} ${row.earningsBeforeExpiry ? "pre-exp" : "post-exp"}`;
 }
 
 /**
- * `before 2026-11-04`, `after 2027-01-19`, `unknown`: whether the next report falls before the put (or a trade's first leg)
- * expires, and its date; `unavailable` when the earnings calendar could not be read.
+ * `2026-11-04 before expiry`, `2027-01-19 after expiry`, `unknown`: the next report's date and whether it falls before the put
+ * (or a trade's last leg) expires; `unavailable` when the earnings calendar could not be read.
  */
 export function cspEarningsText(csp: Pick<CashSecuredPut, "earnings"> | null): string {
   if (!csp) return MISSING_VALUE;
   const { beforeExpiry, date, unavailable } = csp.earnings;
   if (unavailable) return "unavailable";
-  return beforeExpiry == null ? "unknown" : `${beforeExpiry ? "before" : "after"} ${date}`;
+  return beforeExpiry == null ? "unknown" : `${date} ${beforeExpiry ? "before" : "after"} expiry`;
 }
 

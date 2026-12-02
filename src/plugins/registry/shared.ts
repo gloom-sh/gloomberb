@@ -26,3 +26,28 @@ export function releaseSharedRegistry(registry: PluginRegistry, marketData: Data
     if (sharedMarketData === marketData) sharedMarketData = undefined;
   }
 }
+
+/** A research tab as a command knows it: what `--tab` may name. */
+export interface KnownResearchTab {
+  id: string;
+  name: string;
+  /** Its names for other kinds of instrument (`instrumentNames`), which `--tab` may name too. */
+  otherNames?: readonly string[];
+}
+
+let discoveredResearchTabs: readonly KnownResearchTab[] = [];
+
+/**
+ * The research tabs a command's plugins registered as it read its catalog
+ * (`createPaneCatalog`), where no registry runs. `fn DES --tab` is checked
+ * against them before any pane opens.
+ */
+export function setDiscoveredResearchTabs(tabs: readonly KnownResearchTab[]): void {
+  discoveredResearchTabs = tabs;
+}
+
+/** The research tabs the plugins registered: the app's registry's, else the ones a command's catalog found; empty when neither ran. */
+export function knownResearchTabs(): readonly KnownResearchTab[] {
+  return sharedRegistry ? [...sharedRegistry.tickerResearchTabs.values()].map((tab) => ({ id: tab.id, name: tab.name,
+    otherNames: Object.values(tab.instrumentNames ?? {}) })) : discoveredResearchTabs;
+}

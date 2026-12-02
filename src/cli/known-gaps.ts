@@ -88,7 +88,7 @@ export function isSubMinuteInterval(value: string): boolean {
  * the curve the terminal lacks. Each fund is a listing `quote` answers
  * (checked 2026-10-19).
  */
-export const MUNI_LINE = "Municipal bonds: no AAA muni curve (MMD and BVAL are licensed). Muni bond funds: MUB, VTEB, TFI (national), SUB (short-term), "
+const MUNI_LINE = "Municipal bonds: no AAA muni curve (MMD and BVAL are licensed). Muni bond funds: MUB, VTEB, TFI (national), SUB (short-term), "
   + "CMF, VTEC (California), NYF, MUNY (New York). SEC yield, distribution yield, yield to worst and duration: gloom fn DVD <fund>, fn ETF <fund>, "
   + "fn DES <fund> or gloom fundamentals <fund>; tax-equivalent yield and muni/Treasury ratio: add --tax-rate 40.8, as in gloom fn DVD MUB --tax-rate 40.8 "
   + "(with --state-rate 13.3 --state CA for a single-state fund), and gloom fn DVD MUB VTEB SUB LQD --tax-rate 40.8 ranks several.";
@@ -352,6 +352,22 @@ export function topicPointer(query: string): { message: string; codes: string[] 
 }
 
 /**
+ * The app's text size, a command of its own and no function: `catalog font`, `catalog text size` and `catalog
+ * accessibility` read "No functions match". Ahead of a function a word finds loosely ("size" a fund's). "zoom" alone
+ * is appCommandPointer's: in `search` it is Zoom Communications.
+ */
+const FONT_SIZE_WORDS: ReadonlySet<string> = new Set(["size", "sizes", "text", "type", "larger", "bigger", "smaller", "increase",
+  "decrease", "in", "out", "change", "set", "setting", "settings", "make", "app", "scale", "readable", "readability"]);
+const FONT_SIZE_POINTER = {
+  names: ["font", "fonts", "fontsize", "accessibility", "accessible", "a11y", "text size", "type size",
+    "larger text", "bigger text", "smaller text", "large text", "big text", "small text"],
+  words: [...FONT_SIZE_WORDS],
+  line: "Font size: in the app (gloom), run FONT+ for larger text or FONT- for smaller from the command bar (Ctrl+P), "
+    + "one pixel a step from 10 to 20 px; colorblind themes: gloom config themes",
+  leads: true as const,
+};
+
+/**
  * Settings, reports and a function's view people look for by a word its name does not hold: the line `search`
  * and `catalog` print beside whatever else the query finds. A query asks for one when every word is a word of that
  * command and one of them names it: "light theme", "dark", "colour-blind", but not "ai theme" (THEM's basket) or
@@ -384,6 +400,7 @@ const COMMAND_POINTERS: ReadonlyArray<{
     words: ["mode", "color", "colour", "colors", "colours", "high", "contrast", "change", "switch", "set", "setting", "settings"],
     line: "Themes: gloom config themes",
   },
+  FONT_SIZE_POINTER,
   {
     names: ["drip", "drips", "reinvest", "reinvested", "reinvesting", "reinvestment", "income"],
     words: ["dividend", "dividends", "portfolio", "my", "annual", "yearly", "passive", "projection", "project", "projected",
@@ -494,20 +511,107 @@ export function commandPointerLeads(query: string): boolean {
   return findCommandPointer(query)?.leads === true;
 }
 
-/** The app's Send Feedback command (FB, FEEDBACK, BUG), which no function or CLI command does. */
-const FEEDBACK_NAMES = new Set(["fb", "feedback", "bug", "bugs", "idea", "ideas"]);
-const FEEDBACK_WORDS = new Set(["send", "report", "file", "submit", "give", "suggest", "a", "an"]);
+/**
+ * A command of the app's command bar that no function or CLI command is: Send Feedback (FB) and Connect an AI
+ * assistant (MCP). `catalog` finds one by its words (`catalog report bug`, `catalog codex mcp`); `fn` and `shot`
+ * by its code (`fn MCP`), so neither reads it as a slip from a function's code (CMP). Add a command here when its
+ * code is one people type at the command line.
+ */
+interface AppCommand {
+  /** The codes the command bar opens it with; the first is the one shown. */
+  codes: readonly string[];
+  label: string;
+  /** A catalog query names it with one of these words, and the rest of its words are among `words`. */
+  names: ReadonlySet<string>;
+  words: ReadonlySet<string>;
+  /** What to do without the app, or where its steps are written down. */
+  elsewhere: string;
+  /** What the code does in the app, for one that acts at once rather than opening a view: `turns value flashing on or off`. */
+  does?: string;
+}
+
+const APP_COMMANDS: readonly AppCommand[] = [
+  {
+    codes: ["FB", "FEEDBACK", "BUG"],
+    label: "Send Feedback",
+    names: new Set(["fb", "feedback", "bug", "bugs", "idea", "ideas"]),
+    words: new Set(["send", "report", "file", "submit", "give", "suggest", "a", "an"]),
+    elsewhere: "open an issue at https://github.com/gloom-sh/gloomberb/issues",
+  },
+  {
+    codes: ["MCP"],
+    label: "Connect an AI assistant (MCP)",
+    names: new Set(["mcp"]),
+    words: new Set(["connect", "setup", "set", "up", "add", "server", "client", "an", "a", "ai", "assistant", "agent",
+      "claude", "code", "codex", "cursor", "to", "with", "gloom", "key", "for"]),
+    elsewhere: "read its setup and the command for each client: gloom fn DOCS MCP",
+  },
+  {
+    codes: ["VF"],
+    label: "Toggle Value Flashing",
+    names: new Set(["vf", "flashing"]),
+    words: new Set(["value", "values", "flash", "toggle", "turn", "on", "off", "quote", "quotes"]),
+    elsewhere: "set it from the shell: gloom config set valueFlashingEnabled false (or true)",
+    does: "turns quote flashing on or off",
+  },
+];
 
 /**
- * The line `catalog` prints for a command of the app's command bar that is no
- * function: `catalog FB`, `catalog feedback` and `catalog report bug` name
- * Send Feedback, which the command bar opens as FB. Null for any other query.
- * `search` leaves it out: FB there is a ticker.
+ * The command bar's commands that add a ticker to a list or take one off,
+ * which setup names ("Later: Ctrl+P, then AP"): no function, so `catalog AP`
+ * listed APPS and CATL for its letters.
+ */
+const LIST_COMMANDS: Record<string, { name: string; shell: string }> = {
+  AW: { name: "Add to Watchlist", shell: "watchlist add <watchlist> <ticker>" },
+  AP: { name: "Add to Portfolio", shell: "portfolio add <portfolio> <ticker>" },
+  RW: { name: "Remove from Watchlist", shell: "watchlist remove <watchlist> <ticker>" },
+  RP: { name: "Remove from Portfolio", shell: "portfolio remove <portfolio> <ticker>" },
+};
+
+/**
+ * The line `catalog` prints for a command of the app's command bar that is no function: `catalog FB`,
+ * `catalog report bug` and `catalog MCP` name it, with where the command bar opens it; `catalog AP` the list
+ * commands (`LIST_COMMANDS`) with their shell form; `catalog zoom` the font size (FONT+, FONT-). Null for any
+ * other query. `search` leaves it out: FB and ZM there are tickers.
  */
 export function appCommandPointer(query: string): string | null {
   const asked = words(query);
-  if (!asked.some((word) => FEEDBACK_NAMES.has(word)) || !asked.every((word) => FEEDBACK_NAMES.has(word) || FEEDBACK_WORDS.has(word))) return null;
-  return "Send Feedback: open the app (gloom) and run it from the command bar (Ctrl+P, FB), or open an issue at https://github.com/gloom-sh/gloomberb/issues";
+  // "zoom" is the font size in the catalog alone: `search zoom` is Zoom Communications, with no settings line.
+  if (asked.includes("zoom") && asked.every((word) => word === "zoom" || FONT_SIZE_WORDS.has(word))) return FONT_SIZE_POINTER.line;
+  const listCommand = asked.length === 1 ? LIST_COMMANDS[asked[0]!.toUpperCase()] : undefined;
+  if (listCommand) {
+    return `${listCommand.name}: in the app, run it from the command bar (Ctrl+P, then ${asked[0]!.toUpperCase()} <ticker>); from the shell, gloom ${listCommand.shell}.`;
+  }
+  const command = APP_COMMANDS.find(({ names, words: other }) => asked.some((word) => names.has(word))
+    && asked.every((word) => names.has(word) || other.has(word)));
+  return command
+    ? `${command.label}: open the app (gloom) and run it from the command bar (Ctrl+P, ${command.codes[0]}), or ${command.elsewhere}`
+    : null;
+}
+
+/**
+ * Why `fn` or `shot` opens nothing for an app command's code (`fn MCP`): what it opens and where, in place of
+ * the function codes it is a slip from. A list command (`fn AW AAPL`, `LIST_COMMANDS`) gives its shell form, on
+ * the ticker typed. Null for any other name.
+ */
+export function appCommandStop(name: string, arg = ""): { message: string; details: string } | null {
+  const code = name.trim().toUpperCase();
+  const listCommand = LIST_COMMANDS[code];
+  if (listCommand) {
+    const ticker = arg.trim().split(/\s+/)[0];
+    const shell = ticker ? listCommand.shell.replace("<ticker>", commandWord(ticker)) : listCommand.shell;
+    return {
+      message: `${code} (${listCommand.name}) is a command of the app's command bar; it is not a function the command line runs.`,
+      details: [`From the shell: gloom ${shell}`, `In the app: run gloom, then Ctrl+P and ${code} <ticker>.`].join("\n"),
+    };
+  }
+  const command = APP_COMMANDS.find(({ codes }) => codes.includes(code));
+  if (!command) return null;
+  return {
+    message: `${code} ${command.does ?? `opens ${command.label}`} in the app; it is not a function the command line runs.`,
+    details: [`${command.does ? "In the app" : "Open it"}: run gloom and type ${command.codes[0]} in the command bar (Ctrl+P).`,
+      `${command.elsewhere.charAt(0).toUpperCase()}${command.elsewhere.slice(1)}`].join("\n"),
+  };
 }
 
 /**

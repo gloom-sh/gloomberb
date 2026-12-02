@@ -45,11 +45,14 @@ TV, Substack, Interactive Brokers, IBKR Gateway, Public, Robinhood, SimpleFIN, P
 Work from your own checkout, not under the plugins folder:
 
 ```bash
+gloom plugin info ./my-plugin    # read its metadata without loading it
 gloom plugin link ./my-plugin    # symlink the checkout into the plugins folder
 gloom plugin doctor my-plugin    # check it the way the app and the desktop build will
 ```
 
-A linked plugin loads like an installed one, shows as `linked` in the Plugins pane, and is skipped by `update`. Removing it removes the link and leaves the checkout alone. Every plugin command takes a linked plugin's id as well as its folder, with or without a `gloom.json`: a checkout in `./riskwatch` whose export is `risk-watch` answers to both.
+A linked plugin loads like an installed one, shows as `linked` in the Plugins pane, and is skipped by `update`. Removing it removes the link and leaves the checkout alone. `plugin info`, `update`, `remove` and `plugin doctor` take the installed or linked folder, or the id in `gloom.json`. Without a manifest id, use the folder name. If several folders share an id, name the folder you want.
+
+For external plugins, `plugin info` shows declared metadata, not runtime status or counts of registered contributions. `info` and `doctor` also take a path to an uninstalled checkout, such as `./my-plugin`.
 
 `gloomberb` and `react` are peer dependencies: Gloom serves its own copies to every plugin. List `gloomberb` as a devDependency too, with a current `@types/node`, as the reference plugin does, so `bun test` and `tsc` resolve its imports in a fresh clone; installs leave devDependencies out.
 
@@ -586,7 +589,7 @@ Plugins should treat Gloom's UI APIs as the renderer contract. Official plugins 
 
 React plugin panes and Ticker Research tabs are wrapped in a plugin render context. Use plugin runtime hooks for app services from render code.
 
-To adjust layout for the renderer, check `useUiCapabilities().nativePaneChrome` from `gloomberb/ui`. It is true where panes are drawn with DOM elements (the desktop app and the web) and unset in the terminal, so test it for truthiness rather than comparing it with `false`. `useUiHost().kind` stays available for code that has to name the host, such as shortcut labels, but prefer the capability for layout.
+To adjust layout for the renderer, check `useUiCapabilities().nativePaneChrome` from `gloomberb/ui`. It is true where panes are drawn with DOM elements (the desktop app and the web) and unset in the terminal, so test it for truthiness rather than comparing it with `false`. The terminal has no `window` or `document`: put DOM work (an iframe and its `message` listener) behind the same check. `useUiHost().kind` stays available for code that has to name the host, such as shortcut labels, but prefer the capability for layout.
 
 The `setup()` function receives a context object with these capabilities:
 
@@ -1087,6 +1090,7 @@ ctx.focusPane("my-pane");              // Move focus to a pane
 ctx.pinTicker("AAPL");                 // Open or focus a fixed Ticker Research pane for AAPL
 ctx.pinTicker("AAPL", { floating: true, paneType: "ticker-research", forceNewPane: true });
 ctx.pinTicker("AAPL", { tabId: "my-research-tab", tabState: { myTabRequest: requestToken } });
+ctx.pinTicker(row.metadata.ticker, { exchange: row.metadata.exchange }); // A saved row opens its own listing (AAA held on ASX), not the US one bare AAA means
 ctx.createPaneFromTemplate("quote-monitor-new", { symbol: "AAPL" });
 ```
 
@@ -1317,7 +1321,7 @@ ctx.registerPane({
 });
 ```
 
-Use `true` instead of an array to keep a whole scope local. Set `title: true` when the title can identify a private channel or account. Plugin-global resume/config/resource state is never copied. State that should travel with a layout or pane share belongs in `usePluginPaneState()` or `usePaneSettingValue()`, not `usePluginState()`. Share applies this projection to public links automatically; `PaneTemplateDef.publicShare` remains only for old v1 links or deliberate transformed snapshots.
+Use `true` instead of an array to keep a whole scope local. Set `title: true` when the title can identify a private channel or account. A state field that is private by its value rather than its name takes `prepareState(state)`, which returns the state to publish before `private.state` and the sensitive-name filter apply: the earnings board keeps a sector fund in its Names choice but drops one of the person's lists. Plugin-global resume/config/resource state is never copied. State that should travel with a layout or pane share belongs in `usePluginPaneState()` or `usePaneSettingValue()`, not `usePluginState()`. Share applies this projection to public links automatically; `PaneTemplateDef.publicShare` remains only for old v1 links or deliberate transformed snapshots.
 
 ### Personal data in a pane
 
@@ -1590,6 +1594,8 @@ Every menu, dropdown and pop-up list uses `MenuPopover` (or `Menu` inside a `Pop
 
 A built-in pane whose body cannot render until the account is right renders `SignInWall` from `src/plugins/builtin/cloud/auth-actions.tsx` rather than its own prompt. The pane passes only the phrase that finishes the headline (`action="browse earnings call transcripts"`) plus `needsVerification` when the session exists but the address is unconfirmed; the component owns the copy, the actions, and the verification branch.
 
+A pane whose `fn` report has a lock note (`proLockNote` over a `ProLock`) passes that same `lock` to its walls (`SignInWall`, `ProWall`, or `lock` in `useProFeatureWall`'s copy), so the wall and the note decide alike and nothing is written twice. Each route of the lock says its own few words for a wall (`wall: () => "SEC lists the 8-Ks, each with its items"`), and the wall draws the first route that has data for the pane's ticker as one line, `Free: SEC lists the 8-Ks, each with its items.` (`No sign-in needed: ...` on the sign-in wall of a function that needs only a free account). A ticker the lock's `noneFor` covers, one no plan reads anything for, gets that sentence as a plain empty state with no sign-up or upgrade button. The wall waits for the routes' answer, a few seconds at most and only before it has shown anything for the ticker: an answer that ran out, or one cut short, is asked for again behind what the wall shows. A route's check that could not read its data rejects (it never answers `false` for a failed read), which leaves the wall as it was and is asked again. Keep a route's wall words to one short clause: a wall has one line for them.
+
 Use `usePaneSettingValue(key, fallback)` from `gloomberb/react` for persistent pane settings and `usePaneTitle(title)` for a content-derived pane title. They update the active saved layout without requiring direct app-config writes. Both accept an optional explicit pane ID. A pane that titles itself from what it shows can also set `instanceTitle(pane)` on its `PaneDef`, returning the same title from the saved params and settings, so the Layouts browser names a window it has not rendered (two curve windows read `Curve · BZ` and `Curve · CL`, not the pane type twice).
 
 ### Loading data into a pane
@@ -1714,12 +1720,12 @@ List the same hosts in `gloom.json`: the plugin directory shows those, and `plug
 { "hosts": ["hacker-news.firebaseio.com"], "linkHosts": ["news.ycombinator.com"] }
 ```
 
-Pane footers show changing status such as loading, errors, stale data, or live/delayed feeds. Preserve existing pane-specific action shortcuts instead of duplicating them in body toolbars. Do not repeat the pane title, fixed labels, row counts, or generic keyboard hints:
+Pane footers show changing status such as loading, errors, stale data, whose data it is, and its date when it is not today's ([What a footer says](docs/pane-conventions.md#what-a-footer-says)). Preserve existing pane-specific action shortcuts instead of duplicating them in body toolbars. Do not repeat the pane title, fixed labels, row counts, how long ago the data loaded, or generic keyboard hints. Mark a segment that only says work is under way `progress`: it shows in a row the rest of the footer keeps, so a refresh never adds or removes the desktop footer row:
 
 ```typescript
 usePaneFooter("my-pane", () => ({
   info: loading
-    ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" }] }]
+    ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] }]
     : error ? [{ id: "error", parts: [{ text: error, tone: "warning" }] }] : [],
 }), [loading, error]);
 ```
@@ -1814,6 +1820,8 @@ ctx.registerTickerResearchTab({
 ```
 
 A tab that would open on an empty state for most tickers should not be visible for them: company filings are `["equity"]`, distributions and 13F ownership `["equity", "fund"]`.
+
+A tab that shows something different for one kind of instrument names it for that kind with `instrumentNames`: the Events tab's first view is `Earnings` for a company and `Corporate Actions` for a fund (`instrumentNames: { fund: "Corporate Actions" }`). Every name opens the tab with `--tab`.
 
 Set `proOnly: true` on a tab that shows its upgrade screen to every account without Gloom Cloud Pro. A Ticker Research pane restored on such a tab for an account without Pro opens on Overview, and the tab (with its upgrade screen) shows once someone picks it; the pane keeps the tab saved for when the account has Pro. Leave it off a tab that shows a free preview without Pro.
 

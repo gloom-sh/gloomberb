@@ -9,8 +9,11 @@ import { createTickerSurfacePaneTemplate } from "../shared/ticker-surface";
 import { futuresContractCache } from "./overview/futures-contract";
 import { offeringFilingsCache } from "./financials/offerings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
+import { researchTabChoices } from "./research-groups";
+import { knownResearchTabs } from "../../registry/shared";
+import { matchOptionChoice, optionChoiceNames } from "../../../utils/option-choice";
 import { financialStatementsHeadless, historicalPricesHeadless, quoteComparisonHeadless, returnsHeadless } from "./headless";
-import { FINANCIAL_STATEMENT_VALUES } from "./headless-schema";
+import { FINANCIAL_STATEMENT_OPTION } from "./headless-schema";
 import { FINANCIAL_PERIOD_OPTION } from "../shared/headless-options";
 import {
   buildQuoteMonitorSettingsDef,
@@ -37,8 +40,16 @@ import {
 const RESEARCH_VIEW_REPORT_OPTIONS: PaneReportOptionDef[] = [
   { key: "tab", aliases: ["activeTab", "activeTabId", "paneTab"], type: "string", placeholder: "view",
     description: "Tab or view to open, by label or id (Events, Corporate Actions, risk-factors); an unknown tab lists the available choices.",
-    example: "--tab risk-factors" },
-  { key: "statement", aliases: ["financialStatement"], type: "enum", values: FINANCIAL_STATEMENT_VALUES,
+    example: "--tab risk-factors",
+    // A name no ticker's tabs have fails before the pane opens; a tab this ticker lacks, the pane names.
+    normalize(value) {
+      const tabs = knownResearchTabs();
+      if (tabs.length === 0) return value;
+      const choices = researchTabChoices(tabs);
+      if (matchOptionChoice(choices, value)) return value;
+      throw new Error(`Invalid --tab value "${value}". Use one of: ${optionChoiceNames(choices)}.`);
+    } },
+  { ...FINANCIAL_STATEMENT_OPTION,
     description: "Financials statement or ratio tab to open; opens the financials tab." },
   { key: "period", aliases: ["financialPeriod"], type: "enum", values: FINANCIAL_PERIOD_OPTION.values,
     description: "Financials period; opens the financials tab." },
@@ -158,12 +169,12 @@ export const tickerDetailModule: PluginModule = {
       },
     },
     {
-      // DES on its ADR vs Home tab: no pane of its own.
+      // DES on its Cross-Listings tab: no pane of its own.
       ...withCommandTab({
         id: ADR_PAIR_TEMPLATE_ID,
         paneId: TICKER_RESEARCH_PANE_ID,
-        label: "ADR vs Home",
-        description: "A depositary receipt beside its home listing: the ratio, both prices, the dollar rate they imply (the CCL rate for an Argentine pair), spot, and the receipt's premium or discount.",
+        label: "Cross-Listings",
+        description: "Cross-listing spreads at spot FX: a depositary receipt beside its home listing (ratio, implied FX/CCL rate, premium or discount) and China multi-class shares (A/H and Frankfurt CEINEX D-shares).",
         keywords: [...ADR_PAIR_KEYWORDS],
         shortcut: { prefix: "ADR", argPlaceholder: "ticker", argKind: "ticker" },
         canCreate: (context, options) => normalizeTickerInput(context.activeTicker, options?.arg) !== null,

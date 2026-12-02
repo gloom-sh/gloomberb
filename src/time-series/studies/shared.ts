@@ -104,6 +104,9 @@ export function outputSeries(
     priceAssetCategory: options.priceAssetCategory === undefined
       ? sameUnit ? input.priceAssetCategory : undefined
       : options.priceAssetCategory ?? undefined,
+    // A study of a listing's price (a moving average) prints to its tick, as the price does.
+    ...(options.priceAssetCategory === undefined && sameUnit && input.priceListingTickTable
+      ? { priceListingTickTable: input.priceListingTickTable } : {}),
     nativeFrequency: options.nativeFrequency ?? input.nativeFrequency,
     ...(historyResolution !== undefined ? { historyResolution } : {}),
     ...(input.historyStart && historyResolution === input.historyResolution ? { historyStart: input.historyStart } : {}),

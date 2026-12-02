@@ -30,7 +30,11 @@ export interface CliTableColumn {
    * rightmost first. The first column stays.
    */
   stackPriority?: number;
-  /** Once moved under the rows, only the first `stackRows` rows print the column; 0 leaves it out. */
+  /**
+   * Once moved under the rows, only the first `stackRows` rows print the
+   * column; 0 leaves it out. Plain output prints it under every row, and a
+   * fitted table names what it left out under itself.
+   */
   stackRows?: number;
   /**
    * Left out of a table fitted to fewer terminal columns than this, whether
@@ -196,7 +200,7 @@ export function cliArrow(arrow: "→" | "←" | "↑" | "↓"): string {
  * the keys `←/→` "left/right". Text without an arrow is returned as it is.
  * For a plain table's cells and headers, never a whole output.
  */
-export function plainWords(text: string): string {
+function plainWords(text: string): string {
   if (!ARROW.test(text)) return text;
   return text
     .replace(/←\s*\/\s*→/g, "left/right")
@@ -297,7 +301,7 @@ function padDisplay(text: string, width: number, align: CliAlign = "left"): stri
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** Cuts text to `width` cells, ending in an ellipsis, without breaking escape codes or emoji. */
-export function truncateDisplay(text: string, width: number): string {
+function truncateDisplay(text: string, width: number): string {
   if (visibleLength(text) <= width) return text;
   if (width <= 0) return "";
   let output = "";
@@ -735,7 +739,8 @@ function renderTableLayout(
     let line = "";
     for (const { column, index } of entries) {
       const value = cells[index] ?? "";
-      if (rowIndex >= (column.stackRows ?? Infinity) || (!keepsEmpty && EMPTY_CELL.test(stripAnsi(value).trim()))) continue;
+      // Plain output prints every column under every row (`--plain` promises it); a fitted table keeps to `stackRows`.
+      if (!keepsEmpty && (rowIndex >= (column.stackRows ?? Infinity) || EMPTY_CELL.test(stripAnsi(value).trim()))) continue;
       const piece = `${cliStyles.muted(column.header)} ${value}`;
       if (line && visibleLength(line) + COLUMN_GAP + visibleLength(piece) <= width) {
         line += `${" ".repeat(COLUMN_GAP)}${piece}`;
@@ -788,22 +793,26 @@ export function renderTable(columns: CliTableColumn[], rows: string[][], options
   }
   const maxWidth = options.maxWidth === undefined ? cliTerminalWidth() : options.maxWidth;
   const available = maxWidth == null ? null : maxWidth - (options.indent ?? 0);
-  let shown = columns.map((column, index) => {
+  // Plain output keeps every column (`--plain` promises it): one a fitted table leaves out moves under its row instead.
+  const plain = cliPlainEnabled();
+  const all = columns.map((column, index) => {
     const cellWidths = rows.map((row) => visibleLength(row[index] ?? ""));
     return { column, index, width: column.width ?? Math.max(visibleLength(column.header), ...cellWidths), floor: 0, wraps: false, text: false };
-  }).filter(({ column }) => maxWidth == null || column.minTableWidth == null || maxWidth >= column.minTableWidth);
+  });
+  let shown = all.filter(({ column }) => plain || maxWidth == null || column.minTableWidth == null || maxWidth >= column.minTableWidth);
   // Cells are only cut or wrapped when the table is fitted to a terminal; piped output keeps them whole.
   if (available == null || tableWidth(shown.map((entry) => entry.width)) <= available) {
-    return renderTableLayout(columns, rows, options, shown, [], available, false);
+    return withLeftOutNote(renderTableLayout(columns, rows, options, shown, [], available, false),
+      leftOutColumns(all.filter((entry) => !shown.includes(entry)), [], rows.length), options.indent ?? 0, available);
   }
-  // Plain output keeps every column (`--plain` promises it): an optional one moves under its row instead.
-  while (!cliPlainEnabled() && tableWidth(shown.map((entry) => entry.width)) > available) {
+  while (!plain && tableWidth(shown.map((entry) => entry.width)) > available) {
     const dropped = shown.reduce<(typeof shown)[number] | undefined>((pick, entry) => (
       entry.column.optional && (!pick || (entry.column.dropPriority ?? 0) >= (pick.column.dropPriority ?? 0)) ? entry : pick
     ), undefined);
     if (!dropped) break;
     shown = shown.filter((entry) => entry !== dropped);
   }
+  const droppedForWidth = all.filter((entry) => !shown.includes(entry));
   const entries = shown.map((entry) => {
     const width = entry.column.maxWidth == null
       ? entry.width
@@ -812,14 +821,35 @@ export function renderTable(columns: CliTableColumn[], rows: string[][], options
   });
   let best = "";
   let bestLines = Infinity;
-  for (const layout of tableLayouts(entries, available, cliPlainEnabled() ? rowIdentityColumns(columns) : undefined)) {
-    const stacked = layout.stacked.filter((entry) => entry.column.stackRows !== 0).sort((left, right) => left.index - right.index);
+  for (const layout of tableLayouts(entries, available, plain ? rowIdentityColumns(columns) : undefined)) {
+    const stacked = layout.stacked.filter((entry) => plain || entry.column.stackRows !== 0).sort((left, right) => left.index - right.index);
     const text = renderTableLayout(columns, rows, options, layout.kept, stacked, available, true);
     const lines = text.split("\n").length;
     if (lines < bestLines) {
-      best = text;
+      best = withLeftOutNote(text, leftOutColumns(droppedForWidth, plain ? [] : layout.stacked, rows.length), options.indent ?? 0, available);
       bestLines = lines;
     }
   }
   return best;
+}
+
+/**
+ * The columns a fitted table prints for no row, in the table's order: the ones
+ * it left out for width (`optional`, `minTableWidth`) and the ones moved under
+ * the rows with `stackRows: 0`. Plain output leaves none out.
+ */
+function leftOutColumns(dropped: readonly TableEntry[], stacked: readonly TableEntry[], rowCount: number): string[] {
+  if (!rowCount) return [];
+  return [...dropped, ...stacked.filter(({ column }) => column.stackRows === 0)]
+    .sort((left, right) => left.index - right.index)
+    .map(({ column }) => stripAnsi(column.header).trim())
+    .filter(Boolean);
+}
+
+/** A table that leaves columns out says which under itself, and how to read them: never a column dropped silently. */
+function withLeftOutNote(text: string, leftOut: readonly string[], indent: number, width: number | null): string {
+  if (!leftOut.length) return text;
+  const note = `Not shown at this width: ${leftOut.join(", ")} (--plain lists every column)`;
+  const lines = width == null ? [note] : wrapText(note, Math.max(1, width));
+  return [text, ...lines.map((line) => `${" ".repeat(indent)}${cliStyles.muted(line)}`)].join("\n");
 }

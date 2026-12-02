@@ -11,17 +11,21 @@ import { wrapTextLines } from "../../../utils/text-wrap";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
 import { loadIvScreen, loadScreenVolatilities, type ScreenHv } from "./client";
+import { useTickerColumn } from "../shared/column-fit";
 import { formatPoints, formatRank, formatSpot, formatVol, readingLabel, readingValue, sharedDates, shortDate, vcaDefinitions, verdictLabel } from "./format";
 import { projectRichCheap, readingSource, type RichCheapDates, type RichCheapRow, richCheapDates, screenPaneNotices, type VcaPreset } from "./model";
 import { vcaUniverse } from "./universe";
 import { MovedTickerState } from "../../../components/layout/pane/ticker-fate-gate";
 import type { MovedTickerChange } from "../../../tickers/ticker-changes";
+import { resolveOptionScreenListings } from "../../../market-data/options-listings";
+import { usListingsOnlyNote } from "../../../utils/sec";
+import { useAssetData } from "../../runtime";
 
 type SortId = Exclude<keyof RichCheapRow, "stale" | "riskReversalFullYear">;
 const HV_WINDOW = 20;
 /** Pane borders and the footer's own padding. */
 const FOOTER_MARGIN = 6;
-export const VCA_COLUMNS: DataTableColumn[] = [
+const VCA_COLUMNS: DataTableColumn[] = [
   { id: "symbol", label: "Symbol", width: 8, align: "left" },
   { id: "iv30", label: "IV30", width: 7, align: "right" },
   { id: "date", label: "As of", width: 12, align: "right" },
@@ -49,7 +53,7 @@ export const VCA_COLUMNS: DataTableColumn[] = [
  * set, and neither figure is left beside the IV's "As of". Where every date
  * agrees and the pane draws none, the percentile leaves before the reversal.
  */
-export const VCA_COLUMN_DROP_ORDER = ["spot", "iv1yPercentile", "iv1y", ["riskReversalPercentile", "skewDate"], ["riskReversal", "skewDate"], "termSlope",
+const VCA_COLUMN_DROP_ORDER = ["spot", "iv1yPercentile", "iv1y", ["riskReversalPercentile", "skewDate"], ["riskReversal", "skewDate"], "termSlope",
   ["hv", "hvDate", "ivHv"]] as const;
 
 /**
@@ -57,7 +61,8 @@ export const VCA_COLUMN_DROP_ORDER = ["spot", "iv1yPercentile", "iv1y", ["riskRe
  * the footer; a column no row fills, or whose dates agree with the row's own,
  * is left out.
  */
-export function vcaColumns(rows: readonly RichCheapRow[], dates: RichCheapDates = richCheapDates(rows)): DataTableColumn[] {
+const rowSymbol = (row: RichCheapRow) => row.symbol;
+function vcaColumns(rows: readonly RichCheapRow[], dates: RichCheapDates = richCheapDates(rows)): DataTableColumn[] {
   // A close solved from quote midpoints names itself, which a date alone has no room for.
   const dateWidth = rows.some((row) => !row.stale && readingSource(row.method, row.basis) === "close mid") ? 16 : 12;
   return VCA_COLUMNS.filter((column) => {
@@ -82,9 +87,10 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const [symbolsActive, setSymbolsActive] = useState(false);
   const { collectionId } = usePaneCollection();
   const tickers = useTickers();
+  const assetData = useAssetData();
   const { createPaneFromTemplate } = usePluginAppActions();
   const universe = useMemo(() => vcaUniverse(scope, symbolsText, collectionId, [...tickers.values()]), [scope, symbolsText, collectionId, tickers]);
-  const key = universe.instruments.map((instrument) => instrument.symbol).join(",");
+  const key = universe.instruments.map(({ symbol, exchange }) => exchange ? `${symbol}:${exchange}` : symbol).join(",");
   const controller = useRef<AbortController | null>(null);
   const [hv, setHv] = useState<Map<string, ScreenHv | null>>(new Map());
   // Symbols whose company moved: their rows have no HV and the footer says where each company went.
@@ -93,10 +99,22 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
     controller.current?.abort();
     const current = new AbortController();
     controller.current = current;
-    const payload = await loadIvScreen(universe.instruments.map((instrument) => instrument.symbol), { signal: current.signal });
+    const listings = scope === "custom" ? await resolveOptionScreenListings(universe.instruments, assetData) : universe.instruments;
+    current.signal.throwIfAborted();
+    const refused: string[] = [];
+    const covered = new Map(listings.flatMap((instrument) => {
+      const { symbol, exchange } = instrument;
+      const note = usListingsOnlyNote("Implied volatility", symbol, exchange);
+      if (note) refused.push(note);
+      return note ? [] : [[symbol, instrument] as const];
+    }));
+    const instruments = [...covered.values()];
+    const payload = instruments.length ? await loadIvScreen(instruments.map(({ symbol }) => symbol), { signal: current.signal })
+      : { version: 1 as const, asOf: "", rows: [] };
+    current.signal.throwIfAborted();
     setHv(new Map());
     setMoved([]);
-    void loadScreenVolatilities(universe.instruments, Promise.resolve(payload.rows), HV_WINDOW, { signal: current.signal,
+    if (instruments.length) void loadScreenVolatilities(instruments, Promise.resolve(payload.rows), HV_WINDOW, { signal: current.signal,
       onValue: (symbol, value) => { if (!current.signal.aborted) setHv((previous) => new Map(previous).set(symbol, value)); },
       onFates: (fates) => {
         const changes = [...fates].flatMap(([symbol, fate]) => fate.moved ? [{ symbol, change: fate.moved }] : []);
@@ -108,8 +126,8 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
           return next;
         });
       } });
-    return payload;
-  }, [key]);
+    return { ...payload, refused, allRefused: !instruments.length };
+  }, [key, scope, assetData]);
   const access = useCloudDisplayScope();
   const resource = useAsyncResource(access && universe.instruments.length ? loader : null, {
     savedCopy: access ? { key: ["iv-screen", access, key] } : null,
@@ -123,12 +141,16 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   }, [resource.data, hv, sort]);
   const dates = useMemo(() => richCheapDates(rows), [rows]);
   const hasSkew = useMemo(() => rows.some((row) => row.riskReversal != null), [rows]);
-  const columns = useMemo(() => vcaColumns(rows, dates), [rows, dates]);
+  const shownColumns = useMemo(() => vcaColumns(rows, dates), [rows, dates]);
+  // A listing longer than the column shows whole where the pane is wider than the table.
+  const columns = useTickerColumn(shownColumns, rows, rowSymbol, width, "symbol");
   const [selected, setSelected] = useState<string | null>(null);
   const coverageNotices = useMemo(() => screenPaneNotices(rows), [rows]);
   // One symbol to screen whose company moved has nothing to show but where it went, as a ticker's panes say.
   const movedOnly = universe.instruments.length === 1 && moved[0]?.symbol === universe.instruments[0]!.symbol ? moved[0]!.change : null;
-  const notices = [universe.error, resource.error, ...(movedOnly ? [] : [...moved.map((entry) => entry.change.note), ...coverageNotices])]
+  const refusal = resource.data?.allRefused ? resource.data.refused.join(" ") : undefined;
+  const notices = [universe.error, resource.error, ...(!refusal ? resource.data?.refused ?? [] : []),
+    ...(movedOnly ? [] : [...moved.map((entry) => entry.change.note), ...coverageNotices])]
     .filter((value): value is string => !!value);
   usePaneNoticeFooter({ registrationId: "iv-screen-notices", notices, focused });
   const openHistory = (row: RichCheapRow) => createPaneFromTemplate("iv-history-pane", { symbol: row.symbol });
@@ -136,7 +158,7 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const fullDatesText = useMemo(() => sharedDates(dates).join(" · "), [dates]);
   const datesText = fullDatesText.length + FOOTER_MARGIN > width ? sharedDates(dates, true).join(" · ") : fullDatesText;
   usePaneFooter("iv-screen", () => ({ info: [
-    ...(resource.loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+    ...(resource.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
     ...(datesText ? [{ id: "dates", parts: [{ text: datesText, tone: "muted" as const }] }] : []),
   ] }), [resource.loading, datesText]);
   const handleKey = (event: DataTableKeyEvent): boolean => {
@@ -180,7 +202,8 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
         width: SYMBOLS_FIELD_WIDTH, debounceMs: SYMBOLS_DEBOUNCE_MS, focused, active: symbolsActive, onActiveChange: setSymbolsActive,
         onChange: setSymbolsText }] : []),
     ]} />
-    {movedOnly ? <MovedTickerState change={movedOnly} paneId={paneId} /> : <PaneStatusBody subject="volatility rich/cheap" loading={resource.loading && !resource.data} error={universe.error && !universe.instruments.length ? universe.error : !resource.data ? resource.error : null}>
+    {movedOnly ? <MovedTickerState change={movedOnly} paneId={paneId} /> : <PaneStatusBody subject="volatility rich/cheap" loading={resource.loading && !resource.data}
+      empty={!!refusal} emptyTitle={refusal} error={universe.error && !universe.instruments.length ? universe.error : !resource.data ? resource.error : null}>
       <DataTableView<RichCheapRow> focused={focused && !symbolsActive} columns={columns} columnDropOrder={VCA_COLUMN_DROP_ORDER} items={rows} rootWidth={width}
         rootHeight={Math.max(2, height - 1 - definitions.length)}
         getItemKey={(row) => row.symbol} sortColumnId={sort.columnId} sortDirection={sort.direction} emptyStateTitle="No symbols to screen."

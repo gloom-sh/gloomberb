@@ -277,7 +277,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
         keyEntry("cmd-run", ["Enter", "Shift+Enter"], "Run the selected result or its secondary action."),
         keyEntry("cmd-accept-arg", ["Tab"], "Accept a suggested command argument when one is available."),
         entry("cmd-close", [keyLabel("Esc"), ...tickerSearchBadges.filter(closesCommandBar)], "Close the command bar."),
-        keyEntry("cmd-clear", ["Ctrl+U"], "Clear command text."),
+        keyEntry("cmd-clear", ["Ctrl+U"], "Delete the command text before the caret."),
         keyEntry("cmd-delete-word", ["Ctrl+W"], "Delete the previous word in command text."),
         keyEntry("cmd-back", ["Backspace"], "Go back from a nested command screen when the query is empty."),
       ],

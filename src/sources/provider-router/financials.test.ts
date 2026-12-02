@@ -13,6 +13,7 @@ import { isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshnes
 import { mapCloudFinancials } from "../gloomberb-cloud/normalizers";
 import { withFiledTrailingEps } from "../../time-series/filed-trailing-eps";
 import { createValuationCurrencyContext } from "../../time-series/valuation-currency";
+import { mayPredateSplit, statementTradingBasisNote, withStatementsOnTradingBasis } from "../../market-data/statement-split-basis";
 
 test("a filed predecessor series survives cloud normalization and cache merges without becoming the listed share's earnings", () => {
   const statementScope = { registrant: "0002128626", basis: "predecessor" as const, label: "Corteva consolidated (accounting predecessor)" };
@@ -427,4 +428,100 @@ test("a withheld market cap stays withheld over an older cached one, until a fre
   expect(priced).toMatchObject({ marketCap: 995_900_000_000 });
   expect(priced?.unavailableFields).not.toContain("marketCap");
   expect(priced?.marketCapUnavailable).toBeUndefined();
+});
+
+// SMSN on the LSE on 2026-12-01, served before the service checked statements with no income averages: 3,685.90 USD
+// x Samsung's 6.51bn ordinaries, 24T.
+test("a receipt's cap on the company's ordinary shares is withheld as it is read, whichever record it is on", () => {
+  const served = (overrides: { adrRatio?: number; marketCap?: number }) => mapCloudFinancials({
+    quote: { symbol: "SMSN", price: 3685.9, currency: "USD", isDepositaryReceipt: true, marketCap: overrides.marketCap ?? 24_002_263_364_547,
+      ...overrides.adrRatio ? { adrRatio: overrides.adrRatio } : {} },
+    fundamentals: { marketCap: overrides.marketCap ?? 24_002_263_364_547, marketCapCurrency: "USD", sharesOutstanding: 6_511_922_712,
+      enterpriseValue: 23_863_099_058_030, isDepositaryReceipt: true },
+    annualStatements: [],
+    quarterlyStatements: [{ date: "2026-09-30", ordinarySharesNumber: 6_511_922_712 }],
+    priceHistory: [],
+  } as never);
+  const withheld = served({});
+  expect(withheld.quote?.marketCap).toBeUndefined();
+  expect(withheld.fundamentals?.marketCap).toBeUndefined();
+  expect(withheld.fundamentals?.enterpriseValue).toBeUndefined();
+  expect(withheld.fundamentals).toMatchObject({
+    marketCapUnavailable: "receipt-priced-as-ordinary",
+    unavailableFields: expect.arrayContaining(["marketCap", "enterpriseValue"]),
+    sharesOutstanding: 6_511_922_712,
+  });
+  // A receipt known to be one share keeps it, and so does a cap on the receipts (6.51bn / 25).
+  expect(served({ adrRatio: 1 }).fundamentals?.marketCap).toBe(24_002_263_364_547);
+  expect(served({ marketCap: 960_090_000_000 }).fundamentals?.marketCap).toBe(960_090_000_000);
+});
+
+// Sandisk's 8-for-1 of 20 Nov 2026 went ex after its 10-Q of 30 Oct: prices and the served count are on the new basis,
+// the filings on the old one.
+test("statement EPS and share counts move onto a split no filing reflects yet, and are withheld where the counts cannot place them", () => {
+  const split = { date: "2026-11-20", fromFactor: 1, toFactor: 8 };
+  // Four back-to-back quarters of pre-split EPS (124.6) against a served trailing EPS on the new basis.
+  const quarters = [["2026-10-02", 52.6, "2026-10-30"], ["2026-07-03", 43.97, "2026-08-21"], ["2026-04-03", 23.03, "2026-05-01"],
+    ["2026-01-02", 5, "2026-02-05"]].map(([date, eps, filed]) => ({ date: date as string, eps: eps as number, basicShares: 146.5e6, availableAt: filed as string }));
+  const sandisk = (sharesOutstanding: number, fundamentals: Record<string, unknown> = {}) => createTestFinancials({
+    fundamentals: { sharesOutstanding, ...fundamentals },
+    annualStatements: [{ date: "2026-07-03", eps: 73.76, dilutedShares: 146e6, availableAt: "2026-08-21" }],
+    quarterlyStatements: quarters,
+  });
+  const moved = withStatementsOnTradingBasis(sandisk(1_172e6), [split], "2026-12-01");
+  expect(moved.annualStatements[0]).toMatchObject({ eps: 9.22, dilutedShares: 1_168e6 });
+  expect(moved.quarterlyStatements[0]!.eps).toBeCloseTo(52.6 / 8, 10);
+  expect(statementTradingBasisNote(moved.annualStatements))
+    .toBe("EPS and share counts are moved onto the basis of the 8-for-1 split of 2026-11-20, which no filing on file reflects yet.");
+  // The server's word that it moved the listing's count across the split stands in for a split history not read in time.
+  const marked = sandisk(1_172e6, { splitShareBasis: { exDate: "2026-11-20", priceFactor: 0.125, method: "filing", reportedShares: 146e6 } });
+  expect(withStatementsOnTradingBasis(marked, null, "2026-12-01").annualStatements[0]!.eps).toBe(9.22);
+  // Counts that already sit on the served basis beside filings from before the ex-date: the EPS cannot be on it, so none.
+  const unplaced = withStatementsOnTradingBasis(sandisk(146e6), [split], "2026-12-01");
+  expect(unplaced.annualStatements[0]!.eps).toBeUndefined();
+  expect(unplaced.annualStatements[0]!.unavailableEarnings).toContain("eps");
+  // A split not yet ex, or one the filings already restate, moves nothing.
+  expect(withStatementsOnTradingBasis(sandisk(1_172e6), [split], "2026-11-19").annualStatements[0]!.eps).toBe(73.76);
+  expect(withStatementsOnTradingBasis(sandisk(1_172e6), [{ ...split, date: "2026-10-01" }], "2026-12-01").annualStatements[0]!.eps).toBe(73.76);
+  // With no split history, 8x apart is withheld only when the EPS is 8x from the served one too; on its basis it stands.
+  expect(withStatementsOnTradingBasis(sandisk(1_172e6, { eps: 15.6 }), null, "2026-12-01").annualStatements[0]!.eps).toBeUndefined();
+  expect(withStatementsOnTradingBasis(sandisk(1_172e6, { eps: 124 }), null, "2026-12-01").annualStatements[0]!.eps).toBe(73.76);
+  expect(withStatementsOnTradingBasis(sandisk(1_172e6), null, "2026-12-01").annualStatements[0]!.eps).toBe(73.76);
+});
+
+// An interim dated 30 Jun, published in August after a 1-for-1 bonus issue went ex on 10 Jul: the filer restated EPS
+// and the weighted shares (IAS 33.64), never the period-end count, and the row names no filing date.
+test("an undated row's EPS moves only on its own weighted counts, never on the balance sheet's count", () => {
+  const bonus = { date: "2026-07-10", fromFactor: 1, toFactor: 2 };
+  const interim = (row: Record<string, number>) => createTestFinancials({
+    fundamentals: { sharesOutstanding: 2_000e6 },
+    annualStatements: [],
+    quarterlyStatements: [{ date: "2026-06-30", ordinarySharesNumber: 1_000e6, ...row }],
+  });
+  // The period-end count alone asks for the split history of an undated row.
+  expect(mayPredateSplit(interim({ eps: 0.5, dilutedShares: 2_000e6, basicShares: 1_990e6 }))).toBe(true);
+  const restated = withStatementsOnTradingBasis(interim({ eps: 0.5, dilutedShares: 2_000e6, basicShares: 1_990e6 }), [bonus], "2026-12-01");
+  expect(restated.quarterlyStatements[0]).toMatchObject({ eps: 0.5, dilutedShares: 2_000e6, basicShares: 1_990e6, ordinarySharesNumber: 2_000e6 });
+  expect(statementTradingBasisNote(restated.quarterlyStatements)).toBe("Period-end share counts are moved onto the basis of the 2-for-1 split"
+    + " of 2026-07-10, which came after their period end; EPS already reflects it.");
+  // No weighted counts to say which basis the EPS is on: withheld, never halved on the period end alone.
+  const unknown = withStatementsOnTradingBasis(interim({ eps: 0.5 }), [bonus], "2026-12-01").quarterlyStatements[0]!;
+  expect(unknown.eps).toBeUndefined();
+  expect(unknown.ordinarySharesNumber).toBe(2_000e6);
+});
+
+// Berkshire: the balance sheet counts its 1.42M A shares, the weighted counts and the served count its B equivalents.
+test("a class counted apart on the balance sheet never withholds EPS, whether or not the split history is read", () => {
+  const berkshire = createTestFinancials({
+    fundamentals: { sharesOutstanding: 2_132_610_673, eps: 35.73 },
+    annualStatements: [],
+    quarterlyStatements: [{ date: "2026-09-30", eps: 10.33, basicShares: 2_139_556_930, dilutedShares: 2_139_556_930, ordinarySharesNumber: 1_418_900,
+      availableAt: "2026-11-09" }],
+  });
+  // Its filed weighted counts are on the served basis: no split history is read for it, and none read changes it.
+  expect(mayPredateSplit(berkshire)).toBe(false);
+  for (const splits of [null, []]) {
+    const read = withStatementsOnTradingBasis(berkshire, splits, "2026-12-01").quarterlyStatements[0]!;
+    expect(read).toMatchObject({ eps: 10.33, ordinarySharesNumber: 1_418_900 });
+  }
 });

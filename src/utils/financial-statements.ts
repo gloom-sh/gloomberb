@@ -120,10 +120,12 @@ function halfYearLabel(date: string, yearEndMonth: number | null): string | null
  */
 export function halfYearGrowthPeriod(
   financials: Pick<TickerFinancials, "annualStatements" | "quarterlyStatements">,
+  /** The half the growth is of, when it is not the latest period on file. */
+  period?: string,
 ): string | null {
   // From the periods, never the venue: a quarterly reporter on ASX (ResMed, James Hardie) keeps its quarter.
   if (!periodsAreHalves(financials.quarterlyStatements, financials.annualStatements)) return null;
-  const latest = financials.quarterlyStatements.map(({ date }) => date.slice(0, 10)).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort().at(-1);
+  const latest = period?.slice(0, 10) ?? financials.quarterlyStatements.map(({ date }) => date.slice(0, 10)).filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort().at(-1);
   if (!latest) return null;
   const yearEnd = fiscalYearEndMonth(financials.annualStatements);
   const label = halfYearLabel(latest, yearEnd);
@@ -169,7 +171,8 @@ export function stalePeriodNote(
 }
 
 const FILL_SOURCES: Record<StatementFill["source"], string> = { asx: "ASX key statistics", results: "the company's results announcements" };
-const FILL_FIELDS: Record<StatementFillField | ResultsFillField, string> = {
+/** The words a filled line is named by in a note or its source ("operating cash flow"). */
+export const FILL_FIELDS: Record<StatementFillField | ResultsFillField, string> = {
   totalRevenue: "revenue", netIncome: "net income", totalAssets: "total assets", totalLiabilities: "total liabilities",
   grossProfit: "gross profit", operatingIncome: "operating income", basicEps: "EPS", eps: "diluted EPS",
   operatingCashFlow: "operating cash flow", capitalExpenditure: "capex", freeCashFlow: "free cash flow",
@@ -433,7 +436,7 @@ export function quarterRows<T extends Pick<FinancialStatement, "filledFrom">>(ro
 
 export const SEC_EPS_BASIS_NOTICE = "SEC EPS uses corroborated split-adjusted share bases. Unverified bases are unavailable.";
 
-const STATEMENT_METADATA_KEYS = new Set(["date", "dateSource", "accountingStandard", "providerDate", "dateEvidence", "currency", "availableAt", "fieldAvailability", "epsBasis", "fieldSources", "unavailableFields", "withdrawnObservations", "operatingResult", "operatingResultAggregation", "earningsResult", "unavailableEarnings", "filledFrom", "withheld"]);
+const STATEMENT_METADATA_KEYS = new Set(["date", "dateSource", "accountingStandard", "providerDate", "dateEvidence", "currency", "availableAt", "fieldAvailability", "epsBasis", "fieldSources", "unavailableFields", "withdrawnObservations", "operatingResult", "operatingResultAggregation", "earningsResult", "unavailableEarnings", "filledFrom", "withheld", "tradingBasis"]);
 const NEARBY_PERIOD_END_MS = 7 * 24 * 60 * 60 * 1_000;
 
 /** An explicit field map is authoritative: omitted fields have unknown availability. */

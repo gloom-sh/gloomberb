@@ -1,8 +1,10 @@
+import { stockConnectListing, StockConnectSection } from "./overview/stock-connect";
 import { TrendingSummary } from "../attention/trending";
 import { fundFactOverviewFields } from "../sec/fund-facts";
+import { fundFactsKey } from "../sec/fund-abroad";
+import { mayBeUsEquityOrFundTicker } from "../../../utils/sec";
 import { useFundFacts } from "../sec/fund-facts-view";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
-import { mayBeUsEquityOrFundTicker } from "../../../utils/sec";
 import { ResearchTradeActions, researchTradeMatches, useResearchTrading } from "../shared/research-trading";
 import { instrumentFromTicker } from "../../../market-data/request-types";
 import { useCallback, useMemo, type ReactNode } from "react";
@@ -12,8 +14,9 @@ import { CompanyLogo, resolveCompanyLogoSrc } from "../../../components/company-
 import { bodyLineInk, FigureText, figureLineInk, useFigureCells } from "../../../components/ui/figure";
 import { PriceReturnStrip } from "../../../components/price-performance";
 import { t } from "../../../i18n";
-import { useChartQueries, useFxRateObservations, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../market-data/hooks";
-import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
+import { useChartQueries, useFxRateObservations, useNoQuoteEnding, useResolvedEntryValue, useTickerChangeNote, type TickerSnapshotState } from "../../../market-data/hooks";
+import { noQuoteLastTradeNote } from "../../../tickers/listing-fate";
+import { formatMarketPriceWithCurrency, formatSignedMarketPrice, liveQuoteFormatOptions, quoteFormatOptions } from "../../../market-data/market/format";
 import { priceSeriesUnit } from "../../../market-data/market/index-level";
 import {
   exchangeShortName,
@@ -27,7 +30,7 @@ import {
 import { buildPriceReturnFields, headlinePriceReturnEnd, priceReturnDailyWindow, priceReturnIntegrityNotice } from "../../../market-data/performance";
 import type { ChartRequest } from "../../../market-data/request-types";
 import { buildChartKey } from "../../../market-data/selectors";
-import { changeBasisLabel, changeBasisNote, closeDayLabel, futuresQuoteFromSettle, quoteChangeBasis, quoteSettleText } from "../../../market-data/market/change-basis";
+import { changeBasisLabel, changeBasisNote, changeBasisSessionDate, closeDayLabel, futuresQuoteFromSettle, quoteChangeBasis, quoteSettleText } from "../../../market-data/market/change-basis";
 import { formatExtendedPrintAsOf } from "../../../market-data/quotes/time";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { quoteObservation } from "../shared/report-freshness";
@@ -42,7 +45,7 @@ import { appendLiveQuotePoint, hasUnknownBondHistoryBasis } from "../../../time-
 import type { TickerFinancials } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
 import { Box, ScrollBox, Text, useUiCapabilities } from "../../../ui";
-import { canonicalExchange, displayTickerKey, publicTickerKey, resolveExchangeTimeZone } from "../../../utils/exchanges";
+import { canonicalExchange, displayTickerKey, parsePublicTickerKey, publicTickerKey, resolveExchangeTimeZone } from "../../../utils/exchanges";
 import { continuousFuturesRoot } from "../../../utils/futures-generic";
 import { convertCurrency, displayWidth, formatPercentRaw } from "../../../utils/format";
 import {
@@ -60,6 +63,7 @@ import { isReceiptSide, listingCedearRatio, listingDepositaryPair } from "../../
 import {
   CompactRangeBar,
   FundamentalsGrid,
+  fundamentalsGridShowsConverted,
   FunctionLinkRow,
   PositionTable,
   QuoteBook,
@@ -72,11 +76,13 @@ import { useFuturesContractTerms } from "./overview/futures-contract";
 import type { OverviewDividendState } from "./overview/dividend";
 import { optionContractFields, useOptionContractRow } from "./overview/option-contract";
 import { resolveOptionsTarget } from "../../../utils/options";
-import { buildOverviewStats, buildPositionRows, buildProfileFields, FINANCIALS } from "./overview/model";
-import { usePurchaseDateCostFx } from "../portfolio-list/pane/purchase-date-fx";
+import { buildOverviewStats, buildPositionRows, buildProfileFields, FINANCIALS, implausibleFloatNote } from "./overview/model";
+import { loadPurchaseDateCostFx } from "../../../portfolio/cost-fx";
+import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-currency";
 import { hasStatementFinancials } from "./financials/model";
 import type { OverviewFunctionLink, StatField } from "./overview/types";
 import type { CryptoMarketAsset } from "../../../api-client/crypto-markets";
+import { apiClient } from "../../../api-client";
 import { describeFundamentalMarketCap, marketCapBasisNote } from "../../../utils/market-capitalization";
 import { liveFiftyTwoWeekRange } from "../../../market-data/quotes/live-valuation";
 import { instrumentTypeLabel } from "../../../tickers/instrument-kind";
@@ -93,6 +99,8 @@ import { formatBasisPoints } from "../../../utils/basis-points";
 import { coinPriceVenueText, quoteStatsBasisText } from "../../../market-data/quotes/export-identity";
 import { hiddenOnLogScale, logScaleHiddenWarning } from "../../../time-series/log-scale";
 import type { AhPairState } from "./adr-pair/ah";
+import type { OtherListingItem } from "./overview/other-listings";
+import { OtherListingsSection } from "./overview/other-listings-section";
 import {
   autoOverviewChartScale, resolveOverviewChartScale, toggledOverviewChartScale, type OverviewChartScaleChoice,
 } from "./overview/chart-scale";
@@ -148,6 +156,8 @@ interface OverviewTabProps {
   ah?: AhPairState | null;
   /** The shares one lot of an HKEX or SGX line trades in (useListingBoardLot); none elsewhere. */
   boardLot?: number | null;
+  /** Every other verified trading line of the company (useOtherListings); omitted when none exist. */
+  otherListings?: readonly OtherListingItem[];
   /** Where the ticker's snapshot load stands (useTickerSnapshotState), for the state shown before anything of it is in. */
   snapshot?: TickerSnapshotState;
   /** The rates `fn DES --tax-rate` set (taxRatesFromSettings): a fund's tax-equivalent yield and muni/Treasury ratio follow its facts. */
@@ -188,7 +198,7 @@ export function OverviewTab(props: OverviewTabProps) {
 const FUND_FACTS_LINK: OverviewFunctionLink = { name: "Fund Facts", templateId: "sec-etf-pane" };
 
 function ResolvedOverviewTab({
-  width, height, focused = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, tax = null,
+  width, height, focused = false, ticker, financials, beta, onOpenChart, onOpenFunction, onOpenListing, perpetuals, perpetualMarkets, news, coin, dividend, ah = null, boardLot = null, otherListings = [], tax = null,
   chartScale: chartScaleChoice = "auto", onChartScaleChange,
 }: OverviewTabProps & { ticker: TickerRecord }) {
   const trade = useResearchTrading();
@@ -200,6 +210,17 @@ function ResolvedOverviewTab({
     () => ({ portfolios, brokerInstances, brokerAccounts }),
     [brokerAccounts, brokerInstances, portfolios],
   );
+  const positionCurrencyGroups = useMemo(() => {
+    const groups = new Map<string, TickerRecord["metadata"]["positions"]>();
+    for (const position of ticker.metadata.positions) {
+      if (!position.shares) continue;
+      const currency = resolvePortfolioTotalsCurrency(portfolios.find(({ id }) => id === position.portfolio), baseCurrency);
+      const lots = groups.get(currency) ?? [];
+      lots.push(position);
+      groups.set(currency, lots);
+    }
+    return groups;
+  }, [baseCurrency, portfolios, ticker.metadata.positions]);
   const { width: termWidth } = useViewport();
   const { fractionalViewport = false, nativePaneChrome, cellWidthPx = 8, cellHeightPx = 18, pixelRatio = 1 } = useUiCapabilities();
   const figureCells = useFigureCells();
@@ -232,6 +253,7 @@ function ResolvedOverviewTab({
     fundamentals?.ttmConversion?.from,
     fundamentals?.financialCurrency,
     ...ticker.metadata.positions.map((position) => position.currency),
+    ...positionCurrencyGroups.keys(),
   ]);
   const exchangeRates = useMemo(
     () => new Map([...fxObservations].map(([currency, observation]) => [currency, observation.rate])),
@@ -269,19 +291,22 @@ function ResolvedOverviewTab({
     routingVenue && routingVenue !== listingVenue ? `route ${routingVenue}` : "",
   ].filter((part) => part.length > 0);
 
-  // A US-listed fund's facts (fee, NAV, premium, net assets) stand where a company's fundamentals would; each opens ETF.
+  // A fund's facts (fee, NAV, premium, net assets) stand where a company's fundamentals would; each opens ETF. They are
+  // asked for as ETF asks: a US-listed fund by its ticker, one abroad that Gloom has facts for (3046:HKEX) by its listing.
   const instrumentKind = resolveTickerInstrumentKind(ticker, financials);
-  const fundFactsSymbol = instrumentKind === "fund" && mayBeUsEquityOrFundTicker(ticker) ? ticker.metadata.ticker : null;
+  const fundFactsSymbol = instrumentKind === "fund" ? fundFactsKey(ticker) : null;
+  // Bond figures (SEC yield, duration) are a US-listed fund's.
+  const usFund = !!fundFactsSymbol && mayBeUsEquityOrFundTicker(ticker);
   const fundFactsResource = useFundFacts(fundFactsSymbol);
   const fundFacts = fundFactsResource.data?.payload;
   // With --tax-rate: on the sponsor's SEC yield, else the distribution yield fundamentals states, as `fundamentals` reads it.
   const taxEquivalent = useOverviewTaxEquivalent({
     symbol: ticker.metadata.ticker,
     tax,
-    bond: !fundFactsSymbol ? null : fundFacts ? (fundFacts.covered ? fundFacts.bond ?? null : null)
+    bond: !usFund ? null : fundFacts ? (fundFacts.covered ? fundFacts.bond ?? null : null)
       : fundFactsResource.loading ? undefined : null,
     // A stock, or a fund listed abroad, has no bond figures to read, and says why once its quote says what it is.
-    noBondFigures: !financials?.quote ? null : instrumentKind !== "fund" ? "not-a-fund" : !fundFactsSymbol ? "listed-abroad" : null,
+    noBondFigures: !financials?.quote ? null : instrumentKind !== "fund" ? "not-a-fund" : !usFund ? "listed-abroad" : null,
     distribution: distributionBasis(financials?.fundamentals?.dividendYield, financials?.fundamentals?.dividendYieldBasis === "trailing" ? "trailing" : "forward"),
   });
   const taxFields = taxEquivalent ? taxEquivalentFields(taxEquivalent) : [];
@@ -321,10 +346,13 @@ function ResolvedOverviewTab({
     axis: "right",
     panelId: "price",
     timeBasis: chartTimeZone ? { kind: "market", timeZone: chartTimeZone } : undefined,
+    // Its labels keep the listing's tick, as the quote above does (HK$3.978 for an HKEX fund).
+    ...(yieldIndex || unknownHistoryBasis ? {} : { priceListingTickTable: quoteFormatOptions(quote).listingTickTable }),
   });
   // Each horizon runs from the daily close on its start date to the headline's close, as CMP and `history` measure
   // it; the chart's weekly bars stand in until the daily ones are in. Bars and the quote are dated on the listing's clock.
   const returnVenue = ticker.metadata.exchange || quote?.listingExchangeName || quote?.exchangeName || undefined;
+  const connectListing = stockConnectListing(ticker.metadata.ticker, returnVenue);
   const performanceFields = yieldIndex ? [] : buildPriceReturnFields(
     dailyReturnBars?.length ? dailyReturnBars : financials?.priceHistory ?? [],
     returnVenue,
@@ -362,26 +390,15 @@ function ResolvedOverviewTab({
   const capBasisNote = marketCapBasisNote(capitalization);
   // FB lists a fund now, and Meta trades as META: said for someone who typed FB meaning the company, as `quote FB` says it.
   const changeNote = useTickerChangeNote(ticker.metadata.ticker, ticker, quote);
+  // A listing with no quote that stopped trading says when, as `quote` and `ticker` say it, not that its quote is missing.
+  const noQuote = !quote && !!financials;
+  const { ended, pending: endedPending } = useNoQuoteEnding(ticker, noQuote);
+  const noQuoteNote = !noQuote || endedPending ? null
+    : ended ? `${noQuoteLastTradeNote(parsePublicTickerKey(ticker.metadata.ticker).symbol, ended)}.`
+    : t("Current quote unavailable. Other research data is still available.");
   const returnIntegrityNotice = priceReturnIntegrityNotice(performanceFields);
-  usePaneNoticeFooter({
-    registrationId: "overview-notices",
-    notices: [
-      ...(changeNote ? [changeNote] : []),
-      ...(!quote && financials ? [t("Current quote unavailable. Other research data is still available.")] : []),
-      ...(offering ? [offering] : []),
-      // A bar with contradictory prices is said only where it leaves a shown return blank: on a chart of years one
-      // bar's gap is a hairline that changes no figure, and a return reads only the bars at its ends.
-      ...(returnIntegrityNotice ? [returnIntegrityNotice] : []),
-      ...(hiddenOnLog > 0 ? [logScaleHiddenWarning(priceSeries.label, hiddenOnLog)] : []),
-      ...(enterpriseValueNote ? [enterpriseValueNote] : []),
-      ...(ttmNote ? [ttmNote] : []),
-      ...(capRateNote ? [capRateNote] : []),
-      ...(capBasisNote ? [capBasisNote] : []),
-      ...(capitalization?.provenance.kind === "fundamentals"
-        ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
-    ],
-    focused,
-  });
+  // A float on another class's count than the shares outstanding beside it (BRK.B's class A float) is withheld.
+  const floatNote = implausibleFloatNote(shownFundamentals);
   // A listing that no longer trades has no book: its quote is its last session's close.
   const delisted = !!quote?.delisting;
   const hasBidAsk = !delisted && (quote?.bid != null || quote?.ask != null);
@@ -406,7 +423,9 @@ function ResolvedOverviewTab({
   const changeBasis = delisted ? null : quoteChangeBasis(movedQuote, { terms: contractTerms });
   // Once the session is over the headline is its close, dated apart from the extended print below it:
   // "Tue 17 Nov close · vs Mon 16 Nov close". A future's settle is dated on its own line.
-  const closeDate = contractTerms ? null : headlineCloseDate(movedQuote);
+  // A closed market's price is its last session's close, dated the same way: "Mon 30 Nov close · vs Fri 27 Nov close".
+  const closeDate = contractTerms ? null : headlineCloseDate(movedQuote)
+    ?? (movedQuote?.marketState === "CLOSED" && changeBasis?.kind === "close" ? changeBasisSessionDate(movedQuote) : null);
   const changeBasisText = [
     closeDate ? closeDayLabel(closeDate) : "",
     changeBasis ? changeBasisLabel(changeBasis) : "",
@@ -455,19 +474,25 @@ function ResolvedOverviewTab({
   const inUsdText = gasInUsd != null ? usdPerMmbtuText({ value: gasInUsd, currency: gasCurrency, usdPerUnit: gasUsdPerUnit }) : "";
   const inUsdRoom = Math.max(1, quoteTextWidth - displayWidth(inUsdLabel) - 1);
   // The extended session's line keeps its label and price whole on a narrow pane: the move gives
-  // way to its percent, then goes, rather than wrapping a figure across two lines ("(+0." / "08%)").
+  // way to its percent, then takes the line below, rather than wrapping a figure across two lines ("(+0." / "08%)").
   // The extended print says when it was observed (After-Hours 00:10 UTC), as the close above says its day.
   const extendedTime = extendedQuote ? formatExtendedPrintAsOf(quote) : null;
   const extendedLabelText = extendedQuote
     ? `${extendedSessionLineLabel(extendedQuote, t)}${extendedTime ? ` ${extendedTime}` : ""}:`
     : "";
   const extendedPriceText = extendedQuote ? formatMarketPriceWithCurrency(extendedQuote.price, quote?.currency, moneyOptions) : "";
-  const extendedMoveText = extendedQuote
+  const extendedMoves = extendedQuote
     ? [
       `${formatSignedMarketPrice(extendedQuote.change, moneyOptions)} (${formatPercentRaw(extendedQuote.changePercent)})`,
       formatPercentRaw(extendedQuote.changePercent),
-    ].find((move) => displayWidth(extendedLabelText) + 2 + displayWidth(extendedPriceText) + 2 + displayWidth(move) <= quoteTextWidth) ?? ""
-    : "";
+    ]
+    : [];
+  const extendedLineCells = displayWidth(extendedLabelText) + 2 + displayWidth(extendedPriceText);
+  const inlineExtendedMove = extendedMoves.find((move) => extendedLineCells + 2 + displayWidth(move) <= quoteTextWidth);
+  // Too narrow beside its price, the move is the next line's, whole if it fits there, else its percent.
+  const extendedMoveText = inlineExtendedMove
+    ?? extendedMoves.find((move) => displayWidth(move) <= quoteTextWidth) ?? extendedMoves.at(-1) ?? "";
+  const extendedMoveWrapped = !inlineExtendedMove && !!extendedMoveText;
   const quoteChangeCells = delisted ? 0 : figureCells(quoteChangeText, "sub") + (quotePercentText ? 1 + figureCells(quotePercentText, "sub") : 0);
   const stackQuoteChange = quoteChangeCells > quoteTextWidth;
   const stackQuoteSummary = figureCells(quotePriceText) + 2 + quoteChangeCells > quoteTextWidth;
@@ -522,8 +547,22 @@ function ResolvedOverviewTab({
   const contractFields = futuresFields.length > 0 ? futuresFields : optionFields;
   const contractGridColumns = futuresFields.length > 0 ? contractColumns : textGridColumns(optionFields, contentWidth);
   const depositaryPair = listingDepositaryPair(financials);
+  const ahPairs = !ah ? [] : [
+    ...(ah.side === "h" ? [
+      { label: "A Share" as const, other: ah.pair.a, basis: "H" as const, premiumPercent: ah.comparison?.premiumPercent ?? null },
+      ...(ah.pair.d ? [{ label: "D Share" as const, other: ah.pair.d, basis: "D" as const, premiumPercent: ah.dComparison?.vsHPercent ?? null }] : []),
+    ] : []),
+    ...(ah.side === "a" ? [
+      ...(ah.pair.h ? [{ label: "H Share" as const, other: ah.pair.h, basis: "H" as const, premiumPercent: ah.comparison?.premiumPercent ?? null }] : []),
+      ...(ah.pair.d ? [{ label: "D Share" as const, other: ah.pair.d, basis: "D" as const, premiumPercent: ah.dComparison?.vsAPercent ?? null }] : []),
+    ] : []),
+    ...(ah.side === "d" ? [
+      { label: "A Share" as const, other: ah.pair.a, basis: "D" as const, premiumPercent: ah.dComparison?.vsAPercent ?? null },
+      ...(ah.pair.h ? [{ label: "H Share" as const, other: ah.pair.h, basis: "D" as const, premiumPercent: ah.dComparison?.vsHPercent ?? null }] : []),
+    ] : []),
+  ];
   const stats = buildOverviewStats({
-    ahPair: ah ? { other: ah.side === "h" ? ah.pair.a : ah.pair.h, side: ah.side, premiumPercent: ah.comparison?.premiumPercent ?? null } : null,
+    ahPairs,
     quote,
     fundamentals: shownFundamentals,
     coin,
@@ -547,6 +586,33 @@ function ResolvedOverviewTab({
     trailingEpsYear: financials ? trailingEpsFiscalYear(financials) : undefined,
     notMeaningful: servedRatesNotMeaningful(shownFundamentals, financials),
   });
+  const gridFields = beta ? [...stats, beta] : stats;
+  // The rate a base-currency figure was converted at is said where the grid has room to show one.
+  const showsConverted = fundamentalsGridShowsConverted(gridFields, contentWidth, nativePaneChrome === true);
+  const shownRateNote = capRateNote && showsConverted ? capRateNote : null;
+  const overviewNotices = [
+    ...(changeNote ? [changeNote] : []),
+    ...(noQuoteNote ? [noQuoteNote] : []),
+    ...(offering ? [offering] : []),
+    // A bar with contradictory prices is said only where it leaves a shown return blank: on a chart of years one
+    // bar's gap is a hairline that changes no figure, and a return reads only the bars at its ends.
+    ...(returnIntegrityNotice ? [returnIntegrityNotice] : []),
+    ...(hiddenOnLog > 0 ? [logScaleHiddenWarning(priceSeries.label, hiddenOnLog)] : []),
+    ...(enterpriseValueNote ? [enterpriseValueNote] : []),
+    ...(ttmNote ? [ttmNote] : []),
+    ...(shownRateNote ? [shownRateNote] : []),
+    ...(capBasisNote ? [capBasisNote] : []),
+    ...(capitalization?.provenance.kind === "fundamentals"
+      ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
+    ...(floatNote ? [floatNote] : []),
+  ];
+  usePaneNoticeFooter({
+    registrationId: "overview-notices",
+    notices: overviewNotices,
+    // A picture, where no one can open "+1 more", leads its note line with the rate its base-currency figures are at.
+    captureNotes: shownRateNote ? [shownRateNote, ...overviewNotices.filter((note) => note !== shownRateNote)] : undefined,
+    focused,
+  });
   const profileFields = buildProfileFields({
     // The contract section names an option's type.
     instrumentType: optionFields.length > 0 ? undefined : instrumentTypeLabel(instrumentType, quote?.name || ticker.metadata.name),
@@ -556,15 +622,17 @@ function ResolvedOverviewTab({
     isin: ticker.metadata.isin,
   });
   const hasPerformance = performanceFields.some((field) => field.value != null || field.unavailableReason);
-  const positionTickers = useMemo(() => [ticker], [ticker]);
-  const purchaseDateFx = usePurchaseDateCostFx(positionTickers, { enabled: ticker.metadata.positions.length > 0, into: baseCurrency });
+  const loadPositionFx = useCallback(async () => new Map(await Promise.all([...positionCurrencyGroups].map(async ([into, positions]) =>
+    [into, await loadPurchaseDateCostFx([{ ...ticker, metadata: { ...ticker.metadata, positions } }], { into, history: apiClient })] as const,
+  ))), [positionCurrencyGroups, ticker]);
+  const { data: purchaseDateFx } = useAsyncResource(positionCurrencyGroups.size ? loadPositionFx : null);
   const positionRows = buildPositionRows({
     ticker,
     quote,
     quoteCurrency,
     baseCurrency,
-    toBase,
-    purchaseDateFx,
+    convert: (value, from, into) => convertCurrency(value, from, into, exchangeRates),
+    purchaseDateFx: purchaseDateFx ?? undefined,
     accountNames,
   });
 
@@ -654,7 +722,12 @@ function ResolvedOverviewTab({
               <Box flexDirection="row" gap={2} minWidth={0} overflow="hidden">
                 <Text flexShrink={0} fg={colors.textDim}>{extendedLabelText}</Text>
                 <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedPriceText}</Text>
-                {extendedMoveText ? <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text> : null}
+                {extendedMoveText && !extendedMoveWrapped ? <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text> : null}
+              </Box>
+            )}
+            {extendedQuote && extendedMoveWrapped && (
+              <Box flexDirection="row" minWidth={0} overflow="hidden">
+                <Text flexShrink={0} fg={priceColor(extendedQuote.change ?? 0)}>{extendedMoveText}</Text>
               </Box>
             )}
             {settleText && (
@@ -685,6 +758,8 @@ function ResolvedOverviewTab({
             />
           )}
         </Box>
+
+        {connectListing && <StockConnectSection {...connectListing} width={contentWidth} />}
 
         {perpetuals && <PaneLinkMenu>{typeof perpetuals === "function" ? perpetuals(contentWidth) : perpetuals}</PaneLinkMenu>}
 
@@ -782,8 +857,8 @@ function ResolvedOverviewTab({
           <Box flexDirection="column">
             <SectionHeading title={t("Fundamentals")} />
             <PaneLinkMenu>
-              <FundamentalsGrid fields={stats} width={contentWidth} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
-              {beta && <FundamentalsGrid fields={[beta]} columns={1} width={contentWidth} onOpenLink={onOpenFunction} />}
+              {/* Beta is a cell of the grid, after the figures it joins once its history loads, never a row across the pane. */}
+              <FundamentalsGrid fields={gridFields} width={contentWidth} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
               {/* The statements behind the figures, for a company that has them. */}
               {onOpenFunction && hasStatementFinancials(financials) ? <FunctionLinkRow link={FINANCIALS} onOpen={onOpenFunction} /> : null}
             </PaneLinkMenu>
@@ -798,6 +873,15 @@ function ResolvedOverviewTab({
         )}
 
         {perpetualMarkets && <PaneLinkMenu>{typeof perpetualMarkets === "function" ? perpetualMarkets(contentWidth) : perpetualMarkets}</PaneLinkMenu>}
+
+        {otherListings.length > 0 && (
+          <OtherListingsSection
+            items={otherListings}
+            currentKey={publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange)}
+            width={contentWidth}
+            onOpenListing={onOpenListing}
+          />
+        )}
 
         {positionRows.length > 0 && (
           <Box flexDirection="column">

@@ -1,81 +1,71 @@
 import { expect, test } from "bun:test";
-import { act, createRef, useReducer, type RefObject } from "react";
-import type { InputRenderable } from "../../ui";
-import { createOpenTuiTestHarness } from "../../renderers/opentui/test-utils";
-import { AppContext, PaneInstanceProvider, appReducer, createInitialState } from "../../state/app/context";
-import { createStaticAppStore } from "../../test-support/app-store";
-import { createDefaultConfig } from "../../types/config";
-import { QueryBar } from "./query-bar";
+import { act, createRef, useState } from "react";
+import { createOpenTuiTestHarness, settleFrame, TestDialogProvider } from "../../renderers/opentui/test-utils";
+import { RemoteUiRegistryProvider, useRemoteUiRegistry, type RemoteUiRegistry } from "../../remote/semantic-tree";
+import { QueryBar, type QueryBarFilter } from "./query-bar";
+import type { SelectControl } from "./select-button";
 
-const tui = createOpenTuiTestHarness({ width: 120, height: 3 });
+const tui = createOpenTuiTestHarness();
 
-/** FA's bar: the statement as inline segments, the period view, and the as-of and growth basis at the right. */
-function Bar({ width }: { width: number }) {
-  const [state, dispatch] = useReducer(appReducer, createInitialState(createDefaultConfig("/tmp/gloom-query-bar")));
-  return (
-    <AppContext value={createStaticAppStore(state, dispatch)}>
-      <PaneInstanceProvider paneId="query-bar:test">
-        <QueryBar
-          width={width}
-          filters={[{
-            id: "statement",
-            label: "Statement",
-            inline: true,
-            value: "income",
-            options: ["Income", "Cash Flow", "Balance Sheet", "Ratios"].map((label) => ({ label, value: label.toLowerCase() })),
-            onChange: () => {},
-          }]}
-          view={{ value: "annual", options: [{ label: "Annual", value: "annual" }, { label: "Quarterly", value: "quarterly" }], onChange: () => {} }}
-          asOf="as of 2026-06-30"
-          meta="USD bn · YoY"
-        />
-      </PaneInstanceProvider>
-    </AppContext>
-  );
-}
+// A pane shortcut opens its filter through `controlRef`, and remote control sets it through its `select` node.
+// At a width the bar leaves that filter out behind `+N`, its button is not drawn, and neither may stop working.
+test("a filter a narrow bar leaves out behind +N still opens from its pane shortcut, and +N and the filter answer remote control", async () => {
+  const statusControl = createRef<SelectControl>();
+  const chosen: string[] = [];
+  let registry: RemoteUiRegistry | null = null;
+  let resize: (width: number) => void = () => {};
+  function Registry() {
+    registry = useRemoteUiRegistry();
+    return null;
+  }
+  function Harness({ initialWidth }: { initialWidth: number }) {
+    const [width, setWidth] = useState(initialWidth);
+    resize = setWidth;
+    const [status, setStatus] = useState("all");
+    const filters: QueryBarFilter[] = [
+      { id: "side", label: "Side", value: "all", options: [{ value: "all", label: "All" }, { value: "buy", label: "Buy" }], onChange: () => {} },
+      { id: "status", label: "Status", value: status, defaultValue: "all", controlRef: statusControl,
+        options: [{ value: "all", label: "All" }, { value: "expired", label: "Expired only" }],
+        onChange: (value) => { chosen.push(value); setStatus(value); } },
+    ];
+    return <QueryBar width={width} filters={filters} />;
+  }
+  const { root } = await tui.createRoot({ width: 60, height: 12 });
+  await act(async () => {
+    root.render(
+      <RemoteUiRegistryProvider>
+        <Registry />
+        <TestDialogProvider><Harness initialWidth={20} /></TestDialogProvider>
+      </RemoteUiRegistryProvider>,
+    );
+  });
+  const nodes = () => registry!.snapshot();
 
-async function row(width: number): Promise<string> {
-  await tui.render(<Bar width={width} />, { width, height: 3 });
-  await act(async () => tui.setup().renderOnce());
-  return tui.setup().captureCharFrame().split("\n")[0]!;
-}
+  await settleFrame(tui.setup(), 4);
+  expect(tui.frame()).toContain("+1");
+  expect(tui.frame()).not.toContain("Status");
+  await act(async () => { statusControl.current!.open(); });
+  await settleFrame(tui.setup(), 6);
+  expect(tui.frame()).toContain("Expired only");
+  await tui.emitKeypress({ name: "escape" });
+  await settleFrame(tui.setup(), 4);
 
-test("short of room, the inline segments become a menu so the as-of stays whole; the context gives way", async () => {
-  const wide = await row(120);
-  expect(wide).toContain("Cash Flow");
-  expect(wide).toMatch(/as of 2026-06-30 +USD bn · YoY/);
-  const narrow = await row(64);
-  expect(narrow).not.toContain("Cash Flow");
-  expect(narrow).toContain("Statement");
-  expect(narrow).toContain("Income");
-  expect(narrow).toContain("as of 2026-06-30");
-  expect(narrow).toContain("Quarterly");
-});
+  const status = nodes().find((node) => node.role === "select" && node.label === "Status");
+  expect(status?.actions).toEqual(["select"]);
+  await act(async () => { await registry!.invoke(status!.id, "select", "expired"); });
+  expect(chosen).toEqual(["expired"]);
+  const more = nodes().find((node) => node.role === "button" && node.label?.startsWith("1 more filter"));
+  expect(more?.actions).toEqual(["press"]);
+  await act(async () => { await registry!.invoke(more!.id, "press"); });
+  await settleFrame(tui.setup(), 6);
+  expect(tui.frame()).toContain("Expired only");
+  await tui.emitKeypress({ name: "escape" });
 
-/** A Date field as GC, the futures curve and the catalysts board draw it: ten cells, set from outside. */
-function DateBar({ value, active = false, inputRef }: { value: string; active?: boolean; inputRef: RefObject<InputRenderable | null> }) {
-  const [state, dispatch] = useReducer(appReducer, createInitialState(createDefaultConfig("/tmp/gloom-query-bar")));
-  return (
-    <AppContext value={createStaticAppStore(state, dispatch)}>
-      <PaneInstanceProvider paneId="query-bar:test">
-        <QueryBar width={60} filters={[{ id: "date", kind: "text", label: "Date", value, placeholder: "latest", width: 10, debounceMs: 0,
-          focused: true, active, onActiveChange: () => {}, onChange: () => {}, inputRef }]} />
-      </PaneInstanceProvider>
-    </AppContext>
-  );
-}
-
-// GC opened on a date read "Date 6-11-13": the cursor at the value's end scrolled its start out of a field as wide as it.
-test("a text field shows its whole value from its start, widening past its width for a longer one, and typing picks up at its end", async () => {
-  const inputRef = createRef<InputRenderable>();
-  const shown = async (value: string, active = false) => {
-    await tui.render(<DateBar value={value} active={active} inputRef={inputRef} />, { width: 60, height: 3 });
-    await act(async () => tui.setup().renderOnce());
-    return tui.setup().captureCharFrame().split("\n")[0]!;
-  };
-  expect(await shown("2026-11-13")).toMatch(/^ Date 2026-11-13 /);
-  // Longer than its width, it widens rather than running over its label.
-  expect(await shown("2026-11-13 to 2026-11-20")).toMatch(/^ Date 2026-11-13 to 2026-11-20 /);
-  expect(await shown("2026-11-13", true)).toMatch(/^ Date 2026-11-13 /);
-  expect(inputRef.current?.cursorOffset).toBe("2026-11-13".length);
+  // The drawn button takes the handle back when the bar widens, and gives it up again when it narrows.
+  for (const width of [60, 20]) {
+    await act(async () => { resize(width); });
+    await settleFrame(tui.setup(), 4);
+    expect(tui.frame().includes("+1")).toBe(width === 20);
+    expect(statusControl.current?.open).toBeFunction();
+  }
 });

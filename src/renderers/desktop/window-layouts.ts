@@ -4,7 +4,7 @@ import {
   type PaneRuntimeState,
 } from "../../core/state/app/state";
 import { createSavedLayoutId } from "../../layout/pane-layout-move";
-import { dockPane, floatAtRect, insertAtRootEdge, removePane } from "../../layout/pane-manager";
+import { detachPaneToFrame, dockPane, floatAtRect, insertAtRootEdge, removePane } from "../../layout/pane-manager";
 import {
   cloneLayout,
   createBlankLayout,
@@ -640,5 +640,87 @@ export function activateLayout(state: WindowLayouts, windowId: string, id: strin
   return settle({
     ...state,
     views: { ...state.views, [windowId]: viewFromTab(tab, view.statusBarVisible) },
+  });
+}
+
+function tabHolds(tab: SavedLayout | undefined, paneId: string): boolean {
+  return !!tab && !!findPaneInstance(tab.layout, paneId);
+}
+
+/** A tab without `paneId`, its pane state and focus with it. */
+function tabWithout(tab: SavedLayout, paneId: string): SavedLayout {
+  const { [paneId]: _gone, ...paneState } = tab.paneState ?? {};
+  return {
+    ...tab,
+    layout: removePane(tab.layout, paneId),
+    ...(tab.paneState ? { paneState } : {}),
+    ...(tab.focusedPaneId === paneId ? { focusedPaneId: null } : {}),
+  };
+}
+
+/**
+ * Popped-out panes at work keep their windows. Only the popped-out panes of
+ * the main window's shown tab have one, so while a pane there is at work (an
+ * Ask Gloom answer coming in, as its window reports) it stays in that tab,
+ * whatever changed the tab shown:
+ *
+ * - another tab shown there (a switch from any window, a pane focused from
+ *   another one, a pulled config) takes it along, out of the tab it left, as a
+ *   window's own switch takes a pane at work along (`core/state/app/busy-panes.ts`);
+ * - a change that leaves it out puts it back: a deleted tab, an undo, a
+ *   window's sync built on a state from before it came;
+ * - a sync built on a state from before it left does not put it back in the
+ *   tab it left, so it is in one tab only.
+ *
+ * It leaves only by what the person does to it: closing its window, which
+ * ends it, docking it, or moving it to another window (`closeDetachedPane`,
+ * `dockDetachedPane`, `movePaneToWindow`).
+ */
+export function keepBusyPopOuts(before: WindowLayouts, after: WindowLayouts, busyPaneIds: ReadonlySet<string>): WindowLayouts {
+  if (busyPaneIds.size === 0 || before === after) return after;
+  let next = after;
+  for (const paneId of busyPaneIds) {
+    const entry = before.config.layout.detached.find((candidate) => candidate.instanceId === paneId);
+    if (entry) next = keepPopOut(before, next, paneId, entry);
+  }
+  return next;
+}
+
+function keepPopOut(
+  before: WindowLayouts,
+  after: WindowLayouts,
+  paneId: string,
+  entry: LayoutConfig["detached"][number],
+): WindowLayouts {
+  const view = after.views[MAIN_WINDOW_ID]!;
+  const shownId = view.activeLayoutId;
+  const leftId = before.views[MAIN_WINDOW_ID]!.activeLayoutId;
+  const shownHolds = !!findPaneInstance(after.config.layout, paneId);
+  const heldBefore = (id: string) => tabHolds(before.config.layouts.find((tab) => layoutId(tab) === id), paneId);
+  // The tab it left, when it is not in the tab shown, and any tab it came back to.
+  const strays = after.config.layouts.filter((tab) => {
+    const id = layoutId(tab);
+    return id !== shownId && tabHolds(tab, paneId) && ((!shownHolds && id === leftId) || !heldBefore(id));
+  });
+  if (shownHolds && strays.length === 0) return after;
+
+  const instance = findPaneInstance(before.config.layout, paneId)!;
+  const layouts = after.config.layouts.map((tab) => {
+    if (strays.includes(tab)) return tabWithout(tab, paneId);
+    if (shownHolds || layoutId(tab) !== shownId) return tab;
+    const withInstance: LayoutConfig = {
+      ...tab.layout,
+      instances: [...tab.layout.instances.filter((candidate) => candidate.instanceId !== paneId), instance],
+    };
+    return { ...tab, layout: detachPaneToFrame(withInstance, paneId, entry) };
+  });
+  const livePaneState = before.views[MAIN_WINDOW_ID]!.paneState[paneId];
+  const keepPaneState = !shownHolds && livePaneState && !view.paneState[paneId];
+  return settle({
+    ...after,
+    config: { ...after.config, layouts },
+    views: keepPaneState
+      ? { ...after.views, [MAIN_WINDOW_ID]: { ...view, paneState: { ...view.paneState, [paneId]: livePaneState } } }
+      : after.views,
   });
 }

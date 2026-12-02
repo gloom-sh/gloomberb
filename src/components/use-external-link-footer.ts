@@ -1,5 +1,5 @@
 import { isPlainKey } from "../utils/keyboard";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useShortcut } from "../react/input";
 import { useRendererHost } from "../ui";
 import {
@@ -17,6 +17,8 @@ interface UseExternalLinkFooterOptions {
   hints?: PaneHint[];
   label?: string;
   showHint?: boolean;
+  /** Opens the link in the app's own reader instead (an SEC filing in the SEC pane); the browser when absent. */
+  onOpen?: (url: string) => void;
 }
 
 const EMPTY_INFO: PaneFooterSegment[] = [];
@@ -36,14 +38,19 @@ export function useExternalLinkFooter({
   hints = EMPTY_HINTS,
   label = "link",
   showHint = true,
+  onOpen,
 }: UseExternalLinkFooterOptions) {
   const rendererHost = useRendererHost();
   const url = normalizeUrl(rawUrl);
   const sourceLabel = source?.trim() || null;
 
+  // Read when pressed, so an opener passed inline does not register a new footer every render.
+  const onOpenRef = useRef(onOpen);
+  onOpenRef.current = onOpen;
   const openUrl = useCallback(() => {
     if (!url) return;
-    void rendererHost.openExternal(url);
+    if (onOpenRef.current) onOpenRef.current(url);
+    else void rendererHost.openExternal(url);
   }, [rendererHost, url]);
 
   useShortcut((event) => {

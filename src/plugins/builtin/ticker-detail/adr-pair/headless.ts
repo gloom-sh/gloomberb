@@ -8,8 +8,14 @@ import { canonicalExchange, displayTickerKey, isUsListingExchange, parsePublicTi
 import { listingSuffixCandidate } from "../../../../sources/listing-symbols";
 import { companyLinesName } from "../../../../tickers/company-name";
 import { logFailure } from "../../../../utils/log-failure";
-import { adrPairComparison, adrPairFigures, adrPairInputRows, adrPairLegs, ahPairFigures, ahPairInputRows, ADR_PAIR_TEMPLATE_ID } from "./model";
-import { ahPairOf, ahPairSide, compareAhPair, type AhComparison, type AhPair, type AhSpot } from "../../../../market-data/ah-pair";
+import {
+  adrPairComparison, adrPairFigures, adrPairInputRows, adrPairLegs,
+  ahPairFigures, ahPairInputRows, dShareFigures, dShareInputRows, ADR_PAIR_TEMPLATE_ID,
+} from "./model";
+import {
+  ahPairOf, ahPairSide, compareAhPair, compareDSharePair,
+  type AhComparison, type AhPair, type AhSpot, type DShareComparison,
+} from "../../../../market-data/ah-pair";
 import { pairPriceInput } from "../../../../market-data/depositary-pair";
 import { mayBeAhLine } from "./ah";
 
@@ -17,8 +23,8 @@ import { mayBeAhLine } from "./ah";
 export const ADR_PAIR_KEYWORDS = [
   "adr", "adrs", "adr vs home", "adr ratio", "adr premium", "adr discount", "depositary receipt", "depositary receipts",
   "home listing", "home line", "implied fx", "implied exchange rate", "implied dollar", "ccl", "contado con liquidacion",
-  "dolar ccl", "mep", "dolar mep", "dolar bolsa", "blue chip swap", "cross listing", "dual listing",
-  "a/h premium", "ah premium", "a+h premium",
+  "dolar ccl", "mep", "dolar mep", "dolar bolsa", "blue chip swap", "cross listing", "cross listings", "cross-listings",
+  "dual listing", "share class", "a/h premium", "ah premium", "a+h premium", "d-share", "d share", "ceinex",
 ];
 
 type LoadContext = Parameters<HeadlessPaneDefinition["load"]>[1];
@@ -77,18 +83,33 @@ function otherLinesNote(other: { issuer: string; lines: string[] } | null, home:
   return `${companyLinesName(home?.name, other.issuer)} also lists ${list}.`;
 }
 
-/** An A+H pair's comparison, with the quotes it read; null for a listing of no such pair. */
+/** China share-class (A/H/D) comparisons with the quotes read; null for listings outside that structure. */
 interface AhRead {
   pair: AhPair;
-  quotes: { h: Quote | null; a: Quote | null };
+  side: "h" | "a" | "d";
+  quotes: { h: Quote | null; a: Quote | null; d: Quote | null };
   comparison: AhComparison | null;
+  dComparison: DShareComparison | null;
+}
+
+/** Cross rate (`quote` units per 1 `base` unit) from two units-per-USD spot reads (`readSpot`). */
+function crossSpotFromUnitsPerUsd(
+  basePerUsd: { rate: number; observedAt: number | null } | null,
+  quotePerUsd: { rate: number; observedAt: number | null } | null,
+): AhSpot | null {
+  if (!basePerUsd || !quotePerUsd || !(basePerUsd.rate > 0) || !(quotePerUsd.rate > 0)) return null;
+  return {
+    rate: quotePerUsd.rate / basePerUsd.rate,
+    observedAt: basePerUsd.observedAt != null && quotePerUsd.observedAt != null
+      ? Math.min(basePerUsd.observedAt, quotePerUsd.observedAt)
+      : null,
+  };
 }
 
 /**
- * The A+H pair of the listing `key`, from the company's lines Gloom Cloud
- * holds, both lines read through the quote path and the yuan's Hong Kong
- * dollar rate from both dollar rates (as `fx` dates them). Null for a listing
- * off HKEX, SSE and SZSE, or of a company that is no such pair.
+ * The A+H (and optional CEINEX D-share) lines of `key`, read through the
+ * quote path with cross FX rates from USD spot reads. Null for listings off
+ * HKEX, SSE, SZSE, and XETRA or issuers without a China share-class pair.
  */
 async function readAhPair(key: string, ctx: LoadContext, failed: (label: string) => (error: unknown) => null): Promise<AhRead | null> {
   const { getIssuerListings } = ctx.marketData;
@@ -97,19 +118,28 @@ async function readAhPair(key: string, ctx: LoadContext, failed: (label: string)
   const issuer = await Promise.resolve().then(() => getIssuerListings.call(ctx.marketData, instrument.symbol, instrument.exchange || undefined))
     .catch(logFailure("plugins.adr-pair", "Reading the company's listings failed", null));
   const pair = ahPairOf(issuer);
-  if (!pair || !ahPairSide(pair, instrument.symbol, instrument.exchange)) return null;
-  const [h, a, cny, hkd] = await Promise.all([
-    readQuote(pair.h, ctx, failed(pair.h)),
+  const side = pair ? ahPairSide(pair, instrument.symbol, instrument.exchange) : null;
+  if (!pair || !side) return null;
+  const [h, a, d, cny, hkd, eur] = await Promise.all([
+    pair.h ? readQuote(pair.h, ctx, failed(pair.h)) : Promise.resolve(null),
     readQuote(pair.a, ctx, failed(pair.a)),
+    pair.d ? readQuote(pair.d, ctx, failed(pair.d)) : Promise.resolve(null),
     readSpot("CNY", ctx).catch(failed(dollarPairLabel("CNY"))),
-    readSpot("HKD", ctx).catch(failed(dollarPairLabel("HKD"))),
+    pair.h ? readSpot("HKD", ctx).catch(failed(dollarPairLabel("HKD"))) : Promise.resolve(null),
+    pair.d ? readSpot("EUR", ctx).catch(failed(dollarPairLabel("EUR"))) : Promise.resolve(null),
   ]);
-  // Units a dollar, so Hong Kong dollars a yuan is the one over the other.
-  const spot: AhSpot | null = cny && hkd ? {
-    rate: hkd.rate / cny.rate,
-    observedAt: cny.observedAt != null && hkd.observedAt != null ? Math.min(cny.observedAt, hkd.observedAt) : null,
-  } : null;
-  return { pair, quotes: { h, a }, comparison: compareAhPair(pairPriceInput(pair.h, h), pairPriceInput(pair.a, a), spot) };
+  const hInput = pair.h ? pairPriceInput(pair.h, h) : null;
+  const aInput = pairPriceInput(pair.a, a);
+  const dInput = pair.d ? pairPriceInput(pair.d, d) : null;
+  const ahSpot = crossSpotFromUnitsPerUsd(cny, hkd);
+  const comparison = pair.h ? compareAhPair(hInput, aInput, ahSpot) : null;
+  const dComparison = pair.d
+    ? compareDSharePair(dInput, aInput, hInput, {
+      eurCny: crossSpotFromUnitsPerUsd(eur, cny),
+      eurHkd: pair.h ? crossSpotFromUnitsPerUsd(eur, hkd) : null,
+    })
+    : null;
+  return { pair, side, quotes: { h, a, d }, comparison, dComparison };
 }
 
 const INPUT_COLUMNS = [
@@ -120,54 +150,105 @@ const INPUT_COLUMNS = [
   { key: "session", header: "Session" },
 ];
 
-/** The A+H pair's figures and inputs as report sections, leaving out an input line `listed` already holds. */
-function ahSections(read: AhRead & { comparison: AhComparison }, listed: readonly string[] = []) {
-  const { comparison } = read;
-  return [
-    {
-      title: `${read.pair.h} vs ${read.pair.a}`,
-      entries: ahPairFigures(comparison, read.quotes.h).map((figure) => ({
-        key: figure.id, label: figure.label,
-        value: figure.id === "ah-premium" ? comparison.premiumPercent
-          : figure.id === "ah-a-in-hkd" ? comparison.aInHkd
-          : comparison.spot?.rate ?? null,
-        formatted: figure.detail ? `${figure.value} (${figure.detail})` : figure.value,
-      })),
-    },
-    {
-      title: "A+H inputs",
+/** The A+H and/or D-share figures and inputs as report sections, omitting listings already in `listed`. */
+function ahSections(read: AhRead, listed: readonly string[] = []) {
+  const sections = [];
+  const dSection = read.dComparison ? {
+    title: read.pair.h ? `${read.pair.d} vs ${read.pair.a} & ${read.pair.h}` : `${read.pair.d} vs ${read.pair.a}`,
+    entries: dShareFigures(read.dComparison, read.quotes).map((figure) => ({
+      key: figure.id, label: figure.label,
+      value: figure.id === "d-vs-a" ? read.dComparison!.vsAPercent
+        : figure.id === "d-vs-h" ? read.dComparison!.vsHPercent
+        : figure.id === "d-in-cny" ? read.dComparison!.dInCny
+        : read.dComparison!.eurCny?.rate ?? null,
+      formatted: figure.detail ? `${figure.value} (${figure.detail})` : figure.value,
+    })),
+  } : null;
+  const ahSection = read.comparison && read.pair.h ? {
+    title: `${read.pair.h} vs ${read.pair.a}`,
+    entries: ahPairFigures(read.comparison, read.quotes.h).map((figure) => ({
+      key: figure.id, label: figure.label,
+      value: figure.id === "ah-premium" ? read.comparison!.premiumPercent
+        : figure.id === "ah-a-in-hkd" ? read.comparison!.aInHkd
+        : read.comparison!.spot?.rate ?? null,
+      formatted: figure.detail ? `${figure.value} (${figure.detail})` : figure.value,
+    })),
+  } : null;
+
+  const seen = [...listed];
+  let inputRows: ReturnType<typeof ahPairInputRows> = [];
+  if (read.side === "d") {
+    if (dSection) sections.push(dSection);
+    if (ahSection) sections.push(ahSection);
+    if (read.dComparison) {
+      const dRows = dShareInputRows(read.dComparison, read.quotes, seen);
+      inputRows = [...inputRows, ...dRows];
+      seen.push(...dRows.map((row) => row.listing));
+    }
+    if (read.comparison) {
+      inputRows = [...inputRows, ...ahPairInputRows(read.comparison, read.quotes, seen)];
+    }
+  } else {
+    if (ahSection) sections.push(ahSection);
+    if (dSection) sections.push(dSection);
+    if (read.comparison) {
+      const ahRows = ahPairInputRows(read.comparison, read.quotes, seen);
+      inputRows = [...inputRows, ...ahRows];
+      seen.push(...ahRows.map((row) => row.listing));
+    }
+    if (read.dComparison) {
+      inputRows = [...inputRows, ...dShareInputRows(read.dComparison, read.quotes, seen)];
+    }
+  }
+
+  if (inputRows.length > 0) {
+    sections.push({
+      title: read.dComparison ? "Share-class inputs" : "A+H inputs",
       columns: INPUT_COLUMNS,
-      rows: ahPairInputRows(comparison, read.quotes, listed).map(({ opens: _opens, ...row }) => row),
-    },
-  ];
+      rows: inputRows.map(({ opens: _opens, ...row }) => row),
+    });
+  }
+  return sections;
 }
 
-/** What the report's metadata says of an A+H pair. */
-function ahMetadata(read: AhRead & { comparison: AhComparison }) {
-  const { comparison } = read;
+/** What the report's metadata says of China share-class spreads (A/H/D). */
+function ahMetadata(read: AhRead) {
+  const { comparison, dComparison } = read;
   return {
-    hShare: read.pair.h, aShare: read.pair.a, ahPremiumPercent: comparison.premiumPercent, aInHkd: comparison.aInHkd,
-    hPrice: comparison.h.price, hObservedAt: comparison.h.observedAt, aPrice: comparison.a.price, aObservedAt: comparison.a.observedAt,
-    cnyHkd: comparison.spot?.rate ?? null, cnyHkdObservedAt: comparison.spot?.observedAt ?? null,
+    ...(comparison && read.pair.h ? {
+      hShare: read.pair.h, aShare: read.pair.a, ahPremiumPercent: comparison.premiumPercent, aInHkd: comparison.aInHkd,
+      hPrice: comparison.h.price, hObservedAt: comparison.h.observedAt, aPrice: comparison.a.price, aObservedAt: comparison.a.observedAt,
+      cnyHkd: comparison.spot?.rate ?? null, cnyHkdObservedAt: comparison.spot?.observedAt ?? null,
+    } : {}),
+    ...(dComparison && read.pair.d ? {
+      dShare: read.pair.d, aShare: read.pair.a, ...(read.pair.h ? { hShare: read.pair.h } : {}),
+      dVsAPercent: dComparison.vsAPercent, dVsHPercent: dComparison.vsHPercent,
+      dInCny: dComparison.dInCny, dInHkd: dComparison.dInHkd,
+      dPrice: dComparison.d.price, dObservedAt: dComparison.d.observedAt,
+      eurCny: dComparison.eurCny?.rate ?? null, eurHkd: dComparison.eurHkd?.rate ?? null,
+    } : {}),
   };
 }
 
-const hasComparison = (read: AhRead | null): read is AhRead & { comparison: AhComparison } => !!read?.comparison;
+const hasComparison = (
+  read: AhRead | null,
+): read is AhRead & ({ comparison: AhComparison } | { dComparison: DShareComparison }) =>
+  !!(read && (read.comparison || read.dComparison));
 
 export const adrPairHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle",
-  argument: { kind: "ticker", description: "A depositary receipt (GGAL, TSM), its home listing (GGAL.BA, 2330.TW), or a line of an A+H company (1088:HKEX, 601088:SSE)" },
+  argument: { kind: "ticker", description: "A depositary receipt (GGAL, TSM), its home listing (GGAL.BA, 2330.TW), or a China A/H/D share line (1088:HKEX, 601088:SSE, 690D:XETRA)" },
   options: [],
   discovery: {
     // CCL is also a ticker (Carnival), so neither word opens ADR: `fn CCL` and `catalog ccl` point to it.
     suggestFor: ["CCL", "MEP"],
     screenshotReadiness: "ready",
     limitations: [
-      "Listings Gloom Cloud pairs with a receipt, or whose company it holds as an A+H pair, only; the ratio is the depositary's, checked against both lines' prices.",
+      "Listings Gloom Cloud pairs with a depositary receipt, or China A/H/D multi-class issuers, only; ADR ratios are checked against both lines' prices.",
     ],
   },
-  description: "A depositary receipt beside its home listing: the ratio, both regular-session prices with when each was set, the dollar rate they imply (home × ratio / ADR, the CCL rate for an Argentine pair), spot, and the receipt's premium or discount at spot. A line of an A+H company adds its other line: the H price over the A price at the yuan's spot rate, each price in its own currency with when it was set.",
-  describe: ({ symbols }) => `ADR vs Home | ${symbols[0] ?? ""}`,
+  description: "Cross-listing spreads at spot FX: a depositary receipt beside its home listing (ratio, implied FX/CCL rate, premium or discount) and China multi-class shares (A/H and Frankfurt CEINEX D-share spreads vs A and H at spot).",
+  describe: ({ symbols }) => `Cross-Listings | ${symbols[0] ?? ""}`,
   async load({ symbols }, ctx) {
     const key = symbols[0]!;
     const financials = await loadHeadlessFinancials(ctx, key);
@@ -179,27 +260,28 @@ export const adrPairHeadless: HeadlessPaneDefinition<"bundle"> = {
       return null;
     };
     if (!legs) {
-      // A line of an A+H company with no receipt: its two lines alone.
+      // A line of a China A/H/D company with no receipt: its share-class spreads alone.
       const ah = await readAhPair(key, ctx, failed);
       ctx.signal.throwIfAborted();
       if (hasComparison(ah)) {
+        const notes = [...new Set([ah.comparison?.timingNote, ah.dComparison?.timingNote].filter((note): note is string => !!note))];
         return {
           sections: ahSections(ah),
-          ...(ah.comparison.timingNote ? { notes: [ah.comparison.timingNote] } : {}),
+          ...(notes.length > 0 ? { notes } : {}),
           ...(errors.length > 0 ? { errors } : {}),
           freshness: {
-            observations: [ah.quotes.h, ah.quotes.a].filter((quote): quote is Quote => !!quote).map((quote) => ({ ...quoteObservation(quote) })),
+            observations: [ah.quotes.d, ah.quotes.h, ah.quotes.a].filter((quote): quote is Quote => !!quote).map((quote) => ({ ...quoteObservation(quote) })),
           },
           metadata: { ...ahMetadata(ah), template: ADR_PAIR_TEMPLATE_ID },
         };
       }
       if (ah) {
-        const missing = !ah.quotes.h ? ah.pair.h : ah.pair.a;
-        return { sections: [], empty: `No price for ${missing}, so the pair cannot be compared.`, unavailableSymbols: [missing], errors };
+        const missing = !ah.quotes.a ? ah.pair.a : ah.pair.h && !ah.quotes.h ? ah.pair.h : ah.pair.d ?? ah.pair.a;
+        return { sections: [], empty: `No price for ${missing}, so the cross-listing spread cannot be compared.`, unavailableSymbols: [missing], errors };
       }
       return {
         sections: [],
-        empty: `${key} has no depositary receipt or A+H pair on record. ADR takes a receipt (GGAL, TSM), its home listing (GGAL.BA, 2330.TW) or a line of an A+H company (1088:HKEX, 601088:SSE).`,
+        empty: `${key} has no depositary receipt or A/H/D share-class pair on record. ADR takes a receipt (GGAL, TSM), its home listing (GGAL.BA, 2330.TW), or a China A/H/D share (1088:HKEX, 601088:SSE, 690D:XETRA).`,
         unavailableSymbols: [key],
       };
     }
@@ -223,8 +305,11 @@ export const adrPairHeadless: HeadlessPaneDefinition<"bundle"> = {
     const figures = adrPairFigures(comparison);
     const rows = adrPairInputRows(comparison, quotes);
     const kind = spotRateKind(homeCurrency);
-    const pairNotes = [comparison.timingNote, ...hasComparison(ah) ? [ah.comparison.timingNote] : [], otherLinesText]
-      .filter((note): note is string => !!note);
+    const pairNotes = [...new Set([
+      comparison.timingNote,
+      ...hasComparison(ah) ? [ah.comparison?.timingNote, ah.dComparison?.timingNote] : [],
+      otherLinesText,
+    ].filter((note): note is string => !!note))];
     return {
       sections: [
         {
@@ -248,7 +333,7 @@ export const adrPairHeadless: HeadlessPaneDefinition<"bundle"> = {
       ...(pairNotes.length > 0 ? { notes: pairNotes } : {}),
       ...(errors.length > 0 ? { errors } : {}),
       freshness: {
-        observations: [quotes.receipt, quotes.home, ...hasComparison(ah) ? [ah.quotes.a] : []]
+        observations: [quotes.receipt, quotes.home, ...hasComparison(ah) ? [ah.quotes.a, ah.quotes.d] : []]
           .filter((quote): quote is Quote => !!quote).map((quote) => ({ ...quoteObservation(quote) })),
       },
       metadata: {

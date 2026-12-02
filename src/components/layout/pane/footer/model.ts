@@ -2,8 +2,9 @@ import type { ContextMenuItem } from "../../../../types/context-menu";
 import { t, tf } from "../../../../i18n";
 import { type CompanyFrom, companyFromLabel } from "../../../../types/company-from";
 import { displayWidth } from "../../../../utils/format";
-import { formatShortDate } from "../../../../utils/datetime-format";
+import { readerStampParts } from "../../../../utils/datetime-format";
 import { readableStatus } from "../../../../utils/reason-codes";
+import { statusLineShortenings, wordCuts } from "../../../../utils/status-line-fit";
 import { getShortcutHintWidth } from "../../../ui/shortcut-hint";
 import { KEY_HINT_GAP_PX, keycapText, keyHintCells, keyHintTitle, keyHintWords } from "../../../ui/key-hint-words";
 
@@ -68,12 +69,19 @@ export interface PaneFooterSegment {
   notes?: readonly string[];
   /**
    * The segment only says how long ago the pane's data loaded (`5m ago`,
-   * `fetched just now`), relative to the moment it is read: build it with
-   * {@link ageFooterSegment}. A row too narrow for every segment leaves it out
-   * first, whole, before anything else shortens or is cut, so the source and
-   * the date stay.
+   * `fetched just now`). A footer does not draw it: a date dates the data
+   * when it is not today's, and a stale warning says when it is too old
+   * (docs/pane-conventions.md, "What a footer says").
    */
   age?: boolean;
+  /**
+   * The segment only says work is in progress (`loading`, `refreshing`,
+   * `loading more`). It shows in a row the rest of the footer keeps and never
+   * adds one ({@link hasPaneFooterContent}): on the desktop and the web, where
+   * an empty footer takes no row, a refresh would otherwise add the row and
+   * take it away again, moving the pane body each time.
+   */
+  progress?: boolean;
   /**
    * When the copy the pane shows was saved, on the saved-copy segment
    * ({@link savedCopyFooterSegment}). The footer draws that segment first,
@@ -135,14 +143,12 @@ export function delayedFooterSegment({
 
 /**
  * When a copy the footer speaks of was read or saved: `14:37` today, with its
- * day (`Nov 20 14:37`) when on another, and its year when in another.
+ * day (`20 Nov 14:37`) when on another, and its year when in another. On the
+ * reader's clock, the zone they set when they set one (readerStampParts).
  */
 export function footerTimeText(at: number, now = Date.now()): string {
-  const saved = new Date(at);
-  const time = saved.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
-  const today = new Date(now);
-  const year = saved.getFullYear() !== today.getFullYear() ? "numeric" : false;
-  return saved.toDateString() === today.toDateString() ? time : `${formatShortDate(saved, { year })} ${time}`;
+  const { day, time } = readerStampParts(at, now);
+  return day ? `${day} ${time}` : time;
 }
 
 /**
@@ -161,19 +167,6 @@ export function savedCopyFooterSegment(id: string, savedAt: number, now = Date.n
     parts: [{ text, tone: "warning" }],
     variants: [[{ text: t("saved copy"), tone: "warning" }]],
   };
-}
-
-/**
- * The footer's one form for how long ago the pane's data loaded: `5m ago`,
- * or `fetched 5m ago` with a `verb`. A narrow row leaves it out first (`age`).
- */
-export function ageFooterSegment(ago: string, { id = "updated", verb, tone = "muted" }: {
-  id?: string;
-  /** Said before the age: `fetched`, `checked`, `updated`. */
-  verb?: string;
-  tone?: PaneFooterPart["tone"];
-} = {}): PaneFooterSegment {
-  return { id, age: true, parts: [{ text: verb ? `${verb} ${ago}` : ago, tone }] };
 }
 
 /**
@@ -412,7 +405,8 @@ function holdsItsPlace(segment: PaneFooterSegment): boolean {
  * 12h t[x] put"): the last segment that does not fit ends in an ellipsis (a
  * column short of the hints when it ends the row), or is left out when less
  * than half of it would show, until the row fits or only the first `keep`
- * segments are left to give way. A warning, an icon or a pressable segment
+ * segments are left to give way. One that states a date or a qualifier takes
+ * its shorter form instead (statusCut), at any width the date fits. A warning, an icon or a pressable segment
  * holds its place, clipped by the row if it must be; in the terminal
  * (`pastHeld`) the text before it gives way instead (a delay clock after the
  * count it qualifies), where the desktop stops there.
@@ -427,7 +421,9 @@ function trimTrailing(info: PaneFooterSegment[], width: number, keep: number, pa
     const segment = fitted[index]!;
     const own = infoTextWidth([segment]);
     const room = width - (infoTextWidth(fitted) - own) - (index === fitted.length - 1 ? 1 : 0);
-    const clipped = room * 2 >= own ? clipSegment(segment, room) : null;
+    // A status keeps its date and what qualifies it at any width they fit (statusCut); other text shows half or goes.
+    const status = statusCut(segment, room);
+    const clipped = status !== undefined ? status : room * 2 >= own ? clipSegment(segment, room) : null;
     if (clipped) return [...fitted.slice(0, index), clipped, ...fitted.slice(index + 1)];
     fitted = [...fitted.slice(0, index), ...fitted.slice(index + 1)];
   }
@@ -445,24 +441,15 @@ function isNoteLine(segment: PaneFooterSegment): boolean {
  */
 const NOTE_LINE_SHARE = 0.6;
 
-/** Punctuation a cut note does not end on before its ellipsis: "unreconciled,…" reads "unreconciled…", "depth 1.…" "depth 1…". */
-const TRAILING_PUNCTUATION = /[\s,.;:·\-–—(]+$/u;
-
 /**
  * `text` cut after its last whole word that fits `width` with an ellipsis,
- * never inside a word; empty when not even its first word fits.
+ * never inside a word; a status (`keepSpans`) never inside a date, a time or a
+ * qualifier either (`Sun 22…` would drop the month, `not a…` what is not): the
+ * cut goes before it then (wordCuts). Empty when not even its first word fits.
  */
-export function cutAtWord(text: string, width: number): string {
+function cutAtWord(text: string, width: number, keepSpans = false): string {
   if (displayWidth(text) <= width) return text;
-  const ellipsis = "…";
-  let best = "";
-  for (const match of text.matchAll(/\s+/g)) {
-    const head = text.slice(0, match.index).replace(TRAILING_PUNCTUATION, "");
-    if (!head) continue;
-    if (displayWidth(head) + displayWidth(ellipsis) > width) break;
-    best = head;
-  }
-  return best ? `${best}${ellipsis}` : "";
+  return wordCuts(text, keepSpans).find((cut) => displayWidth(cut) <= width) ?? "";
 }
 
 /**
@@ -518,10 +505,6 @@ export function fitPaneFooterInfo(
   width: number,
   { besideHints = true, terminal = false }: { besideHints?: boolean; terminal?: boolean } = {},
 ): PaneFooterSegment[] {
-  // How long ago the data loaded goes first, whole: a cut age (`fetched just`) says nothing.
-  if (infoTextWidth(info) > width && info.some((segment) => segment.age)) {
-    return fitPaneFooterInfo(info.filter((segment) => !segment.age), width, { besideHints, terminal });
-  }
   if (info.some(isNoteLine)) {
     // The rest fits beside the share a note line keeps; the note line then takes what they leave.
     const held = info.map((segment): PaneFooterSegment => isNoteLine(segment) ? {
@@ -546,7 +529,64 @@ export function fitPaneFooterInfo(
     const trimmed = trimTrailing(info, width, lastWithVariants + 1, terminal);
     if (infoTextWidth(trimmed) <= width) return trimmed;
   }
-  return trimTrailing(stepDownTogether(info, width), width, 1, terminal);
+  return shortenKeptStatus(trimTrailing(stepDownTogether(info, width), width, 1, terminal), width);
+}
+
+/**
+ * A row still too wide once the rest gave way, its first text segment kept: a status there takes its shorter form
+ * (statusCut), so the row never clips it mid-date (`IMF PortWatch · Sun 2`).
+ */
+function shortenKeptStatus(info: PaneFooterSegment[], width: number): PaneFooterSegment[] {
+  if (infoTextWidth(info) <= width) return info;
+  const index = info.findIndex((segment) => !holdsItsPlace(segment));
+  if (index < 0) return info;
+  const segment = info[index]!;
+  const room = width - (infoTextWidth(info) - infoTextWidth([segment])) - (index === info.length - 1 ? 1 : 0);
+  const cut = statusCut(segment, room);
+  return cut ? [...info.slice(0, index), cut, ...info.slice(index + 1)] : info;
+}
+
+/** Whether two parts are drawn alike. */
+const sameStyle = (a: PaneFooterPart, b: PaneFooterPart) => a.tone === b.tone && a.color === b.color && a.bold === b.bold;
+
+/**
+ * The parts of `segment` that draw `text`, a shorter form of its text: one part where all are drawn alike, else the
+ * parts under `text` where it is a stretch of the segment's text. Null where neither holds.
+ */
+function partsDrawing(segment: PaneFooterSegment, text: string): PaneFooterPart[] | null {
+  const [first] = segment.parts;
+  if (!first) return null;
+  if (segment.parts.every((part) => sameStyle(part, first))) return [{ ...first, text }];
+  const full = segment.parts.map((part) => part.text).join(" ");
+  const start = full.indexOf(text);
+  if (start < 0) return null;
+  const end = start + text.length;
+  const parts: PaneFooterPart[] = [];
+  let offset = 0;
+  for (const part of segment.parts) {
+    const from = Math.max(start, offset), to = Math.min(end, offset + part.text.length);
+    if (from < to) parts.push({ ...part, text: full.slice(from, to) });
+    offset += part.text.length + 1;
+  }
+  return parts;
+}
+
+/**
+ * A status cut to `width` (statusLineShortenings): its date and what qualifies it stay whole, and what names the date
+ * goes before them, never the date (`Sun 22 Nov` for `IMF PortWatch · Sun 22 Nov`, not `IMF PortWatch…`). Undefined
+ * for a segment with no such shorter form (one that states no date, time or qualifier, or a hint like `3 not shown`
+ * whose only cut would leave a stub, `3…`) or whose parts cannot draw it, which is cut as other text is (clipSegment):
+ * half of it or none. Null for a status none of whose forms fit.
+ */
+function statusCut(segment: PaneFooterSegment, width: number): PaneFooterSegment | null | undefined {
+  const full = segment.parts.map((part) => part.text).join(" ");
+  const forms = statusLineShortenings(full);
+  // A hint whose only kept words leave no shorter form (`3 not shown`) is cut as any text is: half of it, or none.
+  if (forms.length === 0) return undefined;
+  const form = forms.find((text) => displayWidth(text) <= width);
+  if (!form) return null;
+  const parts = partsDrawing(segment, form);
+  return parts ? { ...segment, title: segment.title ?? full, parts } : undefined;
 }
 
 /**
@@ -556,7 +596,7 @@ export function fitPaneFooterInfo(
  */
 function clipSegment(segment: PaneFooterSegment, width: number): PaneFooterSegment | null {
   const full = segment.parts.map((part) => part.text).join(" ");
-  const clipped = cutAtWord(full, width);
+  const clipped = cutAtWord(full, width, true);
   if (!clipped) return null;
   if (clipped === full) return segment;
   const body = clipped.slice(0, -1);
@@ -663,9 +703,15 @@ export function paneHintTitle(hint: Pick<PaneHint, "key" | "label" | "title" | "
   return keyHintTitle(hint);
 }
 
+/**
+ * Whether the footer has anything to draw a row for: a segment that is not
+ * only progress (`loading`, {@link PaneFooterSegment.progress}), or a hint.
+ * Progress shows in a row something else keeps, so loading or refreshing data
+ * already on screen never adds or removes the row.
+ */
 export function hasPaneFooterContent(footer?: CombinedPaneFooter | null): boolean {
   if (!footer) return false;
-  return footer.info.length > 0 || footer.hints.some((hint) => !hint.disabled);
+  return footer.info.some((segment) => !segment.progress) || footer.hints.some((hint) => !hint.disabled);
 }
 
 export function combinePaneFooterRegistrations(registrations: Map<string, PaneFooterRegistration>): CombinedPaneFooter {
@@ -681,7 +727,7 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
   const menu: ContextMenuItem[] = [];
   const keys: PaneHint[] = [];
   for (const [id, registration] of ordered) {
-    if (registration.info) info.push(...registration.info);
+    if (registration.info) info.push(...registration.info.filter(drawn));
     if (registration.hints) hints.push(...registration.hints);
     if (registration.keys) keys.push(...registration.keys);
     if (registration.menu?.length) {
@@ -705,6 +751,15 @@ export function combinePaneFooterRegistrations(registrations: Map<string, PaneFo
 
   if (info.length === 0 && shown.length === 0 && menu.length === 0 && keys.length === 0) return EMPTY_FOOTER;
   return { info: savedCopyFirst(info.map(readableFailure)), hints: shown, menu, keys };
+}
+
+/**
+ * Whether the footer draws a segment: not one with nothing to say (the source
+ * line of today's Gloom Cloud data), so no separator stands alone, and not how
+ * long ago the data loaded (`age`).
+ */
+function drawn(segment: PaneFooterSegment): boolean {
+  return !segment.age && (!!segment.icon || segment.parts.some((part) => part.text.trim() !== ""));
 }
 
 const failureTone = (part: PaneFooterPart) => part.tone === "warning" || part.tone === "negative";
@@ -741,7 +796,7 @@ function savedCopyFirst(info: PaneFooterSegment[]): PaneFooterSegment[] {
   for (const segment of info) {
     if (segment.savedCopyAt != null && (oldest?.savedCopyAt == null || segment.savedCopyAt < oldest.savedCopyAt)) oldest = segment;
   }
-  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null && !segment.age)] : info;
+  return oldest ? [oldest, ...info.filter((segment) => segment.savedCopyAt == null)] : info;
 }
 
 function sameFooterParts(left: PaneFooterPart[], right: PaneFooterPart[]): boolean {

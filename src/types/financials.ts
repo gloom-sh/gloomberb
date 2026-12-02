@@ -575,6 +575,13 @@ export interface Fundamentals extends DepositaryReceiptFacts {
 
 type HolderOwnerType = "institution" | "fund" | "direct" | "insider";
 
+export interface HolderPercentBasis {
+  asOf: string;
+  sharesOutstanding: number;
+  shareBasis: ShareBasis;
+  filingUrl: string;
+}
+
 export interface HolderRecord {
   providerId?: string;
   ownerType: HolderOwnerType;
@@ -586,6 +593,8 @@ export interface HolderRecord {
   value?: number;
   /** The stake as a fraction of the shares outstanding: 0.0519 is 5.19%. */
   percentHeld?: number;
+  /** Filed share count for the position's date and security. */
+  percentHeldBasis?: HolderPercentBasis;
   changeShares?: number;
   /** The quarter's change as a fraction of the prior position: 1.086 is +108.6%, -0.6 is -60%. */
   changePercent?: number;
@@ -616,6 +625,8 @@ export interface HolderData extends DepositaryReceiptFacts {
   asOf?: string;
   summary?: HolderSummary;
   holders: HolderRecord[];
+  /** By 13F quarter end, the issuer's filed share count a stake that quarter is read on. */
+  percentHeldBases?: Record<string, HolderPercentBasis>;
   /** The company's home line the data is read from, when not the listing asked (a receipt, a foreign line). */
   companyFrom?: CompanyFrom;
 }
@@ -778,6 +789,7 @@ export interface FilingEpsDetails {
 export type EarningsDateStatus = "reported" | "confirmed" | "projected";
 
 export interface EarningsAction extends FilingEpsDetails {
+  reportedRevenue?: { amount: number; currency: string; source: "press-release"; periodKind: "quarter"; fiscalPeriod: string };
   date: string;
   /** Known release/acceptance timestamp, when the calendar has one. */
   reportedAt?: string;
@@ -956,11 +968,16 @@ export interface ResultsStatementFill {
   fields: ResultsFillField[];
   /** The documents, the one each line was read from first: the row is dated by the earliest publication. */
   documents: StatementFilingDocument[];
-  /** Per line, its document index and location in the original document. */
+  /**
+   * Per line, its document index and location in the original document, and the figure as that document
+   * gives it (`value`): a derived line's later year to date, with the earlier one subtracted from it
+   * (`subtract`, or `subtractDocument` alone from a server that does not give its page and figure).
+   */
   lines: Partial<Record<ResultsFillField, {
     document: number;
     page: number | null;
-    subtract?: { document: number; page: number | null };
+    value?: number;
+    subtract?: { document: number; page: number | null; value?: number };
     xbrl?: { concept: string; context: string };
     subtractDocument?: number;
     location?: { sheet: string; cell: string };
@@ -969,6 +986,8 @@ export interface ResultsStatementFill {
   periodMonths?: number;
   /** A quarter derived as the difference of two year-to-date periods ("6 months to 2026-06-30 − 3 months to 2026-03-31"). */
   derived?: string;
+  /** The lines `derived` gives, where the row's other flows are its own quarter's; absent when every filled flow is. */
+  derivedFields?: ResultsFillField[];
   /**
    * Filled lines whose change over a year can be read against the statements source's row a year
    * earlier: the document restates that period's figure as the source has it.
@@ -1093,6 +1112,28 @@ export interface ReportedEarningsCohort {
 /** @deprecated No longer populated. */
 export interface EarningsResultProvenance { version: 1; reported: ReportedEarningsCohort }
 
+/** A share split a statement row's figures were moved across (FinancialStatement.tradingBasis). */
+export interface StatementSplit {
+  /** The split's ex-date, YYYY-MM-DD. */
+  exDate: string;
+  /** The split's share terms: "8-for-1", "1-for-10 reverse". */
+  terms: string;
+  /** Shares after the split per share before it: 8 for an 8-for-1 split, 0.1 for a 1-for-10 reverse one. */
+  shares: number;
+}
+
+/**
+ * What a statement row's figures got for the splits after them (market-data/statement-split-basis): moved across them,
+ * withheld, or kept, already on their basis. EPS and the weighted counts it is struck on are one kind, the balance
+ * sheet's period-end counts the other: a filer restates the first for a split before it issues its figures, never the
+ * second.
+ */
+export interface StatementTradingBasis {
+  eps: "adjusted" | "withheld" | "kept";
+  counts: "adjusted" | "withheld" | "kept";
+  splits: StatementSplit[];
+}
+
 export interface StatementScope {
   registrant: string;
   entity?: string;
@@ -1119,6 +1160,13 @@ export interface FinancialStatement {
   withdrawnObservations?: string[];
   /** SEC EPS share basis; raw source values remain available in the evidence. */
   epsBasis?: import("../utils/sec-eps-basis").SecEpsBasis;
+  /**
+   * Share splits that went ex after every filing on file, so no figure here reflects them, while the listing's
+   * prices and served share count do (market-data/statement-split-basis): `adjusted` when the row's EPS and share
+   * counts were moved onto the basis the listing trades on, `withheld` when they could not be told to be from
+   * before the splits and were left out.
+   */
+  tradingBasis?: StatementTradingBasis;
   date: string;
   /** Source of the fiscal period date; does not establish metric publication dates. */
   dateSource?: "sec" | "provider";
@@ -1336,7 +1384,7 @@ export interface PricePoint {
   filled?: boolean;
   /** A future's session that has closed but whose settlement is not confirmed yet: its close is the last trade. */
   unsettled?: boolean;
-  /** An index session's closing print as its last intraday bar, from its daily bar: the source keeps only the latest session's. */
+  /** A separately dated closing observation, not another intraday bar. */
   sessionClose?: boolean;
   /** An index session's last intraday bar, which ends before its close: its closing print was not at hand. */
   beforeClose?: boolean;
@@ -1425,6 +1473,12 @@ export interface TickerFinancials {
   /** Reported earnings-release events retained with daily valuation snapshots. */
   earningsReleases?: EarningsAction[];
   statementHistory?: StatementHistoryAttempt;
+  /**
+   * Gloom Cloud reads this listing's statements from its SEC filings, which did not answer in time: the rows are
+   * its other source's, on that source's definitions (a total debt with or without finance leases), and a read
+   * minutes later serves the filed ones.
+   */
+  filedStatementsPending?: true;
   /** @deprecated No longer populated. */
   operatingHistoryRetryAt?: number;
   /** @deprecated No longer populated. */

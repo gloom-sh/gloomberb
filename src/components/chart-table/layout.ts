@@ -1,9 +1,11 @@
 import { statGridRows, type StatItem } from "../ui/stat-grid";
-import { getTableWidth, hasMeaningfulTableHorizontalOverflow, hiddenTableColumnRows, type TableWidthColumn } from "../ui/table-layout";
+import { getTableWidth, hasMeaningfulTableHorizontalOverflow, hiddenTableColumnRows, markHiddenTableColumns, type TableWidthColumn } from "../ui/table-layout";
 
 /**
  * Drop optional columns in priority order, using the same widths as the table. An entry that lists several ids drops
- * them together: a figure and the date it is read with never show apart.
+ * them together: a figure and the date it is read with never show apart. What it drops is marked on the columns
+ * (`markHiddenTableColumns`), so the table says so above its header (`2 hidden · OPEN INT, OI DATE`) instead of
+ * leaving a narrow pane's columns out without a word.
  */
 export function fitChartTableColumns<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
@@ -17,7 +19,7 @@ export function fitChartTableColumns<C extends TableWidthColumn & { id: string }
     const ids: readonly string[] = typeof entry === "string" ? [entry] : entry;
     kept = kept.filter((column) => !ids.includes(column.id));
   }
-  return kept;
+  return markHiddenTableColumns(columns, kept);
 }
 
 /** A readable kit chart: legend row, four plot rows, time axis. */
@@ -36,6 +38,17 @@ const SHORT_BODY_ROWS = 12;
 const FIGURE_SHARE = 0.25;
 /** The share of the body figures that wrap rather than cut a date may take, beyond FIGURE_SHARE. */
 const WRAPPED_FIGURE_SHARE = 1 / 3;
+
+/** An empty table's message: a line saying why, with a blank row above and below it. */
+const EMPTY_TABLE_ROWS = 3;
+
+/**
+ * The body rows a table needs: its rows, or room for the message an empty one
+ * draws. With no chrome there is no table, so no message: the chart takes it all.
+ */
+function tableBodyRows(rows: number, chrome: number): number {
+  return rows > 0 ? rows : chrome > 0 ? EMPTY_TABLE_ROWS : 0;
+}
 
 /**
  * The rows a kit table spends outside its body: the header, a hidden-column
@@ -110,7 +123,8 @@ function fitFigures(figures: readonly StatItem[], width: number, maxRows: number
  * table, at every size:
  *
  * - The table always keeps its header and a few rows (all of them when it has
- *   fewer), so the rows the pane is about never vanish.
+ *   fewer, and the line saying why when it has none), so the rows the pane is
+ *   about never vanish.
  * - The chart takes 40% of what is left, or everything the table does not
  *   need when all its rows fit, so no blank band opens under a short table.
  * - Below a readable chart the band becomes a one-row strip, then nothing.
@@ -128,7 +142,8 @@ export function chartTableLayout(input: ChartTableLayoutInput): ChartTableLayout
   // Without a full chart, rows a short table leaves go back to figures that
   // were dropped, rather than to a blank band under the table.
   if (layout.mode !== "full" && layout.figures.length < (input.figures?.length ?? 0)) {
-    const tableFit = (input.tableChromeRows ?? 1) + Math.max(0, input.tableRows);
+    const chrome = input.tableChromeRows ?? 1;
+    const tableFit = chrome + tableBodyRows(input.tableRows, chrome);
     const spare = body - layout.figureRows - layout.chartRows - tableFit;
     if (spare > 0) {
       const roomier = layoutWithFigureRows(input, body, layout.figureRows + spare);
@@ -140,8 +155,8 @@ export function chartTableLayout(input: ChartTableLayoutInput): ChartTableLayout
 
 function layoutWithFigureRows(input: ChartTableLayoutInput, body: number, figureCap: number): ChartTableLayout {
   const width = Math.floor(input.width);
-  const tableRows = Math.max(0, input.tableRows);
   const chrome = input.tableChromeRows ?? 1;
+  const tableRows = tableBodyRows(input.tableRows, chrome);
   const tableMin = chrome + Math.min(tableRows, TABLE_MIN_BODY_ROWS);
   const tableFit = chrome + tableRows;
 

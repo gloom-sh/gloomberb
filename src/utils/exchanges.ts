@@ -50,11 +50,19 @@ export const EXCHANGE_TIME_ZONES: Record<string, string> = {
   XPHS: "Asia/Manila",
   HOSE: "Asia/Ho_Chi_Minh",
   HNX: "Asia/Ho_Chi_Minh",
+  UPCOM: "Asia/Ho_Chi_Minh",
   KRX: "Asia/Seoul",
   KOSDAQ: "Asia/Seoul",
   NZX: "Pacific/Auckland",
   SSE: "Asia/Shanghai",
   SZSE: "Asia/Shanghai",
+  BJSE: "Asia/Shanghai",
+  MSE: "Asia/Ulaanbaatar",
+  UZSE: "Asia/Tashkent",
+  COLOMBO: "Asia/Colombo",
+  KASE: "Asia/Almaty",
+  BVL: "America/Lima",
+  NGX: "Africa/Lagos",
   BMV: "America/Mexico_City",
   B3: "America/Sao_Paulo",
   BYMA: "America/Argentina/Buenos_Aires",
@@ -116,8 +124,10 @@ export function exchangeName(value?: string): string {
   return EXCHANGE_NAMES[code] ?? code;
 }
 
-/** "Euronext Paris (EPA)" for a venue with a name, the canonical code otherwise. */
+/** "Euronext Paris (EPA)" for a venue with a name, the canonical code otherwise; `US` for a US index's feed code (SNP). */
 export function exchangeLabel(value?: string): string {
+  const market = usIndexPublisherMarket(value);
+  if (market) return market;
   const code = canonicalExchange(value);
   const name = EXCHANGE_NAMES[code];
   return name ? `${name} (${code})` : code;
@@ -183,6 +193,22 @@ export const US_LISTING_EXCHANGES: ReadonlySet<string> = new Set(["NASDAQ", "NYS
 
 export function isUsListingExchange(value?: string): boolean {
   return US_LISTING_EXCHANGES.has(canonicalExchange(value));
+}
+
+/**
+ * The feeds a US index's quote names in place of a venue: its publisher's
+ * (S&P's SNP, Dow Jones's DJI, Nasdaq's NIM and NASDAQ GIDS, FTSE Russell's
+ * WCB) or Cboe's. They are codes, not markets: a reader is told the market
+ * they follow, `US` (usIndexPublisherMarket).
+ */
+const US_INDEX_PUBLISHERS: ReadonlySet<string> = new Set([
+  "SNP", "DJI", "NIM", "NASDAQ GIDS", "WCB", "CXI", "CBOE INDICES", "CHICAGO OPTIONS",
+]);
+
+/** `US` for a US index's publisher feed code (SNP, DJI, NASDAQ GIDS); null for anything else. */
+export function usIndexPublisherMarket(value?: string): "US" | null {
+  const code = (value ?? "").trim().toUpperCase();
+  return code && (US_INDEX_PUBLISHERS.has(code) || US_INDEX_PUBLISHERS.has(canonicalExchange(code))) ? "US" : null;
 }
 
 /**

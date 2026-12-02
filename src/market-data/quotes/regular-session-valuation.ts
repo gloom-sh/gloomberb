@@ -1,11 +1,11 @@
 import type { EnterpriseValueCheck, Fundamentals, Quote, TickerFinancials } from "../../types/financials";
-import { priceEarningsEps } from "../../utils/fundamentals";
+import { enterpriseValueComputed, priceEarningsEps } from "../../utils/fundamentals";
 import { priceScopedEarnings } from "../../utils/statement-scope";
-import type { ReportTime } from "../../utils/utc-time";
-import { latestRegularSessionClose } from "../market/freshness";
+import { formatUtcTime, type ReportTime } from "../../utils/utc-time";
+import { latestRegularSessionClose, quoteFeedDelayMinutes } from "../market/freshness";
 import { getCompletedRegularSessionDisplay, getRegularSessionDisplay } from "../market/status";
 import { quoteTradingDay } from "./day-range";
-import { viewMarketCapitalization } from "../../utils/market-capitalization";
+import { viewMarketCapitalization, type ViewMarketCapitalization } from "../../utils/market-capitalization";
 import { isPositiveNumber as positive } from "../../utils/guards";
 
 export function regularSessionMarketCapitalization(financials: Pick<TickerFinancials, "quote" | "fundamentals">) {
@@ -52,6 +52,44 @@ export function regularSessionValuationTime(quote: Quote | null | undefined): Re
   const close = getCompletedRegularSessionDisplay(quote) ? regularCloseTime(quote) : null;
   if (close) return close;
   return Number.isFinite(quote.lastUpdated) && quote.lastUpdated > 0 ? { time: quote.lastUpdated, dateOnly: false } : null;
+}
+
+/** When a figure read at regularSessionValuationPrice is priced (regularSessionValuationStamp). */
+export interface ValuationPriceStamp {
+  /** `2026-12-01 19:45 UTC`, or `2026-11-30` for a close the calendar gives no hour for. */
+  at: string;
+  /** The price is a completed regular session's close. */
+  close: boolean;
+  /** `15 min delayed` or `real-time` while the session trades; null for a close, or a feed that states no lag. */
+  feed: string | null;
+}
+
+/**
+ * When a figure read at regularSessionValuationPrice is priced, for a report that sets it beside the statement
+ * periods it divides by: the quote's time and feed while the session trades, the session's close once it is over.
+ * Null without a dated quote.
+ */
+export function regularSessionValuationStamp(quote: Quote | null | undefined): ValuationPriceStamp | null {
+  const time = regularSessionValuationTime(quote);
+  if (!quote || !time) return null;
+  if (getCompletedRegularSessionDisplay(quote)) return { at: formatUtcTime(time), close: true, feed: null };
+  const delay = quoteFeedDelayMinutes(quote);
+  return { at: formatUtcTime(time), close: false, feed: delay != null ? `${delay} min delayed` : quote.dataSource === "live" ? "real-time" : null };
+}
+
+/** "the 2026-12-01 19:45 UTC price (15 min delayed)", "the 2026-11-30 21:00 UTC close". */
+function valuationPriceText(stamp: ValuationPriceStamp): string {
+  return stamp.close ? `the ${stamp.at} close` : `the ${stamp.at} price${stamp.feed ? ` (${stamp.feed})` : ""}`;
+}
+
+/** "price 2026-12-01 19:45 UTC, 15 min delayed", "price close 2026-11-30 21:00 UTC": a report footer's word on it. */
+export function valuationPriceFooter(stamp: ValuationPriceStamp): string {
+  return `price ${stamp.close ? "close " : ""}${stamp.at}${stamp.feed ? `, ${stamp.feed}` : ""}`;
+}
+
+/** What a table of period multiples whose newest column is priced today says of its prices. */
+export function valuationColumnsPriceNote(stamp: ValuationPriceStamp): string {
+  return `The first column is priced at ${valuationPriceText(stamp)}; the others at the close on or before each period end.`;
 }
 
 function scaled(value: number | undefined, ratio: number): number | undefined {
@@ -111,6 +149,33 @@ function movedEnterpriseValueCheck(
     ...(source != null ? { source } : {}),
     marketCap: movedCap,
     ...(finiteComputed ? { computed: check.computed! + shift } : {}),
+  };
+}
+
+/**
+ * The fundamentals with Gloom Cloud's bridge (market cap + debt - cash + minority interest, served in place of a
+ * provider EV more than 5% off it) adding `cap`, the market cap a report shows beside it. A stale quote's figures stay
+ * as served (atRegularSessionPrice), so a report that still prices its cap at that quote's regular session would
+ * otherwise bridge from the price Gloom Cloud measured at: COHR's 44.36B at an after-hours print beside the 44.08B
+ * close cap. Debt, cash and minority interest stay as served. Only the bridge's own currency and share basis: a cap in
+ * another currency, or a provider's the count shown does not tie to, is another figure, and the bridge keeps its own.
+ */
+export function withBridgeAtMarketCap(fundamentals: Fundamentals | undefined, cap: ViewMarketCapitalization | null): Fundamentals | undefined {
+  const check = fundamentals?.enterpriseValueCheck;
+  const served = fundamentals?.enterpriseValue;
+  if (!fundamentals || !check || !cap || cap.otherBasis || check.status !== "differs" || cap.currency !== check.currency
+    || !positive(check.marketCap) || !positive(served) || !positive(cap.value) || !enterpriseValueComputed(fundamentals, check.currency)) {
+    return fundamentals;
+  }
+  const shift = cap.value - check.marketCap;
+  if (shift === 0) return fundamentals;
+  const enterpriseValue = served + shift;
+  if (!(enterpriseValue > 0)) return fundamentals;
+  return {
+    ...fundamentals,
+    enterpriseValue,
+    enterpriseValueCheck: movedEnterpriseValueCheck(check, served, enterpriseValue, cap.value),
+    enterpriseToRevenue: scaled(fundamentals.enterpriseToRevenue, enterpriseValue / served),
   };
 }
 

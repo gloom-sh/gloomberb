@@ -12,6 +12,13 @@ export interface ChartTableSelectionOptions<T> {
   getDate: (row: T) => Date | null;
   /** The table's selected row, already resolved to a real row id. */
   selectedId: string | null;
+  /**
+   * The row the table shows selected before one is picked (its first). The
+   * keys step from it, but the chart's cursor rests off the line, so its legend
+   * reads the series' last value, the one the figures above it quote, until a
+   * row is picked: CDS's newest print can be days before its line's last level.
+   */
+  defaultId?: string | null;
   onSelect: (id: string) => void;
   /** The pane's focus: Left and Right step through time only while focused. */
   focused: boolean;
@@ -80,11 +87,13 @@ export function useChartTableSelection<T>({
   rows,
   getId,
   getDate,
-  selectedId,
+  selectedId: pickedId,
+  defaultId = null,
   onSelect,
   focused,
   enabled = true,
 }: ChartTableSelectionOptions<T>): ChartTableSelection {
+  const selectedId = pickedId ?? defaultId;
   const dated = useMemo(() => rows
     .flatMap((row): DatedRow[] => {
       const time = getDate(row)?.getTime();
@@ -159,6 +168,6 @@ export function useChartTableSelection<T>({
   const shownHover = hover && hover.under === selectedId ? hover.date : null;
   const cursorDate = !enabled
     ? null
-    : shownHover ?? (selected ? new Date(selected.time) : null);
+    : shownHover ?? (selected && pickedId != null ? new Date(selected.time) : null);
   return { cursorDate, onCursorDateChange, onActivate, pinKeys: enabled && focused, onPinnedMomentChange: setPin };
 }

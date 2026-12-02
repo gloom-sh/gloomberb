@@ -1,6 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "../api-client";
 import { ChatController, chatController } from "../plugins/builtin/chat/controller";
+import { readChatComposerState, writeChatComposerState } from "../plugins/builtin/chat/controller/persistence";
+import { createEmptyChannelState } from "../plugins/builtin/chat/controller/state";
 import { MemoryPluginPersistence } from "../test-support/plugin-persistence";
 import { changeAccountPassword, performEmailAuth } from "./auth-model";
 import { DeviceSignInController } from "./device-signin";
@@ -128,4 +130,18 @@ test.each([
   sessionOwner.attachPersistence(persistence);
   expect(apiClient.getSessionToken()).toBe("new-session.signature%3D");
   expect(apiClient.getCurrentUser()?.id).toBe(passwordUser.id);
+});
+
+// One device, two accounts: what one typed into a channel must not show up,
+// or be sent, in the other's composer after a switch.
+test("a chat draft is kept per account: another account opening the same channel finds none", () => {
+  const persistence = new MemoryPluginPersistence();
+  const channel = { ...createEmptyChannelState(), draft: "Notes for the desk, not sent yet", replyToId: "m1" };
+  writeChatComposerState(persistence, null, "user-a", "general", channel);
+
+  expect(readChatComposerState(persistence, null, "user-a", "general")).toMatchObject({ draft: channel.draft, replyToId: "m1" });
+  expect(readChatComposerState(persistence, null, "user-b", "general")).toBeNull();
+  // An id that runs into the channel's name does not reach another account's key.
+  writeChatComposerState(persistence, null, "user", "a:general", { ...channel, draft: "other" });
+  expect(readChatComposerState(persistence, null, "user:a", "general")).toBeNull();
 });

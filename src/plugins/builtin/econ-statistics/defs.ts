@@ -1,4 +1,5 @@
 import { blendHex, colors } from "../../../theme/colors";
+import { formatBasisPoints } from "../../../utils/basis-points";
 import type { StatTransform } from "../shared/stat-transform";
 
 export type StatCategoryId =
@@ -48,11 +49,16 @@ export interface StatDef {
   axisUnit: "%" | "";
   formatValue: (value: number) => string;
   /**
-   * A spread, kept in percentage points like every level here: the pane draws
-   * it as such, but a text report reads it in basis points like GC does.
+   * A spread, kept in percentage points like every level here and read in
+   * basis points (`+19bp`) like GC does: the pane, its chart and the report
+   * alike (`statValueText`).
    */
   basisPoints?: boolean;
-  /** A level that means something: the Fed's target, zero for a spread. */
+  /**
+   * A level that means something: the Fed's target, zero for a spread. The
+   * legend writes the level after the label, so the label names it in words
+   * ("Fed target 2.0%"), never as the figure again ("2% 2.0%").
+   */
   reference: { value: number; label: string } | null;
   /** How old the newest print may get before the pane flags it stale. */
   staleAfterMs: number;
@@ -86,6 +92,13 @@ export interface StatDef {
    */
   limit?: number;
 }
+
+/** How a statistic's figures read in the pane, its chart and its report: a spread in basis points, else its own format. */
+export function statValueText(stat: Pick<StatDef, "basisPoints" | "formatValue">): (value: number) => string {
+  return stat.basisPoints ? basisPointsText : stat.formatValue;
+}
+
+const basisPointsText = (value: number) => formatBasisPoints(value);
 
 export function categoryLabel(id: StatCategoryId): string {
   return STAT_CATEGORIES.find((entry) => entry.id === id)?.label ?? id;

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { PaneFooterSegment } from "../../../../../components";
 import { delayedFooterSegment } from "../../../../../components/layout/pane/footer/model";
 import type { NewsAccess } from "../../../../../news/types";
-import { t, tf } from "../../../../../i18n";
+import { tf } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
 import { useCloudAccessFooter } from "../../../shared/cloud-upgrade";
 import { cloudNewsFreshness, cloudPlanRealtimeAccess } from "../../../shared/report-freshness";
@@ -41,7 +41,7 @@ interface UseNewsArticleFooterOptions {
  * it said; otherwise held back for an account without real-time news, and
  * not said at all for one with it. The plan never claims the live wire.
  */
-function newsFeedRealtime(feedAccess: NewsAccess | null): boolean | null {
+export function newsFeedRealtime(feedAccess: NewsAccess | null): boolean | null {
   if (feedAccess) return feedAccess === "realtime";
   if (!apiClient.isSignedIn() && !apiClient.isDisplayScopePending()) return false;
   return cloudPlanRealtimeAccess(apiClient.getCurrentUser()) === false ? false : null;
@@ -78,18 +78,16 @@ export function useNewsArticleFooter({
   });
 
   const accessInfo = useMemo<PaneFooterSegment[]>(() => {
-    // A trial keeps its days-left segment, which manages the plan.
-    if (realtime === true && !access.isTrialActive) {
-      return [{ id: "news-access", parts: [{ text: t("real-time news"), tone: "positive" }] }];
-    }
+    // Real-time news needs no word; a trial keeps its days-left segment, which manages the plan.
+    if (realtime === true && !access.isTrialActive) return [];
     // A story open from before the delay was never held back; the list's delay comes back with the list.
     if (storyPastDelay && !access.isTrialActive) return [];
-    // Held back although the account has Pro (a read that went out before its session): say so, without a pitch.
-    if (feedAccess === "delayed" && access.hasProAccess) {
+    // Held back although the account has real-time news (a read that went out before its session): say so, without a pitch.
+    if (feedAccess === "delayed" && access.hasLiveAccess) {
       return [delayedFooterSegment({ id: "news-access", detail: tf("{delay} delayed", { delay: delayLabel }), delay: delayLabel })];
     }
     return segment ? [segment] : [];
-  }, [access.hasProAccess, access.isTrialActive, delayLabel, feedAccess, language, realtime, segment, storyPastDelay]);
+  }, [access.hasLiveAccess, access.isTrialActive, delayLabel, feedAccess, language, realtime, segment, storyPastDelay]);
   const footerInfo = useMemo(() => [...accessInfo, ...(info ?? [])], [accessInfo, info]);
 
   // The story's header names its source, so the footer keeps to the link.

@@ -2,7 +2,7 @@ import { logFailure } from "../../../utils/log-failure";
 import { financialPeriodCoverage } from "../../../time-series/financial-period-coverage";
 import { FINANCIAL_VINTAGE_NOTICE, SEC_EPS_BASIS_NOTICE } from "../../../utils/financial-statements";
 import { graphRowsForFinancials, summarizeResolvedSeries } from "../../../time-series/reporting";
-import { priceHistoryIntegrityNotices, chartPriceHistoryIntegrityNotices } from "../../../time-series/market";
+import { priceHistoryIntegrityNotices, chartPriceHistoryIntegrityNotices, mixedDailyReadings } from "../../../time-series/market";
 import type { HeadlessPaneContext, HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessSeries, HeadlessSeriesResult } from "../../../types/headless";
 import type { CapabilitySeriesSource, ChartResolutionResult, ChartSeriesSource, ChartSeriesSpec, ChartSpec, ChartViewportSpec, ResolvedSeries } from "../../../time-series/types";
 import { resolveGeoChartSeries } from "../world-venue-map/geo-series";
@@ -21,7 +21,7 @@ import {
   type ManualChartResolution,
 } from "../../../time-series/resolution";
 import type { ChartResolution } from "../../../time-series/range";
-import { intradaySessionDates, intradaySessionTimeZone, loadIntradayWindow, resolveIntradayRequest, type IntradayRequest, type IntradayWindow, type LoadedIntradayWindow } from "./session-history";
+import { historicalIntradayClose, intradaySessionDates, intradaySessionTimeZone, loadIntradayWindow, resolveIntradayRequest, type IntradayRequest, type IntradayWindow, type LoadedIntradayWindow } from "./session-history";
 import { sessionRangeReport, usBarCoverageNotice } from "./session-range";
 import { createSnapshotDataProvider, snapshotInstrumentKey, type SnapshotMarketData } from "../../../market-data/snapshot-provider";
 import type { DataProvider } from "../../../types/data-provider";
@@ -47,6 +47,7 @@ import { nearParCoinPriceDigits } from "../../../market-data/market/format";
 import { parseChartSpec } from "./chart-spec";
 import { paneSchemas } from "./headless-schema";
 import { barHistoryFreshness, DAILY_CLOSES, quoteObservation, REPORTED_DATA } from "../shared/report-freshness";
+import { regularSessionValuationStamp, valuationPriceFooter } from "../../../market-data/quotes/regular-session-valuation";
 import type { BarPeriodToDate } from "../../../market-data/market/bar-period";
 import { closedHistoryBarDay, formingHistoryBar } from "../ticker-detail/data-panes/history-bars";
 import { quoteTradingDay } from "../../../market-data/quotes/day-range";
@@ -58,6 +59,7 @@ import { classifyInstrumentType } from "../../../tickers/instrument-kind";
 import { priceComparisonEndsIntraday, type PriceComparison } from "../../../time-series/price-comparison";
 import { LATEST_INTRADAY_TEXT, periodDayText } from "../../../market-data/market/period-return";
 import { CLOSING_PRINT_PENDING_TEXT, newestClosedSession, newestSessionClose, withOfficialCloses } from "../../../time-series/official-close";
+import { isUsCashListing } from "../../../time-series/chart-data";
 
 export interface ChartPaneModel extends HeadlessSeriesResult {
   /** The renderer consumes the full model; generic reports project series and metadata. */
@@ -216,6 +218,7 @@ export async function loadChartPaneModel(
       stats: periodCoverage.map((entry) => ({ label: `${entry.label} observations`, value: `${entry.returned}/${entry.requested} ${entry.period}${entry.complete ? "" : " (partial)"}` })),
     } : {}),
     ...(integrityNotices.length || valuationPriceIssues.length ? { complete: false } : {}),
+    ...(chart.priceComparison?.incompleteSessions ? { complete: false, incompleteDetail: chart.priceComparison.incompleteSessions } : {}),
     snapshot: {
       financials: [...financials].filter(([key]) => !instruments.get(key)?.instrument).map(([key, data]) => [
         publicTickerKey(instruments.get(key)!.symbol, instruments.get(key)!.exchange), capturedFinancials(key, data),
@@ -253,7 +256,7 @@ export async function loadChartPaneModel(
         // A company's reported total (revenue, market cap) reads as 63.33B in the report, as in the legend and the tables.
         ...series.unitGroup.split(":")[0] === "currency-total" ? { textCompact: true } : {},
         derived: !ids.has(series.id),
-        points: series.points.map((point) => ({
+        points: withinLegsWindow(series, spec.studies, chart.series).map((point) => ({
           ...point,
           ...(growth ? { growth: growth.get(point.periodLabel === "Current" ? "Current" : point.observedAt.toISOString().slice(0, 10)) ?? null } : {}),
         })),
@@ -276,7 +279,9 @@ export async function loadChartPaneModel(
       ...(chart.priceHistoryIntegrity?.length ? { priceHistoryIntegrity: chart.priceHistoryIntegrity } : {}),
       ...(valuationPriceIssues.length ? { valuationPriceIssues } : {}),
       ...(periodCoverage.length ? { periodCoverage } : {}),
-      notices: [...chart.coverageNotices ?? [], ...chart.returnBasisNotice ? [chart.returnBasisNotice] : [], ...chart.warnings.filter((warning) => warning === FINANCIAL_VINTAGE_NOTICE || warning === SEC_EPS_BASIS_NOTICE || warning === chart.priceComparison?.notice
+      notices: [...chart.coverageNotices ?? [], ...chart.returnBasisNotice ? [chart.returnBasisNotice] : [],
+        ...(!chart.priceComparison ? mixedDailyReadings(chart.series).map(({ text }) => text) : []),
+        ...chart.warnings.filter((warning) => warning === FINANCIAL_VINTAGE_NOTICE || warning === SEC_EPS_BASIS_NOTICE || warning === chart.priceComparison?.notice
         || warning === chart.splitNotice || chart.delistings?.some((delisting) => delisting.notice === warning)), ...integrityNotices,
         // A futures formula says which months its legs are in and when they rolled, as `history` says a front month's rolls.
         ...chart.series.flatMap((series) => {
@@ -316,7 +321,7 @@ function seriesPeriodicity(dates: readonly Date[]): Periodicity | null {
  * `Sep 2026, released Tue 20 Oct`. Nothing for a chart with a price series
  * or a series observed at a time of day.
  */
-export function periodChartDates(series: readonly HeadlessSeries[], spec: Pick<ChartSpec, "series">): Pick<HeadlessPaneFreshness, "asOf" | "oldest" | "oldestAnyDay" | "periodicity" | "releasedOn"> {
+function periodChartDates(series: readonly HeadlessSeries[], spec: Pick<ChartSpec, "series">): Pick<HeadlessPaneFreshness, "asOf" | "oldest" | "oldestAnyDay" | "periodicity" | "releasedOn"> {
   if (!spec.series.length || spec.series.some(({ source }) => source.kind !== "economic" && source.kind !== "capability")) return {};
   const ends: Array<{ day: string; releasedOn: string | null }> = [];
   const periods = new Set<Periodicity | null>();
@@ -379,6 +384,32 @@ function seriesAttribution(series: readonly HeadlessSeries[]): Pick<HeadlessPane
  * capability series alone (CHOKE's vessel transits) is a dataset, dated by its
  * newest observation and how far behind that is.
  */
+/**
+ * When a valuation series' newest point is priced: a multiple of reported figures runs to today at the listing's
+ * quote, not at a period end or a daily close, so the footer names that price's time and feed apart from the
+ * periods (`price 2026-12-01 14:48 UTC, 15 min delayed`). Several listings priced at different times name the
+ * span (`prices 2026-12-01 14:48 to 14:50 UTC, 15 min delayed`). Null when no series ends at its quote.
+ */
+function valuationQuoteNote(series: readonly HeadlessSeries[], spec: ChartSpec, quotes: ReadonlyMap<string, Quote>): string | null {
+  const stamps = series.flatMap((entry) => {
+    const source = spec.series.find((candidate) => candidate.id === entry.id)?.source;
+    const quote = quotes.get(entry.id);
+    const last = entry.points.at(-1);
+    if (source?.kind !== "security" || !source.fieldId.startsWith("valuation.") || !quote || !last) return [];
+    if (new Date(last.date).getTime() !== quote.lastUpdated) return [];
+    const stamp = regularSessionValuationStamp(quote);
+    return stamp ? [{ stamp, time: quote.lastUpdated }] : [];
+  }).sort((a, b) => a.time - b.time);
+  if (!stamps.length) return null;
+  const first = stamps[0]!, last = stamps.at(-1)!;
+  if (first.stamp.at === last.stamp.at || stamps.length === 1) return valuationPriceFooter(first.stamp);
+  const feeds = [...new Set(stamps.map(({ stamp }) => stamp.feed ?? ""))];
+  const sameDay = first.stamp.at.slice(0, 10) === last.stamp.at.slice(0, 10);
+  const end = sameDay ? last.stamp.at.slice(11) : last.stamp.at;
+  const kind = stamps.every(({ stamp }) => stamp.close) ? "closes" : "prices";
+  return `${kind} ${first.stamp.at.replace(/ UTC.*$/, "")} to ${end}${feeds.length === 1 && feeds[0] ? `, ${feeds[0]}` : ""}`;
+}
+
 /** What a chart of one past session's intraday bars is, said after its date. */
 const PAST_SESSION_TEXT = "intraday bars of a past session";
 
@@ -404,11 +435,16 @@ function chartFreshness(
   const dataset = isDatasetChart(spec);
   if (!series.length || resolutions.some((resolution) => !resolution)) {
     const dates = resolutions.some(Boolean) ? mixedChartDates(series, spec, quoteTimes) : periodChartDates(series, spec);
-    return { ...REPORTED_DATA, basis: "reported and published data", ...(dataset ? { dataset } : {}), ...dates, ...seriesAttribution(series) };
+    const priced = valuationQuoteNote(series, spec, quotes);
+    return { ...REPORTED_DATA, basis: "reported and published data", ...(dataset ? { dataset } : {}), ...dates, ...seriesAttribution(series),
+      ...(priced ? { note: priced } : {}) };
   }
   const coarsest = resolutions.reduce((worst, resolution) => (
     order.indexOf(resolution!) > order.indexOf(worst!) ? resolution : worst
   ), resolutions[0]);
+  if (!comparison && coarsest === "1d" && mixedDailyReadings(series).length) {
+    return { ...barHistoryFreshness("1d"), prices: false, basis: "daily bars, separate session times", oldest: null };
+  }
   const closedDay = closedPriceBarDay(series);
   // A window that ended before today (`--to 2026-10-23`) is the history asked for, which no later close makes stale:
   // `daily closes through Fri 23 Oct`.
@@ -540,6 +576,21 @@ function withLatestQuoteDay(series: HeadlessSeries, quote: Quote | undefined): H
   if (!formingHistoryBar(entry.historyResolution, bar.day, bar.venue, Date.now())) return series;
   const day = quoteTradingDay(quote) ?? (Number.isFinite(quote.lastUpdated) ? new Date(quote.lastUpdated).toISOString().slice(0, 10) : null);
   return day && day >= bar.day ? { ...series, latestDate: day } : series;
+}
+
+/**
+ * A pair or formula's points within its legs' shared window, for the report: drawn as a step, it carries the value
+ * it enters the chart with from before its legs' first observation (a 1Y NVDA/SMH ratio from Fri 28 Nov 2025
+ * beside legs from Mon 1 Dec), which a report would print as a row its legs do not have. The chart keeps it.
+ */
+function withinLegsWindow(series: ResolvedSeries, studies: ChartSpec["studies"], all: readonly ResolvedSeries[]): ResolvedSeries["points"] {
+  if (series.interpolation !== "step-after") return series.points;
+  const study = studies.find((candidate) => series.id === candidate.id || series.id.startsWith(`${candidate.id}:`));
+  const firsts = (study?.inputSeriesIds ?? []).map((id) => all.find((entry) => entry.id === id)?.points
+    .find((point) => point.value != null && Number.isFinite(point.value))?.date.getTime());
+  if (!firsts.length || firsts.some((time) => time === undefined)) return series.points;
+  const start = Math.max(...firsts as number[]);
+  return series.points.filter((point) => point.date.getTime() >= start);
 }
 
 /**
@@ -681,7 +732,7 @@ function servedInterval(series: Pick<ResolvedSeries, "historyResolution" | "barS
 }
 
 /** A dropped resolution, as JSON's `metadata.resolution` states it. */
-export interface ChartResolutionDrop {
+interface ChartResolutionDrop {
   requested: ChartBarSize;
   returned: ChartBarSize;
   range: string;
@@ -694,7 +745,7 @@ export interface ChartResolutionDrop {
  * monthly bars for `--chartResolution 1d` without saying so. Null when every
  * price series is in the bars asked for, or none was asked.
  */
-export function chartResolutionDrop(
+function chartResolutionDrop(
   requested: ChartResolution,
   viewport: Pick<ChartViewportSpec, "range" | "dateWindow">,
   series: ReadonlyArray<Pick<ResolvedSeries, "historyResolution" | "barSize"> & { symbol?: string }>,
@@ -725,7 +776,7 @@ export function chartResolutionDrop(
  * BDI:TSX is `BDI:TSX`, `BDI:volume, AAPL` is `BDI:TSX:volume, AAPL`. The
  * listing alone when the argument does not name the symbol as a series.
  */
-export function argumentWithListing(argument: string, symbol: string, key: string): string {
+function argumentWithListing(argument: string, symbol: string, key: string): string {
   let named = false;
   const legs = argument.split(/([;,\n]\s*)/).map((leg, index) => {
     if (index % 2 === 1) return leg;
@@ -746,7 +797,7 @@ export function argumentWithListing(argument: string, symbol: string, key: strin
  * real ticker of the same letters, read as a listing or quoted, still charts
  * as the ticker; null then, and for any other symbol.
  */
-export async function bareCatalogSeries(
+async function bareCatalogSeries(
   series: ChartSeriesSpec,
   readListing: () => Promise<unknown>,
   context: Pick<HeadlessPaneContext, "marketData" | "catalogSeriesName" | "catalogSeriesNamed">,
@@ -840,6 +891,7 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
     async load(args, context) {
       const intradayHistories: ChartPaneModel["snapshot"]["intradayHistories"] = [];
       const closingPrintsPending: string[] = [];
+      const historicalCloses = new Map<string, NonNullable<ReturnType<typeof historicalIntradayClose>>>();
       const stored = parseChartSpec(context.settings?.chartSpec);
       if (!stored) throw new Error("The chart specification is invalid.");
       const saved = typeof args.options.exchange === "string" ? onExchange(stored, args.options.exchange) : stored;
@@ -930,13 +982,18 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
         }));
         // Once a session has closed, its last bar ends on the official close (the closing auction's print), as
         // `history` and CMP give it, not on the last trade before it; until the quote has that close, the footer says so.
-        await Promise.all(histories.map(async (history) => {
+        histories.forEach((history) => {
           // A future settles rather than closing on an auction print, and a coin or a currency pair has no session
           // to close: their bars stay as traded, and no quote is read for them.
           if (!history.points.length || futuresSessionOpenMinute(history.symbol, history.exchange) != null
             || isRoundTheClockCoin(history.symbol, history.exchange) || isCurrencyPairListing(history.symbol, history.exchange)) return;
           const now = Date.now();
           const known = history.exchange || history.quote?.listingExchangeName || history.quote?.exchangeName || undefined;
+          if (request.session && known && isUsCashListing(known, history.quote?.instrumentType)) {
+            const dated = historicalIntradayClose(history.points, known, request.session, now);
+            if (dated) historicalCloses.set(history.symbol, dated);
+            return;
+          }
           if (known && isAlwaysOpenExchange(known)) return;
           // While the session trades, no session of the chart has closed since its bars were read.
           if (history.quote?.marketState === "REGULAR" || (known && isRegularSessionTime(known, now) === true)) return;
@@ -954,7 +1011,7 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
           const closes = new Map([[newest.date, decided.close]]);
           history.points = withOfficialCloses(history.points, closes, { venue, now });
           history.bufferedPoints = withOfficialCloses(history.bufferedPoints, closes, { venue, now });
-        }));
+        });
         intradayHistories.push(...histories);
         const starts = histories.flatMap(({ start }) => start ? [start.getTime()] : []);
         const ends = histories.flatMap(({ end }) => end ? [end.getTime()] : []);
@@ -1052,9 +1109,18 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
       model.freshness = chartFreshness(model.series, model.spec, model.chart.priceComparison, quotes);
       // A session asked for by its date (`GIP AAPL --session 2026-11-10`) that today's quote does not carry on is a past
       // observation: dated by that session, as a stored close or a past curve is, never stale and never the live quote.
-      const pastSession = template === "graph-intraday-price-pane" && !model.freshness.observations
+      const pastSession = template === "graph-intraday-price-pane" && (!model.freshness.observations || historicalCloses.size > 0)
         ? intradayHistories.find((window) => window.requestedSession && window.points.length)?.requestedSession : null;
       if (pastSession) model.freshness = { status: "not-a-feed", basis: PAST_SESSION_TEXT, asOf: pastSession, oldest: null };
+      if (historicalCloses.size) {
+        const time = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
+        const short = [...historicalCloses].map(([symbol, { at, lastAt }]) => (historicalCloses.size > 1 ? `${symbol} ` : "") + (at === undefined
+          ? `${lastAt === undefined ? "" : `last regular print ${time(lastAt)}; `}official close unavailable` : `official close ${time(at)}`));
+        const declared = [...historicalCloses.values()].some(({ at }) => at !== undefined);
+        model.freshness = { ...model.freshness, basis: short.join(" · "),
+          ...(declared ? { note: "Closing print shown separately from the minute bars." } : {}) };
+        if ([...historicalCloses.values()].some(({ at }) => at === undefined)) model.complete = false;
+      }
       if (closingPrintsPending.length) {
         model.freshness = { ...model.freshness, note: [model.freshness.note, CLOSING_PRINT_PENDING_TEXT].filter(Boolean).join(", ") };
       }

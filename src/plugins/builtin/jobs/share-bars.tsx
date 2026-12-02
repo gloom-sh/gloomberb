@@ -58,14 +58,15 @@ export function ShareBars({ rows, width, color = colors.borderFocused, showDelta
             <ClippedText fg={row.key === "rest" ? colors.textDim : colors.text} text={row.label} width={labelWidth - 1 - (flagged ? COUNTRY_FLAG_CELLS : 0)} />
           </Box>
           <RatioBar ratio={row.ratio} width={barWidth} color={color} track />
-          <Box width={COUNT_WIDTH + 1} flexShrink={0} justifyContent="flex-end">
+          {/* Figures sit at the right of their columns, whose first cell is the gap before them. A Box is a column, so the row is what right-aligns. */}
+          <Box width={COUNT_WIDTH + 1} flexShrink={0} flexDirection="row" justifyContent="flex-end">
             <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{formatNumber(row.count, 0)}</Text>
           </Box>
-          <Box width={SHARE_WIDTH + 1} flexShrink={0} justifyContent="flex-end">
+          <Box width={SHARE_WIDTH + 1} flexShrink={0} flexDirection="row" justifyContent="flex-end">
             <Text fg={colors.textDim}>{formatShare(row.share)}</Text>
           </Box>
           {hasDelta ? (
-            <Box width={DELTA_WIDTH + 1} flexShrink={0} justifyContent="flex-end">
+            <Box width={DELTA_WIDTH + 1} flexShrink={0} flexDirection="row" justifyContent="flex-end">
               <Text fg={deltaColor(row.delta)}>{deltaText(row.delta)}</Text>
             </Box>
           ) : null}

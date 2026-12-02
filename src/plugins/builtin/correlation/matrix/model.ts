@@ -3,10 +3,11 @@ import { pricePointIntegrity, type PriceHistoryIntegrity } from "../../../../uti
 import type { QueryEntry } from "../../../../market-data/result-types";
 import { colors } from "../../../../theme/colors";
 import type { PricePoint } from "../../../../types/financials";
-import { dailyCloses, correlateDailyCloses, type ChangeBasis, type CorrelationResult, type DailyClose } from "../compute";
+import { dailyCloses, correlateDailyCloses, type ChangeBasis, type DailyClose, type DatedCorrelationResult } from "../compute";
 import { geoSeriesToken } from "../geo";
 import type { CorrelationRangePreset } from "../settings";
 import { clipPriceHistoryToRange } from "../../../../time-series/history-window";
+import { clipToDisplayWidth } from "../../../../utils/format";
 
 export const ROW_HEADER_WIDTH = 7;
 /** Cells grow with the pane up to this, so a small matrix still reads at a comfortable size. */
@@ -32,11 +33,39 @@ export interface CorrelationSeries {
   fetchedAt?: number | null;
 }
 
-/** A map series shows its alias (HORMUZ, SUEZ.TANKER): the GEO prefix would leave no room for the name. */
-export function displaySymbol(symbol: string): string {
-  const geo = geoSeriesToken(symbol);
-  if (geo) return geo.length > 10 ? geo.slice(0, 10) : geo;
-  return symbol.length > 5 ? symbol.slice(0, 5) : symbol;
+/** The most cells a ticker's label takes in the matrix, and a map series' alias. */
+const SYMBOL_LABEL_WIDTH = 5;
+const MAP_LABEL_WIDTH = 10;
+
+/** A ticker without its venue (3046 for 3046:HKEX) or a coin without its dollar quote (ETH for ETH-USD). */
+function shortSymbol(symbol: string): string {
+  return symbol.replace(/:[A-Z0-9]+$/i, "").replace(/-USD$/i, "");
+}
+
+/**
+ * Each symbol's label in the matrix's header row and column. A map series
+ * shows its alias (HORMUZ, SUEZ.TANKER): the GEO prefix would leave no room
+ * for the name. A ticker drops its venue and a coin its dollar quote (3046,
+ * ETH) where no other symbol of the matrix then reads the same, as SHEL
+ * beside SHEL:LSE would. A label longer than its cells is cut with an
+ * ellipsis, so "3046:" or "ETH-U" never reads as a whole name; the query bar
+ * and the pair's line under the chart name each in full.
+ */
+export function matrixSymbolLabels(symbols: readonly string[]): Map<string, string> {
+  const shortened = symbols.map((symbol) => geoSeriesToken(symbol) ? null : shortSymbol(symbol));
+  const readers = new Map<string, number>();
+  for (const [index, symbol] of symbols.entries()) {
+    for (const text of new Set([symbol.toUpperCase(), shortened[index]?.toUpperCase()])) {
+      if (text) readers.set(text, (readers.get(text) ?? 0) + 1);
+    }
+  }
+  return new Map(symbols.map((symbol, index) => {
+    const geo = geoSeriesToken(symbol);
+    if (geo) return [symbol, clipToDisplayWidth(geo, MAP_LABEL_WIDTH)];
+    const short = shortened[index]!;
+    const label = short && short !== symbol && readers.get(short.toUpperCase()) === 1 ? short : symbol;
+    return [symbol, clipToDisplayWidth(label, SYMBOL_LABEL_WIDTH)];
+  }));
 }
 
 export function pairKey(left: string, right: string): string {
@@ -132,12 +161,12 @@ export function buildCorrelationMatrix(
   symbols: string[],
   seriesBySymbol: Map<string, CorrelationSeries>,
 ): {
-  results: Map<string, CorrelationResult>;
+  results: Map<string, DatedCorrelationResult>;
   sampleMin: number | null;
   sampleMax: number | null;
   hasThinPair: boolean;
 } {
-  const results = new Map<string, CorrelationResult>();
+  const results = new Map<string, DatedCorrelationResult>();
   const sampleSizes: number[] = [];
   let hasThinPair = false;
 
@@ -149,7 +178,7 @@ export function buildCorrelationMatrix(
       const colSeries = seriesBySymbol.get(colSym);
       const result = rowSeries && colSeries
         ? correlateDailyCloses(rowSeries.prices, colSeries.prices, MIN_CORRELATION_OBSERVATIONS, rowSeries.basis, colSeries.basis)
-        : { correlation: null, sampleSize: 0 };
+        : { correlation: null, sampleSize: 0, lastSharedDate: null };
       results.set(pairKey(rowSym, colSym), result);
       if (rowIndex < colIndex) {
         if (result.sampleSize > 0) sampleSizes.push(result.sampleSize);

@@ -92,6 +92,11 @@ export function createDesktopWindowBridge(kind: "main" | "detached", paneId?: st
         await backendRequest("desktop.replaceDetachedPaneState", { paneId: targetPaneId, paneState });
       }
       : undefined,
+    setPaneBusy: kind === "detached"
+      ? async (busy: boolean) => {
+        await backendRequest("desktop.setPaneBusy", { busy });
+      }
+      : undefined,
     popOutPane: async (targetPaneId: string) => {
       await backendRequest("desktop.popOutPane", { paneId: targetPaneId });
     },

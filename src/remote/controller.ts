@@ -605,8 +605,12 @@ export function createAppRemoteController({
         });
         return getAfterMutationSummary();
       case "layout.closeFloating": {
-        const floatingPaneIds = getState().config.layout.floating.map((entry) => entry.instanceId);
-        pluginRegistry.updateLayout(removeFloatingPanes(getState().config.layout));
+        // A window at work stays: Ask Gloom tidying the screen must not close the answer that asked.
+        const busyPaneIds = getState().busyPaneIds;
+        const floatingPaneIds = getState().config.layout.floating
+          .map((entry) => entry.instanceId)
+          .filter((instanceId) => !busyPaneIds?.has(instanceId));
+        pluginRegistry.updateLayout(removeFloatingPanes(getState().config.layout, busyPaneIds ? { keepInstanceIds: busyPaneIds } : {}));
         return getAfterMutationSummary({ affectedPaneIds: floatingPaneIds });
       }
       case "layout.placePane": {

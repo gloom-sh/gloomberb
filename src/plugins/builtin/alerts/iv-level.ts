@@ -7,6 +7,7 @@ import { createSurfaceDependencies, loadVolatilitySurface, withReusedYieldCurve,
 import { buildSurfaceGrid, DEFAULT_SURFACE_SETTINGS, type SurfaceExpiry, type SurfaceSnapshot } from "../vol-surface/model";
 import { IV_LEVEL_ALERTS_KEY, readEventAlerts, updateEventAlerts, type EventAlertRule } from "./events";
 import { type FiredAlertInput } from "./fired-log";
+import { firedAlertAction } from "./fired-open";
 import { formatIvLevel, IV_LEVEL_NAMES, researchAlertDescription } from "./research-builder";
 import { readResearchRule, type IvLevelMetric, type ResearchAlertConfig } from "./research-rules";
 
@@ -73,7 +74,7 @@ export function readIvLevelChecks(value: unknown): Record<string, IvLevelCheck> 
  * (ATM, 25dP and 25dC), solved at 30 days on the same fits. Null with `error`
  * when the chain gives none.
  */
-export interface IvLevelReading {
+interface IvLevelReading {
   atm: number | null;
   rr: number | null;
   /** When the newest option quotes behind it were observed. */
@@ -97,7 +98,7 @@ function feedWords(expiries: readonly Pick<SurfaceExpiry, "dataSource" | "delayM
  * (`buildSurfaceGrid`), so the figure is the one OVDV shows, with the time and
  * feed of the expiries either side of 30 days that it comes from.
  */
-export function ivLevelReading(snapshot: Pick<SurfaceSnapshot, "spot" | "expiries" | "failures">): IvLevelReading {
+function ivLevelReading(snapshot: Pick<SurfaceSnapshot, "spot" | "expiries" | "failures">): IvLevelReading {
   const grid = buildSurfaceGrid(snapshot as SurfaceSnapshot, {
     axis: "delta", tenors: "fixed", fixedTenors: [IV_LEVEL_TENOR], coordinates: IV_LEVEL_DELTAS,
   });
@@ -217,7 +218,7 @@ export interface IvLevelAlertOptions {
  * config changes only then. With no such rules it requests nothing.
  */
 export function startIvLevelAlerts(
-  ctx: Pick<GloomPluginContext, "configState" | "resume" | "notify" | "showPane" | "log" | "marketData">,
+  ctx: Pick<GloomPluginContext, "configState" | "resume" | "notify" | "showPane" | "pinTicker" | "getTicker" | "log" | "marketData">,
   record: (entry: FiredAlertInput) => void,
   options: IvLevelAlertOptions = {},
 ): () => void {
@@ -310,20 +311,21 @@ export function startIvLevelAlerts(
     for (const rule of fired) {
       const { config, check: result } = reached.get(rule.id)!;
       const metric = config.metric as IvLevelMetric;
+      const entry: FiredAlertInput = {
+        kind: "iv_level", ruleId: rule.id, rule: researchAlertDescription(rule), firedAt: checkedAt,
+        value: result.value, unit: metric === "atm" ? "%" : "vol pts",
+        quoteAt: result.quoteAt ?? null, source: result.source ?? null,
+        symbol: config.symbol, ...(config.exchange && config.exchange !== "US" ? { exchange: config.exchange } : {}),
+      };
       ctx.notify({
         body: ivLevelMessage(config, result.value!),
         type: "success",
         desktop: "always",
         persistent: true,
         sound: "Glass",
-        action: { label: "Open", onClick: () => ctx.showPane("alerts") },
+        action: firedAlertAction(ctx, entry),
       });
-      record({
-        kind: "iv_level", ruleId: rule.id, rule: researchAlertDescription(rule), firedAt: checkedAt,
-        value: result.value, unit: metric === "atm" ? "%" : "vol pts",
-        quoteAt: result.quoteAt ?? null, source: result.source ?? null,
-        symbol: config.symbol, ...(config.exchange && config.exchange !== "US" ? { exchange: config.exchange } : {}),
-      });
+      record(entry);
     }
   };
 

@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import {
   Box,
   ScrollBox,
+  Text,
   useRendererHost,
   useUiCapabilities,
   type ScrollBoxRenderable,
@@ -52,6 +53,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank, formatPercentRaw } from "../../../utils/format";
 import { wrapTextLines } from "../../../utils/text-wrap";
 import { EXTENDED_SESSION_LABELS, extendedSessionStateLabel, type ExtendedSession } from "../../../market-data/market/status";
+import { useTickerColumn } from "../shared/column-fit";
 import { useOpenDescription } from "../shared/open-description";
 import { useMembersMenu } from "../shared/members-menu";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
@@ -81,6 +83,7 @@ import {
   MAX_SYMBOL_VALUES,
   gradeRankText,
   metricDate,
+  screenAsOfInformative,
   parseScreenDefinition,
   pickerFields,
   resultFields,
@@ -95,8 +98,9 @@ import {
   screenListings,
   listingReadNotes,
   screenYtdBase,
+  screenShowsStale,
   splitGradeReason,
-  firstScreenSortDirection,
+  STALE_FIGURE_NOTICE,
   pressedScreenSort,
 } from "./model";
 import { findNamedCollection, readWatchlistArgument } from "../../../portfolio/collection-name";
@@ -108,7 +112,22 @@ import { liveScreenPlaces, overlayLiveScreenRows, placeLiveScreenRows, screenExt
 import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
 import { buildScreenerQuoteTargets } from "../../../market-data/quotes/screener-live-quotes";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
-import { dropColumnsToFit, getTableWidth } from "../../../components/ui/table-layout";
+import { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns } from "../../../components/ui/table-layout";
+import {
+  activeInValues,
+  applyCurrencyFilter,
+  applyExchangeFilter,
+  applySectorFilter,
+  applySortMetric,
+  buildCurrencyOptions,
+  buildExchangeOptions,
+  buildSectorOptions,
+  exchangeHomeCurrency,
+  groupedFieldOptions,
+  isMonetaryField,
+  parseEqsArg,
+  type ScreenUpdateResult,
+} from "./screen-filters";
 
 /** How often a live sort re-reads the figures it orders by. */
 const LIVE_ORDER_SAMPLE_MS = 5_000;
@@ -184,11 +203,15 @@ export function resultColumns(
   while (shown < compact.length && fits(build(compact.slice(0, shown + 1), false, false, "compact"))) shown++;
   const exchange = fits(build(compact.slice(0, shown), true, false, "compact"));
   const sector = exchange && fits(build(compact.slice(0, shown), true, true, "compact"));
-  const named = build(extras("pane").slice(0, shown), exchange, sector, "pane");
-  return fits(named) ? named : dropColumnsToFit(build(compact.slice(0, shown), exchange, sector, "compact"), width - 1, ["name", "percentile"]);
+  const readable = extras("pane");
+  const named = build(readable.slice(0, shown), exchange, sector, "pane");
+  if (shown === readable.length && exchange && sector && fits(named)) return named;
+  const fitted = fits(named) ? named : dropColumnsToFit(build(compact.slice(0, shown), exchange, sector, "compact"), width - 1, ["name", "percentile"]);
+  return keepUnfittedTableColumns(fitted, build(readable, true, true, "pane"));
 }
 const loadFields = () => fetchScreenFields();
 const criterionRowId = (row: { id: string }) => row.id;
+const rowSymbol = (row: { symbol: string }) => row.symbol;
 const criterionSignature = (row: { criterion: ScreenCriterion }) => JSON.stringify(row.criterion);
 const DETAIL_LABEL_WIDTH = 24;
 /** A long note under a value, wrapped to the detail's width rather than cut: one row per line, the label on the first. */
@@ -212,6 +235,7 @@ function ScreenDetail({
   width: number;
   height: number;
 }) {
+  const locked = NUMERIC_FIELDS.filter((field) => row.metrics[field]?.access === "pro");
   return (
     <ScrollBox width={width} height={height} scrollY>
       <Box paddingX={1} flexDirection="column">
@@ -220,7 +244,8 @@ function ScreenDetail({
           value={`${row.symbol}:${row.exchange}`}
           detail={[row.currency, row.sector, row.industry].filter(Boolean).join(" \u00b7 ") || MISSING_VALUE}
         />
-        {NUMERIC_FIELDS.map((field) => {
+        {/* What the caller can read first; the fields Gloom Pro unlocks together at the end, named once. */}
+        {NUMERIC_FIELDS.filter((field) => row.metrics[field]?.access !== "pro").map((field) => {
           const metric = row.metrics[field];
           const stamp = metricDate(metric);
           // A grade's company note (graded on another line of the company) is said once, above the grades.
@@ -262,6 +287,13 @@ function ScreenDetail({
             </Fragment>
           );
         })}
+        {locked.length ? (
+          <WrappedDetailRows
+            label="Gloom Pro"
+            text={`${locked.length} ${locked.length === 1 ? "field needs" : "fields need"} Gloom Pro: ${locked.map((field) => screenLabel(field)).join(", ")}.`}
+            width={width}
+          />
+        ) : null}
       </Box>
     </ScrollBox>
   );
@@ -274,21 +306,27 @@ export function EquityScreenerPane(props: PaneProps) {
   );
   // A ready screen from Ideas (`--preset`), which opens on its own metric.
   const [presetId] = usePaneSettingValue<string | undefined>("preset", undefined);
+  // An optional exchange shortcut argument, e.g. `EQS HKEX` or `EQS JPX`.
+  const [arg] = usePaneSettingValue<string | undefined>("arg", undefined);
   const preset = screenIdea(presetId);
+  const argScreen = parseEqsArg(arg);
   let initial: ScreenDefinition;
   try {
-    initial = preset?.definition ?? (seed ? parseScreenDefinition(JSON.parse(seed)) : DEFAULT_SCREEN);
+    initial = preset?.definition ?? (seed ? parseScreenDefinition(JSON.parse(seed)) : (argScreen ?? DEFAULT_SCREEN));
   } catch (error) {
     return (
       <PaneStatusBody subject="screen definition" error={errorText(error)} />
     );
   }
+  const argMetric = argScreen && (NUMERIC_FIELDS as readonly string[]).includes(argScreen.sort.field)
+    ? (argScreen.sort.field as NumericField)
+    : undefined;
   return (
     <EquityScreenView
-      key={`${preset?.id ?? seed ?? "default"}:${session.requestKey}`}
+      key={`${preset?.id ?? seed ?? arg ?? "default"}:${session.requestKey}`}
       {...props}
       initial={initial}
-      initialMetric={preset?.metric ?? "marketCap"}
+      initialMetric={preset?.metric ?? argMetric ?? "marketCap"}
       initialMetricSetting={preset ? ideaMetricSetting(preset) : undefined}
     />
   );
@@ -304,7 +342,8 @@ function EquityScreenView({
   const colors = useThemeColors(),
     dialog = useDialog(),
     host = useRendererHost();
-  const logos = useUiCapabilities().nativePaneChrome === true;
+  const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
+  const logos = isDesktopWeb;
   const { notify } = usePluginAppActions();
   const openDescription = useOpenDescription();
   const session = useResearchCloudSession(),
@@ -327,6 +366,9 @@ function EquityScreenView({
     "0",
   );
   const [editing, setEditing] = useState<number | null>(null);
+  const [resultsEditing, setResultsEditing] = useState<number | null>(null);
+  const [autoNote, setAutoNote] = useState<string | null>(null);
+  const anyEditing = editing !== null || resultsEditing !== null;
   const [savedSelectedId, setSavedSelectedId] = usePluginPaneState<
     string | null
   >("savedSelected", null);
@@ -375,11 +417,14 @@ function EquityScreenView({
   // A sort on a field the quotes move is redone on the figures shown, so the
   // column reads monotone. Re-sorting on every tick would reshuffle rows under
   // the cursor; the order is taken from values sampled every few seconds,
-  // and at once when the screen or its pages change.
+  // and at once when the screen or its pages change, or a row's first quote
+  // reprices it (a capture taken as the quotes land reads in order too).
+  const quotedRows = useMemo(() => liveRows.reduce((count, row, index) => count + (row !== snapshotRows[index] ? 1 : 0), 0),
+    [liveRows, snapshotRows]);
   const orderRows = useSampledValue(
     liveRows,
     LIVE_ORDER_SAMPLE_MS,
-    `${data?.snapshot?.id ?? ""}:${JSON.stringify(definition.sort)}:${snapshotRows.length}`,
+    `${data?.snapshot?.id ?? ""}:${JSON.stringify(definition.sort)}:${snapshotRows.length}:${quotedRows}`,
   );
   const places = useMemo(() => liveScreenPlaces(orderRows, definition.sort), [definition.sort, orderRows]);
   const rows = useMemo(() => placeLiveScreenRows(liveRows, places), [liveRows, places]);
@@ -453,9 +498,8 @@ function EquityScreenView({
     fields.data?.fields.filter((field) => field.kind === "number") ?? [],
     [metric],
   );
-  // AS OF earns its column only when some row's focus metric is stale; the
-  // snapshot decides, so a live quote freshening a row does not reflow the table.
-  const staleFocus = useMemo(() => snapshotRows.some((row) => row.metrics[metric]?.state === "stale"), [metric, snapshotRows]);
+  // AS OF earns its column when it says something on the rows drawn (screenAsOfInformative).
+  const staleFocus = useMemo(() => screenAsOfInformative(rows, metric), [metric, rows]);
   // A pre-market, after-hours or overnight column only while a row has such a print.
   const extendedSessions = useMemo(() => screenExtendedSessions(rows), [rows]);
   // YTD names the close it is measured from, `31 Dec`.
@@ -467,23 +511,116 @@ function EquityScreenView({
   const unmatchedNames = data && data.rows.length === 0
     ? unmatchedCategoryValues(data.definition, data).map(unmatchedCategoryText).join(" ") || null
     : null;
-  const columns = resultColumns(width, definition, metric, staleFocus, extendedSessions, ytdBase, otherMetrics);
+  // A symbol longer than the column's set width shows whole out of the name's spare cells.
+  const columns = useTickerColumn(resultColumns(width, definition, metric, staleFocus, extendedSessions, ytdBase, otherMetrics), rows, rowSymbol, width, "symbol");
+  // The amber cells' legend, among the notices while one is drawn.
+  const staleShown = useMemo(() => screenShowsStale(
+    rows,
+    columns.flatMap((column) => (column.id.startsWith("m:") ? [column.id.slice(2) as NumericField] : [])),
+    columns.some((column) => column.id === "date") ? metric : null,
+  ), [columns, metric, rows]);
+  const exchangeOptions = useMemo(
+    () => buildExchangeOptions(data?.universe.exchanges),
+    [data?.universe.exchanges],
+  );
+  const sectorOptions = useMemo(
+    () => buildSectorOptions(data?.universe.sectors),
+    [data?.universe.sectors],
+  );
+  const currencySelectOptions = useMemo(() => {
+    const codes = buildCurrencyOptions([
+      ...(definition.currency ? [definition.currency] : []),
+      ...(data?.universe.currencies ?? []),
+    ]);
+    return [
+      { value: "all", label: "All currencies" },
+      ...codes.map((entry) => ({ value: entry.value, label: entry.label })),
+    ];
+  }, [data?.universe.currencies, definition.currency]);
+  const selectedExchanges = useMemo(() => activeInValues(definition, "exchange"), [definition]);
+  const selectedSectors = useMemo(() => activeInValues(definition, "sector"), [definition]);
+  const metricOptions = useMemo(
+    () => metricFields.length
+      ? groupedFieldOptions(metricFields).map((option) => ({
+          ...option,
+          value: option.value as NumericField,
+        }))
+      : [{ value: metric, label: screenLabel(metric) }],
+    [metric, metricFields],
+  );
+  const watchlistNames = useMemo(() => watchlists.map((watchlist) => watchlist.name), [watchlists]);
+  // Criteria not already represented by the Exchange / Sector top-bar menus appear as editable pills in the strip.
+  const extraCriteria = useMemo(
+    () => definition.criteria
+      .map((criterion, index) => ({ criterion, index }))
+      .filter(({ criterion }) => !(criterion.op === "in" && (criterion.field === "exchange" || criterion.field === "sector"))),
+    [definition.criteria],
+  );
   const apply = (next: ScreenDefinition) => {
     try {
       setDefinition(parseScreenDefinition(next));
       setOpenId(null);
       setCheck(null);
       setActionError(null);
+      setAutoNote(null);
     } catch (error) {
       setActionError(errorText(error));
     }
   };
+  const applyUpdate = (result: ScreenUpdateResult) => {
+    if (result.nextMetric) setMetric(result.nextMetric);
+    apply(result.definition);
+    if (result.note) setAutoNote(result.note);
+  };
+  const commitCriterion = (targetIndex: number, criterion: ScreenCriterion, note: string | null) => {
+    if (criterion.field === "exchange" && criterion.op === "in" && "value" in criterion && Array.isArray(criterion.value)) {
+      const baseCriteria = targetIndex >= 0
+        ? definition.criteria.filter((_, idx) => idx !== targetIndex)
+        : definition.criteria;
+      applyUpdate(applyExchangeFilter(
+        { ...definition, criteria: baseCriteria },
+        criterion.value as string[],
+        data?.universe.currencies,
+      ));
+      return;
+    }
+    const criteria = [...definition.criteria];
+    if (targetIndex < 0) criteria.push(criterion);
+    else criteria[targetIndex] = criterion;
+    let nextCurrency = definition.currency;
+    let currencyNote: string | null = null;
+    if (nextCurrency === null && "value" in criterion && isMonetaryField(criterion.field)) {
+      const homeCurrencies = [...new Set(selectedExchanges.map(exchangeHomeCurrency).filter((code): code is string => !!code))];
+      nextCurrency = homeCurrencies.length === 1 ? homeCurrencies[0]! : "USD";
+      currencyNote = `Currency set to ${nextCurrency} for monetary filter.`;
+    }
+    apply({ ...definition, currency: nextCurrency, criteria });
+    if (currencyNote) setAutoNote(currencyNote);
+    criterionNotes.setNote(String(targetIndex < 0 ? criteria.length - 1 : targetIndex), note);
+  };
+  const removeCriterionAt = (index: number) => {
+    apply({
+      ...definition,
+      criteria: definition.criteria.filter((_, idx) => idx !== index),
+    });
+    setResultsEditing((current) => {
+      if (current === null || current < 0) return current;
+      if (current === index) return null;
+      return current > index ? current - 1 : current;
+    });
+  };
+  const clearAllFilters = () => {
+    apply({ ...definition, criteria: [] });
+    setResultsEditing(null);
+  };
   const switchMode = (next: string) => {
     setMode(next);
     setEditing(null);
+    setResultsEditing(null);
     setSaveForm(false);
     setCheck(null);
     setActionError(null);
+    setAutoNote(null);
   };
   const research = () => {
     if (selected) openDescription(selected.symbol, selected.exchange);
@@ -594,14 +731,14 @@ function EquityScreenView({
   useAutoRefresh(results.updatedAt, results.load);
   const openQueryControl = () => queryControl.current?.open();
   const hints =
-    saveForm || editing !== null || check || mode === "ideas"
+    saveForm || anyEditing || check || mode === "ideas"
       ? []
       : mode === "criteria"
         ? [
             {
               id: "add",
               key: "a",
-              label: "dd criterion",
+              label: "dd filter",
               onPress: () => setEditing(-1),
               disabled: !fields.data || definition.criteria.length >= 20,
             },
@@ -611,14 +748,8 @@ function EquityScreenView({
             {
               id: "remove",
               key: "d",
-              label: "elete criterion",
-              onPress: () =>
-                apply({
-                  ...definition,
-                  criteria: definition.criteria.filter(
-                    (_, index) => index !== Number(selectedCriterion),
-                  ),
-                }),
+              label: "elete filter",
+              onPress: () => removeCriterionAt(Number(selectedCriterion)),
               disabled: !definition.criteria.length,
             },
             checkHint,
@@ -636,6 +767,17 @@ function EquityScreenView({
               },
             ]
           : [
+              ...(!opened
+                ? [
+                    {
+                      id: "add-filter",
+                      key: "a",
+                      label: "dd filter",
+                      onPress: () => setResultsEditing(-1),
+                      disabled: !fields.data || definition.criteria.length >= 20,
+                    },
+                  ]
+                : []),
               // The ranking metric's menu; the query bar hides while a row is open.
               ...(data && !opened
                 ? [{ id: "metric", key: "m", label: "etric", onPress: openQueryControl }]
@@ -670,6 +812,7 @@ function EquityScreenView({
           ? [
               {
                 id: "loading",
+                progress: true,
                 parts: [
                   {
                     text: results.loadingMore
@@ -717,6 +860,7 @@ function EquityScreenView({
     notices: [
       ...screenNotices(data?.warnings),
       ...screenNotices(opened?.warnings),
+      ...(staleShown ? [STALE_FIGURE_NOTICE] : []),
       ...[
         results.error,
         fields.error,
@@ -766,7 +910,7 @@ function EquityScreenView({
       event.ctrl ||
       event.meta ||
       check ||
-      editing !== null
+      anyEditing
     )
       return;
     if (saveForm) {
@@ -795,7 +939,7 @@ function EquityScreenView({
     tabs: TABS,
     activeValue: mode,
     onSelect: switchMode,
-    focused: focused && !saveForm && editing === null && !check,
+    focused: focused && !saveForm && !anyEditing && !check,
     dense: true,
   });
   const bodyHeight = Math.max(5, height - 1 - tabRows);
@@ -853,6 +997,8 @@ function EquityScreenView({
   );
   const editingCriterion =
     editing !== null && editing >= 0 ? definition.criteria[editing] : undefined;
+  const resultsEditingCriterion =
+    resultsEditing !== null && resultsEditing >= 0 ? definition.criteria[resultsEditing] : undefined;
   const body =
     mode === "criteria" ? (
       <PaneStatusBody
@@ -866,7 +1012,7 @@ function EquityScreenView({
             detailOpen={editing !== null}
             onBack={() => setEditing(null)}
             detailTitle={
-              editingCriterion ? criterionText(editingCriterion) : "New criterion"
+              editingCriterion ? criterionText(editingCriterion) : "New filter"
             }
             detailContent={
               editing !== null ? (
@@ -874,16 +1020,15 @@ function EquityScreenView({
                   key={editing}
                   fields={pickerFields(fields.data.fields, editingCriterion ? [editingCriterion.field] : [])}
                   value={editingCriterion ?? null}
+                  universe={data?.universe}
+                  watchlistNames={watchlistNames}
                   focused={focused}
                   width={width}
                   readWatchlist={readWatchlist}
                   onCancel={() => setEditing(null)}
+                  onDelete={editing >= 0 ? () => { removeCriterionAt(editing); setEditing(null); } : undefined}
                   onSave={(criterion, note) => {
-                    const criteria = [...definition.criteria];
-                    if (editing < 0) criteria.push(criterion);
-                    else criteria[editing] = criterion;
-                    apply({ ...definition, criteria });
-                    criterionNotes.setNote(String(editing < 0 ? criteria.length - 1 : editing), note);
+                    commitCriterion(editing, criterion, note);
                     setEditing(null);
                   }}
                 />
@@ -893,32 +1038,63 @@ function EquityScreenView({
               <>
                 <QueryBar
                   width={width}
-                  filters={[{
-                    id: "currency",
-                    label: "Currency",
-                    controlRef: queryControl,
-                    value: definition.currency ?? "all",
-                    defaultValue: "all",
-                    options: [
-                      { value: "all", label: "All currencies" },
-                      ...[
-                        ...new Set([
-                          definition.currency ?? "USD",
-                          "USD",
-                          "EUR",
-                          "GBP",
-                          "JPY",
-                          ...(data?.universe.currencies ?? []),
-                        ]),
-                      ].map((value) => ({ value, label: value })),
-                    ],
-                    onChange: (value: string) =>
-                      apply({
-                        ...definition,
-                        currency: value === "all" ? null : value,
-                      }),
-                  }]}
+                  filters={[
+                    {
+                      id: "exchange",
+                      kind: "multi",
+                      label: "Exchange",
+                      values: selectedExchanges,
+                      emptyLabel: "All",
+                      options: exchangeOptions,
+                      onChange: (next) =>
+                        applyUpdate(applyExchangeFilter(definition, next, data?.universe.currencies)),
+                    },
+                    {
+                      id: "sector",
+                      kind: "multi",
+                      label: "Sector",
+                      values: selectedSectors,
+                      emptyLabel: "All",
+                      options: sectorOptions,
+                      onChange: (next) => apply(applySectorFilter(definition, next)),
+                    },
+                    {
+                      id: "currency",
+                      label: "Currency",
+                      controlRef: queryControl,
+                      value: definition.currency ?? "all",
+                      defaultValue: "all",
+                      options: currencySelectOptions,
+                      onChange: (value: string) =>
+                        applyUpdate(applyCurrencyFilter(definition, value === "all" ? null : value)),
+                    },
+                  ]}
                 />
+                <Box
+                  paddingX={1}
+                  flexDirection="row"
+                  flexWrap="wrap"
+                  columnGap={1}
+                  rowGap={isDesktopWeb ? 1 : 0}
+                  alignItems="center"
+                >
+                  <Button
+                    label="+ Add filter"
+                    variant="secondary"
+                    compact
+                    disabled={!fields.data || definition.criteria.length >= 20}
+                    onPress={() => setEditing(-1)}
+                  />
+                  {definition.criteria.length > 0 ? (
+                    <Button
+                      label="Clear all"
+                      variant="plain"
+                      compact
+                      onPress={clearAllFilters}
+                    />
+                  ) : null}
+                  {autoNote ? <Text fg={colors.textDim}>{autoNote}</Text> : null}
+                </Box>
                 <DataTableView
                   columns={[
                     {
@@ -928,11 +1104,13 @@ function EquityScreenView({
                       flexGrow: 1,
                       align: "left",
                     },
+                    // Each criterion's ×, as each Results filter chip has one.
+                    { id: "remove", label: "", width: 1, align: "right" },
                   ]}
                   items={criterionRows}
                   focused={focused && editing === null && !saveForm}
                   rootWidth={width}
-                  rootHeight={bodyHeight - 1}
+                  rootHeight={Math.max(4, bodyHeight - 2)}
                   getItemKey={(row) => row.id}
                   selection={{
                     kind: "id",
@@ -941,7 +1119,17 @@ function EquityScreenView({
                     onChange: setSelectedCriterion,
                   }}
                   onActivate={(row) => setEditing(Number(row.id))}
-                  renderCell={(row) => {
+                  renderCell={(row, column) => {
+                    if (column.id === "remove")
+                      return {
+                        text: "×",
+                        color: colors.textDim,
+                        onMouseDown: (event: { stopPropagation?: () => void; preventDefault?: () => void }) => {
+                          event?.stopPropagation?.();
+                          event?.preventDefault?.();
+                          removeCriterionAt(Number(row.id));
+                        },
+                      };
                     // A symbol criterion also says which listed members the screener matched as another line, or not at all.
                     const listed = row.criterion.field === "symbol" && data
                       && screenDefinitionKey(data.definition) === screenDefinitionKey(definition)
@@ -1045,31 +1233,130 @@ function EquityScreenView({
         </PaneStatusBody>
       )
     ) : (
-      // The metric stays above the results while a new sort loads.
+      // Top filter bar + visible active criteria strip + optional inline editor stay above results.
       <>
         {!opened ? (
-          <QueryBar
-            width={width}
-            filters={[{
-              id: "metric",
-              label: "Metric",
-              controlRef: queryControl,
-              value: metric,
-              options: metricFields.length
-                ? metricFields.map((field) => ({
-                    value: field.id as NumericField,
-                    label: field.label,
-                  }))
-                : [{ value: metric, label: screenLabel(metric) }],
-              onChange: (value: string) => {
-                setMetric(value as NumericField);
-                apply({
-                  ...definition,
-                  sort: { field: value as NumericField, direction: firstScreenSortDirection(value) },
-                });
-              },
-            }]}
-          />
+          <>
+            <QueryBar
+              width={width}
+              filters={[
+                {
+                  id: "exchange",
+                  kind: "multi",
+                  label: "Exchange",
+                  values: selectedExchanges,
+                  emptyLabel: "All",
+                  options: exchangeOptions,
+                  onChange: (next) =>
+                    applyUpdate(applyExchangeFilter(definition, next, data?.universe.currencies)),
+                },
+                {
+                  id: "sector",
+                  kind: "multi",
+                  label: "Sector",
+                  values: selectedSectors,
+                  emptyLabel: "All",
+                  options: sectorOptions,
+                  onChange: (next) => apply(applySectorFilter(definition, next)),
+                },
+                {
+                  id: "currency",
+                  label: "Currency",
+                  value: definition.currency ?? "all",
+                  defaultValue: "all",
+                  options: currencySelectOptions,
+                  onChange: (value: string) =>
+                    applyUpdate(applyCurrencyFilter(definition, value === "all" ? null : value)),
+                },
+                {
+                  id: "metric",
+                  label: "Metric",
+                  controlRef: queryControl,
+                  value: metric,
+                  options: metricOptions,
+                  onChange: (value: string) => {
+                    const nextMetric = value as NumericField;
+                    setMetric(nextMetric);
+                    applyUpdate(applySortMetric(definition, nextMetric));
+                  },
+                },
+              ]}
+            />
+            <Box
+              paddingX={1}
+              flexDirection="row"
+              flexWrap="wrap"
+              columnGap={1}
+              rowGap={isDesktopWeb ? 1 : 0}
+              alignItems="center"
+            >
+              {/* Whole words and whole chips: a narrow pane wraps them onto the next line, never cuts them. */}
+              <Box flexShrink={0}>
+                <Text fg={colors.textDim}>Filters:</Text>
+              </Box>
+              {extraCriteria.map(({ criterion, index }) => {
+                const label = criterionText(criterion);
+                return (
+                  // The terminal's compact chip has no inset, so a column keeps its threshold off the ×.
+                  <Box key={`${index}:${label}`} flexDirection="row" alignItems="center" flexShrink={0} columnGap={isDesktopWeb ? 0 : 1}>
+                    <Button
+                      label={label}
+                      variant={resultsEditing === index ? "primary" : "ghost"}
+                      compact
+                      title="Click to edit filter"
+                      onPress={() => setResultsEditing(resultsEditing === index ? null : index)}
+                    />
+                    <Button
+                      label={`Remove ${label}`}
+                      displayLabel="×"
+                      variant="plain"
+                      compact
+                      title={`Remove ${label}`}
+                      onPress={() => removeCriterionAt(index)}
+                    />
+                  </Box>
+                );
+              })}
+              <Button
+                label={resultsEditing === -1 ? "Close filter" : "+ Add filter"}
+                variant={resultsEditing === -1 ? "primary" : "secondary"}
+                compact
+                disabled={!fields.data || definition.criteria.length >= 20}
+                onPress={() => setResultsEditing(resultsEditing === -1 ? null : -1)}
+              />
+              {extraCriteria.length > 0 ? (
+                <Button
+                  label="Clear all"
+                  variant="plain"
+                  compact
+                  onPress={clearAllFilters}
+                />
+              ) : null}
+              {autoNote ? <Text fg={colors.textDim}>{autoNote}</Text> : null}
+            </Box>
+            {resultsEditing !== null && fields.data ? (
+              <CriterionEditor
+                key={`results:${resultsEditing}`}
+                inline
+                fields={pickerFields(
+                  fields.data.fields,
+                  resultsEditingCriterion ? [resultsEditingCriterion.field] : [],
+                )}
+                value={resultsEditingCriterion ?? null}
+                universe={data?.universe}
+                watchlistNames={watchlistNames}
+                focused={focused && !saveForm && !check}
+                width={width}
+                readWatchlist={readWatchlist}
+                onCancel={() => setResultsEditing(null)}
+                onDelete={resultsEditing >= 0 ? () => removeCriterionAt(resultsEditing) : undefined}
+                onSave={(criterion, note) => {
+                  commitCriterion(resultsEditing, criterion, note);
+                  setResultsEditing(null);
+                }}
+              />
+            ) : null}
+          </>
         ) : null}
         <PaneStatusBody
           loading={results.loading && !data}
@@ -1079,9 +1366,9 @@ function EquityScreenView({
           <DataTableStackView
             columns={columns}
             items={rows}
-            focused={focused && !saveForm}
+            focused={focused && !saveForm && !anyEditing}
             rootWidth={width}
-            rootHeight={bodyHeight - 1}
+            rootHeight={Math.max(4, bodyHeight - (opened ? 0 : resultsEditing !== null ? 9 : 2))}
             scrollRef={tableScroll}
             onBodyScrollActivity={loadMore}
             scrollToIndex={refreshAnchor?.index}
@@ -1134,10 +1421,11 @@ function EquityScreenView({
               const focus = row.metrics[metric];
               if (column.id === "percentile")
                 return { text: rank(focus.percentile.value) };
-              if (column.id === "date")
-                return focus.state === "stale"
-                  ? { text: metricDate(focus).text, color: colors.warning }
-                  : { text: "" };
+              if (column.id === "date") {
+                // Every row's date, a stale one in warning: the column is shown only when the dates differ or one is stale.
+                const date = metricDate(focus);
+                return { text: date.text, color: focus.state === "stale" ? colors.warning : date.text === MISSING_VALUE ? colors.textMuted : colors.textDim };
+              }
               if (column.id === "name") return withCompanyLogo({ text: row.name ?? MISSING_VALUE }, row.name ? row : null, logos);
               return { text: String(row[column.id as "symbol"] ?? MISSING_VALUE) };
             }}
@@ -1156,10 +1444,13 @@ function EquityScreenView({
                     ? (id as ScreenField)
                     : null;
               if (!field) return;
-              if ((NUMERIC_FIELDS as readonly string[]).includes(field))
+              const nextSort = pressedScreenSort(definition.sort, field);
+              if ((NUMERIC_FIELDS as readonly string[]).includes(field)) {
                 setMetric(field as NumericField);
-              // The same column flips; another starts the way it ranks, a multiple cheapest first.
-              apply({ ...definition, sort: pressedScreenSort(definition.sort, field) });
+                applyUpdate(applySortMetric(definition, field as NumericField, nextSort.direction));
+              } else {
+                apply({ ...definition, sort: nextSort });
+              }
             }}
             emptyStateTitle={(unmatchedNames ? null : currencyEmpty?.title) ?? "No equities match this screen."}
             emptyStateHint={unmatchedNames

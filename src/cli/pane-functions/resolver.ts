@@ -24,7 +24,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { movedListing, movedListingNote } from "../../tickers/listing-fate";
 import { splitSymbolArgs, stripStrayEdges } from "../symbol-args";
 import { readNameEntries } from "../name-entries";
-import { bankFigurePointer, bankWordPointer } from "../known-gaps";
+import { appCommandStop, bankFigurePointer, bankWordPointer } from "../known-gaps";
 import { findCatalogSeries, type SeriesSource } from "../series-search";
 import type { PluginCodeCommands, PluginCodeStop } from "./plugin-code";
 import { readTerminalCodeArg } from "../../tickers/company-name-listing";
@@ -278,6 +278,8 @@ export async function applyListingArgument(
   // A long list is a batch of tickers: its words cost no quote each to be read as companies' names, nor its codes
   // no source quotes to be read on their listings abroad.
   const companyWord = typed.length <= MAX_CHOICE_LOOKUPS;
+  const optionCoverage = headless?.usListingsOnly === "Options data" || headless?.usListingsOnly?.startsWith("Implied volatility") === true;
+  const qualifyBareAbroad = optionCoverage || found.pane.id === "realized-vol" || found.pane.id === "options";
   let listings = named ? [named] : await Promise.all(typed.map((raw): Promise<CliListing> => {
     const series = !exchange && headless?.fredSeriesArgument ? fredSeriesArgument(raw) : null;
     if (series) {
@@ -285,7 +287,7 @@ export async function applyListingArgument(
       return Promise.resolve({ symbol, key: symbol, exchange: "", saved: null, request: { symbol, exchange: "" } });
     }
     return resolveCliListing(raw, exchange, context, {
-      ownExchangeWins: typed.length > 1, venueSuffix: true, companyWord, listingAbroad: companyWord,
+      ownExchangeWins: typed.length > 1, venueSuffix: true, companyWord, listingAbroad: companyWord || optionCoverage, qualifyBareAbroad,
     });
   }));
   // A separator stuck to the end of a pasted list (`UPST;`) is not part of a symbol; it is named.
@@ -544,6 +546,9 @@ async function unknownPaneFunctionError(
   // NIM is one slip from NI, but a bank figure is in `fundamentals`, not in a function's statement lines.
   const bank = bankFigurePointer(name, arg);
   if (bank) return new UnknownPaneFunctionError(name, bank.details, null, bank.message);
+  // MCP is the app's assistant setup, not a slip from CMP: it says where it opens and where its steps are.
+  const appCommand = appCommandStop(name, arg);
+  if (appCommand) return new UnknownPaneFunctionError(name, appCommand.details, null, appCommand.message);
   const word = /^[\w.:-]+$/.test(name) ? name : JSON.stringify(name);
   const argument = arg.trim() ? ` ${/^[\w.:,=%+@/$^-]+$/.test(arg.trim()) ? arg.trim() : JSON.stringify(arg.trim())}` : "";
   // A plugin's code (HN, SOC) says which plugin and what to do: install it, turn it on, or open it where it runs.

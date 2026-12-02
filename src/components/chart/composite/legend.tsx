@@ -9,6 +9,7 @@ import { consumeChartMouseEvent, type ChartMouseEvent } from "../core/pointer";
 import {
   formatCompositeCarriedStamp,
   formatCompositeDatasetDate,
+  formatCompositePinnedStamp,
   formatCompositePointDetails,
   formatCompositeSeriesValue,
   seriesPriceReference,
@@ -115,7 +116,7 @@ function sharedLegendContext(series: readonly ResolvedSeries[]): string | null {
 }
 
 /** The shortest a legend name reads on one line: its first word whole, with one `…` for the rest ("Bab…"). */
-export function shortestLegendName(label: string): string {
+function shortestLegendName(label: string): string {
   const words = nameWords(label);
   return words.length > 1 ? `${words[0]}…` : label;
 }
@@ -124,10 +125,12 @@ export function shortestLegendName(label: string): string {
  * A legend name cut to whole words within `width` cells, one `…` standing for
  * the words left out, never a word cut through ("Malacc"): its first words,
  * or its first and last ones where those tell it from the other names
- * (`US…corporate OAS` beside `US high yield OAS`). At the least its first
- * word, whatever `width` is. A name that fits is whole.
+ * (`US…corporate OAS` beside `US high yield OAS`), or, where only a word in
+ * the middle does, the words around it (`…10Y par yield`, `…10Y…` beside `US
+ * Treasury 2Y par yield`, never `US…par yield` for both). At the least its
+ * first word, whatever `width` is. A name that fits is whole.
  */
-export function wholeWordsCut(label: string, width: number, others: readonly string[] = []): string {
+function wholeWordsCut(label: string, width: number, others: readonly string[] = []): string {
   if (displayWidth(label) <= width) return label;
   const { cuts, shown, tellsApart } = nameCuts(label, others);
   const fitting = cuts.filter((cut) => displayWidth(shown(cut)) <= width);
@@ -141,26 +144,49 @@ export function wholeWordsCut(label: string, width: number, others: readonly str
  * whole, and "IV 30d quote" reads "IV…quote". A name no other one shares its
  * first word with reads as `shortestLegendName` has it.
  */
-export function shortestLegendNameAmong(label: string, others: readonly string[]): string {
+function shortestLegendNameAmong(label: string, others: readonly string[]): string {
   const { cuts, shown, tellsApart } = nameCuts(label, others);
   const apart = cuts.filter(tellsApart).map(shown);
   return apart.length ? apart.reduce((shortest, text) => displayWidth(text) < displayWidth(shortest) ? text : shortest) : label;
 }
 
+/**
+ * A whole-word cut of a name: its first `head` and last `tail` words around one `…`, or (`window`) the words from
+ * `head` up to `tail`, with a `…` for those left out on either side.
+ */
+type NameCut = readonly [head: number, tail: number, window?: true];
+
 /** Every whole-word cut of a name, longest first, and whether a cut still tells it from `others`. */
 function nameCuts(label: string, others: readonly string[]) {
   const words = nameWords(label);
   const rivals = others.filter((other) => other !== label).map(nameWords);
-  const shown = ([head, tail]: readonly [number, number]) => `${words.slice(0, head).join(" ")}…${words.slice(words.length - tail).join(" ")}`;
+  const shown = ([head, tail, window]: NameCut) => window
+    ? `${head > 0 ? "…" : ""}${words.slice(head, tail).join(" ")}${tail < words.length ? "…" : ""}`
+    : `${words.slice(0, head).join(" ")}…${words.slice(words.length - tail).join(" ")}`;
   // Another name with the same first and last words would read the same: "US high…" beside "US high yield OAS - …".
-  const tellsApart = ([head, tail]: readonly [number, number]) => !rivals.some((other) => other.length >= head + tail
-    && words.slice(0, head).every((word, index) => other[index] === word)
-    && words.slice(words.length - tail).every((word, index) => other[other.length - tail + index] === word));
-  const cuts: Array<readonly [number, number]> = [];
+  // A run of words from the middle reads the same where another name has that run too.
+  const tellsApart = ([head, tail, window]: NameCut) => window
+    ? !rivals.some((other) => containsRun(other, words.slice(head, tail)))
+    : !rivals.some((other) => other.length >= head + tail
+      && words.slice(0, head).every((word, index) => other[index] === word)
+      && words.slice(words.length - tail).every((word, index) => other[other.length - tail + index] === word));
+  const cuts: NameCut[] = [];
   for (let kept = words.length - 1; kept >= 1; kept -= 1) {
     for (let tail = 0; tail < kept; tail += 1) cuts.push([kept - tail, tail]);
   }
+  // Then the runs that leave out the first word, for names told apart only past it: longest first, earliest first.
+  for (let kept = words.length - 1; kept >= 1; kept -= 1) {
+    for (let start = 1; start + kept <= words.length; start += 1) cuts.push([start, start + kept, true]);
+  }
   return { cuts, shown, tellsApart };
+}
+
+/** Whether `words` holds `run` as consecutive words. */
+function containsRun(words: readonly string[], run: readonly string[]): boolean {
+  for (let start = 0; start + run.length <= words.length; start += 1) {
+    if (run.every((word, index) => words[start + index] === word)) return true;
+  }
+  return false;
 }
 
 /**
@@ -267,6 +293,8 @@ export function CompositeLegend({
   onWantedRowsChange,
   collapsed = false,
   onToggleCollapsed,
+  pinnedCursor = false,
+  intradayBars = false,
 }: {
   scene: CompositeChartScene | null;
   series: ResolvedSeries[];
@@ -298,6 +326,14 @@ export function CompositeLegend({
   collapsed?: boolean;
   /** Folds or opens the legend: a chevron in its inset, shown under the pointer while it is open. */
   onToggleCollapsed?: () => void;
+  /**
+   * The crosshair is the tab's pinned moment, which stays after the pointer
+   * leaves and shows on charts opened since: the legend leads with its date,
+   * so its values never read as the latest.
+   */
+  pinnedCursor?: boolean;
+  /** Bars shorter than a day, whose pinned moment also says its time of day. */
+  intradayBars?: boolean;
 }) {
   const accessory = usePaneCapture() ? null : liveAccessory;
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
@@ -310,10 +346,13 @@ export function CompositeLegend({
     scene?.cursorValues.map((entry) => [entry.seriesId, entry] as const) ?? [],
   );
   const valueDates = legendValueDates(series, scene, cursorValueById);
+  const lead = pinnedCursor && scene?.cursorDate
+    ? formatCompositePinnedStamp(scene.cursorDate, scene.endTime, scene.timeZone, intradayBars)
+    : valueDates.lead;
   // A series read against the right axis while others in its panel read against the left says which is its scale.
   const leftPanels = new Set(allSeries.filter((entry) => entry.axis === "left" && !entry.hidden).map((entry) => entry.panelId));
   let context: string | null = null;
-  const buildEntries = (withFiscalPeriods: boolean, withAxisNotes = true) => series.map((entry) => {
+  const buildEntries = (withFiscalPeriods: boolean, withAxisNotes = true, withChange = true) => series.map((entry) => {
     const cue = lineCues.get(entry.id) ?? null;
     const downColor = !cue && directionDownColor && seriesColorsDirection(entry) ? directionDownColor : null;
     const marker = cue ? `${cellPlot ? cue.glyph : cue.sample} ` : downColor ? DIRECTION_MARKER.text : DOT_MARKER;
@@ -322,10 +361,11 @@ export function CompositeLegend({
     const cursorValue = cursorValueById.get(entry.id);
     // A stacked layer reads its own amount, not the top of the stack it is drawn to.
     const legendValue = entry.stacked ? cursorValue?.point?.rawValue ?? null : cursorValue?.value ?? null;
-    const changeText = !showLatestChangePercent || scene?.cursorDate ? ""
+    const latestChange = !showLatestChangePercent || scene?.cursorDate ? ""
       : entry.latestChangeBasisPoints !== undefined ? ` ${formatBasisPoints(entry.latestChangeBasisPoints / 100, 1)}`
       : typeof entry.latestChangePercent === "number" && Number.isFinite(entry.latestChangePercent)
         ? ` ${formatPercentRaw(entry.latestChangePercent)}` : "";
+    const changeText = withChange ? latestChange : "";
     const ownDate = valueDates.own.get(entry.id);
     // Carried from an earlier observation: another venue's closed session, a coarser series.
     const carried = !!scene?.cursorDate && !!cursorValue?.carried && cursorValue.value != null;
@@ -347,7 +387,9 @@ export function CompositeLegend({
         formatValue,
         scene,
       )}${statedUnit}${valueTail}${axisNote}`;
-    const fullText = [entry.label, valueText].filter(Boolean).join(" ") + (readsRight && !axisNote ? RIGHT_AXIS_NOTE : "");
+    // The tooltip reads a change the row left out, and the axis a series reads against.
+    const fullText = [entry.label, valueText].filter(Boolean).join(" ")
+      + (entry.points.length > 0 && !changeText ? latestChange : "") + (readsRight && !axisNote ? RIGHT_AXIS_NOTE : "");
     const details = formatCompositePointDetails(cursorValue?.point);
     const exactTotal = entry.unitGroup.split(":")[0] === "currency-total"
       && cursorValue?.value != null && Number.isFinite(cursorValue.value)
@@ -377,6 +419,7 @@ export function CompositeLegend({
       valueTail,
       axisNote,
       fiscalPeriod,
+      changeText,
       toggleable,
       tooltip,
       carried,
@@ -407,7 +450,7 @@ export function CompositeLegend({
   // One cell in from the pane border, so the first marker and the legend text
   // line up with the query bar and tables above and below the chart.
   const inset = width > 1 ? 1 : 0;
-  const leadWidth = valueDates.lead ? displayWidth(valueDates.lead) + 1 : 0;
+  const leadWidth = lead ? displayWidth(lead) + 1 : 0;
   if (measureSeriesWidth() > width - inset - leadWidth - (accessory ? accessoryWidth ?? 14 : 0)) {
     context = sharedLegendContext(series);
     if (context) entries = buildEntries(true);
@@ -454,13 +497,34 @@ export function CompositeLegend({
   // A fiscal period is context beside a value. Where it would push the row past
   // what fits with every name at a fragment, the row reads as it did without
   // them (the tooltip keeps the period's dates) and does not scroll a value away.
+  let withPeriods = true;
   if (entries.some(({ fiscalPeriod }) => fiscalPeriod) && minimumWidthOf(entries) > widthBeforeAccessory) {
+    withPeriods = false;
     entries = buildEntries(false);
+  }
+  // The latest change goes the same way, whole: names lose words before it does, entries take the lines the chart
+  // gives the legend, and past that it stays in the tooltip rather than read cut (`$312.34 +3.82` beside a price
+  // reads as a price move, not a percent). The least an entry takes is its name with a compact form at its first
+  // word whole, as the rows below cut it, and any other at its shortest fragment.
+  const leastWidth = (entry: LegendEntry) => {
+    const { name, suffix } = labelParts(entry, entry.compactLabel);
+    const least = entry.entry.compactLabel ? (nameWords(name)[0] ?? name) + suffix : shortestName(entry, false, entry.compactLabel);
+    return Math.max(1, displayWidth([least, entry.valueText].filter(Boolean).join(" "))) + entry.markerWidth;
+  };
+  const fitsGivenLines = (list: LegendEntry[]) => {
+    const widths = list.map(leastWidth);
+    return widths.every((entryWidth) => entryWidth <= widthBeforeAccessory)
+      && packLegendLines(widths, widthBeforeAccessory).length <= Math.max(1, rows);
+  };
+  let withChange = true;
+  if (entries.some(({ changeText }) => changeText) && !fitsGivenLines(entries)) {
+    withChange = false;
+    entries = buildEntries(withPeriods, true, false);
   }
   // Which axis a series reads against is what tells two scales apart: names lose words before it goes, and past what
   // fits with every name at its first word it stays in the tooltip.
   if (entries.some(({ axisNote }) => axisNote) && minimumWidthOf(entries) > widthBeforeAccessory) {
-    entries = buildEntries(entries.some(({ fiscalPeriod }) => fiscalPeriod), false);
+    entries = buildEntries(withPeriods, false, withChange);
   }
   if (entries.some((entry) => entry.entry.compactLabel) && measureSeriesWidth() > widthBeforeAccessory) {
     for (const entry of entries) setEntryLabel(entry, entry.compactLabel, displayWidth(entry.compactLabel));
@@ -754,9 +818,9 @@ export function CompositeLegend({
           <DisclosureMarker expanded={foldedCount === 0} color={themeColors.textDim} />
         </Box>
       ) : null}
-      {valueDates.lead ? (
+      {lead ? (
         <Box width={leadWidth} height={1} flexShrink={0} data-gloom-role="composite-chart-legend-date">
-          <Text fg={themeColors.textMuted}>{valueDates.lead}</Text>
+          <Text fg={themeColors.textMuted}>{lead}</Text>
         </Box>
       ) : null}
       {context ? (

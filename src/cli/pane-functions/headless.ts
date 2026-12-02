@@ -26,7 +26,7 @@ import type {
   HeadlessSeriesResult,
   HeadlessSnapshotResult,
 } from "../../types/plugin";
-import { cliStyles, renderSection, renderStats, renderTable, wrapToTerminal } from "../../utils/cli-output";
+import { cliPlainEnabled, cliStyles, renderSection, renderStats, renderTable, wrapToTerminal } from "../../utils/cli-output";
 import { humanizeCliKey } from "../result";
 import {
   exportEntriesTable,
@@ -47,7 +47,7 @@ import type { ResolvedPaneFunction } from "./resolver";
 import { isRecord } from "../../utils/guards";
 import { displayTickerKey } from "../../utils/exchanges";
 import { splitSymbolWords } from "../symbol-args";
-import { formatUtcTime, localTimeSuffix } from "../../utils/utc-time";
+import { formatUtcTime, localSpanSuffix, localTimeSuffix } from "../../utils/utc-time";
 import { formatDay } from "../../utils/day-format";
 import { MISSING_VALUE, formatCompact, formatSignificant } from "../../utils/format";
 import { deriveHeadlessFreshness, formatFreshnessLine, staleRowsText, withSavedCopy, type ReportFreshness } from "./freshness";
@@ -400,7 +400,7 @@ export function serializeHeadlessPaneResult(
     case "series": {
       const series = result as HeadlessSeriesResult;
       // `textDecimals` and `textCompact` only shape the text report; JSON keeps every digit and does not carry them.
-      return { ...common, series: series.series.map(({ textDecimals: _decimals, textCompact: _compact, ...kept }) => (
+      return { ...common, series: series.series.map(({ textDecimals: _decimals, textCompact: _compact, textWhole: _whole, ...kept }) => (
         kept.unit ? { ...kept, unit: currencyRateUnitText(kept.unit) } : kept
       )), ...(series.stats ? { stats: series.stats } : {}) };
     }
@@ -522,7 +522,9 @@ function seriesLatestReading(series: HeadlessSeries, point: HeadlessSeriesPoint)
     if (Number.isFinite(startTime) && Number.isFinite(endTime)) {
       const start = new Date(startTime).toISOString().slice(0, 16), end = new Date(endTime).toISOString().slice(0, 16);
       const endClock = start.slice(0, 10) === end.slice(0, 10) ? end.slice(11) : end.replace("T", " ");
-      return `${start.replace("T", " ")}–${endClock} UTC (${chartBarSizeName(series.interval as ChartBarSize)} bar close)`;
+      const note = `${chartBarSizeName(series.interval as ChartBarSize)} bar close`;
+      // The reader's clock shares the brackets with what the span is, when they set a zone.
+      return `${start.replace("T", " ")}–${endClock} UTC${localSpanSuffix(startTime, endTime, `, ${note}`) || ` (${note})`}`;
     }
   }
   return seriesLatestDate(series, point.date);
@@ -581,13 +583,16 @@ function seriesValue(series: HeadlessSeries, value: number | null): string {
 
 const blankText = (text: string) => text === "" || text === MISSING_VALUE;
 
-/** The columns the text prints: an `omitWhenEmpty` one blank in every row, or an `omitWhenSame` one every row prints alike, leaves. */
+/**
+ * The columns the text prints: an `omitWhenEmpty` one blank in every row, or an `omitWhenSame` one every row prints alike, leaves.
+ * Plain output keeps every column (`--plain` promises it), a blank one with its dashes.
+ */
 function withoutFillerColumns(
   rows: readonly HeadlessPaneRow[],
   columns: HeadlessPaneColumn[],
   cell: (row: HeadlessPaneRow, column: HeadlessPaneColumn) => string,
 ): HeadlessPaneColumn[] {
-  if (!columns.some((column) => column.omitWhenEmpty || column.omitWhenSame)) return columns;
+  if (cliPlainEnabled() || !columns.some((column) => column.omitWhenEmpty || column.omitWhenSame)) return columns;
   return columns.filter((column) => {
     if (!column.omitWhenEmpty && !column.omitWhenSame) return true;
     const texts = rows.map((row) => cell(row, column).trim());
@@ -661,8 +666,13 @@ function renderBundle(
 }
 
 /** A series' observations: its points with a value. A gap kept to break the line is not one. */
-function observationCount(series: HeadlessSeries): number {
+function observationCount(series: Pick<HeadlessSeries, "points">): number {
   return series.points.filter((point) => point.value != null || point.close != null).length;
+}
+
+/** A series' newest point with a value. */
+function latestObservation(series: Pick<HeadlessSeries, "points">): HeadlessSeriesPoint | undefined {
+  return [...series.points].reverse().find((point) => point.value != null || point.close != null);
 }
 
 /** The averages, and the change with what it is against: the year-ago mean and the days it is of. */
@@ -693,9 +703,8 @@ function renderSeries(result: HeadlessSeriesResult, showPoints: boolean): string
   const barSizes = result.series.map((series) => (chartBarSizeParts(series.interval?.trim()) ? series.interval!.trim() : null));
   const mixedBars = new Set(barSizes.filter(Boolean)).size > 1;
   const rows = result.series.map((series, index) => {
-    const latest = [...series.points].reverse().find((point) => (
-      point.value != null || point.close != null
-    ));
+    // A series `--limit` cut still reads as its latest observation, never the last of the rows printed.
+    const latest = series.textWhole ? series.textWhole.latest ?? undefined : latestObservation(series);
     // N/M stands for the period the series would end on, not an older value before it.
     return {
       series: series.label,
@@ -707,7 +716,7 @@ function renderSeries(result: HeadlessSeriesResult, showPoints: boolean): string
       native: latest?.nativeAmount ? `${seriesValue(series, latest.nativeAmount.value)} ${latest.nativeAmount.currency}` : null,
       ...trailingCells(series.trailing),
       ...(mixedBars ? { bars: barSizes[index] ?? MISSING_VALUE } : {}),
-      points: observationCount(series),
+      points: series.textWhole?.observations ?? observationCount(series),
     };
   });
   const trailing = result.series.some((series) => series.trailing);
@@ -769,6 +778,11 @@ function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
   const dates = series.points.map((point) => seriesPointExportDate(series, point.date, days));
   const header = (field: (typeof SERIES_FIELDS)[number]) => `${field[0]!.toUpperCase()}${field.slice(1)}`;
   const contracts = seriesContractColumns(series);
+  // A series of reported periods names each row's (FY2025, Current): several published in one filing share a date.
+  const periods = series.points.some((point) => typeof point.fiscalPeriod === "string" && point.fiscalPeriod)
+    ? series.points.map((point) => typeof point.fiscalPeriod === "string" ? point.fiscalPeriod
+      : point.periodLabel === "Current" ? "Current" : "") : null;
+  const appended = [...periods ? ["Period"] : [], ...contracts.columns];
   return {
     title: series.label,
     identity: {
@@ -778,9 +792,9 @@ function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
       ...(series.unit?.trim() ? { currencyOrUnit: currencyRateUnitText(series.unit.trim()) } : {}),
       ...(series.interval?.trim() ? { interval: series.interval.trim() } : {}),
     },
-    columns: [dates.every((date) => date.length <= 10) ? "Date" : "Time", ...fields.map(header), ...contracts.columns],
-    // The contract columns came after the fixed ones: they close the row, so no earlier column moves.
-    ...contracts.columns.length ? { appendedColumns: contracts.columns.length } : {},
+    columns: [dates.every((date) => date.length <= 10) ? "Date" : "Time", ...fields.map(header), ...appended],
+    // The period and contract columns came after the fixed ones: they close the row, so no earlier column moves.
+    ...appended.length ? { appendedColumns: appended.length } : {},
     rows: series.points.map((point, index) => [
       dates[index]!,
       ...fields.map((field) => {
@@ -788,6 +802,7 @@ function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
         return text ? seriesValue(series, typeof value === "number" ? value : null)
           : typeof value === "number" && Number.isFinite(value) ? exportNumber(value) : "";
       }),
+      ...periods ? [periods[index]!] : [],
       ...contracts.cells(point, index),
     ]),
   };
@@ -963,7 +978,7 @@ function buildExportIdentity(fields: {
  * series with every point, then its statistics. The footer carries the text
  * view's closing line, notices, notes and errors.
  */
-export function headlessReportTables(
+function headlessReportTables(
   definition: HeadlessPaneDefinition,
   result: HeadlessPaneResult,
   args: HeadlessPaneLoadArgs,
@@ -1052,6 +1067,7 @@ export function headlessReportTables(
   const gate = reportGate(definition, result);
   return {
     tables,
+    ...(definition.shape === "series" ? { asOfScope: "series" as const } : {}),
     ...(definition.exportDated ? { dated: true } : {}),
     identity: reportIdentity(definition, result, args),
     footer: reportFooterLines({
@@ -1059,7 +1075,8 @@ export function headlessReportTables(
       incomplete: incompleteDetail(result, status),
       locked: gate ? [gate] : [],
       errors: failed,
-      notes: [...textNotices(result), ...(definition.exportWarnings ? result.warnings ?? [] : []), ...(result.notes ?? [])],
+      notes: [...(definition.shape === "series" ? ["as_of dates the series snapshot; Date or Time identifies the row observation or session."] : []),
+        ...textNotices(result), ...(definition.exportWarnings ? result.warnings ?? [] : []), ...(result.notes ?? [])],
     }),
   };
 }
@@ -1099,7 +1116,7 @@ function renderMessages(label: string, messages: readonly string[]): string[] {
  * as-of and status line, so no pane can leave it out; a pane can only make it
  * more accurate through its `freshness` declaration.
  */
-export function renderHeadlessPaneText(
+function renderHeadlessPaneText(
   definition: HeadlessPaneDefinition,
   result: HeadlessPaneResult,
   args: HeadlessPaneLoadArgs,
@@ -1256,9 +1273,11 @@ function windowHeadlessResult(definition: HeadlessPaneDefinition, result: Headle
     }
     case "series": {
       const series = result as HeadlessSeriesResult;
-      windowed = { ...series, series: series.series.map((entry) => ({
-        ...entry, points: cut(entry.points, series.series.length > 1 ? entry.label : undefined, (point) => point.date),
-      })) };
+      windowed = { ...series, series: series.series.map((entry) => {
+        const points = cut(entry.points, series.series.length > 1 ? entry.label : undefined, (point) => point.date);
+        return points.length === entry.points.length ? entry
+          : { ...entry, points, textWhole: { latest: latestObservation(entry) ?? null, observations: observationCount(entry) } };
+      }) };
       break;
     }
     case "snapshot": {

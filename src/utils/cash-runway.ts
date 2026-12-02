@@ -50,6 +50,21 @@ export function reportsShortTermTotal(statements: Iterable<FinancialStatement>):
 }
 
 /**
+ * Whether the filer's sheets show it holds short-term investments: a period on file reporting cash with short-term
+ * investments either without its cash alone or more than 1% above it. A total the source writes as the cash itself
+ * (a Hong Kong filer with none, 0147 on HKEX) shows none.
+ */
+export function holdsShortTermInvestments(statements: Iterable<FinancialStatement>): boolean {
+  for (const statement of statements) {
+    const total = statement.cashCashEquivalentsAndShortTermInvestments;
+    if (!finite(total)) continue;
+    const cash = statement.cashAndCashEquivalents;
+    if (!finite(cash) || total - cash > Math.abs(total) * 0.01) return true;
+  }
+  return false;
+}
+
+/**
  * Cash, cash equivalents and short-term investments as reported; cash alone
  * when the filer reports no such total. A filer that reports it in other
  * periods (`totalOnFile`) holds short-term investments, so a period without

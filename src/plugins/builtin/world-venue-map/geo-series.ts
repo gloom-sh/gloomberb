@@ -42,7 +42,7 @@ function isoDate(date: Date): string {
 }
 
 /** The dates a viewport asks for, as the series route takes them. */
-export function geoSeriesRange(viewport: ChartViewportSpec, now = new Date()): { from?: string; to?: string } {
+function geoSeriesRange(viewport: ChartViewportSpec, now = new Date()): { from?: string; to?: string } {
   if (viewport.dateWindow) {
     return { from: viewport.dateWindow.start.slice(0, 10), to: viewport.dateWindow.end.slice(0, 10) };
   }
@@ -123,6 +123,8 @@ export async function resolveGeoChartSeries(
     panelId: "main",
     interpolation: "none",
     points,
+    // Transits and port calls are counts: their legend reads Suez 41 and Bosphorus 1, not 41.0 and 1.00.
+    ...(observed.length > 0 && observed.every((point) => Number.isInteger(point.value)) ? { wholeValues: true as const } : {}),
     // A chart of map series alone cites who published them, as `fn CHOKE` and its export do.
     ...(payload.publisher ? { attribution: { source: payload.publisher, publisher: payload.publisher } } : {}),
   };

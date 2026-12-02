@@ -12,7 +12,7 @@ import { clipToDisplayWidth } from "../../../utils/format";
 export const CHART_TOOLBAR_WIDTH = CHART_TOOLS.length * 3 + (CHART_TOOLS.length - 1) + 4;
 
 /** How long the bar stays open once the pointer has left it. */
-export const CHART_TOOLBAR_FOLD_DELAY_MS = 300;
+const CHART_TOOLBAR_FOLD_DELAY_MS = 300;
 
 const SHORTCUT = "Shift+T";
 /** The handle's icon and its hint, in px on the desktop: together they fix its width, so it keeps it when the bar opens. */
@@ -158,7 +158,8 @@ function ChartToolButton({
   const color = active ? themeColors.text : themeColors.textDim;
   return (
     <ChartIconButton label={label} active={active} pressed={active} isDesktopWeb={isDesktopWeb} onPress={onPress} onHover={onHover}>
-      {isDesktopWeb ? <MaskIcon icon={tool.icon} color={color} /> : <Text fg={color}>{tool.glyph}</Text>}
+      {/* The terminal writes the tool in hand between brackets in the button's three cells, as a chosen tab is. */}
+      {isDesktopWeb ? <MaskIcon icon={tool.icon} color={color} /> : <Text fg={color}>{active ? `[${tool.glyph}]` : tool.glyph}</Text>}
     </ChartIconButton>
   );
 }

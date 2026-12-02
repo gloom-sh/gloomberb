@@ -20,6 +20,7 @@ import {
 } from "../../../../components";
 import { usePaneRefreshKey } from "../../../../components/data-table/table-pane";
 import { FILL_REST } from "../../../../components/ui/fill";
+import { CHART_MIN_ROWS } from "../../../../components/chart-table/layout";
 import { CHART_RESOLUTIONS } from "../../../../time-series/range";
 import {
   getChartResolutionLabel,
@@ -43,9 +44,10 @@ import {
   availableReturnResolutions,
   buildReturnRows,
   closedMarketNote,
+  lastSessionText,
   effectiveReturnResolution,
   isTodayReturnRow,
-  returnBaseCloseDay,
+  returnTotalsBasis,
   returnTimeHeader,
   returnTimeLabel,
   returnTimeText,
@@ -59,7 +61,6 @@ import { loadReturnSeries, type ReturnSeries } from "./returns-history";
 import { buildReturnBars } from "./returns-chart-model";
 import { ReturnsChart } from "./returns-chart";
 import { formingHistoryBar, formingHistoryBarText, historyBarDate } from "./history-bars";
-import { periodBaseText } from "../../../../market-data/market/period-return";
 import { DAY_SO_FAR_TEXT } from "../../../../time-series/session-bar";
 
 type ReturnColumnId = "time" | "price" | "intervalChange" | "intervalPercent" | "cumulativeChange" | "cumulativePercent";
@@ -79,9 +80,9 @@ const NO_SUPPORT: readonly ChartResolutionSupport[] = [];
 const COLUMNS: ReturnColumn[] = [
   { id: "time", label: "TIME", width: 17, align: "left" },
   { id: "price", label: "PRICE", width: 10, align: "right", flexGrow: 1 },
-  { id: "intervalChange", label: "INT $", width: 10, align: "right", flexGrow: 1 },
+  { id: "intervalChange", label: "INT", width: 10, align: "right", flexGrow: 1 },
   { id: "intervalPercent", label: "INT %", width: 9, align: "right", flexGrow: 1 },
-  { id: "cumulativeChange", label: "TOTAL $", width: 10, align: "right", flexGrow: 1 },
+  { id: "cumulativeChange", label: "TOTAL", width: 10, align: "right", flexGrow: 1 },
   { id: "cumulativePercent", label: "TOTAL %", width: 9, align: "right", flexGrow: 1 },
 ];
 
@@ -192,7 +193,10 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
   const venue = data?.venue || undefined;
   // The times are dated on the venue's own clock, which the column's header names.
   const timeHeader = returnTimeHeader(barSize, venue);
-  const columns = useMemo(() => COLUMNS.map((column) => column.id === "time" ? { ...column, label: timeHeader } : column), [timeHeader]);
+  const { financials } = usePaneTicker();
+  const currency = financials?.quote?.currency || financials?.quoteMetadata?.currency || ticker?.metadata.currency;
+  const columns = useMemo(() => COLUMNS.map((column) => column.id === "time" ? { ...column, label: timeHeader }
+    : currency && (column.id === "intervalChange" || column.id === "cumulativeChange") ? { ...column, label: `${column.label} ${currency}` } : column), [currency, timeHeader]);
   const table = useMemo(() => {
     // The chart draws every bar of the window; only the table narrows by a search.
     const searchable = !chartView && returnRows.length >= SEARCH_MIN_ROWS;
@@ -209,7 +213,6 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
   }, [barSize, chartView, query, returnRows, sort, venue]);
   // The quote knows the instrument type even when the saved ticker does not,
   // so prices take the same decimals as Historical Prices.
-  const { financials } = usePaneTicker();
   const assetCategory = quoteFormatOptions(
     financials?.quote,
     ticker?.metadata.assetCategory,
@@ -238,18 +241,16 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
   const bars = useMemo(() => buildReturnBars(returnRows, barSize, venue, formingKey), [barSize, formingKey, returnRows, venue]);
   // The close every total is measured from: `from Mon 21 Sep close`.
   const baseText = useMemo(() => {
-    const day = data && returnRows.length ? returnBaseCloseDay(data.points, data.visibleFrom, data.resolution, data.venue || undefined, Date.now()) : null;
-    return day ? periodBaseText(day) : null;
+    return data && returnRows.length ? returnTotalsBasis(data.points, data.visibleFrom, data.resolution, data.venue || undefined, Date.now()) : null;
   }, [data, returnRows.length]);
-  // A shut market's window ends at its last session, which the footer names.
+  // A shut market's window ends at its last session, which the footer names; the header says the market is shut.
+  const lastSession = data?.lastSession ? lastSessionText(data.lastSession, data.visibleTo) : null;
   const marketInfo = useMemo<PaneFooterSegment[]>(() => [
     ...baseText ? [{ id: "base", parts: [{ text: baseText, tone: "muted" as const }] }] : [],
-    ...data?.lastSession
-      ? [{ id: "market", parts: [{ text: closedMarketNote(data.lastSession, data.visibleTo), tone: "muted" as const }] }]
-      : [],
+    ...lastSession ? [{ id: "market", parts: [{ text: lastSession, tone: "muted" as const }] }] : [],
     ...forming && newestDate ? [{ id: "forming", parts: [{ text: formingHistoryBarText(forming, newestDate), tone: "muted" as const }] }] : [],
     ...dayToDate ? [{ id: "forming", parts: [{ text: DAY_SO_FAR_TEXT, tone: "muted" as const }] }] : [],
-  ], [baseText, data, dayToDate, forming, newestDate]);
+  ], [baseText, dayToDate, forming, lastSession, newestDate]);
   usePaneStatusFooter({ registrationId: "returns", loading, error, hints, info: marketInfo });
 
   const integrityNotice = priceHistoryIntegrityNotice(returnRows.filter((row) => row.inconsistent).length);
@@ -363,12 +364,17 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
 
   if (chartView) {
     // Terminal rows: what the tab row, the query bar and the figures leave.
-    const chartRows = Math.max(1, height - tabRows - 1 - statGridRows(summary, width));
+    // The figures give way before the chart drops under a readable height: the
+    // view is the chart, and the table view keeps them.
+    const restRows = height - tabRows - 1;
+    const figureRows = statGridRows(summary, width);
+    const showFigures = restRows - figureRows >= CHART_MIN_ROWS;
+    const chartRows = Math.max(1, restRows - (showFigures ? figureRows : 0));
     return (
       <Box flexDirection="column" width={width} {...(nativePaneChrome ? FILL_REST : { height })}>
         {tabStrip}
         {queryBar}
-        {figures}
+        {showFigures ? figures : null}
         <Box flexDirection="column" width={width} {...(nativePaneChrome ? FILL_REST : { height: chartRows })}>
           <ReturnsChart
             bars={bars}

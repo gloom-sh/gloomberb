@@ -28,8 +28,8 @@ const ROW_KEYS: Record<string, string> = { scope: "dimensions", issued: "issuedD
  * figure. Each row's disclosure date follows. The rows keep every field the
  * server sent for exports.
  */
-function reportColumns(mode: CompanyMode, history: boolean, revisions: boolean, rows: CompanyRow[], observations: KpiObservation[], period: KpiPeriod["kind"] | null = null): HeadlessPaneColumn[] {
-  const columns: DataTableColumn[] = [...companyColumns(mode === "guidance", false, history, false, false, period),
+function reportColumns(mode: CompanyMode, history: boolean, revisions: boolean, rows: CompanyRow[], observations: KpiObservation[], period: KpiPeriod["kind"] | null = null, evidence = false): HeadlessPaneColumn[] {
+  const columns: DataTableColumn[] = [...companyColumns(mode === "guidance", evidence, history, false, false, period),
     ...(revisions ? [{ id: "revision", label: "Revision", width: 12, align: "left" as const }] : [])];
   return [...withoutQuietColumns(columns, rows, (row, id) => companyCellText(row, id, observations), QUIET_COLUMNS).map((column): HeadlessPaneColumn => ({
     key: column.id === "value" && mode === "guidance" ? "rangeText" : ROW_KEYS[column.id] ?? column.id, header: column.label, align: column.align === "right" ? "right" : "left",
@@ -117,10 +117,18 @@ export function companyHeadless(mode: CompanyMode): HeadlessPaneDefinition<"bund
       const period = mode === "kpis" ? periodOption(args.options.period) : null;
       const keep = (row: CompanyRow) => keepMetric(row) && (!period || row.period.kind === period);
       const observations = "series" in data ? allObservations(data) : [];
+      // `--tab evidence` reads the pane's Evidence tab: each figure with its source, quote and filing.
+      const evidence = args.options.tab === "evidence";
       // A metric with no rows says why once, in the first section.
       const section = (title: string, rows: CompanyRow[], { history = false, revisions = false, first = false } = {}): HeadlessBundleSection => {
         const shown = rows.filter(keep);
-        return { title, columns: reportColumns(mode, history, revisions, shown, observations, period), rows: shown.map((row) => ({ ...row })), ...(empty && first ? { empty } : {}) };
+        return { title, columns: reportColumns(mode, history, revisions, shown, observations, period, evidence), rows: shown.map((row) => ({ ...row })), ...(empty && first ? { empty } : {}) };
+      };
+      // A history that is the latest rows again (one figure per metric on file) is not printed twice.
+      const beyond = (rows: CompanyRow[], latestRows: CompanyRow[]) => {
+        const ids = new Set(latestRows.filter(keep).map((row) => row.id));
+        const shown = rows.filter(keep);
+        return shown.length !== ids.size || shown.some((row) => !ids.has(row.id));
       };
       const latest = ("series" in data ? currentKpiSeries(data.series).map((series) => series.latest) : data.guidance).filter(keep);
       const ignored = data.access === "preview" ? PRO_FILTERS.filter((key) => typeof args.options[key] === "string" && args.options[key] !== "") : [];
@@ -141,9 +149,11 @@ export function companyHeadless(mode: CompanyMode): HeadlessPaneDefinition<"bund
         ...(notes.length ? { notes, textNotes } : {}),
         sections: "series" in data ? [
           section("Latest KPIs", currentKpiSeries(data.series).map((series) => series.latest), { first: true }),
-          section("KPI history", data.series.flatMap((series) => series.observations)),
+          ...(beyond(data.series.flatMap((series) => series.observations), currentKpiSeries(data.series).map((series) => series.latest))
+            ? [section("KPI history", data.series.flatMap((series) => series.observations))] : []),
           section("Revisions and conflicts", data.revisions, { revisions: true }),
-        ] : [section("Latest disclosed guidance", data.guidance, { first: true }), section("Guidance history", data.history, { history: true })],
+        ] : [section("Latest disclosed guidance", data.guidance, { first: true }),
+          ...(beyond(data.history, data.guidance) ? [section("Guidance history", data.history, { history: true })] : [])],
         metadata: { symbol: data.symbol, asOf: data.asOf, access: data.access, coverage: data.coverage, dictionary: data.dictionary,
           lockedRows: data.lockedRows, totalRows: data.totalRows, methodology: data.methodology } };
     },

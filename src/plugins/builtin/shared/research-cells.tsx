@@ -1,6 +1,7 @@
 import type { DataTableCell, DataTableColumn } from "../../../components";
 import { RatioBar } from "../../../components/ui/ratio-bar";
 import { SplitBar } from "../../../components/ui/split-bar";
+import { keepUnfittedTableColumns, unfittedTableColumns } from "../../../components/ui/table-layout";
 import { blendHex } from "../../../theme/colors";
 import type { ThemeColors } from "../../../theme/colors";
 import { Box, Text, TextAttributes } from "../../../ui";
@@ -49,7 +50,7 @@ export function shareCell(text: string, ratio: number | null, width: number, col
   // since a track of block cells would join the rows above and below into one wall.
   return { text, content: <Box flexDirection="row" height={1} width={width} overflow="hidden" alignItems="center">
     <RatioBar ratio={ratio} width={barCells} color={selected ? colors.selectedText : color} track />
-    <Box flexGrow={1} justifyContent="flex-end"><Text fg={selected ? colors.selectedText : colors.text}>{` ${text}`}</Text></Box>
+    <Box flexGrow={1} flexDirection="row" justifyContent="flex-end"><Text fg={selected ? colors.selectedText : colors.text}>{` ${text}`}</Text></Box>
   </Box> };
 }
 
@@ -90,13 +91,16 @@ export function humanLabel(value: string): string {
  * that is always "Project", a missing count that is always zero. A row that
  * differs brings the column back; a uniform value that is not a default stays.
  */
-export function withoutQuietColumns<T>(columns: DataTableColumn[], rows: readonly T[], read: (row: T, columnId: string) => unknown,
-  quiet: Readonly<Record<string, readonly string[]>>): DataTableColumn[] {
+export function withoutQuietColumns<T, C extends DataTableColumn>(columns: C[], rows: readonly T[], read: (row: T, columnId: string) => unknown,
+  quiet: Readonly<Record<string, readonly string[]>>): C[] {
   if (!rows.length) return columns;
-  return columns.filter((column) => {
+  const keep = (column: C) => {
     const defaults = quiet[column.id];
     if (!defaults) return true;
     const first = String(read(rows[0]!, column.id) ?? "");
     return !defaults.includes(first) || rows.some((row) => String(read(row, column.id) ?? "") !== first);
-  });
+  };
+  const full = unfittedTableColumns(columns);
+  const visible = columns.filter(keep);
+  return full === columns ? visible : keepUnfittedTableColumns(visible, full.filter(keep));
 }

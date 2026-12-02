@@ -23,6 +23,8 @@ export interface WallTeaserProps {
   height: number;
   title?: string;
   message?: string;
+  /** A line the wall draws under its message, counted with its rows. */
+  hint?: string;
   symbol?: string | null;
   exchange?: string;
   children: ReactNode;
@@ -44,7 +46,7 @@ type Summary = { kind: "counts"; items: { label: string; value: number | string 
 type Teaser = { kind: "summary"; summary: Summary } | { kind: "sample" } | { kind: "none" };
 
 /** No layout reservation or focus changes: the original wall remains usable while asking. */
-export function WallTeaser({ children, placement, width, height, title = "", message = "", symbol, exchange, experiment = "wall_teaser" }: WallTeaserProps) {
+export function WallTeaser({ children, placement, width, height, title = "", message = "", hint = "", symbol, exchange, experiment = "wall_teaser" }: WallTeaserProps) {
   useAppLanguage();
   const visible = usePaneVisible();
   const access = usePlanAccess();
@@ -60,8 +62,8 @@ export function WallTeaser({ children, placement, width, height, title = "", mes
   const [resolved, setResolved] = useState<{ key: string; arm: string | null; teaser: Teaser } | null>(null);
   // The original wall uses two inset rows and two action rows. The preview
   // keeps its own bottom inset; a sample needs a badge, gap and table header.
-  const copyRows = wrapTextLines(t(title), Math.max(1, width - 2)).length
-    + (message ? wrapTextLines(t(message), Math.max(1, width - 2)).length : 0);
+  const rowsOf = (text: string) => wrapTextLines(t(text), Math.max(1, width - 2)).length;
+  const copyRows = rowsOf(title) + (message ? rowsOf(message) : 0) + (hint ? rowsOf(hint) : 0);
   const previewRows = Math.max(0, height - copyRows - 5);
   const sampleRows = Math.min(8, Math.max(0, previewRows - 3));
   const hookRows = sample?.summaryHook ? wrapTextLines(t(sample.summaryHook), Math.max(1, width - 2)).length : 0;

@@ -57,6 +57,7 @@ export interface HeadlessPaneOptionDef {
   type: HeadlessPaneOptionType;
   aliases?: string[];
   values?: HeadlessPaneOptionValue[];
+  showValueAliases?: boolean;
   defaultValue?: string | number | boolean;
   minimum?: number;
   maximum?: number;
@@ -210,9 +211,12 @@ export interface HeadlessPaneColumn {
    * long text, then rightmost first. The first column stays.
    */
   stackPriority?: number;
-  /** Once moved under the rows, only the first `stackRows` rows print the column; 0 leaves it out of a narrow table. */
+  /**
+   * Once moved under the rows, only the first `stackRows` rows print the column; 0 leaves it out of a narrow table,
+   * which names it under itself. Plain output prints it under every row.
+   */
   stackRows?: number;
-  /** The text table leaves the column out when fitted to fewer terminal columns than this; exports and piped output keep it. */
+  /** The text table leaves the column out, naming it, when fitted to fewer terminal columns than this; exports, plain and piped output keep it. */
   minTableWidth?: number;
   /**
    * The narrow text table drops the column, rightmost first, before it moves any column under its rows: a figure
@@ -234,8 +238,12 @@ export interface HeadlessPaneColumn {
    * header, the row's `currency_or_unit` naming the unit.
    */
   unitKey?: string;
-  /** With `unitKey`: always a `<header> unit` column, so the header is the same whichever rows loaded. */
-  unitColumn?: boolean;
+  /**
+   * With `unitKey`: always a `<header> unit` column, so the header is the same whichever rows loaded. `"last"`:
+   * that column closes the row, after the `exportLast` columns too, for a unit column added after the export was
+   * set (PF's `Avg Cost unit`), so no column an earlier export had moves.
+   */
+  unitColumn?: boolean | "last";
   /**
    * CSV and NDJSON write the figure to the digits `format` draws (-315.12 for -315.12046875), as it is read on
    * screen; JSON keeps the row's figure whole.
@@ -253,11 +261,11 @@ export interface HeadlessPaneColumn {
    * the width, never wrapped (a story's summary under its headline).
    */
   underRow?: boolean | "line";
-  /** The text report leaves the column out while every row prints it blank or as MISSING_VALUE (DataTableColumn.omitWhenEmpty); exports keep it. */
+  /** The text report leaves the column out while every row prints it blank or as MISSING_VALUE (DataTableColumn.omitWhenEmpty); plain output and exports keep it. */
   omitWhenEmpty?: boolean;
   /**
    * The text report leaves the column out while every row, two or more, prints the same text in it
-   * (DataTableColumn.omitWhenSame): set it only where the rows are all the report holds. Exports keep it.
+   * (DataTableColumn.omitWhenSame): set it only where the rows are all the report holds. Plain output and exports keep it.
    */
   omitWhenSame?: boolean;
 }
@@ -495,6 +503,11 @@ export interface HeadlessPaneFreshness {
   barMinutes?: number;
   /** Session coverage for a bar that reaches the regular close, if the market has one. */
   barSession?: "regular" | "extended" | "unreported";
+  /**
+   * The venue whose calendar places that regular close, when it is not
+   * `cadenceExchange`: an S&P index (SNP) closes when NYSE does.
+   */
+  barSessionVenue?: string;
   /**
    * Say when the rows were retrieved too, after the newest one's date: a list
    * dated by its newest filing was not read then (`newest filing Tue 27 Oct
@@ -801,6 +814,11 @@ export interface HeadlessSeries {
   latestDate?: string;
   /** The latest yield bar's move from the previous session's close. */
   latestChangeBasisPoints?: number;
+  /**
+   * The whole series' latest observation and how many it has, kept when `--limit` or `--tail` cuts its points,
+   * so the text report's Latest and Points say the series, not the rows it prints. JSON does not carry it.
+   */
+  textWhole?: { latest: HeadlessSeriesPoint | null; observations: number };
   /** A formula of futures: its legs as charted (`RB=F`), which name the exported contract columns of its points' `legs`. */
   formulaLegs?: readonly string[];
   /**
@@ -864,7 +882,13 @@ export interface HeadlessPaneDefinition<Shape extends HeadlessPaneShape = Headle
      * the function first. A case can also preset options (`fn PDUFA` is
      * `fn CATL --type pdufa`); an option typed after the word wins over it.
      */
-    opens?: ReadonlyArray<{ words: readonly string[]; argument: string; options?: Readonly<Record<string, string>> }>;
+    opens?: ReadonlyArray<{
+      words: readonly string[];
+      argument: string;
+      options?: Readonly<Record<string, string>>;
+      /** A named view to show and prefer on an exact match; its words aren't loose search keywords. */
+      label?: string;
+    }>;
     intents?: string[];
     dataRequirements?: string[];
     limitations?: string[];

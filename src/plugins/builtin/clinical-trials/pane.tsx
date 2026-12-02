@@ -318,7 +318,7 @@ export function TrialsPane({ width, height, focused }: PaneProps) {
   const detailUrl = detailTrial?.url || null;
   const info = useMemo<PaneFooterSegment[]>(() => [
     ...(fallback ? [{ id: "search", parts: [{ text: fallback, tone: "warning" as const }] }] : []),
-    ...(studies.loadingMore ? [{ id: "loading-more", parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
+    ...(studies.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
     ...(studies.moreError ? [{ id: "more-error", parts: [{ text: studies.moreError.message, tone: "warning" as const }] }] : []),
     ...(sponsorTickers.failure && trials.length > 0
       ? [{ id: "tickers", parts: [{ text: "tickers not looked up", tone: "muted" as const }] }]

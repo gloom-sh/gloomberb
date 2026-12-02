@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "../../app";
 import { loadConfig } from "../../data/config/store";
 import { applyLanguageFromConfig } from "../../i18n";
+import { setReaderClockZone } from "../../utils/utc-time";
 import { getBrowserPlugins } from "../../plugins/catalog-browser";
 import { DomErrorBoundary, DomHostProviders } from "../dom/dom-host-providers";
 import { installFocusScopeRelease } from "../dom/host/focus-scope";
@@ -105,6 +106,8 @@ async function boot(): Promise<void> {
   // Nothing was restored on a first visit, only the starter workspace shown.
   if (!savedLayout) recordRestoredFunctions([]);
   applyLanguageFromConfig(config);
+  // News times and a footer's saved time read on the zone `config set timezone` names, from the first frame.
+  setReaderClockZone(config.timezone);
   const externalPlugins = await bundledPlugins;
   // Its writes join the pending persistence the page flushes when it is hidden or left.
   const resources = await savedResources;

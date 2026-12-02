@@ -2,9 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PluginModule } from "../plugin-module";
 import type { SecFilingDocument, SecFilingItem } from "../../../types/data-provider";
 import { apiClient } from "../../../api-client";
+import type {
+  CloudDisclosureDocumentPayload,
+  CloudDisclosureSummaryPayload,
+} from "../../../api-client/disclosures";
 import { useAsyncResource } from "../../../public/react";
-import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT } from "./exchange-filings";
-import { useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
+import { emptyOwnershipArchive, exchangeFilingForms, exchangeFilingHistoryLimit, localFilingListing, localFilingRows, PRESENTATIONS_FORM, RECENT_EXCHANGE_FILING_LIMIT, showsAllFilings } from "./exchange-filings";
+import { useNoQuoteEnding, useResolvedEntryValue, useSecFilingDocuments, useSecFilingsQuery, useTickerFinancials } from "../../../market-data/hooks";
+import { noQuoteLastTradeNote } from "../../../tickers/listing-fate";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { useShortcut } from "../../../react/input";
 import { isPlainKey } from "../../../utils/keyboard";
@@ -23,12 +28,17 @@ import { formatDaysInText, isoDaysInText } from "../../../utils/day-format";
 import type { DetailFact } from "../../../components/reader/detail-reader";
 import type { ThemeColors } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
+import {
+  formatDisclosureReaderMarkdown,
+  type DisclosureReaderDocumentState,
+  type DisclosureReaderSummaryState,
+} from "../shared/disclosure-reader";
 import { useOpenDescription } from "../shared/open-description";
 import { toneColor } from "../shared/research-cells";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
-import { fundFactsAbroadKey, hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
-import { fundAbroadProfile, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
-import { listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
+import { hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
+import { fundAbroadProfile, fundFactsKey, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
+import { formatExchangeReleaseDate, listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
 import { form4TradeText, isOtherIssuerForm4, pricingSupplementTest } from "../../../utils/sec-filings";
 import { formatInsiderName } from "../insider/display";
 import { filingStorySource, useFilingStories, type FilingStory } from "../insider/filing-stories";
@@ -52,7 +62,7 @@ import {
   useSecFilingContentCache,
 } from "./filing-content";
 import { usePaneStatusLinkFooter } from "../../../components/layout/pane/status-footer";
-import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
+import { CLOUD_SESSION_REQUIRED, isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { SignInWall } from "../cloud/auth-actions";
 import { ETF_FORMS_SETTING, filterFilingsByForms, fundSeriesFilings, parseFormsSetting, SEC_FILING_FETCH_LIMIT } from "./forms";
 import { fundHeadless, secHeadless } from "./headless";
@@ -76,7 +86,6 @@ import { ownerNames, rowSummary, rowSummaryTarget } from "./row-summaries";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { createSecFilingSearchProvider, resetSecFilingFocusRequests, useSecFilingFocusRequest } from "./command-bar-search";
 
-export { secHeadless } from "./headless";
 
 const SEC_FILING_PAGE_SIZE = 50;
 /** Each row is dated by the day EDGAR filed it, as every filing list reads. */
@@ -305,7 +314,13 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   );
   // A filing chosen in the command bar opens here once the pane is on its
   // ticker. The fund filings view (ETF) lists other forms, so it leaves it.
-  useSecFilingFocusRequest(forms ? null : ticker?.metadata.ticker, setOpenItemId);
+  // The link it was opened from goes to the browser if this list cannot show it.
+  const focusLink = useRef<{ id: string; url: string } | null>(null);
+  const focusFiling = useCallback((accessionNumber: string, link?: string) => {
+    focusLink.current = link ? { id: accessionNumber, url: link } : null;
+    setOpenItemId(accessionNumber);
+  }, [setOpenItemId]);
+  useSecFilingFocusRequest(forms ? null : ticker?.metadata.ticker, focusFiling);
   // A form list is the fund filings view (ETF), which US-listed funds open too. An equity listed abroad is looked up by
   // its company, which files with the SEC (Sanofi) or files nothing, as `filings` reads it.
   const eligibleTicker = forms ? mayBeUsEquityOrFundTicker(ticker) : mayBeSecEquityListing(ticker);
@@ -325,11 +340,8 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   // The fund view (ETF) leads with the fund's facts, which load apart from its filings, so a filings wall or failure leaves them on screen.
   // A fund in Hong Kong asks too: its spot bitcoin and ether ETFs have their issuers' figures.
   const factsAbroad = hasFundFactsAbroad(abroadVenue);
-  // Asked for by its listing's key, so a bare 3046 on HKEX is Hong Kong's, not a US ticker.
-  const factsKey = !ticker || !forms ? null
-    : eligibleTicker ? ticker.metadata.ticker
-    : factsAbroad ? fundFactsAbroadKey(ticker.metadata.ticker, ticker.metadata.exchange)
-    : null;
+  // Asked for by its listing's key, so a bare 3046 on HKEX is Hong Kong's, not a US ticker; DES asks by the same rule.
+  const factsKey = forms ? fundFactsKey(ticker) : null;
   const fundFacts = useFundFacts(factsKey);
   const facts = fundFacts.data?.payload ?? null;
   // A note's terms link the pricing supplement they were read from.
@@ -419,6 +431,161 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   }, [localData, localFeed.data, archiveFeed.data, showLocalFilings, showSupplements]);
 
   const openLocal = localRows.find(row => `exchange:${row.url}` === openItemId);
+  const [localSummaries, setLocalSummaries] = useState<
+    Record<string, { loading: boolean; error: string | null; data: CloudDisclosureSummaryPayload | null }>
+  >({});
+  const requestedLocalSummariesRef = useRef<Set<string>>(new Set());
+  const [localDocuments, setLocalDocuments] = useState<
+    Record<string, DisclosureReaderDocumentState>
+  >({});
+  const requestedLocalDocumentsRef = useRef<Set<string>>(new Set());
+  const openLocalUrl = openLocal?.url ?? null;
+  const openLocalTitle = openLocal?.filing ?? null;
+  const openLocalCompany = localData?.name ?? ticker?.metadata.name ?? null;
+
+  // Load clean formatted full document text immediately on open so every
+  // non-US exchange filing is readable right inside the app.
+  useEffect(() => {
+    if (!openLocalUrl || !localVenue || !localSymbol) return;
+    if (requestedLocalDocumentsRef.current.has(openLocalUrl)) return;
+    requestedLocalDocumentsRef.current.add(openLocalUrl);
+
+    const controller = new AbortController();
+    setLocalDocuments((prev) => ({
+      ...prev,
+      [openLocalUrl]: { loading: true, error: null, text: null, truncated: false },
+    }));
+    apiClient
+      .getExternalCloudDisclosureDocument(
+        {
+          url: openLocalUrl,
+          exchange: localVenue,
+          symbol: localSymbol,
+          title: openLocalTitle,
+        },
+        { signal: controller.signal },
+      )
+      .then((res: CloudDisclosureDocumentPayload) => {
+        setLocalDocuments((prev) => ({
+          ...prev,
+          [openLocalUrl]: {
+            loading: false,
+            error: null,
+            text: res.text,
+            truncated: res.truncated,
+            language: res.language,
+          },
+        }));
+        if (res.summaryEn || res.translatedBodyEn) {
+          setLocalSummaries((prev) => {
+            const current = prev[openLocalUrl];
+            if (current?.data?.summaryEn && current.data.translatedBodyEn) return prev;
+            return {
+              ...prev,
+              [openLocalUrl]: {
+                loading: current?.loading ?? false,
+                error: null,
+                data: {
+                  titleEn: current?.data?.titleEn ?? res.titleEn ?? openLocalTitle ?? "",
+                  category: current?.data?.category ?? "corporate_regulatory",
+                  material: current?.data?.material ?? true,
+                  routine: current?.data?.routine ?? false,
+                  summaryStatus: res.summaryEn ? "ready" : (current?.data?.summaryStatus ?? "none"),
+                  summaryEn: current?.data?.summaryEn ?? res.summaryEn,
+                  summaryPoints: current?.data?.summaryPoints?.length
+                    ? current.data.summaryPoints
+                    : (res.summaryPoints ?? []),
+                  translatedBodyEn:
+                    current?.data?.translatedBodyEn ?? res.translatedBodyEn ?? null,
+                  model: current?.data?.model ?? res.summaryModel,
+                  cached: true,
+                },
+              },
+            };
+          });
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          requestedLocalDocumentsRef.current.delete(openLocalUrl);
+          return;
+        }
+        setLocalDocuments((prev) => ({
+          ...prev,
+          [openLocalUrl]: {
+            loading: false,
+            error: err instanceof Error ? err.message : "Failed to load document.",
+            text: null,
+            truncated: false,
+          },
+        }));
+      });
+    return () => controller.abort();
+  }, [openLocalUrl, openLocalTitle, localVenue, localSymbol]);
+
+  const cloudSession = useResearchCloudSession();
+  useEffect(() => {
+    requestedLocalSummariesRef.current.clear();
+  }, [cloudSession.requestKey]);
+
+  useEffect(() => {
+    if (!openLocalUrl || !openLocalTitle || !localVenue || !localSymbol) return;
+    if (!apiClient.isSignedIn()) {
+      setLocalSummaries((prev) => ({
+        ...prev,
+        [openLocalUrl]: {
+          loading: false,
+          error: CLOUD_SESSION_REQUIRED,
+          data: prev[openLocalUrl]?.data ?? null,
+        },
+      }));
+      return;
+    }
+    if (requestedLocalSummariesRef.current.has(openLocalUrl)) return;
+    requestedLocalSummariesRef.current.add(openLocalUrl);
+
+    const controller = new AbortController();
+    setLocalSummaries((prev) => ({
+      ...prev,
+      [openLocalUrl]: { loading: true, error: null, data: prev[openLocalUrl]?.data ?? null },
+    }));
+    apiClient
+      .summarizeExternalCloudDisclosure(
+        {
+          exchange: localVenue,
+          symbol: localSymbol,
+          companyName: openLocalCompany,
+          title: openLocalTitle,
+          url: openLocalUrl,
+        },
+        { signal: controller.signal },
+      )
+      .then((data) => {
+        setLocalSummaries((prev) => ({
+          ...prev,
+          [openLocalUrl]: {
+            loading: false,
+            error: data.summaryStatus === "ready" ? null : "Summary unavailable for this filing.",
+            data,
+          },
+        }));
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          requestedLocalSummariesRef.current.delete(openLocalUrl);
+          return;
+        }
+        setLocalSummaries((prev) => ({
+          ...prev,
+          [openLocalUrl]: {
+            loading: false,
+            error: err instanceof Error ? err.message : "Failed to summarize filing.",
+            data: prev[openLocalUrl]?.data ?? null,
+          },
+        }));
+      });
+    return () => controller.abort();
+  }, [openLocalUrl, openLocalTitle, openLocalCompany, localVenue, localSymbol, cloudSession.requestKey]);
   const timeline = useMemo(() => {
     const sec = filings.map(filing => ({ id: filing.accessionNumber, date: +new Date(filing.filingDate), filing }));
     if (!localRows.length) return sec;
@@ -445,26 +612,44 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   useEffect(() => {
     setVisibleCount(SEC_FILING_PAGE_SIZE);
   }, [ticker?.metadata.ticker, ticker?.metadata.exchange, formsSetting, formGroup, issuerCik, showSupplements]);
-  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing");
+  const feedFailure = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
+  // The feed answered that it has nothing under the symbol (an empty list, or a 404 for a ticker the SEC's list no
+  // longer has), as against failing to answer: an auth wall, a timeout or an outage keeps its own error state.
+  const feedHasNone = !localKind && (filingsEntry?.error?.reasonCode === "NO_DATA" || filingsEntry?.error?.httpStatus === 404);
+  // A listing that stopped trading with no quote (STPP, a retired note) with nothing on record is said so, with
+  // when it last traded, as `quote` says it.
+  const { ended, pending: endedPending } = useNoQuoteEnding(ticker, feedHasNone && issuerFilings.length === 0);
+  const endedNote = ended && ticker ? `${noQuoteLastTradeNote(parsePublicTickerKey(ticker.metadata.ticker).symbol, ended)}.` : null;
+  const loading = !localKind && (filingsEntry?.phase === "loading" || filingsEntry?.phase === "refreshing" || (feedHasNone && endedPending));
   // A restored or shared open filing can sit past the first page, or be gone
-  // from the feed entirely.
+  // from the feed entirely; one opened from another pane can sit behind a
+  // filter, or be another company's.
+  const filtered = formGroup !== ALL_FORMS || issuerCik !== ALL_FORMS;
+  const listSettled = !loading && !localLoading && !archiveFeed.error && filingsEntry?.phase !== "idle";
   useEffect(() => {
-    if (!openItemId || !timeline.length) return;
-    const index = timeline.findIndex(item => item.id === openItemId);
-    if (index < 0) {
-      // A pricing supplement opened from the command bar shows the supplements rather than closing.
-      const supplement = !showSupplements && scopedFilings.some((filing) => filing.accessionNumber === openItemId && isSupplement(filing));
-      if (supplement) setShowSupplements(true);
-      else if (!loading && !localLoading && !archiveFeed.error) setOpenItemId(null);
-      return;
+    if (!openItemId) return;
+    const link = focusLink.current?.id === openItemId ? focusLink.current.url : null;
+    const step = secFilingFocusStep(openItemId, {
+      shown: timeline.map((item) => item.id),
+      hiddenSupplements: showSupplements ? [] : scopedFilings.filter(isSupplement).map((filing) => filing.accessionNumber),
+      listed: formFilings.map((filing) => filing.accessionNumber),
+      filtered,
+      settled: listSettled,
+      link: !!link,
+    });
+    if (step === "supplements") setShowSupplements(true);
+    else if (step === "filters") { setFormGroup(ALL_FORMS); setIssuer(ALL_FORMS); }
+    else if (step === "browser" || step === "drop") {
+      focusLink.current = null;
+      setOpenItemId(null);
+      if (link) host.openExternal(link).catch(logFailure("sec.pane", "Open filing link failed"));
+    } else if (step === "show") {
+      const index = timeline.findIndex(item => item.id === openItemId);
+      if (index >= visibleCount) setVisibleCount(Math.ceil((index + 1) / SEC_FILING_PAGE_SIZE) * SEC_FILING_PAGE_SIZE);
     }
-    if (index >= visibleCount) {
-      setVisibleCount(Math.ceil((index + 1) / SEC_FILING_PAGE_SIZE) * SEC_FILING_PAGE_SIZE);
-    }
-  }, [timeline, isSupplement, loading, localLoading, archiveFeed.error, openItemId, scopedFilings, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
-  const error = !localKind && filingsEntry?.error && filingsEntry.error.reasonCode !== "NO_DATA" ? filingsEntry.error.message : null;
+  }, [timeline, isSupplement, filtered, formFilings, host, listSettled, openItemId, scopedFilings, setFormGroup, setIssuer, setOpenItemId, setShowSupplements, showSupplements, visibleCount]);
+  const error = endedNote ? null : feedFailure;
   // Hosted, the only filings source is Gloom Cloud, which needs an account.
-  const cloudSession = useResearchCloudSession();
   const authWall = !localLoading && !localRows.length && (!!localKind || formFilings.length === 0) && (isCloudSessionRequired(error) || isCloudSessionRequired(localError));
 
   const openFiling = openItemId
@@ -588,7 +773,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     label: openLocal ? "filing" : openFiling ? openFiling.pressReleaseUrl ? "press release" : "filing"
       : factsUrl ? "source" : abroadPage ? "issuer page" : announcements ? "announcements" : "filing",
     // Rows read in the background for their insiders do not hold up the pane.
-    loading: loading || localLoading || loadingDocuments || (!!loadingKey && viewedTargets.some((target) => target.accessionNumber === loadingKey)),
+    loading: loading || localLoading || (!!openLocalUrl && Boolean(localDocuments[openLocalUrl]?.loading)) || loadingDocuments || (!!loadingKey && viewedTargets.some((target) => target.accessionNumber === loadingKey)),
     error: authWall ? null : error ?? detailError ?? localError,
     stale: (!!localKind || !!archiveFeed.data) && localData?.stale === true,
     hints,
@@ -607,6 +792,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     title: localKind ? localForm?.label : "Fund filings",
   });
 
+  const showSecFormGroups = forms || issuerFilings.length > 0 || !localVenue;
   const queryFilters = useMemo<QueryBarFilter[]>(() => [
     {
       id: "form",
@@ -614,9 +800,9 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       value: formGroup,
       defaultValue: ALL_FORMS,
       options: [
-        { value: ALL_FORMS, label: forms ? "All fund forms" : "All forms" },
+        { value: ALL_FORMS, label: forms ? "All fund forms" : localVenue && !showSecFormGroups ? "All filings" : "All forms" },
         ...localForms.map(({ value, label }) => ({ value, label })),
-        ...groups.map((group) => ({ value: group.value, label: group.label })),
+        ...(showSecFormGroups ? groups.map((group) => ({ value: group.value, label: group.label })) : []),
       ],
       onChange: (value: string) => { setFormGroup(value); setSelectedIdx(0, { immediate: true }); setOpenItemId(null); },
     },
@@ -691,6 +877,9 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
   // The fund view keeps its facts and query bar over an empty or failed filings list, which says why in the table.
   const feedError = localError ?? error;
   if (!forms && !hasLocalForms && feedError && formFilings.length === 0 && !localRows.length) return <EmptyState title="Filings unavailable." message={feedError} />;
+  if (endedNote && formFilings.length === 0 && !localRows.length) {
+    return withFacts(<EmptyState title={tf("No SEC filings on record for {symbol}.", { symbol: displayTickerKey(ticker.metadata.ticker) })} message={endedNote} />);
+  }
   if (!forms && !hasLocalForms && formFilings.length === 0 && !localRows.length) {
     // A company from abroad that files nothing with the SEC says so and links its exchange's announcements, as `filings` does.
     if (equityAbroad) {
@@ -735,10 +924,33 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
     const byId = new Map(secItems.map(item => [item.id, item]));
     for (const row of localRows) {
       const id = `exchange:${row.url}`;
-      byId.set(id, { id, title: row.filing, timestamp: row.filedAt, eyebrow: row.source,
-        detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Filed", value: formatFilingDate(row.filedAt) },
+      const summaryEntry = localSummaries[row.url];
+      const summaryData = summaryEntry?.data;
+      const docEntry = localDocuments[row.url] ?? null;
+      const displayTitle = summaryData?.titleEn?.trim() || row.filing;
+      const summaryState: DisclosureReaderSummaryState = {
+        loading: Boolean(summaryEntry?.loading),
+        error: summaryEntry?.error ?? null,
+        summaryEn: summaryData?.summaryEn ?? null,
+        summaryPoints: summaryData?.summaryPoints ?? [],
+        translatedBodyEn: summaryData?.translatedBodyEn ?? null,
+        model: summaryData?.model ?? null,
+      };
+      const detailBody = formatDisclosureReaderMarkdown({
+        title: row.filing,
+        titleEn: summaryData?.titleEn ?? null,
+        language: docEntry?.language ?? null,
+        summary: summaryState,
+        document: docEntry,
+      });
+      const releaseLabel = formatExchangeReleaseDate(row.releasedAt);
+      byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, timestampDisplay: { text: releaseLabel, value: row.releasedAt }, eyebrow: row.source,
+        detailTitle: displayTitle,
+        detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Released", value: releaseLabel },
           { label: "Document", value: row.source, link: { label: "Open filing", onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
-        detailMeta: [row.form, formatFilingDate(row.filedAt)],
+        detailMeta: [row.form, releaseLabel],
+        detailBody,
+        detailBodyFormat: "markdown",
       });
     }
     items = visible.map(item => byId.get(item.id)!);
@@ -757,7 +969,11 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       rootBefore={factsSummary ? <Box flexDirection="column" flexShrink={0}>{queryBar}{factsSummary}</Box> : queryBar}
       sourceLabel={localRows.length ? "Source / form" : "Form"}
       titleLabel="Filing"
-      timeColumn={localRows.some(row => row.dateBasis === "catalogue") ? { ...FILED_COLUMN, label: "Date" } : FILED_COLUMN}
+      timeColumn={localRows.length ? {
+        ...FILED_COLUMN,
+        label: "Date",
+        width: localRows.some(row => row.releasedAt.includes("T")) ? 21 : FILED_COLUMN.width,
+      } : FILED_COLUMN}
       emptyStateTitle={presentations
         ? localLoading ? "Loading presentations..."
           : localError || localData?.stale ? "Presentation archive unavailable or incomplete."
@@ -765,6 +981,7 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
         : hasLocalForms && (loading || localLoading) ? "Loading filings..."
         : hasLocalForms && feedError ? "Filings unavailable."
         : localKind === "ownership" ? emptyOwnershipArchive(localData?.stale)
+        : localKind === "qa" ? "No institutional investor survey Q&A transcripts in the past year."
         : localKind === "results" ? localFeed.data?.stale
           ? "Results archive unavailable or incomplete."
           : "No results or presentations in the exchange archive."
@@ -815,9 +1032,10 @@ export const secModule: PluginModule = {
         id: "sec-etf-pane",
         paneId: "sec",
         label: "Fund Facts",
-        description: "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT.",
+        description: "A US-listed fund's fee, NAV, premium or discount, net assets, sponsor, inception and index, a leveraged or inverse fund's daily objective, then the fund's own SEC filings: prospectus updates, shareholder reports, N-CEN and N-PORT. Hong Kong's spot bitcoin and ether ETFs get their issuers' figures; another fund listed abroad, its issuer's page.",
         keywords: ["etf", "fund", "expense ratio", "fee", "nav", "premium", "discount", "aum", "net assets", "n-1a", "485bpos", "497", "n-csr", "n-cen", "n-port", "prospectus",
-          "leveraged", "inverse", "daily objective", "daily-reset", "decay", "bond fund", "duration", "dv01", "hedge ratio", "steepener"],
+          "leveraged", "inverse", "daily objective", "daily-reset", "decay", "bond fund", "duration", "dv01", "hedge ratio", "steepener",
+          "hong kong etf", "hk etf"],
         shortcut: "ETF",
         viewKey: "etf",
         canCreate: (_context, options) => !options?.ticker || mayBeFundViewTicker(options.ticker),
@@ -832,12 +1050,13 @@ export const secModule: PluginModule = {
     ctx.registerCommandBarSearchProvider(createSecFilingSearchProvider(ctx));
     ctx.registerTickerResearchTab({
       id: "sec",
-      name: "SEC",
+      // Not "Filings": the group it opens is named that (FORMER_VIEW_NAMES keeps "SEC").
+      name: "All Filings",
       order: 45,
       component: SecView,
       instruments: ["equity"],
-      // The research tab stays the US listings'; SEC on a listing abroad opens the pane (canCreate).
-      isVisible: ({ ticker }) => mayBeUsEquityTicker(ticker),
+      // US equities, equities abroad (Sanofi files 6-Ks), and every listing whose exchange filings Gloom covers.
+      isVisible: ({ ticker }) => showsAllFilings(ticker),
     });
   },
   dispose() {

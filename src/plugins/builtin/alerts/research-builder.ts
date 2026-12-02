@@ -1,5 +1,5 @@
 import type { GloomPlugin } from "../../../types/plugin";
-import { DEFAULT_LEAD_DAYS, isResearchAlertKind, MACRO_ALERT_EVENTS, normalizeResearchRule, readResearchRule, RESEARCH_ALERT_FORMS, type IvLevelMetric, type MacroAlertEvent, type ResearchAlertKind } from "./research-rules";
+import { DEFAULT_LEAD_DAYS, isResearchAlertKind, isUsAlertExchange, MACRO_ALERT_EVENTS, normalizeResearchRule, readResearchRule, RESEARCH_ALERT_FORMS, type IvLevelMetric, type MacroAlertEvent, type ResearchAlertKind } from "./research-rules";
 import type { EventAlertRule } from "./events";
 import { isLiveOptionExpiry, parseOptionExpiration } from "../../../utils/option-expiry";
 import { proRuleFormNote } from "./pro-rules";
@@ -9,6 +9,7 @@ import { futuresListingVenue } from "../../../utils/futures-generic";
 import { isFuturesInstrument } from "../../../market-data/futures-contract";
 import { listedOptionsAlternative, optionsUnavailableDetails } from "../../../market-data/options-alternatives";
 import { classifyInstrumentType } from "../../../tickers/instrument-kind";
+import { canonicalExchange, isUsOtcVenue } from "../../../utils/exchanges";
 
 /** What a macro event is called in a rule, a list and a notification. */
 export const MACRO_EVENT_NAMES: Record<MacroAlertEvent, string> = { cpi: "CPI release", fomc: "FOMC decision" };
@@ -44,6 +45,8 @@ type Field = NonNullable<Command["wizard"]>[number];
 /** An earnings alert goes off days before the report, or once its results are out. */
 const EARNINGS_ALERT_WHEN = [{ value: "before", label: "Days before the date" }, { value: "results", label: "When results are out" }];
 const choices = (values: string[]) => values.map(value => ({label: value.replaceAll("_", " "), value}));
+/** What a US company rule's exchange field offers: any US venue, or one of them. */
+const US_EXCHANGE_CHOICES = ["US","NASDAQ","NYSE","ARCA","AMEX","BATS","OTC"];
 /**
  * The kinds Add Event Alert offers. A calendar event is added by name from the
  * shell (`alerts add "NBS PMI"`), which matches it against the calendar; the
@@ -65,7 +68,7 @@ export const researchWizardFields: Field[] = RESEARCH_FORM_KINDS.flatMap(kind =>
     // A deal on the IPO calendar has no listing to name yet: it is followed by its name.
     : kind === "ipo" ? [{key:"keyword", label:"Company or keyword", type:"text", placeholder:"Stripe", required:true}]
     : [{key:"symbol",label:kind === "news_keyword" ? "Symbol (optional)" : kind === "options_flow" ? "Symbol (blank: portfolio and watchlists)" : "Symbol",type:"text",placeholder:"AAPL", required:kind !== "news_keyword" && kind !== "options_flow"},
-      {key:"exchange",label:"US exchange",type:"select",defaultValue:"US",options:choices(["US","NASDAQ","NYSE","ARCA","AMEX","BATS","OTC"])}];
+      {key:"exchange",label:"US exchange",type:"select",defaultValue:"US",options:choices(US_EXCHANGE_CHOICES)}];
   if (kind === "earnings_date") {
     fields.push({key:"when",label:"Alert",type:"select",defaultValue:"before",options:EARNINGS_ALERT_WHEN});
     fields.push({key:"leadDays",label:"Days before earnings",type:"number",defaultValue:String(DEFAULT_LEAD_DAYS)});
@@ -92,9 +95,46 @@ export const researchWizardFields: Field[] = RESEARCH_FORM_KINDS.flatMap(kind =>
     ? [{key:"event",value:kind}, {key:"earnings_date:when",value:"before"}]
     : {key:"event",value:kind}}));
 });
-/** The Add Event Alert form filled in for an earnings alert on `symbol` that goes off once its results are out, as ERN opens it. */
-export function earningsResultsAlertValues(symbol: string): Record<string, string> {
-  return { event: "earnings_date", "earnings_date:symbol": symbol, "earnings_date:when": "results" };
+/**
+ * The Add Event Alert form filled in for an earnings alert on `symbol` that goes off once its results are out, as ERN
+ * opens it; on `exchange` when the listing's US venue is known (BHP on NYSE), in the form's US exchange field, else
+ * the form's own US, which reads a bare symbol as every alert does.
+ */
+export function earningsResultsAlertValues(symbol: string, exchange?: string): Record<string, string> {
+  return { event: "earnings_date", "earnings_date:symbol": symbol, ...exchange ? { "earnings_date:exchange": exchange } : {}, "earnings_date:when": "results" };
+}
+/**
+ * The US exchange an earnings alert names for a listing saved on `venue`, as Add Event Alert's US exchange field takes
+ * it: a listing exchange as itself, and any over-the-counter tier as OTC (TCEHY's "OTC Markets OTCPK", PNK). Null
+ * for a venue the rule refuses, which is every venue abroad.
+ */
+export function earningsAlertExchange(venue: string): string | null {
+  const code = canonicalExchange(venue);
+  const exchange = isUsOtcVenue(code) ? "OTC" : code;
+  return exchange && isUsAlertExchange(exchange) ? exchange : null;
+}
+/**
+ * The Add Event Alert form filled in for an IV level on a rule's symbol, measure and direction, its level left to
+ * type: what a rule that went off opens for its next level. A venue the form's exchange field does not offer
+ * leaves the field on any US venue, which reads the symbol as the rule does.
+ */
+export function ivLevelAlertValues(rule: { symbol: string; exchange?: string; metric: string; direction: string }): Record<string, string> {
+  const exchange = rule.exchange === "NYSEARCA" ? "ARCA" : rule.exchange;
+  return {
+    event: "iv_level", "iv_level:symbol": rule.symbol, ...exchange && US_EXCHANGE_CHOICES.includes(exchange) ? { "iv_level:exchange": exchange } : {},
+    "iv_level:metric": rule.metric, "iv_level:direction": rule.direction,
+  };
+}
+/** A US company rule an app pane offers on the listing it shows: before earnings, or on an SEC filing. */
+export type ListingResearchAlertKind = Extract<ResearchAlertKind, "earnings_date" | "filing_type">;
+/**
+ * The Add Event Alert form filled in for `kind` on a US listing, its venue
+ * included (BHP on NYSE), as `alerts add BHP:NYSE filing` keeps it. Null for
+ * a listing the rule would not read back, which the form would refuse.
+ */
+export function listingResearchAlertValues(kind: ListingResearchAlertKind, listing: { symbol: string; exchange: string }): Record<string, string> | null {
+  if (!normalizeResearchRule(kind, { version: 1, symbol: listing.symbol, exchange: listing.exchange })) return null;
+  return { event: kind, [`${kind}:symbol`]: listing.symbol, [`${kind}:exchange`]: listing.exchange };
 }
 export function createResearchAlert(kind: string, values: Record<string,string>, now = Date.now()): EventAlertRule {
   if (!isResearchAlertKind(kind)) throw new Error("Choose an alert event.");

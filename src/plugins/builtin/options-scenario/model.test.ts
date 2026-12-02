@@ -1,10 +1,29 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, spyOn, test } from "bun:test";
 import { daysToExpiryFrom, valueOption } from "../shared/volatility";
 import {
   buildScenario, expiryRisk, optionExpirationClose, parseLegs, scenarioDateLabels, scenarioLegsText, scenarioValue, validatePosition,
   type ScenarioLeg, type ScenarioPosition,
 } from "./model";
 import { scenarioCollar } from "./collar";
+import { CachedQuery } from "../../../data/cached-query";
+import { MarketDataCoordinator } from "../../../market-data/coordinator";
+import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../../test-support/data-provider";
+import type { DataProvider } from "../../../types/data-provider";
+import type { OptionsChain, Quote, TickerFinancials } from "../../../types/financials";
+import { DATA_SERVICE_UNREACHABLE_MESSAGE } from "../../../utils/network-failure";
+import type { ImpliedVolatilityApi } from "../iv-history/client";
+import type { ScenarioLoaderDependencies } from "./client";
+import { CSP_SCREEN_DEFAULTS, cspEarningsCell, cspEarningsText, loadCspScreen, type CspScreenCriteria } from "./csp-screen";
+import { scenarioQuoteTimesLabel } from "./freshness";
+import { localSpanSuffix, setDisplayTimeZone } from "../../../utils/utc-time";
+import { apiClient } from "../../../api-client";
+import { buildFunctionReport } from "../../../cli/pane-functions/report";
+import { parsePaneFunctionArgs } from "../../../cli/pane-functions/options";
+import { resolvePaneFunction } from "../../../cli/pane-functions/resolver";
+import { renderReportCsv } from "../../../cli/report-tables";
+import type { MarketContext } from "../../../cli/types";
+import { createDefaultConfig } from "../../../types/config";
+import { optionsScenarioModule } from ".";
 
 const DAY_MS = 86_400_000;
 const AS_OF = Date.UTC(2026, 8, 22, 16);
@@ -264,4 +283,175 @@ test("the legs a scenario values read as a trader says them, each with its expir
     .toBe("Long 1 SPY 770 call, Short 1 SPY 780 call");
   expect(named([leg({ strike: 770, expiration: jan }), leg({ id: "b", strike: 770, quantity: -1, expiration: mar })]))
     .toBe("Long 1 SPY 770 call · 2027-01-15, Short 1 SPY 770 call · 2027-03-19");
+});
+
+describe("cash-secured put screen chain freshness", () => {
+  // A put screen through the app's own coordinator, whose source revalidates in the background as the terminal app's does.
+  const NEAR = Date.UTC(2026, 11, 18) / 1000;
+  const FAR = Date.UTC(2027, 0, 15) / 1000;
+  const CLOSED = Date.UTC(2026, 10, 28, 15); // Saturday, US markets closed
+  const ACTIVE = Date.UTC(2026, 10, 30, 16); // Monday 11:00 in New York
+  const QUOTED_AT = "2026-11-27T18:15:00.000Z";
+  const priced = (expiration: number, now: number) => {
+    const daysToExpiry = daysToExpiryFrom(expiration, now);
+    const contract = (side: "call" | "put", strike: number) => {
+      const mid = valueOption({ side, spot: 100, strike, daysToExpiry, rate: 0.04, dividendYield: 0, volatility: 0.3 }).price;
+      return { contractSymbol: `TEST${expiration}${side[0]}${strike}`, strike, currency: "USD", lastPrice: mid, change: 0, percentChange: 0,
+        bid: Math.max(0.01, mid - 0.05), ask: mid + 0.05, impliedVolatility: 0.3, inTheMoney: false, expiration, lastTradeDate: 0 };
+    };
+    const strikes = [80, 85, 90, 95, 100, 105, 110, 115, 120];
+    return { underlyingSymbol: "TEST", expirationDates: [NEAR, FAR], asOf: QUOTED_AT, dataSource: "delayed" as const,
+      calls: strikes.map((strike) => contract("call", strike)), puts: strikes.map((strike) => contract("put", strike)) };
+  };
+  const ready = <T>(data: T) => ({ phase: "ready" as const, data, lastGoodData: data, source: "test", fetchedAt: 1, staleAt: null, error: null, attempts: [] });
+
+  /** `refresh` is what reading a stored chain again answers: a current chain, a failure, or none listed. */
+  function screen(now: number, refresh: "current" | Error | "none listed", stored = true) {
+    const reads = new Map<string, number>();
+    const queries = new Map<string, CachedQuery<OptionsChain>>();
+    const provider = createTestDataProvider({
+      revalidatesInBackground: true,
+      getCachedQuery: ((_method: string, args: unknown[]) => {
+        const expiration = args[2] as number | undefined;
+        const key = String(expiration ?? "catalogue");
+        let query = queries.get(key);
+        if (!query) {
+          const chain = priced(expiration ?? NEAR, now);
+          query = new CachedQuery<OptionsChain>({
+            // The copy a session read earlier, past its stale time: kept to show, never to rank.
+            read: () => stored ? { value: chain, fetchedAt: 1, staleAt: 2, expiresAt: Number.MAX_SAFE_INTEGER, source: "test" } : null,
+            fetch: async () => {
+              reads.set(key, (reads.get(key) ?? 0) + 1);
+              if (refresh instanceof Error) throw refresh;
+              const value = refresh === "none listed" ? { underlyingSymbol: "TEST", expirationDates: [], calls: [], puts: [] } : chain;
+              return { value, fetchedAt: Date.now(), staleAt: Number.MAX_SAFE_INTEGER, expiresAt: Number.MAX_SAFE_INTEGER, source: "test" };
+            },
+          });
+          queries.set(key, query);
+        }
+        return query;
+      }) as DataProvider["getCachedQuery"],
+    });
+    const coordinator = new MarketDataCoordinator(provider);
+    const scenario: ScenarioLoaderDependencies = {
+      loadQuote: async () => ready({ symbol: "TEST", price: 100, currency: "USD", change: 0, changePercent: 0, lastUpdated: now - 60_000 } as Quote),
+      loadSnapshot: async () => ready({ quote: { symbol: "TEST" }, fundamentals: { dividendYield: 0 } } as unknown as TickerFinancials),
+      loadOptions: (request, options) => coordinator.loadOptions(request, options),
+      loadYieldCurve: async () => [{ maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-11-27" },
+        { maturity: "3M", maturityYears: 0.25, yield: 4, asOf: "2026-11-27" }],
+      now: () => now,
+    };
+    const ivApi = { impliedVolatility: async () => ({ rows: [] }) } as unknown as ImpliedVolatilityApi;
+    return {
+      reads,
+      load: (criteria: Partial<CspScreenCriteria> = {}) => loadCspScreen([{ symbol: "TEST" }],
+        { ...CSP_SCREEN_DEFAULTS, expiration: null, ...criteria }, { scenario, earnings: null, ivApi })
+        .finally(() => coordinator.destroy()),
+    };
+  }
+
+  for (const [session, now] of [["closed", CLOSED], ["active", ACTIVE]] as const) {
+    test(`an aged catalogue and requested expiry are read again before they rank, markets ${session}`, async () => {
+      const { reads, load } = screen(now, "current");
+      // The catalogue is on the near expiry, so the far one asked for is its own stored slice.
+      const [row] = (await load({ expiration: FAR })).rows;
+      expect(row!.state).toBeNull();
+      expect(row!.rank).toBe(1);
+      expect(row!.csp?.expiry).toBe("2027-01-15");
+      expect(row!.quoteTimes?.options).toBe(Date.parse(QUOTED_AT));
+      // Each aged chain is read once, the catalogue and the expiry: no more than the screen asks for.
+      expect(Object.fromEntries(reads)).toEqual({ catalogue: 1, [String(FAR)]: 1 });
+    });
+
+    test(`a chain the service does not answer for is retried, never ranked stale or called unlisted, markets ${session}`, async () => {
+      const [unreachable] = (await screen(now, new Error(DATA_SERVICE_UNREACHABLE_MESSAGE)).load()).rows;
+      expect(unreachable!.rank).toBeNull();
+      expect(unreachable!.csp).toBeNull();
+      expect(unreachable!.state).toBe("retry");
+      expect(unreachable!.note).toContain("Try again");
+      // A refusal is no outage: the copy held is out of date, and the row says so rather than that none is listed.
+      const [refused] = (await screen(now, new Error("Malformed options response")).load()).rows;
+      expect([refused!.state, refused!.rank]).toEqual(["stale", null]);
+      expect(refused!.note).toBe("The TEST options chain is out of date and could not be read again");
+    });
+  }
+
+  test("a service that answers with no expiry lists none, and a past expiry is refused by its date", async () => {
+    const [none] = (await screen(ACTIVE, "none listed", false).load()).rows;
+    expect([none!.state, none!.note, none!.rank]).toEqual(["no chain", "No options chain is listed for TEST.", null]);
+    const [past] = (await screen(CLOSED, "current").load({ expiration: Date.UTC(2026, 10, 27) / 1000 })).rows;
+    expect(past!.rank).toBeNull();
+    expect(past!.note).toStartWith("Expiry 2026-11-27 ");
+    expect(["retry", "stale"]).not.toContain(past!.state);
+  });
+
+  test("the earnings flag names the report's date first, then whether it falls before the expiry", () => {
+    const row = (earningsDate: string | null, earningsBeforeExpiry: boolean | null, earnings: string) => ({ earningsDate, earningsBeforeExpiry, earnings });
+    // A report on 09 Dec against a 04 Dec put and an 11 Dec one; the comparison stays the calendar's.
+    expect(cspEarningsCell(row("2026-12-09", false, ""))).toBe("09 Dec post-exp");
+    expect(cspEarningsCell(row("2026-12-09", true, ""))).toBe("09 Dec pre-exp");
+    expect(cspEarningsCell(row(null, null, "unknown"))).toBe("unknown");
+    const csp = (date: string | null, beforeExpiry: boolean | null, unavailable?: true) => ({ earnings: { date, beforeExpiry, ...(unavailable ? { unavailable } : {}) } });
+    expect(cspEarningsText(csp("2026-12-09", true))).toBe("2026-12-09 before expiry");
+    expect(cspEarningsText(csp("2026-12-09", false))).toBe("2026-12-09 after expiry");
+    expect(cspEarningsText(csp(null, null))).toBe("unknown");
+    expect(cspEarningsText(csp(null, null, true))).toBe("unavailable");
+  });
+
+  test("fn CSP and a strategy family write the spot basis and DTE date after retrieved_at, so no column an export had moves", async () => {
+    const quote = createTestQuote({ symbol: "TEST", price: 100, lastUpdated: ACTIVE - 60_000 });
+    const market = { config: createDefaultConfig("."), store: { loadTicker: async () => null }, dataProvider: createTestDataProvider({
+      getQuote: async () => quote,
+      getTickerFinancials: async () => createTestFinancials({ quote, fundamentals: { dividendYield: 0 } } as Partial<TickerFinancials>),
+      getOptionsChain: async (_ticker, _exchange, expiration) => ({ ...priced(expiration ?? NEAR, ACTIVE), asOf: "2026-11-30T15:55:00.000Z" }),
+    }) } as unknown as MarketContext;
+    const catalog = { panes: new Map((optionsScenarioModule.panes ?? []).map((entry) => [entry.id, entry])),
+      paneTemplates: new Map((optionsScenarioModule.paneTemplates ?? []).map((entry) => [entry.id, entry])), destroy: () => {} };
+    const curve = spyOn(apiClient, "getCloudYieldCurve").mockResolvedValue([{ maturity: "1M", maturityYears: 1 / 12, yield: 4, asOf: "2026-11-27" },
+      { maturity: "3M", maturityYears: 0.25, yield: 4, asOf: "2026-11-27" }] as Awaited<ReturnType<typeof apiClient.getCloudYieldCurve>>);
+    const iv = spyOn(apiClient, "impliedVolatility").mockResolvedValue({ rows: [] });
+    const csv = async (...args: string[]) => {
+      const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(["CSP", "TEST", ...args]), { command: "fn" });
+      const report = await buildFunctionReport(resolved, market, "TEST", catalog);
+      const lines = renderReportCsv(report.tables!, report.data.freshness).split("\n");
+      return { header: lines[0]!.split(","), row: lines[1]!.split(",") };
+    };
+    // Each export's header before the two columns were added; they close the row after it.
+    const closing = ["Note", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of", "retrieved_at"];
+    const shared = ["Wide spread", "Earnings before expiry", "Earnings date", "Spot", "Option quotes (UTC)", "Underlying quote (UTC)", ...closing];
+    const base = {
+      csp: ["\"#\"", "Symbol", "Expiry", "DTE", "Strike", "Bid", "Ask", "Spread (%)", "Delta", "OTM (%)", "Mid yield/yr (%)", "Bid yield/yr (%)",
+        "IVR", "Earnings", ...shared],
+      "put-credit": ["\"#\"", "Symbol", "Expiry", "DTE", "Trade", "Credit", "Max gain", "Max loss", "Break-even", "Second break-even", "PoP (%)",
+        "Return/yr (%)", "IVR", "Spread (%)", "Earnings", "Return to expiry (%)", ...shared],
+    };
+    setSystemTime(new Date(ACTIVE));
+    try {
+      for (const [strategy, header] of Object.entries(base)) {
+        const exported = await csv("--strategy", strategy);
+        expect(exported.header).toEqual([...header, "Spot basis", "DTE from"]);
+        expect(exported.row.slice(header.length - 2)).toEqual(["2026-11-30T15:55:00.000Z", "2026-11-30T16:00:00.000Z", "last price", "2026-11-30"]);
+      }
+    } finally {
+      setSystemTime();
+      curve.mockRestore();
+      iv.mockRestore();
+    }
+  });
+
+  test("report text puts a reader's clock beside each UTC time, and keeps UTC alone without one", () => {
+    const times = { options: Date.UTC(2026, 10, 27, 18, 15), underlying: Date.UTC(2026, 10, 30, 10, 6), earlierSession: true };
+    expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 18:15 UTC (earlier session) · Underlying Mon 30 Nov 10:06 UTC");
+    expect(localSpanSuffix(Date.UTC(2026, 10, 27, 17, 59), Date.UTC(2026, 10, 27, 18))).toBe("");
+    setDisplayTimeZone("Asia/Hong_Kong");
+    try {
+      expect(scenarioQuoteTimesLabel(times)).toBe("Option quotes Fri 27 Nov 18:15 UTC (Sat 28 Nov 02:15 Asia/Hong_Kong) (earlier session)"
+        + " · Underlying Mon 30 Nov 10:06 UTC (Mon 30 Nov 18:06 Asia/Hong_Kong)");
+      // A bar across the reader's midnight names the day its close falls on.
+      expect(localSpanSuffix(Date.UTC(2026, 10, 27, 15, 59), Date.UTC(2026, 10, 27, 16), ", 1-minute bar close"))
+        .toBe(" (Fri 27 Nov 23:59–Sat 28 Nov 00:00 Asia/Hong_Kong, 1-minute bar close)");
+    } finally {
+      setDisplayTimeZone(null);
+    }
+  });
 });

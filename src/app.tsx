@@ -75,7 +75,7 @@ import { savedLayoutsDifferOnlyInMirror } from "./core/state/app/layout";
 import { measurePerf } from "./utils/perf-marks";
 import { t } from "./i18n";
 import { useAppLanguage } from "./i18n/react";
-import { AppLanguageConfigObserver } from "./app/language-observer";
+import { AppLocaleConfigObserver } from "./app/language-observer";
 import { isPaneShareHandoff } from "./shares/location";
 import { apiClient } from "./api-client";
 import { reportTelemetryConfig } from "./telemetry/live-config";
@@ -414,19 +414,18 @@ function AppInner({
     tickerRepository,
   });
 
-  useCloudSyncRuntime({
+  // Keep a first-run workspace stable while the local guide is active. Once
+  // onboarding finishes, the normal pull-before-push sync starts immediately.
+  const syncsHere = !appWideWorkElsewhere && !onboardingActive && !signInGateActive;
+  const syncedWorkspaceArriving = useCloudSyncRuntime({
     state: syncState,
     getState: getSyncState,
     dispatch: syncDispatch,
     tickerRepository,
     pluginRegistry,
     appActive,
-    // Keep a first-run workspace stable while the local guide is active. Once
-    // onboarding finishes, the normal pull-before-push sync starts immediately.
-    initialized: state.initialized
-      && !appWideWorkElsewhere
-      && !onboardingActive
-      && !signInGateActive,
+    initialized: state.initialized && syncsHere,
+    launching: !state.initialized && syncsHere,
   });
 
   const persistConfig = useCallback((nextConfig: AppState["config"]) => {
@@ -594,7 +593,9 @@ function AppInner({
           {showSinceLastVisit ? <SinceLastVisitStrip strip={sinceLastVisit} /> : null}
           {showProWelcome ? <ProWelcomeRow welcome={proWelcome} /> : null}
           <TransientLayoutProvider>
-            {(!sessionSnapshot || initialized) && <Shell
+            {/* With a saved session the panes wait for it, and for a synced
+                workspace that is already here, so they are drawn once. */}
+            {(!sessionSnapshot || (initialized && !syncedWorkspaceArriving)) && <Shell
               pluginRegistry={pluginRegistry}
               dataProvider={dataProvider}
               tickerRepository={tickerRepository}
@@ -768,7 +769,7 @@ export function App({
         desktopSnapshot={desktopSnapshot}
         initialThemePreview={desktopThemePreview}
       >
-        <AppLanguageConfigObserver />
+        <AppLocaleConfigObserver />
         <AppInner
           externalPlugins={externalPlugins}
           pluginRegistry={services.pluginRegistry}

@@ -198,6 +198,42 @@ test("a checkout tells the server the app's language", async () => {
   ]);
 });
 
+// What the server bills on: the plan a checkout buys, the plan a subscription
+// moves to and from where, and the Plus price the cancel flow may offer.
+test("billing requests name the plan, and the cancel flow reads its Plus offer", async () => {
+  const language = getLanguage();
+  const sent: Array<{ path: string; body: unknown }> = [];
+  let offer: unknown = { offer: null, extendedTrialEndsAt: null, keptPrice: null, plusOffer: { amount: 2900, interval: "month" } };
+  apiClient.setSessionToken("billing-session");
+  globalThis.fetch = mockFetch(async (input, init) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    const path = new URL(request.url).pathname;
+    if (request.method === "GET") return Response.json(offer);
+    sent.push({ path, body: await request.json() });
+    return Response.json(path.endsWith("/checkout") ? { url: "https://checkout.stripe.com/c/pay/cs_test" } : { plan: "pro", interval: "month", amount: 7000, trialing: false });
+  });
+
+  try {
+    setLanguage("en");
+    await apiClient.createCloudCheckout(undefined, "year", "plus");
+    await apiClient.switchCloudPlan("pro");
+    await apiClient.switchCloudPlan("plus", { reason: "too_expensive", comment: "  too much for me  " });
+    expect((await apiClient.getCloudRetentionOffer()).plusOffer).toEqual({ amount: 2900, interval: "month" });
+    // A server from before Plus sends none, and a malformed one is no offer.
+    offer = { offer: "discount", extendedTrialEndsAt: null, keptPrice: null };
+    expect(await apiClient.getCloudRetentionOffer()).toMatchObject({ offer: "discount", plusOffer: null });
+    offer = { offer: null, plusOffer: { amount: "2900", interval: "week" } };
+    expect((await apiClient.getCloudRetentionOffer()).plusOffer).toBeNull();
+  } finally {
+    setLanguage(language);
+  }
+  expect(sent).toEqual([
+    { path: "/stripe/checkout", body: { interval: "year", lang: "en", plan: "plus" } },
+    { path: "/stripe/subscription/plan", body: { plan: "pro", source: "plans" } },
+    { path: "/stripe/subscription/plan", body: { plan: "plus", source: "cancel_flow", reason: "too_expensive", comment: "too much for me" } },
+  ]);
+});
+
 describe("apiClient auth cookies", () => {
   test("accepts a browser-managed api.gloom.sh cookie without exposing its value", async () => {
     apiClient.setCookieSessionMode(true);
@@ -507,6 +543,28 @@ describe("apiClient auth cookies", () => {
     expect(apiClient.getSessionToken()).toBeNull();
     expect(apiClient.getWebSocketToken()).toBeNull();
     expect(apiClient.getCurrentUser()).toBeNull();
+  });
+  // Sign-up, sign-in and sign-out are serialized so a late answer cannot pair
+  // one account's user with another's cookie. The sub-API methods the client
+  // forwards must not offer a way around that.
+  test("every session-changing auth call runs as a session transition, from the client or its prototype", async () => {
+    apiClient.setCookieSessionMode(true);
+    let answer = Promise.withResolvers<Response>();
+    setCloudApiFetchTransport(mockFetch(() => answer.promise));
+    const proto = Object.getPrototypeOf(apiClient) as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const calls: Array<[string, unknown[]]> = [
+      ["signUp", ["new@example.com", "newbie", "Newbie", "password"]],
+      ["signIn", ["test@example.com", "password"]],
+      ["signInWithGoogle", ["id-token"]],
+    ];
+    for (const [name, args] of calls) {
+      answer = Promise.withResolvers<Response>();
+      const call = proto[name]!.apply(apiClient, args);
+      expect([name, apiClient.isChangingSession()]).toEqual([name, true]);
+      answer.resolve(Response.json({ user: verifiedUser }));
+      await expect(call).resolves.toEqual(verifiedUser);
+      expect([name, apiClient.isChangingSession()]).toEqual([name, false]);
+    }
   });
 });
 
@@ -1416,6 +1474,11 @@ describe("apiClient IPO calendar", () => {
 
     await apiClient.getCloudIpoCalendar({ region: "apac", status: undefined, from: "2026-10-01" });
     expect(seen[1]!.search).toBe("?region=apac&from=2026-10-01");
+
+    // Several stages go as one comma-separated status, which the server splits (live on 2026-12-01: 6157, postponed).
+    await apiClient.getCloudIpoCalendar({ status: ["filed", "postponed", "withdrawn"], q: "6157" });
+    expect(seen[2]!.searchParams.get("status")).toBe("filed,postponed,withdrawn");
+    expect(seen[2]!.searchParams.getAll("status")).toHaveLength(1);
   });
 });
 

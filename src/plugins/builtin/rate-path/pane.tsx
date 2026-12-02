@@ -16,6 +16,7 @@ import { futuresSessionRefreshInterval } from "../shared/futures-session";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { getCachedRatePath, loadRatePath } from "./client";
 import { meetingLabel, meetingMoves, meetingProbability, moveOddsText, movesPriced, movesText, percentileText, probabilityTargets, rateChangeText, ratePathCurves, rateText, slopeShown } from "./model";
+import { observationFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 const TABS = [{ value: "path", label: "Path" }, { value: "probabilities", label: "Probabilities" }, { value: "contracts", label: "Contracts" }, { value: "projections", label: "Projections" }];
 // What is priced by and at each meeting leads, as on a rate probability monitor; the implied level follows.
@@ -159,7 +160,8 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
   const pathChart = strip ? {
     render: (size: { width: number; height: number }) => <CurveSurface series={curves} width={size.width} height={size.height} display="chart"
       caption={CAPTION} xScale="linear" formatValue={rateText} formatChange={rateChangeText}
-      formatAxisValue={formatPercentAxis} selectedPointId={selectedId} onSelectedPointChange={setSelected} />,
+      formatAxisValue={formatPercentAxis} selectedPointId={selectedId} selectionPicked={selectedId === selected}
+      onSelectedPointChange={setSelected} />,
     minRows: curveSurfaceMinRows({ series: curves, width, caption: CAPTION }),
     strip,
   } : null;
@@ -174,7 +176,7 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
     ...(data?.gaps ?? []), ...(selectedMeeting?.reason ? [selectedMeeting.reason] : []),
   ] });
   usePaneStatusFooter({ registrationId: "rate-path", loading: resource.loading, error: resource.error,
-    info: data ? [{ id: "as-of", parts: [{ text: `as of ${timestamp(data.asOf)} UTC`, tone: "muted" }] }] : [],
+    info: [observationFooterSegment(data?.asOf)].filter((segment) => segment !== null),
     stale: data?.stale,
   });
   const selection = { kind: "id" as const, selectedId, getId: meetingKey, onChange: setSelected };

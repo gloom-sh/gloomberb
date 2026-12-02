@@ -1,9 +1,10 @@
 import { formatDay } from "../../../utils/day-format";
 import {
-  FINANCIAL_VINTAGE_NOTICE, fillDate, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, reportsHalfYearly, stalePeriodNote,
+  FILL_FIELDS, FINANCIAL_VINTAGE_NOTICE, fillDate, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, reportsHalfYearly, stalePeriodNote,
   statementHistoryNotes,
 } from "../../../utils/financial-statements";
 import { hasEarlierGfRevenue } from "../../../time-series/fundamentals/history-link";
+import { filedFigureSource, filedFigureSourceText } from "../../../utils/filed-figure-source";
 import { canonicalExchange, isUsEquityExchange } from "../../../utils/exchanges";
 import { hasValidQuoteObservationTime } from "../../../market-data/quotes/freshness";
 import { quotesSourceName } from "../../../market-data/quotes/export-identity";
@@ -20,7 +21,7 @@ import {
 } from "../../../utils/price-history-integrity";
 import { indexBarVolume } from "../../../market-data/market/index-level";
 import {
-  buildFinancialTableModel, financialColumnLabel, financialColumnPeriod, financialGrowthNotice, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
+  FILED_STATEMENTS_PENDING_NOTE, buildFinancialTableModel, financialColumnLabel, financialColumnMonths, financialColumnPeriod, financialGrowthNotice, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
   financialReportHeader, financialStatementPeriods, financialSubTabFields, formatFinancialAmount, isPerShareFinancialRow, notInYetNote, receiptShareCountLabel, trailingNotInYetNote,
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
@@ -69,12 +70,13 @@ import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { isPastPriceWindow, loadPriceWindowHistory, priceWindowInterval, priceWindowText, readPriceWindow, type PriceWindow } from "../../../utils/price-window";
 import { historyCoverageNotice } from "../../../sources/history-coverage";
 import { getChartResolutionLabel, isIntradayResolution, RANGE_HISTORY_RESOLUTION, type ManualChartResolution } from "../../../time-series/resolution";
-import { DAY_SO_FAR_TEXT, requestedSessionBarSize, withSessionBar } from "../../../time-series/session-bar";
-import { buildReturnRows, closedMarketNote, defaultReturnInterval, isTodayReturnRow, returnBaseCloseDay, type ReturnRange } from "./data-panes/returns-model";
+import { DAY_SO_FAR_TEXT, reconcileUsDailyClose, requestedSessionBarSize, withSessionBar } from "../../../time-series/session-bar";
+import { buildReturnRows, closedMarketNote, defaultReturnInterval, isTodayReturnRow, returnBaseCloseDay, returnTotalsBasis, type ReturnRange } from "./data-panes/returns-model";
 import { barCloseSession } from "../../../market-data/market/bar-period";
-import { periodBaseText } from "../../../market-data/market/period-return";
 import { loadReturnSeries } from "./data-panes/returns-history";
 import { CLOSING_PRINT_PENDING_TEXT } from "../../../time-series/official-close";
+import { statementTradingBasisNote } from "../../../market-data/statement-split-basis";
+import { regularSessionValuationStamp, valuationColumnsPriceNote, valuationPriceFooter } from "../../../market-data/quotes/regular-session-valuation";
 import {
   closedHistoryBarDay, formingHistoryBar, HISTORY_DEFAULT_RANGE, historyBarDate, historyBarSize, historyBarSizeWord, historyDateHeader, isDailyOrLongerBar,
   type HistoryBarSize,
@@ -404,6 +406,8 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     : allReceipts
       ? `Share counts are in ADRs and EPS is per ADR${ratio ? `; ${ratio}` : ""}.`
       : `Share counts are in ADRs and EPS is per ADR for ${receiptPeriods.join(", ")}${ratio ? ` (${ratio})` : ""}; other periods as reported.`;
+  // EPS and share counts moved across a split no filing reflects yet, or withheld (statement-split-basis).
+  const tradingBasisNotice = table?.rows.some(isPerShareFinancialRow) ? statementTradingBasisNote(table.statements) : null;
   const annualDates = new Set(financials.annualStatements.map(({ date }) => date));
   const dates = table?.statements.map((statement) => {
     const { date, dateSource, providerDate, dateEvidence, availableAt, fieldAvailability, fieldSources, unavailableFields, epsBasis, unavailableEarnings, aggregation, shareBasis, filledFrom } = statement;
@@ -432,16 +436,34 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     };
   }) ?? [];
   const asOf = newestPeriodEnd(dates);
+  // A figure read from the company's own filings carries where: the filing at its page, or a quarter's two years
+  // to date. JSON has it on the cell (`cells[].source`) and CSV in the row's export_notes; the text report leaves
+  // it out, its results line already naming the announcements.
+  const rowSources = new Map<string, string[]>();
+  const sourceOf = (field: string | undefined, index: number) => {
+    const statement = table?.statements[index];
+    if (!field || !statement) return null;
+    return filedFigureSource(statement, field, financialColumnMonths(statement, financialColumnPeriod(statement, requestedPeriod, annualDates)));
+  };
   const rows = table?.rows.map((row) => {
     const figure = statementFigure(row);
+    const field = row.key ?? row.summaryKey;
     return {
       id: row.id, kind: row.kind, metric: allReceipts ? receiptShareCountLabel(row) : row.unitLabel, label: row.label,
       // What the figures are in, which exports name in `currency_or_unit`, and the newest period they run to.
       figure, divisor: row.divisor, unit: figureUnit(figure, statementCurrency ?? null, row.divisor, allReceipts ? "ADRs" : "shares"), periodEnd: asOf,
-      cells: row.cells.map((cell, index) => ({
-        date: dates[index]?.date ?? "", value: cell.value ?? null,
-        growth: cell.growth ?? null, formatted: cell.valueText.trim(), growthFormatted: cell.growthText.trim(),
-      })),
+      cells: row.cells.map((cell, index) => {
+        const source = sourceOf(field, index);
+        if (source && dates[index]) {
+          const line = (FILL_FIELDS as Record<string, string>)[source.field] ?? row.label.toLowerCase();
+          rowSources.set(row.id, [...rowSources.get(row.id) ?? [], filedFigureSourceText(source, dates[index]!.period, line, dates[index]!.currency)]);
+        }
+        return {
+          date: dates[index]?.date ?? "", value: cell.value ?? null,
+          growth: cell.growth ?? null, formatted: cell.valueText.trim(), growthFormatted: cell.growthText.trim(),
+          ...(source ? { source } : {}),
+        };
+      }),
       ...Object.fromEntries(row.cells.map((cell, index) => [dates[index]!.date, cell.value ?? null])),
     };
   }) ?? [];
@@ -469,15 +491,20 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   const basis = financialReportBasis(financials, rows.length);
   const basisNote = financialReportNote(basis);
   const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, financialGrowthNotice(requestedPeriod, table?.statements ?? []),
-    ...(shareBasisNotice ? [shareBasisNotice] : [])] : [];
+    ...(shareBasisNotice ? [shareBasisNotice] : []), ...(tradingBasisNotice ? [tradingBasisNotice] : []),
+    ...(financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [])] : [];
   return {
     rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
-    ...(basisNote ? { rowNote: () => basisNote, textNotices: [...notices, basisNote] } : {}),
+    // Another source's rows stood in for the filed ones: a repeat can differ, so the report is not the whole answer.
+    ...(rows.length && financials.filedStatementsPending ? { complete: false, incompleteDetail: "filed statements not read yet" } : {}),
+    ...(basisNote || rowSources.size > 0 ? { rowNote: (row) => [basisNote, ...rowSources.get(String(row.id)) ?? []].filter(Boolean).join(" ") || undefined } : {}),
+    ...(basisNote ? { textNotices: [...notices, basisNote] } : {}),
     // Each exported row names its unit, the statements' period and the newest period end it runs to.
     rowUnitKey: "unit", rowAsOfKey: "periodEnd", interval: requestedPeriod,
     // The report closes with how old its latest period is, how far back its periods go, and how to read further.
-    notes: [...notInYet ? [notInYet] : [], ...newerRelease ? [newerRelease] : [], ...announced, ...stale ? [stale] : [], ...filled ? [filled] : [], ...offering ? [offering] : [],
+    notes: [...notInYet ? [notInYet] : [], ...newerRelease ? [newerRelease] : [], ...announced, ...stale ? [stale] : [], ...filled ? [filled] : [],
+      ...offering ? [offering] : [],
       ...statementHistoryNotes(requestedPeriod, periodDates, symbol, await reportOlderStatements(ctx, symbol, requestedPeriod, periodDates)),
       ...table?.subTab.key === "cashflow" ? [CASH_FLOW_NOTE] : [], ...dateSourceNotes(dates)],
     metadata: {
@@ -668,10 +695,17 @@ async function loadRatioReport(
   const missing = rows.length ? null : await missingPeriodsError(ctx, symbol, financials, period, hasRequestedStatements, tab.key);
   const basis = financialReportBasis(financials, rows.length, tab.key === "valuation");
   const basisNote = financialReportNote(basis);
-  const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE] : [];
+  // A price set beside EPS or a share count moved across a split no filing reflects yet says so (statement-split-basis).
+  const tradingBasisNotice = tab.key === "valuation" && table ? statementTradingBasisNote(table.periods.map(({ statement }) => statement)) : null;
+  // The newest column is priced today, not at its period end: when, and on what feed, apart from the period it divides.
+  const priceStamp = tab.key === "valuation" && table?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials.quote) : null;
+  const priceNote = priceStamp ? valuationColumnsPriceNote(priceStamp) : null;
+  const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...tradingBasisNotice ? [tradingBasisNotice] : [],
+    ...financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : []] : [];
   return {
     rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
+    ...(rows.length && financials.filedStatementsPending ? { complete: false, incompleteDetail: "filed statements not read yet" } : {}),
     ...(basisNote ? {
       rowNote: (row) => tab.key === "valuation" && row.kind === "input" && row.label === "Price" ? undefined : basisNote,
       textNotices: [...notices, basisNote],
@@ -679,7 +713,9 @@ async function loadRatioReport(
     ...(tab.key === "valuation" && hasRequestedStatements && !history?.length ? { complete: false } : {}),
     // Each exported row names its unit, the statements' period and the newest period end it runs to.
     rowUnitKey: "unit", rowAsOfKey: "periodEnd", interval: period,
+    ...priceStamp ? { freshness: { note: valuationPriceFooter(priceStamp) } } : {},
     notes: [
+      ...priceNote ? [priceNote] : [],
       ...[table ? notInYetNote(table.notInYet ?? [], FINANCIAL_SUB_TABS[0]!, period, yearEndMonth)
         ?? trailingNotInYetNote(table.periods.map(({ statement }) => statement), table.trailingNotInYet ?? [], FINANCIAL_SUB_TABS[0]!, yearEndMonth) : null,
         table ? blankRatioPeriodsNote(table, period, yearEndMonth) : null].filter((note): note is string => !!note),
@@ -810,7 +846,7 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     const [loaded, quote] = await Promise.all([
       window ? loadPriceWindowHistory(ctx.marketData, listing, exchange ?? "", window).then((result) => result.points)
         : loadHeadlessPriceHistory(ctx, symbol, range),
-      pastWindow || (!window && isIntradayResolution(RANGE_HISTORY_RESOLUTION[range])) ? null
+      (pastWindow && priceWindowInterval(window) !== "1d") || (!window && isIntradayResolution(RANGE_HISTORY_RESOLUTION[range])) ? null
         : ctx.marketData.getQuote(listing, exchange ?? "").catch(logFailure("ticker-detail.headless", "Load historical prices quote failed", null)),
     ]);
     // The venue whose sessions say whether a day, week or month is still running: the key's, or for a bare symbol its quote's.
@@ -818,7 +854,10 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     const now = Date.now();
     // The bars the range or window asks for: a thin listing's daily bars a week or two apart are still daily.
     const requested = window ? priceWindowInterval(window) : RANGE_HISTORY_RESOLUTION[range];
-    const points = withSessionBar(loaded, quote, { now, venue, ...requestedSessionBarSize(loaded, requested) });
+    const barOptions = { now, venue, ...requestedSessionBarSize(loaded, requested) };
+    const points = pastWindow
+      ? barOptions.barSize === "1d" ? reconcileUsDailyClose(loaded, quote, barOptions) : loaded
+      : withSessionBar(loaded, quote, barOptions);
     // Providers serve float32 prices (4013.39990234 for 4013.4): the rows hold the decimal each is, as `history` does,
     // a London line's cleaned in the pence it was priced in.
     const priceDivisor = quotedPriceDivisor(quote);
@@ -852,7 +891,8 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
       && quote.lastUpdated >= Date.parse(`${rows.at(-1)!.date.slice(0, 10)}T00:00:00Z`) ? new Date(quote.lastUpdated).toISOString() : null;
     const shown = forming ? [...rows.slice(0, -1), { ...rows.at(-1)!, partial: true }] : rows;
     // One decimal count for the table, by the instrument's display rules when the quote names its kind.
-    const decimals = barPriceDecimals(rows, quoteFormatOptions(quote).assetCategory, priceDivisor);
+    const display = quoteFormatOptions(quote);
+    const decimals = barPriceDecimals(rows, display.assetCategory, priceDivisor, display.listingTickTable);
     const marked = shown.some((row) => row.partial === true);
     const volumeMissing = missingVolumeCount(shown);
     const volumeNote = missingVolumeNotice(volumeMissing, shown.length);
@@ -934,6 +974,7 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     const returns = buildReturnRows(series.points, series.visibleFrom, series.visibleTo).reverse();
     const venue = series.venue || undefined;
     // The close every total is measured from, which the report names: `Totals from Mon 21 Sep close.`
+    const base = returns.length ? returnTotalsBasis(series.points, series.visibleFrom, series.resolution, venue, now) : null;
     const baseDay = returns.length ? returnBaseCloseDay(series.points, series.visibleFrom, series.resolution, venue, now) : null;
     const decimals = historyPriceDecimals(returns.flatMap((row) => row.price === null ? [] : [{
       open: null, high: null, low: null, close: cleanFloat32Price(row.price),
@@ -961,11 +1002,14 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     // The largest fall from a close to a later one in the window, said under the title; a yield's in bp, with its largest rise.
     // A week's or month's close is dated by its last session, not the 1st its bar is dated by ("peak 35.70 on 31 Mar 2026").
     const closes = unmarked.map((row) => ({ date: intraday ? row.time : barCloseSession(series.resolution, row.time, venue, now), close: row.close }));
+    const unit = rows.length ? await barPriceUnit(ctx, key, symbol, exchange, null) : null;
+    const currency = headerCurrency(unit);
+    const changeUnit = currency ? ` ${currency}` : "";
     const figures: HeadlessPaneColumn[] = [
       { key: "close", header: "Price", align: "right", format: price },
-      { key: "intervalChange", header: "Int $", align: "right", format: price },
+      { key: "intervalChange", header: `Int${changeUnit}`, align: "right", format: price },
       { key: "intervalReturnPct", header: "Int %", align: "right", format: signedPercentCell },
-      { key: "totalChange", header: "Total $", align: "right", format: price },
+      { key: "totalChange", header: `Total${changeUnit}`, align: "right", format: price },
       { key: "totalReturnPct", header: "Total %", align: "right", format: signedPercentCell },
     ];
     // The text table dates a month's bar as the month and marks one still running (`2026-10 MTD`); the export keeps the day and says which bar is partial.
@@ -986,10 +1030,9 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
       : column.key === "totalChange" ? { ...column, optional: true, dropPriority: 1 } : column);
     const textColumns: HeadlessPaneColumn[] = [timeColumn(true), ...textFigures];
     // Every exported row names what its prices are in and the bars' size, as `history --csv` does.
-    const unit = rows.length ? await barPriceUnit(ctx, key, symbol, exchange, null) : null;
     // An interval the range is too long for is served in the nearest longer bar; say so rather than switch silently.
     const otherNotices = [
-      baseDay ? `Totals ${periodBaseText(baseDay, now)}.` : null,
+      base ? `Totals ${base}.` : null,
       series.resolution !== requested
         ? `${getChartResolutionLabel(requested)} bars do not ${window ? `cover ${priceWindowText(window)}` : `reach back ${range}`}; these are ${getChartResolutionLabel(series.resolution)} bars.`
         : null,

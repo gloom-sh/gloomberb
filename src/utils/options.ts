@@ -1,5 +1,7 @@
+import type { OptionsRequest } from "../market-data/request-types";
 import type { BrokerContractRef } from "../types/instrument";
 import type { TickerRecord } from "../types/ticker";
+import { listingAbroadVenue } from "./sec";
 
 const MONTH_ABBREV = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -82,6 +84,37 @@ export function optionContractIdentity(contract: BrokerContractRef): string | nu
   return `${contract.symbol.trim().toUpperCase()}|${date}|${contract.right}|${contract.strike}`;
 }
 
+/**
+ * The indices whose option chains Gloom serves for certain, by the index's
+ * symbol: the cash-settled US index chains (SPX and its mini XSP, NDX and
+ * XND, RUT, RUI, OEX and XEO, DJX on a hundredth of the Dow, VIX). An index
+ * another symbol names reads the chain of the one its options are listed on
+ * (INDEX_OPTION_CHAIN_ALIASES). Any other index may have a chain or none
+ * (^XAU has one, ^DJI none): the options path's own answer says which
+ * (`asksIndexChain`).
+ */
+const INDEX_OPTION_CHAINS: ReadonlySet<string> = new Set([
+  "^SPX", "^XSP", "^NDX", "^XND", "^RUT", "^RUI", "^OEX", "^XEO", "^DJX", "^VIX",
+]);
+
+/** ^GSPC is the S&P 500 under another symbol: its options are SPX's. The Dow (^DJI) is not DJX, which is a hundredth of it. */
+const INDEX_OPTION_CHAIN_ALIASES: Readonly<Record<string, string>> = { "^GSPC": "^SPX" };
+
+/** The symbol whose chain answers for `symbol`: ^SPX for ^GSPC, the symbol itself for anything else. */
+export function optionsChainSymbol(symbol: string): string {
+  return INDEX_OPTION_CHAIN_ALIASES[symbol.trim().toUpperCase()] ?? symbol;
+}
+
+/**
+ * Whether a view asks the options path before it offers Options for `symbol`:
+ * an index (^SOX, ^XAU, ^DJI) whose chain is not one Gloom serves for certain
+ * (INDEX_OPTION_CHAINS). A share, a fund or one of those indices offers it at once.
+ */
+export function asksIndexChain(symbol: string): boolean {
+  const index = symbol.trim().toUpperCase();
+  return index.startsWith("^") && !INDEX_OPTION_CHAINS.has(optionsChainSymbol(index).toUpperCase());
+}
+
 export interface ResolvedOptionsTarget {
   isOptionTicker: boolean;
   parsedOption: ReturnType<typeof parseOptionSymbol>;
@@ -109,11 +142,13 @@ export function resolveOptionsTarget(ticker: TickerRecord | null | undefined): R
 
   const isOptionTicker = ticker.metadata.assetCategory === "OPT";
   const parsedOption = isOptionTicker ? parseOptionTicker(ticker.metadata.ticker) : null;
-  const effectiveTicker = parsedOption?.underlying ?? ticker.metadata.ticker;
+  const underlying = parsedOption?.underlying ?? ticker.metadata.ticker;
+  // An index under another symbol than its options' (^GSPC) reads their chain (^SPX), which no venue of its own names.
+  const effectiveTicker = underlying ? optionsChainSymbol(underlying) : underlying;
 
   if (!effectiveTicker) return null;
 
-  const effectiveExchange = isOptionTicker ? "" : (ticker.metadata.exchange ?? "");
+  const effectiveExchange = isOptionTicker || effectiveTicker !== underlying ? "" : (ticker.metadata.exchange ?? "");
   const instrument = ticker.metadata.broker_contracts?.[0] ?? null;
 
   return {
@@ -123,6 +158,55 @@ export function resolveOptionsTarget(ticker: TickerRecord | null | undefined): R
     effectiveExchange,
     instrument,
     cacheKey: buildOptionsCacheKey(effectiveTicker, effectiveExchange, instrument),
+  };
+}
+
+/**
+ * The venue abroad of a listing the options path asks nothing for (Gloom
+ * serves chains on US listings): by its own exchange, else its quote's
+ * (`quoteVenue`). Null for a broker's contract, an option and a US listing.
+ */
+export function optionsListingAbroad(target: ResolvedOptionsTarget | null, quoteVenue?: string | null): string | null {
+  if (!target || target.instrument) return null;
+  return listingAbroadVenue(target.effectiveTicker, target.effectiveExchange || (target.isOptionTicker ? undefined : quoteVenue || undefined));
+}
+
+/**
+ * What the options path answered for a chain (`optionsChainAnswer`): `listed`
+ * with expiries, `none` where nothing lists options on it, `pending` before it
+ * answers, `unknown` where it could not answer or nothing asked.
+ */
+export type OptionsChainAnswer = "listed" | "none" | "pending" | "unknown";
+
+/**
+ * Whether a view offers Options for `target`: a share, a fund or an index
+ * whose chain Gloom serves for certain (^SPX, and ^GSPC as SPX's) at once.
+ * Any other index (`asksIndexChain`) is offered once the options path answers
+ * it with a chain (^XAU) or cannot answer (offline: the tab says so), and
+ * never where it answers none (^SOX, ^DJI) or, `abroad` (^STI), asks nothing.
+ * `pending` while that answer is out.
+ */
+export function optionsTabOffer(
+  target: ResolvedOptionsTarget | null,
+  index: { abroad: boolean; answer: OptionsChainAnswer },
+): boolean | "pending" {
+  if (!target?.effectiveTicker) return false;
+  if (!asksIndexChain(target.effectiveTicker)) return true;
+  if (index.abroad || index.answer === "none") return false;
+  return index.answer === "pending" ? "pending" : true;
+}
+
+/** The chain's first read, at its default expiry: what OMON asks for first, and what a view asks before it offers an index's Options tab. */
+export function defaultOptionsChainRequest(target: ResolvedOptionsTarget): OptionsRequest {
+  const { instrument } = target;
+  return {
+    instrument: {
+      symbol: target.effectiveTicker,
+      exchange: target.effectiveExchange,
+      brokerId: instrument?.brokerId,
+      brokerInstanceId: instrument?.brokerInstanceId,
+      instrument,
+    },
   };
 }
 

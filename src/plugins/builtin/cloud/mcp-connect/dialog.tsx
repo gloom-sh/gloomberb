@@ -25,6 +25,7 @@ import { useViewport } from "../../../../react/input";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../../ui";
 import { useDialog, useDialogKeyboard, type DialogApi, type PromptContext } from "../../../../ui/dialog";
+import { displayWidth } from "../../../../utils/format";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { useCloudUpgradeAction } from "../../shared/cloud-upgrade";
 import { requestAuthDialog } from "../../../../account/auth-dialog";
@@ -129,7 +130,8 @@ function McpConnectDialog({
   const renderer = useRendererHost();
   const access = usePlanAccess();
   const signedIn = useCloudSignedIn();
-  const openUpgrade = useCloudUpgradeAction("mcp-connect");
+  // A key needs a plan, and Plus is the first that has one.
+  const openUpgrade = useCloudUpgradeAction("mcp-connect", "plus");
   const sections = useMcpConnectSections();
   const endpoint = useMemo(() => currentMcpEndpointUrl(), []);
   const [client, setClient] = useState<McpClientId>("claude-code");
@@ -197,8 +199,8 @@ function McpConnectDialog({
   const keyAction = ((): { label: string; hint: string; run: () => void; disabled?: boolean } => {
     if (token) return { label: t("Copy key"), hint: t("copy key"), run: () => { void copy(token, t("Key copied."), setKeyStatus); } };
     if (!signedIn || failure?.kind === "signin") return { label: t("Sign in to Gloom Cloud"), hint: t("sign in"), run: signIn };
-    if (!access.hasProAccess || failure?.kind === "pro") {
-      return { label: t("Upgrade to Pro"), hint: t("upgrade"), run: () => { void openUpgrade(); } };
+    if (!access.hasLiveAccess || failure?.kind === "pro") {
+      return { label: t("Upgrade to Plus"), hint: t("upgrade"), run: () => { void openUpgrade(); } };
     }
     if (key.phase === "creating") return { label: t("Creating..."), hint: t("create a key"), run: () => {}, disabled: true };
     return { label: t("Create a key"), hint: t("create a key"), run: () => { void createKey(); } };
@@ -210,13 +212,13 @@ function McpConnectDialog({
     if (token || failure?.kind === "signin") return null;
     if (failure?.kind === "offline") return { tone: "muted", text: t(failure.message) };
     if (failure?.kind === "refused") return { tone: "warning", text: t(failure.message) };
-    if (signedIn && (!access.hasProAccess || failure?.kind === "pro")) {
-      return { tone: "muted", text: t("The MCP server is part of Gloom Pro.") };
+    if (signedIn && (!access.hasLiveAccess || failure?.kind === "pro")) {
+      return { tone: "muted", text: t("The MCP server comes with Gloom Plus and Pro.") };
     }
     return null;
   })();
   // Signed out, the plan is said before the sign-in it would lead to, so no one signs in to find it out.
-  const signedOutNote = !signedIn && !token ? t("The MCP server is part of Gloom Pro.") : null;
+  const signedOutNote = !signedIn && !token ? t("The MCP server comes with Gloom Plus and Pro.") : null;
 
   useDialogKeyboard((event) => {
     if (isPlainKey(event, "c", "enter", "return")) {
@@ -245,6 +247,9 @@ function McpConnectDialog({
 
   const footer = tf("c copy · ←/→ client · k {action} · d docs · Esc close", { action: keyAction.hint });
   const narrow = width < 46;
+  const clientOptions = MCP_CLIENTS.map((entry) => ({ label: t(entry.label), value: entry.id }));
+  // The terminal draws each client as ` label `: when they do not fit on one row they wrap rather than clip.
+  const clientsFit = clientOptions.reduce((total, option) => total + displayWidth(option.label) + 2, 0) <= width;
 
   return (
     <DialogFrame
@@ -261,12 +266,12 @@ function McpConnectDialog({
         {/* A row, so the desktop control is as wide as its options rather than the dialog. */}
         <Box flexDirection="row">
           <SegmentedControl
-            options={MCP_CLIENTS.map((entry) => ({ label: t(entry.label), value: entry.id }))}
+            options={clientOptions}
             value={client}
             onChange={selectClient}
             focused
             shortcutScope={dialogId}
-            wrap={narrow}
+            wrap={narrow || !clientsFit}
           />
         </Box>
 

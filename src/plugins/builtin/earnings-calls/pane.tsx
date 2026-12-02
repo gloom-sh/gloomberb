@@ -39,6 +39,7 @@ import { ProWall, SignInWall } from "../cloud/auth-actions";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { listingAbroad } from "../../../api-client/paths";
 import { useAgeClock } from "../../../react/auto-refresh";
+import { useTickerColumn } from "../shared/column-fit";
 import { useBoundTicker as useSymbolBinding } from "../shared/ticker-request";
 import { CALLS_VIEWS, UpcomingCallsView, type CallsView } from "./calendar";
 import {
@@ -54,6 +55,7 @@ import { isPermanentClientError } from "../../../api-client/errors";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { callLengthMayBeBlank, callPeriod, callPeriodMayBeBlank, callTitle, eventLabelOf, formatCallDate, formatDuration, formatSentiment, noCallsText, searchingCallsTitle } from "./format";
+import { CALLS_LOCK } from "./lock-note";
 import { findCallForQuarter, findInLines, MIN_FIND_LENGTH, originalIsMachineTranscript, translatedFrom, turnParagraphs } from "./model";
 import { READER_TABS, TranscriptView, type ReaderTab, type TranscriptPlayback } from "./transcript-view";
 import { PLAYBACK_RATES, SEEK_STEP_SECONDS, useCallPlayback } from "./use-call-playback";
@@ -73,7 +75,8 @@ type CallColumn = DataTableColumn;
  * ("written results"), takes its room. A length no call states (a written
  * call has none) leaves the table.
  */
-export function callListColumns(width: number, showTicker: boolean): CallColumn[] {
+const callTicker = (call: CloudEarningsCallPayload) => call.ticker;
+function callListColumns(width: number, showTicker: boolean): CallColumn[] {
   const tickerWidth = showTicker ? 8 : 0;
   const dateWidth = 10;
   const periodWidth = 8;
@@ -100,7 +103,7 @@ export function callListColumns(width: number, showTicker: boolean): CallColumn[
 }
 
 /** One cell of a call in the list. PERIOD and LENGTH say per row when their dash is no value lost (format.ts). */
-export function callListCell(call: CloudEarningsCallPayload, column: CallColumn, now: number): DataTableCell {
+function callListCell(call: CloudEarningsCallPayload, column: CallColumn, now: number): DataTableCell {
   switch (column.id) {
     case "ticker":
       return { text: call.ticker };
@@ -753,7 +756,9 @@ function CallsListView({
     (!access.hasProAccess || listError?.status === 402);
   const transcriptProRequired = transcriptError?.status === 402;
 
-  const columns = useMemo(() => callListColumns(width, !ticker), [width, ticker]);
+  const setColumns = useMemo(() => callListColumns(width, !ticker), [width, ticker]);
+  // A listing abroad's key (600690:SSE) shows whole out of the company's cells, whatever the search leaves.
+  const columns = useTickerColumn(setColumns, listedCalls, callTicker, width, "ticker", "company");
   const renderRow = useCallback((call: CloudEarningsCallPayload, column: CallColumn) => callListCell(call, column, now), [now]);
 
   const handleCallsRefreshKey = useCallback(
@@ -855,17 +860,17 @@ function CallsListView({
     () => {
       const info: PaneFooterSegment[] = [];
       if (listStatus === "loading") {
-        info.push({ id: "loading", parts: [{ text: "loading", tone: "muted" }] });
+        info.push({ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" }] });
       } else if (loadingMore) {
-        info.push({ id: "loading-more", parts: [{ text: "loading more calls", tone: "muted" }] });
+        info.push({ id: "loading-more", progress: true, parts: [{ text: "loading more calls", tone: "muted" }] });
       }
       if (producing) {
         info.push({ id: "producing", parts: [{ text: "producing transcript", tone: "muted" }] });
       } else if (transcriptLoading) {
-        info.push({ id: "transcribing", parts: [{ text: "loading transcript", tone: "muted" }] });
+        info.push({ id: "transcribing", progress: true, parts: [{ text: "loading transcript", tone: "muted" }] });
       }
       if (readerOpen && playback.status === "loading" && !playback.audio) {
-        info.push({ id: "audio-loading", parts: [{ text: "loading audio", tone: "muted" }] });
+        info.push({ id: "audio-loading", progress: true, parts: [{ text: "loading audio", tone: "muted" }] });
       }
       if (readerOpen && playback.error) {
         info.push({ id: "audio-error", parts: [{ text: "audio unavailable", tone: "warning" }], title: playback.error });
@@ -889,11 +894,11 @@ function CallsListView({
           : { id: "find", parts: [{ text: "no matches", tone: "warning" }] });
       }
       if (listPending) {
-        info.push({ id: "searching", parts: [{ text: "searching for calls", tone: "muted" }] });
+        info.push({ id: "searching", progress: true, parts: [{ text: "searching for calls", tone: "muted" }] });
       }
       if (lookupTicker && lookupState) {
         if (lookupState === "loading" || lookupState === "pending") {
-          info.push({ id: "lookup", parts: [{ text: `looking up ${lookupTicker}`, tone: "muted" }] });
+          info.push({ id: "lookup", progress: true, parts: [{ text: `looking up ${lookupTicker}`, tone: "muted" }] });
         } else if (lookupState === "unknown") {
           info.push({ id: "lookup", parts: [{ text: `${lookupTicker} not found`, tone: "warning" }] });
         } else if (lookupState === "none") {
@@ -978,13 +983,19 @@ function CallsListView({
     ],
   );
 
+  // A wall over an open call is about that call's company: its own ticker, with the venue that ticker names.
+  // The pane's venue belongs to the pane's listing alone, and under another company's ticker it names another company.
+  const ownCall = !!selected && selected.ticker.trim().toUpperCase() === (symbol ?? "").trim().toUpperCase();
+  const callListing = selected && !ownCall ? { symbol: selected.ticker, exchange: undefined } : { symbol, exchange };
+
   if (signInRequired || verificationRequired) {
+    const listing = detailOpen ? callListing : { symbol, exchange };
     return (
       <SignInWall
         placement={detailOpen ? "calls-transcript-signin" : "calls-signin"}
-        width={width} height={height} symbol={detailOpen ? selected?.ticker ?? symbol : symbol} exchange={exchange}
+        width={width} height={height} symbol={listing.symbol} exchange={listing.exchange}
         action="browse earnings call transcripts"
-        needsVerification={verificationRequired} pro
+        needsVerification={verificationRequired} lock={CALLS_LOCK} pro
       />
     );
   }
@@ -992,7 +1003,7 @@ function CallsListView({
   if (proRequired) {
     return (
       <ProWall
-        placement="calls-wall"
+        placement="calls-wall" lock={CALLS_LOCK}
         width={width} height={height} symbol={symbol} exchange={exchange}
         title="Earnings call transcripts are part of Gloom Cloud Pro."
         message="Full transcripts of each earnings call with speaker attribution, analyst Q&A, and extracted guidance, risks and tone."
@@ -1025,7 +1036,7 @@ function CallsListView({
   const detailContent = transcriptProRequired ? (
     <ProWall
       placement="calls-transcript-wall"
-      width={width} height={height - 1} symbol={selected?.ticker ?? symbol} exchange={exchange}
+      width={width} height={height - 1} symbol={callListing.symbol} exchange={callListing.exchange}
       title="Earnings call transcripts are part of Gloom Cloud Pro."
       message="Full transcripts with speaker attribution, analyst Q&A, guidance and risk extraction, transcribed from the call itself."
     />

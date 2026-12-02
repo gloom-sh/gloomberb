@@ -1,97 +1,104 @@
 import { describe, expect, test } from "bun:test";
+import { showsAllFilings } from "../plugins/builtin/sec/exchange-filings";
 import type { TickerRecord } from "../types/ticker";
-import { homeInsiderReportsNote, isKnownNonUsEquityTicker, mayBeFundViewTicker, mayBeUsEquityOrFundTicker, mayBeUsEquityTicker } from "./sec";
-import { createTestTicker } from "../test-support/ticker";
+import { isKnownNonUsEquityTicker, mayBeUsEquityTicker, secAccessionNumber, secFilingFocusStep, secFilingLink, secFilingRoute, secPaneSymbol } from "./sec";
 
-const makeTicker = (overrides: Partial<TickerRecord["metadata"]>) => createTestTicker("AAPL", "Apple Inc.", overrides);
-const smart = (primaryExchange?: string) => ({ exchange: "SMART", assetCategory: "STK", broker_contracts: [{
-  brokerId: "ibkr", symbol: "AAPL", exchange: "SMART", primaryExchange, secType: "STK", currency: "USD",
-}] });
+const ACCESSION = "0001375365-26-000022";
 
-describe("SEC pane eligibility", () => {
-  // Unknown is not foreign: a ticker whose venue, currency or type were never
-  // filled in (its quote failed) is looked up as a US ticker. A listing known
-  // to be abroad, or a type the pane does not cover, gets the notice.
-  /** [what, metadata, equity panes (SEC, INS), fund filings view (ETF)] */
-  const rows: Array<[string, Partial<TickerRecord["metadata"]>, boolean, boolean]> = [
-    ["US equity on NASDAQ", {}, true, true],
-    ["US equity, no exchange", { exchange: "" }, true, true],
-    ["US equity, no currency", { currency: "" }, true, true],
-    ["US equity, no exchange or currency", { exchange: "", currency: "" }, true, true],
-    ["SMART-routed with a primary exchange", smart("NASDAQ"), true, true],
-    ["SMART-routed, no primary exchange", smart(), true, true],
-    ["catalogue ADR", { assetCategory: "ADR" }, true, true],
-    // What picking SAN on NYSE from search saves.
-    ["catalogue American Depositary Receipt on NYSE", { assetCategory: "American Depositary Receipt", exchange: "NYSE" }, true, true],
-    ["catalogue common stock on XNYS", { assetCategory: "Common Stock", exchange: "XNYS" }, true, true],
-    ["depositary receipt on NGM", { assetCategory: "Depositary Receipt", exchange: "NGM" }, true, true],
-    ["share class with a dot, no exchange", { ticker: "BRK.B", exchange: "", currency: "" }, true, true],
-    ["London listing", { exchange: "LSE", currency: "GBP" }, false, false],
-    ["London listing in USD", { exchange: "LSE" }, false, false],
-    ["Toronto listing in USD", { exchange: "TSX" }, false, false],
-    ["CAD on a US venue", { currency: "CAD" }, false, false],
-    ["EUR, no exchange", { exchange: "", currency: "EUR" }, false, false],
-    [".L symbol, no exchange", { ticker: "VOD.L", exchange: "", currency: "" }, false, false],
-    [".T symbol, no exchange", { ticker: "7203.T", exchange: "", currency: "" }, false, false],
-    [".HK symbol, no exchange", { ticker: "0700.HK", exchange: "", currency: "" }, false, false],
-    ["listing key abroad, no exchange", { ticker: "SAN:EPA", exchange: "", currency: "" }, false, false],
-    ["listing key in New York, no exchange", { ticker: "SAN:NYSE", exchange: "", currency: "" }, true, true],
-    ["ETF on ARCA", { assetCategory: "ETF", exchange: "NYSEARCA" }, false, true],
-    ["ETF, no exchange", { assetCategory: "ETF", exchange: "" }, false, true],
-    ["mutual fund", { assetCategory: "Mutual Fund" }, false, true],
-    ["ETF in London", { assetCategory: "ETF", exchange: "LSE" }, false, false],
-    ["crypto", { assetCategory: "CRYPTOCURRENCY", exchange: "CCC" }, false, false],
-    ["crypto, no exchange", { assetCategory: "CRYPTOCURRENCY", exchange: "" }, false, false],
-    ["option", { assetCategory: "OPT" }, false, false],
-    ["preferred stock", { assetCategory: "Preferred Stock" }, false, false],
-  ];
+describe("SEC filing links open in the app", () => {
+  test("reads the filing from every Archives form of its link", () => {
+    for (const url of [
+      "https://www.sec.gov/Archives/edgar/data/1375365/000137536526000022/smci-20260630.htm",
+      "https://www.sec.gov/Archives/edgar/data/1375365/000137536526000022/",
+      "https://www.sec.gov/Archives/edgar/data/1375365/000137536526000022/0001375365-26-000022-index.htm#section",
+      // The index page and full text sit beside the folder, under the filer's CIK.
+      "https://www.sec.gov/Archives/edgar/data/1375365/0001375365-26-000022-index.htm",
+      "https://www.sec.gov/Archives/edgar/data/1375365/0001375365-26-000022-index-headers.html",
+      "http://sec.gov/Archives/edgar/data/1375365/0001375365-26-000022.txt",
+      "https://www.sec.gov/ix?doc=/Archives/edgar/data/1375365/000137536526000022/smci-20260630.htm",
+    ]) {
+      expect({ url, filing: secFilingLink(url) }).toEqual({ url, filing: { cik: "1375365", accession: ACCESSION } });
+    }
+  });
 
-  test.each(rows)("%s", (_what, metadata, equity, equityOrFund) => {
-    const ticker = makeTicker(metadata);
-    expect(mayBeUsEquityTicker(ticker)).toBe(equity);
-    expect(mayBeUsEquityOrFundTicker(ticker)).toBe(equityOrFund);
-    expect(isKnownNonUsEquityTicker(ticker)).toBe(!equity);
+  test("reads an accession written either way, and nothing else", () => {
+    expect(secAccessionNumber("000137536526000022")).toBe(ACCESSION);
+    expect(secAccessionNumber(` ${ACCESSION} `)).toBe(ACCESSION);
+    for (const value of ["1375365-26-000022", "0001375365-26-00002", "00013753652600002", "abc", "", null]) {
+      expect(secAccessionNumber(value)).toBeNull();
+    }
+  });
+
+  test("routes a filing to the SEC pane and leaves other pages to the browser", () => {
+    const filing = "https://www.sec.gov/Archives/edgar/data/1375365/000137536526000022/smci-20260630.htm";
+    expect(secFilingRoute(filing, { symbol: "SMCI:XNAS" })).toEqual({ symbol: "SMCI:XNAS", accession: ACCESSION });
+    // The link's own accession wins over the one a row carries.
+    expect(secFilingRoute(filing, { symbol: "SMCI", accession: "0000858877-26-000001" })?.accession).toBe(ACCESSION);
+    // A row's accession beside a sec.gov page that is not an Archives link, or beside no link.
+    expect(secFilingRoute("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=1375365", { symbol: "SMCI", accession: "000137536526000022" }))
+      .toEqual({ symbol: "SMCI", accession: ACCESSION });
+    expect(secFilingRoute("", { symbol: "SMCI", accession: ACCESSION })).toEqual({ symbol: "SMCI", accession: ACCESSION });
+
+    for (const [url, target] of [
+      // Another site, even with an accession-shaped id beside it.
+      ["https://investor.supermicro.com/news/default.aspx", { symbol: "SMCI", accession: ACCESSION }],
+      ["https://www.sec.gov.example.com/Archives/edgar/data/1375365/000137536526000022/x.htm", { symbol: "SMCI" }],
+      // A company's folder or search page names no filing.
+      ["https://www.sec.gov/Archives/edgar/data/1375365/", { symbol: "SMCI" }],
+      ["https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=1375365", { symbol: "SMCI" }],
+      // A filing with no listing to read it under.
+      [filing, {}],
+      [filing, { symbol: " " }],
+      ["not a url", { symbol: "SMCI", accession: ACCESSION }],
+    ] as const) {
+      expect({ url, route: secFilingRoute(url, target) }).toEqual({ url, route: null });
+    }
+  });
+
+  test("shows a filing the SEC pane was asked for, or gives it to the browser when its list cannot", () => {
+    const pane = { shown: ["a", "b"], hiddenSupplements: [], listed: ["a", "b", "c"], filtered: false, settled: true, link: true };
+    expect(secFilingFocusStep("b", pane)).toBe("show");
+    expect(secFilingFocusStep("s", { ...pane, hiddenSupplements: ["s"] })).toBe("supplements");
+    // A Form or Filer filter hides it: the filters go, not the filing.
+    expect(secFilingFocusStep("c", { ...pane, filtered: true })).toBe("filters");
+    // Another company's filing (an acquirer's S-4 sent to the target's pane), once the list is read: the browser.
+    expect(secFilingFocusStep("x", { ...pane, settled: false })).toBe("wait");
+    expect(secFilingFocusStep("x", pane)).toBe("browser");
+    expect(secFilingFocusStep("x", { ...pane, filtered: true })).toBe("browser");
+    expect(secFilingFocusStep("x", { ...pane, shown: [], listed: [] })).toBe("browser");
+    // A restored filing gone from the list closes; with no list shown yet it waits.
+    expect(secFilingFocusStep("x", { ...pane, link: false })).toBe("drop");
+    expect(secFilingFocusStep("x", { ...pane, shown: [], link: false })).toBe("wait");
+  });
+
+  test("opens and awaits a filing under the key the SEC pane names its listing by", () => {
+    expect(["SMCI", "smci", "SMCI:XNAS", "SMCI:NASDAQ"].map(secPaneSymbol)).toEqual(["SMCI", "SMCI", "SMCI", "SMCI"]);
+    expect(secPaneSymbol("BRK.B:XNYS")).toBe("BRK.B");
+    expect(secPaneSymbol("SAN:XPAR")).toBe(secPaneSymbol("SAN:EPA"));
+    expect(secPaneSymbol("SAN:XPAR")).not.toBe("SAN");
   });
 });
 
-test("the fund view (ETF) opens on a fund listed abroad, which it gives its issuer's figures or page; never on a coin or an option", () => {
-  // `ETF 3046.HK` in the command bar opened nothing.
-  const abroad: Array<Partial<TickerRecord["metadata"]>> = [
-    { ticker: "3046.HK", exchange: "HKEX", currency: "HKD", assetCategory: "ETF" },
-    { ticker: "3046.HK", exchange: "", currency: "", assetCategory: "ETF" },
-    { ticker: "3046", exchange: "HKEX", currency: "HKD", assetCategory: "" },
-    { ticker: "VUSA", exchange: "LSE", currency: "GBP", assetCategory: "ETF" },
-  ];
-  for (const metadata of abroad) {
-    const ticker = makeTicker(metadata);
-    expect(mayBeUsEquityOrFundTicker(ticker)).toBe(false);
-    expect(mayBeFundViewTicker(ticker)).toBe(true);
-  }
-  expect(mayBeFundViewTicker(makeTicker({ assetCategory: "ETF", exchange: "NYSEARCA" }))).toBe(true);
-  expect(mayBeFundViewTicker(makeTicker({ assetCategory: "CRYPTOCURRENCY", exchange: "CCC" }))).toBe(false);
-  expect(mayBeFundViewTicker(makeTicker({ assetCategory: "OPT", exchange: "HKEX", currency: "HKD" }))).toBe(false);
-});
+describe("which listings the SEC views cover", () => {
+  const listing = (ticker: string, exchange: string, currency: string, assetCategory: string) => ({
+    metadata: { ticker, exchange, currency, name: ticker, assetCategory, portfolios: [], watchlists: [], positions: [], custom: {}, tags: [] },
+  }) as unknown as TickerRecord;
 
-test("a company from abroad names its home market's insider reports as not covered, by its country, else its venue", () => {
-  // RY:TSX said only that foreign private issuers file no Form 4.
-  expect([
-    homeInsiderReportsNote({ exchange: "TSX", foreignPrivateIssuer: true }),
-    homeInsiderReportsNote({ country: "CA", exchange: "NYSE", foreignPrivateIssuer: true }),
-    homeInsiderReportsNote({ exchange: "LSE" }),
-    homeInsiderReportsNote({ exchange: "JPX" }),
-    homeInsiderReportsNote({ country: "ZZ", exchange: "NYSE", foreignPrivateIssuer: true }),
-    homeInsiderReportsNote({ exchange: "NYSE" }),
-    // A company from abroad listed in the US that files as a domestic one: its insiders file Form 4.
-    homeInsiderReportsNote({ country: "ES", exchange: "NYSE" }),
-    homeInsiderReportsNote({ country: "US", exchange: "TSX" }),
-  ]).toEqual([
-    "Canadian insider reports (SEDI) not covered.",
-    "Canadian insider reports (SEDI) not covered.",
-    "UK insider reports (PDMR notifications) not covered.",
-    "Insider reports filed in Japan not covered.",
-    "Home-market insider reports not covered.",
-    null,
-    null,
-    null,
-  ]);
+  test("a REIT as search types it is a US equity: All Filings, Insider and short interest, as any share has", () => {
+    for (const reit of [listing("EQIX", "NASDAQ", "USD", "REIT"), listing("PLD", "NYSE", "USD", "REIT"), listing("O", "NYSE", "USD", "REIT")]) {
+      expect(mayBeUsEquityTicker(reit)).toBe(true);
+      expect(isKnownNonUsEquityTicker(reit)).toBe(false);
+      expect(showsAllFilings(reit)).toBe(true);
+    }
+    // A limited partnership files a 10-K too; a US fund is not an equity view.
+    expect(mayBeUsEquityTicker(listing("EPD", "NYSE", "USD", "Limited Partnership"))).toBe(true);
+    expect(mayBeUsEquityTicker(listing("SPY", "NYSEARCA", "USD", "ETF"))).toBe(false);
+  });
+
+  test("an equity listed abroad has All Filings, read by its company: Sanofi's 6-Ks under SAN:EPA", () => {
+    const sanofi = listing("SAN:EPA", "EPA", "EUR", "Common Stock");
+    expect(mayBeUsEquityTicker(sanofi)).toBe(false);
+    expect(showsAllFilings(sanofi)).toBe(true);
+    expect(showsAllFilings(listing("3042.HK", "HKEX", "HKD", "ETF"))).toBe(true);
+  });
 });

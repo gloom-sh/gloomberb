@@ -4,6 +4,7 @@ import { dateScopedEarnings, listingOwnsSeries, priceScopedEarnings } from "../u
 import { areNearbyFinancialPeriodEnds, financialAvailabilityTime, statementFieldAvailability } from "../utils/financial-statements";
 import { extractFundamentalSeries, knownWhenFiled } from "./fundamentals";
 import type { SecuritySeriesSource, TimeSeriesPoint } from "./types";
+import { statementsMovedAcross } from "../market-data/statement-split-basis";
 
 const DAY_MS = 86_400_000;
 /**
@@ -155,8 +156,11 @@ function filedTrailingEps(financials: TrailingEpsInputs, now = Date.now()): File
   // The trailing block's amounts are in another currency: an EPS beside them in this one would be read as theirs.
   const block = financials.fundamentals?.financialCurrency?.trim();
   if (block && resolveCurrencyUnit(block).currency !== price.currency) return null;
+  const servedCurrency = financials.fundamentals?.epsCurrency;
+  if (servedCurrency && resolveCurrencyUnit(servedCurrency).currency !== price.currency) return null;
+  // Statements moved across the split (statement-split-basis) are on its basis already.
   const split = financials.fundamentals?.splitShareBasis?.exDate;
-  if (split && split > step.filed) return null;
+  if (split && split > step.filed && !statementsMovedAcross([...financials.quarterlyStatements, ...financials.annualStatements], split)) return null;
   const served = financials.fundamentals?.eps;
   if (typeof served === "number" && Number.isFinite(served) && !withinServedRatio(step.eps, served)) return null;
   return { eps: step.eps, periodEnd: step.periodEnd, currency: price.currency };

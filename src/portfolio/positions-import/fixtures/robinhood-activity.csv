@@ -1,0 +1,3 @@
+Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount
+1/16/2025,1/16/2025,1/17/2025,AAPL,Synthetic stock,Buy,2,$220.00,($440.00)
+1/17/2025,1/17/2025,1/21/2025,AAPL,Synthetic stock,Sell,1,$230.00,$230.00

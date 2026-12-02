@@ -3,6 +3,7 @@ import { matchesKeyChord, useKeybindings, type ResolvedKeybindings } from "../..
 import { useDialogState } from "../../ui/dialog";
 import {
   consumeShortcutEvent,
+  cutAtCaret,
   handlePickerRouteShortcut,
   handleRouteBackShortcut,
   handleThemePickerShortcut,
@@ -13,6 +14,7 @@ import {
   type RefLike,
 } from "./keyboard-handlers";
 import type { ListJump, ListScreenState } from "./list/model";
+import { commandBarPromptCaret, placeCommandBarPromptCaret } from "./panel/prompt-binding";
 import type { ThemePickerHandle } from "./theme-picker";
 import type { CommandBarRoute } from "./workflow/types";
 
@@ -135,17 +137,18 @@ export function useCommandBarKeyboardShortcuts({
       return;
     }
 
-    if ((event.meta && (event.name === "backspace" || event.name === "delete")) || (event.ctrl && event.name === "u")) {
+    // The shell's line keys, at the caret as in every other field: the
+    // browser would close its tab on Ctrl+W and show the source on Ctrl+U.
+    const extent = (event.meta && event.name === "backspace") || (event.ctrl && event.name === "u") ? "line-start"
+      : (event.ctrl && event.name === "w") || (event.meta && (event.name === "h" || event.name === "u")) ? "word-start"
+        : event.meta && event.name === "delete" ? "line-end" : null;
+    if (extent) {
       consumeShortcutEvent(event);
-      setActiveListQuery("");
-      return;
-    }
-
-    if ((event.ctrl && event.name === "w") || (event.meta && (event.name === "h" || event.name === "u"))) {
-      consumeShortcutEvent(event);
-      const trimmed = activeListState.query.replace(/\s+$/, "");
-      const nextQuery = trimmed.replace(/[^\s]+$/, "").replace(/\s+$/, "");
-      setActiveListQuery(nextQuery);
+      const { query } = activeListState;
+      const cut = cutAtCaret(query, commandBarPromptCaret() ?? query.length, extent);
+      if (cut.query === query) return;
+      placeCommandBarPromptCaret(cut.query, cut.caret);
+      setActiveListQuery(cut.query);
       return;
     }
 

@@ -4,6 +4,7 @@ import {
   LANGUAGE_DISPLAY_NAMES,
   resolveLanguageCommandPreference,
   t,
+  tf,
 } from "../../../../i18n";
 import { exportConfig, importConfig, resetAllData } from "../../../../data/config/store";
 import type { PluginRegistry } from "../../../../plugins/registry";
@@ -36,8 +37,13 @@ import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
 import { getDesktopWindows } from "../../../../state/desktop-windows";
 import { fireAndForget } from "../../../../utils/fire-and-forget";
+import { DESKTOP_APP_DOWNLOAD_URL, desktopHandoff } from "../../../../app/desktop-handoff";
+import { openUrl } from "../../../ui/external-link";
 
 type NotifyFn = (body: string, options?: { type?: "info" | "success" | "error" }) => void;
+
+/** Long enough to answer the browser's own "Open Gloom?" question and see that nothing opened. */
+const DESKTOP_HANDOFF_NOTICE_MS = 12_000;
 
 function getDefaultConfigBackupPath(): string {
   const home = typeof process !== "undefined" ? process.env.HOME : undefined;
@@ -60,6 +66,8 @@ export function runDirectCommandAction(options: {
   /** Settings' Run Setup Again; absent where setup cannot run. */
   onRunSetupAgain?: () => Promise<void>;
   openBuiltInWorkflow: (actionId: string) => void;
+  /** The web app's hand-off of a `gloomberb://` link to the system; absent everywhere else. */
+  openInDesktopApp?: (link: string) => void;
   openInlineConfirm: OpenInlineConfirm;
   openModeRoute: (screen: "ticker-search" | "layout", initialQuery?: string, payload?: Record<string, unknown>) => void;
   openPaneSettings: (paneId: string | null) => void;
@@ -86,6 +94,7 @@ export function runDirectCommandAction(options: {
     onCheckForUpdates,
     onRunSetupAgain,
     openBuiltInWorkflow,
+    openInDesktopApp,
     openInlineConfirm,
     openModeRoute,
     openPaneSettings,
@@ -113,6 +122,20 @@ export function runDirectCommandAction(options: {
       closeAll({ revertThemePreview: false });
       requestFeedbackDialog();
       return;
+    case "open-in-desktop-app": {
+      closeAll({ revertThemePreview: false });
+      const handoff = desktopHandoff(state);
+      if (!handoff || !openInDesktopApp) return;
+      openInDesktopApp(handoff.link);
+      // A page cannot tell whether an app answered the link, so the way to the app is always beside it.
+      pluginRegistry.notify({
+        body: tf("Opening {symbol} in the desktop app. Not installed yet?", { symbol: handoff.ticker }),
+        type: "info",
+        duration: DESKTOP_HANDOFF_NOTICE_MS,
+        action: { label: t("Download"), onClick: () => openUrl(DESKTOP_APP_DOWNLOAD_URL) },
+      });
+      return;
+    }
     case "layout-marketplace":
       closeAll({ revertThemePreview: false });
       pluginRegistry.showPane("layout-marketplace");
@@ -345,12 +368,15 @@ export function runDirectCommandAction(options: {
       openModeRoute("ticker-search", arg, HEADER_MARKET_SEARCH);
       return;
     case "toggle-value-flashing": {
+      const enabled = !state.config.valueFlashingEnabled;
       const nextConfig = {
         ...state.config,
-        valueFlashingEnabled: !state.config.valueFlashingEnabled,
+        valueFlashingEnabled: enabled,
       };
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       persistConfig(nextConfig);
+      // Nothing on screen changes until a quote ticks, so the new state is said.
+      notify(`${t("Value Flashing")}: ${t(enabled ? "on" : "off")}`, { type: "success" });
       closeAll({ revertThemePreview: false });
       return;
     }

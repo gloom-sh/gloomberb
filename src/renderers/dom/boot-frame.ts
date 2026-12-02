@@ -83,7 +83,7 @@ function copyFrame(node: Node, insideFrame: boolean): Node | null {
  * closed is kept as it is, so the next launch does not draw panes the user
  * closed.
  */
-export function captureBootFrame(doc: Document, root: Element, build: string): BootFrame | null {
+function captureBootFrame(doc: Document, root: Element, build: string): BootFrame | null {
   const view = doc.defaultView;
   if (!view || !root.querySelector('[data-gloom-role="pane-window"], [data-gloom-role="status-bar"]')) return null;
   const copy = copyFrame(root, false) as Element | null;
@@ -113,7 +113,7 @@ function statusBarLabels(statusBar: Element): string {
  * and where each pane is and what it is called. Cheap enough to read every
  * few seconds; the frame itself is only copied when this changes.
  */
-export function bootFrameSignature(doc: Document, root: Element): string {
+function bootFrameSignature(doc: Document, root: Element): string {
   const view = doc.defaultView;
   const parts: string[] = [
     `${view?.innerWidth ?? 0}x${view?.innerHeight ?? 0}`,
@@ -206,12 +206,14 @@ export function startBootFrameRecorder({
 }
 
 /**
- * Takes the launch frame down as the app draws its own layout, or a failure
+ * Takes the launch frame down as the app draws its workspace, or a failure
  * screen, in `root`. Until then the frame covers the app, so the user never
- * sees it half built. Mutation observers run before the page paints, so the
- * frame goes in the paint that shows the layout, not a frame after it.
- * Returns a function that takes the frame down now, for a page that gives
- * up on starting.
+ * sees it half built: the header and status bar are drawn before the panes,
+ * which wait for the saved session, and a frame that went with them left the
+ * middle of the window empty until the panes came. Mutation observers run
+ * before the page paints, so the frame goes in the paint that shows the
+ * layout, not a frame after it. Returns a function that takes the frame down
+ * now, for a page that gives up on starting.
  */
 export function releaseBootFrameWhenDrawn(doc: Document, root: Element): () => void {
   const view = doc.defaultView;
@@ -224,9 +226,8 @@ export function releaseBootFrameWhenDrawn(doc: Document, root: Element): () => v
     observer.disconnect();
     frame.remove();
   };
-  const drawn = () => root.querySelector(
-    '[data-gloom-role="pane-window"], [data-gloom-role="status-bar"], .gloom-fatal',
-  ) !== null;
+  // The workspace, not its panes: a layout with every pane closed is drawn too.
+  const drawn = () => root.querySelector('[data-gloom-role="workspace"], .gloom-fatal') !== null;
   const observer = new view.MutationObserver(() => {
     if (drawn()) release();
   });

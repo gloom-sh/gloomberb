@@ -7,12 +7,14 @@ import { createRealizedVolatilityDependencies, loadCurrentAtmIv, loadRealizedVol
 import { atmIvObservedLabel, projectRealizedVolatility, type CurrentAtmIvSnapshot, type RealizedVolatilityModel } from "./model";
 import { ESTIMATOR_OPTIONS, selectedWindows } from "./settings";
 import { DAILY_CLOSES } from "../shared/report-freshness";
-import { listingAbroadVenue } from "../../../utils/sec";
-import { fxVolatilityPair } from "../../../market-data/options-alternatives";
+import { currentIvCoverageNote, fxVolatilityPair } from "../../../market-data/options-alternatives";
 import {
   fxProxyChainLabel, fxProxyChainText, fxProxyIvLessRv, fxProxyLabel, fxProxyNote, loadFxVolProxy, type FxProxyReading, type FxVolProxy,
 } from "./fx-proxy";
 import type { HeadlessBundleSection } from "../../../types/headless";
+import type { Quote } from "../../../types/financials";
+import { logFailure } from "../../../utils/log-failure";
+import { isFormingBar } from "../shared/forming-bars";
 
 const percent = (value: number | null | undefined) => value == null ? MISSING_VALUE : `${(value * 100).toFixed(2)}%`;
 
@@ -83,14 +85,17 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
       }
       const instrument = await resolveHeadlessInstrument(ctx, args.symbols[0]!);
       // Options are US listings'; SAN:EPA has none, and bare SAN's chain is another company's.
-      const abroad = listingAbroadVenue(args.symbols[0]!) != null;
+      const ivCoverage = currentIvCoverageNote(args.symbols[0]!, instrument.exchange);
       // An FX pair or currency future has no chain of its own: a currency fund's options stand in, labelled so.
       const fx = fxVolatilityPair(instrument.symbol, instrument.exchange) != null;
+      // The listing's quote, read once: the IV's spot, and what places a bar flagged partial on its venue's clock.
+      let quoteRead: Promise<Quote> | undefined;
+      const listingQuote = () => quoteRead ??= ctx.marketData.getQuote(instrument.symbol, instrument.exchange);
       const currentIv = async (): Promise<CurrentAtmIvSnapshot | null> => {
         if (!args.options.showIv || fx) return null;
-        if (abroad) return { reference: null, error: null, warnings: [], noOptionChain: true };
+        if (ivCoverage) return { reference: null, error: null, warnings: [], noOptionChain: true };
         try {
-          const quote = await ctx.marketData.getQuote(instrument.symbol, instrument.exchange);
+          const quote = await listingQuote();
           if (quote.stale || !(quote.price > 0) || !Number.isFinite(quote.price)) throw new Error("Underlying quote is missing or stale");
           return await loadCurrentAtmIv({ instrument, spot: quote.price, spotAsOf: quote.lastUpdated, signal: ctx.signal },
             createSurfaceDependencies(ctx.marketData, ctx.apiClient));
@@ -107,7 +112,10 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
         fxProxy(),
       ]);
       ctx.signal.throwIfAborted();
-      const model = projectRealizedVolatility(history.history, { symbol: instrument.symbol, exchange: instrument.exchange,
+      // Only a bar flagged unfinished needs the quote: whether its session still trades, or its US cash close is verified.
+      const quote = history.history.some(isFormingBar)
+        ? await listingQuote().catch(logFailure("realized-vol.headless", "Read listing quote failed", null)) : null;
+      const model = projectRealizedVolatility(history.history, { symbol: instrument.symbol, exchange: instrument.exchange, quote,
         estimator: ESTIMATOR_OPTIONS.find(({ value }) => value === args.options.estimator)?.value,
         // The windows asked for are the whole report: its rows, whether it is complete, and what it warns of.
         windows, ...(asked ? { coneWindows: windows } : {}), lookbackYears: Number(args.options.lookbackYears) === 2 ? 2 : 1 });
@@ -116,8 +124,9 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
       // The cone rows are as of the last daily bar, not of when the report ran.
       const lastBar = model.asOf && Number.isFinite(model.asOf.getTime()) ? model.asOf.toISOString().slice(0, 10) : null;
       return {
-        freshness: { asOf: lastBar },
-        // The session still trading is left out of every estimate, and said, as BT says it.
+        // A verified US cash close the estimates end on is a close alone, said as GR and CORR say it.
+        freshness: { asOf: lastBar, ...(model.closeNote ? { note: model.closeNote } : {}) },
+        // A session not final is left out of every estimate, and said, as BT says it.
         ...(model.formingNote ? { warnings: [`${model.formingNote}.`] } : {}),
         sections: [
           { title: "Volatility cone", columns: [
@@ -152,7 +161,7 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
           ...proxyReading?.note ? [proxyReading.note] : []],
         metadata: { unit: "decimal annualized volatility", annualization: model.barsPerYear, model, currentIv: iv,
           ...proxy ? { fxVolProxy: { ...proxy, ...proxyReading } } : {},
-          ...(abroad && args.options.showIv ? { notices: [`Options data covers US listings only, so ${args.symbols[0]} has no current IV.`] } : {}),
+          ...(ivCoverage && args.options.showIv ? { notices: [ivCoverage] } : {}),
           source: history.source, stale: history.stale, fetchedAt: history.fetchedAt,
           methodology: "docs/research-data.md#shared-volatility-calculations" },
       };

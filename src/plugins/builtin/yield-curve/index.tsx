@@ -43,6 +43,7 @@ import {
   cachedCurve, cachedWorldBoard, curveViewCache, loadSavedCurve, loadSavedWorldBoard, swapCurveCache, worldCurvesCache,
 } from "./client";
 import { usBondMarketClosedNote } from "../../../market-data/us-bond-market";
+import { RemoteUiShownScope } from "../../../remote/semantic-tree";
 
 type GcTab = "curve" | "world" | "swaps";
 const TABS = [{ label: "Curve", value: "curve" }, { label: "World", value: "world" }, { label: "Swaps", value: "swaps" }];
@@ -140,7 +141,7 @@ function draftTextFilter(field: ReturnType<typeof useDraftField>, focused: boole
   };
 }
 
-export function YieldCurvePane({ focused, width, height }: PaneProps) {
+function YieldCurvePane({ focused, width, height }: PaneProps) {
   const [tab, setTab] = usePluginPaneState<GcTab>("yield-curve:tab", "curve");
   const [curveSetting, setCurve] = usePaneSettingValue<string>("curve", "us");
   const curve = curveIdOf(curveSetting) ?? "us";
@@ -161,13 +162,13 @@ export function YieldCurvePane({ focused, width, height }: PaneProps) {
       {(["curve", "world", "swaps"] as const).map((id) => mounted.has(id) ? (
         <Box key={id} visible={tab === id} flexDirection="column" width={width} height={bodyHeight} flexGrow={1} flexBasis={0}
           overflow="hidden">
-          <PaneFooterScope active={tab === id}>
+          <RemoteUiShownScope shown={tab === id}><PaneFooterScope active={tab === id}>
             {id === "curve"
               ? <CurveTab curve={curve} onCurveChange={setCurve} focused={focused && tab === "curve"} width={width} height={bodyHeight} />
               : id === "world"
                 ? <WorldTab onOpen={openCurve} focused={focused && tab === "world"} width={width} height={bodyHeight} />
                 : <SwapsTab focused={focused && tab === "swaps"} width={width} height={bodyHeight} />}
-          </PaneFooterScope>
+          </PaneFooterScope></RemoteUiShownScope>
         </Box>
       ) : null)}
     </Box>
@@ -402,7 +403,7 @@ function CurveTab({ curve, onCurveChange, focused, width, height }: {
               render: (size) => <CurveSurface series={series} width={size.width} height={size.height} display="chart"
                 caption={caption} xScale={differenceView ? "even" : "log"} formatValue={formatValue} formatChange={formatYieldChange}
                 formatAxisValue={differenceView ? formatBpDifferenceAxis : formatPercentAxis} selectedPointId={selectedId}
-                onSelectedPointChange={(id) => setSelectedTenor(id)} />,
+                selectionPicked={selectedId === selectedTenor} onSelectedPointChange={(id) => setSelectedTenor(id)} />,
               minRows: curveSurfaceMinRows({ series, width, caption }),
               strip,
             } : null} />}

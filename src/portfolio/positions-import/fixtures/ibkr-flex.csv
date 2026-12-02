@@ -1,0 +1,6 @@
+ClientAccountID,Model,CurrencyPrimary,FXRateToBase,AssetCategory,Symbol,Description,Conid,ListingExchange,Position,MarkPrice,PositionValue,CostBasisPrice,CostBasisMoney,LevelOfDetail,Side
+X0000,,SGD,0.75,STK,D05,Synthetic SG stock,111,SGX,20,45,900,31.25,625,SUMMARY,Long
+X0000,,SGD,0.75,STK,D05,Synthetic SG stock,111,SGX,20,45,900,31.25,625,LOT,Long
+X0001,,USD,1,STK,MSFT,Synthetic US stock,222,NASDAQ,3,400,-1200,,1260,SUMMARY,Short
+X0001,,USD,1,OPT,MSFT  250117C00400000,Synthetic call,333,CBOE,2,1,200,0.7,140,SUMMARY,Long
+X0001,,USD,1,STK,AAPL,Synthetic US stock,444,NASDAQ,1,240,240,220,220,LOT,Long

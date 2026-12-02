@@ -18,6 +18,7 @@ import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useQuoteBoard } from "../shared/use-quote-board";
+import { useTickerColumn } from "../shared/column-fit";
 import { useListDelayFooter } from "../shared/cloud-upgrade";
 import {
   attachMarketMoversPersistence,
@@ -69,6 +70,7 @@ const NO_SAVED_SELECTION: string[] = [];
 const SESSION_CHECK_MS = 30_000;
 const NO_QUOTES: MoverQuote[] = [];
 const moverKey = (row: Pick<ScreenerQuote, "symbol" | "exchange">) => publicTickerKey(row.symbol, row.exchange);
+const rowSymbol = (row: { symbol: string }) => row.symbol;
 
 /** What is trading in New York, re-read every half minute so the pane follows 04:00, 09:30 and 16:00. */
 function useUsSession(): UsSession {
@@ -151,7 +153,7 @@ function MarketMoversPane({ focused, width, height }: PaneProps) {
       ) : (
         <ScreenerMoversBody
           activeTab={activeTab}
-          hasProAccess={access.hasProAccess}
+          hasLiveAccess={access.hasLiveAccess}
           focused={focused}
           width={width}
           summaryQuotes={summaryQuotes}
@@ -163,9 +165,9 @@ function MarketMoversPane({ focused, width, height }: PaneProps) {
 }
 
 /** Gainers, losers, most active and trending: day screeners with live quotes on the rows. */
-function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQuotes, liveStreaming }: {
+function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQuotes, liveStreaming }: {
   activeTab: ScreenerTabId;
-  hasProAccess: boolean;
+  hasLiveAccess: boolean;
   focused: boolean;
   width: number;
   summaryQuotes: MarketSummaryQuote[];
@@ -227,10 +229,12 @@ function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQu
   // A pre-market or after-hours column only while a row has such a print.
   const extendedSessionsKey = moverExtendedSessions(rankedRows).join(",");
   const trending = activeTab === "trending";
-  const columns = useMemo(
+  const setColumns = useMemo(
     () => buildMarketMoverColumns(width, extendedSessionsKey ? extendedSessionsKey.split(",") as ExtendedSession[] : [], { float: minFloat != null, trending }),
     [extendedSessionsKey, minFloat, trending, width],
   );
+  // A ticker longer than the column shows whole out of the name's cells.
+  const columns = useTickerColumn(setColumns, rankedRows, rowSymbol, width, "symbol", "name");
   const rows = useMemo(() => sortRows(rankedRows, sortPreference), [rankedRows, sortPreference]);
   const selectedIdx = selectedSymbol
     ? rows.findIndex((row) => moverKey(row) === selectedSymbol)
@@ -266,19 +270,18 @@ function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQu
     handleRefreshKey(event, reload, { stopPropagation: true })
   ), [reload]);
 
-  const delayed = trending ? !hasProAccess : data?.source === "gloom";
+  const delayed = trending ? !hasLiveAccess : data?.source === "gloom";
   const quoteDelay = useListDelayFooter(delayed ? CLOUD_QUOTE_DELAY_MINUTES : null, "movers-delay");
   const stale = data && savedAt == null && (data.stale || loadError != null);
   usePaneFooter("market-movers", () => ({
     info: [
       ...(loadError ? [{ id: "load-error", parts: [{ text: loadError, tone: "warning" as const }] }] : []),
       ...(quoteDelay ? [quoteDelay] : []),
-      ...(data ? moverFreshnessFooter(data.asOf, savedAt == null ? updatedAt : null, shownListSession(data.asOf, freshnessNow)) : []),
-      ...(loading ? [{ id: "loading", parts: [{ text: "loading", tone: "muted" as const }] }] : []),
-      ...(feedStatus && !(delayed && feedStatus === "live") ? [{
-        id: "feed",
-        parts: [{ text: feedStatus === "live" ? "quotes live" : feedStatus, tone: feedStatus === "live" ? "value" as const : "muted" as const }],
-      }] : []),
+      ...(data ? moverFreshnessFooter(data.asOf, shownListSession(data.asOf, freshnessNow), freshnessNow) : []),
+      ...(loading ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }] : []),
+      // Live quotes need no word, nor delayed ones, which never stream (the delay says it); a real-time list mixing
+      // streamed and polled quotes, or only polling, says so.
+      ...(feedStatus && feedStatus !== "live" && !quoteDelay ? [{ id: "feed", parts: [{ text: feedStatus, tone: "muted" as const }] }] : []),
       ...(stale ? [STALE_SEGMENT] : []),
       // The FLOAT column shows while a minimum is set; a float the source does not date says so once.
       ...partialFloatFooter(columns.some((column) => column.id === "floatShares"), rows),

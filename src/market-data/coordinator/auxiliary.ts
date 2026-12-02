@@ -253,7 +253,7 @@ function loadAuxiliaryEntry<T>({
     } catch (error) {
       const classified = classifyError(error);
       const attempt = createAttempt(dataProvider.id, startedAt, failureStatus(error, classified), classified.reasonCode, classified.message);
-      return store.update(key, (current) => errorEntry(current, attempt));
+      return store.update(key, (current) => errorEntry(current, attempt, classified.httpStatus));
     }
   });
 }

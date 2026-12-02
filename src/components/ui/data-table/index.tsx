@@ -17,7 +17,7 @@ import { useTranslationRevision } from "../../../i18n/react";
 import { figureColumnCells } from "./render-cell";
 import { mutedRowCells } from "./muted-row";
 import { useDataTableColumnOrder } from "./use-column-order";
-import { dataTableDisplayColumns } from "./display-columns";
+import { dataTableDisplayColumns, dataTableReportTextColumns } from "./display-columns";
 import { sameVisibleRange } from "./visible-range";
 import { useDataTableColumnFit } from "./column-fit";
 import { isAsOfColumn, markHiddenTableColumns } from "../table-layout";
@@ -60,6 +60,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     exportIdentity,
     // Exports and reports read the columns in the order the reader sees them.
     columns: order.columns,
+    unfittedColumns: ownProps.unfittedColumns ?? order.unfittedColumns,
     // A pane's own export gets the same order to put on the columns it writes (`DataTableView` passes its own).
     exportCsv: ownProps.exportCsv && (() => ownProps.exportCsv!(order.order)),
     onColumnMove: ownProps.onColumnMove ?? order.onColumnMove,
@@ -110,9 +111,9 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     columns: displayColumns,
     // Every column not on screen, once: a report reads each id in one cell a row.
     reportColumns: useMemo(() => [
-      ...props.columns.filter((column) => !displayIds.has(column.id)),
+      ...props.unfittedColumns.filter((column) => !displayIds.has(column.id)),
       ...props.reportColumns ?? [],
-    ], [props.columns, displayIds, props.reportColumns]),
+    ], [props.unfittedColumns, displayIds, props.reportColumns]),
   };
   const paneId = useOptionalPaneInstanceId();
   const renderer = useRendererHost();
@@ -125,14 +126,15 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     if (!paneId || !renderer.saveTextFile) return;
     return registerPaneTableExporter(paneId, (filename) => renderer.saveTextFile!({
       name: filename,
-      text: propsRef.current.exportCsv?.() ?? createDataTableCsv(propsRef.current.exportItems
-        ? { ...propsRef.current, items: propsRef.current.exportItems }
-        : propsRef.current),
+      text: propsRef.current.exportCsv?.() ?? createDataTableCsv({
+        ...propsRef.current,
+        items: propsRef.current.exportItems ?? propsRef.current.items,
+      }),
       mimeType: "text/csv;charset=utf-8",
     }), () => propsRef.current.exportName);
   }, [paneId, renderer]);
 
-  useRemoteUiNode({
+  const semanticNodeId = useRemoteUiNode({
     role: "table",
     label: "Data table",
     actions: {
@@ -199,6 +201,16 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       .map((column) => fitted.widths.has(column.id) ? { ...column, width: fitted.widths.get(column.id)! } : column);
     return markHiddenTableColumns(headerColumns, drawn, { restorable: true });
   }, [columnFit.fitted, headerColumns]);
+  // The columns left out as drawn-blank whose cells still carry a report text, at the drawn index each would take.
+  const reportTextColumns = useMemo(() => {
+    const left = dataTableReportTextColumns(props, shownColumns);
+    if (left.length === 0) return undefined;
+    const drawnIds = new Set(columns.map((column) => column.id));
+    return left.map((column) => ({
+      column,
+      at: props.columns.slice(0, props.columns.indexOf(column)).filter((before) => drawnIds.has(before.id)).length,
+    }));
+  }, [props.columns, props.items, props.renderCell, props.renderSectionHeader, props.isSelected, shownColumns, columns]);
   const HostDataTable = useUiHost().DataTable as
     | ComponentType<DataTableProps<T, C>>
     | undefined;
@@ -219,6 +231,8 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     onViewportWidthChange: columnFit.onViewportWidthChange,
     onShowAllColumns: columnFit.fit.hidden > 0 ? columnFit.fit.showAll : undefined,
     scrollToColumn: columnFit.scrollToColumn,
+    reportTextColumns,
+    semanticNodeId,
   };
   if (HostDataTable) {
     return <HostDataTable {...displayProps} />;
@@ -257,8 +271,9 @@ function reportedRows<T, C extends DataTableColumn>(props: DataTableProps<T, C>)
         const cell = props.renderCell(item, column, index, { selected });
         return {
           columnId: column.id,
-          columnLabel: column.label,
-          text: normalize(cell.text),
+          // A header padded to center it over its column (FA's periods) is read as its words.
+          columnLabel: normalize(column.label),
+          text: normalize(cell.reportText ?? cell.text),
           ...(cell.value instanceof Date && Number.isFinite(cell.value.getTime()) ? { instant: cell.value.toISOString() } : {}),
           ...(typeof cell.value === "number" && Number.isFinite(cell.value) ? { value: cell.value } : {}),
           ...(cell.reportValueUnit ? { unit: cell.reportValueUnit, ...cell.value == null ? { value: null } : {} } : {}),

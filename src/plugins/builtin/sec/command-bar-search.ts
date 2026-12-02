@@ -7,11 +7,11 @@ import type {
   GloomPluginContext,
 } from "../../../types/plugin";
 import { formatShortDate } from "../../../utils/datetime-format";
-import { secFilingItemCodes } from "../../../utils/sec";
+import { secFilingItemCodes, secPaneSymbol } from "../../../utils/sec";
 import { getFilingColumnText } from "./model";
 import { logFailure } from "../../../utils/log-failure";
 
-const SEC_TEMPLATE_ID = "sec-pane";
+export const SEC_PANE_TEMPLATE_ID = "sec-pane";
 const FILING_ROW_LIMIT = 4;
 /**
  * The issuer's most recent filings, one page of Gloom Cloud's list. Enough to
@@ -27,7 +27,7 @@ const FILING_WORDS = new Set(["FILING", "FILINGS", "EDGAR"]);
 /** What a lookup without a form lists: the reports people open, not the ownership and sale notices around them. */
 const NARRATIVE_FORMS = ["10-K", "10-Q", "8-K", "20-F", "40-F", "6-K", "S-1", "DEF 14A"];
 
-export interface FilingLookup {
+interface FilingLookup {
   ticker: string;
   /** The form asked for ("10-K"); null lists the narrative forms. */
   form: string | null;
@@ -47,7 +47,7 @@ function canonicalForm(token: string): string {
  * filings ("AAPL 10-K", "10-q msft", "nvda filings"). A bare ticker is not
  * one; it would ask for every issuer anyone types.
  */
-export function parseFilingLookup(query: string): FilingLookup | null {
+function parseFilingLookup(query: string): FilingLookup | null {
   const tokens = query.trim().toUpperCase().replace(/\bDEF\s+14A\b/g, "DEF14A").split(/\s+/).filter(Boolean);
   let form: string | null = null;
   let asked = false;
@@ -76,7 +76,7 @@ function filedAt(filing: SecFilingItem): Date {
 }
 
 /** The filings a lookup lists, newest first. A form matches its amendments (10-K/A). */
-export function selectLookupFilings(
+function selectLookupFilings(
   filings: readonly SecFilingItem[],
   lookup: FilingLookup,
   limit = FILING_ROW_LIMIT,
@@ -91,9 +91,11 @@ export function selectLookupFilings(
     .slice(0, limit);
 }
 
-type FocusListener = (accessionNumber: string) => void;
+/** `link`: the page the filing was opened from, for the browser when the pane cannot list the filing. */
+type FocusListener = (accessionNumber: string, link?: string) => void;
 interface FocusRequest {
   accessionNumber: string;
+  link?: string;
   at: number;
   /** Views told when the request was made; they must not take the copy left for the pane being created. */
   told: Set<object>;
@@ -110,38 +112,40 @@ const focusListeners = new Map<string, Map<object, FocusListener>>();
  * being created. Another view on the same symbol (a Ticker Research tab)
  * cannot take it away from that pane.
  */
-function requestSecFilingFocus(symbol: string, accessionNumber: string): void {
-  const key = symbol.toUpperCase();
+function requestSecFilingFocus(symbol: string, accessionNumber: string, link?: string): void {
+  const key = secPaneSymbol(symbol);
   const listeners = focusListeners.get(key) ?? new Map<object, FocusListener>();
-  pendingFocus.set(key, { accessionNumber, at: Date.now(), told: new Set(listeners.keys()) });
-  for (const listener of listeners.values()) listener(accessionNumber);
+  pendingFocus.set(key, { accessionNumber, link, at: Date.now(), told: new Set(listeners.keys()) });
+  for (const listener of listeners.values()) listener(accessionNumber, link);
 }
 
 /**
  * Opens a filing in the SEC pane for `symbol`, reusing an open one, the way a
- * filing row in the command bar does.
+ * filing row in the command bar does. A filing opened from a `link` goes on
+ * to the browser when the pane's list does not hold it.
  */
 export function openSecFilingInPane(
   ctx: Pick<GloomPluginContext, "createPaneFromTemplate">,
   symbol: string,
   accessionNumber: string,
+  link?: string,
 ): void {
-  requestSecFilingFocus(symbol, accessionNumber);
-  void ctx.createPaneFromTemplate(SEC_TEMPLATE_ID, { symbol });
+  requestSecFilingFocus(symbol, accessionNumber, link);
+  void ctx.createPaneFromTemplate(SEC_PANE_TEMPLATE_ID, { symbol: secPaneSymbol(symbol) });
 }
 
 export function useSecFilingFocusRequest(symbol: string | null | undefined, onFocus: FocusListener): void {
   const [view] = useState(() => ({}));
   useEffect(() => {
     if (!symbol) return;
-    const key = symbol.toUpperCase();
+    const key = secPaneSymbol(symbol);
     const listeners = focusListeners.get(key) ?? new Map<object, FocusListener>();
     listeners.set(view, onFocus);
     focusListeners.set(key, listeners);
     const pending = pendingFocus.get(key);
     if (pending && !pending.told.has(view)) {
       pendingFocus.delete(key);
-      if (Date.now() - pending.at < PENDING_FOCUS_MS) onFocus(pending.accessionNumber);
+      if (Date.now() - pending.at < PENDING_FOCUS_MS) onFocus(pending.accessionNumber, pending.link);
     }
     return () => {
       listeners.delete(view);

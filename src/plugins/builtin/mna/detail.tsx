@@ -18,8 +18,9 @@ import { useThemeColors } from "../../../theme/theme-context";
 import type { PricePoint } from "../../../types/financials";
 import type { AssetDataProvider } from "../../../types/data-provider";
 import type { TimeRange } from "../../../time-series/range";
-import { Box, useRendererHost } from "../../../ui";
+import { Box } from "../../../ui";
 import { useAssetData, usePluginTickerActions } from "../../runtime";
+import { useOpenFilingLink } from "../shared/open-filing";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { useQuoteBoard } from "../shared/use-quote-board";
 import { cachedMnaDeal, loadMnaDeal } from "./client";
@@ -141,8 +142,9 @@ export function MnaDealDetail({ id, seed, focused, width, height }: {
   height: number;
 }) {
   const colors = useThemeColors();
-  const rendererHost = useRendererHost();
-  const pro = usePlanAccess().hasProAccess;
+  const openFilingLink = useOpenFilingLink();
+  // Deals as they are announced: Plus and Pro. Free reads them late.
+  const pro = usePlanAccess().hasLiveAccess;
   const session = useResearchCloudSession();
   const { pinTicker } = usePluginTickerActions();
   const loader = useCallback(
@@ -273,9 +275,11 @@ export function MnaDealDetail({ id, seed, focused, width, height }: {
   }, [colors.positive, colors.text, deal, history, leg, ratioQuote?.currency, targetQuote?.currency]);
 
   const selected = events.find((event) => event.id === selectedEvent) ?? events[0] ?? null;
+  // A deal's filings are the target's (its proxy, the tender offer for it) or the acquirer's (its S-4, its own 8-K):
+  // each opens in the SEC pane of the company whose list holds it, else in the browser.
   const openSource = useCallback((event: MnaDealEvent | null) => {
-    if (event?.url) void rendererHost.openExternal(event.url);
-  }, [rendererHost]);
+    if (event?.url) openFilingLink(event.url, { listings: [deal?.target.symbol, deal?.acquirer?.symbol] });
+  }, [deal?.acquirer?.symbol, deal?.target.symbol, openFilingLink]);
   const openTarget = useCallback(() => {
     if (deal?.target.symbol) pinTicker(deal.target.symbol, { floating: true });
   }, [deal?.target.symbol, pinTicker]);

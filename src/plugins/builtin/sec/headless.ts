@@ -27,15 +27,16 @@ import { limitOption } from "../shared/headless-options";
 import { dayCell, textCell, underRowCol } from "../shared/headless-columns";
 import { isoDayEntries } from "../shared/day-entries";
 import { fundAbroadProfile, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
-import { listingAnnouncementsPage } from "../../../utils/exchange-announcements";
+import { formatExchangeReleaseDate, listingAnnouncementsPage } from "../../../utils/exchange-announcements";
 import { companyDataNotes } from "../../../types/company-from";
 import {
   analyzeTaxEquivalent, distributionBasis, loadTreasuryTenors, parseTaxRates, TAX_RATE_EXAMPLES, TAX_RATE_OPTIONS, taxEquivalentJson, taxEquivalentSection,
   type TaxEquivalentAnalysis, type TreasuryTenor, type YieldBasis,
 } from "../../../market-data/tax-equivalent";
 
+const secFilingDay = dayCell();
 const SEC_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "filedAt", header: "Filed", format: dayCell() },
+  { key: "filedAt", header: "Filed", format: secFilingDay },
   { key: "acceptanceReported", header: "SEC-reported acceptance" },
   { key: "form", header: "Form" },
   // As the pane: one issuer's filings name it once, in the title; a filer's several issuers name each row's.
@@ -102,7 +103,7 @@ function fundFilingTextColumns(rows: readonly HeadlessPaneRow[]): HeadlessPaneCo
     .map((column) => column.key === "acceptanceReported" ? { ...column, minTableWidth: 100 } : column);
 }
 
-export interface SecHeadlessDependencies {
+interface SecHeadlessDependencies {
   loadFilings(
     symbol: string,
     limit: number,
@@ -125,7 +126,7 @@ const defaultDependencies: SecHeadlessDependencies = {
  * forms, such as a grantor trust (IBIT, GLD) filing 10-Ks and 10-Qs, says so
  * and where its filings are.
  */
-export function fundFilingsEmpty(symbol: string, searched: { count: number; complete: boolean }): string {
+function fundFilingsEmpty(symbol: string, searched: { count: number; complete: boolean }): string {
   if (searched.count === 0) return `No SEC filings found for ${symbol}.`;
   const forms = "prospectus, shareholder reports, N-CEN, N-PORT";
   const none = searched.complete
@@ -134,7 +135,7 @@ export function fundFilingsEmpty(symbol: string, searched: { count: number; comp
   return `${none} Its other filings: fn SEC ${symbol}.`;
 }
 
-export function createSecHeadless(dependencies: SecHeadlessDependencies = defaultDependencies): HeadlessPaneDefinition<"rows"> {
+function createSecHeadless(dependencies: SecHeadlessDependencies = defaultDependencies): HeadlessPaneDefinition<"rows"> {
   return {
     shape: "rows",
     freshness: { ...SEC_FILINGS, observedKey: "acceptedAt" },
@@ -147,7 +148,7 @@ export function createSecHeadless(dependencies: SecHeadlessDependencies = defaul
       limitOption({ aliases: ["count", "rows"], description: "Maximum recent filings.", defaultValue: 50, maximum: 200 }),
       {
         key: "form", shot: { reportOnly: "picks the report's rows by form; the pane's Form filter picks a group of forms" },
-        description: "Only this SEC form and its amendments, such as 8-K, 10-K or 13D. Use presentations for Taiwan investor conference decks, results for Hong Kong, Japan, Singapore and Vietnam earnings materials, or ownership for Singapore ownership disclosures.",
+        description: "Only this SEC form and its amendments, such as 8-K, 10-K or 13D. Use presentations for Taiwan investor conference decks, results for Hong Kong, Japan, Singapore and Vietnam earnings materials, ownership for Singapore ownership disclosures, or qa for China institutional investor survey Q&A transcripts.",
         type: "string", placeholder: "form", example: "--form 8-K",
       },
       {
@@ -193,7 +194,9 @@ export function createSecHeadless(dependencies: SecHeadlessDependencies = defaul
         const combined = latestFilingRows(rows, exchangeRows, limit);
         const hasCatalogueDate = presentations || combined.some(row => row.dateBasis === "catalogue");
         const columns: HeadlessPaneColumn[] = [
-          hasCatalogueDate ? { ...SEC_COLUMNS[0]!, header: "Date" } : SEC_COLUMNS[0]!,
+          { key: "filedAt", header: "Date",
+            format: (value, row) => row.source === "SEC EDGAR" ? secFilingDay(value) : String(value ?? ""),
+            textFormat: (value, row) => row.source === "SEC EDGAR" ? secFilingDay(value) : formatExchangeReleaseDate(value) },
           { key: "source", header: "Source" }, SEC_COLUMNS[2]!, SEC_COLUMNS[4]!, { key: "url", header: "Document" },
         ];
         const publishers = hasCatalogueDate
@@ -204,6 +207,7 @@ export function createSecHeadless(dependencies: SecHeadlessDependencies = defaul
           ...(localKind && !combined.length ? { empty: presentations
             ? exchange.stale ? "MOPS presentation archive incomplete." : "No investor conference presentations in the past year."
             : localKind === "ownership" ? emptyOwnershipArchive(exchange.stale)
+            : localKind === "qa" ? "No institutional investor survey Q&A transcripts in the past year."
             : exchange.stale ? "Exchange results archive incomplete." : "No results or presentations in the exchange archive." } : {}),
           metadata: { symbol, returned: combined.length, exchangePage: exchange.page,
             ...(exchange.dateSource ? { exchangeDateSource: exchange.dateSource } : {}),
@@ -233,7 +237,7 @@ export function createSecHeadless(dependencies: SecHeadlessDependencies = defaul
 
 export const secHeadless = createSecHeadless();
 
-export interface FundHeadlessDependencies extends SecHeadlessDependencies {
+interface FundHeadlessDependencies extends SecHeadlessDependencies {
   loadFacts(symbol: string, ctx: HeadlessPaneContext): Promise<FundFactsPayload>;
   loadAbroadProfile?(key: string, ctx: HeadlessPaneContext): Promise<FundAbroadProfile | null>;
   /** With `--tax-rate`: the Treasury par curve GC shows, for the muni/Treasury ratio; null when it cannot be read. */
@@ -311,14 +315,14 @@ function fundAbroadFactsResult(symbol: string, venue: string, facts: FundFactsPa
  * filings. Either part can fail or be empty without taking the other with it:
  * signed out, the facts still load and the filings say why they do not.
  */
-export function createFundHeadless(dependencies: FundHeadlessDependencies = defaultFundDependencies): HeadlessPaneDefinition<"bundle"> {
+function createFundHeadless(dependencies: FundHeadlessDependencies = defaultFundDependencies): HeadlessPaneDefinition<"bundle"> {
   return {
     shape: "bundle",
     freshness: { source: "Fund sponsors and SEC EDGAR", status: "not-a-feed", basis: "published fund data" },
-    argument: { kind: "ticker", placeholder: "ticker", description: "US-listed fund ticker. A fund listed abroad gets its issuer's page.",
+    argument: { kind: "ticker", placeholder: "ticker", description: "Fund ticker: US-listed, or Hong Kong's spot bitcoin and ether ETFs (3046:HKEX), which get their issuers' figures. Another fund listed abroad gets its issuer's page.",
       examples: TAX_RATE_EXAMPLES.slice(0, 2) },
     options: [limitOption({ aliases: ["count", "rows"], description: "Maximum recent fund filings.", defaultValue: 50, maximum: 200 }), ...TAX_RATE_OPTIONS],
-    discovery: { limitations: ["Fund facts cover the sponsors Gloom collects; other funds point to their SEC filings."] },
+    discovery: { limitations: ["Fund facts cover the sponsors Gloom collects and Hong Kong's spot bitcoin and ether ETFs; other funds point to their SEC filings or issuer's page."] },
     describe: (args) => `ETF | ${args.symbols[0]}`,
     async load(args, ctx) {
       const symbol = args.symbols[0]!;

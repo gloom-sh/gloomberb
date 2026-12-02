@@ -2,7 +2,7 @@
 
 [Back to README](../README.md)
 
-The command is `gloom`. `gloomberb`, its name before 0.18.4, runs the same program.
+The command is `gloom`. `gloomberb`, its name before 0.18.4, runs the same program, except from the Windows PowerShell install, which installs `gloom.exe` only.
 
 On x64, Gloom needs a CPU with SSE4.2: Intel Nehalem (2008), AMD Bulldozer (2011) or newer, and on an Intel Mac a Haswell (2013) or newer.
 
@@ -42,9 +42,9 @@ For the terminal command, run this in PowerShell (no admin rights needed):
 irm https://gloom.sh/install.ps1 | iex
 ```
 
-It installs `gloom.exe` in `%USERPROFILE%\.local\bin` (`GLOOM_INSTALL_DIR` picks another folder) and adds that folder to your user PATH, so open a new terminal afterwards. Running it again updates it. Under Git Bash, the `curl` line stops and points here.
+It installs `gloom.exe`, without the old `gloomberb` name, in `%USERPROFILE%\.local\bin` (`GLOOM_INSTALL_DIR` picks another folder) and adds that folder to your user PATH, so open a new terminal afterwards. Running it again updates it. Under Git Bash, the `curl` line stops and points here.
 
-For the desktop app, [download the installer](https://github.com/gloom-sh/gloomberb/releases/latest/download/stable-win-x64-GloomSetup.exe). It is not code-signed yet: if Windows says "Windows protected your PC", click **More info**, then **Run anyway**. With Smart App Control on, Windows blocks the installer and cannot be told to run it: use the browser version at [term.gloom.sh](https://term.gloom.sh) instead. It installs to `%LOCALAPPDATA%\com.vincelwt.gloomberb\stable\app`, adds `gloom` to your PATH, and uninstalls from **Settings > Apps**. An install from an earlier installer, in `%LOCALAPPDATA%\Programs\Gloom` or a folder you picked, moves there when it updates.
+For the desktop app, [download the installer](https://github.com/gloom-sh/gloomberb/releases/latest/download/stable-win-x64-GloomSetup.exe). If Windows says "Windows protected your PC", click **More info**, then **Run anyway**. If Smart App Control blocks it, use the browser version at [term.gloom.sh](https://term.gloom.sh) instead. It installs to `%LOCALAPPDATA%\com.vincelwt.gloomberb\stable\app`, adds `gloom` and `gloomberb` to your PATH, and uninstalls from **Settings > Apps**. An install from an earlier installer, in `%LOCALAPPDATA%\Programs\Gloom` or a folder you picked, moves there when it updates.
 
 - **Charts:** Windows Terminal has no Kitty graphics, so terminal charts draw as text. The desktop app draws them in full.
 - **Git:** [some official plugins](../PLUGINS.md#official-plugins-that-need-git) install from GitHub and need [Git for Windows](https://git-scm.com/download/win). Without it Gloom starts without them, and `gloom doctor` names them.

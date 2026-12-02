@@ -30,6 +30,7 @@ export function useAccountManagementKeyboard({
   openPasswordDialog,
   openPortfolioDialog,
   openUpgrade,
+  manageBilling,
   saveProfile,
   scrollRef,
   setActiveField,
@@ -53,6 +54,8 @@ export function useAccountManagementKeyboard({
   openPasswordDialog: () => void;
   openPortfolioDialog: () => Promise<void>;
   openUpgrade: () => void;
+  /** Opens the billing portal, for a plan whose first button upgrades it. */
+  manageBilling: () => void;
   saveProfile: () => Promise<void>;
   scrollRef: RefObject<ScrollBoxRenderable | null>;
   setActiveField: (field: AccountFieldKey) => void;
@@ -72,6 +75,7 @@ export function useAccountManagementKeyboard({
     desks: openDeskPicker,
     passwordAction: openPasswordDialog,
     upgradeAction: openUpgrade,
+    manageBillingAction: manageBilling,
     cancelTrialAction: () => { void endTrial(); },
     cancelProAction: () => { cancelPro().catch(logFailure("account-management.keyboard", "Cancel Pro failed")); },
     inviteCopyAction: copyInvite,

@@ -2,16 +2,20 @@ import { MISSING_VALUE } from "../../../utils/format";
 import { describe, expect, test } from "bun:test";
 import type { CloudCdsHistoryPointPayload, CloudCdsTradePayload } from "../../../api-client";
 import {
+  cdsObservationOf,
   formatNotional,
   formatPoints,
   formatPointsMove,
   quotedPoints,
   issuerGroupKey,
   issuerListSort,
+  lastTradeOf,
+  newerPrintThanLevel,
   noLevelMessage,
   normalizeCdsTrades,
   sortIssuers,
   spreadLevelsOf,
+  spreadPoints,
   resolveIssuerQuery,
   spreadChartPoints,
   spreadFigures,
@@ -22,6 +26,11 @@ import {
   withSpreadLevels,
   type IssuerSortPreference,
 } from "./model";
+import { debtIssuingEntity } from "../shared/debt-issuers";
+import { loadCdsSpreadHistory } from "./client";
+import { cloudCdsHistoryPath, cloudCdsLevelsPath } from "../../../api-client/paths";
+import { fetchBondTape, issuerFallbackText } from "../trace-bonds/client";
+import { setHttpFetchTransport } from "../../../utils/http-transport";
 
 function payload(overrides: Partial<CloudCdsTradePayload> = {}): CloudCdsTradePayload {
   return {
@@ -246,6 +255,32 @@ describe("generic obligation names", () => {
     expect(rows.map((row) => row.issuer)).toEqual(["Broadcom Inc"]);
   });
 
+  test("drops codes and bond descriptions the tape keys where the issuer goes", () => {
+    // Issuer and UPI underlier names of prints on 25 and 26 Nov 2026 that `fn CDS --sort spread` listed as issuers.
+    const rows = normalizeCdsTrades([
+      payload({ disseminationId: "a", issuerName: "XS2211997239", upiUnderlierName: "CONVERTIBLE USD REGS/CALL" }),
+      payload({ disseminationId: "b", issuerName: null, upiUnderlierName: "EUR 1,125 GLENCORE CAPITA (REGS/32) 20-2028" }),
+      payload({ disseminationId: "c", issuerName: "HK5754", upiUnderlierName: "EUR 1,125 GLENCORE CAPITA (REGS/32) 20-2028" }),
+      payload({ disseminationId: "d", issuerName: "US92332YAB74", upiUnderlierName: "SR SECD NT 144A" }),
+      payload({ disseminationId: "e", issuerName: "FR0013216926", upiUnderlierName: "1,208%16-031128 EMTN" }),
+      payload({ disseminationId: "f", issuerName: null, upiUnderlierName: "TRANCHE # TR 14 01/09/2025" }),
+      payload({ disseminationId: "g", issuerName: null, upiUnderlierName: "ALSTOM 0PCT21 11012029" }),
+      payload({ disseminationId: "h", issuerName: null, upiUnderlierName: "NT DTD 04/03/2002" }),
+      payload({ disseminationId: "i", issuerName: null, upiUnderlierName: "GTD SR NT REG S" }),
+      payload({ disseminationId: "j", issuerName: null, upiUnderlierName: "SR NT SER 2024B" }),
+      payload({ disseminationId: "k", issuerName: null, upiUnderlierName: "SR NON PFD CALL FIXED / FIXED NT" }),
+      payload({ disseminationId: "l", issuerName: null, upiUnderlierName: "SR NT FIXED TO FLTG RATE" }),
+      payload({ disseminationId: "m", issuerName: null, upiUnderlierName: "SHORT TERM NOTES EUR 2.3750 REGS/CALL/PRRED" }),
+      payload({ disseminationId: "n", issuerName: null, upiUnderlierName: "GBP 6,125 SW (FINANCE) I (REGS/16) 25-2033" }),
+      payload({ disseminationId: "o", issuerName: "XS1936208419", upiUnderlierName: null }),
+      payload({ disseminationId: "p", issuerName: "FR001400YQA5", upiUnderlierName: null }),
+      // A named issuer keeps its rows whatever its bond is called.
+      payload({ disseminationId: "q", issuerName: "CREDIT AGRICOLE SA", upiUnderlierName: "TRANCHE # TR 14 01/09/2025" }),
+      payload({ disseminationId: "r", issuerName: "STMicroelectronics N.V.", upiUnderlierName: "CONVERTIBLE USD REGS/CALL" }),
+    ]);
+    expect(rows.map((row) => row.issuer)).toEqual(["CREDIT AGRICOLE SA", "STMicroelectronics N.V."]);
+  });
+
   test("leaves the summary to real issuers when fake ones outnumber them", () => {
     const summaries = summarizeIssuers(normalizeCdsTrades([
       ...GENERIC.map((name, index) => unnamed(`g${index}`, name)),
@@ -328,7 +363,39 @@ describe("resolveIssuerQuery", () => {
     // Charter's CDS trades as CCO Holdings: the tracked name would match nothing, so the loader maps the symbol.
     const charter = { metadata: { ticker: "CHTR", name: "Charter Communications, Inc." } } as never;
     expect(resolveIssuerQuery("CHTR", charter)).toBe("CHTR");
+    // Optimum Communications' CDS trades as its operating issuer, CSC Holdings: `fn CDS OPTU` found nothing.
+    const optimum = { metadata: { ticker: "OPTU", name: "Optimum Communications, Inc." } } as never;
+    expect(resolveIssuerQuery("OPTU", optimum)).toBe("OPTU");
+    expect(debtIssuingEntity("OPTU")).toBe("CSC Holdings, LLC");
   });
+});
+
+test("TRACE asks the tape's own spelling of an issuer (CSC Holdings prints as CSC HLDGS) and reads OPTU as the CSC Holdings CDS reads", async () => {
+  // `fn TRACE "CSC Holdings"` and `fn TRACE OPTU` found no prints while `fn TRACE "CSC HLDGS"` listed 26 issues.
+  const csc = { issuerName: "CSC HLDGS LLC", cusip: "126307BD8", issueSymbolIdentifier: "CVC5040455", couponRate: 4.625,
+    maturityDate: "2030-12-01", lastSalePrice: 14.938, lastSaleYield: 70.21, priceChangeNumber: 0.563, lastTradeDate: "2026-11-25", traceGradeCode: "H" };
+  const asked: string[] = [];
+  setHttpFetchTransport(async (_url, init) => {
+    if (init?.method !== "POST") return new Response("", { headers: { "set-cookie": "XSRF-TOKEN=token; Path=/" } });
+    const filters = (JSON.parse(String(init.body)) as { compareFilters: Array<{ fieldName: string; compareType: string; fieldValue: string | null }> }).compareFilters;
+    const name = filters.find((filter) => filter.fieldName === "issuerName")?.fieldValue ?? null;
+    if (name) asked.push(name);
+    const rows = name && csc.issuerName.startsWith(name) && filters.some((filter) => filter.fieldName === "maturityDate" && filter.fieldValue) ? [csc] : [];
+    return Response.json({ returnBody: { data: JSON.stringify(rows) } });
+  });
+  try {
+    const typed = await fetchBondTape("CSC Holdings", { today: "2026-11-30" });
+    expect(typed.bonds.map((bond) => bond.cusip)).toEqual(["126307BD8"]);
+    expect([...new Set(asked)]).toEqual(["CSC HOLDINGS", "CSC HLDGS"]);
+    asked.length = 0;
+    const ticker = await fetchBondTape("OPTU", { today: "2026-11-30", companyName: async () => "Optimum Communications, Inc." });
+    expect(ticker.bonds.map((bond) => bond.cusip)).toEqual(["126307BD8"]);
+    expect(issuerFallbackText(ticker.query!, ticker.issuer!)).toBe("Showing the bonds of CSC Holdings, LLC, which issues OPTU's debt.");
+    // The company its quote names is not asked once its debt issuer's bonds answer.
+    expect(asked).not.toContain("OPTIMUM COMMUNICATIONS");
+  } finally {
+    setHttpFetchTransport(null);
+  }
 });
 
 const inBp = { quote: "spread", couponBp: null, upfrontPts: null, change1WPts: null, change1MPts: null } as const;
@@ -429,6 +496,76 @@ describe("5Y spread chart", () => {
       { id: "range", label: "Range", value: "21.6 to 57.6 pts", detail: "since 15 Sep 2026" },
     ]);
     expect([formatPoints(58.2), formatPointsMove(-0.04), formatPointsMove(null)]).toEqual(["58.2 pts", "0.0 pts", MISSING_VALUE]);
+  });
+
+  test("a level well before the name's newest print is flagged stale with the print, never headlined as current", () => {
+    // `fn CDS "CSC Holdings LLC"` on 30 Nov 2026: the line stopped at 39.7 points on 11 Sep 2025, and the 5Y
+    // contract printed 83.9 points, its coupon blank, on 25 Nov 2026.
+    const csc = {
+      points: [
+        { ...level("2025-09-10", 2595), maturity: "2030-06-20", upfrontPts: 39.1 },
+        { ...level("2025-09-11", 2669), maturity: "2030-06-20", upfrontPts: 39.7 },
+      ],
+      change1W: null, change1M: null, quote: "upfront" as const, couponBp: 500, upfrontPts: 39.7, change1WPts: null, change1MPts: null,
+    };
+    const trades = normalizeCdsTrades([payload({
+      disseminationId: "csc", issuerName: "CSC Holdings LLC", upiUnderlierName: "CSC HOLDINGS, LLC",
+      executionTimestamp: "2026-11-25T14:08:28Z", eventTimestamp: "2026-11-25T14:08:28Z",
+      maturityDate: "2031-12-20", fixedRate: null, reportedSpread: 0.0083875, spreadNotation: "3",
+      upfrontAmount: 1_659_167, notionalAmount: 2_000_000,
+    })]);
+    expect(newerPrintThanLevel(spreadSummary(csc), trades)).toEqual({
+      at: Date.parse("2026-11-25T14:08:28Z"), date: "2026-11-25", maturity: "2031-12-20", value: 83.875, unit: "pts", days: 440,
+    });
+    const headline = spreadFigures(csc, trades)[0]!;
+    expect(headline.tone).toBe("warning");
+    expect(headline.detail).toBe("11 Sep 2025 · stale · 500bp coupon");
+    expect(headline.detailVariants?.[0]).toBe("11 Sep 2025 · stale: 440 days before the newest print, 83.9 pts on 25 Nov 2026");
+    // A print within the days a level may trail it says nothing.
+    expect(newerPrintThanLevel({ date: "2026-11-21", unit: "pts" }, trades)).toBeNull();
+  });
+
+  test("a distressed line runs on in points past what any spread prices, its days without a spread kept by their points", async () => {
+    // `/cloud/credit/cds/history?issuer=CSC Holdings LLC&upfrontDays=1` on 1 Dec 2026 (its last days): from May 2026 the
+    // prints are past what a spread prices at 40% recovery, or key the points with the coupon blank.
+    const answer = {
+      source: "DTCC PPD", issuer: "CSC Holdings LLC", tenor: "5Y", currency: "USD", asOf: "2026-11-30T23:39:33.000Z",
+      quote: "upfront" as const, couponBp: 500, upfrontPts: 82.96, change1W: null, change1M: null, change1WPts: 4.8, change1MPts: 7,
+      noLevelReason: null,
+      points: [
+        { date: "2025-09-11", spreadBp: 2669.3, prints: 2, reported: 0, maturity: "2030-06-20", kind: "traded" as const, upfrontPts: 39.71 },
+        { date: "2026-05-04", spreadBp: 9134, prints: 1, reported: 0, maturity: "2031-06-20", kind: "traded" as const, upfrontPts: 54.74 },
+        { date: "2026-11-20", spreadBp: null, prints: 2, reported: 0, maturity: "2031-12-20", kind: "traded" as const, upfrontPts: 80.15 },
+        { date: "2026-11-25", spreadBp: null, prints: 1, reported: 0, maturity: "2031-12-20", kind: "traded" as const, upfrontPts: 82.96 },
+      ],
+    };
+    expect(cloudCdsHistoryPath({ issuer: "CSC Holdings LLC", days: 730 })).toBe("/cloud/credit/cds/history?issuer=CSC+Holdings+LLC&days=730&upfrontDays=1");
+    // The board asks for the same days, so it lists CSC on the day its line ends.
+    expect(cloudCdsLevelsPath()).toBe("/cloud/credit/cds/levels?upfrontDays=1");
+    const line = await loadCdsSpreadHistory("CSC Holdings LLC", async () => answer);
+    expect(line.points.map((point) => point.date)).toEqual(["2025-09-11", "2026-05-04", "2026-11-20", "2026-11-25"]);
+    expect(spreadSummary(line)).toMatchObject({
+      unit: "pts", level: 82.96, date: "2026-11-25", spreadBp: null, couponBp: 500, change1w: 4.8, change1m: 7,
+      range: { low: 39.71, high: 82.96, since: "2025-09-11" },
+    });
+    // In bp, only the days with a spread.
+    expect(spreadPoints(line.points)).toEqual([{ date: "2025-09-11", value: 2669.3 }, { date: "2026-05-04", value: 9134 }]);
+    // A line quoted in spread keeps no day without one.
+    const spread = await loadCdsSpreadHistory("CSC Holdings LLC", async () => ({ ...answer, quote: "spread" as const, upfrontPts: null }));
+    expect(spread.points.map((point) => point.date)).toEqual(["2025-09-11", "2026-05-04"]);
+  });
+
+  test("a line's last day after every print dates the view as what it is, not as a trade", () => {
+    // `shot CDS GT`: the last prints were on 25 Nov 2026, the line ended on the 27th at the settlement price.
+    const trades = normalizeCdsTrades([payload({
+      disseminationId: "gt", issuerName: "The Goodyear Tire & Rubber Company",
+      executionTimestamp: "2026-11-25T16:12:00Z", eventTimestamp: "2026-11-25T16:12:00Z",
+    })]);
+    const points = [level("2026-11-25", 1021), { ...level("2026-11-27", 1013), prints: 0, kind: "settlement" as const }];
+    const lastTrade = lastTradeOf(trades, points);
+    expect(lastTrade).toBe("2026-11-27");
+    expect(cdsObservationOf(lastTrade, points)).toBe("settlement");
+    expect(cdsObservationOf(lastTradeOf(trades, points.slice(0, 1)), points.slice(0, 1))).toBe("last trade");
   });
 
   test("says why there is no level only for the cause the server names", () => {

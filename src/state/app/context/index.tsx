@@ -698,6 +698,21 @@ export function AppProvider({
     );
   }, [desktopBridge, serializePaneState, state.paneState]);
 
+  // A popped-out pane at work keeps its window when the main window shows
+  // another tab: its window says so while it is (and that it is not, once
+  // loaded, so a reload forgets an answer that went with it).
+  const detachedPaneBusy = desktopBridge?.kind === "detached" && !!desktopBridge.paneId
+    && !!state.busyPaneIds?.has(desktopBridge.paneId);
+  const lastDetachedBusyRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (desktopBridge?.kind !== "detached" || !desktopBridge.setPaneBusy) return;
+    if (lastDetachedBusyRef.current === detachedPaneBusy) return;
+    lastDetachedBusyRef.current = detachedPaneBusy;
+    fireAndForget(desktopBridge.setPaneBusy(detachedPaneBusy), "desktop.setPaneBusy", () => {
+      if (lastDetachedBusyRef.current === detachedPaneBusy) lastDetachedBusyRef.current = null;
+    });
+  }, [desktopBridge, detachedPaneBusy]);
+
   useLayoutEffect(() => {
     // The DOM renderer measures everything in grid cells, so resizing the cell
     // is what actually scales panes and windows. A resize notification makes

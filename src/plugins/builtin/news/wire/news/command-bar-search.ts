@@ -8,7 +8,7 @@ import type {
   GloomPluginContext,
 } from "../../../../../types/plugin";
 import { abortable, settleWithin } from "../../../../../utils/async-deadline";
-import { formatFeedTime } from "../../../../../utils/datetime-format";
+import { formatFeedTime, readerClockZone } from "../../../../../utils/datetime-format";
 import { logFailure } from "../../../../../utils/log-failure";
 import { openNewsStoryPane } from "./pop-out";
 import { NEWS_QUERY_PRESETS } from "../../../../../news/query-presets";
@@ -35,7 +35,7 @@ function storyWords(article: NewsArticle): string[] {
  * starts with every word of the query, newest first. Prefixes rather than
  * substrings, so "hor" finds Hormuz but not every "author" and "shortage".
  */
-export function matchLoadedStories(
+function matchLoadedStories(
   articles: readonly NewsArticle[],
   query: string,
   limit = STORY_ROW_LIMIT,
@@ -127,7 +127,8 @@ export function createLoadedStorySearchProvider(
         id: article.id,
         label: article.title,
         detail: article.source,
-        right: formatFeedTime(article.publishedAt, now),
+        // On the reader's clock, as every news list reads its times (newsTimeCell).
+        right: formatFeedTime(article.publishedAt, now, undefined, { timeZone: readerClockZone() }),
         keywords: article.tickers,
         execute: () => openNewsStoryPane(article, ctx.createPaneFromTemplate),
       }));

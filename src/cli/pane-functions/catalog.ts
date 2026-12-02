@@ -1,5 +1,6 @@
 import type { TickerRecord } from "../../types/ticker";
 import { logFailure } from "../../utils/log-failure";
+import { discoveryOpening, discoveryOpeningKeywords } from "../../utils/lookup-token";
 import { shellWord } from "../../utils/shell-word";
 import { commands as builtInCommands, getCommandPrefixes } from "../../components/command-bar/commands/registry";
 import type { HeadlessPaneDefinition, PaneDef, PaneTemplateCreateOptions, PaneTemplateDef } from "../../types/plugin";
@@ -13,9 +14,11 @@ import {
   getHeadlessPaneDefinition,
   getPaneFunctionCapability,
   MAX_INLINE_CHOICES,
+  noReportPointer,
   optionChoices,
   optionFlag,
   optionFlags,
+  optionValueAliasNote,
   paneFunctionArgument,
   type PaneFunctionCapability,
   type PaneFunctionOptionDef,
@@ -190,6 +193,8 @@ function argumentHint({ argKind, argPlaceholder }: Pick<PaneCatalogEntry, "argKi
 /** A command-line token that is the code or an alias of a function, with what the function takes. */
 export interface FunctionCode {
   argument: string;
+  /** What `fn` says of a function with no report, and the command that works instead (noReportPointer). */
+  noReport: (token: string, rawArg: string) => ReturnType<typeof noReportPointer>;
 }
 
 /**
@@ -211,7 +216,11 @@ export function findFunctionCode(registry: PaneFunctionCatalog, token: string): 
   ];
   if (!codes.some((code) => code && normalizeLookupToken(code) === wanted)) return null;
   const argument = pane ? paneFunctionArgument(found, pane) : { kind: found.shortcut?.argKind, placeholder: found.shortcut?.argPlaceholder };
-  return { argument: argumentHint({ argKind: argument.kind, argPlaceholder: argument.placeholder }) };
+  const capability = pane ? getPaneFunctionCapability(found, pane) : null;
+  return {
+    argument: argumentHint({ argKind: argument.kind, argPlaceholder: argument.placeholder }),
+    noReport: (code, rawArg) => capability && pane ? noReportPointer(pane.id, capability, code, rawArg) : null,
+  };
 }
 
 /** A function code a typed one is a slip away from: what to type, and the function's name. */
@@ -444,6 +453,7 @@ function namesShownTerm(entry: Pick<PaneCatalogEntry, "token" | "shortcut" | "al
 // description, then one carrying every word in its name or description, then every word counting its flags;
 // the rest rank by how many words they match.
 const PHRASE_IN_NAME_BAND = 4000;
+const NAMED_VIEW_BAND = 5000;
 const PHRASE_IN_DESCRIPTION_BAND = 3000;
 const ALL_WORDS_BAND = 2000;
 const ALL_WORDS_WITH_FLAGS_BAND = 1000;
@@ -482,7 +492,7 @@ function nameAndDescriptionFields(entry: PaneCatalogEntry): string[] {
     ...entry.keywords,
     ...entry.capability.aliases,
     ...entry.capability.intents,
-    ...entry.capability.opens?.flatMap((opening) => opening.words) ?? [],
+    ...discoveryOpeningKeywords(entry.capability),
   ].filter((value): value is string => !!value).map((value) => value.toLowerCase());
 }
 
@@ -531,14 +541,18 @@ const SHOWN_TERM_SCORE = 20;
 function scorePaneCatalogEntry(entry: PaneCatalogEntry, query: string, { glossary = true }: CatalogScoring = {}): CatalogMatchScore {
   const terms = queryTerms(query);
   if (terms.length === 0) return { score: 1, terms: 0, named: 0, called: 0 };
+  if (discoveryOpening(entry.capability, query)?.label) {
+    return { score: NAMED_VIEW_BAND, terms: terms.length, named: terms.length, called: 0 };
+  }
   const none = { score: 0, terms: terms.length, named: 0, called: 0 };
+  const openingKeywords = discoveryOpeningKeywords(entry.capability);
 
   const exactTokens = [
     entry.token,
     entry.shortcut,
     ...entry.aliases,
     ...entry.capability.suggestFor ?? [],
-    ...entry.capability.opens?.flatMap((opening) => opening.words) ?? [],
+    ...openingKeywords,
     entry.templateId,
     entry.paneId,
   ].filter((value): value is string => !!value).map((value) => normalizeLookupToken(value));
@@ -552,7 +566,7 @@ function scorePaneCatalogEntry(entry: PaneCatalogEntry, query: string, { glossar
   const wholeQuery = query.toLowerCase().trim().replace(/\s+/g, " ");
   const called = identityFields(entry);
   // A word that opens one case of the function (CTM's `VX`) is typed as its code is.
-  const codes = [entry.token, entry.shortcut, ...entry.aliases, ...entry.capability.opens?.flatMap((opening) => opening.words) ?? []]
+  const codes = [entry.token, entry.shortcut, ...entry.aliases, ...openingKeywords]
     .filter((value): value is string => !!value).map((value) => normalizeLookupToken(value));
 
   let score = containsPhrase(`${named} ${flags}`, wholeQuery) ? 12 : 0;
@@ -630,9 +644,8 @@ function scorePaneCatalogEntry(entry: PaneCatalogEntry, query: string, { glossar
  * ECO through "purchasing managers' index" is one.
  */
 function isClosestCatalogMatch(entry: PaneCatalogEntry, query: string): boolean {
-  const pointed = [...entry.capability.suggestFor ?? [], ...entry.capability.opens?.flatMap((opening) => opening.words) ?? []]
-    .map((value) => normalizeLookupToken(value));
-  if (pointed.includes(normalizeLookupToken(query))) return false;
+  const wanted = normalizeLookupToken(query);
+  if (discoveryOpening(entry.capability, query) || entry.capability.suggestFor?.some((value) => normalizeLookupToken(value) === wanted)) return false;
   return scorePaneCatalogEntry(entry, query).called === 0;
 }
 
@@ -793,6 +806,8 @@ const QUESTION_WORDS = new Set([
   "between", "ago", "past", "so", "far", "any",
   // Words of an opinion asked for, which no function gives: "Is now a good time to buy?" found Time and Sales.
   "good", "bad", "time", "idea", "buy", "sell", "worth", "think", "explain", "mean", "means", "say", "says", "saying", "said",
+  // The word that sets two things side by side names neither: "altcoin rotation vs BTC" found ADR vs Home.
+  "vs", "versus",
 ]);
 
 /** Months and days of the week, and their short forms, which date a question rather than name its topic. */
@@ -949,7 +964,7 @@ function optionDescription(option: PaneFunctionOptionDef): string {
   const bounds = optionBounds(option);
   if (bounds) parts.push(bounds);
   if (option.defaultValue !== undefined && option.defaultValue !== "") parts.push(`Default ${String(option.defaultValue)}`);
-  return `${parts.join(". ")}.`;
+  return [`${parts.join(". ")}.`, optionValueAliasNote(option)].filter(Boolean).join(" ");
 }
 
 /**
@@ -1059,7 +1074,7 @@ function optionValueCommand(entry: PaneCatalogEntry, query: string): string | nu
   const wanted = normalizeLookupToken(query);
   if (!wanted) return null;
   // A word that opens one case of the function (FA's `roic`) runs it with that case's options.
-  const opening = entry.capability.opens?.find((candidate) => candidate.words.some((word) => normalizeLookupToken(word) === wanted));
+  const opening = discoveryOpening(entry.capability, query);
   if (opening?.options && Object.keys(opening.options).length > 0) {
     const argument = opening.argument || argumentHint(entry);
     const flags = Object.entries(opening.options).map(([key, value]) => `${optionFlag(key)} ${value}`).join(" ");
@@ -1076,7 +1091,16 @@ function optionValueCommand(entry: PaneCatalogEntry, query: string): string | nu
 }
 
 /** The functions a search lists, one row each. */
-function renderMatchesTable(shown: readonly PaneCatalogEntry[]): string {
+/**
+ * The functions as a table, a row each; `withCodes` adds a row in code order for each other code a function answers
+ * to (DES for T, Ticker Research), so the whole list finds a function under every code it is typed by.
+ */
+function renderMatchesTable(shown: readonly PaneCatalogEntry[], withCodes = false): string {
+  const rows = shown.flatMap((entry) => [
+    { code: entry.token, entry, alias: false },
+    ...withCodes ? entry.aliases.map((code) => ({ code, entry, alias: true })) : [],
+  ]);
+  if (withCodes) rows.sort((left, right) => left.code.localeCompare(right.code));
   return renderTable(
     [
       { header: "Function", shrink: false },
@@ -1086,12 +1110,12 @@ function renderMatchesTable(shown: readonly PaneCatalogEntry[]): string {
       // A scan list: the description is cut where it does not fit, and `catalog <function>` prints it whole.
       { header: "Description", shrink: true, minWidth: 20 },
     ],
-    shown.map((entry) => [
-      cliStyles.command(entry.token),
+    rows.map(({ code, entry, alias }) => [
+      cliStyles.command(code),
       entry.label,
       argumentHint(entry),
       reportCell(entry),
-      entry.description,
+      alias ? `Same as ${entry.token}: ${entry.description}` : entry.description,
     ]),
   );
 }
@@ -1196,7 +1220,11 @@ export function renderPaneCatalogReport(
   }
 
   const { shown, hidden, loose } = selectPaneCatalogMatches(entries, args.query, args.limit);
-  const count = hidden > 0 ? `${shown.length} of ${entries.length}` : String(entries.length);
+  // The whole list also lists each function under its other codes: its rows outnumber the functions, and it says so.
+  const byCode = !args.query && hidden === 0;
+  const codes = byCode ? shown.reduce((total, entry) => total + 1 + entry.aliases.length, 0) : shown.length;
+  const count = hidden > 0 ? `${shown.length} of ${entries.length}`
+    : codes > entries.length ? `${entries.length}, under ${codes} codes` : String(entries.length);
   const title = args.query ? `Matches for "${args.query}"` : "Functions";
   const more = args.query
     ? `${hidden} more ${hidden === 1 ? "match" : "matches"}: refine the query, or add --all to list every match.`
@@ -1205,7 +1233,8 @@ export function renderPaneCatalogReport(
   const runs = args.query ? shown.flatMap((entry) => optionValueCommand(entry, args.query) ?? []).slice(0, 3) : [];
   const lines = [
     `${renderSection(title)} ${cliStyles.muted(`(${count})`)}`,
-    renderMatchesTable(shown),
+    // The whole list, read by code, lists each function under its other codes too.
+    renderMatchesTable(shown, byCode),
     "",
     ...runs.length > 0 ? [note(`"${args.query.trim()}": ${runs.join("; ")}`)] : [],
     note([

@@ -17,6 +17,8 @@
     "scripts/heap-probe.ts",
     // Built by path in scripts/pane-chrome/page.ts.
     "scripts/pane-chrome/fixture.tsx",
+    "scripts/pane-chrome/chat-fixture.tsx",
+    "scripts/pane-chrome/layout-fixture.tsx",
     "scripts/pane-chrome/data-sweep-shot-worker.ts",
     // Built by path in scripts/pane-chrome/sync-poll.ts.
     "scripts/pane-chrome/sync-poll-fixture.ts",
@@ -24,6 +26,14 @@
     // variable that names x64 Bun on Windows on Arm.
     "scripts/windows-desktop-check/check.ts",
     "scripts/windows-desktop-check/responsiveness.ts",
+    // Imported by Bun code the Windows checks run, which knip cannot read, so
+    // every export stays: EXTRACTED_PLUGINS by `bun -e` in
+    // scripts/verify-windows-desktop.ps1 and scripts/verify-windows-update.ps1,
+    // installerFolderScript and writePowerShellScript by the script
+    // scripts/verify-windows-installer-folder.test.ps1 writes.
+    "src/plugins/extracted-plugins.ts",
+    "src/renderers/electrobun/bun/desktop/installer-folder.ts",
+    "src/renderers/electrobun/bun/desktop/windows-script.ts",
     "src/renderers/electrobun/bun/index.ts",
     "src/renderers/electrobun/bun/tui-entry.ts",
     "src/renderers/electrobun/view/main.tsx",
@@ -32,8 +42,9 @@
     "src/renderers/electrobun/view/native-stubs/backend-rpc.ts",
     "src/renderers/browser/main.tsx",
     "src/renderers/share/main.tsx",
-    // Built by path in es2023ArrayMethodsScript (src/renderers/dom/build-assets.ts).
-    "src/renderers/dom/es2023-array-methods.ts"
+    // Built by path in es2023ArrayMethodsScript and WORLD_MAP_DATA_SPECIFIER (src/renderers/dom/build-assets.ts).
+    "src/renderers/dom/es2023-array-methods.ts",
+    "src/plugins/builtin/world-venue-map/natural-earth/index.chunk.ts"
   ],
   "project": [
     "scripts/**/*.ts",
@@ -51,6 +62,7 @@
     "@types/three",
     // Loaded by package name through WEB_BUNDLED_PLUGIN_PACKAGES in src/plugins/web-bundled.ts.
     "gloom-polls",
-    "gloom-prediction-markets"
+    "gloom-prediction-markets",
+    "happy-dom"
   ]
 }

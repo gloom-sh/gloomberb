@@ -1,7 +1,7 @@
 import type { MarketState, Quote } from "../../types/financials";
 import { blendHex, colors, priceColor, type ThemeColors } from "../../theme/colors";
 import { isFiniteNumber } from "../../utils/guards";
-import { canonicalExchange, isKnownExchangeCode, isUsListingExchange, resolveExchangeTimeZone } from "../../utils/exchanges";
+import { canonicalExchange, isKnownExchangeCode, isUsListingExchange, resolveExchangeTimeZone, usIndexPublisherMarket } from "../../utils/exchanges";
 import { quoteTradingDay } from "../quotes/day-range";
 import { awaitingFirstDelayedPrint, isQuoteBeforeLatestSession } from "../quotes/freshness";
 import { delistingLabel, delistingStateLabel } from "../quotes/delisting";
@@ -272,6 +272,9 @@ export function marketChangeColor(change: number | undefined, state?: MarketStat
  */
 export function exchangeShortName(exchangeName?: string, fullExchangeName?: string): string {
   const name = exchangeName || fullExchangeName || "";
+  // An index quoted under its publisher's feed (S&P 500 under SNP) names the market it follows.
+  const market = usIndexPublisherMarket(name);
+  if (market) return market;
   return isKnownExchangeCode(name) ? canonicalExchange(name) : name;
 }
 
@@ -591,6 +594,19 @@ export function getRegularSessionBarClose(quote: Quote | null | undefined): { pr
   if (session) return { price: session.close, sessionDate: session.date ?? null };
   if (state === "PRE" || (state === "PREPRE" && quote.preMarketPrice != null)) return null;
   return { price: quote.price, sessionDate: null };
+}
+
+/**
+ * A headline move read as the regular session's, for a column that says so
+ * (`fn PF`'s Regular %): none for an extended print without a known regular
+ * close, which cannot supply one. On a venue with no extended sessions (LSE,
+ * HKEX, NGX) every price is the regular session's, so a closed line keeps its
+ * move; `portfolio show` printed SHEL:LSE's +1.26% where Regular % read "—".
+ */
+export function regularSessionMove(quote: Quote | null | undefined, change: unknown): number | null {
+  const known = quote && (!quote.marketState || quote.marketState === "REGULAR" || getCompletedRegularSessionDisplay(quote)
+    || !venueHoldsExtendedSession(quote));
+  return known && typeof change === "number" && Number.isFinite(change) ? change : null;
 }
 
 /** Sessions of their own, which a stock venue's hours do not describe. */

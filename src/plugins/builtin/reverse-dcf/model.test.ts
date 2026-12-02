@@ -3,6 +3,8 @@ import { sessionQuotes } from "../../../test-support/test-fixture-session-quotes
 import { balanceSheetRateWanted, listingEnterpriseValue } from "../../../market-data/quotes/listing-enterprise-value";
 import type { FinancialStatement, TickerFinancials } from "../../../types/financials";
 import { matchExchangeResults, type ExchangeResults } from "../../../utils/exchange-results";
+import { todaysRatioPricing } from "../ticker-detail/financials/ratios";
+import { createValuationCurrencyContext } from "../../../time-series/valuation-currency";
 import { DEFAULT_FCF_MARGIN, dcfValue, describeFcfMargin, FORECAST_YEARS, missingInputsNote, pastGrowthBasis, projectReverseDcf, solveImpliedGrowth,
   ttmBaseNote } from "./model";
 
@@ -78,6 +80,22 @@ test("an insurer's or a bank's EV is n/m for it, with no growth rate priced; a c
   expect(adviser.implied).not.toBeNull();
 });
 
+test("a served EV moves by the market cap the views show in place of the one it was measured on, and is N/M at or below zero", () => {
+  // HF Sinclair: a 14,300 EV on a 14,700 cap, beside the 171.37 shares shown x 92.35 = 15,826.
+  const quote = { ...sessionQuotes("DINO", { listingExchangeName: "NYSE" }).regular, price: 92.35, currency: "USD" };
+  const served = (enterpriseValue: number): TickerFinancials => ({ ...financials({ enterpriseValue, marketCap: 14_700, sharesOutstanding: 171.37,
+    marketCapCurrency: "USD", financialCurrency: "USD" }), quote });
+  const read = listingEnterpriseValue(served(14_300));
+  expect(read).toMatchObject({ kind: "value", basis: "served", currency: "USD" });
+  expect(read.kind === "value" ? read.value : NaN).toBeCloseTo(14_300 + 15_826 - 14_700, 0);
+  // Net cash: a 300 EV on that 14,700 cap is below zero at 80, where 171.37 shares are 13,710: N/M, as the screener says it,
+  // and FA's newest column says N/M too rather than reading cap plus net debt in its place.
+  const negative = { ...served(300), quote: { ...quote, price: 80 } };
+  expect(listingEnterpriseValue(negative)).toEqual({ kind: "not-meaningful", reason: "Enterprise value at the market cap shown is not positive" });
+  const ttm = { date: "TTM", currency: "USD", ebitda: 2_000, totalDebt: 5_000, cashAndCashEquivalents: 100, ordinarySharesNumber: 171.37 } as FinancialStatement;
+  expect(todaysRatioPricing(negative, createValuationCurrencyContext(negative), ttm, "2026-12-01")).toMatchObject({ enterpriseValue: "not-meaningful" });
+});
+
 describe("an EV the source withdrew", () => {
   const withdrawn = { enterpriseValue: undefined, unavailableFields: ["enterpriseValue" as const], marketCap: 195_000, freeCashFlow: 5_000,
     financialCurrency: "HKD", marketCapCurrency: "HKD" };
@@ -150,6 +168,37 @@ describe("an EV the source withdrew", () => {
     // Lines short of the leases they hold are not read as borrowings.
     expect(run(halfYears({ longTermDebtAndCapitalLeaseObligation: 1_000, currentDebtAndCapitalLeaseObligation: 640,
       cashCashEquivalentsAndShortTermInvestments: 14_000 })).missing[0]?.needs).toBe("total debt on the 30 Jun 2026 balance sheet");
+  });
+
+  test("a home line of a US GAAP filer bridges as its receipt does: newest sheet, operating leases out, cash with investments", () => {
+    // 9988 on HKEX: rows stating BABA's standard, a lease line only on the older sheet, as Alibaba's interims have none.
+    const homeLine = (sheet: Partial<FinancialStatement>, standard?: "us-gaap") => {
+      const data = halfYears(sheet);
+      const stamp = (rows: FinancialStatement[]) => rows.map((row) => ({ ...row, ...standard ? { accountingStandard: standard } : {} }));
+      data.quarterlyStatements = stamp([{ date: "2025-06-30", currency: "CNY", capitalLeaseObligations: 3_700, totalDebt: 0,
+        cashCashEquivalentsAndShortTermInvestments: 12_000 } as FinancialStatement, { date: "2026-06-30", currency: "CNY", ...sheet } as FinancialStatement]);
+      data.annualStatements = stamp(data.annualStatements);
+      return data;
+    };
+    const sheet = { totalDebt: 1_000, cashCashEquivalentsAndShortTermInvestments: 14_000 };
+    // 195,000 + (1,000 - 14,000) x 1.2 = 179,400: no leases on a US GAAP filer's sheet, whichever listing.
+    expect(listingEnterpriseValue(homeLine(sheet, "us-gaap"))).toMatchObject({ kind: "value", value: 179_400, bridge: { leases: 0, sheetDate: "2026-06-30" } });
+    // Rows stating no standard read as IFRS, and the newest sheet without its lease line is no bridge.
+    expect(listingEnterpriseValue(homeLine(sheet))).toEqual({ kind: "unavailable", needs: "lease liabilities on the 30 Jun 2026 balance sheet" });
+    // Cash alone where an earlier sheet reports cash with investments is a missing line, never the cash total.
+    const cashOnly = homeLine({ totalDebt: 1_000, cashAndCashEquivalents: 9_000 }, "us-gaap");
+    expect(listingEnterpriseValue(cashOnly)).toEqual({ kind: "unavailable", needs: "cash on the 30 Jun 2026 balance sheet" });
+    // An earlier total that is its cash, as for a filer with no short-term investments, makes cash alone the line:
+    // 195,000 + (1,000 - 9,000) x 1.2 = 185,400.
+    cashOnly.quarterlyStatements[0] = { ...cashOnly.quarterlyStatements[0]!, cashAndCashEquivalents: 12_000 };
+    expect(listingEnterpriseValue(cashOnly)).toMatchObject({ kind: "value", value: 185_400, bridge: { cash: 10_800, cashBasis: "cash" } });
+    // Only the sheet before says so: investments on a sheet years back leave cash alone the line, as they say nothing of
+    // today's. Annual rows without cash lines (2024-12-31, 2025-12-31) are no sheet before.
+    const yearsBack = { date: "2022-06-30", currency: "CNY", cashAndCashEquivalents: 5_000, cashCashEquivalentsAndShortTermInvestments: 20_000 } as FinancialStatement;
+    cashOnly.quarterlyStatements = [yearsBack, ...cashOnly.quarterlyStatements];
+    expect(listingEnterpriseValue(cashOnly)).toMatchObject({ kind: "value", value: 185_400, bridge: { cashBasis: "cash" } });
+    cashOnly.quarterlyStatements[1] = { ...cashOnly.quarterlyStatements[1]!, cashAndCashEquivalents: undefined };
+    expect(listingEnterpriseValue(cashOnly)).toEqual({ kind: "unavailable", needs: "cash on the 30 Jun 2026 balance sheet" });
   });
 
   test("refuses a sheet without our close on its date, one that states no currency, and one older than 550 days, saying why", () => {

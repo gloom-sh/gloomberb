@@ -7,6 +7,13 @@
  */
 export type PastedLines = boolean | "list";
 
+/**
+ * The characters a one-line field that reads a pasted list takes, past a
+ * terminal field's stock thousand, which cut a column of 300 terminal codes
+ * (about 5,000 characters) after its 67th line without a word.
+ */
+export const PASTED_LIST_MAX_LENGTH = 20_000;
+
 /** A paste as the one line a field that reads a list takes (`PastedLines`). */
 export function joinPastedLines(text: string, mode: Exclude<PastedLines, false>): string {
   if (mode === "list") return text.replace(/^[\s,]+|[\s,]+$/g, "").replace(/[ \t]*[\t\r\n][\s]*/g, ", ");

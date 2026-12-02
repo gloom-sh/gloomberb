@@ -1,90 +1,127 @@
-import { MISSING_VALUE } from "../../../utils/format";
 import { describe, expect, test } from "bun:test";
-import type { EarningsCalendarReport } from "../../../api-client/earnings";
-import type { SupplyChainPayload, SupplyEntity, SupplyRow } from "../../../api-client/supply-chain";
-import type { GraphPath, GraphPayload } from "../../../api-client/supply-chain-graph";
-import { hopLabel, projectRipple, projectSecondHop, rippleCompanyTickers } from "./model";
+import type { EarningsCalendarQuery, EarningsCalendarReport } from "../../../api-client/earnings";
+import type { SupplyChainPayload, SupplyEntity, SupplyRole, SupplyRow } from "../../../api-client/supply-chain";
+import type { GraphPayload } from "../../../api-client/supply-chain-graph";
+import { loadRipple } from "./client";
+import { projectRipple, projectSecondHop, rippleCompanyListings, rippleListing } from "./model";
 
-const entity = (ticker: string | null, exchange: string | null, aggregate = false): SupplyEntity =>
-  ({ id: ticker ?? "anon", name: ticker ?? "Customer A", ticker, exchange, country: null, kind: "listed", identifiers: {}, anonymous: !ticker, aggregate });
-const customer = (ticker: string | null, exchange: string | null, pct: number, extra: Partial<SupplyRow> = {}): SupplyRow => ({
-  id: `${ticker}:${pct}:${extra.period ?? "2026-03-31"}:${extra.pctBasis ?? "revenue"}`, counterparty: entity(ticker, exchange), reportingEntity: entity("CRUS", "NASDAQ"),
-  role: "customer", direction: "out", pctOfRevenue: pct, pctScope: null, pctBasis: "revenue", usd: null, usdBasis: null, period: "2026-03-31",
-  fiscalYear: "2026", sourceKind: "xbrl", form: "10-K", filedDate: "2026-05-21", asOf: "2026-05-21", confidence: 1, quote: "q",
-  quoteLanguage: null, quoteMatchMode: null, filingUrl: "https://www.sec.gov/x", accession: null, ...extra,
+const entity = (id: string, ticker: string | null, exchange: string | null, extra: Partial<SupplyEntity> = {}): SupplyEntity =>
+  ({ id, name: `${ticker ?? "Customer A"} Inc`, ticker, exchange, country: null, kind: "listed", identifiers: {}, anonymous: !ticker, aggregate: false, ...extra });
+const NVDA = entity("1", "NVDA", "NASDAQ");
+/** A row naming `counterparty` in `role`; a share only where `pct` is given, of the reporter's revenue unless `pctBasis` says otherwise. */
+const row = (counterparty: SupplyEntity, role: SupplyRole, pct: number | null = null, extra: Partial<SupplyRow> = {}): SupplyRow => ({
+  id: `${counterparty.id}:${role}:${pct}`, counterparty, reportingEntity: NVDA, role, direction: role === "supplier" ? "in" : "out",
+  pctOfRevenue: pct, pctScope: null, pctBasis: pct == null ? null : "revenue", usd: null, usdBasis: null, period: "2026-07-26", fiscalYear: "2027",
+  sourceKind: "filing_text", form: "10-Q", filedDate: "2026-08-26", asOf: "2026-08-26", confidence: 0.9, quote: "q", quoteLanguage: null,
+  quoteMatchMode: null, filingUrl: "https://www.sec.gov/x", accession: null, ...extra,
 });
-const chain = (symbol: string, says: SupplyRow[], names: SupplyRow[] = []): SupplyChainPayload => ({ symbol, entity: null, asOf: null, status: "available", says, names,
-  counts: { says: { customer: says.length, supplier: 0, partner: 0, competitor: 0, investee: 0 }, names: { customer: 0, supplier: names.length, partner: 0, competitor: 0, investee: 0 } },
-  access: "preview", lockedRows: 0, totalRows: says.length + names.length, truncated: false, previewRowsPerRole: 3, disclaimer: "d" });
-const report = (symbol: string, date: string): EarningsCalendarReport => ({ symbol, name: symbol, date, timing: "amc", averageMove: 0.025, averageReports: 8 } as EarningsCalendarReport);
+const chain = (holding: SupplyEntity, says: SupplyRow[], names: SupplyRow[] = []): SupplyChainPayload =>
+  ({ symbol: holding.ticker!, entity: holding, says, names, truncated: false, access: "full" } as SupplyChainPayload);
+const report = (symbol: string, date: string, listings?: string[]): EarningsCalendarReport =>
+  ({ symbol, name: `${symbol} report`, date, timing: "amc", averageMove: 0.05, averageReports: 8, ...(listings ? { listings } : {}) } as EarningsCalendarReport);
+const columns = (rows: ReturnType<typeof projectRipple>) => rows.map((entry) => [entry.company, entry.link, entry.pctOfRevenue, entry.revenueOf, entry.date]);
 
-describe("earnings ripple", () => {
-  test("collects uppercase customer tickers across holdings using the displayed revenue-customer filters", () => {
-    const chains = new Map([
-      ["CRUS", chain("CRUS", [
-        customer("aapl", "NASDAQ", 91), customer("AAPL", "NASDAQ", 83, { period: "2025-03-31" }),
-        customer("2317", "TWSE", 39), customer("MSFT", "NASDAQ", 40, { pctBasis: "receivables" }),
-        customer(null, null, 96), { ...customer("WMT", "NYSE", 12), counterparty: entity("WMT", "NYSE", true) },
-        customer("NVDA", "NASDAQ", 10, { role: "supplier" }), customer("AVGO", "NASDAQ", 10, { pctOfRevenue: null }),
-        customer("crus", "NASDAQ", 10),
-      ])],
-      ["qrvo", chain("QRVO", [customer("AAPL", "XNAS", 50), customer("arm", "NASDAQ", 12), customer("QRVO", "NASDAQ", 10)])],
-    ]);
-    expect(rippleCompanyTickers(chains).sort()).toEqual(["AAPL", "ARM"]);
+describe("earnings ripple direct links", () => {
+  test("listings are matched with their venue, never as a bare code", () => {
+    expect([rippleListing("NVDA"), rippleListing("nvda", "NASDAQ"), rippleListing("AMVOY", "OTC"), rippleListing("700:HKEX"), rippleListing("0700.HK"),
+      rippleListing("700", "HKEX"), rippleListing("2330", "TWSE"), rippleListing("2317", null), rippleListing(null, "NYSE")])
+      .toEqual(["NVDA", "NVDA", "AMVOY", "0700:HKEX", "0700:HKEX", "0700:HKEX", "2330:TWSE", null, null]);
   });
 
-  test("shows a customer's average move only once ERN would, with enough reports behind it", () => {
-    const rows = projectRipple(new Map([["CRUS", chain("CRUS", [customer("AAPL", "NASDAQ", 91), customer("ARM", "NASDAQ", 12)])]]),
-      [report("AAPL", "2026-10-29"), { ...report("ARM", "2026-10-30"), averageReports: 2 }]);
-    expect(rows.map((row) => [row.company, row.averageMove])).toEqual([["AAPL", 0.025], ["ARM", null]]);
-  });
-
-  test("keeps listed US revenue customers and suppliers that report, one per company, with the holding's own report date", () => {
-    const rows = projectRipple(new Map([
-      ["CRUS", chain("CRUS", [
-        customer("AAPL", "NASDAQ", 83, { period: "2025-03-31" }), customer("AAPL", "NASDAQ", 91),
-        customer("2317", "TWSE", 39, { pctBasis: "revenue" }), customer("MSFT", "NASDAQ", 40, { pctBasis: "receivables" }),
-        customer(null, null, 96), { ...customer("WMT", "NYSE", 12), counterparty: entity("WMT", "NYSE", true) },
-      ])],
-      ["QRVO", chain("QRVO", [customer("AAPL", "XNAS", 50)])],
-      // Suppliers come from their own filings naming the holding; the share is of the supplier's revenue.
-      ["AAPL", chain("AAPL", [], [customer("CRUS", "NASDAQ", 91, { role: "supplier", direction: "in" }),
-        customer("PLTK", "NASDAQ", 56, { role: "supplier", direction: "in", pctBasis: "receivables" })])],
-    ]), [report("AAPL", "2026-10-29"), report("AAPL", "2027-01-28"), report("CRUS", "2026-11-03"), report("2317", "2026-10-20"),
-      report("MSFT", "2026-11-04"), report("WMT", "2026-11-19"), report("PLTK", "2026-11-05")]);
-    expect(rows.map((row) => [row.holding, row.link, row.company, row.pctOfRevenue, row.date, row.holdingDate])).toEqual([
-      ["CRUS", "customer", "AAPL", 91, "2026-10-29", "2026-11-03"], ["QRVO", "customer", "AAPL", 50, "2026-10-29", null],
-      ["AAPL", "supplier", "CRUS", 91, "2026-11-03", "2026-10-29"],
+  test("lists every listed customer, supplier and partner that reports, with or without a revenue share", () => {
+    const rows = projectRipple(new Map([["NVDA", chain(NVDA, [
+      row(entity("5", "AMZN", "NASDAQ"), "customer"),
+      row(entity("9", "MU", "NASDAQ"), "supplier"),
+      row(entity("6", "META", "NASDAQ"), "partner"),
+      row(entity("12", "AMD", "NASDAQ"), "competitor"),
+      row(entity("19", "INTC", "NASDAQ"), "investee"),
+      row(entity("a", null, null), "customer", 16),
+      row(entity("b", "EMEA", null, { aggregate: true }), "customer", 30),
+    ], [
+      // The supplier's filing: the share is of its own revenue.
+      row(entity("930", "FORM", "NASDAQ"), "supplier", 12.8, { reportingEntity: entity("930", "FORM", "NASDAQ") }),
+    ])]]), ["AMZN", "MU", "META", "AMD", "INTC", "FORM", "EMEA"].map((symbol) => report(symbol, "2026-12-10")).concat(report("NVDA", "2027-02-25")));
+    // Same day: a disclosed share first, then customers, suppliers and partners.
+    expect(columns(rows)).toEqual([
+      ["FORM", "supplier", 12.8, "FORM", "2026-12-10"], ["AMZN", "customer", null, null, "2026-12-10"],
+      ["MU", "supplier", null, null, "2026-12-10"], ["META", "partner", null, null, "2026-12-10"],
     ]);
   });
 
-  test("two hops: keeps the route and each hop's share, and drops anyone already one hop away", () => {
-    const nodes = [entity("NVDA", "NASDAQ"), entity("TSM", "NYSE"), entity("ASML", "NASDAQ"), entity("MSFT", "NASDAQ"), entity("SMCI", "NASDAQ"),
-      entity("2317", "TWSE"), entity("AMAT", "NASDAQ")];
-    const id = (ticker: string) => nodes.findIndex((node) => node.ticker === ticker);
-    // Each link's primary evidence: the reporting company's own share of revenue, or none.
-    const link = (from: string, to: string, reporter: string, pct: number | null) => ({ id: `${from}>${to}`, from: from, to, relationship: "commerce" as const,
-      primaryEvidenceId: `${from}>${to}:e`, confidence: 0.9, weight: 0.5,
-      evidence: [{ id: `${from}>${to}:e`, reporter: nodes[id(reporter)]!, pctOfRevenue: pct, pctBasis: pct == null ? null : "revenue", pctScope: null }] });
-    const links = [link("TSM", "NVDA", "TSM", 22), link("ASML", "TSM", "ASML", 29), link("SMCI", "TSM", "SMCI", 5), link("NVDA", "MSFT", "NVDA", 19),
-      link("MSFT", "2317", "MSFT", 8), link("MSFT", "ASML", "MSFT", 3), link("MSFT", "AMAT", "MSFT", null)];
-    const path = (tickers: string[], score: number, exposure: GraphPath["exposure"] = null): GraphPath => ({ id: tickers.join("|"), nodeIds: tickers, hops: tickers.length - 1, score, confidence: 0.8, exposure,
-      linkIds: tickers.slice(1).map((ticker, index) => links.find((entry) => [entry.from, entry.to].sort().join() === [tickers[index]!, ticker].sort().join())!.id) });
-    const reach = (direction: "upstream" | "downstream", tickers: string[], score = 0.5, exposure: GraphPath["exposure"] = null) =>
-      ({ entityId: tickers.at(-1)!, direction, hops: tickers.length - 1, bestPath: path(tickers, score, exposure), shortestPath: path(tickers, score, exposure) });
-    const graph = { symbol: "NVDA", entity: nodes[0]!, nodes: nodes.map((node) => ({ ...node, id: node.ticker! })), links, access: "full",
-      upstream: [reach("upstream", ["NVDA", "TSM"]), reach("upstream", ["NVDA", "TSM", "ASML"], 0.4, { pct: 6.38, basis: "revenue", period: "2026", denominatorEntityId: "TSM", estimated: true }),
-        reach("upstream", ["NVDA", "TSM", "SMCI"])],
-      downstream: [reach("downstream", ["NVDA", "MSFT"]), reach("downstream", ["NVDA", "MSFT", "2317"]), reach("downstream", ["NVDA", "MSFT", "ASML"], 0.1),
-        reach("downstream", ["NVDA", "MSFT", "AMAT"])],
-      related: [], paths: [] } as unknown as GraphPayload;
-    // SMCI is already a direct customer in NVDA's own disclosures.
-    const chains = new Map([["NVDA", chain("NVDA", [customer("SMCI", "NASDAQ", 9)])]]);
+  test("a listing abroad shows where the calendar dates its own report, under any line of its company", () => {
+    const chains = new Map([["NVDA", chain(NVDA, [], [
+      row(entity("106180", "700", "HKEX"), "customer"),
+      row(entity("40", "0939", "HKEX"), "partner"),
+      row(entity("8010", "2317", "TWSE"), "supplier"),
+    ])]]);
+    expect(rippleCompanyListings(chains).sort()).toEqual(["0700:HKEX", "0939:HKEX", "2317:TWSE"]);
+    const rows = projectRipple(chains, [report("0700:HKEX", "2026-12-03"), report("601939:SSE", "2026-12-04", ["601939:SSE", "0939:HKEX"])]);
+    expect(columns(rows)).toEqual([["0700:HKEX", "customer", null, null, "2026-12-03"], ["0939:HKEX", "partner", null, null, "2026-12-04"]]);
+  });
+
+  test("a bare code or another venue's same code never dates a listing", () => {
+    const chains = new Map([["NVDA", chain(NVDA, [row(entity("8010", "2317", "TWSE"), "supplier"), row(entity("77", "2317", null), "supplier")])]]);
+    expect(rippleCompanyListings(chains)).toEqual(["2317:TWSE"]);
+    expect(projectRipple(chains, [report("2317", "2026-12-03"), report("2317:HKEX", "2026-12-04", ["2317:HKEX"])])).toEqual([]);
+  });
+
+  test("one row per company: roles, sources and duplicate ids merge, and the holding's own lines stay out", () => {
+    const TSM = entity("6908", "TSM", "NYSE");
+    const rows = projectRipple(new Map([["NVDA", chain(NVDA, [
+      row(entity("9", "MU", "NASDAQ"), "partner"),
+      row(entity("9", "MU", "NASDAQ"), "supplier"),
+      // The same issuer filed under a second id.
+      row(entity("9001", "MU", "NASDAQ"), "supplier", 8, { period: "2026-08-28", reportingEntity: entity("9001", "MU", "NASDAQ") }),
+      // Two lines of one company that the calendar dates by one report.
+      row(entity("40", "0939", "HKEX"), "customer"),
+      row(entity("41", "601939", "SSE"), "partner"),
+      // The holding under another listing.
+      row(entity("1", "NVD", "XETRA"), "partner"),
+      // TSMC's New York line is the 2330:TWSE holding itself.
+    ])], ["2330:TWSE", chain(entity("6908", "2330", "TWSE"), [], [row(TSM, "customer"), row(NVDA, "customer")])]]),
+    [report("MU", "2026-12-17"), report("TSM", "2027-01-15"), report("NVD:XETRA", "2026-12-01"), report("NVDA", "2026-12-20"),
+      report("601939:SSE", "2026-12-04", ["601939:SSE", "0939:HKEX"])]);
+    expect(rows.map((entry) => [entry.holding, entry.company, entry.link, entry.pctOfRevenue, entry.holdingDate])).toEqual([
+      ["NVDA", "601939:SSE", "customer", null, "2026-12-20"], ["NVDA", "MU", "supplier", 8, "2026-12-20"], ["2330:TWSE", "NVDA", "customer", null, null],
+    ]);
+  });
+
+  test("a share whose year was never recorded is older than any dated one and reads as its quarter alone", () => {
+    const MU = entity("9", "MU", "NASDAQ");
+    const call = row(MU, "supplier", 12, { period: "null-Q4", sourceKind: "call", reportingEntity: MU });
+    const shares = (rows: SupplyRow[]) => projectRipple(new Map([["NVDA", chain(NVDA, rows)]]), [report("MU", "2026-12-17")])
+      .map((entry) => [entry.pctOfRevenue, entry.period]);
+    expect(shares([call, row(MU, "supplier", 8, { period: "2026-08-28", reportingEntity: MU })])).toEqual([[8, "2026-08-28"]]);
+    expect(shares([call])).toEqual([[12, "Q4"]]);
+  });
+
+  test("two hops leave out every company one hop away, by listing and by its company's report", () => {
+    const nodes = [NVDA, entity("6908", "TSM", "NYSE"), entity("57", "KLAC", "NASDAQ"), entity("6", "META", "NASDAQ"), entity("41", "601939", "SSE")];
+    const link = (from: string, to: string) => ({ id: `${from}>${to}`, from, to, relationship: "commerce", primaryEvidenceId: "e", confidence: 0.9, weight: 0.5,
+      evidence: [{ id: "e", reporter: NVDA, pctOfRevenue: null, pctBasis: null, pctScope: null }] });
+    const reach = (ids: string[]) => {
+      const path = { id: ids.join("|"), nodeIds: ids, linkIds: ids.slice(1).map((id, index) => `${ids[index]}>${id}`), hops: ids.length - 1, score: 0.5, confidence: 0.8, exposure: null };
+      return { entityId: ids.at(-1)!, direction: "upstream", hops: ids.length - 1, bestPath: path, shortestPath: path };
+    };
+    const graph = { symbol: "NVDA", entity: NVDA, nodes, links: [link("1", "6908"), link("6908", "57"), link("6908", "6"), link("6908", "41")], access: "full",
+      upstream: [reach(["1", "6908"]), reach(["1", "6908", "57"]), reach(["1", "6908", "6"]), reach(["1", "6908", "41"])], downstream: [], related: [], paths: [] } as unknown as GraphPayload;
+    // META is a direct partner; 0939:HKEX is a direct customer whose company also lists 601939:SSE.
+    const chains = new Map([["NVDA", chain(NVDA, [row(entity("6", "META", "NASDAQ"), "partner"), row(entity("40", "0939", "HKEX"), "customer")])]]);
     const rows = projectSecondHop(chains, new Map([["NVDA", graph]]),
-      ["TSM", "ASML", "SMCI", "MSFT", "2317", "AMAT"].map((symbol) => report(symbol, "2026-10-20")).concat(report("NVDA", "2026-11-19")));
-    expect(rows.map((row) => [row.company, row.link, row.via, row.hops.map(hopLabel).join(" › "), row.exposure, row.holdingDate])).toEqual([
-      ["AMAT", "customer", "MSFT", `19% of NVDA › ${MISSING_VALUE}`, null, "2026-11-19"],
-      ["ASML", "supplier", "TSM", "22% of TSM › 29% of ASML", "6.38% est. of TSM revenue", "2026-11-19"],
-    ]);
+      [report("KLAC", "2027-01-20"), report("META", "2027-01-28"), report("601939:SSE", "2026-12-04", ["601939:SSE", "0939:HKEX"])]);
+    expect(rows.map((entry) => [entry.company, entry.via, entry.link])).toEqual([["KLAC", "TSM", "supplier"]]);
+  });
+
+  test("the calendar is asked for markets abroad only when a listing abroad is named", async () => {
+    const queries: EarningsCalendarQuery[] = [];
+    const chains: Record<string, SupplyChainPayload> = {
+      AAPL: chain(entity("2", "AAPL", "NASDAQ"), [], [row(entity("1277", "CRUS", "NASDAQ"), "supplier", 91)]),
+      "0700:HKEX": chain(entity("106180", "0700", "HKEX"), [], [row(entity("277", "SE", "NYSE"), "customer")]),
+    };
+    const sources = { supplyChain: async (symbol: string) => chains[symbol]!,
+      calendar: async (query: EarningsCalendarQuery) => { queries.push(query); return { asOf: "2026-11-30", from: query.from, to: query.to, reports: [] }; } };
+    await loadRipple(["AAPL"], sources, new Date("2026-11-30T15:00:00Z"));
+    await loadRipple(["0700:HKEX"], sources, new Date("2026-11-30T15:00:00Z"));
+    expect(queries.map((query) => [query.symbols, query.markets])).toEqual([[["AAPL", "CRUS"], undefined], [["0700:HKEX", "SE"], "all"]]);
   });
 });

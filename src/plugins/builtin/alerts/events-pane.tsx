@@ -16,6 +16,7 @@ import { useCloudSyncStatus } from "../../../sync/react";
 import { usePluginAppActions, usePluginConfigState, usePluginState } from "../../runtime";
 import {
   CALENDAR_ALERTS_KEY,
+  DISCLOSURE_ALERTS_KEY,
   EVENT_ALERTS_KEY,
   IPO_ALERTS_KEY,
   IV_LEVEL_ALERTS_KEY,
@@ -43,6 +44,10 @@ import { alertTarget, alertViewHints, eventRuleSubject, useOpenAlertTarget } fro
 import { FIRED_LOG_KEY } from "./fired-log";
 import { withAlertChange } from "./alert-log";
 import { IV_LEVEL_DELIVERY } from "./research-builder";
+import { AlertStarterButtons } from "./starter-buttons";
+import { useAlertRowSelection } from "./focus";
+import { eventRuleNextLevel } from "./next-level";
+import { openPluginCommandForm } from "../../../ui/context-menu";
 
 const columnsFor = (width: number, lastCheck: boolean, waiting: RuleState | null): DataTableColumn[] => [
   { id: "kind", label: "Event", width: 15, align: "left" },
@@ -60,13 +65,25 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   const readerZone = readerTimeZone(useAppConfig().timezone);
   const [catalystStatus] = usePluginConfigState<string>(CATALYST_POLL_STATUS, "Catalyst alerts check every five minutes while the app is open");
   const [json, setJson] = usePluginConfigState<string>(EVENT_ALERTS_KEY, "[]");
-  // IV levels, calendar events and IPOs are kept in their own lists, which released versions never read.
+  // IV levels, calendar events, IPOs and disclosures are kept in their own lists, which released versions never read.
   const [ivJson, setIvJson] = usePluginConfigState<string>(IV_LEVEL_ALERTS_KEY, "[]");
   const [calendarJson, setCalendarJson] = usePluginConfigState<string>(CALENDAR_ALERTS_KEY, "[]");
   const [ipoJson, setIpoJson] = usePluginConfigState<string>(IPO_ALERTS_KEY, "[]");
+  const [disclosureJson, setDisclosureJson] = usePluginConfigState<string>(DISCLOSURE_ALERTS_KEY, "[]");
   const { rules, error } = useMemo(
-    () => readEventAlertStores((key) => key === IV_LEVEL_ALERTS_KEY ? ivJson : key === CALENDAR_ALERTS_KEY ? calendarJson : key === IPO_ALERTS_KEY ? ipoJson : json),
-    [json, ivJson, calendarJson, ipoJson],
+    () =>
+      readEventAlertStores((key) =>
+        key === IV_LEVEL_ALERTS_KEY
+          ? ivJson
+          : key === CALENDAR_ALERTS_KEY
+            ? calendarJson
+            : key === IPO_ALERTS_KEY
+              ? ipoJson
+              : key === DISCLOSURE_ALERTS_KEY
+                ? disclosureJson
+                : json,
+      ),
+    [json, ivJson, calendarJson, ipoJson, disclosureJson],
   );
   // Their readings stay on this device.
   const [savedChecks] = usePluginState<unknown>(IV_LEVEL_CHECKS_KEY, {});
@@ -77,15 +94,23 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
   const updateRules = useCallback(
     (rule: EventAlertRule, update: (rules: EventAlertRule[]) => EventAlertRule[]) => {
       const key = eventAlertStoreKey(rule);
-      (key === IV_LEVEL_ALERTS_KEY ? setIvJson : key === CALENDAR_ALERTS_KEY ? setCalendarJson : key === IPO_ALERTS_KEY ? setIpoJson : setJson)((current) => updateEventAlerts(current, update));
+      (key === IV_LEVEL_ALERTS_KEY
+        ? setIvJson
+        : key === CALENDAR_ALERTS_KEY
+          ? setCalendarJson
+          : key === IPO_ALERTS_KEY
+            ? setIpoJson
+            : key === DISCLOSURE_ALERTS_KEY
+              ? setDisclosureJson
+              : setJson)((current) => updateEventAlerts(current, update));
     },
-    [setJson, setIvJson, setCalendarJson, setIpoJson],
+    [setJson, setIvJson, setCalendarJson, setIpoJson, setDisclosureJson],
   );
   const [selected, setSelected] = useState(0);
   const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "created", direction: "desc" });
   const sync = useCloudSyncStatus();
   const dialog = useDialog();
-  const { openPluginCommandWorkflow } = usePluginAppActions();
+  const { openPluginCommandWorkflow, notify } = usePluginAppActions();
   const items = useMemo(
     () =>
       [...rules].sort((a, b) => {
@@ -103,9 +128,17 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
       }),
     [rules, sort],
   );
+  // An alert opened from its notification selects its rule, and a rule added above the selection leaves it on its rule.
+  const itemIds = useMemo(() => items.map((rule) => rule.id), [items]);
+  useAlertRowSelection("events", itemIds, selected, setSelected);
   const selectedRule = items[Math.min(selected, Math.max(0, items.length - 1))];
   const now = Date.now();
   const selectedFired = !!selectedRule && ruleState(selectedRule, now) === "Alerted";
+  // An IV level that went off offers its next level: the form on its symbol, measure and direction, the level to type.
+  const nextLevel = useMemo(() => selectedFired && selectedRule ? eventRuleNextLevel(selectedRule) : null, [selectedFired, selectedRule]);
+  const setNextLevel = useCallback(() => {
+    if (nextLevel) openPluginCommandForm(nextLevel.commandId, nextLevel.values, { notify }, nextLevel.focus);
+  }, [nextLevel, notify]);
   // Research rules keep a dated observation in the Cloud; show its value and percentile.
   const access = usePlanAccess();
   // A saved session counts before its account has loaded, so a signed-in start does not flash "Needs sign-in".
@@ -192,6 +225,11 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
         { id: "sync", parts: [{ text: status, tone: error || sync.error ? "warning" : "muted" }] },
       ],
       hints: [
+        // What a rule that went off is for comes first, so a narrow pane keeps it in sight.
+        ...(selectedFired
+          ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: () => rearm(selectedRule) }]
+          : []),
+        ...(nextLevel ? [{ id: "next-level", key: "n", label: "ext level", title: "Next level", onPress: setNextLevel }] : []),
         { id: "add", key: "a", label: "dd event", onPress: add, disabled: !!error },
         ...alertViewHints(selectedTarget, openTarget),
         {
@@ -209,12 +247,9 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
           onPress: () => void remove(),
           disabled: !selectedRule,
         },
-        ...(selectedFired
-          ? [{ id: "rearm", key: "m", label: "re-arm", title: "Re-arm", onPress: () => rearm(selectedRule) }]
-          : []),
       ],
     }),
-    [status, error, selectedRule, selectedFired, selectedTarget, checks, width, add, toggle, rearm, remove, openTarget],
+    [status, error, selectedRule, selectedFired, selectedTarget, checks, width, add, toggle, rearm, remove, openTarget, nextLevel, setNextLevel],
   );
   return (
     <DataTableView<EventAlertRule, DataTableColumn>
@@ -273,7 +308,11 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
           empty
           emptyTitle="No event alerts"
           emptyMessage="Follow earnings and CPI or FOMC dates, filings, news, IV levels, members, funds or market moves."
-          actions={<Button label="Add event alert" compact onPress={add} />}
+          actions={<>
+            <Button label="Add event alert" compact onPress={add} />
+            {/* A few US companies the user holds or watches, each opening the form on its earnings results. */}
+            <AlertStarterButtons kind="earnings" />
+          </>}
         />
       )}
     />

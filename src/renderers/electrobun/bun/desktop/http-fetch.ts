@@ -46,7 +46,7 @@ export async function handleHttpFetch(
   payload: DesktopBackendRequestPayload<"http.fetch">,
 ): Promise<HttpProxyResponseEnvelope> {
   const url = requireProxyableUrl(payload.url, "http.fetch");
-  const { method, headers, body, redirect, timeoutMs } = readRequestInit(payload.init);
+  const { method, headers, body, redirect, timeoutMs, freshConnection } = readRequestInit(payload.init);
 
   const startedAt = performance.now();
   let response: Response;
@@ -57,6 +57,8 @@ export async function handleHttpFetch(
       body,
       redirect,
       signal: timeoutMs && timeoutMs <= 120_000 ? AbortSignal.timeout(timeoutMs) : undefined,
+      // Bun opens a new connection for it instead of reusing a pooled one.
+      ...(freshConnection ? { keepalive: false } : {}),
     });
   } catch (error) {
     reportCloudRequest(url, method, performance.now() - startedAt, false, error);

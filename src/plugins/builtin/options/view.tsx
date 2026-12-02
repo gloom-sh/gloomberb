@@ -8,15 +8,15 @@ import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../utils/f
 import { formatShortDate } from "../../../utils/datetime-format";
 import { formatMarketPrice, formatSignedMarketPrice, liveQuoteFormatOptions } from "../../../market-data/market/format";
 import { getRegularSessionDisplay } from "../../../market-data/market/status";
-import { chainOptionContract, formatExpDate, formatStrikeLabel, optionContractName, resolveOptionsTarget } from "../../../utils/options";
+import { chainOptionContract, defaultOptionsChainRequest, formatExpDate, formatStrikeLabel, optionContractName, optionsListingAbroad, resolveOptionsTarget } from "../../../utils/options";
 import {
   expiryIsoDate, findListedExpiry, formatDaysToExpiry, isLiveOptionExpiry, missingExpiryMessage, missingExpiryText, optionExpiryVenue,
-  readOptionExpiration,
+  readOptionExpiration, settlementStampTime,
 } from "../../../utils/option-expiry";
 import { canonicalTickerKey, displayTickerKey } from "../../../utils/exchanges";
 import {
-  COIN_OPTIONS_HINT, coinOptionsAlternativesText, isCoinWithoutOptions, isOptionsUnavailableError, listedOptionsAlternative,
-  optionsUnavailableDetails, optionsUnavailableHint, optionsUnavailableTitle,
+  COIN_OPTIONS_HINT, coinOptionsAlternativesText, coinOptionsExchange, isCoinWithoutOptions, isOptionsUnavailableError, listedOptionsAlternative,
+  optionsListingCoverageTitle, optionsUnavailableDetails, optionsUnavailableHint, optionsUnavailableTitle,
 } from "../../../market-data/options-alternatives";
 import { useChartQueries, useOptionsQuery, useResolvedEntryValue, useTickerFinancials } from "../../../market-data/hooks";
 import { savedCopyEntryAt } from "../../../market-data/coordinator";
@@ -37,7 +37,7 @@ import {
   type DataTableVisibleRange,
 } from "../../../components";
 import { createDataTableCsv } from "../../../components/data-table/export";
-import { statGridWithin } from "../../../components/ui/stat-grid";
+import { statDetailFits, statGridWithin } from "../../../components/ui/stat-grid";
 import { useShortcut } from "../../../react/input";
 import { useOptionalDialog, type AlertContext } from "../../../ui/dialog";
 import { useLiveQuoteEntries, useQuoteUpdates } from "../../../state/hooks/quote-streaming";
@@ -50,7 +50,7 @@ import type { OptionContract } from "../../../types/financials";
 import { OPTIONS_CALCULATOR_TEMPLATE_ID } from "../options-calculator/model";
 import { buildChainCalcParams, resolveCalcSide } from "./calc-seed";
 import { useOptionsCatalogue } from "./expiry-catalogue";
-import { calculateOptionGreeks, calculateOptionsSummary, IV_FILLED_DETAIL, IV_FILLED_NOTE, IV_FILLED_SHORT, solveChainVolatilities, type OptionsSummary } from "./analytics";
+import { calculateOptionGreeks, calculateOptionsSummary, IV_FILLED_DETAIL, IV_FILLED_NOTE, IV_FILLED_SHORT, IV_UNSOLVED_NOTE, IV_UNSOLVED_SHORT, solveChainVolatilities, type OptionsSummary } from "./analytics";
 import {
   DEFAULT_OPTION_FIELD_IDS,
   OPTION_FIELD_DEFS,
@@ -109,6 +109,7 @@ import {
   strikeWindowValue,
 } from "./strike-window";
 import { logFailure } from "../../../utils/log-failure";
+import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
 
 /** The summary strip and analytics recompute from live quotes at most this often. */
 const OPTIONS_SUMMARY_THROTTLE_MS = 1_000;
@@ -190,8 +191,13 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
   const skew = points(enrichment?.skew25);
   const slope = points(enrichment?.termSlope);
   const slopeAnnualized = enrichment?.termSlopeAnnualized === true;
-  // The selected expiry is the active choice in the bar above, so the slope names only the one it runs to.
-  const slopeTo = enrichment?.neighbourExpiration == null ? undefined : `to ${formatExpDate(enrichment.neighbourExpiration)}`;
+  // The selected expiry is the active choice in the bar above, so the slope names only the one it runs to:
+  // the later expiry's IV less the selected one's. The year goes first where both share it.
+  const neighbour = enrichment?.neighbourExpiration ?? null;
+  const slopeTo = neighbour == null ? undefined : `to ${formatExpDate(neighbour)}`;
+  const sameYear = neighbour != null && enrichment != null
+    && new Date(neighbour * 1000).getUTCFullYear() === new Date(enrichment.expiration * 1000).getUTCFullYear();
+  const slopeToShort = sameYear && slopeTo ? [slopeTo.replace(/ '\d{2}$/, "")] : undefined;
   // A blank flow figure says why. A contract sent without a count leaves its total unknown, not zero;
   // with every contract counted, a blank ratio has no calls to divide by.
   const uncounted = (count: number, what: string, short: string): Pick<StatItem, "detail" | "detailVariants"> =>
@@ -212,12 +218,32 @@ function optionsSummaryItems({ spot, summary, enrichment, currency, ivRank }: {
     }] : []),
     { id: "straddle", label: "Straddle", ...move(enrichment?.expectedMove.straddle, enrichment?.expectedMove.straddlePercent) },
     { id: "sigma", label: "1σ fit", ...move(enrichment?.expectedMove.sigma, enrichment?.expectedMove.sigmaPercent) },
-    { id: "skew", label: "Skew", value: skew == null ? MISSING_VALUE : `${skew} pp`, detail: "25d P-C" },
-    { id: "slope", label: "Slope", value: slope == null ? MISSING_VALUE : `${slope} ${slopeAnnualized ? "pp/y" : "pp"}`, detail: slopeTo },
+    // Their signs read only with the detail (put less call; to the later expiry): see readableFigures.
+    { id: "skew", label: "Skew", value: skew == null ? MISSING_VALUE : `${skew} pp`, detail: "25d P-C", detailVariants: ["P-C"] },
+    { id: "slope", label: "Slope", value: slope == null ? MISSING_VALUE : `${slope} ${slopeAnnualized ? "pp/y" : "pp"}`,
+      detail: slopeTo, detailVariants: slopeToShort },
     { id: "volume", label: "Volume", value: summary?.expirationVolume == null ? MISSING_VALUE : formatCompact(summary.expirationVolume, { fixedDecimals: true }),
       ...volumeBlank },
     { id: "pc-volume", label: "P/C vol", value: formatRatio(summary?.putCallVolumeRatio), ...putCallVolumeBlank },
     { id: "pc-oi", label: "P/C OI", value: formatRatio(summary?.putCallOpenInterestRatio), ...putCallOpenInterestBlank },
+  ];
+}
+
+/** The figures whose sign reads only with their detail: the skew's put less call, the slope's later expiry. */
+const READ_WITH_DETAIL = new Set(["skew", "slope"]);
+
+/**
+ * The figures as the band lays them out at `columns`: one whose sign reads
+ * only with its detail, where no form of the detail fits beside it in a cell,
+ * takes a whole row after the other figures rather than show a bare sign.
+ */
+function readableFigures(figures: StatItem[], statItems: StatItem[], width: number, columns: number): StatItem[] {
+  const whole = new Set(figures.filter((item) => READ_WITH_DETAIL.has(item.id ?? "") && item.value !== MISSING_VALUE
+    && !statDetailFits(statItems, width, columns, item)).map((item) => item.id));
+  if (whole.size === 0) return figures;
+  return [
+    ...figures.filter((item) => !whole.has(item.id)),
+    ...figures.filter((item) => whole.has(item.id)).map((item) => ({ ...item, wide: true })),
   ];
 }
 
@@ -253,8 +279,11 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const isOpt = target?.isOptionTicker ?? false;
   const parsed = target?.parsedOption ?? null;
   const effectiveTicker = target?.effectiveTicker ?? "";
-  const ivRank = useIvRank(showIvRank ? effectiveTicker : null);
-  const effectiveExchange = target?.effectiveExchange ?? "";
+  const venue = target?.effectiveExchange ?? "";
+  const abroad = optionsListingAbroad(target, financials?.quote?.listingExchangeName || financials?.quote?.exchangeName);
+  const effectiveExchange = abroad ?? venue;
+  const coverageTitle = abroad ? optionsListingCoverageTitle(effectiveTicker, abroad) : null;
+  const ivRank = useIvRank(showIvRank && !abroad ? effectiveTicker : null);
   const selectionTargetKey = `${ticker?.metadata.ticker ?? ""}|${target?.cacheKey ?? ""}`;
   const underlyingQuoteTarget = isOpt
     ? effectiveTicker ? { symbol: effectiveTicker, exchange: effectiveExchange, route: "provider" as const } : null
@@ -270,17 +299,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const spot = underlyingStale ? undefined : underlying?.quote?.price;
   const dividendYield = underlying?.fundamentals?.dividendYield;
   const instrument = target?.instrument ?? null;
-  const baseRequest = target
-    ? {
-      instrument: {
-        symbol: effectiveTicker,
-        exchange: effectiveExchange,
-        brokerId: instrument?.brokerId,
-        brokerInstanceId: instrument?.brokerInstanceId,
-        instrument,
-      },
-    }
-    : null;
+  // The read the research pane asks too before it offers an index's Options tab: one request answers both.
+  const baseRequest = target && !abroad ? defaultOptionsChainRequest(target) : null;
   const dailyHistoryRequest: ChartRequest | null = baseRequest
     ? { instrument: baseRequest.instrument, bufferRange: "1Y", granularity: "resolution", resolution: "1d" } : null;
   const historyEntries = useChartQueries(dailyHistoryRequest ? [dailyHistoryRequest] : []);
@@ -421,13 +441,13 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       ? "Failed to load options" : null);
   // Nothing lists a chain here for the instrument (a spot FX pair, a future, a coin other than BTC and ETH): the body
   // says what is not served and what to read instead. No plan changes it, so it is no error and offers no upgrade.
-  const unserved = !chain && !!error && isOptionsUnavailableError(error);
+  const unserved = !!abroad || (!chain && !!error && isOptionsUnavailableError(error));
   // `fn OMON EUR/USD` fails with the same answer, and the commands that read the alternative.
   useRemoteUiNode(unserved && effectiveTicker ? {
     role: "report-failure",
     label: "Options not served",
     getMetadata: () => ({
-      message: optionsUnavailableTitle(effectiveTicker, effectiveExchange),
+      message: coverageTitle ?? optionsUnavailableTitle(effectiveTicker, effectiveExchange),
       details: isCoinWithoutOptions(effectiveTicker) ? coinOptionsAlternativesText("fn OMON")
         : optionsUnavailableDetails(effectiveTicker, (symbol) => `gloom fn OMON ${symbol}`, effectiveExchange),
     }),
@@ -498,11 +518,24 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   const chainAsOfMs = asOfChain?.asOf ? Date.parse(asOfChain.asOf) : Number.NaN;
   const expiry = selectedExpiration == null ? null : optionExpiryFacts(selectedExpiration, now, expiryVenue);
   const expiryDays = selectedExpiration == null ? "" : formatDaysToExpiry(selectedExpiration, now, expiryVenue);
+  // An expiry that settles at a stated time (a coin's, 08:00 UTC on any day) names it wherever its day is shown.
+  const expirySettles = selectedExpiration == null ? null : settlementStampTime(selectedExpiration);
   useRemoteUiNode(expiry && chain && !expirationUnavailable ? {
     role: "report-notice",
     label: "Expiry",
-    getMetadata: () => ({ text: `Expiry ${expiry.date} (${expiryDays})`, key: "expiry", value: expiry }),
+    getMetadata: () => ({ text: `Expiry ${expiry.date}${expirySettles ? ` ${expirySettles}` : ""} (${expiryDays})`, key: "expiry", value: expiry }),
   } : null);
+  // A coin's chain is an exchange's own (BTC-USD's and ETH-USD's are Deribit's), which the pane and its report name.
+  const optionsExchange = effectiveTicker ? coinOptionsExchange(effectiveTicker) : null;
+  useRemoteUiNode(optionsExchange && chain ? {
+    role: "report-notice",
+    label: "Options exchange",
+    getMetadata: () => ({ text: `Options listed on ${optionsExchange}${expirySettles ? `; each expiry settles at ${expirySettles}` : ""}.`,
+      key: "optionsExchange", value: optionsExchange }),
+  } : null);
+  usePaneFooter("options-exchange", () => ({ info: optionsExchange && chain
+    ? [{ id: "options-exchange", capture: true, parts: [{ text: optionsExchange, tone: "muted" as const }] }] : [] }),
+  [optionsExchange, !!chain]);
   // `fn OMON --expiration` on a date the chain cannot show fails as `options --expiration` does.
   useRemoteUiNode(expirationUnavailable && selectedExpiration != null && effectiveTicker ? {
     role: "report-failure",
@@ -726,12 +759,23 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       variants: [dated(volumeSessionShortText, openInterestShortText), ...(openInterestShown ? [] : [[]])],
     }] : [] };
   }, [openInterestDateText, openInterestShortText, openInterestShown, volumeSessionText, volumeSessionShortText]);
+  // A chain whose out-of-the-money side nobody bids (SHY's, a point between strikes) has no IV to solve: its blank
+  // IV and delta columns say why, in the footer and in a report of the pane.
+  const ivUnsolvedShown = shownFieldIds.includes("iv") && !marked && !!volatilities && greeksSpot != null
+    && rows.some((row) => row.call || row.put) && rows.every((row) => row.impliedVolatility == null);
+  useRemoteUiNode(ivUnsolvedShown ? {
+    role: "report-notice",
+    label: "IV unsolved",
+    getMetadata: () => ({ text: IV_UNSOLVED_NOTE, key: "ivUnsolved", value: true }),
+  } : null);
   usePaneFooter("options-basis", () => ({ info: [
     ...(basisText ? [{ id: "greeks-basis", parts: [{ text: basisText, tone: "muted" as const }],
       variants: [[{ text: shortBasisText, tone: "muted" as const }], []] }] : []),
     ...(ivFilledShown ? [{ id: "iv-filled", parts: [{ text: IV_FILLED_NOTE, tone: "muted" as const }],
       title: IV_FILLED_DETAIL, variants: [[{ text: IV_FILLED_SHORT, tone: "muted" as const }]] }] : []),
-  ] }), [basisText, shortBasisText, ivFilledShown]);
+    ...(ivUnsolvedShown ? [{ id: "iv-unsolved", capture: true, parts: [{ text: IV_UNSOLVED_NOTE, tone: "muted" as const }],
+      variants: [[{ text: IV_UNSOLVED_SHORT, tone: "muted" as const }]] }] : []),
+  ] }), [basisText, shortBasisText, ivFilledShown, ivUnsolvedShown]);
   // Fields the terminal chain gave up for width, counted so a narrow chain does
   // not read as all there is; hover names them. It leads the footer and holds
   // its place beside the open interest's date, so a crowded row gives up the
@@ -788,10 +832,10 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     }).catch(logFailure("options.view", "Open analytics as-of dialog failed"));
   }, [dialog, enrichment]);
   usePaneFooter("options-enrichment", () => ({ info: [
-    ...(enrichmentState.loading ? [{ id: "enrichment-loading", parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
-    ...(enrichment?.asOf ? [{ id: "enrichment-asof",
-      title: analyticsAsOfRows(enrichment).map((row) => `${row.label}: ${row.value}`).join("\n"),
-      parts: [{ text: `Analytics ${enrichment.asOf.slice(0, 16).replace("T", " ")} UTC`, tone: "muted" as const }] }] : []),
+    ...(enrichmentState.loading ? [{ id: "enrichment-loading", progress: true, parts: [{ text: "loading analytics", tone: "muted" as const }] }] : []),
+    // When the analytics are from, only when that is not today.
+    ...[timestampFooterSegment("enrichment-asof", "analytics", enrichment?.asOf)].flatMap((segment) => segment && enrichment ? [{
+      ...segment, title: analyticsAsOfRows(enrichment).map((row) => `${row.label}: ${row.value}`).join("\n") }] : []),
   ] }), [enrichmentState.loading, enrichment]);
   const optionColumns = useMemo<OptionColumn[]>(() => createOptionColumns(shownFieldIds).map((column) => ({
     ...column,
@@ -1066,13 +1110,13 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
       />
     );
   }
-  if (error && !chain && isOptionsUnavailableError(error)) {
+  if (unserved) {
     // A future, commodity or FX pair with no chain of its own: the listed fund whose options stand in, and OSA on it.
     // A listing whose venue lists options (0700 on HKEX): that Gloom does not serve them, and what it does serve.
     const alternative = listedOptionsAlternative(effectiveTicker);
     return (
       <EmptyState
-        title={optionsUnavailableTitle(effectiveTicker, effectiveExchange)}
+        title={coverageTitle ?? optionsUnavailableTitle(effectiveTicker, effectiveExchange)}
         hint={optionsUnavailableHint(effectiveTicker, effectiveExchange)}
         actions={alternative ? <>
           <Button label={`${alternative.symbol} options`} onPress={() => createPaneFromTemplate("options-pane", { symbol: alternative.symbol })} />
@@ -1107,7 +1151,7 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
   // figure is squeezed. Sized for four-digit days, so the band does not
   // reflow as the chain's as-of arrives or the expiry steps.
   // Dated as the expiry strip dates it ("13 Nov '26"), never the ISO day a report carries.
-  const expiryLabel = selectedExpiration == null ? "" : formatExpDate(selectedExpiration);
+  const expiryLabel = selectedExpiration == null ? "" : `${formatExpDate(selectedExpiration)}${expirySettles ? ` ${expirySettles}` : ""}`;
   const expiryDetail = greekDays ? `(${expiryDays} · Greeks ${greekDays})` : `(${expiryDays})`;
   const expiryItem: StatItem = { id: "expiry", label: "Expiry", value: expiryLabel, detail: expiryDetail };
   const cellColumns = Math.max(figureColumns, Math.ceil((figures.length + 1) / statRowBudget));
@@ -1115,7 +1159,8 @@ export function OptionsView({ width, height, focused, nestedInTabs = false, ivRa
     + expiryLabel.length + 2 + Math.max("(9999d)".length, expiryDetail.length);
   const expiryInline = Math.floor((statWidth - 2 * (cellColumns - 1)) / cellColumns) >= expiryCells;
   const statColumns = expiryInline ? cellColumns : figureColumns;
-  const statItems = [expiryInline ? expiryItem : { ...expiryItem, wide: true }, ...figures];
+  const expiryCell = expiryInline ? expiryItem : { ...expiryItem, wide: true };
+  const statItems = [expiryCell, ...readableFigures(figures, [expiryCell, ...figures], statWidth, statColumns)];
   // A short band gives up figures from the end, by lines: a row that wraps
   // takes two. The expiry leads, so it stays.
   const summaryLines = Math.min(statGridRows(statItems, statWidth, statColumns), Math.max(0, height - 6));

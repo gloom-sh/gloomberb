@@ -22,7 +22,7 @@ import { REPORTED_DATA } from "../shared/report-freshness";
 import { EPS_BASIS_NOTE } from "../shared/earnings-report";
 import { enumOption, limitOption, REPORT_FILTER } from "../shared/headless-options";
 
-export interface EarningsEstimateSources {
+interface EarningsEstimateSources {
   actions: CorporateActionsData | null;
   estimates: AnalystResearchData | null;
   financials: TickerFinancials | null;
@@ -30,7 +30,7 @@ export interface EarningsEstimateSources {
   errors?: string[];
 }
 
-export interface EarningsEstimatesHeadlessDependencies {
+interface EarningsEstimatesHeadlessDependencies {
   loadSources(
     symbol: string,
     context: HeadlessPaneContext,
@@ -161,14 +161,14 @@ function projectEarningsEstimatesHeadless(
       truncated: rows.length < matching.length,
       coverageNote: notice?.text,
       epsBasis: `Estimate basis is unknown unless the estimate source explicitly identifies GAAP or adjusted; never assume it matches a reported quarter. ${EPS_BASIS_NOTE} The TTM row's EPS (EPS TTM in Next up) is the GAAP diluted trailing figure ticker shows as EPS (TTM): the last four filed quarters', or Gloom Cloud's TTM (named so) when they give none, or the four statement quarters' diluted EPS when neither is there; reported quarters of different bases are never summed, and the row adds an adjusted sum only when all four quarters are adjusted.`,
-      dateNote: "Fiscal period dates are not announcement dates. Revenue is attached only to an identified statement period.",
+      dateNote: "Fiscal period dates are not announcement dates. Reported revenue comes from the matching quarterly statement or, until available, the company's release for that quarter.",
       ...(summary.length ? { nextUp: summary } : {}),
       unmatchedReportedPeriods,
     },
   };
 }
 
-export function createEarningsEstimatesHeadless(
+function createEarningsEstimatesHeadless(
   dependencies: EarningsEstimatesHeadlessDependencies = defaultDependencies,
 ): HeadlessPaneDefinition<"rows"> {
   return {

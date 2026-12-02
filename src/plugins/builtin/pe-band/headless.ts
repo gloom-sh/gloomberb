@@ -5,6 +5,8 @@ import { resolveHeadlessInstrument } from "../shared/headless-market-data";
 import { loadPeBandInputs } from "./client";
 import { formatEpsFx, formatPerShare, projectPeBand } from "./model";
 import { DAILY_CLOSES } from "../shared/report-freshness";
+import { regularSessionValuationPrice, regularSessionValuationStamp, valuationPriceFooter } from "../../../market-data/quotes/regular-session-valuation";
+import { statementTradingBasisNote } from "../../../market-data/statement-split-basis";
 
 const multiple = (value: unknown) => typeof value === "number" ? `${value.toFixed(1)}x` : MISSING_VALUE;
 const amount = (value: unknown) => typeof value === "number" ? formatPerShare(value) : MISSING_VALUE;
@@ -31,6 +33,12 @@ export const peBandHeadless: HeadlessPaneDefinition<"bundle"> = {
     const conversion = model.conversion;
     const showFx = !!conversion || model.rows.some((row) => row.fx);
     const pairQuote = (from: string, rate: number) => formatEpsFx(from, model.currency!, rate);
+    // Today's P/E is priced at the quote, not at a daily close: when, and on what feed, beside the price.
+    const quote = inputs.financials?.quote;
+    const stamp = current && regularSessionValuationPrice(quote) === current.price ? regularSessionValuationStamp(quote) : null;
+    const priced = stamp ? ` (${stamp.close ? "close " : ""}${stamp.at}${stamp.feed ? `, ${stamp.feed}` : ""})` : "";
+    const tradingBasis = inputs.financials
+      ? statementTradingBasisNote([...inputs.financials.annualStatements, ...inputs.financials.quarterlyStatements]) : null;
     const reported = current?.step?.eps != null && conversion && current.step.currency === conversion.currency
       ? `, from ${conversion.currency} ${amount(current.step.eps)} at ${pairQuote(conversion.currency, conversion.latest.rate)} (${conversion.latest.date} close)` : "";
     return {
@@ -40,7 +48,7 @@ export const peBandHeadless: HeadlessPaneDefinition<"bundle"> = {
           { label: "Percentile of own history", value: current?.percentile == null ? MISSING_VALUE : `${current.percentile.toFixed(0)}` },
           { label: "Ranked over", value: model.sample ? `${model.sample.weeks} weeks since ${model.sample.start.toISOString().slice(0, 10)}` : MISSING_VALUE },
           { label: "P/E low, median, high", value: model.range ? `${multiple(model.range.min)}, ${multiple(model.range.median)}, ${multiple(model.range.max)}` : MISSING_VALUE },
-          { label: "Price", value: `${amount(current?.price)} ${model.currency ?? ""}`.trim() },
+          { label: "Price", value: `${amount(current?.price)} ${model.currency ?? ""}`.trim() + priced },
           { label: "Trailing EPS", value: current?.step
             ? `${amount(current.eps)}${conversion ? ` ${model.currency}` : ""} (${current.step.basis === "annual" ? "FY" : "TTM"} ${current.step.periodEnd})${reported}` : MISSING_VALUE },
         ] },
@@ -55,6 +63,8 @@ export const peBandHeadless: HeadlessPaneDefinition<"bundle"> = {
           ...(showFx ? { currency: row.currency, fx: row.fx && row.currency ? `${pairQuote(row.currency, row.fx.rate)} (${row.fx.date})` : MISSING_VALUE } : {}),
           yoy: row.yoy, price: row.price, pe: row.pe })) },
       ],
+      ...stamp ? { freshness: { ...DAILY_CLOSES, basis: `${stamp.close ? "daily" : "past"} closes and reported EPS`, note: valuationPriceFooter(stamp) } } : {},
+      ...tradingBasis ? { notes: [tradingBasis] } : {},
       complete: !inputs.stale && !inputs.error && !inputs.historyError && !model.error,
       unavailableSymbols: current?.pe != null ? [] : [instrument.symbol],
       errors: [inputs.error, inputs.historyError, model.error, model.notice].filter((value): value is string => !!value),

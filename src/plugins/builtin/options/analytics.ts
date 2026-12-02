@@ -85,8 +85,17 @@ export const IV_FILLED_NOTE = "~ IV filled from neighbouring strikes";
 export const IV_FILLED_SHORT = "~ IV filled";
 export const IV_FILLED_DETAIL = "Each strike's IV is solved from the midpoint of its out-of-the-money option. A strike with no two-sided quote there "
   + "has its IV read off the nearest solved strikes, flat beyond the last one, and its cell leads with ~.";
-/** The report's line on how IV was solved, with what "~" marks when a strike is filled. */
-export const ivSolvedNote = (anyFilled: boolean) => `IV solved from quote mids${anyFilled ? ", ~ filled from neighbouring strikes" : ""}`;
+/**
+ * Why a chain has no IV at all: every out-of-the-money contract is offered with
+ * no bid (a short-Treasury fund's, whose strikes sit a point apart around a price
+ * that moves pennies a day), so there is no midpoint to solve one from. An
+ * in-the-money quote's spread is wider than its time value and prices no volatility.
+ */
+export const IV_UNSOLVED_NOTE = "no IV: no out-of-the-money strike has a bid to solve it from";
+export const IV_UNSOLVED_SHORT = "no IV: no OTM bid";
+/** The report's line on how IV was solved, with what "~" marks when a strike is filled, or why none was. */
+export const ivSolvedNote = (anyFilled: boolean, anySolved = true) => !anySolved ? IV_UNSOLVED_NOTE
+  : `IV solved from quote mids${anyFilled ? ", ~ filled from neighbouring strikes" : ""}`;
 
 function tightestQuotes(contracts: readonly OptionContract[], expiration: number): Map<number, OptionContract> {
   const quotes = new Map<number, OptionContract>();

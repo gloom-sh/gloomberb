@@ -3,7 +3,7 @@ import { extname, isAbsolute, relative, resolve } from "path";
 import type { CliCommandContext, GloomPlugin, HeadlessArgumentExpansion } from "../../types/plugin";
 import type { MarketContext } from "../types";
 import { withConfigData, withMarketData } from "../context";
-import { buildForFile, cliStyles, renderForFile, renderStats, type CliStatEntry } from "../../utils/cli-output";
+import { buildForFile, cliPlainEnabled, cliStyles, renderForFile, renderStats, type CliStatEntry } from "../../utils/cli-output";
 import {
   correctCatalogQuery,
   filterPaneCatalogEntries,
@@ -36,6 +36,7 @@ import { buildFunctionReport, resolvePaneFunctionReportSource } from "./report";
 import { expandResolvedArgument } from "./headless";
 import { defaultScreenshotPath, shotSizeWarnings } from "./screenshot-payload";
 import { renderDesktopShot } from "./screenshot-render";
+import { shotLeftReadsBehind } from "../desktop-pane-shot";
 import { shotCutColumnsWarning, shotStatusIssues } from "./screenshot-assessment";
 import { PANE_SWEEP_EVIDENCE_PATH } from "./screenshot-types";
 import {
@@ -58,7 +59,7 @@ import { isTickerLinkPeer } from "../../layout/ticker-navigation";
 import { appCommandPointer, knownGapMessage, commandPointer, commandPointerLeads, topicPointer } from "../known-gaps";
 import { selectReportTables, splitCsvFooter, withRefusedRows, type CliReportTables } from "../report-tables";
 import { portableCsv } from "../csv-export";
-import { cliOutputWritten, printCliResult, serializeCliResult, type CliErrorObject } from "../result";
+import { cliOutputWritten, exitLeavingReadsBehind, printCliResult, serializeCliResult, type CliErrorObject } from "../result";
 import { checkOutputPath, resolveOutputPath, writeOutputFile } from "../output-file";
 import type { CatalogCommandHit } from "../unknown-command";
 import { CLI_EXIT_CODES } from "../exit-codes";
@@ -245,14 +246,18 @@ export async function functionCodeCommand(
   ctx: CliCommandContext,
   token: string,
   args: readonly string[],
-): Promise<{ code: string; command: string } | null> {
+): Promise<{ code: string; command: string; message?: string } | null> {
   const word = token.trim();
   if (!FUNCTION_CODE_WORD.test(word)) return null;
   try {
     const found = await withPaneCatalog(ctx, (registry) => findFunctionCode(registry, word));
     if (!found) return null;
     const code = word.replace(/^\$/, "").toUpperCase();
-    return { code, command: ["gloom fn", code, args.length > 0 ? args.map(commandWord).join(" ") : found.argument].filter(Boolean).join(" ") };
+    const argument = args.length > 0 ? args.map(commandWord).join(" ") : found.argument;
+    // A function with no report (CAT) points where `fn` would send the reader, not at a `gloom fn` that fails.
+    const noReport = found.noReport(code, args.join(" "));
+    if (noReport?.command) return { code, command: noReport.command, message: noReport.message };
+    return { code, command: ["gloom fn", code, argument].filter(Boolean).join(" ") };
   } catch (error) {
     logFailure("cli.pane-functions-index", "Resolve function code command failed")(error);
     return null;
@@ -320,7 +325,7 @@ export async function catalogCommandHits(ctx: CliCommandContext, token: string):
 }
 
 /** A board's rows in a shot: "72" when the image holds them all, "37 of 72 rows" when it was cut. */
-export function shotRowsText(rows: { shown: number; total: number }): string {
+function shotRowsText(rows: { shown: number; total: number }): string {
   return rows.shown >= rows.total ? String(rows.total) : `${rows.shown} of ${rows.total} rows`;
 }
 
@@ -362,8 +367,14 @@ function tablesHold(tables: CliReportTables, match: (cell: unknown) => boolean):
     return table.rows.some((row) => row.some((cell, index) => !skipped.has(index) && match(cell)));
   });
 }
-const tablesHoldValues = (tables: CliReportTables) => tablesHold(tables, (cell) => cell !== "" && cell != null);
-const tablesHoldFigures = (tables: CliReportTables) => tablesHold(tables, (cell) => /\d/.test(String(cell ?? "")));
+/**
+ * Whether a table holds a figure: a digit in a cell past its first column,
+ * other than a zero. A name or a dash is no figure, so RRG's rows of names and
+ * dashes for symbols it has nothing for hold none; nor is a count of nothing,
+ * CORR's 0 shared observations for a pair it read no bars of.
+ */
+const tablesHoldFigures = (tables: CliReportTables) =>
+  tablesHold(tables, (cell) => /\d/.test(String(cell ?? "")) && !/^[-+]?0*\.?0*$/.test(String(cell).trim()));
 
 /**
  * Whether a report holds nothing because its reads failed: empty with a
@@ -374,7 +385,7 @@ const tablesHoldFigures = (tables: CliReportTables) => tablesHold(tables, (cell)
  * with a figure from a read that did answer (VIX's term structure beside
  * quotes it has none of).
  */
-export function reportHasNoData(data: {
+function reportHasNoData(data: {
   empty: boolean; rowCount: number; unavailableSymbols: readonly string[]; errors?: readonly string[]; locked?: unknown;
 }, tables?: CliReportTables): boolean {
   if (data.locked) return false;
@@ -410,7 +421,8 @@ export function reportFailure(
 ): CliErrorObject | null {
   const missing = missingListings(data.symbols, data.unavailableSymbols);
   const noListing = data.symbols.length > 0 && data.symbols.every((symbol) => missing.has(listingKey(symbol)));
-  const noValues = tables ? !tablesHoldValues(tables) : false;
+  // As reportHasNoData reads it: a row of names and dashes is no value (RRG's against a benchmark it cannot read).
+  const noValues = tables ? !tablesHoldFigures(tables) : false;
   const reasons = [...data.errors ?? [], ...typeof data.reason === "string" ? [data.reason] : []];
   const unreached = reasons.filter((reason) => reason.includes(DATA_SERVICE_UNREACHABLE_MESSAGE));
   if (unreached.length > 0 && (data.empty || data.unavailableSymbols.length > 0)) {
@@ -422,6 +434,15 @@ export function reportFailure(
 }
 
 export async function runPaneFunction(args: string[], ctx: CliCommandContext) {
+  try {
+    await reportPaneFunction(args, ctx);
+  } finally {
+    // A report read from a capture that stopped waiting for reads (the quotes a pane streams) is out without them.
+    if (shotLeftReadsBehind()) exitLeavingReadsBehind();
+  }
+}
+
+async function reportPaneFunction(args: string[], ctx: CliCommandContext) {
   await runPaneCliCommand(ctx, async () => {
     await withPaneRuntime(ctx, args, async ({ parsed, context, registry, resolved }) => {
       if (parsed.strict) {
@@ -567,7 +588,7 @@ export async function runPaneFunction(args: string[], ctx: CliCommandContext) {
  * when the report knows, and what to run instead. A FRED series ID given where
  * a ticker goes (`fn G DEXSFUS`) is charted with the `fred:` prefix.
  */
-export function emptySeriesExport(
+function emptySeriesExport(
   token: string,
   arg: string,
   data: { unavailableSymbols: readonly string[]; errors?: readonly string[] },
@@ -612,15 +633,17 @@ const FN_PROGRESS_AFTER_MS = 5_000;
  * part of the answer: the line is cleared once the work ends, so a finished
  * report never starts with it, and standard error that is not a terminal (a
  * file, a pipe, a script reading it) never gets it. Nothing for a quick one,
- * or with --quiet.
+ * with --quiet, or in plain output (`--plain`, NO_COLOR, a piped answer): a
+ * screen reader would read the line out, and its clearing is a control
+ * sequence plain output never writes.
  */
-export function progressNotice(
+function progressNotice(
   ctx: Pick<CliCommandContext, "cliOptions">,
   label: string,
   afterMs = SHOT_PROGRESS_AFTER_MS,
   stream: Pick<NodeJS.WriteStream, "isTTY" | "write"> = process.stderr,
 ): { drawing(): void; stop(): void } {
-  if (ctx.cliOptions.quiet || !stream.isTTY) return { drawing: () => {}, stop: () => {} };
+  if (ctx.cliOptions.quiet || !stream.isTTY || cliPlainEnabled()) return { drawing: () => {}, stop: () => {} };
   let drawing = false;
   let shown = false;
   const timer = setTimeout(() => {
@@ -644,10 +667,11 @@ export async function runPaneScreenshot(args: string[], ctx: CliCommandContext) 
   try {
     await capturePaneScreenshot(args, ctx, () => { stalledReport = true; });
   } finally {
-    // The capture is written and dated without the report it stopped waiting
-    // for; a loader that ignores its abort must not hold the process open
-    // until it settles. Unref'd, so a process with nothing left exits first.
-    if (stalledReport) setTimeout(() => void cliOutputWritten().then(() => process.exit()), STALLED_REPORT_EXIT_MS).unref();
+    // The capture is written and dated without the report or the reads it
+    // stopped waiting for; a loader that ignores its abort must not hold the
+    // process open until it settles. Unref'd, so a process with nothing left
+    // exits first.
+    if (stalledReport || shotLeftReadsBehind()) setTimeout(() => void cliOutputWritten().then(() => process.exit()), STALLED_REPORT_EXIT_MS).unref();
   }
 }
 

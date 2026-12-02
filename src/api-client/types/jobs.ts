@@ -1,3 +1,5 @@
+import type { CompanyFrom } from "../../types/company-from";
+
 interface CloudJobsSeriesPoint {
   day: string;
   open: number;
@@ -59,8 +61,11 @@ export interface CloudJobsChange {
 
 export interface CloudJobsSummaryPayload {
   status: "ok";
+  /** The listing whose careers source answers: the one asked, or another line of its company. */
   ticker: string;
   companyName: string | null;
+  /** The line of the company the roles come from, when not the listing asked (an H share's A share, a receipt's home line). */
+  companyFrom?: CompanyFrom;
   coverage: {
     status: string;
     vendor: string | null;

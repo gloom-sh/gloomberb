@@ -1,5 +1,5 @@
 import { hasUsablePriceHistory } from "../../utils/price-history";
-import { isTransientFailure } from "../../api-client/errors";
+import { ApiRequestError, isTransientFailure } from "../../api-client/errors";
 import { savedCopyAt } from "../../data/saved-copies";
 import { isTransientSourceFailure } from "../../sources/provider-errors";
 import type { PricePoint, Quote, TickerFinancials } from "../../types/financials";
@@ -20,13 +20,21 @@ export const SEC_CONTENT_CACHE_TTL_MS = 24 * 60 * 60_000;
 export const ARTICLE_SUMMARY_CACHE_TTL_MS = 24 * 60 * 60_000;
 export const FX_CACHE_TTL_MS = 30 * 60_000;
 
-export function classifyError(error: unknown): { reasonCode: ProviderReasonCode; message: string } {
+export function classifyError(error: unknown): { reasonCode: ProviderReasonCode; message: string; httpStatus?: number } {
   const message = error instanceof Error ? error.message : String(error ?? "");
-  if (/timeout|timed out/i.test(message)) return { reasonCode: "TIMEOUT", message };
-  if (/unsupported/i.test(message)) return { reasonCode: "UNSUPPORTED_RANGE", message };
-  if (/mapping|symbol/i.test(message)) return { reasonCode: "BAD_MAPPING", message };
-  if (/not found|no data|unavailable|delisted/i.test(message)) return { reasonCode: "NOT_FOUND", message };
-  return { reasonCode: "UPSTREAM_ERROR", message };
+  const reasonCode = reasonCodeOf(message);
+  // The service's own HTTP answer rides along, so a reader can tell its 404 (nothing under the key asked) from a
+  // failure to answer whose message reads alike ("Service unavailable" is a 503).
+  const httpStatus = error instanceof ApiRequestError ? error.status : undefined;
+  return httpStatus == null ? { reasonCode, message } : { reasonCode, message, httpStatus };
+}
+
+function reasonCodeOf(message: string): ProviderReasonCode {
+  if (/timeout|timed out/i.test(message)) return "TIMEOUT";
+  if (/unsupported/i.test(message)) return "UNSUPPORTED_RANGE";
+  if (/mapping|symbol/i.test(message)) return "BAD_MAPPING";
+  if (/not found|no data|unavailable|delisted/i.test(message)) return "NOT_FOUND";
+  return "UPSTREAM_ERROR";
 }
 
 /**
@@ -199,7 +207,7 @@ export function readyQuoteEntry(
   return readyEntry(current, quote, source, attempts, { keepLastGoodOnEmpty: true });
 }
 
-export function errorEntry<T>(current: QueryEntry<T>, attempt: ProviderAttempt): QueryEntry<T> {
+export function errorEntry<T>(current: QueryEntry<T>, attempt: ProviderAttempt, httpStatus?: number): QueryEntry<T> {
   const discard = current.savedCopyAt != null && (attempt.status === "fatal_error" || attempt.status === "empty");
   const data = discard ? null : current.lastGoodData;
   return {
@@ -211,6 +219,7 @@ export function errorEntry<T>(current: QueryEntry<T>, attempt: ProviderAttempt):
     error: {
       reasonCode: attempt.reasonCode ?? "UPSTREAM_ERROR",
       message: attempt.message ?? EMPTY_MESSAGE,
+      ...(httpStatus != null ? { httpStatus } : {}),
     },
     attempts: [attempt],
   };

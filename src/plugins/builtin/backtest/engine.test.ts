@@ -127,12 +127,18 @@ test("a forming session is left out unless asked for, and an end date repeats a 
   const complete = bars(closes);
   const forming = { date: day(300), open: 190, high: 190, low: 150, close: 150, partial: true as const };
   const history = { bars: [...complete, forming], skippedDates: [], undatedSkipped: 0 };
-  const left = backtestWindow(history);
+  // A coin's UTC day read while it trades is the day so far; read the next day, a bar still flagged partial is not final.
+  const coin = { listing: { symbol: "BTC-USD", exchange: "CCC" }, now: Date.parse(`${day(300)}T15:00:00Z`) };
+  const left = backtestWindow(history, coin);
   expect(left.bars.at(-1)!.date).toBe(day(299));
-  expect(left.warnings).toEqual([`${day(300)} is still forming (partial) and left out: the test runs through ${day(299)}, the last complete session.`]);
-  const kept = backtestWindow(history, { includePartial: true });
+  expect(left.warnings).toEqual([`${day(300)} is today so far (partial) and left out: the test runs through ${day(299)}, the last complete session.`]);
+  const kept = backtestWindow(history, { ...coin, includePartial: true });
   expect(kept.bars.at(-1)).toBe(forming);
-  expect(kept.warnings[0]).toContain(`${day(300)} is still forming (partial) and kept`);
+  expect(kept.warnings[0]).toBe(`${day(300)} is today so far (partial) and kept: the last close is the latest price, so the results move until the session ends.`);
+  const later = { ...coin, now: coin.now + 86_400_000 };
+  expect(backtestWindow(history, later).warnings).toEqual([`${day(300)} is not final (partial) and left out: the test runs through ${day(299)}, the last complete session.`]);
+  expect(backtestWindow(history, { ...later, includePartial: true }).warnings[0])
+    .toBe(`${day(300)} is not final (partial) and kept: the last bar is not final, so the results can change until it is.`);
 
   // The same end over a history that has since grown (and a later forming bar) gives the same run.
   const options = { lookbackYears: null, costBps: 5, end: day(280) };

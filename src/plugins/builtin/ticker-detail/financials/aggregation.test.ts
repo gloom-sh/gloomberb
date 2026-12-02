@@ -2,7 +2,14 @@ import { expect, test } from "bun:test";
 import type { FinancialStatement } from "../../../../types/financials";
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
-import { buildFinancialTableModel } from "./model";
+import { buildOverviewStats, buildPositionRows } from "../overview/model";
+import type { Portfolio, TickerRecord } from "../../../../types/ticker";
+import type { Quote } from "../../../../types/financials";
+import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
+import { createDataTableCsv } from "../../../../components/data-table/export";
+import type { DataTableColumn } from "../../../../components/ui";
+import { renderedRowTables } from "../../../../cli/pane-functions/dom";
+import { rowAndColumnUnits } from "../../../../utils/display-number";
 
 const dates = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31"];
 const filed = ["2025-05-01", "2025-08-01", "2025-11-01", "2026-02-01"];
@@ -73,6 +80,90 @@ test("an uncontradicted reporting currency supports known zero and loss comparis
   expect(table.rows.find(({ key }) => key === "eps")!.cells[0]).toMatchObject({ value: 0, growth: -1 });
 });
 
+test("a report reads each statement figure as the number its cell draws, in the unit it draws it in", () => {
+  const statement: FinancialStatement = { date: "2026-03-31", currency: "CNY", totalRevenue: 996.35e9, grossProfit: 400e9, eps: 6.75, basicShares: 19.0e9 };
+  const { rows } = shareFinancialUnit(buildFinancialRows(FINANCIAL_SUB_TABS[0]!.rows, [statement], new Set()));
+  const figure = (key: string) => financialReportFigure(rows.find((row) => (row.kind === "group" ? row.summaryKey : row.key) === key)!, statement, "CNY");
+  expect(figure("totalRevenue")).toEqual({ value: 996.35, unit: "CNY bn" });
+  expect(figure("eps")).toEqual({ value: 6.75, unit: "CNY per share" });
+  expect(figure("basicShares")).toEqual({ value: 19, unit: "bn shares" });
+  // A margin draws a percent of a fraction: 40.1%, read as 40.15 in %.
+  const margin = financialReportFigure(rows.find((row) => row.format === "percent")!, statement, "CNY");
+  expect(margin.unit).toBe("%");
+  expect(margin.value).toBeCloseTo(40.147, 3);
+
+  // The pane's own Export CSV writes the same figures: each row's unit beside them, each period's growth after them.
+  type Column = DataTableColumn & { kind: "line" | "period" | "growth" };
+  const lines = [...rows.filter((row) => ["totalRevenue", "eps", "basicShares"].includes((row.kind === "group" ? row.summaryKey : row.key) ?? "")),
+    rows.find((row) => row.format === "percent")!];
+  const csv = createDataTableCsv<FinancialTableRow, Column>({
+    columns: [{ id: "line", label: "Income Statement", width: 20, align: "left", kind: "line" }, { id: "period", label: "Q4 FY26", width: 12, align: "right", kind: "period" }],
+    reportColumns: [{ id: "growth", label: "Q4 FY26 YoY", width: 8, align: "right", kind: "growth" }],
+    items: lines,
+    renderCell: (row, column) => {
+      if (column.kind === "line") return { text: row.label };
+      if (column.kind === "growth") return { text: "+13%", value: 13, reportValueUnit: "%" };
+      const { value, unit } = financialReportFigure(row, statement, "CNY");
+      // As the pane draws them: 996.4, 6.75, 40.1%, 19.0.
+      return { text: unit === "%" ? `${value!.toFixed(1)}%` : value!.toFixed(value! < 10 ? 2 : 1), value, reportValueUnit: unit };
+    },
+    getExportMetadata: () => [["Currency", "CNY"]],
+  });
+  const [header, ...table] = csv.replace(/^\uFEFF/, "").split("\n").map((line) => line.split(","));
+  expect(header).toEqual(["Income Statement", "Q4 FY26", "Q4 FY26 YoY (%)", "currency_or_unit"]);
+  const byUnit = new Map(lines.map((row, index) => [financialReportFigure(row, statement, "CNY").unit, table[index]!]));
+  expect(byUnit.get("CNY bn")!.slice(1)).toEqual(["996.35", "13", "CNY bn"]);
+  expect(byUnit.get("CNY per share")!.slice(1)).toEqual(["6.75", "13", "CNY per share"]);
+  expect(byUnit.get("bn shares")!.slice(1)).toEqual(["19", "13", "bn shares"]);
+  expect(Number(byUnit.get("%")![1])).toBeCloseTo(40.147, 3);
+  expect(byUnit.get("%")!.slice(2)).toEqual(["13", "%"]);
+
+  // A currency per column (a filer that moved its reporting to USD): each period's header names its currency and the
+  // row its unit without it, so a money row still says it is in billions.
+  const earlier: FinancialStatement = { ...statement, date: "2025-03-31", currency: "USD", totalRevenue: 130e9, eps: 0.9 };
+  const perColumn = createDataTableCsv<FinancialTableRow, Column>({
+    columns: [{ id: "line", label: "Income Statement", width: 20, align: "left", kind: "line" },
+      { id: "earlier", label: "Q4 FY25", width: 12, align: "right", kind: "period" }, { id: "period", label: "Q4 FY26", width: 12, align: "right", kind: "period" }],
+    items: lines,
+    renderCell: (row, column) => {
+      if (column.kind === "line") return { text: row.label };
+      const { value, unit } = column.id === "earlier" ? financialReportFigure(row, earlier, "USD") : financialReportFigure(row, statement, "CNY");
+      return { text: String(value), value, reportValueUnit: unit };
+    },
+  });
+  const [perColumnHeader, ...perColumnRows] = perColumn.replace(/^\uFEFF/, "").split("\n").map((line) => line.split(","));
+  expect(perColumnHeader).toEqual(["Income Statement", "Q4 FY25 (USD)", "Q4 FY26 (CNY)", "currency_or_unit"]);
+  // CNY bn and USD bn are bn, CNY and USD per share per share; bn shares and % as they were.
+  const perColumnUnits = lines.map((row) => financialReportFigure(row, statement, "CNY").unit.replace(/^CNY /, ""));
+  expect(perColumnRows.map((row) => row.at(-1))).toEqual(perColumnUnits);
+
+  // `fn DES --tab financials --csv` reads the same table as the pane drew it, and names the same headers and units.
+  const rendered = renderedRowTables(lines.map((row, rowIndex) => ({
+    tableIndex: 0, rowIndex, selected: false,
+    cells: [{ columnId: "line", columnLabel: "Income Statement", text: row.label },
+      ...([["earlier", "Q4 FY25", earlier, "USD"], ["period", "Q4 FY26", statement, "CNY"]] as const).map(([columnId, columnLabel, period, currency]) => {
+        const { value, unit } = financialReportFigure(row, period, currency);
+        return { columnId, columnLabel, text: String(value), value, unit };
+      })],
+  })), "Financials")[0]!;
+  expect(rendered.columns).toContain("Q4 FY25 (USD)");
+  expect(rendered.columns).toContain("Q4 FY26 (CNY)");
+  expect(rendered.rowIdentities?.map((identity) => identity?.currencyOrUnit ?? "")).toEqual(perColumnUnits);
+});
+
+test("a currency code alone is its column's currency, never a scale another column's figures are read in", () => {
+  // A line not scaled (`USD`) under one period, scaled (`CNY k`) under the other, and lines in one unit across both.
+  const split = rowAndColumnUnits([["USD", "CNY"], ["USD k", "CNY k"], ["USD", "CNY k"], ["%", "%"], ["USD per share", "CNY per share"]]);
+  expect(split.columns).toEqual(["USD", "CNY"]);
+  // The headers name each column's currency: a line not scaled says nothing more, and one scaled differently by
+  // column says no one scale, never `k` for USD figures that are not in thousands.
+  expect(split.rows).toEqual([undefined, "k", undefined, "%", "per share"]);
+  // With the codes alone as each column's only currency, the columns still name theirs.
+  expect(rowAndColumnUnits([["USD", "CNY"], ["%", "%"]])).toEqual({ rows: [undefined, "%"], columns: ["USD", "CNY"] });
+  // Columns in one currency keep it on each row, as before.
+  expect(rowAndColumnUnits([["USD", "USD"], ["USD bn", "USD bn"], ["", "%"]])).toEqual({ rows: ["USD", "USD bn", "%"], columns: [undefined, undefined] });
+});
+
 test("TTM share growth survives different currency windows while monetary growth stays unavailable", () => {
   const quarterlyStatements: FinancialStatement[] = ["2024", "2025"].flatMap((year, index) => (
     dates.map((date) => ({ date: year + date.slice(4), currency: index ? "USD" : "JPY", totalRevenue: 100, basicShares: index ? 20 : 10 }))
@@ -134,6 +225,63 @@ test("a TTM over complete quarters runs to the latest four that pass, past a new
   expect(computeTTM(quarters)!.totalRevenue).toBeUndefined();
   // Fewer than four complete quarters make no TTM.
   expect(computeTTM(quarters.slice(2), [], complete)).toBeNull();
+});
+
+test("DES Overview's revenue and net income are Financials' dated TTM, not an undated summary past a quarter not in yet", () => {
+  // NVDA: Q3 FY27 had only its EPS on file, so Financials' TTM ran to Q2 FY27 while Overview printed the summary's
+  // undated 361.81B beside it.
+  const quarterlyStatements: FinancialStatement[] = [
+    ...["2025-07-27", "2025-10-26", "2026-01-25", "2026-04-26", "2026-07-26"].map((date, index) => ({
+      date, currency: "USD", totalRevenue: (index + 1) * 10e9, netIncome: (index + 1) * 6e9, operatingIncome: (index + 1) * 7e9, eps: 1,
+    })),
+    { date: "2026-10-25", currency: "USD", eps: 2.7, dilutedShares: 24.19e9 },
+  ];
+  const annualStatements: FinancialStatement[] = [{ date: "2026-01-25", currency: "USD", totalRevenue: 100e9, netIncome: 60e9, operatingIncome: 70e9 }];
+  const stats = buildOverviewStats({
+    quote: undefined,
+    fundamentals: { revenue: 361.81e9, netIncome: 226.26e9, financialCurrency: "USD" },
+    statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
+    quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value,
+  });
+  const stat = (label: string) => stats.find((field) => field.label === label);
+  expect(stat("Revenue")).toMatchObject({ value: "140B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
+  expect(stat("Net Income")?.value).toBe("84B USD");
+  expect(stat("Profit Marg")?.value).toBe("60.00%");
+  const converted = buildOverviewStats({
+    quote: undefined, fundamentals: { revenue: 10, netIncome: 6, financialCurrency: "HKD", ttmConversion: { from: "USD", rate: 8 } },
+    statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },
+    quoteCurrency: "HKD", baseCurrency: "HKD", toBase: (value) => value,
+  });
+  expect(converted.find(({ label }) => label === "Revenue")?.value).toBe("1.12T HKD");
+  expect(converted.find(({ label }) => label === "Net Income")?.value).toBe("672B HKD");
+});
+
+test("positions use the portfolio's totals currency, not the app currency", () => {
+  const ticker = { metadata: {
+    ticker: "0700", exchange: "HKEX", currency: "HKD", name: "Tencent", portfolios: ["hk"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "hk", shares: 3000, avgCost: 360, currency: "HKD", broker: "manual" }],
+  } } satisfies TickerRecord;
+  const portfolio = { id: "hk", name: "HK", currency: "HKD" } as Portfolio;
+  const quote = { symbol: "0700", price: 342.2, currency: "HKD" } as Quote;
+  const rows = buildPositionRows({ ticker, quote, quoteCurrency: "HKD", baseCurrency: "USD",
+    convert: (value, from, into) => from === into ? value : Number.NaN, accountNames: { portfolios: [portfolio] } });
+  expect(rows[0]).toMatchObject({ cost: "HK$1,080,000.00", value: "HK$1,026,600.00", pnl: "-HK$53,400.00", ret: "-4.94%" });
+});
+
+test("DES Overview's computed EV keeps the base currency's figure beside how it was reached", () => {
+  // GOOGL for a EUR reader read "EV 3.51T USD computed", with no EUR figure beside it as Market Cap has.
+  const ev = (enterpriseValue: Parameters<typeof buildOverviewStats>[0]["enterpriseValue"], baseCurrency = "EUR") => buildOverviewStats({
+    quote: undefined, fundamentals: {}, quoteCurrency: "USD", baseCurrency, toBase: (value) => value,
+    marketCapExchangeRates: new Map([["EUR", 1.09]]), enterpriseValue,
+  }).find((field) => field.label === "EV");
+  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" })).toMatchObject({
+    value: "3.51T USD", detail: ["3.22T EUR · cap + debt - cash", "3.22T EUR computed", "3.22T EUR calc.", "3.22T EUR"], convertedDetail: true,
+  });
+  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "3.22T EUR", convertedDetail: true });
+  // In the base currency already: how it was reached alone, nothing for the rate note to explain.
+  const own = ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" }, "USD");
+  expect(own).toMatchObject({ detail: ["cap + debt - cash", "computed"] });
+  expect(own?.convertedDetail).toBeUndefined();
 });
 
 test.each(["mops", "nse"] as const)("TTM skips a mix of %s and vendor quarters with different definitions", (source) => {

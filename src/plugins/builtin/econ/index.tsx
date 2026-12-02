@@ -1,5 +1,5 @@
 import { Box, useShortcutLabel, useUiCapabilities } from "../../../ui";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { TextAttributes, type ScrollBoxRenderable } from "../../../ui";
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import {
@@ -29,6 +29,7 @@ import { hasNoReleaseTime, hasNoStatedTime, isAllDayEvent, type EconEvent } from
 import { FRED_CATALOG_SERIES } from "./fred-catalog";
 import { ECON_PRINT_NOTIFICATIONS_ENABLED_KEY, retainVisiblePrintRefresh, setupHighImpactPrintNotifications } from "./print-watch";
 import { EconDetailView } from "./detail-view";
+import { clearCalendarReleaseRequest, getCalendarReleaseRequest, subscribeCalendarReleaseRequest } from "./focus";
 import { countryColumnShown, econCalendarColumns } from "./columns";
 import {
   COUNTRY_CYCLE,
@@ -47,7 +48,6 @@ import {
   econFigureCell,
   listedEventName,
   filteredEmptyTitle,
-  formatStaleness,
   getCalendarCache,
   subscribeCalendar,
   impactIndicator,
@@ -75,7 +75,7 @@ import {
   type EconCalendarLoadResult,
   type ImpactFilter,
 } from "./calendar-model";
-import { MISSING_VALUE } from "../../../utils/format";
+import { displayWidth, MISSING_VALUE } from "../../../utils/format";
 import { usePaneStatusFooter } from "../../../components/layout/pane/status-footer";
 import { createDataTableCsv } from "../../../components/data-table/export";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
@@ -89,6 +89,8 @@ const IMPACT_LABELS: Record<ImpactFilter, string> = {
 };
 
 const NO_EVENTS: EconEvent[] = [];
+/** Cells the footer's frame and its own hints (`[f] impact [c] region`) take beside its status. */
+const ECO_FOOTER_CHROME_CELLS = 28;
 /** The start (UTC) of a YYYY-MM-DD day, to label it. */
 const dayStart = (day: string) => new Date(`${day}T00:00:00Z`);
 /** A result says whether a forced reload asked for it, so its answer can reset the cursor. */
@@ -153,7 +155,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // In view, a due high-impact print is asked for on the print watch's timing
   // and lands here through the cache; a covered or hidden pane asks nothing.
   useEffect(() => (paneVisible ? retainVisiblePrintRefresh() : undefined), [paneVisible]);
-  // Tick every 30s to update staleness + countdown, only while the pane can be seen.
+  // Tick every 30s to update the countdown, only while the pane can be seen.
   useEffect(() => {
     if (!paneVisible) return;
     setNow(Date.now());
@@ -222,7 +224,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   // forced reload; it holds until the user scrolls or moves the selection.
   const presentRowIdx = nowRowIdx >= 0 ? Math.max(0, todayRowIdx, nowRowIdx - 3) : -1;
   const [presentRequest, setPresentRequest] = useState(1);
-  const [presentAnchor, setPresentAnchor] = useState<{ index: number; version: number } | null>(null);
+  const [presentAnchor, setPresentAnchor] = useState<{ index: number; version: number; align?: "center" } | null>(null);
   const servedPresentRequest = useRef(0);
   useEffect(() => {
     if (servedPresentRequest.current === presentRequest || filtered.length === 0) return;
@@ -235,6 +237,31 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   }, [filtered.length, presentRequest]);
   const returnToPresent = useCallback(() => setPresentRequest((request) => request + 1), []);
   const leavePresent = useCallback(() => setPresentAnchor(null), []);
+
+  // A release an alert opened the calendar on: its row selected, in the middle of the table, past a filter, a search
+  // or an open release that hid it. It takes the table from the present, and holds the same way. A release the
+  // calendar no longer lists leaves the pane as it was.
+  const requestedRelease = useSyncExternalStore(subscribeCalendarReleaseRequest, getCalendarReleaseRequest, getCalendarReleaseRequest);
+  const releasesShown = useRef(0);
+  useEffect(() => {
+    if (!requestedRelease || events.length === 0) return;
+    const release = events.find((ev) => ev.id === requestedRelease);
+    if (!release) {
+      clearCalendarReleaseRequest();
+      return;
+    }
+    // What hides the row is let go, and the row is in the list on the next render.
+    if (!matchesImpact(release, impactFilter)) setImpactFilter("all");
+    if (!matchesCountry(release, countryFilter)) setCountryFilter("all");
+    if (search.trim() && !matchesEventSearch(release, search)) setSearch("");
+    const index = eventIdxToRowIdx.get(filtered.indexOf(release));
+    if (index == null) return;
+    clearCalendarReleaseRequest();
+    setOpenKey(null);
+    setSelectedKey(release.id);
+    releasesShown.current += 1;
+    setPresentAnchor({ index, version: -releasesShown.current, align: "center" });
+  }, [countryFilter, events, filtered, impactFilter, requestedRelease, search]);
 
   const selectImpactFilter = useCallback((value: ImpactFilter) => {
     setImpactFilter(value);
@@ -288,7 +315,6 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
   );
   const countryShown = countryColumnShown(countryFilter);
   const separatorBg = blendHex(colors.bg, colors.border, 0.3);
-  const staleness = fetchedAt ? formatStaleness(fetchedAt, now) : "";
   // The calendar has events and the filters hid them all: say which, with the way back.
   // Countries named one by one with nothing in the calendar: a quiet window there, or one the calendar does not cover
   // (EG, NG), said plainly.
@@ -340,15 +366,20 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       id: "hidden-impact",
       capture: true,
       title: `${hiddenStatus}: ${allImpactKey} or Impact All lists them`,
-      // First and whole: the countdown and the update time give way before the key does.
+      // First and whole: the countdown and the update time give way before the key does. Only a pane too narrow
+      // for it beside the hints (45 columns) says it shorter, rather than clip it to `445 lower-impact`, which no
+      // longer says they are hidden; shorter forms anywhere else would give way together with the countdown's.
       parts: [{ text: `${hiddenStatus} (${allImpactKey})`, tone: "muted" as const }],
+      ...(displayWidth(`${hiddenStatus} (${allImpactKey})`) + ECO_FOOTER_CHROME_CELLS > width ? {
+        variants: [[{ text: `${hiddenCount} hidden (${allImpactKey})`, tone: "muted" as const }], [{ text: `${hiddenCount} hidden`, tone: "muted" as const }]],
+      } : {}),
     }] : []),
     ...(nextText && !detailEvent ? [{ id: "next", parts: [{ text: nextText, tone: "muted" as const }] }] : []),
     ...(listedAfterStatus ? [{ id: "listed-after", parts: [{ text: listedAfterStatus, tone: "warning" as const }] }] : []),
     ...(pastListingStatus ? [{ id: "listed-through", parts: [{ text: pastListingStatus, tone: "muted" as const }],
       variants: [[{ text: `releases through ${shortDayLabel(dayStart(releasesThrough!))}`, tone: "muted" as const }]] }] : []),
     ...(showStale ? [{ id: "stale", parts: [{ text: "STALE", tone: "warning" as const }] }] : []),
-    // Behind the warnings, so a narrow footer gives it up before them, and ahead of the update time, which goes first.
+    // Behind the warnings, so a narrow footer gives it up before them.
     // The blank time first: of the row in hand's notes it is the one the row cannot say itself.
     ...(noTimeNote ? [{ id: "no-time", parts: [{ text: noTimeNote, tone: "muted" as const }],
       variants: [[{ text: "no time stated", tone: "muted" as const }]] }] : []),
@@ -356,8 +387,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
       variants: [[{ text: focusedGap === "none" ? "no figure" : "awaiting figure", tone: "warning" as const }]] }] : []),
     ...(noConsensus ? [{ id: "no-consensus", parts: [{ text: NO_CONSENSUS_NOTE, tone: "muted" as const }],
       variants: [[{ text: "no consensus yet", tone: "muted" as const }]] }] : []),
-    ...(staleness ? [{ id: "updated", parts: [{ text: staleness, tone: "muted" as const }] }] : []),
-  ], [allImpactKey, awaitedFigure, detailEvent, focusedGap, hiddenStatus, listedAfterStatus, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, staleness]);
+  ], [allImpactKey, awaitedFigure, detailEvent, focusedGap, hiddenCount, hiddenStatus, listedAfterStatus, nextText, noConsensus, noTimeNote, pastListingStatus, releasesThrough, showStale, width]);
   // A report of the pane (`gloom fn ECO`) says it too.
   const listedThrough = listedEnd;
   useRemoteUiNode(listedAfter && listedThrough ? {
@@ -526,7 +556,7 @@ function EconCalendarPane({ focused, width, height }: PaneProps) {
         },
       }}
       scrollToIndex={presentAnchor?.index}
-      scrollToIndexAlign={presentAnchor ? "start" : "nearest"}
+      scrollToIndexAlign={presentAnchor ? presentAnchor.align ?? "start" : "nearest"}
       scrollToIndexVersion={presentAnchor?.version ?? 0}
       onBodyScrollActivity={(source) => {
         if (source === "user") leavePresent();

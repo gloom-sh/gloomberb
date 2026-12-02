@@ -195,21 +195,6 @@ export function buildAssistResultItems({
   const trimmed = query.trim();
   if (!trimmed) return [];
 
-  if (!enabled) {
-    // An offer, not an answer: it never takes the Enter that belongs to the
-    // local match the user is looking at.
-    return [assistRow({
-      id: "assist:sign-up",
-      label: t("Ask AI — sign up to enable"),
-      kind: "action",
-      action: onSignUp,
-      defaultSelectable: false,
-    })];
-  }
-
-  // A response only describes the query it was asked about.
-  const active = state.status !== "idle" && state.query === trimmed ? state : null;
-
   const askGloomRow = (defaultSelectable: boolean): ResultItem | null => (
     onAskGloom && shouldOfferAskGloom({ query: trimmed, state })
       ? assistRow({
@@ -223,6 +208,26 @@ export function buildAssistResultItems({
       })
       : null
   );
+
+  if (!enabled) {
+    // An offer, not an answer: it never takes the Enter that belongs to the
+    // local match the user is looking at.
+    const signUp = assistRow({
+      id: "assist:sign-up",
+      label: t("Ask AI — sign up to enable"),
+      kind: "action",
+      action: onSignUp,
+      defaultSelectable: false,
+    });
+    // A question still opens Ask Gloom, whose wall says what answers it
+    // meanwhile: the functions the catalog finds for it, and the AI that runs
+    // on the reader's own provider key.
+    const askGloom = askGloomRow(false);
+    return askGloom ? [signUp, askGloom] : [signUp];
+  }
+
+  // A response only describes the query it was asked about.
+  const active = state.status !== "idle" && state.query === trimmed ? state : null;
 
   if (!active) {
     const askGloom = askGloomRow(false);

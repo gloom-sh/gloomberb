@@ -139,6 +139,12 @@ export function optionChoices(option: PaneFunctionOptionDef): string[] {
   return option.values?.map(({ value }) => String(value)) ?? [];
 }
 
+export function optionValueAliasNote(option: PaneFunctionOptionDef): string | undefined {
+  if (!option.showValueAliases) return undefined;
+  const aliases = option.values?.flatMap(({ value, aliases }) => aliases?.length ? [`${value} (${aliases.join(", ")})`] : []);
+  return aliases?.length ? `Aliases: ${aliases.join("; ")}.` : undefined;
+}
+
 /** `--commodity <oil|gas>`: an option as the catalog and errors write it, its choices inline when they are short. */
 export function optionFlags(option: PaneFunctionOptionDef): string {
   const choices = optionChoices(option).join("|");
@@ -249,6 +255,49 @@ export function takesNoArgument({ kind, placeholder }: PaneFunctionArgument): bo
   return !placeholder && (!kind || kind === "none");
 }
 
+/** `gloom catalog tsa`, the query quoted when it has spaces. */
+function catalogCommand(rawArg: string): string {
+  const arg = rawArg.trim();
+  return ["gloom catalog", arg && /\s/.test(arg) ? JSON.stringify(arg) : arg].filter(Boolean).join(" ");
+}
+
+/** `gloom shot CAT santander`, the argument quoted when it has spaces. */
+function shotCommand(token: string, rawArg: string): string {
+  const arg = rawArg.trim();
+  return ["gloom shot", token, arg && /\s/.test(arg) ? JSON.stringify(arg) : arg].filter(Boolean).join(" ");
+}
+
+/**
+ * What a function with no report says instead, and the command that does what
+ * it can from the terminal: the catalog's search for CAT, the command guide
+ * for HELP, a picture for a pane `shot` draws. `fn CAT` says it, and so does a
+ * bare `cat`, which points there rather than at a `gloom fn CAT` that has
+ * nothing to run. Null for a function with a report.
+ */
+export function noReportPointer(
+  paneId: string,
+  capability: Pick<PaneFunctionCapability, "reportReadiness" | "screenshotReadiness">,
+  token: string,
+  rawArg: string,
+): { message: string; command: string | null } | null {
+  if (capability.reportReadiness !== "unsupported") return null;
+  // HELP is what a newcomer tries first: send them to the command guide and the function list.
+  if (paneId === "help") {
+    return { message: "HELP is an in-app pane, so it has no report. For the commands run `gloom help`; for the functions run `gloom catalog`.", command: "gloom help" };
+  }
+  // The data catalog's search is `gloom catalog`'s, which lists the functions and series a word finds and what it cannot.
+  if (paneId === "data-catalog") {
+    const command = catalogCommand(rawArg);
+    return { message: `${token} is the in-app data catalog, so it has no report. Search it from the terminal with \`${command}\`.`, command };
+  }
+  // A pane `shot` can draw is still one command away.
+  if (capability.screenshotReadiness !== "unsupported") {
+    const command = shotCommand(token, rawArg);
+    return { message: `${token} is an interactive pane with no data report; run \`${command}\` to see it.`, command };
+  }
+  return { message: `${token} is an interactive pane and does not expose a data report.`, command: null };
+}
+
 export function getPaneFunctionCapability(
   template: PaneTemplateDef | undefined,
   pane: PaneDef,
@@ -292,7 +341,8 @@ function normalizeEnumValue(option: PaneFunctionOptionDef, rawValue: string, arg
   if (match) return match.value;
   const hint = option.invalidValueHint?.(rawValue, argument);
   throw new Error(
-    `Invalid ${optionFlag(option.key)} value "${rawValue}".${hint ? ` ${hint}` : ""} Use one of: ${optionChoiceNames(option.values ?? [])}.`,
+    [`Invalid ${optionFlag(option.key)} value "${rawValue}".`, hint, `Use one of: ${optionChoiceNames(option.values ?? [])}.`,
+      optionValueAliasNote(option)].filter(Boolean).join(" "),
   );
 }
 

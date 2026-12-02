@@ -14,6 +14,8 @@ export interface FundMember {
   price: number | null; priceAsOf: string | null; changePercent: number | null; dailyAsOf: string | null;
   return1WPercent: number | null; return1MPercent: number | null; returnYtdPercent: number | null;
   contribution: number | null; stale: boolean;
+  /** A derivative's or a bond's kind (`swap`, `future`, `option`, `bond`), which no ticker names; a stock has none. An older server leaves it out. */
+  kind?: string | null;
 }
 export interface FundMembersPayload {
   /**

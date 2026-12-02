@@ -28,7 +28,7 @@ export const CANCEL_REASONS: ReadonlyArray<{ id: CloudCancelReason; label: strin
  */
 export async function endTrialAfterWarning(
   dialog: DialogApi,
-  trial: Pick<PlanAccess, "isTrialActive" | "trialEndsAt">,
+  trial: Pick<PlanAccess, "isTrialActive" | "trialEndsAt"> & Partial<Pick<PlanAccess, "tier">>,
   end: (feedback: CloudCancelFeedback) => Promise<{ endedNow?: boolean }>,
   onConfirmed?: () => void,
 ): Promise<{ endedNow: boolean } | null> {
@@ -38,7 +38,7 @@ export async function endTrialAfterWarning(
     closeOnClickOutside: false,
     title: t("Cancel Trial?"),
     body: [
-      t("Cancelling ends your trial and Pro now."),
+      trial.tier === "plus" ? t("Cancelling ends your trial and Plus now.") : t("Cancelling ends your trial and Pro now."),
       date
         ? tf("If you keep your trial, you can still cancel before {date} without being charged.", { date })
         : t("If you keep your trial, you can still cancel before it ends without being charged."),
