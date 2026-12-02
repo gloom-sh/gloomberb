@@ -7,6 +7,7 @@ import { displayWidth } from "../../../utils/format";
 import { CompositeChart } from "../composite/composite-chart";
 import { buildCompositeChartScene, projectCompositeValue, resizeCompositePanel } from "../composite/scene";
 import { compositeAxisTickLabels, renderCompositeAxisText, renderCompositePanelText } from "../composite/text-renderer";
+import { PriceAxisLabels } from "../composite/price-axis-labels";
 import type { CompositePanelScene } from "../composite/types";
 import { scalarPoint, staticSeries } from "./series";
 import { buildTrailChart, trailAxisTicks, type ScatterTrail } from "./trail-chart-model";
@@ -185,21 +186,21 @@ function layoutTrailOverlay({ marks, heads, centerX, centerY, cursorX = null, an
 function layoutTrailAxis({ width, ticks, name, readout }: {
   width: number;
   /** Round values and the column each marks. */
-  ticks: ReadonlyArray<{ label: string; x: number }>;
+  ticks: ReadonlyArray<{ label: string; x: number; ratio: number }>;
   name: string;
-  readout: { label: string; x: number } | null;
-}): Array<{ text: string; left: number; kind: "readout" | "name" | "tick" }> {
-  const placed: Array<{ text: string; left: number; kind: "readout" | "name" | "tick" }> = [];
+  readout: { label: string; x: number; ratio: number } | null;
+}): Array<{ text: string; left: number; kind: "readout" | "name" | "tick"; ratio: number | null }> {
+  const placed: Array<{ text: string; left: number; kind: "readout" | "name" | "tick"; ratio: number | null }> = [];
   const fits = (left: number, length: number) => left >= 0 && left + length <= width
     && placed.every((item) => left + length < item.left || left > item.left + displayWidth(item.text));
-  const place = (text: string, left: number, kind: "readout" | "name" | "tick") => {
-    if (fits(left, displayWidth(text))) placed.push({ text, left, kind });
+  const place = (text: string, left: number, kind: "readout" | "name" | "tick", ratio: number | null) => {
+    if (fits(left, displayWidth(text))) placed.push({ text, left, kind, ratio });
   };
   const centered = (text: string, x: number) =>
     Math.max(0, Math.min(width - displayWidth(text), x - Math.floor(displayWidth(text) / 2)));
-  if (readout) place(readout.label, centered(readout.label, readout.x), "readout");
-  place(name, width - displayWidth(name), "name");
-  for (const tick of ticks) place(tick.label, centered(tick.label, tick.x), "tick");
+  if (readout) place(readout.label, centered(readout.label, readout.x), "readout", readout.ratio);
+  place(name, width - displayWidth(name), "name", null);
+  for (const tick of ticks) place(tick.label, centered(tick.label, tick.x), "tick", tick.ratio);
   return placed;
 }
 
@@ -235,7 +236,7 @@ export function ScatterTrailSurface({
   yLabel?: string;
 }) {
   const colors = useThemeColors();
-  const { nativePaneChrome } = useUiCapabilities();
+  const { nativePaneChrome, cellHeightPx = 18, fractionalViewport } = useUiCapabilities();
   const isDesktop = nativePaneChrome === true;
   const model = useMemo(() => {
     const built = buildTrailChart(
@@ -288,13 +289,15 @@ export function ScatterTrailSurface({
   const gutter = gutterLabelWidth + 1;
   const plotWidth = Math.max(1, Math.floor(width - gutter));
   const cell = (ratio: number, size: number) => Math.max(0, Math.min(size - 1, Math.round(ratio * (size - 1))));
+  const readoutRatio = selectedHead ? (selectedHead.x - model.min) / (model.max - model.min) : null;
   const axisItems = layoutTrailAxis({
     width: plotWidth,
-    ticks: trailAxisTicks(model.min, model.max).map(({ label, ratio }) => ({ label, x: cell(ratio, plotWidth) })),
+    ticks: trailAxisTicks(model.min, model.max).map(({ label, ratio }) => ({ label, ratio, x: cell(ratio, plotWidth) })),
     name: `${xLabel} →`,
-    readout: selectedHead ? {
+    readout: selectedHead && readoutRatio !== null ? {
       label: selectedHead.x.toFixed(2),
-      x: cell((selectedHead.x - model.min) / (model.max - model.min), plotWidth),
+      ratio: readoutRatio,
+      x: cell(readoutRatio, plotWidth),
     } : null,
   });
 
@@ -320,7 +323,6 @@ export function ScatterTrailSurface({
       entry.points.map((point) => ({ x: cell(point.xRatio, plotWidth), y: cell(point.yRatio, plotHeight) }))
     ));
     return {
-      centerY,
       selected,
       ...layoutTrailOverlay({
         marks, heads, centerX, centerY, cursorX: selected?.x ?? null, anchors, yName: yLabel,
@@ -344,10 +346,16 @@ export function ScatterTrailSurface({
   // own ticks fill the rest, clear of both.
   const cursorRatio = selectedHead && domain ? projectCompositeValue(selectedHead.y, domain) : null;
   const cursorRow = cursorRatio === null ? null : cell(cursorRatio, plotHeight);
-  const centerRow = overlay?.centerY ?? null;
-  const axisRows = renderCompositeAxisText(domain, plotHeight, gutterLabelWidth, "right", axisValue)
-    .map((row, index) => (centerRow !== null && Math.abs(index - centerRow) <= 1)
-      || (cursorRow !== null && Math.abs(index - cursorRow) <= 1) ? "" : row);
+  const centerRatio = domain ? projectCompositeValue(center, domain) : null;
+  const centerRow = centerRatio === null ? null : cell(centerRatio, plotHeight);
+  const lastPixel = Math.max(0, plotHeight * cellHeightPx - 1);
+  const showCenter = centerRatio !== null && centerRow !== null && (cursorRatio === null
+    || (fractionalViewport ? Math.abs(centerRatio - cursorRatio) * lastPixel >= cellHeightPx : centerRow !== cursorRow));
+  const axisRows = new Map<number, string>();
+  renderCompositeAxisText(domain, plotHeight, gutterLabelWidth, "right", axisValue).forEach((label, row) => {
+    if (label.trim() && (centerRow === null || Math.abs(row - centerRow) > 1)
+      && (cursorRow === null || Math.abs(row - cursorRow) > 1)) axisRows.set(row, label.trim());
+  });
   // Desktop: a name at the plot's left edge (a quadrant's) starts at the pane's inset, as the right ones end a cell short.
   const at = (x: number, y: number) => isDesktop
     ? { left: x === 0 ? "var(--gloom-inset)" : `${(x / plotWidth) * 100}%`, top: `${(y / plotHeight) * 100}%` }
@@ -400,22 +408,36 @@ export function ScatterTrailSurface({
           </Box>
         ) : null}
         <Box position="relative" width={plotWidth} height={1}>
-          {axisItems.map((item) => (
-            <Box key={`${item.kind}:${item.text}`} position="absolute" top={0} height={1}
-              {...(isDesktop ? { left: `${(item.left / plotWidth) * 100}%` } : { left: item.left, width: displayWidth(item.text) })}>
-              <Text fg={item.kind === "readout" ? colors.borderFocused : colors.textDim}>{item.text}</Text>
-            </Box>
-          ))}
+          {axisItems.map((item) => {
+            const length = displayWidth(item.text);
+            const position = !isDesktop ? { left: item.left, width: length }
+              : item.ratio === null || item.left + length === plotWidth ? { right: 0 }
+              : item.left === 0 ? { left: 0 }
+              : { left: `${item.ratio * 100}%`, style: { transform: "translateX(-50%)" } };
+            return (
+              <Box key={`${item.kind}:${item.text}`} position="absolute" top={0} height={1} {...position}>
+                <Text fg={item.kind === "readout" ? colors.borderFocused : colors.textDim}>{item.text}</Text>
+              </Box>
+            );
+          })}
         </Box>
       </Box>
-      <Box width={gutter} height={height} flexDirection="column" paddingLeft={1}>
-        {axisRows.map((row, index) => index === cursorRow && selectedHead ? (
-          <Text key={index} fg={colors.borderFocused}>{axisValue(selectedHead.y)}</Text>
-        ) : index === centerRow ? (
-          <Text key={index} fg={colors.textDim}>{axisValue(center)}</Text>
-        ) : (
-          <Text key={index} fg={colors.textDim}>{row}</Text>
-        ))}
+      <Box width={gutter} height={plotHeight} flexDirection="row" paddingLeft={1}>
+        <PriceAxisLabels
+          side="right"
+          height={plotHeight}
+          axisWidth={gutterLabelWidth}
+          axisSectionWidth={gutterLabelWidth}
+          axisLabels={axisRows}
+          axisTicks={compositeAxisTickLabels(domain, gutterLabelWidth, axisValue)}
+          axisColor={colors.textDim}
+          cursorRow={cursorRow}
+          cursorPixelY={cursorRatio === null ? null : cursorRatio * lastPixel}
+          cursorLabel={selectedHead ? axisValue(selectedHead.y) : null}
+          cursorColor={colors.borderFocused}
+          cursorBackgroundColor={colors.bg}
+          extraMarkers={showCenter ? [{ row: centerRow, pixelY: centerRatio * lastPixel, label: axisValue(center), color: colors.textDim }] : undefined}
+        />
       </Box>
     </Box>
   );

@@ -4,7 +4,7 @@ import { buildTickerSearchCandidates } from "../../../../tickers/search";
 import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { orderListResults } from "../../list/model";
 import { exactMatchAfterCommands } from "../../view-model";
-import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, isThreeLetterTickerQuery, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
 import { createTestTicker } from "../../../../test-support/ticker";
 
@@ -19,6 +19,25 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
     action: () => {},
   };
 }
+
+test.each([["TOP", "Top News"], ["NEW", "New Window"], ["OIL", "Oil Prices"], ["ASK", "Ask Gloom"]])(
+  "%s leads with the literal listing in capitals but keeps the function reachable",
+  (symbol, label) => {
+    const shortcut = { ...resultItem("function", label, "", "command"), category: "Functions", shortcutQuery: symbol };
+    const ticker = resultItem("listing", symbol, "NASDAQ", "search");
+    const alias = { ...resultItem("alias", "CL=F", "NYMEX", "search"), category: "Exact Match" };
+    expect(isThreeLetterTickerQuery(symbol)).toBe(true);
+    expect(isThreeLetterTickerQuery(symbol.toLowerCase())).toBe(false);
+    expect(mergeShortcutTickerResults(symbol, [alias, ticker], [shortcut]).map((row) => row.id)).toEqual(["listing", "function"]);
+    expect(mergeShortcutTickerResults(symbol, [alias], [shortcut])).toEqual([shortcut]);
+    expect(mergePlainRootTickerResults(symbol, [alias, ticker], [shortcut])[0]?.id).toBe("listing");
+    const lowercase = symbol.toLowerCase();
+    expect(wordNamesCommand(lowercase, [shortcut])).toBe(true);
+    expect(orderListResults(mergePlainRootTickerResults(lowercase, [ticker], [shortcut]), {
+      categoryPriorities: exactMatchAfterCommands(),
+    }).map((row) => row.id)).toEqual(["function", "listing"]);
+  },
+);
 
 test("keeps completed ticker-search results authoritative over provisional rows", () => {
   const authoritative = [

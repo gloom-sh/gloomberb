@@ -271,6 +271,7 @@ export function createRootCommandItemBuilder({
       right: smartRight(command, arg),
       shortcutQuery: command.prefix || undefined,
       searchText: smartSearchText(command),
+      commandWords: ["new-portfolio", "new-watchlist", "new-window"].includes(command.id) ? ["new"] : undefined,
       ...(command.id === "check-for-updates" && state.updateProgress?.phase === "error"
         ? { lines: failedUpdateLines(state.updateProgress) }
         : {}),

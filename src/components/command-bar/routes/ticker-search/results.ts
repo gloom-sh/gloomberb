@@ -76,6 +76,14 @@ export function normalizeCommandTickerSearchText(value: string): string {
   return isExplicitMarketSymbol(normalized) ? normalized : normalized.replace(/[^A-Z0-9]+/g, "");
 }
 
+export function isThreeLetterTickerQuery(query: string): boolean {
+  return /^[A-Z]{3}$/.test(query.trim());
+}
+
+export function isLiteralTickerResult(item: ResultItem, query: string): boolean {
+  return isInstrumentItem(item) && !item.disabled && parsePublicTickerKey(item.label).symbol === query.trim();
+}
+
 export function isExactTickerResultMatch(item: ResultItem, rawQuery: string): boolean {
   if (item.kind !== "ticker" && item.kind !== "search") return false;
   // "ES FUT" names ES, and the future's own spelling ES=F.
@@ -281,6 +289,10 @@ export function mergePlainRootTickerResults(
     candidates.push(item);
   }
   const namedForWord = (item: ResultItem) => !reading && isExact(item) && underAnotherSymbol(item, query);
+  if (isThreeLetterTickerQuery(query)) {
+    const literal = (item: ResultItem) => isLiteralTickerResult(item, query);
+    candidates.sort((left, right) => Number(literal(right)) - Number(literal(left)));
+  }
   const instruments = pickRootInstruments(candidates, isExact, new Set(shown), namedForWord);
   const commandNamed = wordNamesCommand(query, rootItems);
   rootItems = leadWithNamedCommands(query, rootItems);
@@ -303,6 +315,11 @@ export function mergePlainRootTickerResults(
     ...[...rest.filter((item) => !item.stoppedTrading), ...rest.filter((item) => item.stoppedTrading)]
       .map((item) => ({ ...item, category: ROOT_INSTRUMENTS_CATEGORY })),
   ];
+}
+
+export function mergeShortcutTickerResults(query: string, tickerItems: ResultItem[], shortcutItems: ResultItem[]): ResultItem[] {
+  const exact = tickerItems.filter((item) => isLiteralTickerResult(item, query));
+  return mergePlainRootTickerResults(query, exact, shortcutItems);
 }
 
 /**

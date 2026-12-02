@@ -135,19 +135,23 @@ test("a typed DES closes the bar before its ticker resolves, then opens it, or i
   const run = (answer: Promise<string | null>) => openTypedDescription({
     resolve: () => answer,
     close: () => steps.push("close"),
+    progress: () => {
+      steps.push("progress");
+      return () => steps.push("clear progress");
+    },
     open: (ticker) => steps.push(`open ${ticker}`),
     search: () => steps.push("search"),
   });
   let settle!: (ticker: string | null) => void;
   const held = run(new Promise((resolve) => { settle = resolve; }));
-  expect(steps).toEqual(["close"]);
+  expect(steps).toEqual(["progress", "close"]);
   settle("SOL-USD");
   await held;
-  expect(steps).toEqual(["close", "open SOL-USD"]);
+  expect(steps).toEqual(["progress", "close", "clear progress", "open SOL-USD"]);
   steps.length = 0;
   await run(Promise.resolve(null));
   await run(Promise.reject(new Error("search unreachable")));
-  expect(steps).toEqual(["close", "search", "close", "search"]);
+  expect(steps).toEqual(["progress", "close", "clear progress", "search", "progress", "close", "clear progress", "search"]);
 });
 
 describe("createPaneTemplateOrThrow", () => {

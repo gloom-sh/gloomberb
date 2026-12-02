@@ -213,6 +213,7 @@ export function buildCurrentLayoutItems({
       label: "New Layout",
       detail: "Create a fresh saved layout",
       searchText: "add workspace",
+      commandWords: ["new"],
       category: "Current Layout",
       kind: "action",
       action: () => openBuiltInWorkflow("new-layout"),

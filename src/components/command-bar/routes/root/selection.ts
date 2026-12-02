@@ -3,7 +3,8 @@ import type {
   PaneTemplateCreateOptions,
   PaneTemplateDef,
 } from "../../../../types/plugin";
-import { normalizeTickerInput } from "../../../../tickers/search";
+import { listingChoiceQuery, normalizeTickerInput } from "../../../../tickers/search";
+import { isKnownExchangeCode, typedExchangeVenue } from "../../../../utils/exchanges";
 import { matchPrefix, type Command } from "../../commands/registry";
 import {
   getCollectionCommandAction,
@@ -14,9 +15,43 @@ import {
 } from "../../helpers";
 import type { ResultItem } from "../../list/model";
 import { getPaneTemplateArgKind } from "../../pane-templates/items";
-import { commandShortcutQuery, parseRootShortcutIntent, shortcutArgument } from "./shortcuts";
+import { commandShortcutQuery, parseRootShortcutIntent, shortcutArgument, type ShortcutIntent } from "./shortcuts";
 import { buildHelpArgumentItems } from "./help-items";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
+import { isNamedListingRow, isThreeLetterTickerQuery } from "../ticker-search/results";
+
+export function rootEnterSelection({
+  query, renderedQuery, intent, highlighted, navigated, searchPending, resolveTyped,
+}: {
+  query: string;
+  renderedQuery: string;
+  intent: ShortcutIntent;
+  highlighted?: ResultItem;
+  navigated: boolean;
+  searchPending: boolean;
+  resolveTyped: (query: string) => ResultItem | null;
+}): { selected?: ResultItem; typed: boolean; listingHighlighted: boolean; wait: boolean } {
+  const queryChanged = query !== renderedQuery;
+  if (queryChanged && isThreeLetterTickerQuery(query)) {
+    return { typed: false, listingHighlighted: false, wait: true };
+  }
+  if (!highlighted && !navigated && searchPending && isThreeLetterTickerQuery(query)) {
+    return { typed: false, listingHighlighted: false, wait: true };
+  }
+  const tickerArgument = intent.kind !== "none" && intent.argKind === "ticker" ? intent.argText : null;
+  const listing = listingChoiceQuery((tickerArgument === null ? null : normalizeTickerInput(null, tickerArgument)) ?? query);
+  const choosingVenue = listing && !isKnownExchangeCode(listing.suffix) && !typedExchangeVenue(listing.suffix);
+  const namedListing = tickerArgument !== null && !choosingVenue ? listing : null;
+  const isOtherListing = namedListing && highlighted && !navigated && !isNamedListingRow(highlighted, namedListing);
+  const listingHighlighted = !queryChanged && !isOtherListing
+    && (highlighted?.kind === "ticker" || highlighted?.kind === "search");
+  const writtenAsSymbol = tickerArgument !== null && /^\^?[A-Z0-9][A-Z0-9=.\-/]*$/.test(tickerArgument.trim());
+  const nameAwaitingAnswer = searchPending && !queryChanged && tickerArgument !== null && !namedListing && !writtenAsSymbol;
+  const typed = !listingHighlighted && (queryChanged || (!navigated && !choosingVenue && tickerArgument !== null))
+    && !nameAwaitingAnswer ? resolveTyped(query) : null;
+  const selected = typed ?? highlighted;
+  return { selected, typed: typed !== null, listingHighlighted, wait: !selected && searchPending && !navigated };
+}
 
 interface PaneTemplateItemOptions {
   category?: string;
