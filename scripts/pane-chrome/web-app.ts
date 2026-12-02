@@ -1,6 +1,7 @@
 import { appendFileSync } from "fs";
 import { mkdir, rename } from "fs/promises";
 import { join } from "path";
+import { createQuoteBatchReplay } from "./quote-batch-replay";
 import { testAppEnv } from "../test-app-env";
 import { evaluate, frames, sleep, waitFor, type Cdp } from "./browser";
 
@@ -74,7 +75,8 @@ function unversionedRead(label: string): string | null {
   return `${line.slice(0, query)}${kept.length ? `?${kept.join("&")}` : ""}${end < 0 ? "" : label.slice(end)}`;
 }
 
-export function createReplay(dir: string, { offline = false }: { offline?: boolean } = {}): Replay {
+export function createReplay(dir: string, { offline = false, stableQuoteBatches = false }: { offline?: boolean; stableQuoteBatches?: boolean } = {}): Replay {
+  const quoteBatch = offline && stableQuoteBatches ? createQuoteBatchReplay(dir) : null;
   /** The text of every answer served this run: a cut string found here arrived cut, the page did not cut it. */
   const served = new Set<string>();
   const remember = (answer: Answer): Answer => {
@@ -83,6 +85,8 @@ export function createReplay(dir: string, { offline = false }: { offline?: boole
   };
   return {
     async read(label, load) {
+      const batch = await quoteBatch?.(label);
+      if (batch) return remember(batch);
       const kept = async (key: string): Promise<Answer | null> => {
         const file = join(dir, keyOf(key));
         if (!await Bun.file(`${file}.json`).exists()) return null;
@@ -310,6 +314,10 @@ interface SeedTicker { ticker: string; exchange: string; currency: string; name:
 export interface SeedOptions {
   theme?: string;
   onboardingComplete?: boolean;
+  /** Use the recording instant for numerical valuation, without freezing timers or animation frames. */
+  fixedClock?: boolean;
+  /** Clear the saved market-data database as well as local storage before an independent picture. */
+  freshResources?: boolean;
   /** The tickers the workspace holds instead of the starter watchlist; each is on the default watchlist unless it says. */
   tickers?: SeedTicker[];
 }
@@ -325,7 +333,7 @@ export function seedScript(layout: object, clockMs: number, focused?: string, op
     ...(options.theme ? { theme: options.theme } : {}),
   };
   return `(() => {
-  const RealDate = Date, startedAt = RealDate.now(), now = () => ${clockMs} + (RealDate.now() - startedAt);
+  const RealDate = Date, startedAt = RealDate.now(), now = () => ${clockMs}${options.fixedClock ? "" : " + (RealDate.now() - startedAt)"};
   globalThis.Date = class extends RealDate { constructor(...args) { if (args.length === 0) super(now()); else super(...args); } static now() { return now(); } };
 })();
 localStorage.clear(); localStorage.setItem("gloomberb.web.config.v1", ${JSON.stringify(JSON.stringify(config))});${
@@ -340,6 +348,12 @@ function seededTickers(tickers: SeedTicker[]): Record<string, object> {
 }
 
 export async function loadLayout(cdp: Cdp, url: string, replay: Replay, layout: object, focused?: string, options?: SeedOptions): Promise<void> {
+  if (options?.freshResources) {
+    const blank = cdp.once("Page.loadEventFired");
+    await cdp.send("Page.navigate", { url: "about:blank" });
+    await blank;
+    await cdp.send("Storage.clearDataForOrigin", { origin: new URL(url).origin, storageTypes: "indexeddb" });
+  }
   const { identifier } = await cdp.send<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: seedScript(layout, await replay.clock(), focused, options) });
   const loaded = cdp.once("Page.loadEventFired", 60_000);
   await cdp.send("Page.navigate", { url });
