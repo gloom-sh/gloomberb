@@ -238,8 +238,12 @@ export interface HeadlessPaneColumn {
    * header, the row's `currency_or_unit` naming the unit.
    */
   unitKey?: string;
-  /** With `unitKey`: always a `<header> unit` column, so the header is the same whichever rows loaded. */
-  unitColumn?: boolean;
+  /**
+   * With `unitKey`: always a `<header> unit` column, so the header is the same whichever rows loaded. `"last"`:
+   * that column closes the row, as `exportLast` does, for a unit column added after the export was set (PF's
+   * `Avg Cost unit`), so no column an earlier export had moves.
+   */
+  unitColumn?: boolean | "last";
   /**
    * CSV and NDJSON write the figure to the digits `format` draws (-315.12 for -315.12046875), as it is read on
    * screen; JSON keeps the row's figure whole.

@@ -83,9 +83,10 @@ export interface CliReportColumn<Row = Record<string, unknown>> {
   /**
    * With `unitKey`: the unit always goes to a `<header> unit` column beside
    * the figures, never into the header, so the header is the same whichever
-   * rows loaded (a market cap in one currency for some peers, in another for others).
+   * rows loaded (a market cap in one currency for some peers, in another for others). `"last"`: that column
+   * closes the row instead, after the fixed columns, as an `exportLast` column does.
    */
-  unitColumn?: boolean;
+  unitColumn?: boolean | "last";
   /** CSV and NDJSON write the figure to the digits `format` draws (figureAsDrawn); JSON keeps it whole. */
   exportAsShown?: boolean;
   /**
@@ -124,6 +125,8 @@ interface ResolvedColumn {
   unitColumn?: boolean;
   /** The column closes the row after the fixed columns (`exportLast`). */
   last?: boolean;
+  /** Its unit column alone closes the row (`unitColumn: "last"`). */
+  unitLast?: boolean;
 }
 
 const BLANK = { kind: "blank" } as const;
@@ -438,8 +441,10 @@ function assembleTable(title: string, columns: readonly ResolvedColumn[], rowCou
   const layoutOf = new Map<ResolvedColumn, LayoutColumn[]>(columns.map((column, index) => [column, columnLayout(column, index)]));
   const layout = columns.flatMap((column) => layoutOf.get(column)!);
   if (status) layout.push({ header: status.header, value: (row: number) => status.values[row] ?? "" });
-  // A column the export gained later (`exportLast`) closes the row, after the status and the fixed columns.
-  const appended = columns.flatMap((column) => column.last ? layoutOf.get(column) ?? [] : []);
+  // A column the export gained later (`exportLast`), or a unit column it gained later (`unitColumn: "last"`), closes
+  // the row, after the status and the fixed columns.
+  const appended = columns.flatMap((column) => column.last ? layoutOf.get(column) ?? []
+    : column.unitLast ? (layoutOf.get(column) ?? []).slice(1) : []);
   const ordered = [...layout.filter((entry) => !appended.includes(entry)), ...appended];
   return {
     title,
@@ -589,7 +594,8 @@ export function exportRowsTable<Row extends Record<string, unknown>>(
     const unit = units[columnIndex];
     const withUnit = unit == null ? table : { ...table, unit };
     const last = column.exportLast ? { ...withUnit, last: true } : withUnit;
-    return column.unitColumn && column.unitKey && !inRowUnit ? { ...last, unitColumn: true } : last;
+    return column.unitColumn && column.unitKey && !inRowUnit
+      ? { ...last, unitColumn: true, ...column.unitColumn === "last" ? { unitLast: true } : {} } : last;
   });
   const statusColumn = withStatus ? {
     header: columns.some((column) => column.header.trim().toLowerCase() === "status") ? "value_status" : "status",

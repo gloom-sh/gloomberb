@@ -121,7 +121,8 @@ const POSITION_COLUMNS: HeadlessPaneColumn[] = [
   { key: "exchange", header: "Exchange" },
   { key: "shares", header: "Qty", align: "right", format: quantity },
   { key: "avgCost", header: "Avg Cost", align: "right", format: unitMoney("positionCurrency"), textFormat: avgCostText, unitKey: "positionCurrency",
-    unitColumn: true, description: "Per unit, in the position's currency, which exports name beside it." },
+    // The unit column came after the export's columns were set: it closes the row, so none of them moves.
+    unitColumn: "last", description: "Per unit, in the position's currency, which exports name in their last column." },
   { key: "price", header: "Last", align: "right", format: unitMoney("priceCurrency"), description: "In the quote's currency." },
   { key: "priceCurrency", header: "Ccy" },
   { key: "changePercent", header: "Regular %", align: "right", format: percent },
