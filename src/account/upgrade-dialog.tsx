@@ -50,7 +50,7 @@ export interface UpgradeChoice {
 }
 
 /** Whether the sheet offers Plus: always, unless `/pricing` answered without it (a server from before Plus). */
-function plusOffered(offer: UpgradeOffer | null): boolean {
+export function plusOffered(offer: UpgradeOffer | null): boolean {
   return !offer?.pricing || !!offer.pricing.plus;
 }
 
@@ -60,6 +60,14 @@ interface UpgradeDialogCopy {
   confirmLabel: string;
   /** The interval toggle and the feature list; hidden while fixing a failed payment. */
   showPlan: boolean;
+}
+
+/**
+ * What the plan gets them, not its name: the same title while the offer
+ * loads, with or without a trial, so only the terms under it change.
+ */
+export function planPitch(plan: PaidCloudPlan): string {
+  return plan === "plus" ? t("The price now, not 15 minutes ago") : t("One better trade pays for Pro");
 }
 
 /**
@@ -73,9 +81,7 @@ function upgradeDialogCopy(
   interval: CloudBillingInterval,
   now: Date,
 ): UpgradeDialogCopy {
-  // What the plan gets them, not its name: the same title while it loads, with
-  // or without a trial, so only the terms under it change.
-  const title = plan === "plus" ? t("The price now, not 15 minutes ago") : t("One better trade pays for Pro");
+  const title = planPitch(plan);
   if (!offer) {
     return { title, subtitle: t("Loading…"), confirmLabel: t("Start free trial"), showPlan: true };
   }
@@ -120,7 +126,7 @@ export interface ProStepCopy {
 }
 
 /**
- * Onboarding's Pro step makes the pitch itself and opens checkout without the
+ * Onboarding's plan step makes the pitch itself and opens checkout without the
  * sheet, so it keeps the sheet's rule: the free trial and "$0 today" only when
  * the server confirmed this account still has its trial.
  */
@@ -138,24 +144,23 @@ export function proStepCopy(offer: UpgradeOffer | null): ProStepCopy {
   };
 }
 
-/** Ranked like the onboarding Pro step: the data first, then what reads it. */
+/** What Pro adds to Plus: the research first, since that is what a Pro buyer comes for. */
 const PRO_FEATURES: Array<{ label: string; value: string }> = [
-  { label: "Real-time data", value: "Free runs 15 min behind on quotes, 12 h on news" },
   { label: "Earnings calls", value: "Full transcripts, summaries and guidance" },
+  { label: "Research data", value: "Supply chain, hiring, KPIs, credit, options flow" },
   { label: "Ask Gloom, MCP", value: "The Pro model, and Gloom's tools in your agents" },
-  { label: "Flow and X", value: "Options flow, the X feed and sentiment" },
+  { label: "Real-time data", value: "Everything in Plus, and FX" },
 ];
 
-/** What Plus is: the free terminal's own data, as it happens. */
+/** What Plus is: the free terminal's own data, as it happens. Only what sells it. */
 const PLUS_FEATURES: Array<{ label: string; value: string }> = [
   { label: "Real-time data", value: "US stocks, ETFs and options as they trade" },
   { label: "News and X", value: "The wire and the X feed as they publish" },
-  { label: "M&A", value: "Deals as they are announced" },
   { label: "Ask Gloom, MCP", value: "A daily allowance of questions and tool calls" },
 ];
 
-/** A plan's feature list, translated. */
-function planFeatureRows(plan: PaidCloudPlan): Array<{ label: string; value: string }> {
+/** A plan's feature list, its values translated: the sheet's, and the plan step's in setup. */
+export function planFeatureRows(plan: PaidCloudPlan): Array<{ label: string; value: string }> {
   return (plan === "plus" ? PLUS_FEATURES : PRO_FEATURES).map((feature) => ({ label: feature.label, value: t(feature.value) }));
 }
 
@@ -254,9 +259,12 @@ function UpgradeDialog({
 
   const monthsFree = monthsFreeYearly(offer?.pricing, plan);
   const features = planFeatureRows(plan);
+  const planLists = [planFeatureRows("plus"), planFeatureRows("pro")];
   // Wrapped or not for both plans alike, so the list keeps its shape when the plan changes.
-  const featuresFit = [...planFeatureRows("plus"), ...planFeatureRows("pro")]
+  const featuresFit = planLists.flat()
     .every((feature) => FEATURE_LABEL_WIDTH + displayWidth(feature.value) <= width);
+  // One row each when unwrapped: the shorter list keeps the longer one's rows, so picking a plan never resizes the sheet.
+  const spareRows = showPlans && featuresFit ? Math.max(...planLists.map((list) => list.length)) - features.length : 0;
   const action = copy.confirmLabel.toLowerCase();
   // With both plans the line names four keys: where a long action leaves no room, Esc goes, which Not now says anyway.
   const planKeys = tf("Enter {action} · ↑/↓ plan · ←/→ billing · Esc not now", { action });
@@ -307,7 +315,7 @@ function UpgradeDialog({
             ) : (
               <WrappedFeatureRow key={feature.label} label={feature.label} value={feature.value} width={width} />
             ))}
-            <Box height={1} />
+            <Box height={1 + spareRows} />
           </>
         ) : null}
         <DialogActions>
@@ -320,7 +328,8 @@ function UpgradeDialog({
 }
 
 /**
- * Shows the sheet, open on `plan` (Pro when none is named), and resolves with
+ * Shows the sheet, open on `plan` (Pro when none is named: a caller with no
+ * function in mind names Plus), and resolves with
  * the plan and interval to check out on, or null when the person backs out
  * (Not now, Esc, a click outside).
  */

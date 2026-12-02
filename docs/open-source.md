@@ -6,7 +6,7 @@
 
 The app is [MIT licensed](../LICENSE): the terminal app, the desktop app, the web client and the plugin API. By default it gets market data, news, filings and Ask Gloom from Gloom Cloud, a hosted service that is not open source. Plugins can bring other data sources.
 
-The free tier needs no payment. It has rate limits, delays equity and options quotes by 15 minutes and news by 12 hours. Gloom Cloud Pro adds real-time data and more datasets, and funds the project.
+The free tier needs no payment. It has rate limits, delays equity and options quotes by 15 minutes and news by 12 hours. Gloom Cloud Plus makes that data real-time and Pro adds the research datasets; both fund the project.
 
 ## What it isn't
 

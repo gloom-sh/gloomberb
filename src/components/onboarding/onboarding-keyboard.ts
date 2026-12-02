@@ -113,7 +113,7 @@ export function useOnboardingKeyboard({
   submitAccountField, backPortfolio, continuePortfolio, setPortfolioOptionIdx, activeBrokerFields,
   brokerFieldIdx, setBrokerSelectIdx, brokerChoices, openBrokerGuide, chosenDesks, finishDesks,
   setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
-  setBillingInterval, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside = false,
+  setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside = false,
   inputCaptured = false, positionsButtons = [], positionsButton = null, setPositionsButton = () => {},
   tickers, finishTickers = () => {}, buildingWorkspace = false,
 }: {
@@ -156,6 +156,8 @@ export function useOnboardingKeyboard({
   skipSetup: () => void;
   primaryUpgradeAction: () => void;
   setBillingInterval: Dispatch<SetStateAction<CloudBillingInterval>>;
+  /** Moves the plan step between Plus and Pro; null where it offers one plan. */
+  togglePlan: (() => void) | null;
   keybindings: ResolvedKeybindings;
   dialogOpen: boolean;
   commandBarOpen: boolean;
@@ -422,6 +424,9 @@ export function useOnboardingKeyboard({
           setBillingInterval("month");
         } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "right", event)) {
           setBillingInterval("year");
+        } else if (!planAccess.hasLiveAccess && togglePlan && (up() || down())) {
+          // Left and right belong to billing, as on the upgrade sheet; up and down pick the plan.
+          togglePlan();
         } else {
           return false;
         }
