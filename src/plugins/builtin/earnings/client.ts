@@ -9,7 +9,7 @@ import { ApiRequestError } from "../../../api-client/errors";
 import { createPluginCache } from "../../../data/plugin-cache";
 import type { PluginPersistence } from "../../../types/plugin";
 import { cachedCloudResource, cloudDisplayCacheKey, loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
-import { noteReportedEarnings, reportedFromBoard } from "./data/reported";
+import { noteReportsRead, reportedFromBoard } from "./data/reported";
 
 // Implied moves are captured through the session, so the board goes stale in minutes; history in hours.
 const calendarCache = createPluginCache<EarningsCalendarPayload>({
@@ -99,7 +99,7 @@ export async function loadEarningsBoard(query: EarningsCalendarQuery, force = fa
   const result = await loadCloudResource(calendarCache, cloudDisplayCacheKey(earningsCalendarKey(query)), () => fetchEarningsCalendar(query),
     { force, validate: validateEarningsCalendar });
   // What it says is out joins the since-last-visit strip's reports.
-  noteReportedEarnings(reportedFromBoard(result.payload.reports));
+  noteReportsRead(() => reportedFromBoard(result.payload.reports));
   return result;
 }
 
@@ -128,6 +128,6 @@ export function noHistoryAbroad(error: unknown): null {
 export async function loadEarningsHistory(symbol: string, force = false, limit?: number, accessKey?: string) {
   const result = await loadCloudResource(historyCache, historyKey(symbol, limit, accessKey), () => fetchEarningsHistory(symbol, apiClient, limit),
     { force, validate: (payload) => validateEarningsHistory(payload, symbol) });
-  noteReportedEarnings(reportedFromBoard(result.payload.reports));
+  noteReportsRead(() => reportedFromBoard(result.payload.reports));
   return result;
 }

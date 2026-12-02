@@ -2,6 +2,7 @@ import type { EarningsReport } from "../../../../api-client/earnings";
 import type { EarningsEvent } from "../../../../types/data-provider";
 import { isUsListingExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { createListenerSet } from "../../../../utils/listeners";
+import { logFailure } from "../../../../utils/log-failure";
 import { zonedDateKey, zonedDayStart, zonedWallClockToUtcMs } from "../../../../utils/zoned-date-time";
 
 /**
@@ -48,7 +49,7 @@ interface ReportFacts {
   announcedAt: number | null;
   /** The New York session of that time, as the company announced it: no other source's session counts. */
   timing: "bmo" | "dmh" | "amc" | null;
-  /** A time it was out by, such as its results filing's (which can come a day after the release): an upper bound only. */
+  /** A time it was out by, such as its results filing's (which can come days after the release): an upper bound only. */
   outBy: number | null;
 }
 
@@ -82,18 +83,29 @@ function listedAbroad(symbol: string): boolean {
 }
 
 /**
+ * The day before a report's, as a release can sit on it: the weekday before,
+ * so Friday for a report listed, or filed, on Monday.
+ */
+function dayBefore(utcDay: number): number {
+  let day = utcDay - DAY_MS;
+  // Sunday is 0 and Saturday 6.
+  while (new Date(day).getUTCDay() % 6 === 0) day -= DAY_MS;
+  return day;
+}
+
+/**
  * The earliest a report can have come out, from what its source says
  * outright, strongest first: the release time the company announced; for a
  * US listing, its day in New York from the open where the company announced
  * it for the session and from the close where it announced it for after it;
- * else the start of a day, in New York for a US listing and wherever in the
- * world for one abroad. That day is the report's own where the read also
- * says by when it was out, and the day before it where the read carries its
- * day alone: a source can list under the next day a report that came out the
- * evening before, and only a time it was out by would show that. A bound past
- * that time is wrong, and the next one is taken; -Infinity when even its day
- * starts after it, since nothing then says how early it came out. Null for a
- * day that does not read.
+ * else the start of the day before its own (`dayBefore`), in New York for a
+ * US listing and wherever in the world for one abroad. Never its own day's
+ * start: a source can list under the next day a report that came out the
+ * evening before, and a results filing can follow its release by as long,
+ * so a filing's time does not place the release on the filing's day. A bound
+ * past the time it was out by is wrong, and the next one is taken; -Infinity
+ * when even that day starts after it, since nothing then says how early it
+ * came out. Null for a day that does not read.
  */
 function reportEarliestAt(facts: ReportFacts): number | null {
   const [year, month, day] = facts.date.split("-").map(Number) as [number, number, number];
@@ -104,9 +116,8 @@ function reportEarliestAt(facts: ReportFacts): number | null {
     : facts.timing === "dmh" ? zonedWallClockToUtcMs(NEW_YORK, year, month, day, 9, 30, 0)
     : facts.timing === "amc" ? zonedWallClockToUtcMs(NEW_YORK, year, month, day, 16, 0, 0)
     : null;
-  // With its day alone, the day before.
-  const fromDay = utcDay - (facts.outBy == null ? DAY_MS : 0);
-  const dayStart = abroad ? fromDay - EARLIEST_DAY_START_MS : zonedDayStart(new Date(fromDay).toISOString().slice(0, 10), NEW_YORK);
+  const before = dayBefore(utcDay);
+  const dayStart = abroad ? before - EARLIEST_DAY_START_MS : zonedDayStart(new Date(before).toISOString().slice(0, 10), NEW_YORK);
   const bounds = [facts.announcedAt, session, dayStart].filter((bound): bound is number => bound != null && Number.isFinite(bound));
   return bounds.find((bound) => facts.outBy == null || bound <= facts.outBy) ?? Number.NEGATIVE_INFINITY;
 }
@@ -146,6 +157,18 @@ export function noteReportedEarnings(reports: Iterable<Omit<ReportedEarnings, "r
   listeners.notify();
 }
 
+/**
+ * Notes what a load read as out, for the loaders. Only the since-last-visit
+ * strip reads it: a failure here is logged, and never the load's.
+ */
+export function noteReportsRead(read: () => Iterable<Omit<ReportedEarnings, "readAt">>): void {
+  try {
+    noteReportedEarnings(read());
+  } catch (error) {
+    logFailure("since-last-visit", "Noting the reports a load read as out failed")(error);
+  }
+}
+
 /** Every report read as out this session; the same object until another is read. */
 export function reportedEarningsSnapshot(): ReportedEarningsSnapshot {
   return snapshot;
@@ -158,8 +181,8 @@ export const subscribeReportedEarnings = listeners.subscribe;
  * midnight UTC, or a vendor's time for a listing with no stored report, read
  * for its day in New York only: the board's day, and one any listing's own
  * day is within a day of. Its session is left out: it does not say who
- * stated it. Its release time is the company's own; without one it carries
- * its day alone, and is as early as the day before.
+ * stated it. Its release time is the company's own; without one it is as
+ * early as the day before.
  */
 export function reportedFromCalendar(events: readonly EarningsEvent[]): Omit<ReportedEarnings, "readAt">[] {
   return events.flatMap((event) => {
@@ -180,8 +203,8 @@ export function reportedFromCalendar(events: readonly EarningsEvent[]): Omit<Rep
  * lists can be wrong, one read from a results filing is the latest the
  * release can sit in (the filing can follow it by hours), one from the
  * company's past reports is expected, and one left on a row the company
- * only dated is one of those. A row with neither a filing nor a company time
- * carries its day alone, and is as early as the day before.
+ * only dated is one of those. A row without a company time is as early as
+ * the day before, with its results filing's time or not.
  */
 export function reportedFromBoard(reports: readonly EarningsReport[]): Omit<ReportedEarnings, "readAt">[] {
   return reports.flatMap((report) => {
