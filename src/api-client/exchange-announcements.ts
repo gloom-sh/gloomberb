@@ -1,7 +1,9 @@
 /** One company announcement as its exchange released it (ASX, HKEX). */
 interface ExchangeAnnouncement {
-  /** Release time, ISO 8601 UTC. */
+  /** Existing sort value: usually ISO 8601 UTC, sometimes a catalogue day. */
   date: string;
+  /** The publisher's calendar day (YYYY-MM-DD) when it gives no release time. */
+  releaseDay?: string;
   /** The date named in the publisher's catalogue when a publication timestamp is unavailable. */
   dateBasis?: "catalogue";
   /** The official publisher when a result combines multiple sources. */
@@ -18,6 +20,10 @@ interface ExchangeAnnouncement {
   documentKey: string;
   /** The document on the exchange's site. */
   url: string;
+}
+
+export function exchangeReleaseDate(item: Pick<ExchangeAnnouncement, "date" | "releaseDay">): string {
+  return item.releaseDay ?? item.date;
 }
 
 /** A listed company's recent exchange announcements, from Gloom Cloud's `/cloud/announcements` (ASX and HKEX). */

@@ -12,6 +12,7 @@ function planAccessKey(): string {
     user.emailVerified === true ? "verified" : "unverified",
     user.plan ?? "",
     user.effectivePlan ?? "",
+    user.tier ?? "",
     user.trialEndsAt ?? "",
   ].join(":");
 }
@@ -30,7 +31,8 @@ export function cloudDisplayScope(): string | null {
   const user = apiClient.getCurrentUser();
   if (!user?.id && apiClient.isDisplayScopePending()) return null;
   const access = resolvePlanAccess(user);
-  return JSON.stringify([user?.id ?? null, access.emailVerified, access.hasProAccess]);
+  // Free and Pro keep the scope they had before Plus, so their saved display copies still match.
+  return JSON.stringify([user?.id ?? null, access.emailVerified, access.tier === "plus" ? "plus" : access.hasProAccess]);
 }
 
 /** Non-secret identity for display data whose answer depends on cloud access. */
@@ -41,7 +43,7 @@ export function useCloudDisplayScope(): string | null {
 
 /**
  * The delay this account sees on a price (see {@link freeQuoteDelayMinutes}):
- * the free tier's on a price that is not live, null with Pro or a trial.
+ * the free tier's on a price that is not live, null with Plus, Pro or a trial.
  * Follows sign-in and plan changes.
  */
 export function useFreeQuoteDelay(quote: QuoteDelayFacts | null | undefined): number | null {

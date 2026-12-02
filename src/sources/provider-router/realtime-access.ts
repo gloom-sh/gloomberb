@@ -1,5 +1,5 @@
 import { apiClient } from "../../api-client";
-import { hasProAccess, resolveTrialEndsAt, type PlanAccessUser } from "../../api-client/plan-rules";
+import { hasLiveAccess, resolveTrialEndsAt, type PlanAccessUser } from "../../api-client/plan-rules";
 
 /** Whether the account receives real-time cloud quotes, and when that changes. */
 export interface RealtimeCloudAccess {
@@ -45,7 +45,7 @@ export function createSignedInRealtimeCloudAccess(source: CurrentUserSource = ap
   }
 
   return {
-    has: () => hasProAccess(source.getCurrentUser()),
+    has: () => hasLiveAccess(source.getCurrentUser()),
     subscribe(listener) {
       listeners.add(listener);
       if (!unsubscribeUser) {

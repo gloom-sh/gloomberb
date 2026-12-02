@@ -1,4 +1,4 @@
-import type { ExchangeAnnouncementsPayload, ExchangeAnnouncementsRequest } from "../../../api-client/exchange-announcements";
+import { exchangeReleaseDate, type ExchangeAnnouncementsPayload, type ExchangeAnnouncementsRequest } from "../../../api-client/exchange-announcements";
 import type { HeadlessPaneRow } from "../../../types/plugin";
 import type { TickerRecord } from "../../../types/ticker";
 import { exchangeAnnouncementsPublisher, exchangeAnnouncementsVenue, issuerFilingSuffixVenue, isRoutineReturn } from "../../../utils/exchange-announcements";
@@ -74,7 +74,7 @@ export function showsAllFilings(ticker: TickerRecord | null | undefined): boolea
 
 export function localFilingRows(payload: ExchangeAnnouncementsPayload, all: boolean) {
   return payload.announcements.filter(item => all || !isRoutineReturn(item)).map(item => ({
-    filedAt: item.date, filing: item.headline, form: item.types.join(", ") || "Announcement",
+    filedAt: item.date, releasedAt: exchangeReleaseDate(item), filing: item.headline, form: item.types.join(", ") || "Announcement",
     companyName: payload.name, url: item.url, source: item.publisher ?? exchangeAnnouncementsPublisher(payload.exchange) ?? payload.exchange,
     documentKey: item.documentKey,
     ...(item.dateBasis ? { dateBasis: item.dateBasis } : {}),
@@ -84,5 +84,9 @@ export function localFilingRows(payload: ExchangeAnnouncementsPayload, all: bool
 export function latestFilingRows(sec: HeadlessPaneRow[], local: ReturnType<typeof localFilingRows>, limit: number): HeadlessPaneRow[] {
   return [...sec.map(row => ({ ...row, source: "SEC EDGAR" })), ...local]
     .sort((left: HeadlessPaneRow, right: HeadlessPaneRow) => String(right.filedAt).localeCompare(String(left.filedAt)))
-    .slice(0, limit);
+    .slice(0, limit)
+    .map((row: HeadlessPaneRow) => {
+      const { releasedAt, ...filing } = row;
+      return typeof releasedAt === "string" ? { ...filing, filedAt: releasedAt } : filing;
+    });
 }

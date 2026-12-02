@@ -13,6 +13,10 @@ import { earningsCallsHeadless } from "../../plugins/builtin/earnings-calls/head
 import { ipoCalendarPlugin } from "../../plugins/builtin/ipo-calendar";
 import { openFdaPlugin } from "../../plugins/builtin/openfda";
 import { ratePathModule } from "../../plugins/builtin/rate-path";
+import { marketMoversModule } from "../../plugins/builtin/market-movers";
+import { buildSessionMoverColumns, renderSessionMoverCell } from "../../plugins/builtin/market-movers/session-table";
+import type { CloudSessionMoverItem } from "../../api-client/market-movers";
+import { dataTableDisplayColumns } from "../../components/ui/data-table/display-columns";
 import { paneSchemas } from "../../plugins/builtin/chart-composer/headless-schema";
 import { createDefaultConfig } from "../../types/config";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
@@ -22,6 +26,7 @@ import { buildPaneCatalogEntries, findFunctionCode, type PaneFunctionCatalog } f
 import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
+import { assessPaneScreenshot } from "./screenshot-assessment";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
 import { appCommandPointer } from "../known-gaps";
 import { createMovedSymbolsProvider } from "../../test-support/moved-symbols";
@@ -64,6 +69,50 @@ const context = { config: createDefaultConfig("/tmp/gloomberb-resolver-test") } 
 const fn = (args: string[], tableSection = true) => resolvePaneFunction(
   registry, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true, tableSection },
 );
+
+test.each([
+  { view: "afterhours", sessionDate: "2026-11-27", usable: true },
+  { view: "afterhours", sessionDate: "2026-11-25", usable: false },
+  { view: "afterhours", sessionDate: null, usable: false },
+  { view: "premarket", sessionDate: "2026-11-27", usable: false },
+] as const)("strict MOST $view on $sessionDate accepts blank RVOL: $usable", async ({ view, sessionDate, usable }) => {
+  const movers = marketMoversModule.panes![0]!;
+  const moverTemplate = marketMoversModule.paneTemplates![0]!;
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map([[movers.id, movers]]),
+    paneTemplates: new Map([[moverTemplate.id, moverTemplate]]),
+    destroy: () => {},
+  };
+  const resolved = await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["MOST", "--list", view]), { command: "shot" });
+  const columns = buildSessionMoverColumns(view, 100, { sessionDate });
+  const items = ["AAPL", "MSFT", "NVDA"].map((symbol, index): CloudSessionMoverItem => ({
+    rank: index + 1, symbol, name: symbol, exchange: "NASDAQ", currency: "USD",
+    price: 102, referenceClose: 100, change: 2, changePercent: 2,
+    volume: 240_000, relativeVolume: null, floatShares: 1_000_000, catalysts: [],
+    gapPercent: null, open: null, vwap: null, vwapPercent: null, lastUpdated: Date.parse("2026-11-28T00:00:00Z"),
+  }));
+  const renderCell = (item: CloudSessionMoverItem, column: typeof columns[number]) => renderSessionMoverCell(item, column, false);
+  const shown = dataTableDisplayColumns({ columns, items, renderCell, isSelected: () => false });
+  expect(shown.some((column) => column.id === "relativeVolume")).toBe(!usable);
+  expect(columns.some((column) => column.id === "relativeVolume")).toBe(true);
+  const rows = items.map((item, rowIndex) => ({
+    tableIndex: 0, rowIndex, selected: false,
+    cells: shown.flatMap((column) => {
+      const { text } = renderCell(item, column);
+      return text ? [{ columnId: column.id, columnLabel: column.label, text }] : [];
+    }),
+  }));
+  const shot = assessPaneScreenshot(resolved, {
+    config: context.config, paneId: movers.id, widthCells: 100, heightCells: 24, widthPx: 800, heightPx: 480,
+    tickers: [], financials: [], intradayHistories: [], optionsChains: {}, valuationSeries: [], statSeries: [], paneState: {},
+  }, {
+    visibleText: rows.flatMap((row) => row.cells.map((cell) => cell.text)).join(" "), rows,
+    semanticUi: [], truncated: false, truncationReasons: [], loadingStateDetected: false,
+    errorStateDetected: false, errorStateMarkers: [], emptyStateDetected: false, emptyStateMarkers: [],
+  }, "", "most.png");
+  expect(shot.usable).toBe(usable);
+  expect(shot.unusableReason).toBe(usable ? null : "The RVOL column is blank in every row.");
+});
 
 test("--section picks a report table, unless the function has a section option of its own", async () => {
   const board = await fn(["WEI", "--section", "Europe"]);

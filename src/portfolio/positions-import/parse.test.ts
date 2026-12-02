@@ -35,6 +35,93 @@ function skipped(file: PositionsFile) {
 }
 
 describe("broker exports", () => {
+  test("IBKR Activity Statement: only Open Positions, without rolled-up lots, trades or base-currency totals", () => {
+    const file = fixture("ibkr-activity.csv");
+    expect(file.layout).toBe("ibkr");
+    expect(positions(file)).toEqual({ "0700:HKG": [25, 320, "HKD", null] });
+    expect(skipped(file)).toEqual([["MSFT 17JAN25 400 C", "option"]]);
+    expect(() => parsePositionsFile([
+      "Statement,Header,Field Name,Field Value",
+      "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Quantity,T. Price,Proceeds",
+      "Trades,Data,Order,Stocks,USD,AAPL,2,220,-440",
+    ].join("\n"), NOW)).toThrow(/activity history/);
+  });
+
+  test("IBKR Flex: native currency not base, signed shares, per-share or total basis, lots without a summary", () => {
+    const file = fixture("ibkr-flex.csv");
+    expect(file.layout).toBe("ibkr");
+    expect(positions(file)).toEqual({ "D05:SGX": [20, 31.25, "SGD", null], MSFT: [-3, 420, "USD", null], AAPL: [1, 220, "USD", null] });
+    expect(file.skipped.map(({ kind }) => kind)).toEqual(["option"]);
+    expect(file.positions.map(({ lookupSymbol }) => lookupSymbol)).toEqual(["D05:SGX", "MSFT", "AAPL"]);
+  });
+
+  test("Futu/moomoo: HK codes merge after padding, SGX is explicit, and the US option stays out", () => {
+    const file = fixture("moomoo.csv");
+    expect(file.layout).toBe("moomoo");
+    expect(positions(file)).toEqual({ "0700:HKG": [25, 320, "HKD", null], "D05:SGX": [40, 31, "SGD", null] });
+    expect(skipped(file)).toEqual([["US.MSFT250117C00400000", "option"]]);
+  });
+
+  test("Tiger OpenAPI CLI: position quantity retains fractional shares; sellable shares are not the holding", () => {
+    const file = fixture("tiger.csv");
+    expect(file.layout).toBe("tiger");
+    expect(positions(file)).toEqual({ AAPL: [2.5, 220, null, null], "0700:HKG": [400, 320, null, null] });
+    expect(file.skipped).toEqual([]);
+  });
+
+  test("Longbridge statement: equity holdings use ledger quantity, not beginning quantity or change", () => {
+    const file = fixture("longbridge.csv");
+    expect(file.layout).toBe("longbridge");
+    expect(positions(file)).toEqual({ "0700:HKG": [25, 312, "HKD", null], "D05:SGX": [15, 32, "SGD", null] });
+    expect(skipped(file)).toEqual([["MSFT250117C00400000", "option"]]);
+  });
+
+  test("Webull OpenAPI CSV: option strategy rows can carry just an underlying symbol", () => {
+    const file = fixture("webull.csv");
+    expect(file.layout).toBe("webull");
+    expect(positions(file)).toEqual({ AAPL: [2.5, 227, "USD", null] });
+    expect(skipped(file)).toEqual([["MSFT", "option"]]);
+  });
+
+  test("Saxo: take opening price in instrument currency, not gains or exposure in account currency", () => {
+    const file = fixture("saxo.csv");
+    expect(file.layout).toBe("saxo");
+    expect(positions(file)).toEqual({ "D05:SGX": [10, 33.5, "SGD", null], "0700:HKG": [20, 320, "HKD", null], "AAPL:XNAS": [2, null, "USD", null] });
+    expect(skipped(file)).toEqual([["Synthetic call", "option"]]);
+  });
+
+  test("Bank of East Asia: settled securities only, never pending buys, and no cost from the reference valuation", () => {
+    const file = fixture("bea.csv");
+    expect(file.layout).toBe("bea");
+    expect(positions(file)).toEqual({ "0700:HKG": [25, null, "HKD", null] });
+    expect(skipped(file)).toEqual([["Synthetic bond", "bond or CD"]]);
+  });
+
+  test("Saxo Portfolio Report: a recognised Holdings worksheet takes precedence over the first sheet", () => {
+    const sheet = (rows: string[][]) => strToU8(`<worksheet><sheetData>${rows.map((row) => `<row>${row.map((cell) => `<c t="inlineStr"><is><t>${cell}</t></is></c>`).join("")}</row>`).join("")}</sheetData></worksheet>`);
+    const workbook = (holdingHeader: string[]) => zipSync({
+      "xl/workbook.xml": strToU8('<workbook><sheets><sheet name="Summary" r:id="rId1"/><sheet name="Holdings" r:id="rId2"/></sheets></workbook>'),
+      "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>'),
+      "xl/worksheets/sheet1.xml": sheet([["Symbol", "Quantity"], ["AAPL", "10"]]),
+      "xl/worksheets/sheet2.xml": sheet([holdingHeader, ["0700:XHKG", "20", "HKD", "320"]]),
+    });
+    expect(positions(parsePositionsBytes(workbook(["Symbol", "Amount", "Instrument Currency", "Opening Price"]), NOW)))
+      .toEqual({ "0700:HKG": [20, 320, "HKD", null] });
+    expect(positions(parsePositionsBytes(workbook(["Symbol", "Quantity", "Currency", "Cost"]), NOW)))
+      .toEqual({ AAPL: [10, null, null, null] });
+  });
+
+  test("Robinhood activity never reads as holdings", () => {
+    expect(() => fixture("robinhood-activity.csv")).toThrow(/Robinhood export lists activity, not holdings/);
+  });
+
+  test("an unrecognised layout keeps using the generic columns and ignores the rest", () => {
+    const file = parsePositionsFile("Symbol,Quantity,Currency,Cost Price,option_strategy,Notes\nAAPL,2,USD,225,SINGLE,test\n", NOW);
+    expect(file.layout).toBe("generic");
+    expect(positions(file)).toEqual({ AAPL: [2, null, "USD", null] });
+    expect(file.skipped).toEqual([]);
+  });
+
   test("Fidelity: two accounts of one symbol add up; core money market, an option, a T-bill and pending activity are skipped", () => {
     const file = fixture("fidelity.csv");
     expect(file.layout).toBe("fidelity");

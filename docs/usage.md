@@ -802,7 +802,7 @@ A zero or negative price is kept for a futures instrument. For any other instrum
 
 **Layout.** **US Stocks** groups the 500 largest US stocks into sector blocks (biggest top left) and industries. Names too small to draw, and the few without a sector, sit in **Other** at the bottom right. Hovering a tile shows its name, move, price, market cap and volume. **US ETFs** is the same map without sectors. **Names** draws the largest 100, 150 or 500 names (default) on US Stocks, and up to 160 on US ETFs.
 
-**Live streaming.** With it on, colors follow the quote stream, largest names first, real-time with Pro and delayed otherwise (the footer says `live`, `mixed` or `polling`).
+**Live streaming.** With it on, colors follow the quote stream, largest names first, real-time with Plus or Pro and delayed otherwise (the footer says `live`, `mixed` or `polling`).
 
 - In the pre-market and after hours a streaming name shows that session's move from the regular close, marked `PM` or `AH`.
 - Names outside the stream follow a snapshot refreshed every 15 seconds with Pro while the regular session trades, otherwise fifteen minutes behind and refreshed each minute.
@@ -828,7 +828,7 @@ An open theme in `THEM` and the Members tab of `MEMB` add two entries to the pan
 
 #### News, Congress and bond tools
 
-Free news is delayed by 12 hours, including when signed out. `gloom fn TOP` and `gloom news --feed latest` report the delay separately from the newest story's publication time. When access is unknown, the report does not guess the delay or call the feed live.
+Free news is delayed by 12 hours, including when signed out; Plus and Pro read it as it is published. `gloom fn TOP` and `gloom news --feed latest` report the delay separately from the newest story's publication time. When access is unknown, the report does not guess the delay or call the feed live.
 
 News rows credit the article's publisher and open its original URL. The managed news feed includes only articles whose publisher and original link can be verified, and custom RSS and Atom feeds use each item's source when supplied. If a feed fails, News keeps any available stories and shows the failure in its footer.
 
@@ -1240,7 +1240,7 @@ While the US market is shut (weekends, exchange holidays, and the night between 
 
 Prices come from one shared stream, and a symbol shown in several panes is subscribed once. Rows on screen and the selected symbol update about 4 times a second in the terminal and about 10 on desktop and web, everything else about once a second. Minimizing or hiding the app pauses streams and polling, and plans that cap streamed symbols spend them on the rows in view.
 
-Signed out or on Free, Gloom Cloud's stock and options quotes are 15 minutes behind (crypto is real-time). Futures are delayed on every plan: 10 minutes on CME Group's exchanges (CME, CBOT, NYMEX, COMEX) and 20 on ICE Futures U.S. (coffee, sugar, cocoa, cotton, orange juice). The status bar says so once, `◷ 15m delayed`, and a click on it starts Pro; each pane whose prices are late has a yellow clock in its footer (`◷15m` in the terminal), its tooltip saying how late. A price outside a pane footer, such as a quote's headline, carries the clock and `15m` itself only while the status bar is hidden. The header's market never carries it.
+Signed out or on Free, Gloom Cloud's stock and options quotes are 15 minutes behind (crypto is real-time); Plus and Pro read them as they trade. Futures are delayed on every plan: 10 minutes on CME Group's exchanges (CME, CBOT, NYMEX, COMEX) and 20 on ICE Futures U.S. (coffee, sugar, cocoa, cotton, orange juice). The status bar says so once, `◷ 15m delayed`, and a click on it opens the plans on Plus (see [Plus and Pro](#plus-and-pro)); each pane whose prices are late has a yellow clock in its footer (`◷15m` in the terminal), its tooltip saying how late. A price outside a pane footer, such as a quote's headline, carries the clock and `15m` itself only while the status bar is hidden. The header's market never carries it.
 
 What moves while you watch:
 
@@ -1645,6 +1645,8 @@ A broker's code for an index is the index: `VIX.X` and `$VIX.X` (thinkorswim) an
 
 SEC filings belong to US registrants. For a listing elsewhere, `filings` shows none when the SEC knows the symbol as another company, and says which. A company the SEC has nothing from says so (`CAR Group (ASX) files no SEC reports.`), as do `holders --form`, `insider` and INS. `RISK`, `EXEC`, `EK`, `DDIS`, `SEG` and `HDS` read the same way: `SAN:EPA` reads Sanofi's filings and never Banco Santander's.
 
+When `filings` or the Filings pane lists exchange announcements, a publisher's calendar day is shown without a clock or time-zone conversion. Releases with a reported time show it in UTC. Structured exports keep a calendar day as `YYYY-MM-DD` and a timed release as a full UTC timestamp.
+
 **Earnings dates.** `earnings` labels each date `est`, `confirmed` or `reported` in its Status column, as `events`, `EE`, `ERN` and `OSA` do (see [research data](research-data.md)).
 
 A listing outside the US reads its own exchange's calendar (`earnings SAN:MCE` is Banco Santander's Madrid date). One with no date of its own says so, with the same company's US line as an estimate when there is one: `BHP:ASX: no calendar for this listing; ADR date 2026-11-17 (estimate)`. A list names each symbol the calendar came back without under the table (`BG, FPI: no earnings date found.`; a warning in `--json`).
@@ -1751,9 +1753,12 @@ In short DVD panes, Page Up/Down scroll the summary, arrows or j/k navigate hist
 | `gloom install <user/repo>` | Install a plugin from GitHub, at the commit the registry reviewed when it is listed |
 | `gloom remove <plugin>` | Remove an installed plugin, named by its id or folder |
 | `gloom update [plugin]` | Update plugins, or one, to the next reviewed commit |
+| `gloom plugin info <folder-or-id\|path>` | Read plugin metadata; does not load external plugin code |
 | `gloom plugin enable\|disable <id>` | Turn a plugin on or off without removing it |
 | `gloom plugin link <path>` | Load a plugin from a local checkout while developing it |
 | `gloom plugin doctor [plugin]` | Check that a plugin loads, declares its hosts, and compiles for the desktop |
+
+`plugin info`, `update`, `remove` and `plugin doctor` use the id in `gloom.json` or the installed folder name. For a plugin without a manifest id, use its folder. Pass an explicit path like `./my-plugin` to inspect or diagnose a local checkout.
 
 ### `news`, `13f`, `holders` and `filings`
 
@@ -2330,7 +2335,15 @@ The layout is read from the file's header row:
 | Fidelity positions | Account Number, Symbol, Quantity, Last Price, Current Value, Cost Basis Total, Average Cost Basis | Average Cost Basis, else Cost Basis Total over the shares |
 | Schwab positions, one account or All-Accounts | Symbol, Qty (Quantity), Mkt Val (Market Value), Cost Basis, Security Type | Cost Basis over the shares |
 | Vanguard holdings | Investment Name, Symbol, Shares, Share Price, Total Value | none: the export has no cost |
-| E*TRADE portfolio download | Symbol, Last Price $, Quantity, Price Paid $ | Price Paid |
+| E*TRADE from Morgan Stanley portfolio download | Symbol, Last Price $, Quantity, Price Paid $ | Price Paid |
+| Interactive Brokers [Activity Statement](https://www.ibkrguides.com/reportingreference/reportguide/openpositions_default.htm), Open Positions section | Symbol, Quantity, Asset Category, Currency | Cost Price, else Cost Basis over the shares |
+| Interactive Brokers [Activity Flex Query](https://www.ibkrguides.com/reportingreference/reportguide/open%20positionsfq.htm), Open Positions fields | Symbol, Position, AssetCategory, CurrencyPrimary, ListingExchange, LevelOfDetail | CostBasisPrice, else CostBasisMoney over the shares |
+| Futu/moomoo desktop [Positions CSV](https://github.com/tanjd/ledger-lens/blob/main/backend/app/parser/moomoo.py) | Symbol, Quantity, Diluted Cost, Currency | Diluted Cost |
+| [Tiger OpenAPI CLI](https://github.com/tigerfintech/openapi-python-sdk/blob/master/tigeropen/cli/trade_cmd.py), `trade position list` in CSV format for `STK` only | symbol, position_qty, salable_qty, average_cost | average_cost; use the stock export, not an options export with underlying symbols |
+| [Longbridge CLI](https://github.com/longbridge/longbridge-terminal/blob/main/src/cli/statement.rs), statement `equity_holdings` CSV | code, ledger_quantity, equity_type, market, currency, cost_price | cost_price |
+| [Webull OpenAPI CLI](https://github.com/webull-inc/webull-openapi-cli/blob/main/internal/cmd/account.go), `account positions` in CSV format | symbol, quantity, instrument_type, currency, cost_price | cost_price |
+| [Saxo Portfolio Report](https://www.help.saxo/hc/en-us/articles/360041391251-How-do-I-read-the-portfolio-report), Holdings worksheet | Symbol or ISIN (or a ticker and exchange in Instrument), Amount, Instrument Currency, Opening Price | Opening Price in instrument currency; not exposure or P/L in account currency |
+| [Bank of East Asia Investment Account Overview](https://www.hkbea.com/pdf/en/bcohelp/Investments_en_v1.0.pdf#page=14), Securities Account Summary | Stock Code, Name of Securities, Quantity / Nominal Value, Base CCY | none: the reference price is not cost |
 | Merrill holdings | Symbol, CUSIP, Security Description, Quantity, Value, Unrealized Gain/Loss | Value less gain, over the shares |
 | DEGIRO Portfolio, in English, Dutch and its other languages | Product, Symbol/ISIN (Symbool/ISIN), Amount (Aantal), Closing (Slotkoers), Local value, Value in EUR | none: the export has no cost |
 | BoursoBank positions | name, isin, quantity, buyingPrice, lastPrice, amount | buyingPrice (the PRU) |
@@ -2339,9 +2352,9 @@ The layout is read from the file's header row:
 | ING Depotbewertung | ISIN, Wertpapiername, Stück/Nominale, Einheitskennzeichen, Einstandskurs, Währung, Bewertungskurs, Handelsplatz | Einstandskurs, in the currency beside it |
 | Any other table | Symbol (or Ticker) or ISIN, and Quantity (or Shares), in English, French, German, Italian, Spanish or Dutch | Avg Cost, Cost per Share, Price Paid, PRU, Einstandskurs, Prezzo medio, Precio medio or Aankoopkoers; else Cost Basis, Total Cost, Einstandswert or Valeur d'achat over the shares |
 
-A table of your own can also have a purchase date (Date Acquired, Purchase Date, Date d'achat, Kaufdatum), a Currency column and an Exchange column; the US brokers' exports are in US dollars. When a table has two columns that could be the date or the cost, the more specific one is read (Date Acquired before Trade Date before Date, Average Cost before Cost). Comma, tab and semicolon files are read, saved as UTF-8, UTF-16 (Excel's Unicode text) or Windows-1252, as are Excel workbooks (`.xlsx`, the first sheet), and a symbol with a listing suffix (`ASML.AS`, `7203.T`, `VOD.L`) goes to that exchange.
+A table of your own can also have a purchase date (Date Acquired, Purchase Date, Date d'achat, Kaufdatum), a Currency column and an Exchange column. The US-only layouts default to USD; other exports use the currency in the file or the listing. When a table has two columns that could be the date or the cost, the more specific one is read (Date Acquired before Trade Date before Date, Average Cost before Cost). Comma, tab and semicolon files are read, saved as UTF-8, UTF-16 (Excel's Unicode text) or Windows-1252, as are Excel workbooks (`.xlsx`, the first sheet unless there is a recognised Saxo Holdings sheet). Hong Kong stock codes `700`, `0700` and `00700` resolve as `0700:HKG` when the file identifies the market. Singapore listings such as `D05.SG` resolve on SGX, and other listing suffixes (`ASML.AS`, `7203.T`, `VOD.L`) keep their exchange.
 
-Saxo, Bourse Direct, Fortuneo and other brokers whose positions page downloads a table import as any other table, when its header names a symbol or an ISIN and a quantity. Trade Republic, Scalable Capital and Revolut download only their transactions, which are refused saying so: list your holdings in a table of your own, where an ISIN and a Quantity column are enough.
+Bourse Direct, Fortuneo and other brokers whose positions page downloads a table import as any other table, when its header names a symbol or an ISIN and a quantity. Robinhood's account activity CSV and transaction exports from Trade Republic, Scalable Capital and Revolut are not holdings and are refused. If your broker only offers activity or PDF statements, use a holdings table of your own with Symbol (or ISIN) and Quantity.
 
 - **Column names** are read in English, French, German, Italian, Spanish and Dutch, in any case and with or without accents: Quantité, Nombre, Stück, Anzahl, Quantità, Cantidad, Aantal; PRU, Prix de revient, Einstandskurs, Kaufkurs, Prezzo medio, PMC, Precio medio, Aankoopkoers, GAK; Devise, Währung, Valuta, Divisa; Place de cotation, Börse, Handelsplatz, Mercato, Mercado, Beurs. A column whose name says its currency (Kaufkurs in EUR, Valeur (€)) gives the cost's currency.
 - **ISIN:** a position the file names by ISIN is looked up by it. An ISIN names the security, not one listing (iShares Core MSCI World is IWDA in Amsterdam, EUNL on Xetra and SWDA in London), so the listing is the one on the exchange the file names, else the one of the ticker beside the ISIN, else the one in the currency the file says it trades in, else in the cost's currency, else the company's home listing. A German venue Gloom does not list (Tradegate, gettex, Lang & Schwarz) is read as Xetra, else Frankfurt. The preview notes each pick it made among several listings. When those leave more than one, the position waits for you to choose: **Choose listings…** in the app, `--listing <ISIN>=<listing>` in a shell (repeat it for each; the output lists each one's listings, and warns about a `--listing` that names nothing in the file). Where the file holds one ISIN on several listings, each position has a key of its own, shown in the output (`IE00B4L5Y983@EUR`, `IE00B4L5Y983@SWDA/LSE/GBP`), and the bare ISIN goes only to the one waiting for a choice; when none or several are waiting, the import is refused and names each key, so a listing that resolved on its own never moves. A WKN alone is not looked up, so a row with only a WKN is skipped; a row with a WKN and an ISIN reads the ISIN.
@@ -2452,11 +2465,19 @@ Signed in, your layouts, settings, portfolios and watchlists sync between your d
 
 Signing out pauses sync and keeps unsynced edits for your next sign-in to the same account, including after restarting the app. Signing into a different account starts by merging its cloud workspace. If a sign-in is interrupted, sync stays paused while the app automatically retries session validation; uploads resume only after the account is confirmed.
 
+### Plus and Pro
+
+Gloom Cloud has two paid plans. Plus is the free terminal in real time: US stock, ETF and options quotes as they trade, the news wire and the X feed as they are published, deals as they are announced, and a daily allowance of Ask Gloom questions and MCP tool calls. Pro adds the research functions (earnings calls, options flow and the rest of what the app marks Pro), alerts on research searches, every MCP tool and the REST API. `ACM` > Pro compares Free, Plus and Pro row by row, marks the plan you are on and, on Free, gives both prices.
+
+- **Upgrading from Free.** A delay clock, a Pro function's upgrade button and `UPGRADE` open one sheet with both plans: `↑`/`↓` picks Plus or Pro, `←`/`→` monthly or yearly, and the lines under them say what that plan adds, what today costs and when the first charge lands. It opens on Plus from a delay and on Pro from a research function. Enter opens checkout in your browser for the plan and billing you picked; the app waits and turns the plan on when checkout is done.
+- **From Plus to Pro.** On Plus the same buttons open **Move to Pro**. It says Pro's price for your billing interval and what is charged before anything changes: the card on file pays the difference for the days left on Plus now, and Pro's price from the next bill. During a trial the trial runs on unchanged and nothing is charged until it ends. Enter moves the subscription, with no second checkout; Esc or **Not now** leaves it on Plus.
+- **On Plus, a Pro function** shows what it shows on Free: its preview and the upgrade button. Prices from venues that are delayed on every plan stay delayed.
+
 **Invite a friend.** `ACM` > Pro shows your invite link with **Copy**, and the panes you share carry it too. Each friend who starts paying for Pro through it earns you a free Pro month, up to three; the row counts them.
 
 **An unpaid Pro invoice.** `ACM` > Pro shows a Payment row when your personal subscription is past due, including when a team still gives you Pro. **Pay invoice** opens the current invoice in your browser to complete payment or use another card. A failed or unavailable payment page stays on that row instead of starting a new subscription. The row clears when your account refreshes after payment.
 
-**Cancel Pro.** While your own paid Pro plan renews, `ACM` > Pro has **Cancel Pro** beside Manage Pro. It asks what gloom.sh's cancel window asks, in the same steps: why you are cancelling (a reason and a note, both optional), the one offer your plan can still get when it has one, then a confirmation with the date Pro stays on to and, when you pay less than a new subscriber, the price you give up. Nothing changes until you confirm; Keep, Esc or Enter on the last step keeps Pro. Cancelling stops the renewal: Pro stays on to the end of the period you paid for, and the Plan line then says until when. A trial has **Cancel Trial** instead, and Pro through a team is the team's to cancel. The billing portal that Manage Pro opens updates your card, invoices and plan, and says where to cancel.
+**Cancel Pro.** While your own paid Pro plan renews, `ACM` > Pro has **Cancel Pro** beside Manage Pro. It asks what gloom.sh's cancel window asks, in the same steps: why you are cancelling (a reason and a note, both optional), the one offer your plan can still get when it has one, then a confirmation with the date Pro stays on to and, when you pay less than a new subscriber, the price you give up. Nothing changes until you confirm; Keep, Esc or Enter on the last step keeps Pro. Cancelling stops the renewal: Pro stays on to the end of the period you paid for, and the Plan line then says until when. A Plus plan has **Cancel Plus** there, with the same steps, and **Manage Plus** for the billing portal, since its first button is **Upgrade to Pro**. When a Pro subscription can move to Plus, the flow offers it before the confirmation: **Move to Plus** keeps real-time quotes and news at Plus's price instead of cancelling, drops the research functions, and credits the days left on Pro to your next invoices; **Continue Cancellation** goes on to the confirmation. A trial has **Cancel Trial** instead, and Pro through a team is the team's to cancel. The billing portal that Manage Pro opens updates your card, invoices and plan, and says where to cancel.
 
 **Switch to yearly billing.** When you pay for Pro monthly at the list price, `ACM` > Pro shows a Yearly row with the yearly price and what it saves against twelve monthly payments. **Review Yearly** shows the exact charge before anything is paid: the yearly price from today to your next yearly billing date, the credit for the rest of the month you already paid, any tax or account credit, the total due today and the renewal. Nothing is charged until you press **Pay … and Switch**; **Not Now** or Esc closes the review. Your billing date stays the same, so the first yearly charge covers today up to it and every renewal after is the full yearly price. If your bank asks to confirm the payment, or the card is declined, you stay on monthly billing and the row links to the invoice to finish it; an unpaid switch is dropped after about a day. The row is not shown for trials, teams, discounted or other prices, or a subscription set to cancel.
 
@@ -2464,7 +2485,7 @@ Signing out pauses sync and keeps unsynced edits for your next sign-in to the sa
 
 `MCP` opens a short setup for the [Gloom MCP server](https://gloom.sh/docs/mcp) (typing mcp, claude, codex or cursor in the command bar finds it too, and so does `ACM` > Advanced > Assistants (MCP), which needs you signed in). Pick the client and copy its one command or config with `c` or Copy. From the command line, `gloom fn DOCS MCP` prints the same setup.
 
-Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Pro) and fills it into every snippet. On Windows, pick Codex (PowerShell), which sets the key the PowerShell way and keeps the command on one line:
+Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Plus or Pro) and fills it into every snippet. On Plus the server answers a set of its tools, with a daily allowance of calls; Pro has every tool. On Windows, pick Codex (PowerShell), which sets the key the PowerShell way and keeps the command on one line:
 
 ```powershell
 $env:GLOOM_MCP_KEY="gloom_mcp_..."

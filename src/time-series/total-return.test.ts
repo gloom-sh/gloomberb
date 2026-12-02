@@ -1,6 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { reinvestDistributions } from "./total-return";
 import type { TimeSeriesPoint } from "./types";
+import { buildReturnRows, defaultReturnInterval, returnTotalsBasis } from "../plugins/builtin/ticker-detail/data-panes/returns-model";
+
+test("intraday price returns and their reported basis use the same bar", () => {
+  const points = [100, 110, 115].map((close, index) => ({
+    date: new Date(Date.UTC(2026, 10, 27, 4 + index, 30)), close, open: close, high: close, low: close, volume: 100,
+  }));
+  const visibleFrom = points[1]!.date.getTime();
+  const now = points[2]!.date.getTime();
+  expect(defaultReturnInterval("1M")).toBe("1d");
+  expect(buildReturnRows(points, visibleFrom, now)[0]?.cumulativeChange).toBe(5);
+  expect(returnTotalsBasis(points, visibleFrom, "1h", "HKEX", now)).toContain("2026-11-27 05:30 UTC");
+});
 
 const bar = (day: string, close: number): TimeSeriesPoint => ({
   date: new Date(`${day}T00:00:00Z`), observedAt: new Date(`${day}T00:00:00Z`), value: close, close, open: close, high: close, low: close, volume: 1_000,

@@ -310,7 +310,7 @@ function createCoreCliCommands(
         if (!name) {
           fail("Usage: gloom remove <plugin>");
         }
-        await removePlugin(await installedPluginArg(name));
+        await removePlugin(installedPluginArg(name));
       },
     },
     apiCliCommand,

@@ -198,6 +198,42 @@ test("a checkout tells the server the app's language", async () => {
   ]);
 });
 
+// What the server bills on: the plan a checkout buys, the plan a subscription
+// moves to and from where, and the Plus price the cancel flow may offer.
+test("billing requests name the plan, and the cancel flow reads its Plus offer", async () => {
+  const language = getLanguage();
+  const sent: Array<{ path: string; body: unknown }> = [];
+  let offer: unknown = { offer: null, extendedTrialEndsAt: null, keptPrice: null, plusOffer: { amount: 2900, interval: "month" } };
+  apiClient.setSessionToken("billing-session");
+  globalThis.fetch = mockFetch(async (input, init) => {
+    const request = input instanceof Request ? input : new Request(String(input), init);
+    const path = new URL(request.url).pathname;
+    if (request.method === "GET") return Response.json(offer);
+    sent.push({ path, body: await request.json() });
+    return Response.json(path.endsWith("/checkout") ? { url: "https://checkout.stripe.com/c/pay/cs_test" } : { plan: "pro", interval: "month", amount: 7000, trialing: false });
+  });
+
+  try {
+    setLanguage("en");
+    await apiClient.createCloudCheckout(undefined, "year", "plus");
+    await apiClient.switchCloudPlan("pro");
+    await apiClient.switchCloudPlan("plus", { reason: "too_expensive", comment: "  too much for me  " });
+    expect((await apiClient.getCloudRetentionOffer()).plusOffer).toEqual({ amount: 2900, interval: "month" });
+    // A server from before Plus sends none, and a malformed one is no offer.
+    offer = { offer: "discount", extendedTrialEndsAt: null, keptPrice: null };
+    expect(await apiClient.getCloudRetentionOffer()).toMatchObject({ offer: "discount", plusOffer: null });
+    offer = { offer: null, plusOffer: { amount: "2900", interval: "week" } };
+    expect((await apiClient.getCloudRetentionOffer()).plusOffer).toBeNull();
+  } finally {
+    setLanguage(language);
+  }
+  expect(sent).toEqual([
+    { path: "/stripe/checkout", body: { interval: "year", lang: "en", plan: "plus" } },
+    { path: "/stripe/subscription/plan", body: { plan: "pro", source: "plans" } },
+    { path: "/stripe/subscription/plan", body: { plan: "plus", source: "cancel_flow", reason: "too_expensive", comment: "too much for me" } },
+  ]);
+});
+
 describe("apiClient auth cookies", () => {
   test("accepts a browser-managed api.gloom.sh cookie without exposing its value", async () => {
     apiClient.setCookieSessionMode(true);

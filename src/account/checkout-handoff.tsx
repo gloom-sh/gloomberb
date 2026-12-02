@@ -1,14 +1,14 @@
 /**
  * What follows "Start free trial": checkout opens in the browser, and this
- * dialog says so, keeps the way back to it and waits for Pro to arrive. The
+ * dialog says so, keeps the way back to it and waits for the plan to arrive. The
  * browser button reopens the same checkout instead of starting another, and
  * a terminal that cannot open a browser (over SSH, say) gets the short link
  * and its QR code to finish on any device.
  */
 import { useCallback, useEffect, useState } from "react";
-import { apiClient } from "../api-client";
+import { apiClient, type PaidCloudPlan } from "../api-client";
 import { ApiRequestError } from "../api-client/errors";
-import { hasProAccess, usePlanAccess, type PlanAccessUser } from "../api-client/plan-access";
+import { cloudTier, usePlanAccess, type PlanAccessUser } from "../api-client/plan-access";
 import { Button } from "../components/ui/button";
 import { DialogActions } from "../components/ui/dialog-actions";
 import { FORM_DIALOG_WIDTH, DialogFrame } from "../components/ui/frame";
@@ -36,15 +36,17 @@ export interface CheckoutHandoffTarget {
 }
 
 /** Where the account stands while checkout is open in the browser. */
-type CheckoutHandoffPlan = "waiting" | "pro" | "verify";
+type CheckoutHandoffPlan = "waiting" | "plus" | "pro" | "verify";
 
 /**
- * Pro once the account has it; "verify" when checkout went through but Pro
- * waits for the email to be confirmed, which an unverified account can reach.
+ * The plan once the account has one; "verify" when checkout went through but
+ * the plan waits for the email to be confirmed, which an unverified account
+ * can reach.
  */
 function checkoutHandoffPlan(user: PlanAccessUser | null | undefined): CheckoutHandoffPlan {
-  if (hasProAccess(user)) return "pro";
-  if (user?.plan === "pro" && user.emailVerified !== true) return "verify";
+  const tier = cloudTier(user);
+  if (tier !== "free") return tier;
+  if ((user?.plan === "pro" || user?.plan === "plus") && user.emailVerified !== true) return "verify";
   return "waiting";
 }
 
@@ -58,16 +60,22 @@ function isAuthFailure(error: unknown): boolean {
 }
 /** Polling stops after this; coming back to the app still refreshes the account. */
 const POLL_FOR_MS = 15 * 60_000;
-/** How long "Pro is on" stays before the dialog closes itself. */
+/** How long "Pro is on" or "Plus is on" stays before the dialog closes itself. */
 const PRO_HOLD_MS = 1_500;
 
 /** Rows around the panel, as in the sign-in dialog: margins, frame, title block and key line. */
 const TERMINAL_DIALOG_ROWS = 12;
 const DESKTOP_DIALOG_ROWS = 10;
 
-function handoffStatus(target: { url: string } | null, plan: CheckoutHandoffPlan): { text: string; color: string } {
+function handoffStatus(target: { url: string } | null, plan: CheckoutHandoffPlan, bought: PaidCloudPlan): { text: string; color: string } {
   if (plan === "pro") return { text: t("Pro is on."), color: colors.positive };
-  if (plan === "verify") return { text: t("Checkout done. Confirm your email to turn Pro on."), color: colors.warning };
+  if (plan === "plus") return { text: t("Plus is on."), color: colors.positive };
+  if (plan === "verify") {
+    return {
+      text: bought === "plus" ? t("Checkout done. Confirm your email to turn Plus on.") : t("Checkout done. Confirm your email to turn Pro on."),
+      color: colors.warning,
+    };
+  }
   if (!target) return { text: t("Opening checkout..."), color: colors.textDim };
   return { text: t("Waiting for checkout..."), color: colors.textDim };
 }
@@ -76,7 +84,8 @@ function CheckoutHandoffDialog({
   resolve,
   dismiss,
   target: pending,
-}: PromptContext<true> & { target: Promise<CheckoutHandoffTarget> }) {
+  bought,
+}: PromptContext<true> & { target: Promise<CheckoutHandoffTarget>; bought: PaidCloudPlan }) {
   useAppLanguage();
   const { nativePaneChrome } = useUiCapabilities();
   const { height: termHeight } = useViewport();
@@ -123,7 +132,7 @@ function CheckoutHandoffDialog({
         })
         .catch((error: unknown) => {
           if (isAuthFailure(error)) clearInterval(timer);
-          else logFailure("account-upgrade", "Checking for Pro after checkout failed")(error);
+          else logFailure("account-upgrade", "Checking for the plan after checkout failed")(error);
         })
         .finally(() => {
           inFlight = false;
@@ -136,17 +145,18 @@ function CheckoutHandoffDialog({
   }, [plan, target]);
 
   const finish = useCallback(() => resolve(true), [resolve]);
+  const arrived = plan === "pro" || plan === "plus";
   useEffect(() => {
-    if (plan !== "pro") return;
+    if (!arrived) return;
     const timer = setTimeout(finish, PRO_HOLD_MS);
     return () => clearTimeout(timer);
-  }, [finish, plan]);
+  }, [arrived, finish]);
 
   useDialogKeyboard((event) => {
     if (event.name === "escape") {
       event.stopPropagation?.();
       dismiss();
-    } else if ((event.name === "enter" || event.name === "return") && plan === "pro") {
+    } else if ((event.name === "enter" || event.name === "return") && arrived) {
       event.stopPropagation?.();
       finish();
     }
@@ -155,7 +165,7 @@ function CheckoutHandoffDialog({
   const title = t("Finish checkout in your browser");
   // Where nothing opened, the terminal host left the link it was given on the clipboard.
   const subtitle = !target || opened !== false
-    ? t("Pro turns on here as soon as it's done.")
+    ? bought === "plus" ? t("Plus turns on here as soon as it's done.") : t("Pro turns on here as soon as it's done.")
     : target.link
       ? t("No browser opens from here. Open the link on any device.")
       : t("No browser opens from here. Paste the copied link in a browser.");
@@ -164,7 +174,7 @@ function CheckoutHandoffDialog({
       url={target?.url ?? null}
       link={target?.link ?? null}
       code={null}
-      status={handoffStatus(target, plan)}
+      status={handoffStatus(target, plan, bought)}
       height={Math.max(4, rows)}
       shortcutScope="checkout-handoff:browser"
     />
@@ -198,18 +208,20 @@ function CheckoutHandoffDialog({
 
 /**
  * Shows the hand-off while `target` creates the checkout, with the way back
- * to it as soon as it exists, and keeps it up until Pro arrives or the person
- * closes it. Resolves true once the
- * account has Pro, otherwise when it is closed.
+ * to it as soon as it exists, and keeps it up until the plan arrives or the
+ * person closes it. Resolves true once the account has a plan, otherwise when
+ * it is closed.
  */
 export async function promptCheckoutHandoff(
   dialog: DialogApi,
   target: Promise<CheckoutHandoffTarget>,
+  /** The plan the checkout is for, which the dialog names while it waits. */
+  bought: PaidCloudPlan = "pro",
 ): Promise<boolean> {
   const result = await dialog
     .prompt<true>({
       size: "full",
-      content: (context) => <CheckoutHandoffDialog {...context} target={target} />,
+      content: (context) => <CheckoutHandoffDialog {...context} target={target} bought={bought} />,
     })
     .catch(logFailure("account-upgrade", "Checkout hand-off failed", undefined));
   return result === true;

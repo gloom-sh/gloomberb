@@ -232,7 +232,7 @@ export function useOnboardingKeyboard({
         }
         // The first run needs a holding; a run from Settings can be left as it was.
         if (isBrokerCommitting || ((stage === "portfolio" || stage === "desks") && !progress.rerun)) return true;
-        if (stage === "upgrade" && !planAccess.hasProAccess) continueFree();
+        if (stage === "upgrade" && !planAccess.hasLiveAccess) continueFree();
         else void finish(true);
         return true;
       }
@@ -415,11 +415,11 @@ export function useOnboardingKeyboard({
           primaryUpgradeAction();
         } else if (escape) {
           goBack();
-        } else if (!planAccess.hasProAccess && letter(KEEP_FREE_KEY)) {
+        } else if (!planAccess.hasLiveAccess && letter(KEEP_FREE_KEY)) {
           continueFree();
-        } else if (!planAccess.hasProAccess && matchesNavigationKey(keybindings, "left", event)) {
+        } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "left", event)) {
           setBillingInterval("month");
-        } else if (!planAccess.hasProAccess && matchesNavigationKey(keybindings, "right", event)) {
+        } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "right", event)) {
           setBillingInterval("year");
         } else {
           return false;

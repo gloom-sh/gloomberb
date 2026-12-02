@@ -2,9 +2,11 @@ import type { CloudSessionMoversCategory } from "../../../api-client/market-move
 import type { DataTableCell, DataTableColumn } from "../../../components";
 import { withCompanyLogo } from "../../../components/company-logo";
 import { getTableWidth } from "../../../components/ui/table-layout";
+import { isPublishedUsEquityEarlyClose } from "../../../market-data/published-us-sessions";
 import { colors, priceColor } from "../../../theme/colors";
 import { TextAttributes } from "../../../ui";
 import { MISSING_VALUE, formatCompact, formatPercentRaw } from "../../../utils/format";
+import { US_LIST_VENUE } from "./footer";
 import { formatMoverPrice, moverReferencePrice } from "./model";
 import { leadCatalyst, type SessionMoverColumnId, type SessionMoverRow } from "./session";
 import { formatVolRatio, volRatioColor } from "./table";
@@ -24,7 +26,13 @@ const VOLUME_LABEL: Record<CloudSessionMoversCategory, string> = {
  * can do without (the day's volume, then the float, which stays while a
  * minimum float is set: `float`).
  */
-export function buildSessionMoverColumns(view: CloudSessionMoversCategory, width: number, options: { float?: boolean } = {}): SessionMoverColumn[] {
+export function buildSessionMoverColumns(
+  view: CloudSessionMoversCategory,
+  width: number,
+  options: { float?: boolean; sessionDate?: string | null } = {},
+): SessionMoverColumn[] {
+  const earlyAfterHours = view === "afterhours" && options.sessionDate != null
+    && isPublishedUsEquityEarlyClose(US_LIST_VENUE, options.sessionDate);
   const columns: SessionMoverColumn[] = [
     { id: "rank", label: "#", width: 3, align: "left" },
     { id: "symbol", label: "TICKER", width: 8, align: "left" },
@@ -33,7 +41,7 @@ export function buildSessionMoverColumns(view: CloudSessionMoversCategory, width
     ...(view === "gaps" ? [{ id: "gapPercent" as const, label: "GAP%", width: 8, align: "right" as const }] : []),
     { id: "changePercent", label: "CHG%", width: 8, align: "right" },
     { id: "volume", label: VOLUME_LABEL[view], width: 8, align: "right" },
-    { id: "relativeVolume", label: "RVOL", width: 6, align: "right" },
+    { id: "relativeVolume", label: "RVOL", width: 6, align: "right", omitWhenEmpty: earlyAfterHours },
     ...(view === "gaps" ? [{ id: "vwapPercent" as const, label: "VWAP%", width: 7, align: "right" as const }] : []),
     { id: "floatShares", label: "FLOAT", width: 7, align: "right" },
     { id: "catalyst", label: "EVENT", width: 6, align: "left" },

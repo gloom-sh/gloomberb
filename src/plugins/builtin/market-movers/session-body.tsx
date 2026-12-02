@@ -69,7 +69,7 @@ export function SessionMoversBody(props: {
   const [denied, setDenied] = useState(false);
   const deny = useCallback(() => setDenied(true), []);
   // A refusal is about the plan the account had then; a new plan asks again.
-  useEffect(() => setDenied(false), [access.signedIn, access.emailVerified, access.hasProAccess]);
+  useEffect(() => setDenied(false), [access.signedIn, access.emailVerified, access.tier]);
   const entitled = !proOnly || (access.emailVerified && access.hasProAccess && !denied);
   // Behind a wall the footer still carries the index summary; the list registers its own.
   usePaneFooter("market-movers-wall", () => (
@@ -88,8 +88,8 @@ export function SessionMoversBody(props: {
       />
     );
   }
-  // A new plan reads the list again: live with Pro, a delay before without.
-  return <SessionMoversTable key={access.hasProAccess ? "pro" : "free"} {...props} onDenied={proOnly ? deny : undefined} />;
+  // A new plan reads the list again: live with Plus or Pro, a delay before without.
+  return <SessionMoversTable key={access.tier} {...props} onDenied={proOnly ? deny : undefined} />;
 }
 
 function SessionMoversTable({ view, session, focused, width, summaryQuotes, liveStreaming, onDenied }: {
@@ -151,7 +151,11 @@ function SessionMoversTable({ view, session, focused, width, summaryQuotes, live
     freshnessScopeKey: `market-movers:${listKey}`,
     liveStreaming,
   });
-  const setColumns = useMemo(() => buildSessionMoverColumns(view, width, { float: minFloat != null }), [minFloat, view, width]);
+  const sessionDate = payload?.session;
+  const setColumns = useMemo(
+    () => buildSessionMoverColumns(view, width, { float: minFloat != null, sessionDate }),
+    [minFloat, sessionDate, view, width],
+  );
   // A ticker longer than the column shows whole out of the name's cells.
   const columns = useTickerColumn(setColumns, listRows, rowSymbol, width, "symbol", "name");
   // The sort survives a change of list, but not onto a column this list or width does not show.

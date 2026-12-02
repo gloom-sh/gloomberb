@@ -38,7 +38,7 @@ import { toneColor } from "../shared/research-cells";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 import { hasFundFactsAbroad, mayBeFundViewTicker, mayBeSecEquityListing, mayBeUsEquityOrFundTicker, noSecReportsNotice, nonUsSecListingVenue, secFilingFocusStep, secFilingItemCodes, US_FUND_FACTS_ONLY } from "../../../utils/sec";
 import { fundAbroadProfile, fundFactsKey, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
-import { listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
+import { formatExchangeReleaseDate, listingAnnouncementsPage, type ExchangeAnnouncementsPage } from "../../../utils/exchange-announcements";
 import { form4TradeText, isOtherIssuerForm4, pricingSupplementTest } from "../../../utils/sec-filings";
 import { formatInsiderName } from "../insider/display";
 import { filingStorySource, useFilingStories, type FilingStory } from "../insider/filing-stories";
@@ -943,11 +943,12 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
         summary: summaryState,
         document: docEntry,
       });
-      byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, eyebrow: row.source,
+      const releaseLabel = formatExchangeReleaseDate(row.releasedAt);
+      byId.set(id, { id, title: displayTitle, timestamp: row.filedAt, timestampDisplay: { text: releaseLabel, value: row.releasedAt }, eyebrow: row.source,
         detailTitle: displayTitle,
-        detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Filed", value: formatFilingDate(row.filedAt) },
+        detailFacts: [{ label: row.dateBasis === "catalogue" ? "Catalogue date" : "Released", value: releaseLabel },
           { label: "Document", value: row.source, link: { label: "Open filing", onOpen: () => host.openExternal(row.url).catch(logFailure("sec.pane", "Open exchange filing failed")) } }],
-        detailMeta: [row.form, formatFilingDate(row.filedAt)],
+        detailMeta: [row.form, releaseLabel],
         detailBody,
         detailBodyFormat: "markdown",
       });
@@ -968,7 +969,11 @@ function SecView({ width, height, focused, paneType }: { width: number; height: 
       rootBefore={factsSummary ? <Box flexDirection="column" flexShrink={0}>{queryBar}{factsSummary}</Box> : queryBar}
       sourceLabel={localRows.length ? "Source / form" : "Form"}
       titleLabel="Filing"
-      timeColumn={localRows.some(row => row.dateBasis === "catalogue") ? { ...FILED_COLUMN, label: "Date" } : FILED_COLUMN}
+      timeColumn={localRows.length ? {
+        ...FILED_COLUMN,
+        label: "Date",
+        width: localRows.some(row => row.releasedAt.includes("T")) ? 21 : FILED_COLUMN.width,
+      } : FILED_COLUMN}
       emptyStateTitle={presentations
         ? localLoading ? "Loading presentations..."
           : localError || localData?.stale ? "Presentation archive unavailable or incomplete."

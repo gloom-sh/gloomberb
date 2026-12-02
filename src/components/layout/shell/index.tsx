@@ -1,6 +1,6 @@
 import { AsciiText, Box, useContextMenu, useUiHost, type BoxRenderable } from "../../../ui";
 import { withPluginContextMenuItems } from "../../../ui/context-menu";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNativeRenderer, useRendererHost, useUiCapabilities } from "../../../ui";
 import { useShortcut, useViewport } from "../../../react/input";
 import { useDialogState } from "../../../ui/dialog";
@@ -174,6 +174,9 @@ export function Shell({
     setHoveredMenuItemId(null);
   }, []);
   const overlayOpen = commandBarOpen || dialogOpen || !!menuState;
+  useLayoutEffect(() => {
+    if (commandBarOpen && menuStateRef.current) closePaneMenu();
+  }, [closePaneMenu, commandBarOpen]);
   useEffect(() => {
     if (commandBarOpen) setHoveredPaneId(null);
   }, [commandBarOpen]);

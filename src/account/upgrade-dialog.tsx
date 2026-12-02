@@ -1,12 +1,14 @@
 /**
- * The Pro pitch between an upgrade button and Stripe. Signed-in free accounts
+ * The pitch between an upgrade button and Stripe. Signed-in free accounts
  * used to land straight on a card form with nothing on it but a price; this
- * says what Pro adds, what today costs and when the first charge lands, and
- * only then opens checkout.
+ * says what the plan adds, what today costs and when the first charge lands,
+ * and only then opens checkout. It offers both plans: Plus, the free terminal
+ * in real time, and Pro, which adds the research functions. It opens on the
+ * one the press was about, Plus from a delay and Pro from a research wall.
  */
 import { logFailure } from "../utils/log-failure";
 import { useCallback, useEffect, useState } from "react";
-import { apiClient, type CloudAccountPlan, type CloudPricing } from "../api-client";
+import { apiClient, type CloudAccountPlan, type CloudPricing, type PaidCloudPlan } from "../api-client";
 import { Button } from "../components/ui/button";
 import { DialogActions } from "../components/ui/dialog-actions";
 import { KeyValueRow } from "../components/ui/display";
@@ -37,6 +39,19 @@ export interface UpgradeOffer {
   pricing: CloudPricing | null;
   trialAvailable: boolean | null;
   paymentFailed: boolean;
+  /** The plan the failed payment was for, when the server says; Pro otherwise. */
+  failedPlan?: PaidCloudPlan;
+}
+
+/** What the sheet resolves with: the plan and the billing interval to check out on. */
+export interface UpgradeChoice {
+  plan: PaidCloudPlan;
+  interval: CloudBillingInterval;
+}
+
+/** Whether the sheet offers Plus: always, unless `/pricing` answered without it (a server from before Plus). */
+function plusOffered(offer: UpgradeOffer | null): boolean {
+  return !offer?.pricing || !!offer.pricing.plus;
 }
 
 interface UpgradeDialogCopy {
@@ -54,34 +69,36 @@ interface UpgradeDialogCopy {
  */
 function upgradeDialogCopy(
   offer: UpgradeOffer | null,
+  plan: PaidCloudPlan,
   interval: CloudBillingInterval,
   now: Date,
 ): UpgradeDialogCopy {
-  // What Pro gets them, not the plan's name: the same title while it loads, with
+  // What the plan gets them, not its name: the same title while it loads, with
   // or without a trial, so only the terms under it change.
-  const title = t("One better trade pays for Pro");
+  const title = plan === "plus" ? t("The price now, not 15 minutes ago") : t("One better trade pays for Pro");
   if (!offer) {
     return { title, subtitle: t("Loading…"), confirmLabel: t("Start free trial"), showPlan: true };
   }
   if (offer.paymentFailed) {
     return {
       title: t("Your last payment didn't go through"),
-      subtitle: t("Pro is paused until your open invoice is paid. Pay it with another card and real-time data comes straight back."),
+      subtitle: offer.failedPlan === "plus"
+        ? t("Plus is paused until your open invoice is paid. Pay it with another card and real-time data comes straight back.")
+        : t("Pro is paused until your open invoice is paid. Pay it with another card and real-time data comes straight back."),
       confirmLabel: t("Pay with another card"),
       showPlan: false,
     };
   }
-  const price = formatCloudPrice(offer.pricing, interval);
+  const price = formatCloudPrice(offer.pricing, interval, plan);
   if (offer.trialAvailable === true) {
     const days = trialDaysOf(offer.pricing);
     const firstCharge = formatTrialEnd(new Date(now.getTime() + days * MS_PER_DAY));
+    const terms = { days, price, date: firstCharge ?? "" };
     return {
       title,
-      subtitle: tf("Pro is free for {days} days. $0 today, then {price} from {date}. Card required. Cancel before and you pay nothing.", {
-        days,
-        price,
-        date: firstCharge ?? "",
-      }),
+      subtitle: plan === "plus"
+        ? tf("Plus is free for {days} days. $0 today, then {price} from {date}. Card required. Cancel before and you pay nothing.", terms)
+        : tf("Pro is free for {days} days. $0 today, then {price} from {date}. Card required. Cancel before and you pay nothing.", terms),
       confirmLabel: t("Start free trial"),
       showPlan: true,
     };
@@ -129,9 +146,17 @@ const PRO_FEATURES: Array<{ label: string; value: string }> = [
   { label: "Flow and X", value: "Options flow, the X feed and sentiment" },
 ];
 
-/** The feature list, translated. */
-function proFeatureRows(): Array<{ label: string; value: string }> {
-  return PRO_FEATURES.map((feature) => ({ label: feature.label, value: t(feature.value) }));
+/** What Plus is: the free terminal's own data, as it happens. */
+const PLUS_FEATURES: Array<{ label: string; value: string }> = [
+  { label: "Real-time data", value: "US stocks, ETFs and options as they trade" },
+  { label: "News and X", value: "The wire and the X feed as they publish" },
+  { label: "M&A", value: "Deals as they are announced" },
+  { label: "Ask Gloom, MCP", value: "A daily allowance of questions and tool calls" },
+];
+
+/** A plan's feature list, translated. */
+function planFeatureRows(plan: PaidCloudPlan): Array<{ label: string; value: string }> {
+  return (plan === "plus" ? PLUS_FEATURES : PRO_FEATURES).map((feature) => ({ label: feature.label, value: t(feature.value) }));
 }
 
 /**
@@ -163,6 +188,7 @@ export async function loadUpgradeOffer(): Promise<UpgradeOffer> {
     pricing: pricing.status === "fulfilled" ? pricing.value : null,
     trialAvailable: typeof plan?.trialAvailable === "boolean" ? plan.trialAvailable : null,
     paymentFailed: plan?.paymentFailed === true,
+    ...(plan?.subscription?.plan === "plus" ? { failedPlan: "plus" as const } : {}),
   };
 }
 
@@ -173,14 +199,19 @@ function UpgradeDialog({
   initialInterval,
   loadOffer,
   width,
-}: PromptContext<CloudBillingInterval | null> & {
+  initialPlan,
+}: PromptContext<UpgradeChoice | null> & {
   initialInterval: CloudBillingInterval;
+  initialPlan: PaidCloudPlan;
   loadOffer: () => Promise<UpgradeOffer>;
   width: number;
 }) {
   useAppLanguage();
   const [interval, setBillingInterval] = useState<CloudBillingInterval>(initialInterval);
+  const [chosenPlan, setPlan] = useState<PaidCloudPlan>(initialPlan);
   const [offer, setOffer] = useState<UpgradeOffer | null>(null);
+  const bothPlans = plusOffered(offer);
+  const plan: PaidCloudPlan = bothPlans ? chosenPlan : "pro";
 
   useEffect(() => {
     let live = true;
@@ -197,15 +228,22 @@ function UpgradeDialog({
     };
   }, [loadOffer]);
 
-  const copy = upgradeDialogCopy(offer, interval, new Date());
+  const copy = upgradeDialogCopy(offer, plan, interval, new Date());
+  const showPlans = copy.showPlan && bothPlans;
   const confirm = useCallback(() => {
-    if (offer) resolve(interval);
-  }, [interval, offer, resolve]);
+    if (offer) resolve({ plan, interval });
+  }, [interval, offer, plan, resolve]);
 
   useDialogKeyboard((event) => {
     if (event.name === "return" || event.name === "enter") {
       event.stopPropagation?.();
       confirm();
+      return;
+    }
+    // Left and right belong to the billing toggle; up and down pick the plan.
+    if (showPlans && (event.name === "up" || event.name === "down")) {
+      event.stopPropagation?.();
+      setPlan(plan === "plus" ? "pro" : "plus");
       return;
     }
     if (event.name === "escape") {
@@ -214,18 +252,35 @@ function UpgradeDialog({
     }
   }, { scope: dialogId });
 
-  const monthsFree = monthsFreeYearly(offer?.pricing);
-  const features = proFeatureRows();
-  const featuresFit = features.every((feature) => FEATURE_LABEL_WIDTH + displayWidth(feature.value) <= width);
-  const footer = copy.showPlan
-    ? tf("Enter {action} · ←/→ billing · Esc not now", { action: copy.confirmLabel.toLowerCase() })
-    : tf("Enter {action} · Esc not now", { action: copy.confirmLabel.toLowerCase() });
+  const monthsFree = monthsFreeYearly(offer?.pricing, plan);
+  const features = planFeatureRows(plan);
+  // Wrapped or not for both plans alike, so the list keeps its shape when the plan changes.
+  const featuresFit = [...planFeatureRows("plus"), ...planFeatureRows("pro")]
+    .every((feature) => FEATURE_LABEL_WIDTH + displayWidth(feature.value) <= width);
+  const action = copy.confirmLabel.toLowerCase();
+  // With both plans the line names four keys: where a long action leaves no room, Esc goes, which Not now says anyway.
+  const planKeys = tf("Enter {action} · ↑/↓ plan · ←/→ billing · Esc not now", { action });
+  const footer = showPlans
+    ? displayWidth(planKeys) <= width ? planKeys : tf("Enter {action} · ↑/↓ plan · ←/→ billing", { action })
+    : copy.showPlan
+      ? tf("Enter {action} · ←/→ billing · Esc not now", { action })
+      : tf("Enter {action} · Esc not now", { action });
 
   return (
     <DialogFrame title={copy.title} subtitle={copy.subtitle} footer={footer} desktopFooter={null}>
       <Box flexDirection="column" width={width}>
         {copy.showPlan ? (
           <>
+            {showPlans ? (
+              <SegmentedControl
+                options={[
+                  { label: `Plus ${formatCloudPrice(offer?.pricing, interval, "plus")}`, value: "plus" },
+                  { label: `Pro ${formatCloudPrice(offer?.pricing, interval, "pro")}`, value: "pro" },
+                ]}
+                value={plan}
+                onChange={(value) => setPlan(value === "plus" ? "plus" : "pro")}
+              />
+            ) : null}
             <SegmentedControl
               options={[
                 { label: t("Monthly"), value: "month" },
@@ -265,19 +320,20 @@ function UpgradeDialog({
 }
 
 /**
- * Shows the sheet and resolves with the interval to check out on, or null
- * when the person backs out (Not now, Esc, a click outside).
+ * Shows the sheet, open on `plan` (Pro when none is named), and resolves with
+ * the plan and interval to check out on, or null when the person backs out
+ * (Not now, Esc, a click outside).
  */
 export async function promptCloudUpgrade(
   dialog: DialogApi,
-  options: { interval?: CloudBillingInterval; viewportWidth?: number } = {},
-): Promise<CloudBillingInterval | null> {
+  options: { plan?: PaidCloudPlan; interval?: CloudBillingInterval; viewportWidth?: number } = {},
+): Promise<UpgradeChoice | null> {
   const width = Math.max(
     36,
     Math.min(CONTENT_WIDTH, (options.viewportWidth ?? CONTENT_WIDTH + TERMINAL_DIALOG_CHROME + 4) - TERMINAL_DIALOG_CHROME - 4),
   );
-  const interval = await dialog
-    .prompt<CloudBillingInterval | null>({
+  const choice = await dialog
+    .prompt<UpgradeChoice | null>({
       closeOnClickOutside: true,
       // The terminal host defaults to 60 columns; the desktop sizes to the content.
       style: { width: width + TERMINAL_DIALOG_CHROME },
@@ -285,11 +341,12 @@ export async function promptCloudUpgrade(
         <UpgradeDialog
           {...context}
           initialInterval={options.interval ?? "month"}
+          initialPlan={options.plan ?? "pro"}
           loadOffer={loadUpgradeOffer}
           width={width}
         />
       ),
     })
     .catch(logFailure("account-upgrade", "Upgrade prompt failed", null));
-  return interval ?? null;
+  return choice ?? null;
 }

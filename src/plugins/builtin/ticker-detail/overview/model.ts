@@ -38,6 +38,7 @@ import type { OverviewDividendState } from "./dividend";
 import { lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue, resolvePortfolioPositionPnl, portfolioPnlPercent, signedPositionDirection } from "../../../../portfolio/position-metrics";
 import { withPurchaseDateCostFx, type PurchaseDateCostFx } from "../../../../portfolio/cost-fx";
+import { resolvePortfolioTotalsCurrency } from "../../../../portfolio/totals-currency";
 import { listingDividendYield, liveForwardPE, liveTrailingPE } from "../../../../market-data/quotes/live-valuation";
 import { atRegularSessionPrice, regularSessionMarketCapitalization } from "../../../../market-data/quotes/regular-session-valuation";
 import { listingEnterpriseValue, type ListingEnterpriseValue } from "../../../../market-data/quotes/listing-enterprise-value";
@@ -140,7 +141,7 @@ function daysAhead(days: number, prefix?: string): string[] {
 
 /** What the Account column reads names from: the portfolios, the brokers' accounts and their profiles. */
 export interface PositionAccountNames {
-  portfolios: readonly Pick<Portfolio, "id" | "name" | "brokerAccountId" | "brokerInstanceId">[];
+  portfolios: readonly Portfolio[];
   /** Accounts each broker profile reported, by profile id. */
   brokerAccounts?: Readonly<Record<string, readonly Pick<BrokerAccount, "accountId" | "name">[]>>;
   brokerInstances?: readonly Pick<BrokerInstanceConfig, "id" | "label">[];
@@ -218,21 +219,20 @@ function overviewTrailingIncome(statements: OverviewStatements, fundamentals: Ti
   if (!listingOwnsSeries(statements) || trailing.aggregation?.kind === "annual-plus-interim" && !listingOwnsRow(statements.statementScope, trailing)) {
     return { difference: ["Different scope from Financials", "Different scope"] };
   }
-  const summaryEnd = fundamentals?.trailingPeriodEnd;
-  if (summaryEnd && summaryEnd !== end) {
-    return { difference: ["Different period from Financials", "Different period"] };
-  }
   // An undated summary is Financials' TTM, dated, even with a newer quarter on file that is not in yet: NVDA's
   // undated 361.81B revenue sat beside Financials' 303.0B TTM to Q2 FY27, Q3 FY27 then only its EPS.
   const reportingCurrency = financialStatementCurrency(statements, [trailing])?.trim();
-  if (!currency || !reportingCurrency || currency !== reportingCurrency || fundamentals?.ttmConversion) {
+  const conversion = fundamentals?.ttmConversion;
+  const rate = currency && currency === reportingCurrency ? 1
+    : currency && reportingCurrency && conversion?.from === reportingCurrency && finite(conversion.rate) && conversion.rate > 0 ? conversion.rate : null;
+  if (rate === null) {
     return { difference: ["Different currency basis from Financials", "Currency basis differs"] };
   }
   const { totalRevenue, netIncome, operatingIncome } = trailing;
   if (!finite(totalRevenue) || !finite(netIncome) || hasStatementGap(trailing, "totalRevenue") || hasStatementGap(trailing, "netIncome")) {
     return { difference: ["Financials TTM income incomplete", "Incomplete TTM"] };
   }
-  return { income: { end, revenue: totalRevenue, netIncome, profitMargin: revenueMargin(netIncome, totalRevenue),
+  return { income: { end, revenue: totalRevenue * rate, netIncome: netIncome * rate, profitMargin: revenueMargin(netIncome, totalRevenue),
     operatingMargin: hasStatementGap(trailing, "operatingIncome") ? undefined : revenueMargin(operatingIncome, totalRevenue) } };
 }
 
@@ -596,7 +596,7 @@ export function buildPositionRows({
   quote,
   quoteCurrency,
   baseCurrency,
-  toBase,
+  convert,
   purchaseDateFx,
   accountNames = NO_ACCOUNT_NAMES,
 }: {
@@ -604,20 +604,26 @@ export function buildPositionRows({
   quote: Quote | undefined;
   quoteCurrency: string;
   baseCurrency: string;
-  toBase: CurrencyConverter;
-  purchaseDateFx?: PurchaseDateCostFx;
+  convert: (value: number, from: string, into: string) => number;
+  purchaseDateFx?: ReadonlyMap<string, PurchaseDateCostFx>;
   accountNames?: PositionAccountNames;
 }): PositionTableRow[] {
-  const valuedTicker = purchaseDateFx ? withPurchaseDateCostFx([ticker], purchaseDateFx, baseCurrency)[0]! : ticker;
-  return valuedTicker.metadata.positions.filter((position) => position.shares !== 0).map((position) => {
+  const portfolios = new Map(accountNames.portfolios?.map((portfolio) => [portfolio.id, portfolio]));
+  return ticker.metadata.positions.filter((position) => position.shares !== 0).map((lot) => {
+    const currency = resolvePortfolioTotalsCurrency(portfolios.get(lot.portfolio), baseCurrency);
+    const single = { ...ticker, metadata: { ...ticker.metadata, positions: [lot] } };
+    const rates = purchaseDateFx?.get(currency);
+    const valued = rates ? withPurchaseDateCostFx([single], rates, currency)[0]! : single;
+    const position = valued.metadata.positions[0]!;
+    const toPortfolio = (value: number, from: string) => convert(value, from, currency);
     const positionCurrency = getPortfolioPositionMetrics(
-      { ...ticker, metadata: { ...ticker.metadata, positions: [position] } }, undefined, quoteCurrency, undefined, quote,
+      valued, undefined, quoteCurrency, undefined, quote,
     ).positionCurrency;
     const metrics = getPortfolioPositionMetrics(
-      { ...ticker, metadata: { ...ticker.metadata, positions: [position] } },
+      valued,
       undefined,
       quoteCurrency,
-      { currency: baseCurrency, convert: toBase },
+      { currency, convert: toPortfolio },
       quote,
     );
     const activeQuote = getPortfolioQuoteDisplay(metrics, quote);
@@ -627,9 +633,9 @@ export function buildPositionRows({
     const hasBrokerMark = metrics.brokerMarkPrice != null && Number.isFinite(metrics.brokerMarkPrice);
     const fallbackMarkPrice = currentPrice ?? (hasBrokerMark ? position.markPrice : undefined);
     const fallbackMarkCurrency = currentPrice != null ? quoteCurrency : positionCurrency;
-    const marketValueBase = resolvePortfolioMarketValue(metrics, currentPrice != null ? toBase(currentPrice, quoteCurrency) : null)?.gross ?? null;
+    const marketValueBase = resolvePortfolioMarketValue(metrics, currentPrice != null ? toPortfolio(currentPrice, quoteCurrency) : null)?.gross ?? null;
     const selectedPnl = resolvePortfolioPositionPnl(metrics,
-      currentPrice != null ? toBase(currentPrice, quoteCurrency) : null);
+      currentPrice != null ? toPortfolio(currentPrice, quoteCurrency) : null);
     const pnlValue = selectedPnl.value;
     const percent = portfolioPnlPercent(pnlValue, costBasisBase != null ? Math.abs(costBasisBase) : Number.NaN);
     const returnPercent = percent === null ? MISSING_VALUE : formatPercentRaw(percent);
@@ -660,9 +666,9 @@ export function buildPositionRows({
       ...prices(undefined),
       // Fitted to nine cells for a table with no room for the whole prices.
       compact: prices(COMPACT_PRICE_WIDTH),
-      cost: costBasisBase != null ? formatCurrency(costBasisBase, baseCurrency) : MISSING_VALUE,
-      value: marketValueBase != null ? formatCurrency(marketValueBase, baseCurrency) : MISSING_VALUE,
-      pnl: pnlValue != null ? `${pnlValue >= 0 ? "+" : ""}${formatCurrency(pnlValue, baseCurrency)}` : MISSING_VALUE,
+      cost: costBasisBase != null ? formatCurrency(costBasisBase, currency) : MISSING_VALUE,
+      value: marketValueBase != null ? formatCurrency(marketValueBase, currency) : MISSING_VALUE,
+      pnl: pnlValue != null ? `${pnlValue >= 0 ? "+" : ""}${formatCurrency(pnlValue, currency)}` : MISSING_VALUE,
       ret: returnPercent,
       pnlValue,
       pnlBasis: selectedPnl.basis,

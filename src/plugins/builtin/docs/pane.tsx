@@ -214,6 +214,8 @@ function TopicView({ topic, feed, width, scrollRef, onOpenTopic, onOpenLink, onS
 }) {
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  useRemoteUiNode((topic.kind === "page" || topic.kind === "function") && docsTopicExists(feed, topic)
+    ? { role: "reader-content", label: topicTitle(feed, topic) } : null);
   // The detail body pads a cell each side and the scroll bar takes one more.
   const measure = Math.max(16, Math.min(width - 4, MEASURE));
   const body = (() => {

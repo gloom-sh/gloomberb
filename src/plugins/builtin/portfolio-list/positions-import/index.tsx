@@ -8,7 +8,6 @@ import { defaultImportPortfolioName, positionsImportSource } from "../../../../p
 import {
   MAX_POSITIONS_FILE_BYTES,
   parsePositionsBytes,
-  POSITIONS_EXPORT_BROKERS,
   PositionsFileError,
 } from "../../../../portfolio/positions-import/parse";
 import { applyPositionsImportPlan, type PositionsImportChoice, type PositionsImportPlan } from "../../../../portfolio/positions-import/plan";
@@ -228,9 +227,7 @@ export function usePositionsImport({
     const path = await textPromptDialog(dialog, {
       size: "large",
       title: "Import Positions",
-      body: [tf("A positions or holdings CSV or Excel file from {brokers}, or any table with Symbol (or ISIN) and Quantity columns.", {
-        brokers: POSITIONS_EXPORT_BROKERS.join(", "),
-      })],
+      body: [t("Use a holdings export (CSV or Excel), not a trade history. Other tables need a Symbol (or ISIN) and Quantity.")],
       label: "File",
       placeholder: "~/Downloads/Positions.csv",
       confirmLabel: "Preview",

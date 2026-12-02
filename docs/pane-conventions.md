@@ -239,7 +239,8 @@ slot and Feedback. A plugin puts a widget there only for app-wide state
 that matters outside its pane (unread count, account verification). Pane data
 never goes there. Its right side stays short for someone new: the account
 (`Log in`, or the chat's `@name`), the plan (`◷ 15m delayed` signed out or on
-Free, pressed for the upgrade; `Pro trial 5d` on a trial; nothing on Pro) and
+Free, pressed for the upgrade; `Pro trial 5d` or `Plus trial 5d` on a trial;
+nothing on Plus or Pro) and
 Feedback. Sign-in and the upgrade never take a chip each. The version and the
 changelog are in Help's Basics tab (About), and so is the desktop download in
 the browser, which the command bar also lists (Download Desktop App).
