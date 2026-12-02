@@ -40,6 +40,8 @@ export interface FiredAlert {
   source: string | null;
   symbol?: string;
   exchange?: string;
+  /** The economic calendar's row (`EconEvent.id`) of the release an alert on one went off for, which its notice opens. */
+  release?: string;
   /** A change to the rule rather than the alert going off: created, re-armed or deleted. */
   action?: AlertLogAction;
 }
@@ -86,6 +88,7 @@ export function readFiredAlerts(value: unknown): FiredAlert[] {
     && (entry.value === null || Number.isFinite(entry.value))
     && (entry.quoteAt === null || isText(entry.quoteAt)) && (entry.source === null || isText(entry.source))
     && optionalText(entry.unit) && optionalText(entry.detail) && optionalText(entry.symbol) && optionalText(entry.exchange)
+    && optionalText(entry.release)
     && (entry.action === undefined || ALERT_LOG_ACTIONS.includes(entry.action)));
 }
 

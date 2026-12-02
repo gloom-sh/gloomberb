@@ -53,7 +53,8 @@ function namedChip(item: Exclude<SinceLastVisitItem, MoveItem>): Extract<StripCh
     key: `alert:${alert.ruleId}`,
     item,
     text: tf("Alert · {rule}", { rule: truncateToDisplayWidth(shortRule(alert.rule), MAX_ALERT_RULE_COLUMNS) }),
-    tooltip: alert.symbol ? tf("Open {symbol}, the alert selected in Alerts", { symbol: alert.symbol }) : t("Open the alert in Alerts"),
+    tooltip: alert.symbol ? tf("Open {symbol}, the alert selected in Alerts", { symbol: alert.symbol })
+      : alert.release ? t("Open the release in the economic calendar") : t("Open the alert in Alerts"),
   };
 }
 

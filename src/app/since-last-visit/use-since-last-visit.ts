@@ -8,7 +8,7 @@ import { buildQuoteKey, resolveEntryData } from "../../market-data/selectors";
 import { ALERTS_PLUGIN_ID } from "../../plugins/builtin/alerts/constants";
 import { FIRED_LOG_KEY, type FiredAlert } from "../../plugins/builtin/alerts/fired-log";
 import { firedAlertAction } from "../../plugins/builtin/alerts/fired-open";
-import { reportedEarningsSnapshot, subscribeReportedEarnings } from "../../plugins/builtin/earnings/data/reported";
+import { reportedEarningsSnapshot, subscribeReportedEarnings, type ReportedEarnings } from "../../plugins/builtin/earnings/data/reported";
 import type { PluginRegistry } from "../../plugins/registry";
 import { useAppActive, useAppVisible } from "../../state/app/activity";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../state/app/context";
@@ -42,7 +42,10 @@ const SWEEP_DELAY_MS = 2_000;
  * hour on) is no news of the return.
  */
 const REPORTS_JOIN_MS = 30_000;
-/** Ticker Research's Events > Earnings view. */
+/**
+ * Ticker Research's Events > Earnings view, registered under its old id by the
+ * research plugin (`registerTickerResearchTab` in plugins/builtin/research/index.tsx).
+ */
 const EARNINGS_TAB_ID = "corporate-actions";
 
 /**
@@ -85,8 +88,9 @@ export interface SinceLastVisit {
   turnOff(): void;
   /**
    * Opens what an item names: a fired alert where its notice opens it (its
-   * listing, with its rule selected in ALRT), a report its company's
-   * earnings in Ticker Research, a moved ticker its research.
+   * listing, or an economic release's row in the calendar, with its rule
+   * selected in ALRT), a report its company's earnings in Ticker Research, a
+   * moved ticker its research.
    */
   open(item: SinceLastVisitItem): void;
   /** The strip is on screen: counted once per session. */
@@ -146,11 +150,83 @@ function currentObservations(
   return current;
 }
 
-/** Bumps whenever the device's fired-alert log is written in this app. */
-function useFiredLogVersion(registry: UseSinceLastVisitOptions["pluginRegistry"]): number {
-  const [version, setVersion] = useState(0);
-  useEffect(() => registry.subscribeResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY, () => setVersion((current) => current + 1)), [registry]);
-  return version;
+/** The alerts and reports a shown return names beside its moves. */
+interface ReturnNews {
+  alerts: FiredAlert[];
+  reports: VisitReport[];
+}
+
+const NO_NEWS: ReturnNews = { alerts: [], reports: [] };
+
+interface ReturnNewsSource {
+  subscribe(listener: () => void): () => void;
+  read(): ReturnNews;
+}
+
+const IDLE_NEWS: ReturnNewsSource = { subscribe: () => () => {}, read: () => NO_NEWS };
+
+const newsKey = ({ alerts, reports }: ReturnNews) => [
+  ...alerts.map((alert) => alert.id),
+  ...reports.map((report) => `${report.key}|${report.date}|${report.at}`),
+].join("\n");
+
+/**
+ * What a shown return names beside its moves, read from the device's
+ * fired-alert log and the reports read as out, and the same object until
+ * that changes: a log written by a live scan, or a report read that is not
+ * the user's, re-renders nothing. It listens only while it can change. The
+ * alerts that went off while away can only leave (a rule re-armed or
+ * deleted), so the log is followed only while one is named; reports join only
+ * in the first `REPORTS_JOIN_MS` of the return, so they are followed only
+ * until then. The log is read from the state store once, then again only
+ * when it is written: a render reads nothing from it.
+ */
+function returnNewsSource(
+  visit: VisitReturn,
+  listings: readonly TrackedListing[],
+  registry: UseSinceLastVisitOptions["pluginRegistry"],
+): ReturnNewsSource {
+  const rows = listings.map((listing) => ({ key: listing.key, symbol: listing.symbol, exchange: listing.instrument.exchange }));
+  const readBy = visit.returnedAt + REPORTS_JOIN_MS;
+  let log: { entries: unknown } | null = null;
+  let last: { entries: unknown; reported: readonly ReportedEarnings[]; news: ReturnNews } | null = null;
+  const read = (): ReturnNews => {
+    log ??= { entries: registry.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY) };
+    const { entries } = log;
+    const reported = reportedEarningsSnapshot();
+    if (last && last.entries === entries && last.reported === reported) return last.news;
+    const next: ReturnNews = {
+      alerts: alertsFiredSince(entries, visit.seenAt, visit.returnedAt),
+      reports: reportsSince(reported, rows, visit.seenAt, visit.returnedAt, readBy),
+    };
+    const news = last && newsKey(last.news) === newsKey(next) ? last.news : next;
+    last = { entries, reported, news };
+    return news;
+  };
+  const subscribe = (listener: () => void) => {
+    const stops: (() => void)[] = [];
+    // Written between the first read and here: read again.
+    log = null;
+    if (read().alerts.length > 0) {
+      stops.push(registry.subscribeResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY, () => {
+        log = null;
+        listener();
+      }));
+    }
+    const joining = readBy - Date.now();
+    if (joining > 0) {
+      const stop = subscribeReportedEarnings(listener);
+      const timer = setTimeout(stop, joining);
+      stops.push(() => {
+        clearTimeout(timer);
+        stop();
+      });
+    }
+    return () => {
+      for (const stop of stops) stop();
+    };
+  };
+  return { subscribe, read };
 }
 
 /**
@@ -279,28 +355,26 @@ export function useSinceLastVisit({
     };
   }, [marketData, present, running, scope, tracked, tracker]);
 
-  const firedLogVersion = useFiredLogVersion(pluginRegistry);
-  const reported = useSyncExternalStore(subscribeReportedEarnings, reportedEarningsSnapshot, reportedEarningsSnapshot);
+  // Not over setup or the sign-in gate, which can open in front of a strip already shown.
+  const live = enabled && active && !hidden && shown?.scope === scope ? shown : null;
+  const newsSource = useMemo(() => (live ? returnNewsSource(live, tracked, pluginRegistry) : IDLE_NEWS), [live, pluginRegistry, tracked]);
+  // A rule re-armed or deleted since leaves the strip; a report read as out in the first seconds joins it.
+  const news = useSyncExternalStore(newsSource.subscribe, newsSource.read, newsSource.read);
   const recap = useMemo(() => {
-    // Not over setup or the sign-in gate, which can open in front of a strip already shown.
-    if (!enabled || !active || hidden || !shown || shown.scope !== scope) return null;
+    if (!live) return null;
     const instruments = new Map(tracked.map((listing) => [listing.key, listing.instrument] as const));
     // A ticker taken out of the collections leaves the strip with it, its report too.
-    const moves = shown.moves.flatMap((move): SinceLastVisitItem[] => {
+    const moves = live.moves.flatMap((move): SinceLastVisitItem[] => {
       const instrument = instruments.get(move.key);
       return instrument ? [{ kind: "move", move, instrument }] : [];
     });
-    // Read again whenever the log is written: a rule re-armed or deleted since leaves the strip.
-    const alerts = alertsFiredSince(pluginRegistry.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY), shown.seenAt, shown.returnedAt)
-      .map((alert): SinceLastVisitItem => ({ kind: "alert", alert }));
-    const reports = reportsSince(
-      reported,
-      tracked.map((listing) => ({ key: listing.key, symbol: listing.symbol, exchange: listing.instrument.exchange })),
-      shown.seenAt, shown.returnedAt, shown.returnedAt + REPORTS_JOIN_MS,
-    ).map((report): SinceLastVisitItem => ({ kind: "report", report }));
-    const items = [...alerts, ...reports, ...moves];
-    return items.length > 0 ? { seenAt: shown.seenAt, items } : null;
-  }, [active, enabled, firedLogVersion, hidden, pluginRegistry, reported, scope, shown, tracked]);
+    const items: SinceLastVisitItem[] = [
+      ...news.alerts.map((alert): SinceLastVisitItem => ({ kind: "alert", alert })),
+      ...news.reports.map((report): SinceLastVisitItem => ({ kind: "report", report })),
+      ...moves,
+    ];
+    return items.length > 0 ? { seenAt: live.seenAt, items } : null;
+  }, [live, news, tracked]);
 
   const setEnabled = useCallback((on: boolean) => {
     const current = getState().config;

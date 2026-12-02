@@ -3,7 +3,9 @@ import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import { createTestTicker } from "../../../test-support/ticker";
+import type { EarningsReport } from "../../../api-client/earnings";
 import { createDefaultConfig } from "../../../types/config";
+import type { EarningsEvent } from "../../../types/data-provider";
 import type { AppNotificationRequest } from "../../../types/plugin";
 import { PluginRegistry } from "../../registry";
 import { alertsPlugin } from "../alerts";
@@ -12,6 +14,7 @@ import { EVENT_ALERTS_KEY, readEventAlertStores, updateEventAlerts, type EventAl
 import { createResearchAlert, earningsResultsAlertValues } from "../alerts/research-builder";
 import type { BoardReport } from "./board-model";
 import { resetEarningsCalendarPersistence } from "./data/cache";
+import { reportedFromBoard, reportedFromCalendar } from "./data/reported";
 import { listAlertNames, listAlertsConfirm, nothingToAddText, planListAlerts, saveListAlerts, type ListAlertName } from "./list-alerts";
 
 const report = (symbol: string, date: string, marketCap: number | null = null) => ({ key: `${symbol}:${date}`, symbol, name: symbol, date, marketCap }) as BoardReport;
@@ -195,4 +198,52 @@ test("each registry's Add Event Alert brings its own writer, which leaves with i
   second.registry.destroy();
   registries = [];
   expect(eventAlertWriter(second.registry)).toBeNull();
+});
+
+test("a report out is dated from what its source states, never from the time of its results filing or a session inferred from past ones", () => {
+  // Since Last Visit names a report only when this bound falls after the last visit: it must never land after the release.
+  const out = (symbol: string, fields: Partial<EarningsReport>) => ({
+    symbol, date: "2026-12-01", timing: "amc", timingSource: "calendar", reportedAt: null, dateStatus: "reported", epsActual: null, ...fields,
+  }) as EarningsReport;
+  const earliest = (reports: ReturnType<typeof reportedFromBoard>) => reports.map(({ symbol, earliestAt }) => [symbol, new Date(earliestAt).toISOString()]);
+  expect(earliest(reportedFromBoard([
+    // A results 6-K filed the next morning only says it was out by then: the close its calendar places it after is the bound.
+    out("MRVL", { reportedAt: "2026-12-02T13:00:00Z" }),
+    // An 8-K accepted minutes after the close times its report after it, and bounds it by the close, never by its own time.
+    out("NTAP", { timingSource: "filing", reportedAt: "2026-12-01T21:05:15Z" }),
+    // A session inferred from the company's past reports (or of no named source) says nothing: the day's start in New York.
+    out("MDB", { timingSource: "history" }),
+    out("OKTA", { timingSource: null }),
+    out("CRM", { timing: "dmh", timingSource: "calendar" }),
+    // A release time counts only where the company announced it.
+    out("BRK.B", { date: "2026-12-05", timing: null, timingSource: "company", announcedAt: "2026-12-05T13:00:00Z" }),
+    out("SNOW", { timing: "bmo", timingSource: "calendar", announcedAt: "2026-12-01T13:00:00Z" }),
+    // A session its filing came before is wrong: the day's start; a day that starts after its filing names nothing.
+    out("ZS", { reportedAt: "2026-12-01T14:00:00Z" }),
+    out("LATE", { date: "2026-12-02", reportedAt: "2026-12-01T20:00:00Z" }),
+    // Abroad its day starts anywhere in the world, whatever session it states.
+    out("0700:HKEX", { timingSource: "company" }),
+    // Not out: a projected date gone by.
+    out("PATH", { dateStatus: "projected" }),
+  ]))).toEqual([
+    ["MRVL", "2026-12-01T21:00:00.000Z"],
+    ["NTAP", "2026-12-01T21:00:00.000Z"],
+    ["MDB", "2026-12-01T05:00:00.000Z"],
+    ["OKTA", "2026-12-01T05:00:00.000Z"],
+    ["CRM", "2026-12-01T14:30:00.000Z"],
+    ["BRK.B", "2026-12-05T13:00:00.000Z"],
+    ["SNOW", "2026-12-01T05:00:00.000Z"],
+    ["ZS", "2026-12-01T05:00:00.000Z"],
+    ["0700:HKEX", "2026-11-30T10:00:00.000Z"],
+  ]);
+
+  // The per-ticker calendar does not say where its session came from: only its day, and any suffixed listing is abroad.
+  const event = (symbol: string) => ({
+    symbol, earningsDate: new Date("2026-12-01T00:00:00Z"), timing: "AMC", dateStatus: "reported", epsActual: null, revenueActual: null,
+  }) as unknown as EarningsEvent;
+  expect(earliest(reportedFromCalendar([event("MDB"), event("XYZ.ZZ"), event("0700.HK")]))).toEqual([
+    ["MDB", "2026-12-01T05:00:00.000Z"],
+    ["XYZ.ZZ", "2026-11-30T10:00:00.000Z"],
+    ["0700.HK", "2026-11-30T10:00:00.000Z"],
+  ]);
 });

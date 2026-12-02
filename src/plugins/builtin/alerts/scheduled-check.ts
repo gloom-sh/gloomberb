@@ -153,7 +153,7 @@ export function startScheduledEventAlerts(
     let changed = false;
     let delay = CHECK_INTERVAL_MS;
     // Sent once the rules are saved: a save that fails tells no one, so the next check cannot tell twice.
-    const due: { body: string; entry: FiredAlertInput; release: EconEvent | null }[] = [];
+    const due: { body: string; entry: FiredAlertInput }[] = [];
     const next = current.rules.map((rule): EventAlertRule => {
       const scheduled = rule.status === "active" ? readScheduledRule(rule) : null;
       if (!scheduled) return rule;
@@ -166,9 +166,11 @@ export function startScheduledEventAlerts(
         updated = date ? { ...rest, eventDate: date } : rest;
         changed = true;
       }
-      // `release` is the calendar's row for the release the alert is about, which its Open lands on.
-      const notify = (body: string, entry: Partial<FiredAlertInput>, release: EconEvent | null = null) => due.push({ body, release, entry: {
+      // `release` is the calendar's row for the release the alert is about, which its Open lands on: kept in the
+      // device's log with the rest, so Since Last Visit and a missed notice open it too.
+      const notify = (body: string, entry: Partial<FiredAlertInput>, release: EconEvent | null = null) => due.push({ body, entry: {
         kind: rule.kind, ruleId: rule.id, rule: eventAlertTarget(rule), firedAt: at, value: null, detail: body, quoteAt: null, source: null, ...entry,
+        ...(release ? { release: release.id } : {}),
       } });
       // The release's row on the day followed: its time, and its figures once out.
       const row = calendar && updated.eventDate && followsRelease(target) ? releaseRowOn(target, updated.eventDate, calendar) : null;
@@ -225,7 +227,7 @@ export function startScheduledEventAlerts(
       ctx.log.warn(due.length ? "Event alerts not saved, so not sent" : "Event dates not saved", { error: String(error) });
       return delay;
     }
-    for (const { body, entry, release } of due) {
+    for (const { body, entry } of due) {
       ctx.notify({
         body,
         type: "info",
@@ -233,7 +235,7 @@ export function startScheduledEventAlerts(
         persistent: true,
         // An earnings alert opens its company; a release its row in the economic calendar, for its reminder and its
         // figures alike; a date the calendar does not list yet (an FOMC meeting months out) its rule's row in ALRT.
-        action: firedAlertAction(ctx, entry, release),
+        action: firedAlertAction(ctx, entry),
       });
       record?.(entry);
     }

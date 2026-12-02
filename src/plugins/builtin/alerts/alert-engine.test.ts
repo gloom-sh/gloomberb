@@ -4,7 +4,7 @@ import type { Quote } from "../../../types/financials";
 import { evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
 import { useAlertTestClock } from "./test-fixture";
 import { parseAlertCommandValues } from "./command";
-import { appendFiredAlert, type FiredAlertInput } from "./fired-log";
+import { appendFiredAlert, readFiredAlerts, type FiredAlertInput } from "./fired-log";
 import { firedAlertAction, firedRuleFromLog, openFiredRule } from "./fired-open";
 import { clearAlertFocus, getAlertFocus } from "./focus";
 import { clearCalendarReleaseRequest, getCalendarReleaseRequest } from "../econ/focus";
@@ -148,11 +148,11 @@ describe("a fired alert's notification", () => {
     } as unknown as Parameters<typeof firedAlertAction>[0];
     return { ctx, opened };
   };
-  const open = (entry: FiredAlertInput, saved?: Record<string, string>, release?: { id: string } | null) => {
+  const open = (entry: Parameters<typeof firedAlertAction>[1], saved?: Record<string, string>) => {
     clearAlertFocus();
     clearCalendarReleaseRequest();
     const { ctx, opened } = host(saved);
-    const action = firedAlertAction(ctx, entry, release);
+    const action = firedAlertAction(ctx, entry);
     expect(action.label).toBe("Open");
     action.onClick();
     return { opened, focus: getAlertFocus() };
@@ -173,17 +173,23 @@ describe("a fired alert's notification", () => {
   test("opens a release on its calendar row, ALRT's row with no listing or row, and a deleted rule's listing from the device's log", () => {
     // A release's reminder and its figures name the calendar's row: ECO on that row, with the rule selected in ALRT
     // for when it opens, where re-arm is one key away.
-    expect(open(fired({ kind: "calendar_event", ruleId: "pmi" }), undefined, { id: "row-pmi" }))
+    expect(open(fired({ kind: "calendar_event", ruleId: "pmi", release: "row-pmi" })))
       .toEqual({ opened: ["econ-calendar"], focus: { tab: "events", id: "pmi" } });
     expect(getCalendarReleaseRequest()).toBe("row-pmi");
-    expect(open(fired({ kind: "macro_event", ruleId: "cpi", value: 3.1, unit: "%" }), undefined, { id: "row-cpi" }).opened).toEqual(["econ-calendar"]);
+    expect(open(fired({ kind: "macro_event", ruleId: "cpi", value: 3.1, unit: "%", release: "row-cpi" })).opened).toEqual(["econ-calendar"]);
     expect(getCalendarReleaseRequest()).toBe("row-cpi");
     // A date the calendar does not list yet has no row to land on: ALRT, on the rule, and the calendar is asked nothing.
-    expect(open(fired({ kind: "macro_event", ruleId: "fomc" }), undefined, null)).toEqual({ opened: ["alerts"], focus: { tab: "events", id: "fomc" } });
+    expect(open(fired({ kind: "macro_event", ruleId: "fomc" }))).toEqual({ opened: ["alerts"], focus: { tab: "events", id: "fomc" } });
     expect(open(fired({ kind: "calendar_event", ruleId: "pmi" })).opened).toEqual(["alerts"]);
     expect(getCalendarReleaseRequest()).toBeNull();
     // An earnings alert is on a company, so its listing, whatever the calendar holds.
-    expect(open(fired({ kind: "earnings_date", ruleId: "ern", symbol: "NVDA" }), undefined, null).opened).toEqual([["NVDA", null, "ticker-research"]]);
+    expect(open(fired({ kind: "earnings_date", ruleId: "ern", symbol: "NVDA" })).opened).toEqual([["NVDA", null, "ticker-research"]]);
+    // The log keeps the row with the alert: what opens it from there (Since Last Visit, a missed notice) lands on it too.
+    const released = appendFiredAlert([], fired({ kind: "macro_event", ruleId: "cpi", release: "row-cpi" }));
+    expect(readFiredAlerts(released)[0]?.release).toBe("row-cpi");
+    expect(firedRuleFromLog(released, "cpi")).toEqual({ tab: "events", ruleId: "cpi", release: "row-cpi" });
+    expect(open(readFiredAlerts(released)[0]!).opened).toEqual(["econ-calendar"]);
+    expect(getCalendarReleaseRequest()).toBe("row-cpi");
 
     // A missed notice names its rule alone: the newest time it fired says where, whether the rule is still there or not.
     const log = appendFiredAlert(

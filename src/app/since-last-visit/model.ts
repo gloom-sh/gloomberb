@@ -11,7 +11,6 @@ import { formatClockTime, formatShortDate } from "../../utils/datetime-format";
 import { canonicalExchange, canonicalTickerKey } from "../../utils/exchanges";
 import { instrumentIdentityKey } from "../../utils/instrument-identity";
 import { isRecord } from "../../utils/guards";
-import { zonedDayStart, zonedWallClockToUtcMs } from "../../utils/zoned-date-time";
 
 /**
  * What happened in the user's own tickers since their last visit. A visit
@@ -266,33 +265,12 @@ export function alertsFiredSince(log: unknown, seenAt: number, returnedAt: numbe
     .map(({ entry }) => entry);
 }
 
-const NEW_YORK = "America/New_York";
-const HOUR_MS = 60 * 60_000;
-/** A day starts first at UTC+14. */
-const EARLIEST_DAY_START_MS = 14 * HOUR_MS;
-
-/**
- * The earliest a report can have come out, from what its source says: its
- * release time where it gives one; for a US listing, its day in New York
- * from the open for a report during the session and from the close for one
- * after it; for a listing abroad, its day wherever in the world it is.
- * Null for a day that does not read.
- */
-function reportEarliest(report: Pick<ReportedEarnings, "symbol" | "date" | "at" | "timing">): number | null {
-  if (report.at != null) return report.at;
-  const [year, month, day] = report.date.split("-").map(Number) as [number, number, number];
-  if (!Number.isFinite(Date.UTC(year, month - 1, day))) return null;
-  if (boardKey(report.symbol).includes(":")) return Date.UTC(year, month - 1, day) - EARLIEST_DAY_START_MS;
-  if (report.timing === "dmh") return zonedWallClockToUtcMs(NEW_YORK, year, month, day, 9, 30, 0);
-  if (report.timing === "amc") return zonedWallClockToUtcMs(NEW_YORK, year, month, day, 16, 0, 0);
-  return zonedDayStart(report.date, NEW_YORK);
-}
-
 /**
  * The reports the user's listings put out since `seenAt`, read this session
  * by `readBy`: a listing's newest report whose every possible release time
- * falls after `seenAt`, and that could have come out by `returnedAt`, newest
- * first, at most `limit`. A report is matched to a listing as the board
+ * falls after `seenAt` by what a source read says of it
+ * (`ReportedEarnings.earliestAt`), and that could have come out by
+ * `returnedAt`, newest first, at most `limit`. A report is matched to a listing as the board
  * matches its rows (a US ticker to a US row, a listing abroad to its own
  * line), never a bare symbol to another market's listing.
  */
@@ -305,9 +283,9 @@ export function reportsSince(
   limit = MAX_STRIP_REPORTS,
 ): VisitReport[] {
   const candidates = reports.flatMap((report) => {
-    if (report.readAt > readBy) return [];
-    const at = reportEarliest(report);
-    return at != null && at > seenAt && at <= returnedAt ? [{ report, at, row: { symbol: boardKey(report.symbol), listings: report.listings } }] : [];
+    const at = report.earliestAt;
+    if (report.readAt > readBy || !(at > seenAt && at <= returnedAt)) return [];
+    return [{ report, at, row: { symbol: boardKey(report.symbol), listings: report.listings } }];
   });
   if (candidates.length === 0) return [];
   const found: VisitReport[] = [];
