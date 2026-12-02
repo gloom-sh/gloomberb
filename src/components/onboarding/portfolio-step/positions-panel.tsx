@@ -419,7 +419,7 @@ function TuiPositionsPanel({ state, inputRef, editing, selectedSymbol, shortcut,
             backgroundColor={selected ? colors.selected : undefined}
           >
             <Box width={symbolWidth} flexShrink={0}>
-            <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{truncateToDisplayWidth(row.label, symbolWidth - 1)}</Text>
+              <Text fg={colors.textBright} attributes={TextAttributes.BOLD}>{truncateToDisplayWidth(row.label, symbolWidth - 1)}</Text>
             </Box>
             <Box width={18} flexShrink={0} overflow="hidden">
               <Text fg={colors.text}>{positionSummary(row)}</Text>
