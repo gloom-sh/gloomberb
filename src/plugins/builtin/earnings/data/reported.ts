@@ -86,21 +86,27 @@ function listedAbroad(symbol: string): boolean {
  * outright, strongest first: the release time the company announced; for a
  * US listing, its day in New York from the open where the company announced
  * it for the session and from the close where it announced it for after it;
- * else the start of its day, in New York for a US listing and wherever in the
- * world for one abroad. A bound past the time it was already out by is wrong,
- * and the next one is taken; -Infinity when even its day starts after that,
- * since nothing then says how early it came out. Null for a day that does
- * not read.
+ * else the start of a day, in New York for a US listing and wherever in the
+ * world for one abroad. That day is the report's own where the read also
+ * says by when it was out, and the day before it where the read carries its
+ * day alone: a source can list under the next day a report that came out the
+ * evening before, and only a time it was out by would show that. A bound past
+ * that time is wrong, and the next one is taken; -Infinity when even its day
+ * starts after it, since nothing then says how early it came out. Null for a
+ * day that does not read.
  */
 function reportEarliestAt(facts: ReportFacts): number | null {
   const [year, month, day] = facts.date.split("-").map(Number) as [number, number, number];
-  if (!Number.isFinite(Date.UTC(year, month - 1, day))) return null;
+  const utcDay = Date.UTC(year, month - 1, day);
+  if (!Number.isFinite(utcDay)) return null;
   const abroad = listedAbroad(facts.symbol);
   const session = abroad ? null
     : facts.timing === "dmh" ? zonedWallClockToUtcMs(NEW_YORK, year, month, day, 9, 30, 0)
     : facts.timing === "amc" ? zonedWallClockToUtcMs(NEW_YORK, year, month, day, 16, 0, 0)
     : null;
-  const dayStart = abroad ? Date.UTC(year, month - 1, day) - EARLIEST_DAY_START_MS : zonedDayStart(facts.date, NEW_YORK);
+  // With its day alone, the day before.
+  const fromDay = utcDay - (facts.outBy == null ? DAY_MS : 0);
+  const dayStart = abroad ? fromDay - EARLIEST_DAY_START_MS : zonedDayStart(new Date(fromDay).toISOString().slice(0, 10), NEW_YORK);
   const bounds = [facts.announcedAt, session, dayStart].filter((bound): bound is number => bound != null && Number.isFinite(bound));
   return bounds.find((bound) => facts.outBy == null || bound <= facts.outBy) ?? Number.NEGATIVE_INFINITY;
 }
@@ -152,7 +158,8 @@ export const subscribeReportedEarnings = listeners.subscribe;
  * midnight UTC, or a vendor's time for a listing with no stored report, read
  * for its day in New York only: the board's day, and one any listing's own
  * day is within a day of. Its session is left out: it does not say who
- * stated it. Its release time is the company's own.
+ * stated it. Its release time is the company's own; without one it carries
+ * its day alone, and is as early as the day before.
  */
 export function reportedFromCalendar(events: readonly EarningsEvent[]): Omit<ReportedEarnings, "readAt">[] {
   return events.flatMap((event) => {
@@ -173,7 +180,8 @@ export function reportedFromCalendar(events: readonly EarningsEvent[]): Omit<Rep
  * lists can be wrong, one read from a results filing is the latest the
  * release can sit in (the filing can follow it by hours), one from the
  * company's past reports is expected, and one left on a row the company
- * only dated is one of those.
+ * only dated is one of those. A row with neither a filing nor a company time
+ * carries its day alone, and is as early as the day before.
  */
 export function reportedFromBoard(reports: readonly EarningsReport[]): Omit<ReportedEarnings, "readAt">[] {
   return reports.flatMap((report) => {
