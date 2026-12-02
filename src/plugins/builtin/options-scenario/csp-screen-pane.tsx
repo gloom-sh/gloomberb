@@ -53,6 +53,7 @@ const COLUMNS: DataTableColumn[] = [
 
 /** At a narrow width the put screen keeps the put, its yield and its risks; its expiry and the mid's yield give way first. */
 const PUT_DROP_ORDER = ["midYield", "expiry", "otm", "ask", "bid", "rank", "delta"];
+export const fitPutColumns = (width: number) => dropColumnsToFit(COLUMNS, width - 1, PUT_DROP_ORDER);
 
 /** The Trade column fits the longest trade listed, so a condor's bought wings show beside its sold legs. */
 const TRADE_WIDTH = { min: 14, max: 40 };
@@ -310,7 +311,7 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       ...(strategy === "csp" ? [] : [["money", STRATEGY_MONEY_UNIT] as [string, string]])],
   };
   // Whole columns give way, least needed first, so nothing scrolls sideways; a vertical scrollbar takes a cell.
-  const putColumns = useMemo(() => dropColumnsToFit(COLUMNS, width - 1, PUT_DROP_ORDER), [width]);
+  const putColumns = useMemo(() => fitPutColumns(width), [width]);
   // The first column past the symbol wide enough for a state's few words.
   const putStateColumn = putColumns.find((column) => column.id !== "rank" && column.id !== "symbol" && (column.width ?? 0) >= STATE_WIDTH)?.id;
   const tradeColumnWidth = tradeWidth(tradeRows);

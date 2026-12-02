@@ -13,9 +13,21 @@ export interface TableWidthColumn {
 
 const TRAILING_COLUMN_GUTTER_WIDTH = 1;
 const HIDDEN_COLUMNS = Symbol("hidden table columns");
+const UNFITTED_COLUMNS = Symbol("unfitted table columns");
 /** `restorable`: the table's own fit left it out, so its More draws it again; a pane's own choice needs a wider pane. */
 type HiddenColumn = { id: string; label: string; restorable?: boolean };
 type WithHiddenColumns = { [HIDDEN_COLUMNS]?: readonly HiddenColumn[] };
+
+export function unfittedTableColumns<C extends TableWidthColumn>(columns: readonly C[]): readonly C[] {
+  type WithUnfittedColumns = C & { [UNFITTED_COLUMNS]?: readonly C[] };
+  return (columns as readonly WithUnfittedColumns[]).find((column) => column[UNFITTED_COLUMNS])?.[UNFITTED_COLUMNS] ?? columns;
+}
+
+/** Preserve the pane's eligible columns for exports and reports, independently of its disclosure on screen. */
+export function keepUnfittedTableColumns<C extends TableWidthColumn & { id: string }>(shown: C[], eligible: readonly C[]): C[] {
+  if (!shown[0] || (shown.length >= eligible.length && unfittedTableColumns(shown) === shown)) return shown;
+  return [Object.assign({ ...shown[0] }, { [UNFITTED_COLUMNS]: eligible }), ...shown.slice(1)];
+}
 
 function hiddenColumnEntries(columns: readonly TableWidthColumn[]): HiddenColumn[] {
   return [...new Map(columns.flatMap((column: TableWidthColumn & WithHiddenColumns) => column[HIDDEN_COLUMNS] ?? [])
@@ -96,7 +108,8 @@ export function markHiddenTableColumns<C extends TableWidthColumn & { id: string
   const hidden = [...hiddenColumnEntries(original), ...original.filter(({ id }) => !shown.some((column) => column.id === id))
     .map(({ id, label }) => ({ id, label: label?.trim() || id, ...(restorable ? { restorable: true } : {}) }))];
   if (!shown[0] || !hidden.length) return shown;
-  return [Object.assign({ ...shown[0] }, { [HIDDEN_COLUMNS]: hidden }), ...shown.slice(1)];
+  const marked = [Object.assign({ ...shown[0] }, { [HIDDEN_COLUMNS]: hidden }), ...shown.slice(1)];
+  return restorable ? marked : keepUnfittedTableColumns(marked, unfittedTableColumns(original));
 }
 const WEB_CELL_UNIT = "var(--cell-w)";
 
