@@ -1,5 +1,6 @@
 import { createPluginCache } from "../../../../data/plugin-cache";
 import type { DataProvider, EarningsEvent } from "../../../../types/data-provider";
+import { noteReportedEarnings, reportedFromCalendar } from "./reported";
 
 const CACHE_KIND = "calendar";
 const CACHE_SOURCE = "earnings";
@@ -80,5 +81,7 @@ export async function loadEarningsCalendar(
   }
   const result = await cache.load(buildEarningsCacheKey(normalizedSymbols),
     () => provider.getEarningsCalendar!(normalizedSymbols), { force: options?.force, replace: options?.force });
+  // What it says is out joins the since-last-visit strip's reports.
+  noteReportedEarnings(reportedFromCalendar(result.data));
   return { events: result.data, fetchedAt: result.fetchedAt, stale: result.stale, refreshError: result.refreshError };
 }

@@ -1,6 +1,5 @@
 import type { GloomPluginContext } from "../../../types/plugin";
 import { requestCalendarRelease } from "../econ/focus";
-import type { EconEvent } from "../econ/types";
 import { descriptionPin } from "../shared/description-pin";
 import { readFiredAlerts, type FiredAlertInput } from "./fired-log";
 import { requestAlertFocus, type AlertFocusTab } from "./focus";
@@ -23,17 +22,21 @@ export interface FiredRuleHost {
   showPane(paneId: string): void;
 }
 
+/** What of a fired alert's entry says where it opens. */
+type FiredEntry = Pick<FiredAlertInput, "kind" | "ruleId" | "symbol" | "exchange" | "release">;
+
 /**
  * A fired alert as its notification opens it, read from the entry the device's log keeps of it: an Events rule
  * (an IV level, a dated event) is on Events, every other on Levels. A research rule's `US` is any US venue,
- * which names no listing.
+ * which names no listing. An alert on an economic release keeps the calendar's row it went off for.
  */
-function firedRuleOf(entry: Pick<FiredAlertInput, "kind" | "ruleId" | "symbol" | "exchange">): FiredRule {
+function firedRuleOf(entry: FiredEntry): FiredRule {
   return {
     tab: isResearchAlertKind(entry.kind) ? "events" : "prices",
     ruleId: entry.ruleId,
     ...(entry.symbol ? { symbol: entry.symbol } : {}),
     ...(entry.symbol && entry.exchange && entry.exchange !== "US" ? { exchange: entry.exchange } : {}),
+    ...(entry.release ? { release: entry.release } : {}),
   };
 }
 
@@ -65,15 +68,12 @@ export function openFiredRule(host: FiredRuleHost, fired: FiredRule): void {
 type FiredRuleContext = Pick<GloomPluginContext, "getTicker" | "pinTicker" | "showPane">;
 
 /**
- * The action every fired alert's notification carries, whatever its kind. `release` is the calendar's row for the
- * release an alert on one is about: its date's reminder and its figures both open on it.
+ * The action every fired alert's notification carries, whatever its kind, and what Since Last Visit opens for it
+ * from the device's log. An alert on a release names the calendar's row it is about (`release`): its date's
+ * reminder and its figures both open on it.
  */
-export function firedAlertAction(
-  ctx: FiredRuleContext,
-  entry: Pick<FiredAlertInput, "kind" | "ruleId" | "symbol" | "exchange">,
-  release?: Pick<EconEvent, "id"> | null,
-): { label: string; onClick: () => void } {
-  const fired: FiredRule = { ...firedRuleOf(entry), ...(release ? { release: release.id } : {}) };
+export function firedAlertAction(ctx: FiredRuleContext, entry: FiredEntry): { label: string; onClick: () => void } {
+  const fired = firedRuleOf(entry);
   return {
     label: "Open",
     onClick: () => openFiredRule({
