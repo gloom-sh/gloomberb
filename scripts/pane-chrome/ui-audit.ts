@@ -2,7 +2,8 @@ import { appendFile, mkdir, readdir, rm } from "fs/promises";
 import { existsSync } from "fs";
 import { join, resolve } from "path";
 import { takeOption } from "../tui-benchmark-harness";
-import { cacheDir, click, evaluate, frames, launchBrowser, sleep, waitFor, type Browser, type Cdp } from "./browser";
+import { cacheDir, click, evaluate, frames, launchBrowser, mouse, sleep, waitFor, type Browser, type Cdp } from "./browser";
+import { observeCapture, settleCapture } from "./capture-ready";
 import { checkoutPlugin, pluginLock } from "./plugin-lock";
 import { pathName, visitAlternatives } from "./tab-visits";
 import { isTransientPane } from "../../src/layout/pane-manager/transient";
@@ -71,14 +72,15 @@ const themes = (takeOption(args, "--themes") ?? "white,paper").split(",");
 const out = resolve(takeOption(args, "--out") ?? cacheDir("ui-audit"));
 const web = resolve(takeOption(args, "--web") ?? cacheDir("ui-audit-web"));
 const replayDir = resolve(takeOption(args, "--replay") ?? cacheDir("ui-audit-replay"));
-const replay = createReplay(replayDir, { offline: args.includes("--offline") });
+const benchmarkCapture = args.includes("--benchmark-capture");
+const offline = args.includes("--offline");
+const replay = createReplay(replayDir, { offline, stableMarketBatches: benchmarkCapture });
 const shard = parseShard(takeOption(args, "--shard"));
 const rawConcurrency = Number.parseInt(takeOption(args, "--concurrency") ?? "1", 10);
 const requestedConcurrency = Math.max(1, Math.min(4, Number.isFinite(rawConcurrency) && rawConcurrency > 0 ? rawConcurrency : 1));
 const report = !args.includes("--no-report");
 const shots = !args.includes("--no-shots");
 const variants = shots && !args.includes("--no-variants");
-const offline = args.includes("--offline");
 // Concurrent browsers only share the read-only offline replay and never race on variant pictures.
 const concurrency = offline && !variants ? requestedConcurrency : 1;
 const resume = args.includes("--resume");
@@ -270,9 +272,36 @@ const SHELL_VIEWS: Array<{ id: string; layout: object; focused?: string; seed?: 
 ];
 
 /** Offline replays answer locally in <1ms, so DOM quiescence needs a much shorter quiet window than live network fetches. */
+async function settlePicture(cdp: Cdp, scope: string, quietMs: number, loadingText?: string): Promise<void> {
+  const active = await settleCapture(cdp, scope, quietMs, loadingText);
+  if (active && !active.mounted) throw new Error(`Capture scope did not mount: ${scope}`);
+  if (active) console.warn(`Capture still active after settling ${scope}: ${JSON.stringify(active)}`);
+}
+
+/** Redraw the settled surface on a fresh canvas; partial expiry fits can leave labels from an earlier frame. */
+async function reopenSurface(cdp: Cdp, scope: string): Promise<boolean> {
+  const surface = `${scope} [data-gloom-surface-renderer="webgl"]`;
+  if (!await evaluate(cdp, `!!document.querySelector(${JSON.stringify(surface)})`)) return false;
+  for (const label of ["Table", "3D surface"]) {
+    const at = await evaluate<{ x: number; y: number } | null>(cdp, `(() => {
+      const tab = [...document.querySelectorAll(${JSON.stringify(`${scope} [role=tab]`)})].find((item) => item.textContent.trim() === ${JSON.stringify(label)});
+      const box = tab?.getBoundingClientRect();
+      return box?.width && box.height ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
+    })()`);
+    if (!at) throw new Error(`Could not find the surface's ${label} tab`);
+    await click(cdp, at);
+    if (!await waitFor(cdp, `!!document.querySelector(${JSON.stringify(surface)}) === ${label !== "Table"}`, 3_000)) {
+      throw new Error(`Could not switch the surface to ${label}`);
+    }
+  }
+  await mouse(cdp, "mouseMoved", 0, 0, false);
+  return true;
+}
+
+const captureOffline = offline && benchmarkCapture;
 const settlePane = (cdp: Cdp, scope: string) => offline ? settle(cdp, scope, 200, 3_500) : settle(cdp, scope, 800, 9_000);
 const settleAction = (cdp: Cdp, scope: string) => offline ? settle(cdp, scope, 180, 3_000) : settle(cdp, scope, 700, 6_000);
-const settleShellOpen = (cdp: Cdp) => offline ? settle(cdp, "body", 180, 3_000) : settle(cdp, "body", 600, 4_000);
+const settleShellOpen = (cdp: Cdp) => captureOffline ? settlePicture(cdp, "body", 350) : offline ? settle(cdp, "body", 180, 3_000) : settle(cdp, "body", 600, 4_000);
 
 let writeChain: Promise<void> = Promise.resolve();
 function writeLine(file: string, value: unknown): Promise<void> {
@@ -336,6 +365,7 @@ async function main(): Promise<void> {
   const startBrowser = async (workerIndex: number): Promise<Browser> => {
     const instance = await launchBrowser(`ui-audit-w${workerIndex}`, widths[0]!, height);
     await routeDirectReads(instance.cdp, replay);
+    if (captureOffline) await observeCapture(instance.cdp);
     await instance.cdp.send("Emulation.setTimezoneOverride", { timezoneId: "America/New_York" });
     return instance;
   };
@@ -439,7 +469,7 @@ async function main(): Promise<void> {
               // command bar has focus goes to the pane, and the surface never opens.
               let opened = false;
               for (let attempt = 0; attempt < 3 && !opened; attempt += 1) {
-                await loadLayout(browser.cdp, app.url, replay, shell.layout, shell.focused, { theme, ...shell.seed });
+                await loadLayout(browser.cdp, app.url, replay, shell.layout, shell.focused, { theme, ...shell.seed, freshResources: captureOffline });
                 await settleAction(browser.cdp, "body");
                 await shell.open(browser.cdp);
                 await settleShellOpen(browser.cdp);
@@ -502,20 +532,31 @@ async function main(): Promise<void> {
     const scope = transient ? `[data-gloom-pane-id^="${entry.paneId}:"]` : `[data-gloom-pane-id="${id}"]`;
     const base = { kind: "pane" as const, token: entry.token, paneId: entry.paneId, ...(entry.plugin ? { plugin: entry.plugin } : {}), instance };
     const views = new Map<string, AuditView>();
-    const paneText = () => evaluate<string>(cdp, `document.querySelector(${JSON.stringify(scope)})?.innerText ?? ""`);
+    // Include the one-second coalescing/warmup windows, holder badge resolution and filings read-ahead.
+    const quiet = ({ "volatility-term-structure": 1200, "vol-surface": 1200, holders: 1200,
+      "portfolio-list": 1200, "ticker-research": 700 } as Record<string, number>)[entry.paneId] ?? 350;
+    const loadingText = entry.paneId === "returns" ? "Loading returns..." : undefined;
+    const waitForPane = () => captureOffline ? settlePicture(cdp, scope, quiet, loadingText) : settlePane(cdp, scope);
+    const waitForAction = () => captureOffline ? settlePicture(cdp, scope, quiet, loadingText) : settleAction(cdp, scope);
+    const instantaneousReplay = captureOffline && entry.paneId === "connections";
+    const fixedClock = instantaneousReplay || (benchmarkCapture && entry.paneId === "vol-surface") || (captureOffline && entry.paneId === "returns");
+    const paneText = () => evaluate<string>(cdp, benchmarkCapture
+      ? `JSON.stringify(Array.from(document.querySelectorAll("[data-gloom-pane-id]"), (pane) => [pane.getAttribute("data-gloom-pane-id"), pane.innerText]))`
+      : `document.querySelector(${JSON.stringify(scope)})?.innerText ?? ""`);
     const open = async (theme: string) => {
       debug(`open ${theme}`);
+      if (captureOffline) await mouse(cdp, "mouseMoved", 0, 0, false);
       if (transient) {
-        await loadLayout(cdp, app.url, replay, EMPTY_LAYOUT, undefined, { theme });
+        await loadLayout(cdp, app.url, replay, EMPTY_LAYOUT, undefined, { theme, freshResources: captureOffline });
         await waitFor<boolean>(cdp, `!!document.querySelector("[data-gloom-role=header-command-prompt]")`, offline ? 3_000 : 6_000);
         await frames(cdp, 2);
         await runCommand(cdp, entry.token, { offline });
-        await settlePane(cdp, scope);
+        await waitForPane();
         id = await evaluate<string>(cdp, `document.querySelector(${JSON.stringify(scope)})?.getAttribute("data-gloom-pane-id") ?? ""`) || id;
       } else {
-        await loadLayout(cdp, app.url, replay, dock(instance), id, { theme });
+        await loadLayout(cdp, app.url, replay, dock(instance), id, { theme, fixedClock, freshResources: captureOffline, instantaneousReplay });
       }
-      await settlePane(cdp, scope);
+      await waitForPane();
       debug("settled");
     };
     for (const width of widths) {
@@ -523,13 +564,15 @@ async function main(): Promise<void> {
       for (const [index, theme] of themes.entries()) {
         const measure = index === 0;
         await open(theme);
+        if (captureOffline && entry.paneId === "vol-surface" && await reopenSurface(cdp, scope)) await waitForPane();
         const rootView: AuditView = { ...base, id: `${entry.token}--root`, view: "root" };
         if (!await record(cdp, rootView, id, width, theme, measure)) continue;
         views.set(rootView.id, rootView);
-        // The detail Enter opens from the root.
+        // The surface's chain is its drilldown: Enter alone used to mistake a late surface update for a detail.
         const before = await paneText();
-        await key(cdp, "Enter", "Enter", 13);
-        await settleAction(cdp, scope);
+        if (benchmarkCapture && entry.token === "OVDV") await key(cdp, "c", "KeyC", 67, 0, "c");
+        else await key(cdp, "Enter", "Enter", 13);
+        await waitForAction();
         const detailOpened = await paneText() !== before;
         if (detailOpened) {
           const detail: AuditView = { ...base, id: `${entry.token}--detail`, view: "detail" };
@@ -544,7 +587,10 @@ async function main(): Promise<void> {
           depth: 1,
           alreadyAtRoot: !detailOpened,
           reset: () => open(theme),
-          settle: () => settleAction(cdp, scope),
+          settle: async () => {
+            if (captureOffline) await mouse(cdp, "mouseMoved", 0, 0, false);
+            await waitForAction();
+          },
           record: async (path) => {
             const name = pathName(path);
             if (shots && name === "Events" && (entry.token === "T" || entry.token === "ADR")) {
@@ -559,6 +605,7 @@ async function main(): Promise<void> {
         for (const visit of visits) {
           if (visit.status === "measured") continue;
           const name = pathName(visit.path);
+          debug(`${entry.token} ${width} ${name}: ${visit.status} (${visit.reason})`);
           const missed: AuditView = { ...base, id: `${entry.token}--tab-${slug(name)}`, view: visit.status, tab: name, reason: visit.reason };
           if (!views.has(missed.id)) views.set(missed.id, missed);
         }
