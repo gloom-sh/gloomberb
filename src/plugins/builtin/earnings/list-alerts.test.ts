@@ -14,7 +14,8 @@ import { EVENT_ALERTS_KEY, readEventAlertStores, updateEventAlerts, type EventAl
 import { createResearchAlert, earningsResultsAlertValues } from "../alerts/research-builder";
 import type { BoardReport } from "./board-model";
 import { resetEarningsCalendarPersistence } from "./data/cache";
-import { reportedFromBoard, reportedFromCalendar } from "./data/reported";
+import { noteReportedEarnings, reportedEarningsSnapshot, reportedFromBoard, reportedFromCalendar } from "./data/reported";
+import { reportsSince } from "../../../app/since-last-visit/model";
 import { listAlertNames, listAlertsConfirm, nothingToAddText, planListAlerts, saveListAlerts, type ListAlertName } from "./list-alerts";
 
 const report = (symbol: string, date: string, marketCap: number | null = null) => ({ key: `${symbol}:${date}`, symbol, name: symbol, date, marketCap }) as BoardReport;
@@ -200,50 +201,82 @@ test("each registry's Add Event Alert brings its own writer, which leaves with i
   expect(eventAlertWriter(second.registry)).toBeNull();
 });
 
-test("a report out is dated from what its source states, never from the time of its results filing or a session inferred from past ones", () => {
-  // Since Last Visit names a report only when this bound falls after the last visit: it must never land after the release.
+test("a report is named since the last visit only where nothing read says it may have been out by then", () => {
+  // The earliest a report can have come out, from each kind of source: it must never land after the release.
   const out = (symbol: string, fields: Partial<EarningsReport>) => ({
     symbol, date: "2026-12-01", timing: "amc", timingSource: "calendar", reportedAt: null, dateStatus: "reported", epsActual: null, ...fields,
   }) as EarningsReport;
-  const earliest = (reports: ReturnType<typeof reportedFromBoard>) => reports.map(({ symbol, earliestAt }) => [symbol, new Date(earliestAt).toISOString()]);
+  const earliest = (reports: ReturnType<typeof reportedFromBoard>) => reports.map(({ symbol, earliestAt }) => (
+    [symbol, Number.isFinite(earliestAt) ? new Date(earliestAt).toISOString() : "any time"]
+  ));
   expect(earliest(reportedFromBoard([
-    // A results 6-K filed the next morning only says it was out by then: the close its calendar places it after is the bound.
+    // Only the company's own announcement sets a time or a session. The calendar's session can be wrong, one read
+    // from a results filing is the latest the release can sit in, one from past reports is expected.
     out("MRVL", { reportedAt: "2026-12-02T13:00:00Z" }),
-    // An 8-K accepted minutes after the close times its report after it, and bounds it by the close, never by its own time.
     out("NTAP", { timingSource: "filing", reportedAt: "2026-12-01T21:05:15Z" }),
-    // A session inferred from the company's past reports (or of no named source) says nothing: the day's start in New York.
     out("MDB", { timingSource: "history" }),
     out("OKTA", { timingSource: null }),
-    out("CRM", { timing: "dmh", timingSource: "calendar" }),
-    // A release time counts only where the company announced it.
+    out("SNOW", { timing: "bmo", announcedAt: "2026-12-01T13:00:00Z" }),
     out("BRK.B", { date: "2026-12-05", timing: null, timingSource: "company", announcedAt: "2026-12-05T13:00:00Z" }),
-    out("SNOW", { timing: "bmo", timingSource: "calendar", announcedAt: "2026-12-01T13:00:00Z" }),
-    // A session its filing came before is wrong: the day's start; a day that starts after its filing names nothing.
-    out("ZS", { reportedAt: "2026-12-01T14:00:00Z" }),
-    out("LATE", { date: "2026-12-02", reportedAt: "2026-12-01T20:00:00Z" }),
-    // Abroad its day starts anywhere in the world, whatever session it states.
+    // A row the company only dated keeps a session that is not its own.
+    out("ORCL", { timingSource: "company" }),
+    // Out before the time the company announced, by its filing: the close it announced it for.
+    out("ADBE", { timingSource: "company", announcedAt: "2026-12-01T21:05:00Z", reportedAt: "2026-12-01T21:02:00Z" }),
+    // A day that starts after its filing says nothing of how early it came out.
+    out("DCI", { date: "2026-12-02", timing: "bmo", timingSource: "filing", reportedAt: "2026-12-01T22:39:27Z" }),
+    // Abroad its day starts anywhere in the world.
     out("0700:HKEX", { timingSource: "company" }),
     // Not out: a projected date gone by.
     out("PATH", { dateStatus: "projected" }),
   ]))).toEqual([
-    ["MRVL", "2026-12-01T21:00:00.000Z"],
-    ["NTAP", "2026-12-01T21:00:00.000Z"],
+    ["MRVL", "2026-12-01T05:00:00.000Z"],
+    ["NTAP", "2026-12-01T05:00:00.000Z"],
     ["MDB", "2026-12-01T05:00:00.000Z"],
     ["OKTA", "2026-12-01T05:00:00.000Z"],
-    ["CRM", "2026-12-01T14:30:00.000Z"],
-    ["BRK.B", "2026-12-05T13:00:00.000Z"],
     ["SNOW", "2026-12-01T05:00:00.000Z"],
-    ["ZS", "2026-12-01T05:00:00.000Z"],
+    ["BRK.B", "2026-12-05T13:00:00.000Z"],
+    ["ORCL", "2026-12-01T05:00:00.000Z"],
+    ["ADBE", "2026-12-01T21:00:00.000Z"],
+    ["DCI", "any time"],
     ["0700:HKEX", "2026-11-30T10:00:00.000Z"],
   ]);
-
-  // The per-ticker calendar does not say where its session came from: only its day, and any suffixed listing is abroad.
-  const event = (symbol: string) => ({
-    symbol, earningsDate: new Date("2026-12-01T00:00:00Z"), timing: "AMC", dateStatus: "reported", epsActual: null, revenueActual: null,
+  // The per-ticker calendar does not say who stated its session: only its day, and any suffixed listing is abroad.
+  const event = (symbol: string, date = "2026-12-01") => ({
+    symbol, earningsDate: new Date(`${date}T00:00:00Z`), timing: "AMC", dateStatus: "reported", epsActual: null, revenueActual: null,
   }) as unknown as EarningsEvent;
   expect(earliest(reportedFromCalendar([event("MDB"), event("XYZ.ZZ"), event("0700.HK")]))).toEqual([
     ["MDB", "2026-12-01T05:00:00.000Z"],
     ["XYZ.ZZ", "2026-11-30T10:00:00.000Z"],
     ["0700.HK", "2026-11-30T10:00:00.000Z"],
   ]);
+
+  // The strip, back on 2 Dec 12:00Z and reading for 30 seconds. Symbols no other test reads: the list is the session's.
+  const returnedAt = Date.parse("2026-12-02T12:00:00Z");
+  const readBy = returnedAt + 30_000;
+  const rows = ["QFIL", "QTWO", "QDCI", "9911:HKEX"].map((symbol) => ({ key: symbol, symbol }));
+  const named = (seen: string) => reportsSince(reportedEarningsSnapshot(), rows, Date.parse(seen), returnedAt, readBy).map((report) => report.symbol);
+  noteReportedEarnings(reportedFromBoard([
+    // An after-close report by its 8-K: named for a visit before its day began in New York, not for one that day at noon.
+    out("QFIL", { timingSource: "filing", reportedAt: "2026-12-01T21:05:15Z" }),
+    out("QTWO", { timingSource: "company", announcedAt: "2026-12-01T21:05:00Z" }),
+    out("QDCI", { date: "2026-12-02", timing: "bmo", timingSource: "filing", reportedAt: "2026-12-01T22:39:27Z" }),
+    out("9911:HKEX", { date: "2026-12-02", timingSource: "company" }),
+  ]), returnedAt + 1_000);
+  expect(named("2026-12-01T04:00:00Z")).toEqual(["QTWO", "9911:HKEX", "QFIL"]);
+  expect(named("2026-12-01T17:00:00Z")).toEqual(["QTWO"]);
+  // Other reads of the same reports, past the 30 seconds: each is as early as its earliest read says, under whichever
+  // name and day. The company's time gives way to a read with only the day; a day abroad to the day before it.
+  noteReportedEarnings(reportedFromCalendar([event("QTWO"), event("QDCI", "2026-12-02"), event("9911.HK")]), readBy + 60_000);
+  expect(named("2026-12-01T17:00:00Z")).toEqual([]);
+  expect(named("2026-12-01T04:00:00Z")).toEqual(["QFIL", "QTWO"]);
+  expect(named("2026-11-30T09:00:00Z")).toEqual(["QFIL", "QTWO", "9911:HKEX"]);
+  // A report first read after the 30 seconds is no news of the return.
+  noteReportedEarnings(reportedFromBoard([out("QLATE", {})]), readBy + 60_000);
+  expect(reportsSince(reportedEarningsSnapshot(), [{ key: "QLATE", symbol: "QLATE" }], Date.parse("2026-11-30T09:00:00Z"), returnedAt, readBy)).toEqual([]);
+  // Once reads of a day have been dropped to keep the list small, a report within a day of it may have lost its earliest: not named.
+  const forgetting = (forgottenThrough: string) => reportsSince(
+    { ...reportedEarningsSnapshot(), forgottenThrough }, rows, Date.parse("2026-11-30T09:00:00Z"), returnedAt, readBy,
+  ).map((report) => report.symbol);
+  expect(forgetting("2026-11-29")).toEqual(["QFIL", "QTWO", "9911:HKEX"]);
+  expect(forgetting("2026-11-30")).toEqual([]);
 });

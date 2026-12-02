@@ -228,11 +228,16 @@ export function historyListing(symbol: string): { listing: string; abroad: boole
  * company's (0939:HKEX for 601939:SSE, 9988:HKEX for BABA the day both report).
  */
 export function boardRowOf(entry: Pick<BoardReport, "symbol" | "listings">, named: string): boolean {
+  return boardRowMatcher(named)(entry);
+}
+
+/** `boardRowOf` for many rows against one listing, whose key is read once. */
+export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbol" | "listings">) => boolean {
   const symbol = boardKey(named);
   const [bare = symbol, venue] = symbol.split(":");
   // A US ticker is a US row's bare symbol, never a listing abroad's.
-  if (!venue || isUsListingExchange(venue)) return !entry.symbol.includes(":") && entry.symbol.toUpperCase() === bare;
-  return [entry.symbol, ...entry.listings ?? []].some((line) => sameHistoryListing(line, symbol));
+  if (!venue || isUsListingExchange(venue)) return (entry) => !entry.symbol.includes(":") && entry.symbol.toUpperCase() === bare;
+  return (entry) => [entry.symbol, ...entry.listings ?? []].some((line) => sameHistoryListing(line, symbol));
 }
 
 /**

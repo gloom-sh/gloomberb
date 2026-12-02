@@ -19,10 +19,25 @@ export interface ReportedEarnings {
   listings?: readonly string[];
   /** The report's day, YYYY-MM-DD: New York's for a US listing, the source's own for one abroad. */
   date: string;
-  /** The earliest it can have come out, epoch ms (`reportEarliestAt`). */
+  /**
+   * The earliest it can have come out, epoch ms (`reportEarliestAt`): the
+   * earliest any read of it under this name and day has said, and -Infinity
+   * once one said nothing bounds it.
+   */
   earliestAt: number;
-  /** When this session first read it with that bound, epoch ms. */
+  /** When this session first read it as out, epoch ms. */
   readAt: number;
+}
+
+/** The reports read as out, and how far back the list is whole. */
+export interface ReportedEarningsSnapshot {
+  reports: readonly ReportedEarnings[];
+  /**
+   * The latest report day (YYYY-MM-DD) a read has been dropped for to keep
+   * the list within its size, null while none has: a report of a day up to it
+   * may be missing a read that said it came out earlier.
+   */
+  forgottenThrough: string | null;
 }
 
 /** What a source says outright of a report it has as out. */
@@ -31,13 +46,13 @@ interface ReportFacts {
   date: string;
   /** The release time the company announced itself. */
   announcedAt: number | null;
-  /** The New York session it came out in, as the source states it: never one inferred from past reports. */
+  /** The New York session of that time, as the company announced it: no other source's session counts. */
   timing: "bmo" | "dmh" | "amc" | null;
   /** A time it was out by, such as its results filing's (which can come a day after the release): an upper bound only. */
   outBy: number | null;
 }
 
-/** Reports kept, newest read last; the oldest read go first past it. */
+/** Reports kept; past it the ones of the oldest days go first. */
 const MAX_KEPT_REPORTS = 2000;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
@@ -46,7 +61,7 @@ const NEW_YORK = "America/New_York";
 const EARLIEST_DAY_START_MS = 14 * 60 * 60_000;
 
 const kept = new Map<string, ReportedEarnings>();
-let snapshot: readonly ReportedEarnings[] = [];
+let snapshot: ReportedEarningsSnapshot = { reports: [], forgottenThrough: null };
 const listeners = createListenerSet();
 
 function instant(value: string | null | undefined): number | null {
@@ -69,11 +84,13 @@ function listedAbroad(symbol: string): boolean {
 /**
  * The earliest a report can have come out, from what its source says
  * outright, strongest first: the release time the company announced; for a
- * US listing, its day in New York from the open for a report its source says
- * came during the session and from the close for one after it; else the
- * start of its day, in New York for a US listing and wherever in the world
- * for one abroad. A bound past the time it was already out by is wrong, and
- * the next one is taken; null when even its day starts after that.
+ * US listing, its day in New York from the open where the company announced
+ * it for the session and from the close where it announced it for after it;
+ * else the start of its day, in New York for a US listing and wherever in the
+ * world for one abroad. A bound past the time it was already out by is wrong,
+ * and the next one is taken; -Infinity when even its day starts after that,
+ * since nothing then says how early it came out. Null for a day that does
+ * not read.
  */
 function reportEarliestAt(facts: ReportFacts): number | null {
   const [year, month, day] = facts.date.split("-").map(Number) as [number, number, number];
@@ -85,31 +102,46 @@ function reportEarliestAt(facts: ReportFacts): number | null {
     : null;
   const dayStart = abroad ? Date.UTC(year, month - 1, day) - EARLIEST_DAY_START_MS : zonedDayStart(facts.date, NEW_YORK);
   const bounds = [facts.announcedAt, session, dayStart].filter((bound): bound is number => bound != null && Number.isFinite(bound));
-  return bounds.find((bound) => facts.outBy == null || bound <= facts.outBy) ?? null;
+  return bounds.find((bound) => facts.outBy == null || bound <= facts.outBy) ?? Number.NEGATIVE_INFINITY;
 }
 
 /**
- * Notes reports read as out. The same report read again with another bound
- * (from another source) is kept beside it, with when that one was read.
+ * Notes reports read as out. One read again (by another source, or the same
+ * one later) keeps when it was first read and the earlier of the two bounds:
+ * a read that says it may have come out sooner is never overruled by one
+ * that says later.
  */
 export function noteReportedEarnings(reports: Iterable<Omit<ReportedEarnings, "readAt">>, now = Date.now()): void {
   let changed = false;
   for (const report of reports) {
     const symbol = report.symbol.trim().toUpperCase();
-    if (!symbol || !ISO_DAY.test(report.date)) continue;
-    const id = `${symbol}|${report.date}|${report.earliestAt}`;
-    if (kept.has(id)) continue;
-    kept.set(id, { ...report, symbol, readAt: now });
-    if (kept.size > MAX_KEPT_REPORTS) kept.delete(kept.keys().next().value!);
+    if (!symbol || !ISO_DAY.test(report.date) || Number.isNaN(report.earliestAt)) continue;
+    const id = `${symbol}|${report.date}`;
+    const current = kept.get(id);
+    if (!current) kept.set(id, { ...report, symbol, readAt: now });
+    else {
+      const listings = current.listings ?? report.listings;
+      if (!(report.earliestAt < current.earliestAt) && listings === current.listings) continue;
+      kept.set(id, { ...current, ...(listings ? { listings } : {}), earliestAt: Math.min(current.earliestAt, report.earliestAt) });
+    }
     changed = true;
   }
   if (!changed) return;
-  snapshot = [...kept.values()];
+  let { forgottenThrough } = snapshot;
+  if (kept.size > MAX_KEPT_REPORTS) {
+    // The oldest days go, and are remembered as gone: what is left of them is no longer every read.
+    const oldestFirst = [...kept].sort(([, left], [, right]) => left.date.localeCompare(right.date));
+    for (const [id, report] of oldestFirst.slice(0, kept.size - MAX_KEPT_REPORTS)) {
+      kept.delete(id);
+      if (!forgottenThrough || report.date > forgottenThrough) forgottenThrough = report.date;
+    }
+  }
+  snapshot = { reports: [...kept.values()], forgottenThrough };
   listeners.notify();
 }
 
-/** Every report read as out this session; the same array until another is read. */
-export function reportedEarningsSnapshot(): readonly ReportedEarnings[] {
+/** Every report read as out this session; the same object until another is read. */
+export function reportedEarningsSnapshot(): ReportedEarningsSnapshot {
   return snapshot;
 }
 
@@ -119,9 +151,8 @@ export const subscribeReportedEarnings = listeners.subscribe;
  * The per-ticker calendar's reports that are out. Its date is a day, sent as
  * midnight UTC, or a vendor's time for a listing with no stored report, read
  * for its day in New York only: the board's day, and one any listing's own
- * day is within a day of. Its session is left out: it does not say whether
- * it was announced or inferred from past reports. Its release time is the
- * company's own.
+ * day is within a day of. Its session is left out: it does not say who
+ * stated it. Its release time is the company's own.
  */
 export function reportedFromCalendar(events: readonly EarningsEvent[]): Omit<ReportedEarnings, "readAt">[] {
   return events.flatMap((event) => {
@@ -137,19 +168,23 @@ export function reportedFromCalendar(events: readonly EarningsEvent[]): Omit<Rep
 /**
  * The board's and a history's reports that are out (`EarningsReport.date` is
  * New York's day). Its results filing's time says it is out, and by when;
- * never when it came out. Only a company's own announcement gives a release
- * time, and a session counts only where its source is named and is not the
- * company's past reports (`history`).
+ * never when it came out. Only the company's own announcement gives a
+ * release time, and a session counts only with it: a session the calendar
+ * lists can be wrong, one read from a results filing is the latest the
+ * release can sit in (the filing can follow it by hours), one from the
+ * company's past reports is expected, and one left on a row the company
+ * only dated is one of those.
  */
 export function reportedFromBoard(reports: readonly EarningsReport[]): Omit<ReportedEarnings, "readAt">[] {
   return reports.flatMap((report) => {
     const outBy = instant(report.reportedAt);
     if (report.dateStatus !== "reported" && report.epsActual == null && outBy == null) return [];
+    const announcedAt = report.timingSource === "company" ? instant(report.announcedAt) : null;
     const earliestAt = reportEarliestAt({
       symbol: report.symbol,
       date: report.date,
-      announcedAt: report.timingSource === "company" ? instant(report.announcedAt) : null,
-      timing: report.timingSource && report.timingSource !== "history" ? report.timing : null,
+      announcedAt,
+      timing: announcedAt == null ? null : report.timing,
       outBy,
     });
     if (earliestAt == null) return [];

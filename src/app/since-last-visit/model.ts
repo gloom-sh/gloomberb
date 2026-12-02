@@ -1,7 +1,7 @@
 import { instrumentFromTicker, type InstrumentRef } from "../../market-data/request-types";
 import { readFiredAlerts, type FiredAlert } from "../../plugins/builtin/alerts/fired-log";
-import { boardKey, boardRowOf } from "../../plugins/builtin/earnings/board-model";
-import type { ReportedEarnings } from "../../plugins/builtin/earnings/data/reported";
+import { boardKey, boardRowMatcher } from "../../plugins/builtin/earnings/board-model";
+import type { ReportedEarnings, ReportedEarningsSnapshot } from "../../plugins/builtin/earnings/data/reported";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
 import { savedCopyAt } from "../../data/saved-copies";
 import type { AppConfig } from "../../types/config";
@@ -35,6 +35,13 @@ const MIN_MOVE_PERCENT = 1;
 const MAX_STRIP_MOVES = 5;
 const MAX_STRIP_ALERTS = 3;
 const MAX_STRIP_REPORTS = 3;
+const DAY_MS = 24 * 60 * 60_000;
+/**
+ * Reads of a listing's reports dated at most this many days apart are reads
+ * of one report: a company's reports are months apart, and one report's day
+ * can differ by one between sources (New York's day, the listing's own).
+ */
+const SAME_REPORT_DAYS = 1;
 
 /** One price of a listing, as a visit keeps it for the next one. */
 export interface VisitObservation {
@@ -265,38 +272,63 @@ export function alertsFiredSince(log: unknown, seenAt: number, returnedAt: numbe
     .map(({ entry }) => entry);
 }
 
+/** A day (YYYY-MM-DD) as a count of days. */
+const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+
+/** A read as the board's rows are matched, and its day: kept per read, which never changes. */
+const boardReads = new WeakMap<ReportedEarnings, { day: number; row: { symbol: string; listings?: readonly string[] } }>();
+
+function boardRead(report: ReportedEarnings) {
+  let read = boardReads.get(report);
+  if (!read) {
+    read = { day: dayNumber(report.date), row: { symbol: boardKey(report.symbol), ...(report.listings ? { listings: report.listings } : {}) } };
+    boardReads.set(report, read);
+  }
+  return read;
+}
+
 /**
- * The reports the user's listings put out since `seenAt`, read this session
- * by `readBy`: a listing's newest report whose every possible release time
- * falls after `seenAt` by what a source read says of it
- * (`ReportedEarnings.earliestAt`), and that could have come out by
- * `returnedAt`, newest first, at most `limit`. A report is matched to a listing as the board
- * matches its rows (a US ticker to a US row, a listing abroad to its own
- * line), never a bare symbol to another market's listing.
+ * The reports the user's listings put out since `seenAt`: a listing's newest
+ * report that was read this session by `readBy`, whose every possible release
+ * time falls after `seenAt`, and that could have come out by `returnedAt`,
+ * newest first, at most `limit`. A report is as early as the earliest of its
+ * reads says (`ReportedEarnings.earliestAt`), whatever source read it, under
+ * whichever of the listing's names and days, before `readBy` or after: one
+ * read that says it may have been out by the last visit keeps it unnamed. A
+ * report with a read forgotten is not named either. A read is matched to a
+ * listing as the board matches its rows (a US ticker to a US row, a listing
+ * abroad to its own line), never a bare symbol to another market's listing.
  */
 export function reportsSince(
-  reports: readonly ReportedEarnings[],
+  { reports, forgottenThrough }: ReportedEarningsSnapshot,
   listings: readonly { key: string; symbol: string; exchange?: string }[],
   seenAt: number,
   returnedAt: number,
   readBy: number,
   limit = MAX_STRIP_REPORTS,
 ): VisitReport[] {
-  const candidates = reports.flatMap((report) => {
-    const at = report.earliestAt;
-    if (report.readAt > readBy || !(at > seenAt && at <= returnedAt)) return [];
-    return [{ report, at, row: { symbol: boardKey(report.symbol), listings: report.listings } }];
-  });
-  if (candidates.length === 0) return [];
+  // No read in time says a report came out after the last visit: none to name, whatever else was read.
+  if (!reports.some((report) => report.readAt <= readBy && report.earliestAt > seenAt)) return [];
+  const reads = reports.map((report) => ({ report, ...boardRead(report) }));
+  // A read of a day up to here may be gone, and an earlier bound with it.
+  const forgotten = forgottenThrough ? dayNumber(forgottenThrough) + SAME_REPORT_DAYS : -Infinity;
   const found: VisitReport[] = [];
   for (const listing of listings) {
     // A vendor's suffix names its venue itself (0700.HK); a bare key by its saved venue (AAA on ASX).
     const named = boardKey(listing.symbol).includes(":") ? listing.symbol : canonicalTickerKey(listing.symbol, listing.exchange);
-    let newest: (typeof candidates)[number] | null = null;
-    for (const candidate of candidates) {
-      if (boardRowOf(candidate.row, named) && (!newest || candidate.at > newest.at)) newest = candidate;
+    const isListing = boardRowMatcher(named);
+    const own = reads.filter((read) => isListing(read.row)).sort((left, right) => left.day - right.day);
+    let newest: VisitReport | null = null;
+    for (let start = 0; start < own.length;) {
+      let end = start + 1;
+      while (end < own.length && own[end]!.day - own[end - 1]!.day <= SAME_REPORT_DAYS) end += 1;
+      const report = own.slice(start, end);
+      start = end;
+      const at = Math.min(...report.map((read) => read.report.earliestAt));
+      if (!(report[0]!.day > forgotten) || !report.some((read) => read.report.readAt <= readBy)) continue;
+      if (at > seenAt && at <= returnedAt) newest = { key: listing.key, symbol: listing.symbol, date: report.at(-1)!.report.date, at };
     }
-    if (newest) found.push({ key: listing.key, symbol: listing.symbol, date: newest.report.date, at: newest.at });
+    if (newest) found.push(newest);
   }
   return found
     .sort((left, right) => right.at - left.at || left.symbol.localeCompare(right.symbol))
@@ -304,7 +336,6 @@ export function reportsSince(
 }
 
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
-const DAY_MS = 24 * 60 * 60_000;
 
 function localDayStart(time: number): number {
   const date = new Date(time);

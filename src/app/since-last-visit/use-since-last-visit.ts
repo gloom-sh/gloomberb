@@ -8,7 +8,7 @@ import { buildQuoteKey, resolveEntryData } from "../../market-data/selectors";
 import { ALERTS_PLUGIN_ID } from "../../plugins/builtin/alerts/constants";
 import { FIRED_LOG_KEY, type FiredAlert } from "../../plugins/builtin/alerts/fired-log";
 import { firedAlertAction } from "../../plugins/builtin/alerts/fired-open";
-import { reportedEarningsSnapshot, subscribeReportedEarnings, type ReportedEarnings } from "../../plugins/builtin/earnings/data/reported";
+import { reportedEarningsSnapshot, subscribeReportedEarnings, type ReportedEarningsSnapshot } from "../../plugins/builtin/earnings/data/reported";
 import type { PluginRegistry } from "../../plugins/registry";
 import { useAppActive, useAppVisible } from "../../state/app/activity";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../state/app/context";
@@ -38,8 +38,9 @@ const COMPARE_WAIT_MS = 10_000;
 const SWEEP_DELAY_MS = 2_000;
 /**
  * How long after the return a report the panes read as out still joins the
- * strip, or brings it up: their first reads. One read later (a pane opened an
- * hour on) is no news of the return.
+ * strip, or brings it up: their first reads. One first read later (a pane
+ * opened an hour on) is no news of the return; a later read of one already
+ * named can still take it off the strip.
  */
 const REPORTS_JOIN_MS = 30_000;
 /**
@@ -177,9 +178,11 @@ const newsKey = ({ alerts, reports }: ReturnNews) => [
  * the user's, re-renders nothing. It listens only while it can change. The
  * alerts that went off while away can only leave (a rule re-armed or
  * deleted), so the log is followed only while one is named; reports join only
- * in the first `REPORTS_JOIN_MS` of the return, so they are followed only
- * until then. The log is read from the state store once, then again only
- * when it is written: a render reads nothing from it.
+ * in the first `REPORTS_JOIN_MS` of the return, and past it one named can
+ * only leave (another read of it says it may have been out earlier), so the
+ * reports are followed until then and after it only while one is named. The
+ * log is read from the state store once, then again only when it is written:
+ * a render reads nothing from it.
  */
 function returnNewsSource(
   visit: VisitReturn,
@@ -189,7 +192,7 @@ function returnNewsSource(
   const rows = listings.map((listing) => ({ key: listing.key, symbol: listing.symbol, exchange: listing.instrument.exchange }));
   const readBy = visit.returnedAt + REPORTS_JOIN_MS;
   let log: { entries: unknown } | null = null;
-  let last: { entries: unknown; reported: readonly ReportedEarnings[]; news: ReturnNews } | null = null;
+  let last: { entries: unknown; reported: ReportedEarningsSnapshot; news: ReturnNews } | null = null;
   const read = (): ReturnNews => {
     log ??= { entries: registry.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY) };
     const { entries } = log;
@@ -214,11 +217,18 @@ function returnNewsSource(
       }));
     }
     const joining = readBy - Date.now();
-    if (joining > 0) {
-      const stop = subscribeReportedEarnings(listener);
-      const timer = setTimeout(stop, joining);
+    if (joining > 0 || read().reports.length > 0) {
+      // Past the first seconds nothing joins: with no report named there is nothing left to follow.
+      const settle = () => {
+        if (read().reports.length === 0) stop();
+      };
+      const stop = subscribeReportedEarnings(() => {
+        listener();
+        if (Date.now() >= readBy) settle();
+      });
+      const timer = joining > 0 ? setTimeout(settle, joining) : null;
       stops.push(() => {
-        clearTimeout(timer);
+        if (timer != null) clearTimeout(timer);
         stop();
       });
     }
