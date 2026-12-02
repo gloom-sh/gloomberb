@@ -119,7 +119,9 @@ export function calendarReport(event: EarningsEvent, today: string): CalendarRep
     epsEstimate,
     epsAnalysts: epsEstimate == null ? null : coherentEarningsValue(event, "epsAnalysts"),
     epsActual: event.epsActual ?? null,
-    epsBasis: epsEstimate == null ? null : earningsEpsBasis(event.epsBasis),
+    epsBasis: event.epsActual != null
+      ? displayEarningsEpsBasis({ ...event, epsActualSource: "calendar" })
+      : epsEstimate == null ? null : earningsEpsBasis(event.epsBasis),
     revenueEstimate: ownConsensus ? coherentEarningsValue(event, "revenueEstimate") : null,
     fiscalPeriod: ownConsensus && periodEnd ? periodEnd.slice(0, 7) : null,
     currency: epsEstimate == null ? null : event.estimateBasis?.epsEstimate?.currency ?? null,
@@ -212,10 +214,10 @@ function definedFields<T extends object>(row: T): T {
 /** Corporate-actions earnings rows, as events, EE and the `earnings` resolution read them. */
 const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
   slot: (row) => ({ date: row.date, dateStatus: earningsDateStatus(row.dateStatus), epsActual: row.epsActual }),
-  reported({ reportedRevenue: _revenue, ...row }, epsActual) {
+  reported({ reportedRevenue: _revenue, ...row }, epsActual, report) {
     if (epsActual == null) return { ...row, dateStatus: "reported" };
     const { epsActualSource: _source, difference: _difference, surprisePercent: _surprise, ...inputs } = row;
-    return { ...inputs, dateStatus: "reported", epsActual, epsBasis: null };
+    return { ...inputs, dateStatus: "reported", epsActual, epsBasis: report?.epsBasis ?? "street" };
   },
   fromCalendar(report, row) {
     // The calendar's consensus goes with its date; without one, the record's stays.
@@ -231,7 +233,7 @@ const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
       epsAnalysts: estimate ? report.epsAnalysts ?? undefined : row?.epsAnalysts,
       epsActual: report.epsActual ?? row?.epsActual,
       fiscalPeriod: row?.fiscalPeriod ?? report.fiscalPeriod ?? undefined,
-      epsBasis: report.epsActual != null ? null : estimate ? report.epsBasis : row?.epsBasis,
+      epsBasis: report.epsActual != null || estimate ? report.epsBasis : row?.epsBasis,
       dateStatus: report.dateStatus ?? undefined,
     });
   },
@@ -309,7 +311,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
   };
   if (report) {
     const filed = row.epsActual != null && (row.epsBasis === "company-adjusted" || row.epsActualSource === "filing");
-    const recordFigures = row.epsActual != null && (event.epsActual == null || filed);
+    const recordFigures = row.epsActual != null && (event.epsActual == null || filed || (row.epsActual === event.epsActual && recordBasis === "gaap"));
     const base = !report.ownConsensus ? withoutConsensus(event) : recordFigures ? withoutConsensus(event, true) : event;
     const epsActual = recordFigures ? row.epsActual! : event.epsActual ?? null;
     const epsEstimate = recordFigures ? row.epsEstimate ?? null : base.epsEstimate ?? row.epsEstimate ?? null;
@@ -324,7 +326,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
       epsEstimate,
       epsAnalysts: recordFigures ? row.epsAnalysts ?? null : base.epsAnalysts ?? row.epsAnalysts ?? null,
       epsActual,
-      epsBasis: recordFigures ? recordBasis : epsActual == null ? earningsEpsBasis(base.epsBasis) ?? recordBasis : "street",
+      epsBasis: recordFigures ? recordBasis : epsActual == null ? earningsEpsBasis(base.epsBasis) ?? recordBasis : report.epsBasis,
       ...(recordFigures ? comparison : { surprise: null }),
       timing: (ownDate && event.timing) || rowTiming || event.timing,
       dateStatus,
@@ -454,9 +456,8 @@ function matchingReportedFiling(actions: CorporateActionsData, listing: Earnings
   return actions.earnings.find((row) => row.date === date && row.dateType !== "fiscal-period-end"
     && (!period || !row.fiscalPeriod || row.fiscalPeriod === period)
     && (!basis?.currency || row.currency === basis.currency)
-    && row.epsActualSource === "filing" && (row.epsBasis === "gaap" || (row.epsBasis === "company-adjusted" && Number.isFinite(row.gaapEps)))
-    && Number.isFinite(row.epsActual)
-    && row.streetEps != null && Number.isFinite(row.streetEps.actual));
+    && (row.epsBasis === "gaap" || row.epsBasis === "company-adjusted") && Number.isFinite(row.epsActual)
+    && (row.epsActual === event.epsActual || (row.epsActualSource === "filing" && row.streetEps != null)));
 }
 
 /**

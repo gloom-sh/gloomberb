@@ -132,7 +132,7 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
     // A listing abroad's row takes the calendar's figure only as a quarter's, in the currency its own figures are in.
     const fits = !abroad || (row.periodKind === "quarter" && row.currency != null && report?.currency === row.currency);
     if (row.epsActual != null || epsActual == null || !fits) return { ...row, dateStatus: "reported" };
-    return { ...row, dateStatus: "reported", epsActual, epsBasis: null, epsActualSource: undefined, epsDilution: null, provisional: false, epsSurprise: null };
+    return { ...row, dateStatus: "reported", epsActual, epsBasis: report?.epsBasis ?? "street", epsActualSource: undefined, epsDilution: null, provisional: false, epsSurprise: null };
   },
   fromCalendar(report, row) {
     // A listing abroad's consensus goes with its date only in the currency its figures are in: an unlabelled figure would read as dollars.
@@ -167,9 +167,9 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
       epsEstimate,
       epsAnalysts: estimate ? report.epsAnalysts : row?.epsAnalysts ?? null,
       epsActual,
-      ...(calendarActual == null ? { epsActualSource: row?.epsActualSource } : {}),
+      ...(calendarActual == null ? { epsActualSource: row?.epsActualSource, streetEps: row?.streetEps, gaapEps: row?.gaapEps } : {}),
       provisional: calendarActual == null && (row?.provisional ?? false),
-      epsBasis: calendarActual != null ? null : epsActual == null ? estimateBasis ?? null : row?.epsBasis ?? null,
+      epsBasis: calendarActual != null ? report.epsBasis : epsActual == null ? estimateBasis ?? null : row?.epsBasis ?? null,
       epsDilution: calendarActual == null ? row?.epsDilution ?? null : null,
       epsSurprise: calendarActual == null && !estimate ? row?.epsSurprise ?? null : null,
       revenueEstimate: revenueEstimate ?? row?.revenueEstimate ?? null,
