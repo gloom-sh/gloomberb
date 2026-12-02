@@ -84,7 +84,7 @@ export interface CliReportColumn<Row = Record<string, unknown>> {
    * With `unitKey`: the unit always goes to a `<header> unit` column beside
    * the figures, never into the header, so the header is the same whichever
    * rows loaded (a market cap in one currency for some peers, in another for others). `"last"`: that column
-   * closes the row instead, after the fixed columns, as an `exportLast` column does.
+   * closes the row instead, after the fixed columns and every `exportLast` column.
    */
   unitColumn?: boolean | "last";
   /** CSV and NDJSON write the figure to the digits `format` draws (figureAsDrawn); JSON keeps it whole. */
@@ -441,10 +441,13 @@ function assembleTable(title: string, columns: readonly ResolvedColumn[], rowCou
   const layoutOf = new Map<ResolvedColumn, LayoutColumn[]>(columns.map((column, index) => [column, columnLayout(column, index)]));
   const layout = columns.flatMap((column) => layoutOf.get(column)!);
   if (status) layout.push({ header: status.header, value: (row: number) => status.values[row] ?? "" });
-  // A column the export gained later (`exportLast`), or a unit column it gained later (`unitColumn: "last"`), closes
-  // the row, after the status and the fixed columns.
-  const appended = columns.flatMap((column) => column.last ? layoutOf.get(column) ?? []
-    : column.unitLast ? (layoutOf.get(column) ?? []).slice(1) : []);
+  // A column the export gained later (`exportLast`) closes the row, after the status and the fixed columns; a unit
+  // column it gained later still (`unitColumn: "last"`) comes after every one of those, so it is always the last one
+  // and none of them moves (PF's `Avg Cost unit` after an extended session's `Pre-Market Updated`).
+  const appended = [
+    ...columns.flatMap((column) => column.last ? layoutOf.get(column) ?? [] : []),
+    ...columns.flatMap((column) => !column.last && column.unitLast ? (layoutOf.get(column) ?? []).slice(1) : []),
+  ];
   const ordered = [...layout.filter((entry) => !appended.includes(entry)), ...appended];
   return {
     title,

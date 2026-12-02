@@ -240,8 +240,8 @@ export interface HeadlessPaneColumn {
   unitKey?: string;
   /**
    * With `unitKey`: always a `<header> unit` column, so the header is the same whichever rows loaded. `"last"`:
-   * that column closes the row, as `exportLast` does, for a unit column added after the export was set (PF's
-   * `Avg Cost unit`), so no column an earlier export had moves.
+   * that column closes the row, after the `exportLast` columns too, for a unit column added after the export was
+   * set (PF's `Avg Cost unit`), so no column an earlier export had moves.
    */
   unitColumn?: boolean | "last";
   /**

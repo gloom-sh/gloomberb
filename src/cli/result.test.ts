@@ -878,23 +878,27 @@ test("COLUMNS fits piped text to its width and never changes JSON, CSV or NDJSON
 });
 
 test("fn PF's CSV and NDJSON keep every column an earlier export had in its place, the cost's unit closing the row", async () => {
-  // The Avg Cost unit column, added beside Avg Cost, moved Last and every column after it one place to the right.
+  // The Avg Cost unit column, added beside Avg Cost, moved Last and every column after it one place to the right; put
+  // at the end, it still came before an extended session's print time, which closed the row before it.
   const config = createDefaultConfig("/tmp/gloom-pf-export-columns");
   config.portfolios = [{ id: "book", name: "Book", currency: "USD" }];
   const holding = (ticker: string, exchange: string, currency: string, shares: number, avgCost: number, held: string) => ({ metadata: {
     ticker, exchange, currency, name: ticker, portfolios: ["book"], watchlists: [], custom: {}, tags: [],
     positions: [{ portfolio: "book", shares, avgCost, currency: held, broker: "manual" }],
   } });
-  const quotes: Record<string, Quote> = {
-    AAPL: createTestQuote({ symbol: "AAPL", price: 200, currency: "USD", listingExchangeName: "NASDAQ" }),
-    SHEL: createTestQuote({ symbol: "SHEL", price: 34.5, currency: "GBP", listingExchangeName: "LSE" }),
-  };
-  const dataProvider = createTestDataProvider({
-    getQuote: async (symbol) => quotes[symbol]!,
-    getExchangeRate: async (from: string) => (from === "GBP" ? 1.3 : 1),
-  });
+  const now = Date.now();
+  const closed = createTestQuote({ symbol: "AAPL", price: 200, currency: "USD", listingExchangeName: "NASDAQ" });
+  // A pre-market print over the last session's close, as the quote source sends it.
+  const preMarket = createTestQuote({ symbol: "AAPL", price: 205, change: 5, changePercent: 2.5, currency: "USD", listingExchangeName: "NASDAQ",
+    marketState: "PRE", previousClose: 200, regularClose: 200, regularChange: 1, regularChangePercent: 0.5,
+    preMarketPrice: 205, preMarketChange: 5, preMarketChangePercent: 2.5, lastUpdated: now - 60_000 });
+  const shel = createTestQuote({ symbol: "SHEL", price: 34.5, currency: "GBP", listingExchangeName: "LSE" });
   // Each run on its own store: the command closes the one it is given.
-  const exported = async (format: "csv" | "ndjson") => {
+  const exported = async (format: "csv" | "ndjson", aapl: Quote) => {
+    const dataProvider = createTestDataProvider({
+      getQuote: async (symbol) => (symbol === "AAPL" ? aapl : shel),
+      getExchangeRate: async (from: string) => (from === "GBP" ? 1.3 : 1),
+    });
     const persistence = new AppPersistence(":memory:");
     try {
       const store = new TickerRepository(persistence.tickers);
@@ -908,14 +912,18 @@ test("fn PF's CSV and NDJSON keep every column an earlier export had in its plac
       persistence.close();
     }
   };
-  // The columns as the export had them before the unit column, unchanged, then the unit column after retrieved_at.
-  const columns = ["Ticker", "Name", "Exchange", "Qty", "Avg Cost", "Last", "Ccy", "Regular %", "Mkt Val (USD)", "P&L (USD)", "Weight (%)",
-    "As of (UTC)", "Market-value FX", "status", "symbol_or_series", "currency_or_unit", "interval", "source", "as_of", "retrieved_at", "Avg Cost unit"];
-  const [header, ...lines] = await exported("csv");
-  expect(header!.split(",")).toEqual(columns);
-  const rows = lines.filter((line) => /^(SHEL|AAPL),/.test(line)).map((line) => line.split(","));
-  expect(rows.map((row) => [row[0], row[columns.indexOf("Avg Cost")], row[columns.indexOf("Last")], row.at(-1)]))
-    .toEqual([["SHEL", "3450", "34.5", "GBp"], ["AAPL", "150", "200", "USD"]]);
-  const [first] = await exported("ndjson");
-  expect(Object.keys(JSON.parse(first!))).toEqual(columns);
+  // The columns as the export wrote them before the unit column, unchanged, then the unit column as the very last one.
+  const lead = ["Ticker", "Name", "Exchange", "Qty", "Avg Cost", "Last", "Ccy", "Regular %"];
+  const book = ["Mkt Val (USD)", "P&L (USD)", "Weight (%)", "As of (UTC)", "Market-value FX", "status", "symbol_or_series", "currency_or_unit",
+    "interval", "source", "as_of", "retrieved_at"];
+  const before = new Map([[closed, [...lead, ...book]], [preMarket, [...lead, "Pre-Market", ...book, "Pre-Market Updated"]]]);
+  for (const [aapl, columns] of before) {
+    const expected = [...columns, "Avg Cost unit"];
+    const [header, ...lines] = await exported("csv", aapl);
+    expect(header!.split(",")).toEqual(expected);
+    const rows = lines.filter((line) => /^(SHEL|AAPL),/.test(line)).map((line) => line.split(","));
+    expect(rows.map((row) => [row[0], row[expected.indexOf("Avg Cost")], row.at(-1)])).toEqual([["SHEL", "3450", "GBp"], ["AAPL", "150", "USD"]]);
+    const [first] = await exported("ndjson", aapl);
+    expect(Object.keys(JSON.parse(first!))).toEqual(expected);
+  }
 });
