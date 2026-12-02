@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { normalizePaneLayout } from "../../src/types/config";
 import { testAppEnv } from "../test-app-env";
 import { needsAuditRegistry } from "./audit-scope";
 import { researchTabOwner } from "./research-tab-owner";
+import { terminalFallbackInstance, terminalRenderFailure } from "./terminal-reach-policy";
 import { checkTokens, type ResultLine, viewKey } from "./ui-tokens";
 import { resolveUiTokensScope, type BuiltinScopeIndex } from "./ui-tokens-scope";
 
@@ -24,6 +26,25 @@ test("registry setup is only needed for a full sweep or nonlocal targets", () =>
   expect(needsAuditRegistry(catalog, ["TOP", "session-cards", "pane-menu"])).toBe(false);
   expect(needsAuditRegistry(catalog, ["TOP", "EXTERNAL"])).toBe(true);
   expect(needsAuditRegistry(catalog, undefined)).toBe(true);
+});
+
+test("terminal fallbacks pin ticker-required panes even if their shortcuts take no ticker", () => {
+  const instance = terminalFallbackInstance({ token: "IBKR", paneId: "ibkr-trading" });
+  const dockRoot = { kind: "pane" as const, instanceId: instance.instanceId };
+  expect(instance.binding).toEqual({ kind: "fixed", symbol: "AAPL" });
+  expect(normalizePaneLayout({ dockRoot, instances: [instance], floating: [], detached: [] }).dockRoot).toEqual(dockRoot);
+  expect(terminalFallbackInstance({ token: "INS", paneId: "insider" }).binding).toEqual({ kind: "none" });
+});
+
+test("only the known Context registry render error is a terminal compatibility warning", () => {
+  const entry = { paneId: "context-circuit", plugin: "context" };
+  const error = { id: 1, timestamp: 0, level: "error" as const, source: "context", message: "Pane context-circuit stopped rendering: window is not defined" };
+  const unexpected = { ...error, message: "Pane context-circuit stopped rendering: Unexpected error" };
+  expect(terminalRenderFailure(entry, [error])?.warning).toBe(true);
+  expect(terminalRenderFailure(entry, [error, unexpected])).toEqual({ message: unexpected.message, warning: false });
+  expect(terminalRenderFailure(entry, [{ ...error, source: "other" }])?.warning).toBe(false);
+  expect(terminalRenderFailure({ paneId: entry.paneId }, [error])?.warning).toBe(false);
+  expect(terminalRenderFailure({ paneId: "top-stories" }, [error])).toBeUndefined();
 });
 
 test("terminal reach fails empty and incomplete runs without loading plugins for shell views", async () => {

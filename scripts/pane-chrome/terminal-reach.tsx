@@ -8,7 +8,8 @@ import { needsAuditRegistry, SHELL_VIEW_IDS } from "./audit-scope";
 import { cacheDir } from "./browser";
 import { checkoutPlugin, pluginLock } from "./plugin-lock";
 import { researchTabOwner } from "./research-tab-owner";
-import { argument, createReplay, fallbackInstance, readCatalog, serveWebApp, shardOf, type CatalogEntry } from "./web-app";
+import { terminalFallbackInstance, terminalRenderFailure } from "./terminal-reach-policy";
+import { argument, createReplay, readCatalog, serveWebApp, shardOf, type CatalogEntry } from "./web-app";
 
 /**
  * Every function in the catalog in the terminal, as the UI audit opens it on
@@ -75,11 +76,12 @@ interface Outcome {
   results: ViewResult[];
   /** Functions the sweep failed on, with why. */
   unopened: string[];
+  pluginRenderWarnings: string[];
   hiringFailures: string[];
 }
 
 /** The summary and exit code for the whole run, after joining any workers. */
-async function report({ results, unopened, hiringFailures }: Outcome): Promise<number> {
+async function report({ results, unopened, pluginRenderWarnings, hiringFailures }: Outcome): Promise<number> {
   const allowlist: Record<string, Array<{ measure: string; why: string }>> = await Bun.file(join(root, "src/architecture/ui-tokens-allowlist.json")).json();
   const cut = results.filter((result) => result.unreachable.length > 0 && !(allowlist[result.token] ?? []).some((entry) => entry.measure === "reach"));
   // A registry plugin's views draw the plugin's code at the snapshot's commit: what they cut is for its author.
@@ -96,6 +98,7 @@ async function report({ results, unopened, hiringFailures }: Outcome): Promise<n
       : "Every view's content can be scrolled to.",
     ...failing.flatMap(describeCut),
     ...(pluginWarnings.length ? ["", `Registry plugins' own views with content out of reach (warnings, for their authors): ${pluginWarnings.length}`, ...pluginWarnings.flatMap((result) => describeCut(result).map((line) => `${line} (${result.plugin})`))] : []),
+    ...(pluginRenderWarnings.length ? ["", "Registry plugin views not measured (headless compatibility warnings):", ...pluginRenderWarnings.map((warning) => `- ${warning}`)] : []),
     ...(hiringFailures.length ? ["", "**A Hiring company's tabs on invented data did not scroll as they should:**", ...hiringFailures.map((failure) => `- ${failure}`)] : []),
     ...(unopened.length ? ["", `**Could not open or measure:** ${[...new Set(unopened)].join(", ")}.`] : []),
   ];
@@ -153,13 +156,14 @@ if (jobs > 1 && !args.includes("--list")) {
     { stdout: "inherit", stderr: "inherit", env: { ...process.env, TERMINAL_REACH_OUTCOME: outcome, TERMINAL_REACH_REGISTRY_READY: wantsRegistry ? "1" : "" } },
   ));
   const codes = await Promise.all(children.map((child) => child.exited));
-  const merged: Outcome = { results: [], unopened: [], hiringFailures: [] };
+  const merged: Outcome = { results: [], unopened: [], pluginRenderWarnings: [], hiringFailures: [] };
   for (const [k, outcome] of outcomes.entries()) {
     const file = Bun.file(outcome);
     if (codes[k] !== 0 || !(await file.exists())) { merged.unopened.push(`shard ${shardIndex + k * shardCount}/${shardCount * jobs} (exited ${codes[k]})`); continue; }
     const part: Outcome = await file.json();
     merged.results.push(...part.results);
     merged.unopened.push(...part.unopened);
+    merged.pluginRenderWarnings.push(...part.pluginRenderWarnings);
     merged.hiringFailures.push(...part.hiringFailures);
     await rm(outcome, { force: true });
   }
@@ -213,6 +217,7 @@ const { getSharedRegistry } = await import("../../src/plugins/registry/shared");
 const { ScrollBoxRenderable } = await import("@opentui/core");
 const { apiClient, setCloudApiFetchTransport } = await import("../../src/api-client");
 const { createTestJobsSummary } = await import("../../src/test-support/jobs");
+const { debugLog } = await import("../../src/utils/debug-log");
 
 type LoadedPlugin = NonNullable<Awaited<ReturnType<typeof loadExternalPlugin>>>;
 
@@ -259,7 +264,7 @@ if (args.includes("--list")) {
 // A shard --only leaves empty.
 if (!catalog.length && !checksHiring && process.env.TERMINAL_REACH_OUTCOME) {
   app.stop();
-  await Bun.write(process.env.TERMINAL_REACH_OUTCOME, JSON.stringify({ results: [], unopened: [], hiringFailures: [] } satisfies Outcome));
+  await Bun.write(process.env.TERMINAL_REACH_OUTCOME, JSON.stringify({ results: [], unopened: [], pluginRenderWarnings: [], hiringFailures: [] } satisfies Outcome));
   process.exit(0);
 }
 
@@ -502,6 +507,7 @@ await rm(resultsFile, { force: true });
 const results: ViewResult[] = [];
 const availableTokens = new Set<string>([...available.map((entry) => entry.token), ...SHELL_VIEW_IDS]);
 const unopened = (only ?? []).filter((token) => !availableTokens.has(token)).map((token) => `${token} (not in the function catalog)`);
+const pluginRenderWarnings: string[] = [];
 const hiringFailures: string[] = [];
 const frameDir = join(out, "frames");
 if (shardCount === 1) await rm(frameDir, { recursive: true, force: true });
@@ -523,7 +529,16 @@ try {
   if (!handle) throw new Error("The app did not start its remote control.");
   for (const entry of catalog) {
     const started = performance.now();
-    const recordView = async (view: string, instanceId: string) => {
+    const renderErrors: ReturnType<typeof debugLog.getEntries> = [];
+    const unsubscribe = debugLog.subscribe((log) => { if (log.level === "error") renderErrors.push(log); });
+    const renderFailed = () => {
+      const failure = terminalRenderFailure(entry, renderErrors);
+      if (!failure) return false;
+      if (!failure.warning) throw new Error(failure.message);
+      pluginRenderWarnings.push(`${entry.token} (${entry.plugin}): ${failure.message}`);
+      return true;
+    };
+    const recordView = async (view: string, instanceId: string): Promise<boolean> => {
       let plugin = entry.plugin;
       if (!plugin && registryIds.size && entry.paneId === "ticker-research") {
         for (const node of await tabsOf(instanceId)) {
@@ -531,32 +546,37 @@ try {
           if (owner && registryIds.has(owner)) { plugin = owner; break; }
         }
       }
+      if (renderFailed()) return false;
       await record(entry.token, entry.paneId, view, plugin);
+      return true;
     };
     const visit = async () => {
       // A second try: the first function after start can meet a command bar still loading its list.
       // One the command bar does not open (no command of its own, an argument it needs) opens as
       // the pane alone with its default settings, as the UI audit opens it.
-      const instance = (await discover(entry)) ?? (await discover(entry)) ?? fallbackInstance(entry);
+      const instance = (await discover(entry)) ?? (await discover(entry)) ?? terminalFallbackInstance(entry);
+      await closeOverlays();
       const instanceId = await openAlone(instance);
-      await recordView("root", instanceId);
+      if (!await recordView("root", instanceId)) return;
       const before = setup.captureCharFrame();
       setup.mockInput.pressEnter();
       const after = await settle();
-      if (after !== before) await recordView("detail", instanceId);
+      if (after !== before && !await recordView("detail", instanceId)) return;
       // What Enter opened over the layout (a sign-in dialog) would sit over every tab.
       await closeOverlays();
       const rootId = await openAlone(instance);
+      if (renderFailed()) return;
       for (const node of await tabsOf(rootId)) {
         const tabs = (node.metadata?.tabs ?? []).filter((tab) => !tab.disabled);
         for (const tab of tabs) {
           if (tab.value === node.metadata?.activeValue) continue;
           const paneId = await openAlone(instance);
+          if (renderFailed()) return;
           const fresh = (await tabsOf(paneId)).find((candidate) => JSON.stringify(candidate.metadata?.tabs) === JSON.stringify(node.metadata?.tabs));
           if (!fresh) continue;
           await call("ui.invoke", { nodeId: fresh.id, action: "select", input: tab.value });
           await settle();
-          await recordView(`tab ${tab.label}`, paneId);
+          if (!await recordView(`tab ${tab.label}`, paneId)) return;
         }
       }
     };
@@ -564,6 +584,8 @@ try {
       await withDeadline(visit(), 240_000, entry.token);
     } catch (error) {
       unopened.push(`${entry.token} (${error instanceof Error ? error.message : String(error)})`);
+    } finally {
+      unsubscribe();
     }
     console.log(`${entry.token}: ${results.filter((result) => result.token === entry.token).length} views in ${Math.round((performance.now() - started) / 1000)}s`);
   }
@@ -576,7 +598,7 @@ try {
 
 // Run as one of --jobs, the parent reports for all of them.
 if (process.env.TERMINAL_REACH_OUTCOME) {
-  await Bun.write(process.env.TERMINAL_REACH_OUTCOME, JSON.stringify({ results, unopened, hiringFailures } satisfies Outcome));
+  await Bun.write(process.env.TERMINAL_REACH_OUTCOME, JSON.stringify({ results, unopened, pluginRenderWarnings, hiringFailures } satisfies Outcome));
   process.exit(0);
 }
-process.exit(await report({ results, unopened, hiringFailures }));
+process.exit(await report({ results, unopened, pluginRenderWarnings, hiringFailures }));
