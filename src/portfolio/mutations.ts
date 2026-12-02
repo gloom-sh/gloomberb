@@ -1,6 +1,7 @@
 import type { AppConfig } from "../types/config";
 import type { Portfolio, PortfolioCash, TickerPosition, TickerRecord, Watchlist } from "../types/ticker";
-import { normalizeHeldCurrencyCode, resolveCurrencyUnit, US_CENTS } from "../utils/currency-units";
+import type { Quote } from "../types/financials";
+import { minorUnitCode, normalizeHeldCurrencyCode, resolveCurrencyUnit, US_CENTS } from "../utils/currency-units";
 import { slugifyName } from "../utils/slugify";
 import { parseCollectionRef } from "../team/collections";
 import { findNamedCollection } from "./collection-name";
@@ -145,6 +146,33 @@ export function resolveManualPositionCurrency(
   const typed = rawCurrency?.trim();
   if (typed) return normalizeHeldCurrencyCode(typed);
   return (contractCurrency?.trim() || ticker.metadata.currency || portfolio.currency || baseCurrency || "USD").toUpperCase();
+}
+
+/** How many times its listing's last price a cost typed in hundredths reads as, held in the whole unit: about a hundred. */
+const HUNDREDTHS_COST_TIMES = { min: 25, max: 400 };
+
+/**
+ * The hundredths a cost typed with no currency was likely meant in: about a
+ * hundred times the listing's last price, to be held in the whole currency of
+ * a line that trades in its hundredths (pence on LSE, cents on JSE, agorot on
+ * TASE). SHEL:LSE at £37.38 set at 3450 was stored at £3,450 a share, and its
+ * P&L read -8.2M. The hundredths' code (GBp) and how many times the price the
+ * cost is; null for a cost near the price, a currency with no hundredths, a
+ * line quoted in whole units, or no usable price.
+ */
+export function hundredthsCostSlip(
+  avgCost: number,
+  currency: string,
+  quote: Pick<Quote, "price" | "currency" | "providerPriceDivisor"> | null | undefined,
+): { minor: string; times: number } | null {
+  if (!quote || !(quote.price > 0) || !(avgCost > 0)) return null;
+  const held = resolveCurrencyUnit(currency);
+  const quoted = resolveCurrencyUnit(quote.currency);
+  const minor = minorUnitCode(held.currency);
+  if (!minor || held.divisor !== 1 || held.currency !== quoted.currency) return null;
+  if (quoted.divisor !== 100 && quote.providerPriceDivisor !== 100) return null;
+  const times = avgCost / (quote.price / quoted.divisor);
+  return times >= HUNDREDTHS_COST_TIMES.min && times <= HUNDREDTHS_COST_TIMES.max ? { minor, times } : null;
 }
 
 /** A plain ISO code in major units (AUD), else null: pence-type units, US cents and free text never total a portfolio. */

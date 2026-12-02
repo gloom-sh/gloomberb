@@ -596,6 +596,19 @@ export function getRegularSessionBarClose(quote: Quote | null | undefined): { pr
   return { price: quote.price, sessionDate: null };
 }
 
+/**
+ * A headline move read as the regular session's, for a column that says so
+ * (`fn PF`'s Regular %): none for an extended print without a known regular
+ * close, which cannot supply one. On a venue with no extended sessions (LSE,
+ * HKEX, NGX) every price is the regular session's, so a closed line keeps its
+ * move; `portfolio show` printed SHEL:LSE's +1.26% where Regular % read "—".
+ */
+export function regularSessionMove(quote: Quote | null | undefined, change: unknown): number | null {
+  const known = quote && (!quote.marketState || quote.marketState === "REGULAR" || getCompletedRegularSessionDisplay(quote)
+    || !venueHoldsExtendedSession(quote));
+  return known && typeof change === "number" && Number.isFinite(change) ? change : null;
+}
+
 /** Sessions of their own, which a stock venue's hours do not describe. */
 const OWN_SESSION_INSTRUMENT_TYPES = new Set(["FUTURE", "CRYPTOCURRENCY", "CURRENCY", "OPTION"]);
 

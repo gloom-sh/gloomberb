@@ -10,7 +10,7 @@ import { takeFlag, takeFlagOption, takeOption } from "../../../../cli/commands/c
 import { EXCHANGE_OPTION, listingKeys, loadSavedListing, parseListingArg, requireSavedListing, savedListingCandidates, savedListingName, type ListingArg } from "../../../../cli/listing-arg";
 import { cliStyles, renderStats, renderTable } from "../../../../utils/cli-output";
 import { CLI_COMMAND_GROUPS, suggestCliCommand } from "../../../../cli/help";
-import { formatMarketCostWithCurrency, formatMarketQuantity } from "../../../../market-data/market/format";
+import { formatMarketCostWithCurrency, formatMarketPriceWithCurrency, formatMarketQuantity } from "../../../../market-data/market/format";
 import type { FuturesContractTermsPayload } from "../../../../api-client/futures-curve";
 import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futures-positions";
 import { loadFuturesEntrySize } from "../../../../portfolio/futures-terms";
@@ -32,6 +32,7 @@ import {
   positionQuantityLabel,
   removeTickerFromPortfolio,
   resolveManualPositionCurrency,
+  hundredthsCostSlip,
   setManualPortfolioPosition,
   LotCostFxMergeError,
   type SetManualPortfolioPositionInput,
@@ -62,7 +63,9 @@ import {
 import { lotCostFxRate, sameCurrency } from "../../../../portfolio/position-metrics";
 import { formatFxRate } from "../../../../cli/fx-pair";
 import { createBaseConverter } from "../../../../cli/base-converter";
-import { heldCurrencyUnit } from "../../../../utils/currency-units";
+import { currencyUnitLabel, heldCurrencyUnit } from "../../../../utils/currency-units";
+import { commandWord } from "../../../../utils/shell-word";
+import { logFailure } from "../../../../utils/log-failure";
 import { isCurrencyCode } from "../../../../utils/currency-pair";
 import { parseTypedNumber, readCurrencyAmount } from "../../../../utils/decimal-comma";
 import { DATE_OPTION_EXAMPLES } from "../../../../utils/calendar-date";
@@ -387,6 +390,27 @@ async function setPositionCommand(
       const future = isFuturesTicker(ticker);
       const size = await loadFuturesEntrySize(ticker, futuresTerms);
       const currency = resolveManualPositionCurrency(rawCurrency, ticker, portfolio, config.baseCurrency, size?.currency);
+      // A cost about a hundred times the last price of a line quoted in pence is pence typed with no unit: asked, never stored.
+      if (!rawCurrency?.trim() && !future) {
+        const quote = await dataProvider.getQuote(ticker.metadata.ticker, ticker.metadata.exchange ?? "")
+          .catch(logFailure("portfolio-list.position-set", "Reading the last price to check a cost's unit failed", null));
+        const slip = hundredthsCostSlip(avgCost, currency, quote);
+        if (slip && quote) {
+          const retry = (unit: string) => ["gloom", "portfolio", "position", "set", portfolio.name, symbol, sharesValue, avgCostValue, unit,
+            ...exchange ? ["--exchange", exchange] : [], ...cost.date ? ["--date", cost.date] : [],
+            ...cost.costFx != null ? ["--cost-fx", String(cost.costFx)] : []].map(commandWord).join(" ");
+          const listing = savedListingName(ticker).key;
+          const options = { assetCategory: ticker.metadata.assetCategory };
+          throw new PortfolioCliError(
+            `${avgCostValue} is ${Math.round(slip.times)} times ${listing}'s last price, `
+              + `${formatMarketPriceWithCurrency(quote.price, currency, options)}, and ${listing} trades in ${currencyUnitLabel(slip.minor)}: give the cost's currency.`,
+            [
+              `${formatMarketCostWithCurrency(avgCost, slip.minor, options)} (${formatMarketCostWithCurrency(avgCost / 100, currency, options)}) a share: ${retry(slip.minor)}`,
+              `${formatMarketCostWithCurrency(avgCost, currency, options)} a share: ${retry(currency)}`,
+            ].join("\n"),
+          );
+        }
+      }
       // The first position of an empty manual portfolio sets its currency; the cost converts into the currency
       // `portfolio show` values the portfolio in once it is set, which is the base currency when that is not USD.
       const firstPosition = !hasOpenPortfolioPositions(portfolio.id, await store.loadAllTickers());

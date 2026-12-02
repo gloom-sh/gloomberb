@@ -6,6 +6,12 @@ const SUB_UNIT_CURRENCIES: Record<string, { currency: string; divisor: number }>
   ZAc: { currency: "ZAR", divisor: 100 },
 };
 
+/** The code of a currency's hundredths as quotes write it (GBp for GBP, ZAc, ILA), or null for a currency quoted in none. */
+export function minorUnitCode(currency: string | null | undefined): string | null {
+  const code = (currency ?? "").trim().toUpperCase();
+  return Object.entries(SUB_UNIT_CURRENCIES).find(([, unit]) => unit.currency === code)?.[0] ?? null;
+}
+
 const SUB_UNIT_NAMES: Record<string, string> = {
   GBp: "pence",
   GBX: "pence",
