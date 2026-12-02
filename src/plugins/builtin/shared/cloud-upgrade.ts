@@ -467,9 +467,11 @@ export function useCloudAccessFooter({
 export function useQuoteDelayFooter(
   quotes: Iterable<QuoteDelayFacts | null | undefined>,
   placement: string,
+  observedDelayMinutes?: number,
 ): PaneFooterSegment | null {
   const language = useAppLanguage();
-  const minutes = freeQuotesDelayMinutes(usePlanAccess(), quotes);
+  const access = usePlanAccess();
+  const minutes = access.hasLiveAccess ? null : Math.max(observedDelayMinutes ?? 0, freeQuotesDelayMinutes(access, quotes) ?? 0) || null;
   const openUpgrade = useCloudUpgradeAction(placement, "plus");
   return useMemo(() => (minutes == null ? null : delayedFooterSegment({
     id: "quote-delay",

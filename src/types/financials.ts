@@ -1365,6 +1365,9 @@ export interface PricePoint {
   high?: number;
   low?: number;
   close: number;
+  priceVenue?: string;
+  priceAsOf?: string;
+  priceDelayMinutes?: number;
   volume?: number;
   /**
    * The trades of one venue alone, when the market's volume for the bar is unavailable: never its volume, so no sum
@@ -1380,6 +1383,7 @@ export interface PricePoint {
   /** The bar's period had not ended when it was served: its close is the latest price, and it may have no volume yet. */
   partial?: boolean;
   quoteOnly?: true;
+  quoteDerived?: true;
   /** The bar's prices were rebuilt from shorter bars where the source left it empty or too coarse. */
   filled?: boolean;
   /** A future's session that has closed but whose settlement is not confirmed yet: its close is the last trade. */

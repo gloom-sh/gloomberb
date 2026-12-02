@@ -154,6 +154,9 @@ export interface TimeSeriesPoint {
   low?: number | null;
   close?: number | null;
   volume?: number | null;
+  priceVenue?: { venue: string; asOf: number };
+  priceDelayMinutes?: number;
+  quoteOnly?: true;
   /** The bar this figure traded in closed below its open: volume draws it in the falling colour. */
   fell?: boolean;
   periodLabel?: string;
