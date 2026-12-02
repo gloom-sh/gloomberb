@@ -75,6 +75,7 @@ import { companyLegendLabels } from "./legend-names";
 import { seriesMessageName, studyMessageName } from "../../../time-series/series-name";
 import { CHART_COMPOSER_PANE_ID } from "../../../types/config";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { formatUtcDayTime } from "../../../utils/utc-time";
 import { SeriesEditorDialog } from "./editor";
 import { chartComposerSemanticMetadata } from "./semantic";
 import { comparedFundTickers, LEVERAGE_FACTS_PANE_TIMEOUT_MS, loadDailyObjectives, withLeverageOverlay } from "./leverage-overlay";
@@ -241,6 +242,45 @@ interface ChartComposerSurfaceProps {
   nameSeries?: boolean;
   /** The footer's delayed clock; a ticker's research tab says it in its quote footer instead. */
   delayFooter?: boolean;
+  /**
+   * A rendered report says the range and bar size and the newest bar's period (chartBarsNotice): a ticker's research
+   * tab, whose report has no series table to say them.
+   */
+  describeBars?: boolean;
+}
+
+const BAR_NAMES: Record<string, string> = { "1d": "daily", "1wk": "weekly", "1mo": "monthly" };
+
+/**
+ * What a rendered chart report says of its bars, so a figure in its legend reads for the period it covers: `5Y of
+ * weekly bars; the newest is the week of Mon 30 Nov 2026, to date, its volume that week's so far.` Null without
+ * loaded market bars.
+ */
+function chartBarsNotice(
+  spec: Pick<ChartSpec, "viewport">,
+  series: readonly Pick<ResolvedSeries, "historyResolution" | "barSize" | "points">[],
+  now = Date.now(),
+): string | null {
+  const bars = series.find((entry) => entry.historyResolution && entry.points.length > 0);
+  const newest = bars?.points.at(-1);
+  if (!bars || !newest) return null;
+  const size = bars.barSize ?? bars.historyResolution!;
+  const range = spec.viewport.dateWindow
+    ? `${spec.viewport.dateWindow.start} to ${spec.viewport.dateWindow.end}`
+    : spec.viewport.range;
+  const start = (newest.barStart ?? newest.date).getTime();
+  const day = (time: number) => formatUtcDayTime({ time, dateOnly: true }, now);
+  const name = BAR_NAMES[size] ?? `${size}`;
+  if (size === "1wk" || size === "1mo") {
+    const period = size === "1wk" ? "week" : "month";
+    const startDate = new Date(start);
+    const forming = size === "1wk"
+      ? now < start + 7 * 86_400_000
+      : startDate.getUTCFullYear() === new Date(now).getUTCFullYear() && startDate.getUTCMonth() === new Date(now).getUTCMonth();
+    return `${range} of ${name} bars; the newest is the ${period} of ${day(start)}${forming ? `, to date, its volume that ${period}'s so far` : ""}.`;
+  }
+  if (size === "1d") return `${range} of daily bars; the newest is ${day(start)}.`;
+  return `${range} of ${name} bars; the newest starts ${formatUtcDayTime({ time: start, dateOnly: false }, now)} UTC.`;
 }
 
 const QUICK_ADD_CAPTURE = "quick-add";
@@ -330,6 +370,7 @@ function ChartComposerSurface({
   onCapture,
   nameSeries = true,
   delayFooter = true,
+  describeBars = false,
 }: ChartComposerSurfaceProps) {
   const trade = useResearchTrading();
   const dialog = useDialog();
@@ -963,6 +1004,9 @@ function ChartComposerSurface({
     }
     await new Promise((resolve) => setTimeout(resolve, SHARE_SETTLE_DELAY_MS));
   });
+
+  const barsNotice = describeBars ? chartBarsNotice(spec, resolution.series) : null;
+  useRemoteUiNode(barsNotice ? { role: "report-notice", label: "Chart bars", getMetadata: () => ({ text: barsNotice }) } : null);
 
   useRemoteUiNode({
     role: "chart-data",
@@ -1616,6 +1660,7 @@ export function ChartComposerResearchTab({ focused, width, height, onCapture }: 
       onCapture={onCapture}
       nameSeries={false}
       delayFooter={false}
+      describeBars
     />
   );
 }

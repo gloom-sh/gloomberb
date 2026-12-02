@@ -98,7 +98,9 @@ import {
   screenListings,
   listingReadNotes,
   screenYtdBase,
+  screenShowsStale,
   splitGradeReason,
+  STALE_FIGURE_NOTICE,
   pressedScreenSort,
 } from "./model";
 import { findNamedCollection, readWatchlistArgument } from "../../../portfolio/collection-name";
@@ -412,11 +414,14 @@ function EquityScreenView({
   // A sort on a field the quotes move is redone on the figures shown, so the
   // column reads monotone. Re-sorting on every tick would reshuffle rows under
   // the cursor; the order is taken from values sampled every few seconds,
-  // and at once when the screen or its pages change.
+  // and at once when the screen or its pages change, or a row's first quote
+  // reprices it (a capture taken as the quotes land reads in order too).
+  const quotedRows = useMemo(() => liveRows.reduce((count, row, index) => count + (row !== snapshotRows[index] ? 1 : 0), 0),
+    [liveRows, snapshotRows]);
   const orderRows = useSampledValue(
     liveRows,
     LIVE_ORDER_SAMPLE_MS,
-    `${data?.snapshot?.id ?? ""}:${JSON.stringify(definition.sort)}:${snapshotRows.length}`,
+    `${data?.snapshot?.id ?? ""}:${JSON.stringify(definition.sort)}:${snapshotRows.length}:${quotedRows}`,
   );
   const places = useMemo(() => liveScreenPlaces(orderRows, definition.sort), [definition.sort, orderRows]);
   const rows = useMemo(() => placeLiveScreenRows(liveRows, places), [liveRows, places]);
@@ -505,6 +510,12 @@ function EquityScreenView({
     : null;
   // A symbol longer than the column's set width shows whole out of the name's spare cells.
   const columns = useTickerColumn(resultColumns(width, definition, metric, staleFocus, extendedSessions, ytdBase, otherMetrics), rows, rowSymbol, width, "symbol");
+  // The amber cells' legend, among the notices while one is drawn.
+  const staleShown = useMemo(() => screenShowsStale(
+    rows,
+    columns.flatMap((column) => (column.id.startsWith("m:") ? [column.id.slice(2) as NumericField] : [])),
+    columns.some((column) => column.id === "date") ? metric : null,
+  ), [columns, metric, rows]);
   const exchangeOptions = useMemo(
     () => buildExchangeOptions(data?.universe.exchanges),
     [data?.universe.exchanges],
@@ -846,6 +857,7 @@ function EquityScreenView({
     notices: [
       ...screenNotices(data?.warnings),
       ...screenNotices(opened?.warnings),
+      ...(staleShown ? [STALE_FIGURE_NOTICE] : []),
       ...[
         results.error,
         fields.error,

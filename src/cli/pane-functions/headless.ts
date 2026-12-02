@@ -778,6 +778,11 @@ function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
   const dates = series.points.map((point) => seriesPointExportDate(series, point.date, days));
   const header = (field: (typeof SERIES_FIELDS)[number]) => `${field[0]!.toUpperCase()}${field.slice(1)}`;
   const contracts = seriesContractColumns(series);
+  // A series of reported periods names each row's (FY2025, Current): several published in one filing share a date.
+  const periods = series.points.some((point) => typeof point.fiscalPeriod === "string" && point.fiscalPeriod)
+    ? series.points.map((point) => typeof point.fiscalPeriod === "string" ? point.fiscalPeriod
+      : point.periodLabel === "Current" ? "Current" : "") : null;
+  const appended = [...periods ? ["Period"] : [], ...contracts.columns];
   return {
     title: series.label,
     identity: {
@@ -787,9 +792,9 @@ function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
       ...(series.unit?.trim() ? { currencyOrUnit: currencyRateUnitText(series.unit.trim()) } : {}),
       ...(series.interval?.trim() ? { interval: series.interval.trim() } : {}),
     },
-    columns: [dates.every((date) => date.length <= 10) ? "Date" : "Time", ...fields.map(header), ...contracts.columns],
-    // The contract columns came after the fixed ones: they close the row, so no earlier column moves.
-    ...contracts.columns.length ? { appendedColumns: contracts.columns.length } : {},
+    columns: [dates.every((date) => date.length <= 10) ? "Date" : "Time", ...fields.map(header), ...appended],
+    // The period and contract columns came after the fixed ones: they close the row, so no earlier column moves.
+    ...appended.length ? { appendedColumns: appended.length } : {},
     rows: series.points.map((point, index) => [
       dates[index]!,
       ...fields.map((field) => {
@@ -797,6 +802,7 @@ function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
         return text ? seriesValue(series, typeof value === "number" ? value : null)
           : typeof value === "number" && Number.isFinite(value) ? exportNumber(value) : "";
       }),
+      ...periods ? [periods[index]!] : [],
       ...contracts.cells(point, index),
     ]),
   };

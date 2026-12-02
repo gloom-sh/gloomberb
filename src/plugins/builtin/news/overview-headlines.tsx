@@ -13,6 +13,8 @@ import { newsPluginMeta } from "../builtin-plugin-meta";
 import { newsMutesApplyToFeed, useNewsMuteFilter } from "./wire/mutes";
 import { useNewsReadState } from "./wire/read-state";
 import { openNewsStoryPane } from "./wire/news/pop-out";
+import { newsFeedRealtime } from "./wire/news/footer";
+import { CLOUD_NEWS_DELAY_HOURS } from "../../../api-client/plan-access";
 import {
   MIN_HEADLINE_WIDTH,
   NEWS_SOURCE_WIDTH,
@@ -83,6 +85,7 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: Tick
   }, [createPaneFromTemplate, markArticleRead, openNewsView, setOpenArticleId, setSelectedArticleId]);
 
   if (latest.length === 0) return null;
+  const delayed = newsFeedRealtime(feed.access ?? null) === false;
 
   // A narrow pane gives the headline the source's room, as the news tables do.
   const showSource = width - NEWS_TIME_WIDTH - NEWS_SOURCE_WIDTH - COLUMN_GAP * 2 >= MIN_HEADLINE_WIDTH;
@@ -103,8 +106,9 @@ function TickerNewsHeadlinesView({ ticker, width, openNewsView, children }: Tick
 
   return (
     <Box flexDirection="column" data-gloom-role="overview-news">
-      {/* The times are on the reader's clock, which the heading names: the quote rows above them are in UTC. */}
-      <SectionHeading title={`${t("News")} · ${newsTimeZoneLabel()}`} />
+      {/* The times are on the reader's clock, which the heading names: the quote rows above them are in UTC. Stories
+          held back for an account without real-time news say so, as the news tables' footer does. */}
+      <SectionHeading title={[t("News"), newsTimeZoneLabel(), ...delayed ? [tf("{count}h delayed", { count: CLOUD_NEWS_DELAY_HOURS })] : []].join(" · ")} />
       <ColumnGrid columns={columns} rows={rows} width={width} role="news-headlines" />
       {children}
     </Box>

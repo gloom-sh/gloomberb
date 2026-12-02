@@ -4,7 +4,7 @@ import type { AnalystResearchData, CompanyProfile, CorporateActionsData, Financi
 import { hasLikelyQuoteUnitMismatch } from "../../utils/currency-units";
 import { coalesceFinancialPeriodAliases, mergeFinancialStatementRows } from "../../utils/financial-statements";
 import { normalizePriceHistory, normalizeTickerFinancialsPriceHistory } from "../../utils/price-history";
-import { redactUnavailableFundamentals, RETRACTABLE_VALUATION_FIELDS, RETRACTED_FUNDAMENTALS_FIELDS } from "../../utils/fundamentals";
+import { redactUnavailableFundamentals, RETRACTABLE_VALUATION_FIELDS, RETRACTED_FUNDAMENTALS_FIELDS, withReceiptCapGuarded } from "../../utils/fundamentals";
 import { hasValidQuoteObservationTime, isExtendedHoursExchange, isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
 import { mergeQuoteMetadata, quoteMetadataFromQuote, quoteMetadataMatchesTarget } from "../../market-data/quotes/metadata";
 import { canonicalExchange, parsePublicTickerKey } from "../../utils/exchanges";
@@ -99,12 +99,12 @@ export function sanitizeCachedFinancials(
   financials: TickerFinancials,
   options: { includeStaleQuotes?: boolean; allowIncompleteSession?: boolean } = {},
 ): TickerFinancials {
-  financials = excludeNonCompanyFinancials({
+  financials = excludeNonCompanyFinancials(withReceiptCapGuarded({
     ...financials,
     fundamentals: redactUnavailableFundamentals(financials.fundamentals),
     annualStatements: coalesceFinancialPeriodAliases(financials.annualStatements),
     quarterlyStatements: coalesceFinancialPeriodAliases(financials.quarterlyStatements),
-  });
+  }));
   const stale = financials.quote && (options.allowIncompleteSession
     ? isQuoteContributionStaleForCurrentSession(financials.quote)
     : isQuoteStaleForCurrentSession(financials.quote));
@@ -406,8 +406,11 @@ export function hasShallowStatementHistory(data: TickerFinancials | null | undef
 
 export function mergeMissingStatementArrays(primary: TickerFinancials, fallback: TickerFinancials): TickerFinancials {
   const scoped = scopedResearch(primary, fallback);
+  const pending = hasStatementRows(primary) ? primary.filedStatementsPending : fallback.filedStatementsPending;
+  const { filedStatementsPending: _primaryPending, ...primaryRest } = primary;
   return excludeNonCompanyFinancials({
-    ...primary,
+    ...primaryRest,
+    ...pending ? { filedStatementsPending: true as const } : {},
     profile: mergeDefinedObject(primary.profile, profileForSameListing(fallback, primary)),
     statementHistory: fallback.statementHistory?.status === "available" ? fallback.statementHistory : primary.statementHistory ?? fallback.statementHistory,
     periodFilings: primary.periodFilings ?? (fallback.periodFilings && sameFinancialListing(fallback, primary) ? fallback.periodFilings : undefined),
@@ -586,9 +589,15 @@ export function mergeFinancials(primary: TickerFinancials | null, fallback: Tick
   const primaryResearch = isFundFinancials(resolvedIdentity) && !isFundFinancials(primary) ? undefined : primary;
   const fallbackResearch = isFundFinancials(resolvedIdentity) && !isFundFinancials(fallback) ? undefined : fallback;
 
+  // Whether the rows stood in for the filed ones follows the side whose rows lead: the primary's, or with none,
+  // the fallback's (a saved quote enriched by a fresh read).
+  const { filedStatementsPending: _primaryPending, ...primaryRest } = primary;
+  const { filedStatementsPending: _fallbackPending, ...fallbackRest } = fallback;
+  const pending = hasStatementRows(primary) ? primary.filedStatementsPending : fallback.filedStatementsPending;
   return excludeNonCompanyFinancials({
-    ...fallback,
-    ...primary,
+    ...fallbackRest,
+    ...primaryRest,
+    ...pending ? { filedStatementsPending: true as const } : {},
     statementHistory: primary.statementHistory ?? fallback.statementHistory,
     financialCurrency: primary.financialCurrency ?? (hasStatementRows(primary) ? undefined : fallback.financialCurrency),
     quote: resolvedQuote,

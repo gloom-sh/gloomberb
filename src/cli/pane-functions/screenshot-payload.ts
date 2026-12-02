@@ -260,13 +260,13 @@ export async function buildDesktopShotPayload(
     ...context.config,
     ...(theme ? { theme: requireThemeId(theme) } : {}),
     layout,
-    layouts: [{
-      name: "CLI Shot",
-      layout,
-      paneState,
-      focusedPaneId: resolved.instance.instanceId,
-    }],
-    activeLayoutIndex: 0,
+    // The capture draws its pane alone in a layout of its own, after the reader's layouts for the layout gallery
+    // (LAY) to list, which leaves the capture's own out.
+    layouts: [
+      ...resolved.pane.id === LAYOUT_GALLERY_PANE_ID ? context.config.layouts : [],
+      { name: "CLI Shot", layout, paneState, focusedPaneId: resolved.instance.instanceId },
+    ],
+    activeLayoutIndex: resolved.pane.id === LAYOUT_GALLERY_PANE_ID ? context.config.layouts.length : 0,
     onboardingComplete: true,
   });
 
@@ -612,6 +612,9 @@ async function collectShotSymbolsWithCollections(
     .map(({ metadata }) => metadata.ticker);
   return [...new Set([...symbols, ...members])];
 }
+
+/** The layout gallery's pane (LAY, BLP). */
+const LAYOUT_GALLERY_PANE_ID = "layout-marketplace";
 
 function shotPriceHistoryRange(resolved: ResolvedPaneFunction): TimeRange | null {
   // Captured history is authoritative, and the generic 5Y capture is weekly.

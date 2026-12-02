@@ -233,6 +233,12 @@ test("a null last-session move from the service is no move", () => {
 });
 
 describe("mapCloudFinancials", () => {
+  test("keeps the service's word that the statements stood in for the filed ones, and nothing else as it", () => {
+    const base = { annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+    expect(mapCloudFinancials({ ...base, filedStatementsPending: true }).filedStatementsPending).toBe(true);
+    expect("filedStatementsPending" in mapCloudFinancials({ ...base, filedStatementsPending: "yes" as never })).toBe(false);
+  });
+
   test("divides GBp history with the raw quote currency, not the normalized GBP quote", () => {
     const financials = mapCloudFinancials({
       quote: {

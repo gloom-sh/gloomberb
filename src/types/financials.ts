@@ -1112,6 +1112,28 @@ export interface ReportedEarningsCohort {
 /** @deprecated No longer populated. */
 export interface EarningsResultProvenance { version: 1; reported: ReportedEarningsCohort }
 
+/** A share split a statement row's figures were moved across (FinancialStatement.tradingBasis). */
+export interface StatementSplit {
+  /** The split's ex-date, YYYY-MM-DD. */
+  exDate: string;
+  /** The split's share terms: "8-for-1", "1-for-10 reverse". */
+  terms: string;
+  /** Shares after the split per share before it: 8 for an 8-for-1 split, 0.1 for a 1-for-10 reverse one. */
+  shares: number;
+}
+
+/**
+ * What a statement row's figures got for the splits after them (market-data/statement-split-basis): moved across them,
+ * withheld, or kept, already on their basis. EPS and the weighted counts it is struck on are one kind, the balance
+ * sheet's period-end counts the other: a filer restates the first for a split before it issues its figures, never the
+ * second.
+ */
+export interface StatementTradingBasis {
+  eps: "adjusted" | "withheld" | "kept";
+  counts: "adjusted" | "withheld" | "kept";
+  splits: StatementSplit[];
+}
+
 export interface StatementScope {
   registrant: string;
   entity?: string;
@@ -1138,6 +1160,13 @@ export interface FinancialStatement {
   withdrawnObservations?: string[];
   /** SEC EPS share basis; raw source values remain available in the evidence. */
   epsBasis?: import("../utils/sec-eps-basis").SecEpsBasis;
+  /**
+   * Share splits that went ex after every filing on file, so no figure here reflects them, while the listing's
+   * prices and served share count do (market-data/statement-split-basis): `adjusted` when the row's EPS and share
+   * counts were moved onto the basis the listing trades on, `withheld` when they could not be told to be from
+   * before the splits and were left out.
+   */
+  tradingBasis?: StatementTradingBasis;
   date: string;
   /** Source of the fiscal period date; does not establish metric publication dates. */
   dateSource?: "sec" | "provider";
@@ -1444,6 +1473,12 @@ export interface TickerFinancials {
   /** Reported earnings-release events retained with daily valuation snapshots. */
   earningsReleases?: EarningsAction[];
   statementHistory?: StatementHistoryAttempt;
+  /**
+   * Gloom Cloud reads this listing's statements from its SEC filings, which did not answer in time: the rows are
+   * its other source's, on that source's definitions (a total debt with or without finance leases), and a read
+   * minutes later serves the filed ones.
+   */
+  filedStatementsPending?: true;
   /** @deprecated No longer populated. */
   operatingHistoryRetryAt?: number;
   /** @deprecated No longer populated. */

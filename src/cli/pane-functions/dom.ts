@@ -446,10 +446,13 @@ async function buildDomPaneReportFromRender(
   const rendered = renderedReportNotices(result.render.semanticUi ?? []);
   const notices = [...(resolved.pane.reportNotices?.(resolved.instance.settings ?? {}) ?? []), ...rendered.notices,
     ...windowed ? [`Showing ${rows.length} of ${grouped.length} rendered rows (--${window?.tail != null ? `tail ${window.tail}` : `limit ${window?.limit}`} per table).`] : []];
+  // A pane that opens on a ticker of its own when given none (CCASS on 0700:HKEX) names it as a typed one is named.
+  const binding = resolved.instance?.binding;
+  const headingSymbols = result.symbols.length || binding?.kind !== "fixed" ? result.symbols : [binding.symbol];
   // The figures beside a table say what it is read with (OMON's ATM IV, DES Ownership's Period): the report keeps them.
   const figures = hasStructuredRows ? renderedFigures(result.render, notices) : [];
   const figureLines = figures.map((figure) => `${figure.label}: ${figure.value}`);
-  const textLines = [renderedReportHeading(resolved.label, result.symbols, result.render.semanticUi ?? []), "", ...notices, ...(notices.length > 0 ? [""] : []),
+  const textLines = [renderedReportHeading(resolved.label, headingSymbols, result.render.semanticUi ?? []), "", ...notices, ...(notices.length > 0 ? [""] : []),
     ...figureLines.flatMap((line) => wrapText(line, proseWidth())), ...(figureLines.length > 0 ? [""] : [])];
   // A wall in place of the whole pane: nothing was read, so the report says
   // what is locked and how to reach it, and cites no source.

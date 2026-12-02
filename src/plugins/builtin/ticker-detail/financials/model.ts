@@ -469,8 +469,14 @@ export function financialStatementCurrency(
   return currencies.size === 1 ? [...currencies][0] : undefined;
 }
 
+/**
+ * What a statements view says when Gloom Cloud served another source's rows while the company's SEC filings were
+ * still being read: a repeat minutes later can show the filed figures, on their definitions.
+ */
+export const FILED_STATEMENTS_PENDING_NOTE = "Not the filed statements yet: the company's SEC filings were not read in time, so these figures are from another source, whose definitions can differ (total debt with or without finance leases). Reading again in a few minutes shows the filed ones.";
+
 export function financialStatementLimitations(financials: TickerFinancials | null | undefined): string[] {
-  const limitations: string[] = [];
+  const limitations: string[] = financials?.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [];
   if ([...(financials?.annualStatements ?? []), ...(financials?.quarterlyStatements ?? [])].some(hasNonIncomeStatementGap)) {
     limitations.push("Some statement values conflict with issuer filings and are unavailable.");
   }

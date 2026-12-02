@@ -1220,7 +1220,11 @@ export function renderPaneCatalogReport(
   }
 
   const { shown, hidden, loose } = selectPaneCatalogMatches(entries, args.query, args.limit);
-  const count = hidden > 0 ? `${shown.length} of ${entries.length}` : String(entries.length);
+  // The whole list also lists each function under its other codes: its rows outnumber the functions, and it says so.
+  const byCode = !args.query && hidden === 0;
+  const codes = byCode ? shown.reduce((total, entry) => total + 1 + entry.aliases.length, 0) : shown.length;
+  const count = hidden > 0 ? `${shown.length} of ${entries.length}`
+    : codes > entries.length ? `${entries.length}, under ${codes} codes` : String(entries.length);
   const title = args.query ? `Matches for "${args.query}"` : "Functions";
   const more = args.query
     ? `${hidden} more ${hidden === 1 ? "match" : "matches"}: refine the query, or add --all to list every match.`
@@ -1230,7 +1234,7 @@ export function renderPaneCatalogReport(
   const lines = [
     `${renderSection(title)} ${cliStyles.muted(`(${count})`)}`,
     // The whole list, read by code, lists each function under its other codes too.
-    renderMatchesTable(shown, !args.query && hidden === 0),
+    renderMatchesTable(shown, byCode),
     "",
     ...runs.length > 0 ? [note(`"${args.query.trim()}": ${runs.join("; ")}`)] : [],
     note([

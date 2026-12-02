@@ -1,4 +1,6 @@
 import { formatDay } from "../../../../utils/day-format";
+import { statementTradingBasisNote } from "../../../../market-data/statement-split-basis";
+import { regularSessionValuationStamp, valuationColumnsPriceNote, valuationPriceFooter } from "../../../../market-data/quotes/regular-session-valuation";
 import { Box, Text, useRendererHost, useUiCapabilities } from "../../../../ui";
 import { useOptionalDialog } from "../../../../ui/dialog";
 import { choiceDialog } from "../../../../components/ui";
@@ -24,7 +26,7 @@ import { isNotMeaningful } from "../../../../utils/growth";
 import { useRemoteUiNode } from "../../../../remote/semantic-tree";
 import { fiscalYearEndMonth } from "../../../../utils/fiscal-period";
 import { displayWidth } from "../../../../utils/format";
-import { FILL_FIELDS, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, stalePeriodNote } from "../../../../utils/financial-statements";
+import { FILL_FIELDS, FINANCIAL_VINTAGE_NOTICE, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, stalePeriodNote } from "../../../../utils/financial-statements";
 import { filedFigureSource } from "../../../../utils/filed-figure-source";
 import { logFailure } from "../../../../utils/log-failure";
 import {
@@ -459,12 +461,6 @@ export function ResolvedFinancialsTab({
     width: FINANCIAL_COL_W,
     align: "right",
   })), [displayStatements, growthBasis, periodHeaders]);
-  // `fn DES --tab financials` is dated by the newest period the table shows, as `fn FA` is, not by the quote.
-  useRemoteUiNode(!showExchange && !ratioTab && periodEnd ? {
-    role: "report-freshness",
-    label: "Statement periods",
-    getMetadata: () => ({ asOf: periodEnd, status: "not-a-feed", basis: "financial statements", asOfLabel: "latest period" }),
-  } : null);
   // A figure read from the company's own filings opens its source: the filing at its page, or a quarter's two years to date.
   const dialog = useOptionalDialog();
   const rendererHost = useRendererHost();
@@ -662,9 +658,29 @@ export function ResolvedFinancialsTab({
     [displayStatements, notInYet, resolvedPeriod, subTab, trailingNotInYet, yearEndMonth],
   );
   const blankRatioLine = ratioModel ? blankRatioPeriodsNote(ratioModel, resolvedPeriod, yearEndMonth) : null;
+  // EPS and share counts moved across a split no filing reflects yet, and when the first valuation column is priced.
+  const tradingBasisLine = useMemo(() => statementTradingBasisNote(displayStatements), [displayStatements]);
+  const priceStamp = isValuation && ratioModel?.periods[0]?.marketCap !== undefined ? regularSessionValuationStamp(financials?.quote) : null;
+  const priceLine = priceStamp ? valuationColumnsPriceNote(priceStamp) : null;
+  // `fn DES --tab financials` is dated by the newest period the table shows, as `fn FA` is, not by the quote; a
+  // valuation tab names the price its first column is read at beside it, and says, as `fn FA` does, that the
+  // periods are as restated.
+  useRemoteUiNode(!showExchange && periodEnd ? {
+    role: "report-freshness",
+    label: "Statement periods",
+    getMetadata: () => ({ asOf: periodEnd, status: "not-a-feed", basis: "financial statements", asOfLabel: "latest period",
+      ...(priceStamp ? { note: valuationPriceFooter(priceStamp) } : {}) }),
+  } : null);
+  useRemoteUiNode(!showExchange && displayStatements.length ? {
+    role: "report-notice",
+    label: "Statement vintage",
+    getMetadata: () => ({ text: FINANCIAL_VINTAGE_NOTICE }),
+  } : null);
   usePaneNoticeFooter({
     registrationId: "financials-notices",
     notices: showExchange ? [] : [
+      ...(tradingBasisLine ? [tradingBasisLine] : []),
+      ...(priceLine ? [priceLine] : []),
       ...(notInYetLine ? [notInYetLine] : []),
       ...(blankRatioLine ? [blankRatioLine] : []),
       ...exchangeResults,

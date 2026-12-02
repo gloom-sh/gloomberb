@@ -21,12 +21,23 @@ export interface PerpetualPremiumRow {
  * itself a contract's, a delayed quote, a shut market, another currency) the row's own figure stands.
  */
 export function premiumToUnderlying(row: PerpetualPremiumRow, stock: Quote | null | undefined): number | null {
+  return underlyingPremiumReading(row, stock).premium;
+}
+
+/**
+ * `premiumToUnderlying` and what it is against: the stock's live quote (`quote`), or the price Gloom Cloud stated
+ * with the row (`stated`), which a view names with its time, since it is not the quote the screen shows beside it.
+ */
+export function underlyingPremiumReading(
+  row: PerpetualPremiumRow,
+  stock: Quote | null | undefined,
+): { premium: number | null; reference: "quote" | "stated" } {
   const mark = row.markPrice;
   if (
     mark == null || !row.underlying || row.equityMatch?.basis !== "listing" || !stock || stock.instrumentType === "PERP"
     || stock.stale === true || stock.dataSource !== "live"
     || stock.marketState !== "REGULAR" || stock.currency !== row.underlying.currency
     || !Number.isFinite(stock.price) || stock.price <= 0
-  ) return row.underlyingPremium;
-  return mark / (row.priceMultiplier ?? 1) / stock.price - 1;
+  ) return { premium: row.underlyingPremium, reference: "stated" };
+  return { premium: mark / (row.priceMultiplier ?? 1) / stock.price - 1, reference: "quote" };
 }

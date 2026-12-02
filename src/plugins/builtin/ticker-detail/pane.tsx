@@ -48,6 +48,7 @@ import { ResearchTabNavigationProvider } from "./research-tab-navigation";
 import { usePluginAppActions } from "../../../public/react";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { RemoteUiShownScope, useRemoteUiNode } from "../../../remote/semantic-tree";
+import { quoteObservation } from "../shared/report-freshness";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { ResearchTradeWorkspace } from "../broker-trading/dock";
 import { tickerAlertMenuItems } from "./alert-menu";
@@ -310,6 +311,13 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const quoteFooterActive = resolvedTabId === "overview" || resolvedTabId === "chart";
   // A capture of another tab keeps that tab's footer, and is not dated by the quote.
   useRemoteUiNode(quoteFooterActive ? null : { role: "own-status", label: "Tab status" });
+  // The chart is dated as the overview is, by the quote its newest bar carries: its last print and delay.
+  const chartQuote = resolvedTabId === "chart" ? financials?.quote : undefined;
+  useRemoteUiNode(chartQuote ? {
+    role: "report-freshness",
+    label: "Quote freshness",
+    getMetadata: () => ({ observations: [quoteObservation(chartQuote, Date.now())] }),
+  } : null);
   // The quote's own delay (SGX's 20m), as the delayed mark on its price and the quote's status say it.
   const quoteDelay = freeQuoteDelayMinutes(access, financials?.quote) ?? CLOUD_QUOTE_DELAY_MINUTES;
   // A listing with no quote that stopped trading is dated by its last session (`quote STPP`), with no delay clock.

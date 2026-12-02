@@ -7,6 +7,7 @@ import {
   debtFreeFiling, debtNewestForm, debtNotices, debtPercent, debtStandard, maturityRows, newerQuarter, type DebtLatest,
 } from "./model";
 import { SEC_FILINGS } from "../shared/report-freshness";
+import { formatDay } from "../../../utils/day-format";
 import { resolveHeadlessIssuerListing } from "../shared/headless-market-data";
 
 /** Amounts and shares as the pane prints them (952.00M, 12.5%); exports keep the whole number. */
@@ -210,8 +211,13 @@ export const debtMaturitiesHeadless: HeadlessPaneDefinition<"bundle"> = {
         }] : [
           {
             title: "Principal maturity schedule",
-            // One filing's buckets: its currency heads them, its date and form end the report.
-            ...(data.latest ? { textTitle: `Principal maturity schedule (${data.latest.currency})` } : {}),
+            // One filing's buckets: its currency heads them, its date and form end the report, unless a newer
+            // filing (a 10-Q since the 10-K) dates the report: the buckets count from the schedule's own date, so
+            // it heads them then.
+            ...(data.latest ? {
+              textTitle: `Principal maturity schedule (${data.latest.currency}${debtNewestAsOf(data) === data.latest.asOf ? ""
+                : `, ${data.latest.form} as of ${formatDay(data.latest.asOf)}, filed ${formatDay(data.latest.filed)}`})`,
+            } : {}),
             textColumns: scheduleColumns.filter((column) => !ONE_FILING_KEYS.has(column.key)),
             columns: scheduleColumns,
             rows:
