@@ -308,7 +308,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
     ...(surpriseNotMeaningful ? { surpriseNotMeaningful } : {}),
   };
   if (report) {
-    const filed = row.epsActual != null && row.epsBasis === "company-adjusted";
+    const filed = row.epsActual != null && (row.epsBasis === "company-adjusted" || row.epsActualSource === "filing");
     const recordFigures = row.epsActual != null && (event.epsActual == null || filed);
     const base = !report.ownConsensus ? withoutConsensus(event) : recordFigures ? withoutConsensus(event, true) : event;
     const epsActual = recordFigures ? row.epsActual! : event.epsActual ?? null;
@@ -324,7 +324,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
       epsEstimate,
       epsAnalysts: recordFigures ? row.epsAnalysts ?? null : base.epsAnalysts ?? row.epsAnalysts ?? null,
       epsActual,
-      epsBasis: recordFigures ? recordBasis : epsActual == null ? earningsEpsBasis(base.epsBasis) ?? recordBasis : null,
+      epsBasis: recordFigures ? recordBasis : epsActual == null ? earningsEpsBasis(base.epsBasis) ?? recordBasis : "street",
       ...(recordFigures ? comparison : { surprise: null }),
       timing: (ownDate && event.timing) || rowTiming || event.timing,
       dateStatus,
@@ -454,9 +454,9 @@ function matchingReportedFiling(actions: CorporateActionsData, listing: Earnings
   return actions.earnings.find((row) => row.date === date && row.dateType !== "fiscal-period-end"
     && (!period || !row.fiscalPeriod || row.fiscalPeriod === period)
     && (!basis?.currency || row.currency === basis.currency)
-    && row.epsActualSource === "filing" && row.epsBasis === "company-adjusted"
-    && Number.isFinite(row.epsActual) && Number.isFinite(row.gaapEps)
-    && row.streetEps?.actualBasis === "including-stock-compensation" && Number.isFinite(row.streetEps.actual));
+    && row.epsActualSource === "filing" && (row.epsBasis === "gaap" || (row.epsBasis === "company-adjusted" && Number.isFinite(row.gaapEps)))
+    && Number.isFinite(row.epsActual)
+    && row.streetEps != null && Number.isFinite(row.streetEps.actual));
 }
 
 /**
