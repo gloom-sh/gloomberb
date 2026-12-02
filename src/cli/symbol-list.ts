@@ -233,6 +233,36 @@ function isRaggedList(rows: readonly string[][]): boolean {
   return lines.some((cells) => cells.length > 1) && lines.every((cells) => cells.length <= 1 || isSymbolsLine(cells, codes));
 }
 
+/** A list's lines of several cells per line with a stray figure among its symbols (`withoutStrayFigures`), at most. */
+const LIST_LINES_PER_STRAY_FIGURE = 10;
+
+/**
+ * A list with a stray figure on a few of its lines (`--, BADTICKER999, 1,234.50` closing a pasted list of symbols), as
+ * the list it is without those figures: each such line, its figures left out, is a line of symbols, and there is at most
+ * one such line to every LIST_LINES_PER_STRAY_FIGURE other lines of several cells. A table, a price or a quantity
+ * beside each symbol, has no lines of symbols for the figures to stray among. Null when no line has a stray figure, or
+ * too many do. The figures stay in the list, where a number is named as no symbol (`readSymbolList`).
+ */
+function withoutStrayFigures(rows: readonly string[][]): string[][] | null {
+  const codes = rows.some((cells) => cells.filter(Boolean).length === 1 && NUMERIC_LISTING.test(cells.find(Boolean)!.trim()));
+  const figure = (cell: string) => isFigure(cell) && !(codes && NUMERIC_CODE.test(cell.trim()));
+  let strays = 0, lists = 0;
+  const kept = rows.map((cells) => {
+    const filled = cells.filter(Boolean);
+    if (filled.length < 2) return cells;
+    const symbols = filled.filter((cell) => !figure(cell));
+    if (symbols.length === filled.length) {
+      lists += 1;
+      return cells;
+    }
+    if (symbols.length === 0 || !isSymbolsLine(symbols, codes)) return null;
+    strays += 1;
+    return symbols;
+  });
+  if (strays === 0 || kept.some((cells) => cells === null) || strays * LIST_LINES_PER_STRAY_FIGURE > lists) return null;
+  return kept as string[][];
+}
+
 /** How many cells a table's ignored-cells note names before it counts the rest. */
 const IGNORED_PREVIEW = 8;
 
@@ -301,7 +331,8 @@ function isWordHeader(records: readonly string[][]): boolean {
  * command can name them. A list split by commas, spaces or newlines gives
  * every entry, even when a line of it is ragged or carries a stray separator
  * (`"BIMAS ,"`); a cell that names nothing (`N/A`, `$$$`) does not make it a
- * table, and is refused by the lookup. So does a ragged list pasted from
+ * table, and is refused by the lookup, nor does a stray figure on a line or
+ * two of a long list (`withoutStrayFigures`). So does a ragged list pasted from
  * several places: lines of symbols split by commas beside lines of one entry,
  * a company's name among them (`isRaggedList`). A list of lines gives each line whole,
  * and a list of names split by semicolons or commas (one line, or one name a
@@ -333,17 +364,26 @@ export function parseSymbolText(text: string): SymbolText {
   // Lines split by spaces alone are entries, unless figures sit beside the symbols.
   if (!delimited && !figures) return { symbols: records.map((cells) => cells.join(" ")), ignored: [], entries: true, lines: true };
   // A grid of symbols: a terminal's code is one cell (`CZR US Equity`), and so is a numeric code among tickers (`2007`).
-  const codes = symbolColumns(cleaned);
-  const grid = numericCodeGrid(cleaned) || cleaned.every((cells) => cells.every((cell, index) => (
-    !cell || isJunkCell(cell) || isTerminalCodeCell(cell) || isSymbolWords(cell)
-    || (isGridSymbol(cell) && (index === 0 || !isFigure(cell) || (NUMERIC_CODE.test(cell) && codes.has(index))))
-  )));
+  const isGrid = (rows: readonly string[][]) => {
+    const codes = symbolColumns(rows);
+    return numericCodeGrid(rows) || rows.every((cells) => cells.every((cell, index) => (
+      !cell || isJunkCell(cell) || isTerminalCodeCell(cell) || isSymbolWords(cell)
+      || (isGridSymbol(cell) && (index === 0 || !isFigure(cell) || (NUMERIC_CODE.test(cell) && codes.has(index))))
+    )));
+  };
   // A file of lines split by commas or spaces reads as the same list typed would (`lmt, NOC ,` then `^HSI, 0700.hk 9988.HK`):
   // a cell of words is read as a typed entry is, so its symbols split.
   const spaced = cleaned.some((cells) => cells.some((cell) => !isTerminalCodeCell(cell) && isSymbolWords(cell)));
-  if (grid) return { symbols: records.flat().filter(Boolean), ignored: [], tokens: true, ...spaced ? { entries: true as const } : {} };
+  const asGrid = { symbols: records.flat().filter(Boolean), ignored: [], tokens: true as const, ...spaced ? { entries: true as const } : {} };
   // A ragged list (lines of symbols beside a line holding a company's name) is a list, read as typed entries are.
-  if (isRaggedList(cleaned)) return { symbols: records.flat().filter(Boolean), ignored: [], entries: true, tokens: true };
+  const asRagged = { symbols: records.flat().filter(Boolean), ignored: [], entries: true as const, tokens: true as const };
+  if (isGrid(cleaned)) return asGrid;
+  if (isRaggedList(cleaned)) return asRagged;
+  // A stray figure on a line of a long list (a price pasted beside the last symbols) is a cell named as no symbol, not a
+  // table's column: read by its first column, the list would lose every symbol beside it.
+  const unstrayed = withoutStrayFigures(cleaned);
+  if (unstrayed && isGrid(unstrayed)) return asGrid;
+  if (unstrayed && isRaggedList(unstrayed)) return asRagged;
   // Names split by semicolons or commas, with no figures: one pasted line, or one name a line with a separator left
   // on it, is a list. A name beside a sector or any other text is a table, read by its first column below.
   const names = cleaned.some((cells) => /\s/.test(cells[0] ?? ""));

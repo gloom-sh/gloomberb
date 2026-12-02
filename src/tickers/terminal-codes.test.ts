@@ -169,6 +169,16 @@ test("words written as a code with a market code no venue answers to are one ref
   expect(parseSymbolText("MC FP\nAIR FP\nAAPL GP\n").symbols).toEqual(["MC FP", "AIR FP", "AAPL GP"]);
 });
 
+test("a stray figure on one line of a long pasted list is a cell named as no symbol, while a price beside every symbol stays a table", () => {
+  // One `1,234.50` closing a 300-symbol paste read it all as a table by its first column and dropped 200 symbols.
+  const lines = Array.from({ length: 30 }, (_, index) => `S${index}A, S${index}B, S${index}C`);
+  const list = parseSymbolText([...lines, "  META  ", "--  , BADTICKER999, 1,234.50"].join("\n"));
+  expect([list.symbols.length, list.ignored, list.tokens]).toEqual([94, [], true]);
+  expect(list.symbols.slice(-3)).toEqual(["--", "BADTICKER999", "1,234.50"]);
+  const table = parseSymbolText("AAPL, 189.50\nMSFT, 420.10\nGOOG, MSFT\nNVDA, 140.25\n");
+  expect([table.symbols, table.ignored.length]).toEqual([["AAPL", "MSFT", "GOOG", "NVDA"], 4]);
+});
+
 test.each([
   ["700.HK", "0700.HK"],
   // HKEXnews and the Product Key Facts print five digits.
