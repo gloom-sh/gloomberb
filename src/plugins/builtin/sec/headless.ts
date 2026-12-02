@@ -27,15 +27,16 @@ import { limitOption } from "../shared/headless-options";
 import { dayCell, textCell, underRowCol } from "../shared/headless-columns";
 import { isoDayEntries } from "../shared/day-entries";
 import { fundAbroadProfile, venueAbroad, type FundAbroadProfile } from "./fund-abroad";
-import { listingAnnouncementsPage } from "../../../utils/exchange-announcements";
+import { formatExchangeReleaseDate, listingAnnouncementsPage } from "../../../utils/exchange-announcements";
 import { companyDataNotes } from "../../../types/company-from";
 import {
   analyzeTaxEquivalent, distributionBasis, loadTreasuryTenors, parseTaxRates, TAX_RATE_EXAMPLES, TAX_RATE_OPTIONS, taxEquivalentJson, taxEquivalentSection,
   type TaxEquivalentAnalysis, type TreasuryTenor, type YieldBasis,
 } from "../../../market-data/tax-equivalent";
 
+const secFilingDay = dayCell();
 const SEC_COLUMNS: HeadlessPaneColumn[] = [
-  { key: "filedAt", header: "Filed", format: dayCell() },
+  { key: "filedAt", header: "Filed", format: secFilingDay },
   { key: "acceptanceReported", header: "SEC-reported acceptance" },
   { key: "form", header: "Form" },
   // As the pane: one issuer's filings name it once, in the title; a filer's several issuers name each row's.
@@ -193,7 +194,9 @@ function createSecHeadless(dependencies: SecHeadlessDependencies = defaultDepend
         const combined = latestFilingRows(rows, exchangeRows, limit);
         const hasCatalogueDate = presentations || combined.some(row => row.dateBasis === "catalogue");
         const columns: HeadlessPaneColumn[] = [
-          hasCatalogueDate ? { ...SEC_COLUMNS[0]!, header: "Date" } : SEC_COLUMNS[0]!,
+          { key: "filedAt", header: "Date",
+            format: (value, row) => row.source === "SEC EDGAR" ? secFilingDay(value) : String(value ?? ""),
+            textFormat: (value, row) => row.source === "SEC EDGAR" ? secFilingDay(value) : formatExchangeReleaseDate(value) },
           { key: "source", header: "Source" }, SEC_COLUMNS[2]!, SEC_COLUMNS[4]!, { key: "url", header: "Document" },
         ];
         const publishers = hasCatalogueDate

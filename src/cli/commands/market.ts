@@ -132,9 +132,9 @@ import {
 import { calendarMonthsBefore, DATE_OPTION_EXAMPLES, isoDateOption, isoDateToday } from "../../utils/calendar-date";
 import { apiClient } from "../../api-client";
 import { CLOUD_QUOTE_DELAY_MINUTES } from "../../api-client/plan-rules";
-import type { ExchangeAnnouncementsPayload } from "../../api-client/exchange-announcements";
+import { exchangeReleaseDate, type ExchangeAnnouncementsPayload } from "../../api-client/exchange-announcements";
 import {
-  listingAnnouncementsPage, exchangeAnnouncementsPublisher, isRoutineReturn, listsExchangeAnnouncements, type ExchangeAnnouncementsPage,
+  listingAnnouncementsPage, exchangeAnnouncementsPublisher, formatExchangeReleaseDate, isRoutineReturn, listsExchangeAnnouncements, type ExchangeAnnouncementsPage,
 } from "../../utils/exchange-announcements";
 import { dailyFxLeg, fxCloseOnDate, fxCloseOnOrBefore, loadDailyFxCloses, type FxCloseReading } from "../../market-data/fx-closes";
 import { zonedDateTimeParts } from "../../utils/zoned-date-time";
@@ -3820,7 +3820,7 @@ async function registrantUsExchange(market: MarketContext, symbol: string, regis
 
 /** ASX and HKEX announcements as `filings` lists them for a listing that files nothing with the SEC. */
 const ANNOUNCEMENT_COLUMNS = [
-  { key: "date", header: "Released", format: (value: unknown) => typeof value === "string" ? `${value.slice(0, 16).replace("T", " ")} UTC` : "" },
+  { key: "date", header: "Released", format: formatExchangeReleaseDate },
   { key: "headline", header: "Headline", maxWidth: 60 },
   { key: "type", header: "Type", maxWidth: 36 },
   { key: "priceSensitive", header: "Price sensitive", format: (value: unknown) => value === true ? "yes" : "" },
@@ -3835,7 +3835,7 @@ const exchangeAnnouncementsFreshness = (publisher: string) => ({
 
 function announcementRows(payload: ExchangeAnnouncementsPayload, all: boolean) {
   return payload.announcements.filter((item) => all || !isRoutineReturn(item)).map((item) => ({
-    date: item.date,
+    date: exchangeReleaseDate(item),
     headline: item.headline,
     type: item.types.join("; "),
     priceSensitive: item.priceSensitive,
