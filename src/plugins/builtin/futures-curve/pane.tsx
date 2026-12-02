@@ -163,8 +163,8 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   const staleCount = data?.contracts.filter((row) => row.stale).length ?? 0;
   const newest = data ? newestQuote(data.contracts) : null;
   // A past curve is named by the session it holds: a weekend or holiday date shows the session before it.
-  const curves = useMemo(() => data ? futuresCurveSeries(data, { current: colors.positive, settle: colors.text, ghosts: curveGhostColors(colors) }, horizon,
-    requestedDate ? Date.parse(`${requestedDate}T00:00:00Z`) : Date.now(), requestedDate ? data.asOf ?? requestedDate : undefined) : [],
+  const curves = useMemo(() => data ? futuresCurveSeries(data, { current: colors.positive, ghosts: curveGhostColors(colors) }, horizon,
+    requestedDate ? Date.parse(`${requestedDate}T00:00:00Z`) : Date.now()) : [],
   [data, colors, horizon, requestedDate]);
   const changes = useMemo<CurveContractChanges>(() => data ? curveContractChanges(data) : new Map(), [data]);
   // Until the bars first answer there is nothing to say: no reason, only blank cells.
@@ -239,9 +239,15 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   const formatValue = useCallback((value: number) => curvePrice(value, root), [root]);
   const formatChange = useCallback((value: number) => curveChangeText(value, root), [root]);
   const unit = data ? curveUnitLabel(data) : null;
-  const caption = `${sentenceCase(unit ?? "price")} by contract month`;
-  // The strip keeps the curve's shape and the selected contract in one row.
-  const strip = curveTab ? curveStrip(curves, formatValue, { caption: "Price", selectedPointId: selectedId }) : null;
+  const primary = curves[0];
+  const plotted = curves.filter((series) => series.chartVisible !== false && series.points.some((point) => point.value != null));
+  const plotBasis = primary?.label;
+  const caption = plotted.length === 1 && plotted[0] === primary && plotBasis
+    ? `${plotBasis}${unit ? ` · ${unit}` : ""}` : `${sentenceCase(unit ?? "price")} by contract month`;
+  // The strip keeps the settlement curve's shape and the selected contract in one row.
+  const strip = curveTab && primary?.style === "line" ? curveStrip(curves, formatValue, {
+    caption: plotBasis, selectedPointId: selectedId,
+  }) : null;
   // Delayed contract quotes move all session; the curve follows them once a
   // minute while Globex trades and on the research cadence otherwise. A
   // settlement curve changes once a day.
@@ -304,7 +310,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     ] : [],
   });
   const tableChromeRows = chartTableChromeRows(columns, width);
-  const chart = strip ? {
+  const chart = curveTab && plotted.length ? {
     render: (size: { width: number; height: number }) => <CurveSurface series={curves} width={size.width} height={size.height} display="chart"
       caption={caption} xScale="linear" formatValue={formatValue} formatChange={formatChange}
       formatAxisValue={(value, domain) => curveAxisPrice(value, domain, root)} valueGrid={curveAxisGrid(root)}

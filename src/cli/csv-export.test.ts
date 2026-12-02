@@ -4,8 +4,32 @@ import { captureConsole } from "../test-support/console";
 import { DEFAULT_CLI_OPTIONS } from "./options";
 import { portableCsv } from "./csv-export";
 import { printCliResult, takeCliFileExport } from "./result";
+import { exportTextTable } from "./report-tables";
+import { createTestQuote } from "../test-support/data-provider";
+import { futuresContractByCode } from "../market-data/futures-board";
+import { renderFuturesCell, type FuturesColumn } from "../plugins/builtin/futures/table";
 
 afterEach(() => setCsvDecimal("dot"));
+
+test("rendered futures prices export figures, flags and units independently of the display", () => {
+  const columns = [{ id: "price", label: "PRICE" }, { id: "priceKind", label: "PRICE FLAG" }, { id: "change", label: "CHG" }]
+    .map((column) => ({ ...column, width: 18 }) as FuturesColumn);
+  const rows = [
+    { code: "ZC", currency: "USX", price: 538.5, change: 0.25, futuresPriceKind: "last-trade" as const },
+    { code: "ZN", currency: "USD", price: 105.828125, change: -0.015625, futuresPriceKind: "settlement" as const },
+  ].map(({ code, ...fields }) => {
+    const contract = futuresContractByCode(code)!;
+    const quotes = new Map([[contract.symbol, { quote: createTestQuote(fields), loading: false, error: null, stale: false }]]);
+    return columns.map((column) => {
+      const { text, value, reportValueUnit } = renderFuturesCell({ type: "row", contract }, column, quotes);
+      return { text, value: typeof value === "number" ? value : undefined, unit: reportValueUnit };
+    });
+  });
+  expect(rows[1]![2]!.value).toBe(-0.015625);
+  const table = exportTextTable("Futures", columns.map((column) => column.label), rows);
+  setCsvDecimal("comma");
+  expect(serializeCsv([table.columns, ...table.rows])).toBe("PRICE;PRICE unit;PRICE FLAG;CHG;CHG unit\n538,5;c;T;0,25;c\n105,828125;% of par;S;-0,015625;% of par");
+});
 
 test("one rectangular CSV preserves columns, heterogeneous sections and quoted data line breaks", () => {
   const csv = portableCsv('# section: Trades\nTime,Price\n10:00,100\n\n# section: Details\nMetric,Value\nNote,"line one\n\nline two, with ""quotes"""\n\n# note: Listing the first 100 of 123 trades.');

@@ -27,6 +27,7 @@ export type FuturesColumnId =
   | "code"
   | "name"
   | "price"
+  | "priceKind"
   | "unit"
   | "change"
   | "changePercent"
@@ -369,6 +370,8 @@ function getSortValue(
       return futuresContractName(contract, quote);
     case "price":
       return quote?.price ?? null;
+    case "priceKind":
+      return null;
     case "change":
       return quote?.change ?? null;
     case "changePercent":

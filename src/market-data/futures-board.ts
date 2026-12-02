@@ -65,6 +65,12 @@ export function tickDecimals(tick: number): number {
   return tick.toFixed(10).replace(/0+$/, "").split(".")[1]?.length ?? 0;
 }
 
+const TREASURY_TICKS: Readonly<Record<string, number>> = { ZT: 1 / 256, ZF: 1 / 128, ZN: 1 / 64, ZB: 1 / 32, UB: 1 / 32 };
+
+export function treasuryFuturesTick(root: string): number | undefined {
+  return TREASURY_TICKS[root];
+}
+
 /**
  * Front-month continuous contracts, every one confirmed to resolve through the
  * market backend. `DX=F` is unavailable, and the dollar
