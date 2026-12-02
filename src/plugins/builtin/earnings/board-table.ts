@@ -38,7 +38,7 @@ const ALL_COLUMNS: BoardColumn[] = [
   { id: "analysts", label: "ESTS", width: 4, align: "right" },
   // A report out without its actual yet says it is pending.
   { id: "epsActual", label: "EPS ACT", width: 7, align: "right", mayBeBlank: true },
-  { id: "basis", label: "BASIS", width: 5, align: "left", mayBeBlank: true },
+  { id: "basis", label: "BASIS", width: 6, align: "left", mayBeBlank: true },
   { id: "epsSurprise", label: "EPS SURP", width: 8, align: "right", mayBeBlank: true },
   { id: "revenueEstimate", label: "SALES EST", width: 9, align: "right" },
   { id: "cap", label: "MKT CAP", width: 8, align: "right" },

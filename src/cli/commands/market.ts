@@ -1296,7 +1296,9 @@ function earningsRows(events: ResolvedEarningsEvent[]) {
     ...(event.surprise == null ? {} : { surprise: event.surprise }),
     ...(event.surpriseNotMeaningful ? { surpriseNotMeaningful: event.surpriseNotMeaningful } : {}),
     revenueEstimate: event.revenueEstimate,
-    ...(event.streetEps ? { epsBasis: event.epsBasis, streetEps: event.streetEps, gaapEps: event.gaapEps } : {}),
+    epsBasis: event.epsBasis,
+    ...(event.streetEps ? { streetEps: event.streetEps } : {}),
+    ...(event.gaapEps != null ? { gaapEps: event.gaapEps } : {}),
     revenueActual: event.revenueActual,
   }));
 }

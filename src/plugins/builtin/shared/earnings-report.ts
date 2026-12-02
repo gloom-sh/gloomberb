@@ -10,7 +10,7 @@ import { growthRate, isNotMeaningful, type NotMeaningful } from "../../../utils/
  * from naming it differently.
  */
 
-const BASES: ReadonlySet<string> = new Set<EarningsEpsBasis>(["gaap", "adjusted", "company-adjusted"]);
+const BASES: ReadonlySet<string> = new Set<EarningsEpsBasis>(["gaap", "adjusted", "company-adjusted", "street"]);
 const STATUSES: ReadonlySet<string> = new Set<EarningsDateStatus>(["reported", "confirmed", "projected"]);
 
 /** A server value read defensively: anything unrecognised is an unknown basis. */
@@ -27,11 +27,11 @@ export function dateStatusFromEstimateFlag(isDateEstimate: boolean | null | unde
   return isDateEstimate === true ? "projected" : isDateEstimate === false ? "confirmed" : null;
 }
 
-export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "unknown";
+export type EpsBasisName = "GAAP" | "adjusted" | "company-adjusted" | "street" | "unknown";
 
 /** What the basis names mean, in every report's metadata. */
-export const EPS_BASIS_NOTE = "GAAP: diluted statement EPS. Company-adjusted (coAdj): diluted EPS as the company defines it. A separately identified street actual includes stock compensation. An actual's basis does not establish the estimate's basis. Comparisons use only a release actual identified as being on the basis of the estimate served with it.";
-export const EPS_BASIS_UNCONFIRMED = "EPS basis unconfirmed";
+export const EPS_BASIS_NOTE = "GAAP: diluted statement EPS. Company-adjusted (coAdj): diluted EPS as the company defines it. Street: a separately sourced actual that is not verified as either company figure. An actual's basis does not establish the estimate's basis. Comparisons use only a release actual identified as being on the basis of the estimate served with it.";
+export const EPS_BASIS_UNCONFIRMED = "EPS comparison unconfirmed";
 /** Why a reported quarter's surprise is blank beside both figures (EPS_BASIS_NOTE's last rule, in a pane's words). */
 export const SURPRISE_BASIS_NOTE = "SURPRISE is blank where the reported EPS is not confirmed to be on the same basis (GAAP or company-adjusted) as the estimate beside it.";
 
@@ -50,7 +50,8 @@ export function unconfirmedAdjustedEps(row: EpsComparisonRow): boolean {
 }
 
 export function displayEarningsEpsBasis(row: EpsComparisonRow): EarningsEpsBasis | null {
-  return unconfirmedAdjustedEps(row) ? null : earningsEpsBasis(row.epsBasis);
+  const basis = earningsEpsBasis(row.epsBasis);
+  return unconfirmedAdjustedEps(row) || (row.epsActual != null && !basis && row.epsActualSource === "calendar") ? "street" : basis;
 }
 
 /** A provisional release actual with a known basis was selected upstream against this report's own consensus. */
@@ -124,7 +125,7 @@ export const PROVISIONAL_NOTE = "A provisional EPS (or sales) figure is the comp
 
 /** The basis in a table cell or a detail line. */
 export function epsBasisShort(basis: EarningsEpsBasis | null): string {
-  return basis === "company-adjusted" ? "coAdj" : basis === "gaap" ? "GAAP" : basis === "adjusted" ? "adj" : "?";
+  return basis === "company-adjusted" ? "coAdj" : basis === "gaap" ? "GAAP" : basis === "adjusted" ? "adj" : basis === "street" ? "street" : "?";
 }
 
 /**
@@ -132,13 +133,13 @@ export function epsBasisShort(basis: EarningsEpsBasis | null): string {
  * unknown one is left out of the detail, along with any beat; the row's
  * `epsBasis`, its drilldown and ERN's column still say it.
  */
-const BASIS_TEXT: Record<EpsBasisName, string> = { GAAP: "GAAP", adjusted: "adj", "company-adjusted": "company-adjusted diluted", unknown: "" };
+const BASIS_TEXT: Record<EpsBasisName, string> = { GAAP: "GAAP", adjusted: "adj", "company-adjusted": "company-adjusted diluted", street: "street", unknown: "" };
 
 type EarningsRecord = CorporateActionsData["earnings"][number];
 
 export function earningsActionForReport(row: EarningsRecord): EarningsRecord & { epsComparisonUnconfirmed?: true; surpriseNotMeaningful?: true } {
   const { difference: _difference, surprisePercent: _surprise, ...inputs } = row;
-  if (unconfirmedAdjustedEps(row)) return { ...inputs, epsBasis: null, epsComparisonUnconfirmed: true };
+  if (displayEarningsEpsBasis(row) === "street") return { ...inputs, epsBasis: "street", epsComparisonUnconfirmed: true };
   const comparison = reportedEpsComparison(row);
   if (!comparison) return inputs;
   return { ...inputs, difference: comparison.difference,
@@ -158,7 +159,7 @@ export function earningsDetailParts(earning: EarningsRecord & Pick<EpsComparison
     return [status === "reported" ? (actualPending(earning) ? ACTUAL_PENDING : null) : status, earning.epsAnalysts != null ? `${earning.epsAnalysts} analysts` : null,
       earningsEpsBasis(earning.epsBasis) === "adjusted" ? BASIS_TEXT.adjusted : null].filter((part): part is string => !!part);
   }
-  const basis = unconfirmedAdjustedEps(earning) ? EPS_BASIS_UNCONFIRMED : BASIS_TEXT[epsBasisName(earningsEpsBasis(earning.epsBasis))];
+  const basis = BASIS_TEXT[epsBasisName(displayEarningsEpsBasis(earning))];
   const comparison = reportedEpsComparison(earning);
   return [basis, isProvisionalActual(earning) ? "provisional" : null,
     lacksConsensus(earning) ? NO_CONSENSUS
