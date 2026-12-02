@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../utils/format";
 import type { PerpBoardPayload, PerpBoardRow, PerpDepthRow, PerpLiquidationMarket, PerpLiquidationPrint, PerpLiquidationsPayload } from "../../../api-client/perps";
 import type { HeadlessBundleResult, HeadlessBundleSection, HeadlessPaneColumn, HeadlessPaneContext, HeadlessPaneLoadArgs, HeadlessPaneRow } from "../../../types/headless";
 import type { HeadlessPaneDefinition } from "../../../types/plugin";
-import { DEPTH_COLUMN_IDS, depthBandTotals, depthCellText, depthColumnLabel, depthFloorBands, depthFreshness, depthStaleNote, downStreams, LIQUIDATION_COLUMN_IDS, liquidationCellText, liquidationColumnLabel, liquidationFreshness,
+import { DEPTH_COLUMN_IDS, depthBandTotals, depthBookReach, depthCellText, depthColumnLabel, depthFloorBands, depthFreshness, depthStaleNote, downStreams, LIQUIDATION_COLUMN_IDS, liquidationCellText, liquidationColumnLabel, liquidationFreshness,
   PRINT_COLUMN_IDS, printCellText, printColumnLabel, type DepthColumnId, type LiquidationColumnId, type PrintColumnId } from "./cascade";
 import { boardSearchText, fetchPerpSelection, fetchPerpsBoard, fetchPerpsCompare, fetchPerpsDepth, fetchPerpsHistory, fetchPerpsLiquidations, fetchPerpsRankings, marketQuery, nearestPerpMarkets } from "./client";
 import { perpFreshness } from "./freshness";
@@ -88,13 +88,17 @@ const printTextColumns = (base: string) => PRINT_COLUMN_IDS.map((id: PrintColumn
 const DEPTH_TEXT_COLUMNS = DEPTH_COLUMN_IDS.map((id: DepthColumnId) => cascadeColumn(id, depthColumnLabel(id), (row) => depthCellText(row as unknown as PerpDepthRow, id)));
 /**
  * Depth rows as an export cites each one apart: its venue (`source`), its contract (`symbol_or_series`) and its own
- * observed time (`as_of`), never the venues' list and the newest book's time. Each band stays a number; the bands
- * a book ends inside, which the text marks ≥, are named in a column of their own.
+ * observed time (`as_of`), never the venues' list and the newest book's time. Every figure is the row's own, never the
+ * text drawn from it: Mid and each band a number, Book reach % the shorter side's reach as a percent of mid (as the
+ * text shows it), Observed UTC the instant. Whether the book is stale, and the bands it ends inside (which the text
+ * marks ≥), are columns of their own under plain field names.
  */
-const DEPTH_BANDS_AT_LEAST = "Bands at least (≥)";
 const DEPTH_EXPORT_COLUMNS: HeadlessPaneColumn[] = [
-  ...DEPTH_COLUMN_IDS.map((id) => /^(bid|ask)/.test(id) ? { key: id, header: depthColumnLabel(id), align: "right" as const } : DEPTH_TEXT_COLUMNS[DEPTH_COLUMN_IDS.indexOf(id)]!),
-  { key: "floorBands", header: DEPTH_BANDS_AT_LEAST },
+  ...DEPTH_COLUMN_IDS.map((id): HeadlessPaneColumn => id === "venue" || id === "symbol" ? DEPTH_TEXT_COLUMNS[DEPTH_COLUMN_IDS.indexOf(id)]!
+    : id === "observedAt" ? { key: id, header: depthColumnLabel(id) }
+      : { key: id === "reach" ? "bookReachPercent" : id, header: depthColumnLabel(id), align: "right" }),
+  { key: "stale", header: "stale", literalHeader: true },
+  { key: "floorBands", header: "bands_at_least", literalHeader: true },
 ];
 /** The venue a market identity names first (`binance:BTCUSDT`), as a row of several venues' markets cites it. */
 const marketVenue = (marketId: unknown) => typeof marketId === "string" && marketId.includes(":") ? venueName(marketId.split(":")[0]!) : null;
@@ -340,7 +344,8 @@ async function loadPerpTab(args: HeadlessPaneLoadArgs, ctx: HeadlessPaneContext)
       formatted: `${band.floor ? "≥" : ""}${compact(band.bids + band.asks)} USD (bids ${compact(band.bids)} · asks ${compact(band.asks)}, ${band.books} ${band.books === 1 ? "book" : "books"})` }));
     return { sections: [...bands.length ? [{ title: "Band totals", entries: bands }] : [],
       { title: "Order books", columns: DEPTH_EXPORT_COLUMNS, textColumns: DEPTH_TEXT_COLUMNS,
-        rows: data.rows.map((row) => ({ ...row, venueName: venueName(row.venue), floorBands: depthFloorBands(row).join("; ") })), ...VENUE_ROW_KEYS, rowAsOfKey: "observedAt" },
+        rows: data.rows.map((row) => ({ ...row, venueName: venueName(row.venue), bookReachPercent: depthBookReach(row) * 100,
+          floorBands: depthFloorBands(row).join("; ") })), ...VENUE_ROW_KEYS, rowAsOfKey: "observedAt" },
       { title: "Hourly depth", columns: DEPTH_HISTORY_COLUMNS, rows: data.history.map((row) => ({ ...row, venueName: marketVenue(row.marketId) })),
         ...VENUE_ROW_KEYS, rowAsOfKey: "observedAt", ...lockedTable(data.locked) }],
       complete: !data.locked && data.status === "ok" && !staleNote, notes: [...staleNote ? [staleNote] : [], ...data.notes],

@@ -177,8 +177,8 @@ export const depthColumnLabel = (id: DepthColumnId) => DEPTH_COLUMNS[id].label;
 const bandFraction = (id: string) => DEPTH_BANDS.find((band) => id.endsWith(band.key))!.fraction;
 const isFloor = (row: Pick<PerpDepthSnapshot, "bidReach" | "askReach">, id: `${"bid" | "ask"}${BandKey}`) =>
   bandFraction(id) > (id.startsWith("bid") ? row.bidReach : row.askReach) + 1e-9;
-/** How far the shorter side of the returned book reaches from mid. */
-const bookReach = (row: Pick<PerpDepthSnapshot, "bidReach" | "askReach">) => Math.min(row.bidReach, row.askReach);
+/** How far the shorter side of the returned book reaches from mid, as a fraction of mid. */
+export const depthBookReach = (row: Pick<PerpDepthSnapshot, "bidReach" | "askReach">) => Math.min(row.bidReach, row.askReach);
 /**
  * The bands of a book that hold at least what they show (≥), named as their columns are (`Bid 0.5% USD`): an export
  * keeps each band a number and says beside it which are floors. Empty when the book reaches past every band.
@@ -191,7 +191,7 @@ export function depthCellText(row: PerpDepthRow, id: DepthColumnId): string {
   if (id === "venue") return venueName(row.venue);
   if (id === "symbol") return row.symbol;
   if (id === "mid") return price(row.mid);
-  if (id === "reach") return `${(bookReach(row) * 100).toFixed(2)}%`;
+  if (id === "reach") return `${(depthBookReach(row) * 100).toFixed(2)}%`;
   // A book not read for 2.5 hours says so, since the band totals leave it out.
   if (id === "observedAt") return `${stamp(row.observedAt)}${row.stale ? " stale" : ""}`;
   return `${isFloor(row, id) ? "≥" : ""}${usd(row[id])}`;
@@ -201,7 +201,7 @@ export function depthCell(row: PerpDepthRow, id: DepthColumnId, colors: Colors):
   if (id === "venue") return { text, color: row.stale ? colors.textDim : colors.textBright };
   if (id === "symbol") return { text, color: colors.textMuted };
   if (id === "mid") return { text, value: row.mid };
-  if (id === "reach") return { text, value: bookReach(row) * 100, color: colors.textMuted };
+  if (id === "reach") return { text, value: depthBookReach(row) * 100, color: colors.textMuted };
   if (id === "observedAt") return { text, value: row.observedAt, color: row.stale ? colors.textMuted : colors.textDim };
   return { text, value: row[id], color: row.stale ? colors.textMuted : id.startsWith("bid") ? colors.positive : colors.negative };
 }

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { PerpDepthPayload, PerpLiquidationsPayload } from "../../../api-client/perps";
 import type { HeadlessPaneContext } from "../../../types/headless";
 import { createTestDataProvider } from "../../../test-support/data-provider";
+import { exportRowsTable } from "../../../cli/report-tables";
 import { perpsHeadless } from "./headless";
 
 const book = (venue: string, symbol: string, observedAt: string, reach: number) => ({
@@ -30,6 +31,15 @@ test("each depth and liquidation row cites its own venue and time, and a book's 
   expect(books.rows?.map((row) => [row.venueName, row.observedAt, row.bid2, row.floorBands])).toEqual([
     ["Binance", "2026-12-01T20:15:00.000Z", 30e6, "Bid 2% USD"],
     ["Hyperliquid", "2026-12-01T20:21:00.000Z", 30e6, ""],
+  ]);
+  // The export writes each figure, not the text drawn from it: Mid, the bands and the book's reach (its shorter side, a
+  // percent of mid) as numbers and the observed time as an instant, with staleness and the floor bands under field names.
+  const table = exportRowsTable("Order books", books.columns as never, books.rows as never);
+  const cells = table.rows.map((row) => Object.fromEntries(table.columns.map((column, index) => [column, row[index]])));
+  expect(table.columns).toContain("bands_at_least");
+  expect(cells.map((row) => [row.Mid, row["Bid 2% USD"], row["Book reach %"], row["Observed UTC"], row.stale, row.bands_at_least])).toEqual([
+    [86_000, 30e6, 1.2, "2026-12-01T20:15:00.000Z", "false", "Bid 2% USD"],
+    [86_000, 30e6, 5, "2026-12-01T20:21:00.000Z", "false", ""],
   ]);
   const sections = (await load("liquidations")).sections;
   expect(sections.find((section) => section.title === "By contract")).toMatchObject({ rowSourceKey: "venueName", rowAsOfKey: "lastEventAt", rows: [{ venueName: "OKX" }] });
