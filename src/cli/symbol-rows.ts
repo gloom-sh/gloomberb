@@ -20,7 +20,7 @@ import { isUsSymbolVenue, LOOKUP_TIMEOUT_MS, movedAwayChange, tickerChangeLine, 
 import { isVenueAbroad } from "../tickers/listing-fate";
 import { serviceMarkedOtherListing } from "../tickers/company-name-listing";
 import { companyNameCase, sameCompany, shortCompanyName } from "../tickers/company-name";
-import { tickerHasListingSuffix } from "../sources/listing-symbols";
+import { listingSuffixCandidate, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { canonicalExchange, exchangeLabel, isUsListingExchange, parsePublicTickerKey, resolveExchangeTimeZone, storedKeyListing } from "../utils/exchanges";
 import { resolveTickerInstrumentKind } from "../tickers/instrument-kind";
 import { futuresGenericListing, parseFuturesGeneric } from "../utils/futures-generic";
@@ -387,13 +387,21 @@ const MAIN_VENUE_SHARE = 0.1;
 /**
  * The rows of an add that landed outside the venues most of the list is on: a
  * London and Tokyo book's BP on NYSE and NTT on Warsaw, which a bare symbol
- * or a name can land on. Null for a short list, or one with no row off them.
+ * or a name can land on. A symbol typed with its venue (DANGCEM:NGX) went
+ * where it was asked to. Null for a short list, or one with no row off them.
  */
 function offVenueRows(rows: readonly SymbolRow[]): { main: string[]; rows: SymbolRow[] } | null {
   const { main, landed } = mainVenues(rows);
   if (landed.length < MAIN_VENUES_FROM) return null;
-  const off = landed.filter((row) => !main.includes(rowMarket(row)));
+  const off = landed.filter((row) => !main.includes(rowMarket(row)) && !typedWithItsVenue(row));
   return main.length > 0 && off.length > 0 ? { main, rows: off } : null;
+}
+
+/** Whether a row was typed with the venue it landed on (DANGCEM:NGX, DANGCEM.LG): asked for there, not landed there. */
+function typedWithItsVenue(row: SymbolRow): boolean {
+  const typed = symbolInputKey(row.input);
+  const venue = parsePublicTickerKey(typed).exchange || listingSuffixCandidate(typed)?.exchange;
+  return !!venue && rowMarket({ ...row, exchange: venue }) === rowMarket(row);
 }
 
 /** A pair or a coin has no venue to be off; the US exchanges are one market. */

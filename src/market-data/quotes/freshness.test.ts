@@ -666,3 +666,22 @@ describe("an index's verified close", () => {
     expect(verified(vix({ symbol: "AAPL", instrumentType: "EQUITY", listingExchangeName: "NASDAQ", exchangeName: "NASDAQ" }))).toBe(false);
   });
 });
+
+test("a share's latest close on a venue the service states no session for reads CLOSED, while a print before the close or a session since stays stale", () => {
+  // `quote DANGCEM:NGX` at 02:43 Lagos on Wed 2 Dec 2026: Tuesday's 14:30 close, served stale with no market state.
+  const { marketState: _state, ...served } = quote({
+    symbol: "DANGCEM", price: 1323, currency: "NGN", listingExchangeName: "NGX", exchangeName: "NGX", instrumentType: "EQUITY",
+    changeSessionDate: "2026-12-01", lastUpdated: Date.parse("2026-12-01T13:30:00Z"), stale: true,
+  });
+  const night = Date.parse("2026-12-02T01:43:00Z");
+  const placed = withVerifiedIndexClose(served, night);
+  expect([placed.stale, placed.marketState, isQuoteStaleForCurrentSession(placed, night), quoteSessionLabel(placed, night)])
+    .toEqual([undefined, "CLOSED", false, "CLOSED"]);
+  const stale = (value: Quote, now = night) => withVerifiedIndexClose(value, now).stale === true;
+  // A feed that stopped at noon, Wednesday's session running or closed since, a venue of unknown hours, a stated state.
+  expect(stale({ ...served, lastUpdated: Date.parse("2026-12-01T11:00:00Z") })).toBe(true);
+  expect(stale(served, Date.parse("2026-12-02T10:00:00Z"))).toBe(true);
+  expect(stale(served, Date.parse("2026-12-03T01:00:00Z"))).toBe(true);
+  expect(stale({ ...served, listingExchangeName: "ZSE", exchangeName: "ZSE" })).toBe(true);
+  expect(stale({ ...served, marketState: "REGULAR" })).toBe(true);
+});

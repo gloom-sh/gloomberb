@@ -11,7 +11,7 @@ import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connec
 import { ApiRequestError, markAskedTwice } from "../api-client/errors";
 import { createProviderMiss, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../sources/provider-errors";
 import { ListingChoiceError, resolveCliTicker, resolveTickerForCli, resolveTickersForCli } from "./ticker-resolution";
-import { addSymbols, failedReason, failedRow } from "./symbol-rows";
+import { addSymbols, failedReason, failedRow, summarizeSymbolRows, type SymbolRow } from "./symbol-rows";
 import { resetBoardCoins } from "./board-coins";
 import { listLookups, RequestAllowance } from "../tickers/batched-lookups";
 
@@ -283,6 +283,20 @@ test("a signed-out list asks a query its batch found nothing for alone after tha
   // The list allowance is spent: the next batch waits out the window and the trip's margin, told before it starts.
   await lookups.searchBatch!(["YYYY"]);
   expect(waits).toEqual([61_000]);
+});
+
+test("an add names the rows a bare symbol landed off the list's main venues, never one typed with the venue it went to", () => {
+  // A US and London paste's DANGCEM:NGX and DANGCEM.LG were named as "landed outside the list's main venues".
+  const row = (input: string, symbol: string, exchange: string): SymbolRow => ({
+    input, status: "added", listing: `${symbol}:${exchange}`, symbol, exchange, name: null, message: null, notes: null, hint: null,
+  });
+  const rows = [
+    ...["AAPL", "MSFT", "NVDA", "AMZN", "META", "GOOG", "JPM", "XOM", "KO", "PEP", "WMT", "V", "MA", "HD", "CVX", "PG"]
+      .map((symbol) => row(symbol, symbol, "NASDAQ")),
+    ...["SHEL", "BP", "HSBA", "AZN"].map((symbol) => row(`${symbol}:LSE`, symbol, "LSE")),
+    row("DANGCEM:NGX", "DANGCEM", "NGX"), row("MTNN.LG", "MTNN", "NGX"), row("SAP", "SAP", "XETRA"),
+  ];
+  expect(summarizeSymbolRows(rows, "add", 0)).toBe("23 added; 1 landed outside the list's main venues (US, LSE): SAP as SAP:XETRA.");
 });
 
 test("a list of US terminal codes asks its searches and changes in the first batches, not a small request per code", async () => {

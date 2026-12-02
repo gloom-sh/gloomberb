@@ -6,7 +6,9 @@ import { getPublishedUsEquityCalendarYears, getPublishedUsEquitySession } from "
 import { quoteFutureToleranceMs } from "./clock";
 import {
   activeUsExtendedHoursSession,
+  closingPriceTime,
   delayedFeedLagMs,
+  hasRegularCloseHour,
   isAlwaysOpenExchange,
   isRegularSessionTime,
   isTimestampStaleForExchangeSession,
@@ -220,14 +222,45 @@ export function indexSessionToVerifiedClose(quote: Quote, now = Date.now()): Quo
 }
 
 /**
- * The quote without the service's stale flag when its print is a verified
- * index close (isVerifiedIndexSessionClose): the session's own close, which
- * no later print can replace until the next session. Any other quote as it is.
+ * The quote without the service's stale flag when its print is a close the
+ * service could not place: a verified index close (isVerifiedIndexSessionClose)
+ * or a share's latest close on a venue the service states no session for
+ * (isUnplacedVenueClose), which then reads CLOSED. Either is the session's own
+ * close, which no later print can replace until the next session. Any other
+ * quote as it is.
  */
 export function withVerifiedIndexClose<Q extends Quote>(quote: Q, now = Date.now()): Q {
-  if (quote.stale !== true || !isVerifiedIndexSessionClose(quote, now)) return quote;
+  if (quote.stale !== true) return quote;
+  if (isUnplacedVenueClose(quote, now)) {
+    const { stale: _stale, ...placed } = quote;
+    return { ...placed, marketState: "CLOSED" } as Q;
+  }
+  if (!isVerifiedIndexSessionClose(quote, now)) return quote;
   const { stale: _stale, ...verified } = quote;
   return verified as Q;
+}
+
+/**
+ * Whether a share's print the service served stale with no market state is
+ * its venue's latest close by the venue's own hours: stamped on the day of the
+ * latest regular session, at or after its closing price was set, with no
+ * session running now. The service states a session only for venues it keeps
+ * hours for; at 02:00 Lagos on Wed 2 Dec 2026 it served DANGCEM:NGX's Tue 1 Dec
+ * 14:30 close stale, with none. Such a print reads as the close (CLOSED), as
+ * any venue's does. A print before the close (a feed that stopped in the
+ * session), a session since, a venue without known open and close hours, a US
+ * listing (its extended sessions follow the close), an index, a future, a coin
+ * and FX stay as served.
+ */
+function isUnplacedVenueClose(quote: Quote, now: number): boolean {
+  if (quote.marketState || (quote.instrumentType !== "EQUITY" && quote.instrumentType !== "ETF")) return false;
+  if (!hasValidQuoteObservationTime(quote, now) || quote.lastUpdated > now) return false;
+  const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
+  if (!venue || isAlwaysOpenExchange(venue) || isUsListingExchange(venue) || !hasRegularCloseHour(venue)) return false;
+  if (isRegularSessionTime(venue, now) !== false) return false;
+  const latest = latestRegularSessionClose(venue, now);
+  return !!latest && zonedDateKey(quote.lastUpdated, latest.timeZone) === latest.date
+    && quote.lastUpdated >= closingPriceTime(venue, latest.close);
 }
 
 /** Spot FX: its week is in `fx-market-hours`, not a session calendar. */

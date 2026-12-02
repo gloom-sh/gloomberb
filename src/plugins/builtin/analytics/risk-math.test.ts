@@ -13,6 +13,7 @@ import {
 import type { DatedReturn } from "../../../portfolio/return-metrics";
 import { fetchPortfolioRiskMarket, RISK_FACTOR_INSTRUMENTS } from "./risk-client";
 import { isVenueTradingDay } from "../../../market-data/market/freshness";
+import { accountFxPair, riskConversion } from "./risk-fx";
 function returns(length = 140): DatedReturn[] {
   const start = Date.parse("2025-01-01");
   return Array.from({ length }, (_, index) => ({
@@ -178,4 +179,10 @@ test("each factor proxy's closes are read on the venue its quote names, so a fun
   // The table's id stays, which the model finds the proxy by; HYG's closes came from Nasdaq.
   expect(market.histories.find((row) => row.instrument.symbol === "HYG")!.instrument.exchange).toBe("ARCA");
   expect(asked).toContain("HYG:NASDAQ");
+});
+
+test("a naira holding or account converts through USD/NGN's daily closes", () => {
+  // fn PORT read "no daily FX pair for this currency" for DANGCEM:NGX and naira cash, though USDNGN=X has daily closes.
+  expect(riskConversion("NGN")?.leg).toEqual({ currency: "NGN", instrument: { symbol: "NGN=X", exchange: "" }, invert: true });
+  expect(accountFxPair("NGN")).toBe("USD/NGN");
 });

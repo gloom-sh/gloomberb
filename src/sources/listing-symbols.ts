@@ -30,6 +30,8 @@ const EXCHANGE_SUFFIX_MAP: Record<string, string> = {
   EGX: ".CA",
   // The Pakistan Stock Exchange (OGDC.KA, Karachi).
   PSX: ".KA",
+  // The Nigerian Exchange (DANGCEM.LG, Lagos).
+  NGX: ".LG",
 };
 
 const EXCHANGE_FALLBACKS: Record<string, string[]> = {
