@@ -24,6 +24,7 @@ export type AccountFieldKey =
   | "chatEmailNotificationsEnabled"
   | "emailAlertsOffAction"
   | "upgradeAction"
+  | "manageBillingAction"
   | "yearlyPlanAction"
   | "yearlyPlanDismissAction"
   | "cancelTrialAction"
@@ -115,7 +116,7 @@ export function emptyToNull(value: string): string | null {
 }
 
 export function formatPlan(plan: AccountProfile["plan"] | null | undefined): string {
-  return plan === "pro" ? t("Pro") : t("Free");
+  return plan === "pro" ? t("Pro") : plan === "plus" ? t("Plus") : t("Free");
 }
 
 export function countPortfolioHoldings(tickers: ReadonlyMap<string, TickerRecord>): Record<string, number> {

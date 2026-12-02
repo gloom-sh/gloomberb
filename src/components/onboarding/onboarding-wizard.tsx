@@ -371,14 +371,14 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   /** Back and Esc: to the step the user came from, never one that is done for good. */
   const goBack = useCallback(() => {
     if (finishingRef.current || isBrokerCommitting) return;
-    const back = previousOnboardingStage(progress, visitedRef.current, { pro: planAccess.hasProAccess });
+    const back = previousOnboardingStage(progress, visitedRef.current, { pro: planAccess.hasLiveAccess });
     if (!back) return;
     visitedRef.current = back.visited;
     backTargetRef.current = back.stage;
     setEditingField(false);
     if (back.stage === "portfolio") setPortfolioSub("positions");
     saveProgressInBackground({ stage: back.stage });
-  }, [isBrokerCommitting, planAccess.hasProAccess, progress, saveProgressInBackground]);
+  }, [isBrokerCommitting, planAccess.hasLiveAccess, progress, saveProgressInBackground]);
 
   const sectionAvailability: Partial<Record<OnboardingSectionId, boolean>> = {
     portfolio: !isBrokerCommitting && !workspaceBuilt,
@@ -799,12 +799,13 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
 
   if (stage === "upgrade") {
     const proCopy = proStepCopy(offer);
-    const primaryLabel = planAccess.hasProAccess ? t("Continue with Pro") : proCopy.confirmLabel;
+    const onPlus = planAccess.tier === "plus";
+    const primaryLabel = planAccess.hasLiveAccess ? onPlus ? t("Continue with Plus") : t("Continue with Pro") : proCopy.confirmLabel;
     const price = formatCloudPrice(pricing, billingInterval);
     const monthsFree = monthsFreeYearly(pricing);
     const yearlyLabel = monthsFree > 0 ? tf("Yearly, {months} months free", { months: monthsFree }) : t("Yearly");
     const priceNote = billingInterval === "year" && monthsFree > 0 ? tf("{months} months free", { months: monthsFree }) : null;
-    const proNote = planAccess.hasProAccess
+    const proNote = planAccess.hasLiveAccess
       ? t("This account already has real-time Cloud data.")
       : proCopy.note;
     // Ranked: the data itself first, then what reads it.
@@ -823,10 +824,10 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       rows: card.height - TERMINAL_CARD_INSET.rows,
       columns: card.width - TERMINAL_CARD_INSET.columns,
       note: proNote,
-      interval: !planAccess.hasProAccess,
+      interval: !planAccess.hasLiveAccess,
       error: persistenceError,
       actions: [
-        ...(planAccess.hasProAccess ? [] : [terminalButtonColumns({ label: "Keep Free for now", shortcut: KEEP_FREE_KEY })]),
+        ...(planAccess.hasLiveAccess ? [] : [terminalButtonColumns({ label: "Keep Free for now", shortcut: KEEP_FREE_KEY })]),
         terminalButtonColumns({ label: primaryLabel, shortcut: CONTINUE_KEY }),
       ],
       descriptions: features.map((feature) => feature.description),
@@ -837,13 +838,13 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       active: "pro",
       showDismiss: false,
       step: t("GLOOM CLOUD PRO"),
-      title: planAccess.hasProAccess ? t("Pro is active") : price,
-      titleSuffix: !planAccess.hasProAccess && priceNote ? priceNote : undefined,
+      title: planAccess.hasLiveAccess ? onPlus ? t("Plus is active") : t("Pro is active") : price,
+      titleSuffix: !planAccess.hasLiveAccess && priceNote ? priceNote : undefined,
       description: proNote,
       compact: layout?.compact,
       children: (
         <>
-          {!planAccess.hasProAccess ? (
+          {!planAccess.hasLiveAccess ? (
             <Box flexDirection="row" style={desktop ? { marginTop: 12 } : undefined} paddingTop={desktop || layout?.compact ? undefined : 1}>
               <SegmentedControl
                 options={[
@@ -866,7 +867,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       ),
       actions: (
         <>
-          {!planAccess.hasProAccess ? (
+          {!planAccess.hasLiveAccess ? (
             <OnboardingButton label="Keep Free for now" variant="secondary" shortcut={KEEP_FREE_KEY} onPress={continueFree} />
           ) : null}
           <OnboardingButton label={primaryLabel} variant="primary" shortcut={CONTINUE_KEY} onPress={primaryUpgradeAction} />

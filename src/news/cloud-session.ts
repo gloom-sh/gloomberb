@@ -1,6 +1,6 @@
 import { apiClient } from "../api-client";
 import { cloudDisplayScope } from "../api-client/plan-access";
-import { hasProAccess } from "../api-client/plan-rules";
+import { hasLiveAccess } from "../api-client/plan-rules";
 import type { NewsSessionSignal } from "./aggregator";
 
 export function cloudNewsSnapshotScope(): string | null {
@@ -22,7 +22,7 @@ export const cloudNewsSession: NewsSessionSignal = {
     return [
       apiClient.hasSessionCredential() ? "session" : "none",
       user?.id ?? "",
-      hasProAccess(user) ? "realtime" : "delayed",
+      hasLiveAccess(user) ? "realtime" : "delayed",
     ].join(":");
   },
   subscribe: (listener) => apiClient.subscribeCurrentUser(listener),

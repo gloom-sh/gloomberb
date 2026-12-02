@@ -82,12 +82,12 @@ export function useNewsArticleFooter({
     if (realtime === true && !access.isTrialActive) return [];
     // A story open from before the delay was never held back; the list's delay comes back with the list.
     if (storyPastDelay && !access.isTrialActive) return [];
-    // Held back although the account has Pro (a read that went out before its session): say so, without a pitch.
-    if (feedAccess === "delayed" && access.hasProAccess) {
+    // Held back although the account has real-time news (a read that went out before its session): say so, without a pitch.
+    if (feedAccess === "delayed" && access.hasLiveAccess) {
       return [delayedFooterSegment({ id: "news-access", detail: tf("{delay} delayed", { delay: delayLabel }), delay: delayLabel })];
     }
     return segment ? [segment] : [];
-  }, [access.hasProAccess, access.isTrialActive, delayLabel, feedAccess, language, realtime, segment, storyPastDelay]);
+  }, [access.hasLiveAccess, access.isTrialActive, delayLabel, feedAccess, language, realtime, segment, storyPastDelay]);
   const footerInfo = useMemo(() => [...accessInfo, ...(info ?? [])], [accessInfo, info]);
 
   // The story's header names its source, so the footer keeps to the link.

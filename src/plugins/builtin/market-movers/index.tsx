@@ -153,7 +153,7 @@ function MarketMoversPane({ focused, width, height }: PaneProps) {
       ) : (
         <ScreenerMoversBody
           activeTab={activeTab}
-          hasProAccess={access.hasProAccess}
+          hasLiveAccess={access.hasLiveAccess}
           focused={focused}
           width={width}
           summaryQuotes={summaryQuotes}
@@ -165,9 +165,9 @@ function MarketMoversPane({ focused, width, height }: PaneProps) {
 }
 
 /** Gainers, losers, most active and trending: day screeners with live quotes on the rows. */
-function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQuotes, liveStreaming }: {
+function ScreenerMoversBody({ activeTab, hasLiveAccess, focused, width, summaryQuotes, liveStreaming }: {
   activeTab: ScreenerTabId;
-  hasProAccess: boolean;
+  hasLiveAccess: boolean;
   focused: boolean;
   width: number;
   summaryQuotes: MarketSummaryQuote[];
@@ -270,7 +270,7 @@ function ScreenerMoversBody({ activeTab, hasProAccess, focused, width, summaryQu
     handleRefreshKey(event, reload, { stopPropagation: true })
   ), [reload]);
 
-  const delayed = trending ? !hasProAccess : data?.source === "gloom";
+  const delayed = trending ? !hasLiveAccess : data?.source === "gloom";
   const quoteDelay = useListDelayFooter(delayed ? CLOUD_QUOTE_DELAY_MINUTES : null, "movers-delay");
   const stale = data && savedAt == null && (data.stale || loadError != null);
   usePaneFooter("market-movers", () => ({

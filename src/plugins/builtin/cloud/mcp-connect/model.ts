@@ -63,7 +63,7 @@ export interface McpKeyFailure {
  */
 export function mcpKeyFailure(error: unknown): McpKeyFailure {
   if (error instanceof ApiRequestError && error.status !== undefined) {
-    if (error.status === 402) return { kind: "pro", message: "The MCP server is part of Gloom Pro." };
+    if (error.status === 402) return { kind: "pro", message: "The MCP server comes with Gloom Plus and Pro." };
     if (error.status === 401) return { kind: "signin", message: "Sign in to Gloom Cloud again." };
     if (error.status === 429) return { kind: "refused", message: "Too many requests. Try again in a moment." };
     if (error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429 && error.message.trim()) {

@@ -55,6 +55,7 @@ export class CloudAuthApi {
       trialEndsAt:
         typeof user.trialEndsAt === "string" ? user.trialEndsAt : null,
       effectivePlan: user.effectivePlan,
+      tier: user.tier,
       syncEnabled: user.syncEnabled === false ? false : true,
       weeklyRoundupEnabled: user.weeklyRoundupEnabled === false ? false : true,
       positionAlertsEnabled:

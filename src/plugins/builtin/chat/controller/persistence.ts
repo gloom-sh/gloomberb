@@ -23,10 +23,11 @@ export interface ChatSessionUser {
   id: string;
   username: string;
   emailVerified: boolean;
-  plan?: "free" | "pro";
+  plan?: "free" | "plus" | "pro";
   /** Cached so a cold start renders the right entitlement before /auth/get-session lands. */
   trialEndsAt?: string | null;
   effectivePlan?: "free" | "pro";
+  tier?: "free" | "plus" | "pro";
 }
 
 function readDualState<T>(
@@ -67,6 +68,7 @@ export function normalizeSessionUser(user: PersistedAuthUser | null | undefined)
       plan: user.plan,
       trialEndsAt: user.trialEndsAt ?? undefined,
       effectivePlan: user.effectivePlan,
+      tier: user.tier,
     }
     : null;
 }

@@ -95,7 +95,7 @@ export function useProWelcome({
   const asked = useRef(new Set<string>());
   const loadPlanRef = useRef(loadPlan);
   loadPlanRef.current = loadPlan;
-  const wanted = active && initialized && ready && !dismissed && (access.isPayingPro || access.isTrialActive) && !!accountId;
+  const wanted = active && initialized && ready && !dismissed && access.tier !== "plus" && (access.isPayingPro || access.isTrialActive) && !!accountId;
 
   useEffect(() => {
     if (!wanted || !accountId || asked.current.has(accountId)) return;

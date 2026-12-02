@@ -295,7 +295,8 @@ function MnaDealsView({ focused, width, height, symbol }: {
 }) {
   const colors = useThemeColors();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
-  const pro = usePlanAccess().hasProAccess;
+  // Deals as they are announced: Plus and Pro. Free reads them late.
+  const pro = usePlanAccess().hasLiveAccess;
   const session = useResearchCloudSession();
   const { pinTicker } = usePluginTickerActions();
   const prefix = symbol ? "ticker." : "";

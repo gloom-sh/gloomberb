@@ -15,7 +15,7 @@ import type {
   CloudMoverSessionFields,
 } from "../../../api-client/types";
 import type { MarketState } from "../../../types/financials";
-import { hasProAccess } from "../../../api-client/plan-access";
+import { hasLiveAccess } from "../../../api-client/plan-access";
 
 const CACHE_KIND = "market-screener";
 const CACHE_SOURCE = "gloom";
@@ -304,12 +304,12 @@ function cloudScreenerCategory(category: ScreenerCategory): CloudMarketScreenerC
 /**
  * Whether the signed-in account reads the real-time lists. A session restored
  * without its account, as the CLI starts from the saved one, is asked for it
- * first, so a Pro account is never handed the delayed lists.
+ * first, so a Plus or Pro account is never handed the delayed lists.
  */
 function isCloudScreenerEligible(): boolean | Promise<boolean> {
   const user = apiClient.getCurrentUser();
-  if (user || !apiClient.isSignedIn()) return apiClient.isVerified() && hasProAccess(user);
-  return apiClient.ensureVerifiedSession().then((verified) => !!verified && hasProAccess(verified), (error: unknown) => {
+  if (user || !apiClient.isSignedIn()) return apiClient.isVerified() && hasLiveAccess(user);
+  return apiClient.ensureVerifiedSession().then((verified) => !!verified && hasLiveAccess(verified), (error: unknown) => {
     // The delayed lists still load; the failed account check is logged, not shown.
     logFailure("market-movers", "Account check for the real-time lists failed")(error);
     return false;

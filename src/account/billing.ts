@@ -1,5 +1,5 @@
 import { formatShortDate } from "../utils/datetime-format";
-import type { CloudPricing } from "../api-client";
+import type { CloudPricing, PaidCloudPlan } from "../api-client";
 import { t, tf } from "../i18n";
 
 const DEFAULT_TRIAL_DAYS = 7;
@@ -12,18 +12,29 @@ export function formatUsdCents(cents: number): string {
 
 export type CloudBillingInterval = "month" | "year";
 
+/** The two prices of a plan, in cents; null when `/pricing` did not give them. */
+function planPrices(pricing: CloudPricing | null | undefined, plan: PaidCloudPlan) {
+  if (!pricing) return null;
+  return plan === "plus" ? pricing.plus ?? null : pricing;
+}
+
 /**
- * Pro price for one billing interval, suffixed with the period. Falls back to
- * the current price when `/pricing` is unreachable so the table never renders
- * a blank cell.
+ * A plan's price for one billing interval, suffixed with the period; Pro's
+ * when no plan is named. Falls back to the current price when `/pricing` is
+ * unreachable so the table never renders a blank cell.
  */
 export function formatCloudPrice(
   pricing: CloudPricing | null | undefined,
   interval: CloudBillingInterval = "month",
+  plan: PaidCloudPlan = "pro",
 ): string {
   const yearly = interval === "year";
-  if (!pricing) return yearly ? t("$630/yr") : t("$70/mo");
-  const amount = formatUsdCents((yearly ? pricing.yearly : pricing.monthly).amount);
+  const prices = planPrices(pricing, plan);
+  if (!prices) {
+    if (plan === "plus") return yearly ? t("$249/yr") : t("$29/mo");
+    return yearly ? t("$630/yr") : t("$70/mo");
+  }
+  const amount = formatUsdCents((yearly ? prices.yearly : prices.monthly).amount);
   return yearly ? tf("{amount}/yr", { amount }) : tf("{amount}/mo", { amount });
 }
 
@@ -31,11 +42,16 @@ export function formatCloudMonthlyPrice(pricing: CloudPricing | null | undefined
   return formatCloudPrice(pricing, "month");
 }
 
-/** Whole months of the monthly price the yearly price leaves unpaid, e.g. 3. */
-export function monthsFreeYearly(pricing: CloudPricing | null | undefined): number {
-  if (!pricing || pricing.monthly.amount <= 0) return 0;
-  const saved = (pricing.monthly.amount * 12 - pricing.yearly.amount) / pricing.monthly.amount;
-  return saved > 0 ? Math.round(saved) : 0;
+/**
+ * Whole months of the monthly price the yearly price leaves unpaid, e.g. 3;
+ * Pro's when no plan is named. Rounded down, so the sheet never promises a
+ * month the price does not quite give.
+ */
+export function monthsFreeYearly(pricing: CloudPricing | null | undefined, plan: PaidCloudPlan = "pro"): number {
+  const prices = planPrices(pricing, plan);
+  if (!prices || prices.monthly.amount <= 0) return 0;
+  const saved = (prices.monthly.amount * 12 - prices.yearly.amount) / prices.monthly.amount;
+  return saved > 0 ? Math.floor(saved + 1e-9) : 0;
 }
 
 /** Short calendar date for the trial countdown, e.g. "11 Aug". */

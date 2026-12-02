@@ -96,7 +96,7 @@ export function collectFeedbackDiagnostics(state: AppState, registry: PluginRegi
     // The plan tells us which data path they are on. Not `account`: that key
     // is scrubbed as a possible account number.
     cloud: user
-      ? { id: user.id, verified: user.emailVerified, plan: user.plan ?? null, effectivePlan: user.effectivePlan ?? null }
+      ? { id: user.id, verified: user.emailVerified, plan: user.plan ?? null, effectivePlan: user.effectivePlan ?? null, tier: user.tier ?? null }
       : { signedIn: false },
     layout: {
       panes: instances.map((instance) => instance.paneId).slice(0, 60),
