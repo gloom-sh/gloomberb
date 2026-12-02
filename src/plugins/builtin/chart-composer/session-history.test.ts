@@ -8,8 +8,12 @@ import type { MarketContext } from "../../../cli/types";
 import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import { createDefaultConfig } from "../../../types/config";
 import type { PricePoint } from "../../../types/financials";
+import { mapPricePoint } from "../../../sources/gloomberb-cloud/normalizers";
+import { extractPriceSeries } from "../../../time-series/market";
 import { chartComposerModule } from ".";
+import { chartBarStatuses } from "./bar-status";
 import type { ChartPaneModel } from "./headless";
+import { buildIntradayPriceChartPreset } from "./presets";
 
 const day = "2026-10-30";
 const point = (time: string, close: number, fields?: Partial<PricePoint>): PricePoint => ({ date: new Date(`${day}T${time}:00Z`), close, ...fields });
@@ -22,6 +26,20 @@ const catalog = {
   paneTemplates: new Map((chartComposerModule.paneTemplates ?? []).map((entry) => [entry.id, entry])),
   destroy: () => {},
 };
+
+test("the newest source candle supplies chart freshness even with a newer quote-only mark", () => {
+  const spec = buildIntradayPriceChartPreset("BTC-USD");
+  const { id, source } = spec.series[0]!;
+  if (source.kind !== "security") throw new Error("Expected a price series");
+  const date = prior.date.toISOString();
+  const asOf = last.date.toISOString();
+  const mark = { ...last, quoteOnly: true as const };
+  const chartStatus = (bar: PricePoint) => chartBarStatuses(spec, [{ id, points: extractPriceSeries([bar, mark], source, "1m") }]);
+  expect(chartStatus(mapPricePoint({ date, close: 12.27, priceVenue: "Coinbase", priceAsOf: asOf }))[0]?.venue)
+    .toEqual({ venue: "Coinbase", asOf: +last.date });
+  expect(chartStatus(mapPricePoint({ date, close: 12.27, priceDelayMinutes: 15 }))[0]?.delay).toBe(15);
+  expect(chartStatus(prior)).toEqual([]);
+});
 
 test.each([
   { name: "declared close", points: [prior, last, bell, { ...bell, close: 12.20, sessionClose: undefined }, later], count: 4, close: true },
