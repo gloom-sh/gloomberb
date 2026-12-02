@@ -498,4 +498,11 @@ test("the command bar's list commands setup names are answered by catalog, never
   // VF acts at once in the app: the shell is told what it does and the setting that does the same.
   expect(appCommandStop("vf")?.message).toBe("VF turns quote flashing on or off in the app; it is not a function the command line runs.");
   expect(appCommandStop("VF")?.details).toContain("gloom config set valueFlashingEnabled false (or true)");
+  // `fn AW AAPL` and `fn RP SPY` were unknown functions offering AWARDS and RIPL: they give the shell form on the ticker.
+  expect(appCommandStop("AW", "AAPL")).toEqual({
+    message: "AW (Add to Watchlist) is a command of the app's command bar; it is not a function the command line runs.",
+    details: "From the shell: gloom watchlist add <watchlist> AAPL\nIn the app: run gloom, then Ctrl+P and AW <ticker>.",
+  });
+  expect(appCommandStop("rp", "SPY")?.details).toStartWith("From the shell: gloom portfolio remove <portfolio> SPY\n");
+  expect(appCommandStop("AP")?.details).toStartWith("From the shell: gloom portfolio add <portfolio> <ticker>\n");
 });

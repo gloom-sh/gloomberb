@@ -591,10 +591,20 @@ export function appCommandPointer(query: string): string | null {
 
 /**
  * Why `fn` or `shot` opens nothing for an app command's code (`fn MCP`): what it opens and where, in place of
- * the function codes it is a slip from. Null for any other name.
+ * the function codes it is a slip from. A list command (`fn AW AAPL`, `LIST_COMMANDS`) gives its shell form, on
+ * the ticker typed. Null for any other name.
  */
-export function appCommandStop(name: string): { message: string; details: string } | null {
+export function appCommandStop(name: string, arg = ""): { message: string; details: string } | null {
   const code = name.trim().toUpperCase();
+  const listCommand = LIST_COMMANDS[code];
+  if (listCommand) {
+    const ticker = arg.trim().split(/\s+/)[0];
+    const shell = ticker ? listCommand.shell.replace("<ticker>", commandWord(ticker)) : listCommand.shell;
+    return {
+      message: `${code} (${listCommand.name}) is a command of the app's command bar; it is not a function the command line runs.`,
+      details: [`From the shell: gloom ${shell}`, `In the app: run gloom, then Ctrl+P and ${code} <ticker>.`].join("\n"),
+    };
+  }
   const command = APP_COMMANDS.find(({ codes }) => codes.includes(code));
   if (!command) return null;
   return {

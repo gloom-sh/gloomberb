@@ -547,7 +547,7 @@ async function unknownPaneFunctionError(
   const bank = bankFigurePointer(name, arg);
   if (bank) return new UnknownPaneFunctionError(name, bank.details, null, bank.message);
   // MCP is the app's assistant setup, not a slip from CMP: it says where it opens and where its steps are.
-  const appCommand = appCommandStop(name);
+  const appCommand = appCommandStop(name, arg);
   if (appCommand) return new UnknownPaneFunctionError(name, appCommand.details, null, appCommand.message);
   const word = /^[\w.:-]+$/.test(name) ? name : JSON.stringify(name);
   const argument = arg.trim() ? ` ${/^[\w.:,=%+@/$^-]+$/.test(arg.trim()) ? arg.trim() : JSON.stringify(arg.trim())}` : "";
