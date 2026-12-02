@@ -1,3 +1,4 @@
+import { logFailure } from "../../../utils/log-failure";
 import type { AppConfig } from "../../../types/config";
 
 export { sanitizeLayout } from "../layout";
@@ -12,6 +13,7 @@ export interface ConfigStoreHost {
   getDataDir(): Promise<string | null>;
   loadConfig(dataDir: string): Promise<AppConfig>;
   saveConfig(config: AppConfig): Promise<void>;
+  claimReleaseNotes?(dataDir: string, version: string): Promise<boolean>;
   initDataDir(dataDir: string): Promise<AppConfig>;
   resetAllData(dataDir: string): Promise<void>;
   exportConfig(config: AppConfig, destPath: string): Promise<void>;
@@ -56,6 +58,16 @@ export async function loadConfig(dataDir: string): Promise<AppConfig> {
 
 export async function saveConfig(config: AppConfig): Promise<void> {
   return (await getHost()).saveConfig(config);
+}
+
+/** Only a known prior claim suppresses the automatic open. */
+export async function claimReleaseNotes(dataDir: string, version: string): Promise<boolean> {
+  try {
+    const host = await getHost();
+    return await (host.claimReleaseNotes?.(dataDir, version) ?? true);
+  } catch (error) {
+    return logFailure("config", "Claiming the automatic release notes failed", true)(error);
+  }
 }
 
 export async function initDataDir(dataDir: string): Promise<AppConfig> {

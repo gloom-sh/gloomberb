@@ -15,6 +15,9 @@ const electrobunConfigStoreHost: ConfigStoreHost = {
   async saveConfig(config: AppConfig) {
     await backendRequest("config.save", { config });
   },
+  claimReleaseNotes(_dataDir, version) {
+    return backendRequest("config.claimReleaseNotes", { version });
+  },
   async initDataDir() {
     const config = getElectrobunBackendInitSnapshot()?.config;
     if (!config) throw new Error("Electrobun backend has not initialized config.");

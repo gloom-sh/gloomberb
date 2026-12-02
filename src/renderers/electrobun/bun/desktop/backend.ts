@@ -938,6 +938,7 @@ export class DesktopBackend {
       case "ticker.save":
       case "ticker.delete":
       case "config.save":
+      case "config.claimReleaseNotes":
       case "config.resetAllData":
       case "config.export":
       case "config.import":
