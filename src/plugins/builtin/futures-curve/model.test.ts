@@ -1,5 +1,48 @@
 import { expect, test } from "bun:test";
-import { curvePrice, curveRootForTicker, curveSettleBehind, normalizeCurveRoot } from "./model";
+import type { FuturesCurveAsOfPayload } from "../../../api-client/futures-curve";
+import { archivedFuturesCurve, curveContractChanges, curvePrice, curveRootForTicker, curveSettleBehind, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
+
+test("archived carry skips delivery and thin months and never changes the pair to find comparable prices", () => {
+  const date = "2026-12-01";
+  const contract = (symbol: string, expiration: string, openInterest: number, price: number, inDelivery = false) => ({
+    symbol, contract: symbol, label: symbol, expiration, deliveryMonth: `${expiration.slice(0, 7)}-01`, openInterest, price,
+    inDelivery, settled: true, stale: false, tradeDate: date, asOf: date, volume: 100,
+  });
+  const archive: FuturesCurveAsOfPayload = { root: "GC", name: "Gold", date, asOf: date, currency: "USD", quoteUnit: "USD / troy oz",
+    archiveStart: date, gaps: [], contracts: [contract("GCZ26", "2026-12-29", 300_000, 3600.4, true),
+      contract("GCF27", "2027-01-27", 2977, 3614.7), contract("GCG27", "2027-02-24", 262_606, 3627.7),
+      contract("GCH27", "2027-03-29", 1151, 3641.6), contract("GCJ27", "2027-04-28", 35_246, 3657.4),
+      contract("GCM27", "2027-06-28", 26_396, 3689.7)] };
+  const read = () => archivedFuturesCurve("GC", archive, { "1W": null, "1M": null }, `${date}T23:00:00Z`);
+  const curve = read();
+  expect(curve.slope).toMatchObject({ frontSymbol: "GCG27", nextSymbol: "GCJ27", skippedSymbols: ["GCZ26", "GCF27", "GCH27"], basis: "settle", asOf: date });
+  expect(curve.slope.value).toBeCloseTo(29.7);
+
+  archive.contracts.forEach((row, index) => {
+    row.openInterest = null;
+    row.volume = [1076, 1044, 141_191, 103, 5673, 1851][index]!;
+  });
+  expect(read().slope).toMatchObject({ frontSymbol: "GCG27", nextSymbol: "GCJ27", basis: "settle" });
+
+  archive.contracts[4]!.settled = false;
+  const mixed = read();
+  expect(mixed.slope).toMatchObject({ nextSymbol: "GCJ27", state: "unavailable", annualizedRollYield: null });
+  const live = { ...mixed, contracts: mixed.contracts.map((row) => ({ ...row, price: row.price! + 20, asOf: "2026-12-02T10:00:00Z" })) };
+  const prices = futuresCurvePrices(live);
+  expect(prices).toMatchObject({ basis: "settle", asOf: date });
+  expect(prices.points[2]).toMatchObject({ price: 3627.7, asOf: date });
+  expect(prices.points[4]).toMatchObject({ price: null, asOf: null });
+  expect(futuresCurveSeries(live, undefined, "all")[0]!.points.map((point) => point.value)).toEqual(prices.points.map((point) => point.price));
+  expect(futuresCurveSeries({ ...live, settlementDate: null }, undefined, "all")[0]).toMatchObject({ label: "Last trades", style: "points" });
+  live.ghosts[0]!.points = [
+    { ...prices.points[2]!, price: 3600, asOf: "2026-11-24" }, { ...prices.points[4]!, price: 3610, asOf: "2026-11-24" },
+    { ...prices.points[5]!, price: 3630, asOf: "2026-11-23" },
+  ];
+  const changes = curveContractChanges(live);
+  expect(changes.get("GCG27")?.["1W"]).toBeCloseTo(27.7);
+  expect(changes.get("GCJ27")?.["1W"]).toBeNull();
+  expect(changes.get("GCM27")?.["1W"]).toBeNull();
+});
 
 test("routes curve-only contracts without making a bare security ticker a future", () => {
   const roots = ["NES", "NNQ", "MBT"];

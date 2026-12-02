@@ -2,6 +2,7 @@ import type { DataTableCell, DataTableColumn, DataTableProps } from "../ui";
 import { serializeCsv } from "../../utils/csv";
 import { isoFromDayText } from "../../utils/day-format";
 import { figureColumnCells } from "../ui/data-table/render-cell";
+import { unfittedTableColumns } from "../ui/table-layout";
 import {
   BLANK_DISPLAY as BLANK,
   DISPLAY_PLACEHOLDER as PLACEHOLDER,
@@ -85,16 +86,18 @@ export function createDataTableCsv<
   T,
   C extends DataTableColumn = DataTableColumn,
 >({
-  columns: drawnColumns,
+  columns: fittedColumns,
+  unfittedColumns,
   reportColumns,
   items,
   renderCell,
   renderSectionHeader,
   getExportMetadata,
   exportIdentity,
-}: Pick<DataTableProps<T, C>, "columns" | "reportColumns" | "items" | "renderCell" | "renderSectionHeader" | "getExportMetadata" | "exportIdentity">): string {
+}: Pick<DataTableProps<T, C>, "unfittedColumns" | "reportColumns" | "items" | "renderCell" | "renderSectionHeader" | "getExportMetadata" | "exportIdentity"> & { columns: readonly C[] }): string {
+  const tableColumns = unfittedColumns ?? unfittedTableColumns(fittedColumns);
   // The figures a report carries beside the drawn ones (each period's growth beside a statement's) export after them.
-  const columns = reportColumns?.length ? [...drawnColumns, ...reportColumns] : drawnColumns;
+  const columns = reportColumns?.length ? [...tableColumns, ...reportColumns] : tableColumns;
   // A pane that exports a table it does not draw (all its columns) reads the figures as the table draws them.
   const cell = figureColumnCells(renderCell);
   const records = items.flatMap((item, index) => renderSectionHeader?.(item, index) ? [] : [{ item, index }]);

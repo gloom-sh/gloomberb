@@ -46,7 +46,7 @@ import { isShotApiRequestAllowed, isShotSessionPath } from "./desktop-pane-shot-
 import { renderElectrobunViewHtml } from "../renderers/dom/build-assets";
 import { loadShotView, SHOT_VIEW_SCRIPT, SHOT_VIEW_STYLESHEET, type ShotViewFiles } from "./desktop-pane-shot-view";
 import { errorMessage } from "../utils/errors";
-import { openShotPage, type CdpPage } from "./desktop-pane-shot-browser";
+import { openShotPage, type CdpPage, type ShotBrowser } from "./desktop-pane-shot-browser";
 
 export interface DesktopPaneShotIntradayHistory {
   target?: InstrumentRef;
@@ -378,30 +378,46 @@ export async function renderDesktopPaneScreenshot(
   apiProxy: DesktopPaneShotApiProxy,
   options: { captureImage?: boolean; bridge?: DesktopPaneShotBridge; statusLine?: ShotStatusLine } = {},
 ): Promise<DesktopPaneShotRenderResult & { image?: Uint8Array }> {
-  const view = await loadShotView();
+  const captureImage = options.captureImage !== false;
   return withShotTempDir("gloom-pane-shot-", async (tempDir) => {
-    const server = serveShotPage(view, shotPageHtml(view, payload), apiProxy, options.bridge ?? null);
+    const view = loadShotView();
+    if (captureImage) await view;
+    const opening = openShotPage({
+      widthPx: payload.widthPx,
+      heightPx: payload.heightPx,
+      userDataDir: join(tempDir, "chrome-profile"),
+      useStartupPage: !captureImage,
+    });
+    const [prepared, opened] = await Promise.allSettled([view, opening]);
+    if (opened.status === "rejected") throw prepared.status === "rejected" ? prepared.reason : opened.reason;
+    const browser = opened.value;
     try {
-      return await capturePageScreenshot({
-        url: server.url,
-        widthPx: payload.widthPx,
-        heightPx: payload.heightPx,
-        deviceScaleFactor: payload.deviceScaleFactor ?? DEFAULT_DEVICE_SCALE_FACTOR,
-        userDataDir: join(tempDir, "chrome-profile"),
-        captureImage: options.captureImage !== false,
-        readTickerReport: payload.readTickerReport,
-        statusLine: payload.statusLine ? options.statusLine : undefined,
-        ...(payload.maxHeightCells ? {
-          fitRows: {
-            heightCells: payload.heightCells,
-            maxHeightCells: payload.maxHeightCells,
-            roles: payload.fitRoles ?? ["data-table-body-scroll"],
-          },
-        } : {}),
-        ...(payload.fitChartsHeightCells ? { fitCharts: { heightCells: payload.heightCells, maxHeightCells: payload.fitChartsHeightCells } } : {}),
-      });
+      if (prepared.status === "rejected") throw prepared.reason;
+      const files = prepared.value;
+      const server = serveShotPage(files, shotPageHtml(files, payload), apiProxy, options.bridge ?? null);
+      try {
+        return await capturePageScreenshot(browser, {
+          url: server.url,
+          widthPx: payload.widthPx,
+          heightPx: payload.heightPx,
+          deviceScaleFactor: payload.deviceScaleFactor ?? DEFAULT_DEVICE_SCALE_FACTOR,
+          captureImage,
+          readTickerReport: payload.readTickerReport,
+          statusLine: payload.statusLine ? options.statusLine : undefined,
+          ...(payload.maxHeightCells ? {
+            fitRows: {
+              heightCells: payload.heightCells,
+              maxHeightCells: payload.maxHeightCells,
+              roles: payload.fitRoles ?? ["data-table-body-scroll"],
+            },
+          } : {}),
+          ...(payload.fitChartsHeightCells ? { fitCharts: { heightCells: payload.heightCells, maxHeightCells: payload.fitChartsHeightCells } } : {}),
+        });
+      } finally {
+        server.stop();
+      }
     } finally {
-      server.stop();
+      await browser.close();
     }
   });
 }
@@ -843,12 +859,11 @@ async function shotApiResponse(response: Response, path: string): Promise<Respon
   return new Response(JSON.stringify({ user }), { status: response.status, statusText: response.statusText, headers });
 }
 
-async function capturePageScreenshot({
+async function capturePageScreenshot(browser: ShotBrowser, {
   url,
   widthPx,
   heightPx,
   deviceScaleFactor,
-  userDataDir,
   captureImage,
   readTickerReport = false,
   statusLine,
@@ -859,14 +874,12 @@ async function capturePageScreenshot({
   widthPx: number;
   heightPx: number;
   deviceScaleFactor: number;
-  userDataDir: string;
   captureImage: boolean;
   readTickerReport?: boolean;
   statusLine?: ShotStatusLine;
   fitRows?: { heightCells: number; maxHeightCells: number; roles: readonly string[] };
   fitCharts?: { heightCells: number; maxHeightCells: number };
 }): Promise<DesktopPaneShotRenderResult & { image?: Uint8Array }> {
-  const browser = await openShotPage({ widthPx, heightPx, userDataDir });
   const session = browser.page;
   try {
     await session.send("Runtime.enable");
@@ -912,8 +925,6 @@ async function capturePageScreenshot({
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(message);
-  } finally {
-    await browser.close();
   }
 }
 

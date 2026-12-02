@@ -239,7 +239,8 @@ slot and Feedback. A plugin puts a widget there only for app-wide state
 that matters outside its pane (unread count, account verification). Pane data
 never goes there. Its right side stays short for someone new: the account
 (`Log in`, or the chat's `@name`), the plan (`◷ 15m delayed` signed out or on
-Free, pressed for the upgrade; `Pro trial 5d` on a trial; nothing on Pro) and
+Free, pressed for the upgrade; `Pro trial 5d` or `Plus trial 5d` on a trial;
+nothing on Plus or Pro) and
 Feedback. Sign-in and the upgrade never take a chip each. The version and the
 changelog are in Help's Basics tab (About), and so is the desktop download in
 the browser, which the command bar also lists (Download Desktop App).
@@ -813,11 +814,16 @@ logo.
 there is none, and every tile sets that letter the same way, whatever draws
 it: a `LogoMark`, the research pane's header logo (`CompanyLogo`), the company
 picker's tiles. A tile up to one row tall takes `--gloom-type-caption` and a
-taller one `--gloom-type-ui`, bold, centred by its capitals; a tile that is
-not a `LogoMark` gets this from `logoInitialStyle`
-(`components/ui/logo-mark.tsx`). No tile works the letter's size out from its
-own pixels: that lands between the steps of the type scale, where only a run
-that measures before the logo has loaded sees it.
+taller one `--gloom-type-ui`, bold, centred by its capitals; every tile gets
+this from `LogoInitial` (`components/ui/logo-mark.tsx`). No tile works the
+letter's size out from its own pixels: that lands between the steps of the
+type scale, where only a run that measures before the logo has loaded sees it.
+The letter is drawn, never written: `LogoInitial` sets it as generated
+content, so it is in none of the page's text. A tile stands beside the name
+it stands for, and a letter written as text is read as the start of that name
+by whatever reads the page (a capture's rows said `A Apimeds Pharmaceuticals`,
+and so did Ask Gloom's reading of the pane). No tile puts its letter in a
+`Text` child.
 
 **A ticker column and its name.** A table that lists a company beside its ticker gives the ticker its own fixed column of `TickerBadgeList` chips and lets the name column take the spare width (`flexGrow`), so a name is cut only when the pane is out of room, never beside blank columns. Every row of the ticker column has one look: a chip for each symbol that resolves to a listing the app can look up and open, plain bold text for one it cannot. A number-only listing (`2330`) reads as money, so a source that names the venue passes the listing through `listings` (`{ "2330": "2330:TWSE" }`) and the chip shows the symbol as written and opens the listing; a source that names none passes `null` and gets plain text, never a chip of another look.
 

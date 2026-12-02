@@ -87,8 +87,8 @@ const SECTION_DIGITS: Record<string, OnboardingSectionId> = { "1": "portfolio", 
 
 /**
  * Whether a key the onboarding card did not use may still reach the app
- * behind it. Toasts float above the card, copy and paste work anywhere, and
- * Help is the way out (the card steps aside while Help has focus). A field
+ * behind it. Toasts float above the card, and copy and paste work anywhere.
+ * Help for the pane behind setup must not open from the card. A field
  * keeps its typing and editing keys; of the chords that reach app shortcuts
  * while typing, only the ones the app binds are held back. Everything else
  * would act on a pane hidden behind the scrim.
@@ -98,11 +98,12 @@ export function keyReachesPastOnboardingModal(event: KeyEventLike, keybindings: 
   const match = matchKeybinding(keybindings, event);
   const action = match?.kind === "action" ? match.id : null;
   if (action === "notification-action" || action === "notification-dismiss") return true;
+  if (action === "help" || action === "function-help") return false;
   if (event.targetEditable) {
     const chord = event.ctrl || event.meta || event.super === true;
     return !chord || !match;
   }
-  return action === "help";
+  return false;
 }
 
 export function useOnboardingKeyboard({
@@ -112,7 +113,7 @@ export function useOnboardingKeyboard({
   submitAccountField, backPortfolio, continuePortfolio, setPortfolioOptionIdx, activeBrokerFields,
   brokerFieldIdx, setBrokerSelectIdx, brokerChoices, openBrokerGuide, chosenDesks, finishDesks,
   setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
-  setBillingInterval, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside = false,
+  setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside = false,
   inputCaptured = false, positionsButtons = [], positionsButton = null, setPositionsButton = () => {},
   tickers, finishTickers = () => {}, buildingWorkspace = false,
 }: {
@@ -155,6 +156,8 @@ export function useOnboardingKeyboard({
   skipSetup: () => void;
   primaryUpgradeAction: () => void;
   setBillingInterval: Dispatch<SetStateAction<CloudBillingInterval>>;
+  /** Moves the plan step between Plus and Pro; null where it offers one plan. */
+  togglePlan: (() => void) | null;
   keybindings: ResolvedKeybindings;
   dialogOpen: boolean;
   commandBarOpen: boolean;
@@ -232,7 +235,7 @@ export function useOnboardingKeyboard({
         }
         // The first run needs a holding; a run from Settings can be left as it was.
         if (isBrokerCommitting || ((stage === "portfolio" || stage === "desks") && !progress.rerun)) return true;
-        if (stage === "upgrade" && !planAccess.hasProAccess) continueFree();
+        if (stage === "upgrade" && !planAccess.hasLiveAccess) continueFree();
         else void finish(true);
         return true;
       }
@@ -415,12 +418,15 @@ export function useOnboardingKeyboard({
           primaryUpgradeAction();
         } else if (escape) {
           goBack();
-        } else if (!planAccess.hasProAccess && letter(KEEP_FREE_KEY)) {
+        } else if (!planAccess.hasLiveAccess && letter(KEEP_FREE_KEY)) {
           continueFree();
-        } else if (!planAccess.hasProAccess && matchesNavigationKey(keybindings, "left", event)) {
+        } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "left", event)) {
           setBillingInterval("month");
-        } else if (!planAccess.hasProAccess && matchesNavigationKey(keybindings, "right", event)) {
+        } else if (!planAccess.hasLiveAccess && matchesNavigationKey(keybindings, "right", event)) {
           setBillingInterval("year");
+        } else if (!planAccess.hasLiveAccess && togglePlan && (up() || down())) {
+          // Left and right belong to billing, as on the upgrade sheet; up and down pick the plan.
+          togglePlan();
         } else {
           return false;
         }

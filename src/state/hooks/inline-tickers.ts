@@ -270,16 +270,18 @@ function useInlineQuoteSubscription(symbol: string | null, ticker: TickerRecord 
 }
 
 /**
- * Opens a ticker link in Ticker Research. `exchange` is the venue of the saved row the link
- * shows, when it shows one: that row opens as it is (`PinTickerOptions.exchange`).
+ * Opens a ticker link in Ticker Research, on its `tabId` view when one is named. `exchange` is
+ * the venue of the saved row the link shows, when it shows one: that row opens as it is
+ * (`PinTickerOptions.exchange`).
  */
-export function useInlineTickerOpener(): (symbol: string, exchange?: string) => void {
+export function useInlineTickerOpener(): (symbol: string, exchange?: string, tabId?: string) => void {
   const registry = getSharedRegistry();
-  return useCallback((symbol: string, exchange?: string) => {
+  return useCallback((symbol: string, exchange?: string, tabId?: string) => {
     registry?.pinTicker(symbol, {
       floating: true,
       paneType: TICKER_RESEARCH_PANE_ID,
       ...(typeof exchange === "string" ? { exchange } : {}),
+      ...(tabId ? { tabId } : {}),
     });
   }, [registry]);
 }

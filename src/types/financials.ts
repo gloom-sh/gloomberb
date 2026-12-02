@@ -778,11 +778,11 @@ export interface SplitHistory {
  * quarter's diluted EPS as the statements report it; `adjusted` is the
  * consensus-basis figure, which leaves out items the statements include.
  */
-export type EarningsEpsBasis = "gaap" | "adjusted" | "company-adjusted";
+export type EarningsEpsBasis = "gaap" | "adjusted" | "company-adjusted" | "street";
 
 export interface FilingEpsDetails {
   gaapEps?: number;
-  streetEps?: { actual: number; estimate: number | null; analysts: number | null; actualBasis: "including-stock-compensation" };
+  streetEps?: { actual: number; estimate: number | null; analysts: number | null; actualBasis: "including-stock-compensation" | "street" };
 }
 
 /** A report that is out, a date the company announced, or a date projected from its past reports. */

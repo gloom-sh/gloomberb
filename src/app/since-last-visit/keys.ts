@@ -15,7 +15,7 @@ export function bindSinceLastVisitKeys(handlers: SinceLastVisitKeyHandlers): () 
 }
 
 /**
- * Runs the strip's open (its biggest move) or hide for the notification keys.
+ * Runs the strip's open (its first item) or hide for the notification keys.
  * False when the strip is not showing, so the key goes on to whatever else wants it.
  */
 export function pressSinceLastVisitKey(kind: "open" | "dismiss"): boolean {

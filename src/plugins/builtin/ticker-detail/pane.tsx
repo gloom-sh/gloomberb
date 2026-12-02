@@ -46,7 +46,10 @@ import { tickerQuoteFooterInfo } from "./quote-footer";
 import { ChartBarStatusContext } from "../chart-composer/bar-status";
 import { ResearchTabKeysProvider, useResearchTabKeysHost } from "./research-tab-keys";
 import { ResearchTabNavigationProvider } from "./research-tab-navigation";
-import { usePluginAppActions } from "../../../public/react";
+import { useMarketData, usePluginAppActions } from "../../../public/react";
+import { useAsyncResource } from "../../../react/async-resource";
+import { searchRecordedListingEnd } from "../../../tickers/listing-fate";
+import { delistingLabel } from "../../../market-data/quotes/delisting";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { RemoteUiShownScope, useRemoteUiNode } from "../../../remote/semantic-tree";
 import { quoteObservation } from "../shared/report-freshness";
@@ -167,6 +170,13 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const config = usePaneAppConfig();
   const paneInstance = usePaneInstance();
   const { symbol, ticker, financials, error: instrumentError } = usePaneTicker();
+  const market = useMarketData();
+  const code = ticker ? parsePublicTickerKey(ticker.metadata.ticker).symbol : null;
+  const exchange = ticker?.metadata.exchange;
+  const findWithdrawal = useCallback(() => code && market ? searchRecordedListingEnd({ symbol: code, exchange }, market) : Promise.resolve(null), [code, exchange, market]);
+  const { data: withdrawal } = useAsyncResource(code && exchange === "HKEX" && !financials?.quote ? findWithdrawal : null);
+  const delisting = financials?.quote?.delisting;
+  const delistingNotice = delisting ? delistingLabel(delisting) : withdrawal?.notice;
   // Opened before its listing was found: the pane says so until the lookup settles it.
   const opening = useTickerPaneOpening(paneInstance?.instanceId);
   const liveStreaming = useLiveStreamingSetting();
@@ -311,6 +321,10 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // own their data status (the options chain may have a different delay/feed).
   const [chartBarStatus, setChartBarStatus] = useState(false);
   const quoteFooterActive = resolvedTabId === "overview" || (resolvedTabId === "chart" && !chartBarStatus);
+  const noticeInFooter = withdrawal ? resolvedTabId === "chart" : !quoteFooterActive;
+  usePaneFooter("ticker-research-delisting", () => delistingNotice && noticeInFooter
+    ? { info: [{ id: "delisting", parts: [{ text: delistingNotice, tone: "warning" }] }], order: -2 } : null,
+  [delistingNotice, noticeInFooter]);
   // A capture of another tab keeps that tab's footer, and is not dated by the quote.
   useRemoteUiNode(quoteFooterActive ? null : { role: "own-status", label: "Tab status" });
   // The chart is dated as the overview is, by the quote its newest bar carries: its last print and delay.
@@ -327,7 +341,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const cloudAccess = useCloudAccessFooter({
     delayLabel: tf("{count}m", { count: quoteDelay }),
     // A listing that no longer trades has no delay to speak of: its quote is its last session's close.
-    degraded: !financials?.quote?.delisting && !ended && financials?.quote?.priceObservation !== "nav"
+    degraded: !delistingNotice && !ended && financials?.quote?.priceObservation !== "nav"
       && financials?.quote?.dataSource !== "live",
     focused: focused && quoteFooterActive,
     segmentId: "ticker-research-access",
@@ -556,12 +570,12 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
                   <NestedPaneTabs>
                     <ResearchTabNavigationProvider value={showTabs ? openResearchTab : null}>
                       <ChartBarStatusContext.Provider value={tab.id === "chart" && isActive ? setChartBarStatus : null}>
-                        <TickerResearchTab
+                        {withdrawal && shownTabId !== "chart" ? <PaneStatusBody empty emptyTitle={withdrawal.notice} /> : <TickerResearchTab
                           width={contentWidth}
                           height={contentHeight}
                           focused={contentFocused && isActive}
                           onCapture={isActive ? handlePluginCapture : ignorePluginCapture}
-                        />
+                        />}
                       </ChartBarStatusContext.Provider>
                     </ResearchTabNavigationProvider>
                   </NestedPaneTabs>

@@ -112,7 +112,7 @@ import { liveScreenPlaces, overlayLiveScreenRows, placeLiveScreenRows, screenExt
 import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
 import { buildScreenerQuoteTargets } from "../../../market-data/quotes/screener-live-quotes";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
-import { dropColumnsToFit, getTableWidth } from "../../../components/ui/table-layout";
+import { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns } from "../../../components/ui/table-layout";
 import {
   activeInValues,
   applyCurrencyFilter,
@@ -152,7 +152,7 @@ const EXTENDED_COLUMN_PREFIX = "ext:";
  * CHG% for each session in `extendedSessions`, and is added only whole, as
  * the metrics are.
  */
-function resultColumns(
+export function resultColumns(
   width: number,
   definition: ScreenDefinition,
   metric: NumericField,
@@ -203,8 +203,11 @@ function resultColumns(
   while (shown < compact.length && fits(build(compact.slice(0, shown + 1), false, false, "compact"))) shown++;
   const exchange = fits(build(compact.slice(0, shown), true, false, "compact"));
   const sector = exchange && fits(build(compact.slice(0, shown), true, true, "compact"));
-  const named = build(extras("pane").slice(0, shown), exchange, sector, "pane");
-  return fits(named) ? named : dropColumnsToFit(build(compact.slice(0, shown), exchange, sector, "compact"), width - 1, ["name", "percentile"]);
+  const readable = extras("pane");
+  const named = build(readable.slice(0, shown), exchange, sector, "pane");
+  if (shown === readable.length && exchange && sector && fits(named)) return named;
+  const fitted = fits(named) ? named : dropColumnsToFit(build(compact.slice(0, shown), exchange, sector, "compact"), width - 1, ["name", "percentile"]);
+  return keepUnfittedTableColumns(fitted, build(readable, true, true, "pane"));
 }
 const loadFields = () => fetchScreenFields();
 const criterionRowId = (row: { id: string }) => row.id;

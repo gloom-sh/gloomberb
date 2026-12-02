@@ -1,4 +1,5 @@
 import { listingSuffixExchange } from "../sources/listing-symbols";
+import { formatDay, formatDayTime } from "./day-format";
 import { canonicalExchange, parsePublicTickerKey, typedExchangeVenue } from "./exchanges";
 import { nonUsSecListingVenue } from "./sec";
 
@@ -13,6 +14,11 @@ const EURONEXT = { name: "Euronext company news", url: "https://live.euronext.co
 const SEDAR = { name: "SEDAR+ filings", url: "https://www.sedarplus.ca/landingpage/" };
 const NASDAQ_NORDIC = { name: "Nasdaq Nordic company news", url: "https://www.nasdaqomxnordic.com/news/companynews" };
 const IDX_ALIASES = new Set(["IDX", "XIDX", "JKT"]);
+
+export function formatExchangeReleaseDate(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.includes("T") ? `${formatDayTime(value)} UTC` : formatDay(value);
+}
 
 export function exchangeAnnouncementsVenue(exchange?: string | null): string {
   const venue = typedExchangeVenue(exchange ?? undefined) ?? canonicalExchange(exchange ?? undefined);

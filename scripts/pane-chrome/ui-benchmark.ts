@@ -27,6 +27,10 @@ import { pixelChange } from "./ui-audit-compare";
  * it), so a read the snapshot lacks draws the same offline state on both. The base is a worktree of `--base`
  * (default: where HEAD left origin/main) under the cache folder; the head is
  * this checkout. The audit of each side is ui-audit.ts, from this checkout.
+ * Offline pictures wait for the full viewport (including floating details),
+ * pending fetches, fonts, and surface morphs. The replay indexes recorded
+ * quote, financials and option expiry batch items by what was requested, not by the
+ * incidental grouping of lookups that happened to share a request.
  *
  * A base's pictures can be kept and used again (CI: main pictures each of its
  * commits once, and a pull request pictures only its head against the
@@ -89,7 +93,7 @@ function audit(pass: "fetch" | "before" | "after" | "before-again" | "after-agai
     "--widths", pass === "fetch" ? options.widths.split(",").at(-1)! : options.widths,
     "--out", join(options.out, pass), "--web", join(options.out, `web-${side}`), "--replay", options.replay, "--no-variants",
     ...(build ? ["--build"] : []),
-    ...(pass === "fetch" ? ["--no-shots"] : ["--offline"]),
+    "--benchmark-capture", ...(pass === "fetch" ? ["--no-shots"] : ["--offline"]),
     ...(options.shard ? ["--shard", options.shard] : []),
     ...(options.only ? ["--only", options.only] : []),
   ]);

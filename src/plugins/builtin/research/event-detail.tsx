@@ -239,9 +239,9 @@ function buildEventDetail({
       [row.epsAnalysts != null ? `${row.epsAnalysts} analysts` : null,
         row.epsActual == null && row.epsBasis === "adjusted" ? "adjusted" : null].filter(Boolean).join(", ") || undefined),
   ];
-  if (row.streetEps && row.epsBasis === "company-adjusted") comparison.push(
-    detailRow("GAAP diluted EPS", earningsInput(row.gaapEps, row.epsCurrency)),
-    detailRow("Street actual", earningsInput(row.streetEps.actual, row.epsCurrency), "includes stock compensation"),
+  if (row.gaapEps != null) comparison.push(detailRow("GAAP diluted EPS", earningsInput(row.gaapEps, row.epsCurrency)));
+  if (row.streetEps) comparison.push(
+    detailRow("Street actual", earningsInput(row.streetEps.actual, row.epsCurrency), row.streetEps.actualBasis === "including-stock-compensation" ? "includes stock compensation" : undefined),
     detailRow("Street estimate", earningsInput(row.streetEps.estimate ?? undefined, row.epsCurrency), "basis unconfirmed"),
   );
   if (row.epsDifference != null) comparison.push(detailRow("Difference", earningsInput(row.epsDifference, row.epsCurrency)));

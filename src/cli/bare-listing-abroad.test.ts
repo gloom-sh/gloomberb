@@ -1,13 +1,17 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { apiClient } from "../api-client";
+import type { ExchangeAnnouncementsPayload } from "../api-client/exchange-announcements";
 import { AppPersistence } from "../data/app-persistence";
 import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { TickerRepository } from "../data/ticker-repository";
 import { getLoadablePlugins } from "../plugins/catalog";
+import { latestFilingRows, localFilingRows } from "../plugins/builtin/sec/exchange-filings";
 import { noProviderError } from "../sources/provider-errors";
 import { resolveTickerOpenTarget } from "../tickers/open-target";
 import { createDefaultConfig } from "../types/config";
 import type { DataProvider } from "../types/data-provider";
 import type { InstrumentSearchResult } from "../types/instrument";
+import { formatExchangeReleaseDate } from "../utils/exchange-announcements";
 import { createTestCliContext } from "../test-support/cli-context";
 import { captureConsole } from "../test-support/console";
 import { createTestDataProvider, createTestFinancials, createTestQuote } from "../test-support/data-provider";
@@ -69,6 +73,53 @@ const store = { loadTicker: async () => null, loadAllTickers: async () => [] };
 
 afterEach(() => {
   process.exitCode = 0;
+});
+
+test("exchange filings keep the publisher's date or instant across text, exports and the pane", async () => {
+  const day = "2026-11-27";
+  const url = "https://static.cninfo.com.cn/finalpage/2026-11-27/123.pdf";
+  const instant = "2026-11-27T00:00:00.000Z";
+  const filing = { headline: "Quarterly report", types: ["Filing"], priceSensitive: null, fileSize: null };
+  const payload: ExchangeAnnouncementsPayload = {
+    symbol: "000001", exchange: "SZSE", name: "Ping An Bank", page: "https://www.cninfo.com.cn/new/index", total: 3, retrievedAt: instant,
+    announcements: [
+      { ...filing, date: instant, headline: "Timed notice", documentKey: "timed", url: url.replace("123", "124") },
+      { ...filing, date: "2026-11-26T16:00:00.000Z", releaseDay: day, documentKey: "day", url },
+      { ...filing, date: "2026-11-25", dateBasis: "catalogue", headline: "Investor material", documentKey: "catalogue", url: url.replace("123", "125") },
+    ],
+  };
+  const request = spyOn(apiClient, "getCloudExchangeAnnouncements").mockResolvedValue(payload);
+  try {
+    const dataProvider = createTestDataProvider({
+      getQuote: async () => createTestQuote({ symbol: payload.symbol, name: payload.name!, listingExchangeName: "SZSE", exchangeName: "SZSE" }),
+      getSecFilings: async () => [],
+    });
+    const cli = createTestCliContext({ dataProvider });
+    await marketDataCliCommands.find(command => command.name === "filings")!.execute(["000001:SZSE"], cli.context);
+    const { result, options } = cli.printed[0]!;
+    const print = (format: "text" | "json" | "csv" | "ndjson") => serializeCliResult(result, { ...DEFAULT_CLI_OPTIONS, format, color: false }, options);
+    const pane = localFilingRows(payload, false);
+    expect(pane.map(row => formatExchangeReleaseDate(row.releasedAt))).toEqual(["27 Nov 2026 00:00 UTC", "27 Nov 2026", "25 Nov 2026"]);
+    expect(pane[1]?.filedAt).toBe("2026-11-26T16:00:00.000Z");
+    const sec = { filedAt: "2026-11-26T21:00:00.000Z", accessionNumber: "fixture" };
+    expect(latestFilingRows([sec], pane, 4).map(row => row.filedAt)).toEqual([instant, sec.filedAt, day, "2026-11-25"]);
+    expect(print("text").split("\n").find(line => line.includes("Quarterly report"))).toMatch(/^27 Nov 2026\s+Quarterly report/);
+    expect(print("text")).toContain("27 Nov 2026 00:00 UTC");
+    expect(print("text")).not.toContain("16:00 UTC");
+    expect(result.data.map((row: { date: string; url: string }) => [row.date, row.url])).toEqual([
+      [instant, payload.announcements[0]!.url], [day, url], ["2026-11-25", payload.announcements[2]!.url],
+    ]);
+    const csv = print("csv");
+    expect(csv).toContain(`${day},Quarterly report`);
+    expect(csv).toContain(`${instant},Timed notice`);
+    for (const format of ["json", "ndjson"] as const) {
+      expect(print(format)).toContain(`"${day}"`);
+      expect(print(format)).toContain(`"${instant}"`);
+      expect(print(format)).not.toContain("2026-11-26T16:00:00.000Z");
+    }
+  } finally {
+    request.mockRestore();
+  }
 });
 
 test("a bare code no source quotes is the listing quote reads it on, named; a code that quotes, or several companies list, stays as typed", async () => {

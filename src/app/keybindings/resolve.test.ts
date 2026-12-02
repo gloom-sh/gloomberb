@@ -3,10 +3,19 @@ import { applyActionBinding, removeCommandBinding, setCommandBinding, updateKeyb
 import { parseKeyChord, serializeKeyChord } from "./chord";
 import { coreActionOnChord, matchKeybinding, resolveKeybindings, resolvePluginShortcutChords } from "./resolve";
 import { createDefaultConfig } from "../../types/config";
+import { keyReachesPastOnboardingModal } from "../../components/onboarding/onboarding-keyboard";
 
 const base = { ctrl: false, shift: false, alt: false, meta: false, super: false };
 
 describe("resolveKeybindings", () => {
+  test("the setup modal keeps both pane help bindings from reaching the hidden workspace", () => {
+    const resolved = resolveKeybindings({ actions: { help: "F2" } });
+    const typing = { ...base, targetEditable: true };
+    expect(keyReachesPastOnboardingModal({ ...typing, name: "f1" }, resolved)).toBe(false);
+    expect(keyReachesPastOnboardingModal({ ...typing, name: "f2" }, resolved)).toBe(false);
+    expect(keyReachesPastOnboardingModal({ ...typing, name: "a" }, resolved)).toBe(true);
+  });
+
   test("ships every default and reports nothing", () => {
     const resolved = resolveKeybindings(undefined);
     expect(resolved.issues).toEqual([]);

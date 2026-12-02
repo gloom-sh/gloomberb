@@ -77,10 +77,12 @@ import type { OverviewDividendState } from "./overview/dividend";
 import { optionContractFields, useOptionContractRow } from "./overview/option-contract";
 import { resolveOptionsTarget } from "../../../utils/options";
 import { buildOverviewStats, buildPositionRows, buildProfileFields, FINANCIALS, implausibleFloatNote } from "./overview/model";
-import { usePurchaseDateCostFx } from "../portfolio-list/pane/purchase-date-fx";
+import { loadPurchaseDateCostFx } from "../../../portfolio/cost-fx";
+import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-currency";
 import { hasStatementFinancials } from "./financials/model";
 import type { OverviewFunctionLink, StatField } from "./overview/types";
 import type { CryptoMarketAsset } from "../../../api-client/crypto-markets";
+import { apiClient } from "../../../api-client";
 import { describeFundamentalMarketCap, marketCapBasisNote } from "../../../utils/market-capitalization";
 import { liveFiftyTwoWeekRange } from "../../../market-data/quotes/live-valuation";
 import { instrumentTypeLabel } from "../../../tickers/instrument-kind";
@@ -208,6 +210,17 @@ function ResolvedOverviewTab({
     () => ({ portfolios, brokerInstances, brokerAccounts }),
     [brokerAccounts, brokerInstances, portfolios],
   );
+  const positionCurrencyGroups = useMemo(() => {
+    const groups = new Map<string, TickerRecord["metadata"]["positions"]>();
+    for (const position of ticker.metadata.positions) {
+      if (!position.shares) continue;
+      const currency = resolvePortfolioTotalsCurrency(portfolios.find(({ id }) => id === position.portfolio), baseCurrency);
+      const lots = groups.get(currency) ?? [];
+      lots.push(position);
+      groups.set(currency, lots);
+    }
+    return groups;
+  }, [baseCurrency, portfolios, ticker.metadata.positions]);
   const { width: termWidth } = useViewport();
   const { fractionalViewport = false, nativePaneChrome, cellWidthPx = 8, cellHeightPx = 18, pixelRatio = 1 } = useUiCapabilities();
   const figureCells = useFigureCells();
@@ -240,6 +253,7 @@ function ResolvedOverviewTab({
     fundamentals?.ttmConversion?.from,
     fundamentals?.financialCurrency,
     ...ticker.metadata.positions.map((position) => position.currency),
+    ...positionCurrencyGroups.keys(),
   ]);
   const exchangeRates = useMemo(
     () => new Map([...fxObservations].map(([currency, observation]) => [currency, observation.rate])),
@@ -608,15 +622,17 @@ function ResolvedOverviewTab({
     isin: ticker.metadata.isin,
   });
   const hasPerformance = performanceFields.some((field) => field.value != null || field.unavailableReason);
-  const positionTickers = useMemo(() => [ticker], [ticker]);
-  const purchaseDateFx = usePurchaseDateCostFx(positionTickers, { enabled: ticker.metadata.positions.length > 0, into: baseCurrency });
+  const loadPositionFx = useCallback(async () => new Map(await Promise.all([...positionCurrencyGroups].map(async ([into, positions]) =>
+    [into, await loadPurchaseDateCostFx([{ ...ticker, metadata: { ...ticker.metadata, positions } }], { into, history: apiClient })] as const,
+  ))), [positionCurrencyGroups, ticker]);
+  const { data: purchaseDateFx } = useAsyncResource(positionCurrencyGroups.size ? loadPositionFx : null);
   const positionRows = buildPositionRows({
     ticker,
     quote,
     quoteCurrency,
     baseCurrency,
-    toBase,
-    purchaseDateFx,
+    convert: (value, from, into) => convertCurrency(value, from, into, exchangeRates),
+    purchaseDateFx: purchaseDateFx ?? undefined,
     accountNames,
   });
 

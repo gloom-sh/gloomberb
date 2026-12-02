@@ -188,7 +188,7 @@ export function createRootCommandItemBuilder({
       case "toggle-since-last-visit":
         return state.config.sinceLastVisit === false
           ? "Currently off"
-          : "Currently on: what moved in your tickers shows above the layout when you come back";
+          : "Currently on: alerts, earnings and moves in your tickers show above the layout when you come back";
       case "toggle-crash-reports":
         return state.config.telemetry?.crashReports === false ? "Currently off" : "Currently on";
       case "toggle-usage-counts":
@@ -250,7 +250,7 @@ export function createRootCommandItemBuilder({
       case "run-setup-again":
         return "settings onboarding wizard guide first run start over desks holdings";
       case "toggle-since-last-visit":
-        return "settings return strip what changed moves since away recap welcome back";
+        return "settings return strip what changed moves alerts earnings reported since away recap welcome back";
       case "open-in-desktop-app":
         return "desktop app continue hand off handoff native installed mac macos";
       case "quit":

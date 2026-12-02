@@ -1,4 +1,5 @@
 import { formatDay } from "../../../components/ui/day-cell";
+import { keepUnfittedTableColumns } from "../../../components/ui/table-layout";
 import { MISSING_VALUE } from "../../../utils/format";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
@@ -62,18 +63,17 @@ const AUTHOR_LABEL = { staff: "SEC staff", company: "Company" } as const;
 /** A staff letter is the regulator asking; the company's answer reads as plain text. */
 const AUTHOR_TONE: Record<CommentLetter["author"], StateTone> = { staff: "warning", company: "text" };
 
-function letterColumns(width: number, issuerView: boolean): LetterColumn[] {
-  return [
+export function letterColumns(width: number, issuerView: boolean): LetterColumn[] {
+  const columns: LetterColumn[] = [
     { id: "filed", label: "Filed", width: 11, align: "left" },
     { id: "from", label: "From", width: 9, align: "left" },
-    ...(width >= 64 || issuerView
-      ? [{ id: "form" as const, label: "Form", width: 7, align: "left" as const, ...(issuerView ? { flexGrow: 1 } : {}) }]
-      : []),
+    { id: "form", label: "Form", width: 7, align: "left", ...(issuerView ? { flexGrow: 1 } : {}) },
     ...(issuerView ? [] : [
       { id: "company" as const, label: "Company", width: 16, align: "left" as const, flexGrow: 1 },
-      ...(width >= 52 ? [{ id: "ticker" as const, label: "Ticker", width: 8, align: "left" as const }] : []),
+      { id: "ticker" as const, label: "Ticker", width: 8, align: "left" as const },
     ]),
   ];
+  return issuerView || width >= 64 ? columns : keepUnfittedTableColumns(columns.filter(({ id }) => id !== "form" && (id !== "ticker" || width >= 52)), columns);
 }
 
 const formatDate = (date: Date): string =>

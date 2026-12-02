@@ -66,6 +66,7 @@ import {
   DEFAULT_FUTURES_COLUMN_IDS,
   FUTURES_COLUMN_DEFS,
   FUTURES_REPORT_COLUMNS,
+  FUTURES_PRICE_KIND_COLUMN,
   futuresClosePriceKind,
   renderFuturesCell,
   resolveFuturesColumnIds,
@@ -417,7 +418,7 @@ export function FuturesPane({ focused, width, height }: PaneProps) {
       getRowVersion={getRowVersion}
       selectedTextOverridesCellColor
       reportEveryRow
-      reportColumns={showsReturns ? FUTURES_REPORT_COLUMNS : undefined}
+      reportColumns={showsReturns ? FUTURES_REPORT_COLUMNS : [FUTURES_PRICE_KIND_COLUMN]}
       emptyStateTitle={searchQuery.trim()
         ? "No matching contracts."
         : "No market data provider connected."}

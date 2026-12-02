@@ -2,9 +2,11 @@ import { expect, test } from "bun:test";
 import { ivHistoryModule } from "../../plugins/builtin/iv-history";
 import { optionsModule } from "../../plugins/builtin/options";
 import { optionsPositioningModule } from "../../plugins/builtin/options-positioning";
+import { optionsPositioningHeadless } from "../../plugins/builtin/options-positioning/headless";
 import { optionsScenarioModule } from "../../plugins/builtin/options-scenario";
 import { realizedVolModule } from "../../plugins/builtin/realized-vol";
 import { realizedVolHeadless } from "../../plugins/builtin/realized-vol/headless";
+import { shortInterestModule } from "../../plugins/builtin/short-interest";
 import { volSurfaceModule } from "../../plugins/builtin/vol-surface";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createTestTicker } from "../../test-support/ticker";
@@ -31,8 +33,10 @@ import type { MarketContext } from "../types";
 import type { PaneFunctionCatalog } from "./catalog";
 import { parsePaneFunctionArgs } from "./options";
 import { applyListingArgument } from "./resolver";
+import { deriveHeadlessFreshness } from "./freshness";
+import { reportCoverage, reportGaps } from "./headless";
 
-const modules = [ivHistoryModule, optionsModule, optionsPositioningModule, optionsScenarioModule, realizedVolModule, volSurfaceModule];
+const modules = [ivHistoryModule, optionsModule, optionsPositioningModule, optionsScenarioModule, realizedVolModule, shortInterestModule, volSurfaceModule];
 const panes = modules.flatMap((plugin) => plugin.panes ?? []);
 const templates = modules.flatMap((plugin) => plugin.paneTemplates ?? []);
 const registry: PaneFunctionCatalog = {
@@ -87,6 +91,21 @@ test("OMON receives the same foreign routing in both spellings without rekeying 
   expect((await apply("OMON", "AAPL:NASDAQ")).arg).toBe("AAPL:NASDAQ");
 });
 
+test("SIW keeps a bare dual listing in a pasted list but still refuses its explicit foreign venue", async () => {
+  const ry = createTestQuote({ symbol: "RY", name: "Royal Bank of Canada", listingExchangeName: "TSX" });
+  const context = {
+    ...market,
+    dataProvider: {
+      ...dataProvider,
+      getQuote: async (key: string) => key.startsWith("RY") ? ry : us,
+    },
+  };
+  const list = await apply("SIW", `"AAPL";'RY' ;`, context);
+  expect(list.arg).toBe("AAPL, RY");
+  expect(list.listingNotes).toContain('Ignored the stray ";" after RY.');
+  expect((await refusal("SIW", "RY:TSX", context)).message).toContain("covers US listings only, and RY:TSX");
+});
+
 // DES offered an Options tab on every index, failing inside it on ^DJI; a fixed list of indices then took it from
 // ^XAU and ^SOX alike. The tab follows the options path's own answer, asked once through the read OMON opens on.
 test("an index keeps its Options tab where the options path lists a chain and loses it where it lists none", async () => {
@@ -129,6 +148,36 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   expect(optionsListingAbroad(sti, null)).toBe("SGX");
   expect(optionsTabOffer(sti, { abroad: true, answer: "unknown" })).toBe(false);
   expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "^MXEF"]);
+});
+
+test("GEX reports missing expiry coverage and provider errors without calling a full read incomplete", async () => {
+  const definition = optionsPositioningHeadless("gex");
+  const args = headlessArgs();
+  const expiry = "2026-12-18";
+  const missingExpiry = "2026-12-11";
+  const openInterest = {
+    oiDate: "2026-11-30", previousOiDate: null, spot: 100, delayed: false, warnings: [], strikes: [],
+    expiries: [expiry, missingExpiry].map((date) => ({ date, days: 16, callOI: 100, putOI: 80, putCallRatio: 0.8, maxPain: 100 })),
+  };
+  const gamma = {
+    expiry: null, expiries: [expiry], missing: [missingExpiry], total: { calls: 100, puts: 80, net: 20 }, band: null,
+    strikes: [{ strike: 100, calls: 100, puts: 80, net: 20 }], warnings: [],
+  };
+  for (const [resultGamma, gap] of [
+    [{ ...gamma, expiries: [expiry, missingExpiry], missing: [] }, null],
+    [gamma, "No volatility for 1 of 2 expiries; left out of gamma"],
+    [new Error("Source timed out"), "Dealer gamma: Source timed out"],
+  ] as const) {
+    const ctx = headlessContext();
+    Object.assign(ctx.apiClient, { optionsPositioning: async (path: string) => {
+      if (path.startsWith("open-interest?")) return openInterest;
+      if (resultGamma instanceof Error) throw resultGamma;
+      return resultGamma;
+    } });
+    const result = await definition.load(args, ctx);
+    expect(reportCoverage({ definition, args, result }).complete).toBe(gap === null);
+    expect(reportGaps({ definition, args, result }, deriveHeadlessFreshness(definition, result))).toBe(gap);
+  }
 });
 
 test.each(["HVT", "HVG"])("%s still shows foreign HV and only skips the IV request", async (code) => {

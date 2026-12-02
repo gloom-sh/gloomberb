@@ -12,6 +12,7 @@ import type { CommandBarEnvironment } from "../../surface/environment";
 import { resolveTickerInput, type SharedWorkflowDeps } from "../../workflow/ops";
 import type { CommandBarRoute } from "../../workflow/types";
 import { logFailure } from "../../../../utils/log-failure";
+import { savedTickerOpenKey } from "../../../../tickers/open-target";
 
 interface UseCommandBarDirectCommandRuntimeOptions {
   env: CommandBarEnvironment;
@@ -109,7 +110,7 @@ export function useCommandBarDirectCommandRuntime({
         { preserveListingKey: true },
       ),
       close: () => closeAll({ revertThemePreview: false }),
-      open: (resolvedTicker) => focusTicker(resolvedTicker.symbol, {
+      open: (resolvedTicker) => focusTicker(savedTickerOpenKey(resolvedTicker.ticker), {
         ...options,
         instrument: resolvedTicker.instrument,
         listing: resolvedTicker.listing,

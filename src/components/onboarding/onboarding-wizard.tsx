@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { recordResearchActivity, type ResearchActivity } from "../../api-client/research-activity";
+import type { PaidCloudPlan } from "../../api-client";
 import type { AppBrokerImportRuntime } from "../../app/runtime/broker-import";
 import { type AppConfig, findPaneInstance, type OnboardingStage } from "../../types/config";
 import { useBeforeShortcut, useViewport } from "../../react/input";
@@ -20,7 +21,7 @@ import { t, tf } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
 import type { PluginRegistry } from "../../plugins/registry";
 import { formatCloudPrice, monthsFreeYearly } from "../../account/billing";
-import { proStepCopy } from "../../account/upgrade-dialog";
+import { planFeatureRows, planPitch, proStepCopy } from "../../account/upgrade-dialog";
 import { Button, Prose, SegmentedControl, terminalButtonColumns } from "../ui";
 import { AccountStep, PortfolioStep } from "./onboarding-steps";
 import { tuiPositionsPanelRows } from "./portfolio-step/positions-panel";
@@ -78,6 +79,8 @@ interface OnboardingWizardProps {
 const DESKS_CARD_WIDTH = 68;
 /** "Which tickers do you follow?" is the Desks card with a search field over its list. */
 const TICKERS_CARD_HEIGHT = 20;
+/** The most rows the plan step's terminal card takes; it is drawn shorter when its list leaves rows over. */
+const PLAN_STEP_ROWS = 28;
 /** One funnel milestone per stage the user reaches; the account step reports sign-in itself. */
 const STAGE_ACTIVITY: Partial<Record<OnboardingStage, ResearchActivity>> = {
   portfolio: "onboarding_started",
@@ -344,7 +347,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   // the card steps aside while it is open, as for a pane opened after it.
   const coachAside = useCoachStepsAside(config, stage) || (stage === "research" && commandBarOpen);
   const {
-    offer, pricing, billingInterval, setBillingInterval, planAccess, primaryUpgradeAction, continueFree,
+    offer, pricing, plan, setPlan, bothPlans, billingInterval, setBillingInterval, planAccess, primaryUpgradeAction, continueFree,
   } = useOnboardingUpgrade({
     stage, progress, saveProgressInBackground, persistProgress,
   });
@@ -371,14 +374,14 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   /** Back and Esc: to the step the user came from, never one that is done for good. */
   const goBack = useCallback(() => {
     if (finishingRef.current || isBrokerCommitting) return;
-    const back = previousOnboardingStage(progress, visitedRef.current, { pro: planAccess.hasProAccess });
+    const back = previousOnboardingStage(progress, visitedRef.current, { pro: planAccess.hasLiveAccess });
     if (!back) return;
     visitedRef.current = back.visited;
     backTargetRef.current = back.stage;
     setEditingField(false);
     if (back.stage === "portfolio") setPortfolioSub("positions");
     saveProgressInBackground({ stage: back.stage });
-  }, [isBrokerCommitting, planAccess.hasProAccess, progress, saveProgressInBackground]);
+  }, [isBrokerCommitting, planAccess.hasLiveAccess, progress, saveProgressInBackground]);
 
   const sectionAvailability: Partial<Record<OnboardingSectionId, boolean>> = {
     portfolio: !isBrokerCommitting && !workspaceBuilt,
@@ -392,6 +395,10 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       || progress.accountStatus === "signed-in"
     ),
   };
+  const togglePlan = useMemo(
+    () => bothPlans ? () => setPlan((current) => current === "plus" ? "pro" : "plus") : null,
+    [bothPlans, setPlan],
+  );
   // Enter inside every form is handled once, by the shortcut below: the
   // fields deliberately get no onSubmit, because the host input fires it in
   // the same keystroke and the two paths used to submit twice.
@@ -402,7 +409,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     submitAccountField, backPortfolio, continuePortfolio, setPortfolioOptionIdx, activeBrokerFields,
     brokerFieldIdx, setBrokerSelectIdx, brokerChoices, openBrokerGuide, chosenDesks, finishDesks,
     setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
-    setBillingInterval, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside,
+    setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside,
     inputCaptured, positionsButtons, positionsButton, setPositionsButton, tickers, finishTickers,
     buildingWorkspace: buildingDesks,
   });
@@ -710,7 +717,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
 
   if (stage === "account") {
     const accountActionLabel = account.accountSub === "signed-in"
-      ? t("See Pro plans")
+      ? t("See plans")
       : account.accountSub === "login"
         ? t("Log in")
         : t("Continue");
@@ -727,7 +734,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
         ? t("Gloom Cloud adds the data layer: quotes, news, filings and Ask Gloom, synced to every device. Free account.")
         : account.accountSub === "login"
           ? t("Enter the password for this account.")
-          : t("Next: real-time Pro data.");
+          : t("Next: real-time data.");
     const accountStatusRows = account.accountSubmitting || account.accountValidationError || account.accountSubmitError
       ? 1
       : 0;
@@ -798,75 +805,106 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   }
 
   if (stage === "upgrade") {
-    const proCopy = proStepCopy(offer);
-    const primaryLabel = planAccess.hasProAccess ? t("Continue with Pro") : proCopy.confirmLabel;
-    const price = formatCloudPrice(pricing, billingInterval);
-    const monthsFree = monthsFreeYearly(pricing);
+    const stepCopy = proStepCopy(offer);
+    const onPlus = planAccess.tier === "plus";
+    // An account that has a plan sees what it has; the rest pick between the two.
+    const selling = !planAccess.hasLiveAccess;
+    const shownPlan = selling ? plan : onPlus ? "plus" : "pro";
+    const primaryLabel = selling ? stepCopy.confirmLabel : onPlus ? t("Continue with Plus") : t("Continue with Pro");
+    const monthsFree = monthsFreeYearly(pricing, plan);
     const yearlyLabel = monthsFree > 0 ? tf("Yearly, {months} months free", { months: monthsFree }) : t("Yearly");
-    const priceNote = billingInterval === "year" && monthsFree > 0 ? tf("{months} months free", { months: monthsFree }) : null;
-    const proNote = planAccess.hasProAccess
-      ? t("This account already has real-time Cloud data.")
-      : proCopy.note;
-    // Ranked: the data itself first, then what reads it.
-    const features = [
-      { title: t("Real-time market data"), description: t("Free is 15 minutes behind on quotes and 12 hours on news.") },
-      { title: t("MCP server"), description: t("Claude Code, Codex or Cursor call Gloom's research tools.") },
-      { title: t("Ask Gloom"), description: t("Answers cite filings, calls and news.") },
-      { title: t("Earnings calls"), description: t("Transcripts, summaries, guidance and scores.") },
-      { title: t("Equity Diagnostic"), description: t("Full report: red and green flags with evidence.") },
-      { title: t("Search, theses and flow"), description: t("Instant search with alerts, thesis monitoring, options flow, hiring and compensation data.") },
-    ];
+    const note = selling ? stepCopy.note : t("This account already has real-time Cloud data.");
+    // The upgrade sheet's own lines for the plan, so setup and the sheet say one thing.
+    const featuresOf = (listed: PaidCloudPlan) => planFeatureRows(listed).map((feature) => ({ title: t(feature.label), description: feature.value }));
+    // Every list the step can show: one layout serves them all, so the card keeps its size as the plan changes.
+    const lists = selling && bothPlans ? [featuresOf("plus"), featuresOf("pro")] : [featuresOf(shownPlan)];
+    const shown = selling && bothPlans && plan === "pro" ? 1 : 0;
+    const features = lists[shown]!;
     // The terminal card is clamped to the viewport, so the list gets the rows
     // the card leaves it. The DOM card grows with its content instead.
-    const card = terminalCardSize({ width: viewportWidth, height: viewportHeight }, 70, 28);
+    const card = terminalCardSize({ width: viewportWidth, height: viewportHeight }, 70, PLAN_STEP_ROWS);
+    const cardColumns = card.width - TERMINAL_CARD_INSET.columns;
     const layout = desktop ? null : planProStep({
       rows: card.height - TERMINAL_CARD_INSET.rows,
-      columns: card.width - TERMINAL_CARD_INSET.columns,
-      note: proNote,
-      interval: !planAccess.hasProAccess,
+      columns: cardColumns,
+      note,
+      controls: selling ? bothPlans ? 2 : 1 : 0,
       error: persistenceError,
       actions: [
-        ...(planAccess.hasProAccess ? [] : [terminalButtonColumns({ label: "Keep Free for now", shortcut: KEEP_FREE_KEY })]),
+        ...(selling ? [terminalButtonColumns({ label: "Keep Free for now", shortcut: KEEP_FREE_KEY })] : []),
         terminalButtonColumns({ label: primaryLabel, shortcut: CONTINUE_KEY }),
       ],
-      descriptions: features.map((feature) => feature.description),
+      lists: lists.map((list) => list.map((feature) => feature.description)),
+      shown,
     });
     return renderCard({
       width: 70,
-      height: 28,
+      // No taller than its content. The card adds a long note's extra rows itself, which the layout counted too.
+      height: layout
+        ? TERMINAL_CARD_INSET.rows + layout.rows - onboardingDescriptionExtraRows(note, cardColumns, layout.compact)
+        : PLAN_STEP_ROWS,
       active: "pro",
       showDismiss: false,
-      step: t("GLOOM CLOUD PRO"),
-      title: planAccess.hasProAccess ? t("Pro is active") : price,
-      titleSuffix: !planAccess.hasProAccess && priceNote ? priceNote : undefined,
-      description: proNote,
+      step: t("GLOOM CLOUD"),
+      title: selling ? planPitch(plan) : onPlus ? t("Plus is active") : t("Pro is active"),
+      description: note,
       compact: layout?.compact,
       children: (
         <>
-          {!planAccess.hasProAccess ? (
-            <Box flexDirection="row" style={desktop ? { marginTop: 12 } : undefined} paddingTop={desktop || layout?.compact ? undefined : 1}>
-              <SegmentedControl
-                options={[
-                  { label: t("Monthly"), value: "month" },
-                  { label: yearlyLabel, value: "year" },
-                ]}
-                value={billingInterval}
-                onChange={(value) => setBillingInterval(value === "year" ? "year" : "month")}
-                // The card's Left and Right move it on both hosts.
-                focused
-              />
+          {selling ? (
+            <Box flexDirection="column" style={desktop ? { marginTop: 12, gap: 8 } : undefined} paddingTop={desktop || layout?.compact ? undefined : 1}>
+              {bothPlans ? (
+                <Box flexDirection="row">
+                  <SegmentedControl
+                    accessibleLabel="Plan"
+                    options={[
+                      { label: `Plus ${formatCloudPrice(pricing, billingInterval, "plus")}`, value: "plus" },
+                      { label: `Pro ${formatCloudPrice(pricing, billingInterval, "pro")}`, value: "pro" },
+                    ]}
+                    value={plan}
+                    onChange={(value) => setPlan(value === "pro" ? "pro" : "plus")}
+                  />
+                </Box>
+              ) : null}
+              <Box flexDirection="row">
+                <SegmentedControl
+                  accessibleLabel="Billing"
+                  options={[
+                    { label: t("Monthly"), value: "month" },
+                    { label: yearlyLabel, value: "year" },
+                  ]}
+                  value={billingInterval}
+                  onChange={(value) => setBillingInterval(value === "year" ? "year" : "month")}
+                  // The card's Left and Right move it on both hosts; Up and Down pick the plan.
+                  focused
+                />
+              </Box>
             </Box>
           ) : null}
-          <Box flexDirection="column" style={desktop ? { marginTop: ONBOARDING_DESKTOP.afterHeader, gap: 10 } : undefined}>
-            {features.map((feature, index) => layout?.featureRows[index] === 0 ? null : (
-              <OnboardingFeature key={index} {...feature} rows={layout?.featureRows[index]} />
-            ))}
-          </Box>
+          {layout?.gapAbove ? <Box height={1} /> : null}
+          {desktop ? (
+            // Every list in one cell, only the one picked showing: the card is as tall as the longest and keeps
+            // still as the plan changes, as the terminal card does by its rows.
+            <Box style={{ display: "grid", marginTop: ONBOARDING_DESKTOP.afterHeader }}>
+              {lists.map((list, index) => (
+                <Box key={index} flexDirection="column" style={{ gridArea: "1 / 1", gap: 10, visibility: index === shown ? "visible" : "hidden" }}>
+                  {list.map((feature) => <OnboardingFeature key={feature.title} {...feature} />)}
+                </Box>
+              ))}
+            </Box>
+          ) : (
+            <Box flexDirection="column" height={layout?.listRows}>
+              {features.map((feature, index) => layout?.featureRows[index] === 0 ? null : (
+                <OnboardingFeature key={feature.title} {...feature} rows={layout?.featureRows[index]} />
+              ))}
+            </Box>
+          )}
+          {layout?.gapBelow ? <Box height={1} /> : null}
         </>
       ),
       actions: (
         <>
-          {!planAccess.hasProAccess ? (
+          {selling ? (
             <OnboardingButton label="Keep Free for now" variant="secondary" shortcut={KEEP_FREE_KEY} onPress={continueFree} />
           ) : null}
           <OnboardingButton label={primaryLabel} variant="primary" shortcut={CONTINUE_KEY} onPress={primaryUpgradeAction} />

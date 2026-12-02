@@ -241,6 +241,7 @@ export const optionsPositioningHeadless = (initialTab: PositioningTab): Headless
       ],
       complete: !!openInterest.expiries.length && !(dealer instanceof Error) && errors.length === 0,
       unavailableSymbols: openInterest.expiries.length ? [] : [symbol],
+      ...(errors.length && openInterest.expiries.length ? { incompleteDetail: errors.join("; ") } : {}),
       errors, ...(fate?.notes.length ? { notes: fate.notes } : {}),
       metadata: savedCopy({
         underlying: openInterest.underlying,

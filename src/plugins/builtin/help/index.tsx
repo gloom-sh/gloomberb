@@ -270,7 +270,7 @@ function HelpPane({ focused, width, height }: PaneProps) {
         entry("cmd-des", ["DES", "<ticker>"], "Open security details for a specific ticker."),
         entry("cmd-help-card", ["HELP", "<function>"], "Open a function's help card: what it shows, its keys, how fresh its data is. HELP HELP reaches support."),
         entry("cmd-docs", ["DOCS", "<function>"], "Read the docs and Academy lessons in the app. The ? on a pane opens its entry."),
-        entry("cmd-upgrade", ["UPGRADE"], tf("Go Pro for real-time data at gloom.sh/cloud, free for {days} days.", { days: trialDays })),
+        entry("cmd-upgrade", ["UPGRADE"], tf("Real-time data on Plus or Pro, free for {days} days.", { days: trialDays })),
         entry("cmd-mcp", ["MCP"], "Connect Claude Code, Codex, Cursor or any MCP client to Gloom's research tools."),
         keyEntry("cmd-move", ["Up/Down", "Ctrl+P/N"], "Move through command bar results."),
         keyEntry("cmd-page", ["PageUp/PageDown", "Ctrl+Home/End"], "Jump a page, or to the first or last result."),

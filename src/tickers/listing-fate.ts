@@ -22,7 +22,30 @@ import { isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession } from "../ma
 import { formatMarketPriceWithCurrency, quoteFormatOptions } from "../market-data/market/format";
 import { canonicalExchange, exchangeLabel, isUsListingExchange, parsePublicTickerKey, resolveExchangeTimeZone } from "../utils/exchanges";
 import { zonedDateKey } from "../utils/zoned-date-time";
-import { delistingLabel } from "../market-data/quotes/delisting";
+import { delistingLabel, parseListingDelisting, parseListingWithdrawal, withdrawalLabel } from "../market-data/quotes/delisting";
+import { hongKongWorkingCode, listingSuffixVenue } from "../sources/listing-symbols";
+
+export async function searchRecordedListingEnd(
+  listing: { symbol: string; exchange?: string | null }, dataProvider: Pick<DataProvider, "search">,
+): Promise<{ name: string; notice: string; state: "DELISTED" | "INACTIVE" } | null> {
+  const venue = canonicalExchange(listing.exchange ?? undefined);
+  const symbol = hongKongWorkingCode(listing.symbol, venue) ?? listing.symbol.toUpperCase();
+  const rows = await dataProvider.search(venue ? `${symbol}:${venue}` : symbol)
+    .catch(logFailure("tickers-listing-fate", "Could not read the recorded listing end", []));
+  for (const row of rows) {
+    const parsed = parsePublicTickerKey(row.symbol);
+    const exchange = parsed.exchange || canonicalExchange(row.exchange);
+    const suffix = listingSuffixVenue(parsed.symbol, exchange);
+    const code = suffix?.symbol ?? parsed.symbol;
+    if ((hongKongWorkingCode(code, exchange) ?? code).replaceAll("-", ".") !== symbol.replaceAll("-", ".")
+      || (venue && venue !== exchange)) continue;
+    const withdrawal = parseListingWithdrawal(row.withdrawal);
+    if (withdrawal) return { name: row.name, notice: withdrawalLabel(withdrawal), state: "DELISTED" };
+    const delisting = parseListingDelisting(row.delisting);
+    if (delisting) return { name: row.name, notice: delistingLabel(delisting), state: delisting.status === "delisted" ? "DELISTED" : "INACTIVE" };
+  }
+  return null;
+}
 
 /*
  * What became of a symbol, read the way `quote` reads it: the listing's own

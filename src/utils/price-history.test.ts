@@ -1,6 +1,26 @@
 import { describe, expect, test } from "bun:test";
 import type { PricePoint } from "../types/financials";
 import { calendarHistoryFetchState, calendarHistoryLastBarDate, dropLeadingPlaceholderBars, isPriceHistoryStaleForCurrentWindow, normalizePriceHistory, priceHistoryIntervalMs, reachesLatestSettledSession } from "./price-history";
+import { backAdjustedDrawdown, backAdjustHistory } from "../cli/history-back-adjust";
+
+test("back adjustment rounds to the tick and measures drawdown across only stitched rolls", () => {
+  const bar = (day: number, close: number, contract?: string, roll?: true) => ({ date: `2026-12-0${day}`, close, open: close, high: close, low: close, contract, roll });
+  const rows = [bar(1, 5000), bar(2, 4100, "GCZ26"), bar(3, 4258.5, "GCF27", true),
+    bar(4, 4200, "GCF27"), bar(5, 4190, "GCG27", true), bar(6, 4120, "GCG27")];
+  const closes = (contract: string) => contract === "GCF27" ? new Map([["2026-12-05", 4161.10009766]]) : undefined;
+  const adjusted = backAdjustHistory(rows, "difference", closes, 0.1);
+  expect(adjusted.from).toBe("2026-12-03");
+  expect(adjusted.unstitched.map((roll) => roll.date)).toEqual(["2026-12-03"]);
+  expect(adjusted.rolls.map((roll) => roll.adjustment)).toEqual([28.9]);
+  expect(adjusted.rows.map((row) => row.close)).toEqual([5000, 4100, 4287.4, 4228.9, 4190, 4120]);
+  expect(backAdjustedDrawdown(adjusted.rows, adjusted.from)).toMatchObject({
+    peak: { date: "2026-12-03", close: 4287.4 }, trough: { date: "2026-12-06", close: 4120 },
+  });
+  const ratio = backAdjustHistory(rows, "ratio", closes, 0.1);
+  expect(ratio.rows[2]!.close).toBe(4288.1);
+  expect(ratio.rows[1]).toBe(rows[1]);
+  expect(backAdjustHistory(rows.slice(0, 2), "difference", closes, 0.1).rows).toEqual(rows.slice(0, 2));
+});
 
 describe("history freshness follows bar cadence", () => {
   const now = Date.parse("2026-09-10T19:39:09Z");

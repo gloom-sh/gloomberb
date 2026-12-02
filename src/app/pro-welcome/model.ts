@@ -56,7 +56,7 @@ export interface ProWelcomeChip {
 }
 
 export interface ProWelcomeEligibility {
-  access: Pick<PlanAccess, "isPayingPro" | "isTrialActive">;
+  access: Pick<PlanAccess, "isPayingPro" | "isTrialActive"> & Partial<Pick<PlanAccess, "tier">>;
   /** The account's plan answer; null until it came. */
   plan: Pick<CloudAccountPlan, "firstChargeAt" | "proTeam"> | null;
   /** Dismissed for good on this machine. */
@@ -72,6 +72,8 @@ export interface ProWelcomeEligibility {
  */
 export function proWelcomeEligible({ access, plan, dismissed, now }: ProWelcomeEligibility): boolean {
   if (dismissed || !plan || plan.proTeam) return false;
+  // The row opens Pro's functions: a Plus trial has none of them.
+  if (access.tier === "plus") return false;
   if (access.isTrialActive) return true;
   if (!access.isPayingPro) return false;
   const firstCharge = Date.parse(plan.firstChargeAt ?? "");

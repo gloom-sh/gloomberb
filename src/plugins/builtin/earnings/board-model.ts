@@ -1,7 +1,7 @@
 import type { EarningsCalendarReport, EarningsTiming } from "../../../api-client/earnings";
 import { getExtendedSessionDisplay, getRegularSessionMoveDisplay } from "../../../market-data/market/status";
 import { getPublishedUsEquityCalendarDay } from "../../../market-data/published-us-sessions";
-import type { EarningsEvent } from "../../../types/data-provider";
+import type { DataProvider, EarningsEvent } from "../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails, Quote } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
 import { displayEarningsEpsBasis, earningsDateStatus, isProvisionalActual, reportedEpsComparison } from "../shared/earnings-report";
@@ -11,6 +11,10 @@ import { isUsListingExchange, parsePublicTickerKey } from "../../../utils/exchan
 import { listingAbroadVenue } from "../../../utils/sec";
 import { sameHistoryListing } from "./client";
 import { shortDate, weekday, type Surprise } from "./format";
+import { regularSessionMarketCapitalization } from "../../../market-data/quotes/regular-session-valuation";
+import { heldCurrencyUnit } from "../../../utils/currency-units";
+import { logFailure } from "../../../utils/log-failure";
+import { mapWithConcurrency } from "../../../utils/concurrency";
 
 /** A held name is in a portfolio; a watched one only in watchlists. */
 export type Ownership = "held" | "watched";
@@ -154,7 +158,8 @@ export function boardReport(report: EarningsCalendarReport, owned: ReadonlyMap<s
     epsActual: report.epsActual,
     provisional: isProvisionalActual(report),
     epsBasis: displayEarningsEpsBasis(report),
-    ...(report.streetEps ? { streetEps: report.streetEps, gaapEps: report.gaapEps } : {}),
+    streetEps: report.streetEps,
+    gaapEps: report.gaapEps,
     epsSurprise: reportedEpsComparison(report)?.surprise ?? null,
     revenueEstimate: report.revenueEstimate,
     impliedMove: report.implied?.move ?? null,
@@ -224,11 +229,16 @@ export function historyListing(symbol: string): { listing: string; abroad: boole
  * company's (0939:HKEX for 601939:SSE, 9988:HKEX for BABA the day both report).
  */
 export function boardRowOf(entry: Pick<BoardReport, "symbol" | "listings">, named: string): boolean {
+  return boardRowMatcher(named)(entry);
+}
+
+/** `boardRowOf` for many rows against one listing, whose key is read once. */
+export function boardRowMatcher(named: string): (entry: Pick<BoardReport, "symbol" | "listings">) => boolean {
   const symbol = boardKey(named);
   const [bare = symbol, venue] = symbol.split(":");
   // A US ticker is a US row's bare symbol, never a listing abroad's.
-  if (!venue || isUsListingExchange(venue)) return !entry.symbol.includes(":") && entry.symbol.toUpperCase() === bare;
-  return [entry.symbol, ...entry.listings ?? []].some((line) => sameHistoryListing(line, symbol));
+  if (!venue || isUsListingExchange(venue)) return (entry) => !entry.symbol.includes(":") && entry.symbol.toUpperCase() === bare;
+  return (entry) => [entry.symbol, ...entry.listings ?? []].some((line) => sameHistoryListing(line, symbol));
 }
 
 /**
@@ -239,12 +249,9 @@ export function boardRowOf(entry: Pick<BoardReport, "symbol" | "listings">, name
  */
 export function fallbackReport(event: EarningsEvent, owned: ReadonlyMap<string, Ownership>, today: string): BoardReport {
   const report = calendarReport(event, today);
-  // Estimates in another currency would read as dollars beside the rest.
-  const dollars = (field: "epsEstimate" | "revenueEstimate") => {
-    const currency = event.estimateBasis?.[field]?.currency;
-    return currency && currency !== "USD" ? null : report[field];
-  };
-  const epsEstimate = dollars("epsEstimate");
+  const epsEstimate = report.epsEstimate;
+  const epsCurrency = epsEstimate == null ? null : event.estimateBasis?.epsEstimate?.currency ?? "USD";
+  const salesCurrency = report.revenueEstimate == null ? null : event.estimateBasis?.revenueEstimate?.currency ?? "USD";
   return {
     key: `${event.symbol}:${report.date}`,
     symbol: event.symbol,
@@ -261,13 +268,33 @@ export function fallbackReport(event: EarningsEvent, owned: ReadonlyMap<string, 
     provisional: false,
     epsBasis: epsEstimate == null ? null : report.epsBasis,
     epsSurprise: null,
-    revenueEstimate: dollars("revenueEstimate"),
+    revenueEstimate: epsCurrency && salesCurrency && epsCurrency !== salesCurrency ? null : report.revenueEstimate,
     impliedMove: null,
     averageMove: null,
     realizedMove: null,
     owned: owned.get(event.symbol) ?? null,
-    currency: epsEstimate != null || dollars("revenueEstimate") != null ? "USD" : null,
+    currency: epsCurrency ?? salesCurrency,
   };
+}
+
+export async function withFallbackMarketCaps(reports: readonly BoardReport[], provider: Pick<DataProvider, "getQuote" | "getExchangeRate"> | null): Promise<BoardReport[]> {
+  if (!provider) return [...reports];
+  const rates = new Map<string, Promise<number>>();
+  return mapWithConcurrency(reports, 4, async (report) => {
+    if (report.marketCap != null || report.dateStatus === "reported") return report;
+    const { symbol, exchange } = parsePublicTickerKey(report.symbol);
+    const amount = await provider.getQuote(symbol, exchange).then(async (quote) => {
+      const cap = regularSessionMarketCapitalization({ quote });
+      if (!cap?.currency) return null;
+      const unit = heldCurrencyUnit(cap.currency);
+      if (unit.currency === "USD") return cap.value / unit.divisor;
+      const usdRate = rates.get(unit.currency) ?? provider.getExchangeRate(unit.currency);
+      rates.set(unit.currency, usdRate);
+      const rate = await usdRate;
+      return Number.isFinite(rate) && rate > 0 ? cap.value * rate / unit.divisor : null;
+    }).catch(logFailure("earnings.board", "Could not value a fallback report's issuer", null));
+    return amount == null ? report : { ...report, marketCap: amount };
+  });
 }
 
 /**

@@ -167,7 +167,7 @@ export function assessPaneScreenshot(
     ...intradayChartEvidenceMismatchesFor(resolved, payload, render.semanticUi),
     ...paneEvidenceMismatches(resolved, payload, render),
     ...financialRatioRenderMismatches(resolved, payload, render),
-    ...earningsQuarterCellMismatches(resolved, render.rows),
+    ...earningsQuarterCellMismatches(resolved, render.rows, render.semanticUi ?? []),
     // The 2D grid that stands in for a sheet too few expiries can make draws every quoted value: no picture of the
     // 3D surface asked for, so not usable, but neither empty nor at odds with the data.
     ...surfaceNotDrawnMismatches(render).filter((gap) => gap !== SURFACE_GRID_STAND_IN),
@@ -183,7 +183,7 @@ export function assessPaneScreenshot(
   // symbols it chose itself) is read by the figures its body shows; one whose data is checked another way is not,
   // nor one that locks or walls off any of it: what shows beside a Pro lock is not the pane asked for.
   const contentShown = rowCount === 0 && !evidenceHook && !requiresStructuredDataEvidence(resolved) && !render.accessGate
-    && shotShowsContent(render);
+    && (shotShowsContent(render) || (render.semanticUi ?? []).some((node) => node.role === "reader-content"));
   // The capture's refusal of a request (chat, a team's) drawn where the pane's content goes is not the pane.
   const refused = shotShowsRefusal(render);
   // A column with no value in any row is data the pane lost, as Market Movers' VOL and V/AVG did before the open.
@@ -319,13 +319,26 @@ function requiresStructuredDataEvidence(resolved: ResolvedPaneFunction): boolean
 
 const PLACEHOLDER_VALUE = /^(?:[-\u2013\u2014]+|n\/?a)?$/i;
 
-function earningsQuarterCellMismatches(resolved: ResolvedPaneFunction, rows: readonly DesktopPaneShotRenderedRow[]): string[] {
+function earningsQuarterCellMismatches(
+  resolved: ResolvedPaneFunction,
+  rows: readonly DesktopPaneShotRenderedRow[],
+  semanticUi: readonly RemoteUiNodeSnapshot[],
+): string[] {
   if (resolved.pane.id !== "corporate-actions" && resolved.pane.id !== "earnings-estimates") return [];
+  const surprises = semanticUi.find((node) => node.role === "earnings-quarter-comparisons")?.metadata?.surprises;
   return rows.flatMap((row) => {
     if (row.section || !row.cells.some((cell) => cell.columnId === "period" && cell.columnLabel === "QUARTER")) return [];
-    const blank = row.cells.filter((cell) => ["eps", "estimate", "surprise"].includes(cell.columnId ?? "")
+    const name = row.key ?? `quarter ${row.rowIndex + 1}`;
+    const blank = row.cells.filter((cell) => ["eps", "estimate"].includes(cell.columnId ?? "")
       && !cell.mayBeBlank && PLACEHOLDER_VALUE.test(cell.text.trim()));
-    return blank.length ? [`${namedColumns(blank.map((cell) => cell.columnLabel))} missing for ${row.key ?? `quarter ${row.rowIndex + 1}`}`] : [];
+    const issues = blank.length ? [`${namedColumns(blank.map((cell) => cell.columnLabel))} missing for ${name}`] : [];
+    const expected = row.key && isRecord(surprises) ? surprises[row.key] : undefined;
+    const shown = row.cells.find((cell) => cell.columnId === "surprise")?.text.trim();
+    if (typeof expected === "string" && shown !== expected) {
+      issues.push(PLACEHOLDER_VALUE.test(shown ?? "")
+        ? `SURPRISE missing for ${name}` : `SURPRISE for ${name} shows ${shown}, expected ${expected}`);
+    }
+    return issues;
   });
 }
 

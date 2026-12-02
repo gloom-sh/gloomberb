@@ -132,7 +132,7 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
     // A listing abroad's row takes the calendar's figure only as a quarter's, in the currency its own figures are in.
     const fits = !abroad || (row.periodKind === "quarter" && row.currency != null && report?.currency === row.currency);
     if (row.epsActual != null || epsActual == null || !fits) return { ...row, dateStatus: "reported" };
-    return { ...row, dateStatus: "reported", epsActual, epsBasis: null, epsActualSource: undefined, epsDilution: null, provisional: false, epsSurprise: null };
+    return { ...row, dateStatus: "reported", epsActual, epsBasis: report?.epsBasis ?? "street", epsActualSource: undefined, epsDilution: null, provisional: false, epsSurprise: null };
   },
   fromCalendar(report, row) {
     // A listing abroad's consensus goes with its date only in the currency its figures are in: an unlabelled figure would read as dollars.
@@ -167,9 +167,9 @@ const historyAdapter = (today: string, abroad: boolean): ReportRowAdapter<Histor
       epsEstimate,
       epsAnalysts: estimate ? report.epsAnalysts : row?.epsAnalysts ?? null,
       epsActual,
-      ...(calendarActual == null ? { epsActualSource: row?.epsActualSource } : {}),
+      ...(calendarActual == null ? { epsActualSource: row?.epsActualSource, streetEps: row?.streetEps, gaapEps: row?.gaapEps } : {}),
       provisional: calendarActual == null && (row?.provisional ?? false),
-      epsBasis: calendarActual != null ? null : epsActual == null ? estimateBasis ?? null : row?.epsBasis ?? null,
+      epsBasis: calendarActual != null ? report.epsBasis : epsActual == null ? estimateBasis ?? null : row?.epsBasis ?? null,
       epsDilution: calendarActual == null ? row?.epsDilution ?? null : null,
       epsSurprise: calendarActual == null && !estimate ? row?.epsSurprise ?? null : null,
       revenueEstimate: revenueEstimate ?? row?.revenueEstimate ?? null,
@@ -238,7 +238,8 @@ export function historyRows(
       epsActualSource: report.epsActualSource,
       provisional: isProvisionalActual(report),
       epsBasis: displayEarningsEpsBasis(report),
-      ...(report.streetEps ? { streetEps: report.streetEps, gaapEps: report.gaapEps } : {}),
+      streetEps: report.streetEps,
+      gaapEps: report.gaapEps,
       epsDilution: abroad && report.epsDilution === "basic" ? "basic" : null,
       epsSurprise: reportedEpsComparison(report)?.surprise ?? null,
       revenueEstimate: report.revenueEstimate,
@@ -290,12 +291,14 @@ function daysUntil(date: string, today: string): string {
 
 /** Most important first: the chart-table layout drops figures from the end. */
 export function historyFigures(rows: readonly HistoryRow[], today: string, selected?: HistoryRow | null): StatItem[] {
-  if (selected?.epsBasis === "company-adjusted" && selected.streetEps) {
+  if (selected?.streetEps || selected?.gaapEps != null) {
     return [
-      { id: "filed", label: "Company EPS", value: epsText(selected.epsActual), detail: "non-GAAP diluted" },
-      { id: "gaap", label: "GAAP diluted", value: epsText(selected.gaapEps) },
-      { id: "street", label: "Street actual", value: epsText(selected.streetEps.actual), detail: "includes stock comp" },
-      { id: "street-estimate", label: "Street estimate", value: epsText(selected.streetEps.estimate), detail: "basis unconfirmed" },
+      { id: "filed", label: "Company EPS", value: epsText(selected.epsActual), detail: selected.epsBasis === "gaap" ? "GAAP diluted" : "non-GAAP diluted" },
+      ...(selected.gaapEps == null ? [] : [{ id: "gaap", label: "GAAP diluted", value: epsText(selected.gaapEps) }]),
+      ...(selected.streetEps ? [
+        { id: "street", label: "Street actual", value: epsText(selected.streetEps.actual), detail: selected.streetEps.actualBasis === "including-stock-compensation" ? "includes stock comp" : undefined },
+        { id: "street-estimate", label: "Street estimate", value: epsText(selected.streetEps.estimate), detail: "basis unconfirmed" },
+      ] : []),
     ];
   }
   const next = rows.find((row) => row.upcoming);

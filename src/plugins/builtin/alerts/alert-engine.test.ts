@@ -4,13 +4,16 @@ import type { Quote } from "../../../types/financials";
 import { evaluateAlert, createAlert, editAlert, rearmAlert, serializeAlerts, deserializeAlerts, readAlertsStoreError, tickTrigger } from "./alert-engine";
 import { useAlertTestClock } from "./test-fixture";
 import { parseAlertCommandValues } from "./command";
-import { appendFiredAlert, type FiredAlertInput } from "./fired-log";
+import { alertChangeEntry, appendFiredAlert, readFiredAlerts, type AlertLogAction, type FiredAlert, type FiredAlertInput } from "./fired-log";
 import { firedAlertAction, firedRuleFromLog, openFiredRule } from "./fired-open";
 import { clearAlertFocus, getAlertFocus } from "./focus";
 import { clearCalendarReleaseRequest, getCalendarReleaseRequest } from "../econ/focus";
 import { eventRuleNextLevel, levelRuleNextLevel } from "./next-level";
 import { createResearchAlert } from "./research-builder";
 import { readResearchRule } from "./research-rules";
+import { alertsFiredSince, type VisitBaseline } from "../../../app/since-last-visit/model";
+import { fitTerminalStrip } from "../../../app/since-last-visit/terminal-fit";
+import { VisitTracker } from "../../../app/since-last-visit/visit-tracker";
 
 useAlertTestClock();
 
@@ -148,11 +151,11 @@ describe("a fired alert's notification", () => {
     } as unknown as Parameters<typeof firedAlertAction>[0];
     return { ctx, opened };
   };
-  const open = (entry: FiredAlertInput, saved?: Record<string, string>, release?: { id: string } | null) => {
+  const open = (entry: Parameters<typeof firedAlertAction>[1], saved?: Record<string, string>) => {
     clearAlertFocus();
     clearCalendarReleaseRequest();
     const { ctx, opened } = host(saved);
-    const action = firedAlertAction(ctx, entry, release);
+    const action = firedAlertAction(ctx, entry);
     expect(action.label).toBe("Open");
     action.onClick();
     return { opened, focus: getAlertFocus() };
@@ -173,17 +176,23 @@ describe("a fired alert's notification", () => {
   test("opens a release on its calendar row, ALRT's row with no listing or row, and a deleted rule's listing from the device's log", () => {
     // A release's reminder and its figures name the calendar's row: ECO on that row, with the rule selected in ALRT
     // for when it opens, where re-arm is one key away.
-    expect(open(fired({ kind: "calendar_event", ruleId: "pmi" }), undefined, { id: "row-pmi" }))
+    expect(open(fired({ kind: "calendar_event", ruleId: "pmi", release: "row-pmi" })))
       .toEqual({ opened: ["econ-calendar"], focus: { tab: "events", id: "pmi" } });
     expect(getCalendarReleaseRequest()).toBe("row-pmi");
-    expect(open(fired({ kind: "macro_event", ruleId: "cpi", value: 3.1, unit: "%" }), undefined, { id: "row-cpi" }).opened).toEqual(["econ-calendar"]);
+    expect(open(fired({ kind: "macro_event", ruleId: "cpi", value: 3.1, unit: "%", release: "row-cpi" })).opened).toEqual(["econ-calendar"]);
     expect(getCalendarReleaseRequest()).toBe("row-cpi");
     // A date the calendar does not list yet has no row to land on: ALRT, on the rule, and the calendar is asked nothing.
-    expect(open(fired({ kind: "macro_event", ruleId: "fomc" }), undefined, null)).toEqual({ opened: ["alerts"], focus: { tab: "events", id: "fomc" } });
+    expect(open(fired({ kind: "macro_event", ruleId: "fomc" }))).toEqual({ opened: ["alerts"], focus: { tab: "events", id: "fomc" } });
     expect(open(fired({ kind: "calendar_event", ruleId: "pmi" })).opened).toEqual(["alerts"]);
     expect(getCalendarReleaseRequest()).toBeNull();
     // An earnings alert is on a company, so its listing, whatever the calendar holds.
-    expect(open(fired({ kind: "earnings_date", ruleId: "ern", symbol: "NVDA" }), undefined, null).opened).toEqual([["NVDA", null, "ticker-research"]]);
+    expect(open(fired({ kind: "earnings_date", ruleId: "ern", symbol: "NVDA" })).opened).toEqual([["NVDA", null, "ticker-research"]]);
+    // The log keeps the row with the alert: what opens it from there (Since Last Visit, a missed notice) lands on it too.
+    const released = appendFiredAlert([], fired({ kind: "macro_event", ruleId: "cpi", release: "row-cpi" }));
+    expect(readFiredAlerts(released)[0]?.release).toBe("row-cpi");
+    expect(firedRuleFromLog(released, "cpi")).toEqual({ tab: "events", ruleId: "cpi", release: "row-cpi" });
+    expect(open(readFiredAlerts(released)[0]!).opened).toEqual(["econ-calendar"]);
+    expect(getCalendarReleaseRequest()).toBe("row-cpi");
 
     // A missed notice names its rule alone: the newest time it fired says where, whether the rule is still there or not.
     const log = appendFiredAlert(
@@ -233,5 +242,84 @@ describe("a fired alert's notification", () => {
     expect(readResearchRule("iv_level", createResearchAlert("iv_level", { ...next.values, [next.focus]: "-6" }).value))
       .toMatchObject({ symbol: "SPY", metric: "rr", direction: "below", threshold: -6 });
     expect(eventRuleNextLevel(createResearchAlert("earnings_date", { "earnings_date:symbol": "AAPL", "earnings_date:leadDays": "1" }))).toBeNull();
+  });
+});
+
+describe("the Since Last Visit strip", () => {
+  const at = (clock: string) => Date.parse(`2026-12-01T${clock}:00Z`);
+  const went = (ruleId: string, clock: string, kind = "price"): FiredAlertInput =>
+    ({ kind, ruleId, rule: `${ruleId} above 1`, firedAt: at(clock), value: 1, quoteAt: null, source: null });
+  const changed = (action: AlertLogAction, ruleId: string, clock: string) => alertChangeEntry(action, { kind: "price", ruleId, rule: `${ruleId} above 1` }, at(clock));
+  const log = (...inputs: FiredAlertInput[]) => inputs.reduce<FiredAlert[]>((entries, input) => appendFiredAlert(entries, input), []);
+  /** Away from 10:00 to 14:00. */
+  const named = (entries: unknown, limit?: number) => alertsFiredSince(entries, at("10:00"), at("14:00"), limit).map((entry) => `${entry.ruleId} ${entry.firedAt.slice(11, 16)}`);
+
+  test("names the alerts that went off while away, once a rule, newest first, and none changed since or from a live scan", () => {
+    // After the last visit and up to the return: one at the visit's own moment was seen then, one after the return is this visit's.
+    expect(named(log(went("early", "09:59"), went("edge", "10:00"), went("in", "10:01"), went("back", "14:00"), went("after", "14:01"))))
+      .toEqual(["back 14:00", "in 10:01"]);
+    // A rule that went off more than once is named once, by its newest time; the strip takes the newest three.
+    const busy = log(went("a", "10:30"), went("b", "11:00"), went("a", "12:00"), went("c", "12:30"), went("d", "13:00"));
+    expect(named(busy)).toEqual(["d 13:00", "c 12:30", "a 12:00"]);
+    expect(named(busy, 9)).toEqual(["d 13:00", "c 12:30", "a 12:00", "b 11:00"]);
+    // Re-armed or deleted since it went off, during this visit too: no longer news. Creating a rule, or re-arming one
+    // before it went off again, changes nothing.
+    expect(named(log(
+      went("rearmed", "11:00"), changed("rearmed", "rearmed", "11:30"),
+      went("deleted", "11:10"), changed("deleted", "deleted", "13:59"),
+      went("now", "11:50"), changed("rearmed", "now", "14:30"),
+      changed("created", "new", "11:15"), went("new", "11:20"),
+      went("again", "10:20"), changed("rearmed", "again", "10:40"), went("again", "11:40"),
+    ), 9)).toEqual(["again 11:40", "new 11:20"]);
+    // A live scan's matches are its own pane's, and a log that does not read names nothing.
+    expect(named(log(went("scan", "12:00", "live_scan"), went("level", "12:10")))).toEqual(["level 12:10"]);
+    expect(named("not a log")).toEqual([]);
+  });
+
+  test("a visit with no price saves when it was, and leaves the last visit's prices while one is still to compare with", () => {
+    let now = at("14:00");
+    const saved: VisitBaseline[] = [];
+    const visit = (last: VisitBaseline | null, held: string[]) => {
+      const tracker = new VisitTracker({ load: () => last, save: (baseline) => void saved.push(baseline), clear: () => {} }, { now: () => now });
+      tracker.begin("local");
+      tracker.retain(new Set(held));
+      tracker.setPresent(true);
+      tracker.allowSaving();
+      return tracker;
+    };
+    const leave = (tracker: VisitTracker, clock: string) => {
+      now = at(clock);
+      tracker.setPresent(false);
+      return saved.splice(0);
+    };
+    // Alerts and no priced row: the time alone, which is all the alerts and the reports since need.
+    expect(leave(visit(null, []), "14:20")).toEqual([{ scope: "local", seenAt: at("14:20"), observations: {} }]);
+    // The last visit priced a listing still held and this one has seen no price (offline): it stays, to compare with next time.
+    const price = { symbol: "AAPL", price: 200, currency: "USD", basis: "per-unit", venue: "NASDAQ", at: at("09:00") };
+    const last: VisitBaseline = { scope: "local", seenAt: at("09:00"), observations: { aapl: price } };
+    const offline = visit(last, ["aapl"]);
+    expect(leave(offline, "14:30")).toEqual([]);
+    // With a price, as ever; and with that listing gone from the user's lists, nothing is left to keep.
+    offline.setPresent(true);
+    offline.observe("aapl", { ...price, price: 210, at: at("14:31") });
+    expect(leave(offline, "14:40")).toEqual([{ scope: "local", seenAt: at("14:40"), observations: { aapl: { ...price, price: 210, at: at("14:31") } } }]);
+    expect(leave(visit(last, []), "14:50")).toEqual([{ scope: "local", seenAt: at("14:50"), observations: {} }]);
+  });
+
+  test("the terminal row keeps Turn off, then the most chips, then Hide's key and the full lead, and cuts a lone chip of words to the room left", () => {
+    const leads = ["Since your last visit, 09:30", "Since 09:30"] as const;
+    const fit = (width: number, chips: number[], firstCut: number | null = 16) => fitTerminalStrip(width, leads, chips, { withKey: 8, bare: 4 }, 8, firstCut);
+    expect(fit(120, [40])).toEqual({ lead: leads[0], hideKey: true, turnOff: true, chips: 1 });
+    // Every chip before Hide's key and the full lead; the key stays where dropping it gains no chip.
+    expect(fit(70, [12, 12, 12])).toEqual({ lead: leads[1], hideKey: false, turnOff: true, chips: 3 });
+    expect(fit(66, [12, 12, 12])).toEqual({ lead: leads[1], hideKey: true, turnOff: true, chips: 2 });
+    // No chip fits beside Turn off: it goes, and a chip that then fits whole is left whole.
+    expect(fit(60, [32])).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 1 });
+    expect(fit(100, [70], 4)).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 1 });
+    // A long alert rule with no room whole takes the room there is, alone, down to its fewest cells; a move is never cut.
+    expect(fit(60, [40, 12])).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 1, firstColumns: 39 });
+    expect(fit(37, [40])).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 1, firstColumns: 16 });
+    expect(fit(36, [40])).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 0 });
+    expect(fit(60, [40], null)).toEqual({ lead: leads[1], hideKey: false, turnOff: false, chips: 0 });
   });
 });

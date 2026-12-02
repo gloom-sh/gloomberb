@@ -1,5 +1,5 @@
 import type { DataTableColumn } from "../../../components";
-import { dropColumnsToFit, getTableWidth, markHiddenTableColumns } from "../../../components/ui/table-layout";
+import { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { MISSING_VALUE, formatCompact } from "../../../utils/format";
 import type { SortDirection } from "../../../utils/sort-values";
 import type {
@@ -341,7 +341,8 @@ export function buildTradeColumns(width: number, tickerView = false): TradeColum
   const dateWidth = fitted[0]!.width;
   const layout = (memberWidth: number, assetWidth: number | null) => {
     const all = tradeColumns(tickerView, dateWidth, memberWidth, assetWidth);
-    return markHiddenTableColumns(all, all.filter((column) => shown.has(column.id) || column.id === "asset"));
+    const displayed = markHiddenTableColumns(all, all.filter((column) => shown.has(column.id) || column.id === "asset"));
+    return assetWidth == null ? keepUnfittedTableColumns(displayed, tradeColumns(tickerView, 11, memberWidth, 12)) : displayed;
   };
   // What the other columns leave, as the table draws them, names the member and then the asset.
   const flexWidth = Math.max(TRADE_MEMBER_MIN_WIDTH, MEMBER_READABLE_WIDTH + width - getTableWidth(fitted));

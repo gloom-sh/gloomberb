@@ -802,7 +802,7 @@ A zero or negative price is kept for a futures instrument. For any other instrum
 
 **Layout.** **US Stocks** groups the 500 largest US stocks into sector blocks (biggest top left) and industries. Names too small to draw, and the few without a sector, sit in **Other** at the bottom right. Hovering a tile shows its name, move, price, market cap and volume. **US ETFs** is the same map without sectors. **Names** draws the largest 100, 150 or 500 names (default) on US Stocks, and up to 160 on US ETFs.
 
-**Live streaming.** With it on, colors follow the quote stream, largest names first, real-time with Pro and delayed otherwise (the footer says `live`, `mixed` or `polling`).
+**Live streaming.** With it on, colors follow the quote stream, largest names first, real-time with Plus or Pro and delayed otherwise (the footer says `live`, `mixed` or `polling`).
 
 - In the pre-market and after hours a streaming name shows that session's move from the regular close, marked `PM` or `AH`.
 - Names outside the stream follow a snapshot refreshed every 15 seconds with Pro while the regular session trades, otherwise fifteen minutes behind and refreshed each minute.
@@ -828,7 +828,7 @@ An open theme in `THEM` and the Members tab of `MEMB` add two entries to the pan
 
 #### News, Congress and bond tools
 
-Free news is delayed by 12 hours, including when signed out. `gloom fn TOP` and `gloom news --feed latest` report the delay separately from the newest story's publication time. When access is unknown, the report does not guess the delay or call the feed live.
+Free news is delayed by 12 hours, including when signed out; Plus and Pro read it as it is published. `gloom fn TOP` and `gloom news --feed latest` report the delay separately from the newest story's publication time. When access is unknown, the report does not guess the delay or call the feed live.
 
 News rows credit the article's publisher and open its original URL. The managed news feed includes only articles whose publisher and original link can be verified, and custom RSS and Atom feeds use each item's source when supplied. If a feed fails, News keeps any available stories and shows the failure in its footer.
 
@@ -955,11 +955,14 @@ The right end of the header follows one market: its exchange's state and its lev
 
 #### Since your last visit
 
-When you open Gloom again after an hour or more, a strip under the header names what moved most in your own portfolios and watchlists since you were last in the app, as in `Since your last visit, Wed 16:05  NVDA +4.2%  TSLA -3.1%`. Click a ticker to open its research.
+When you open Gloom again after an hour or more, a strip under the header names what happened since you were last in the app: price alerts that went off, earnings your own companies reported and what moved most in your portfolios and watchlists, as in `Since Wed 16:05  Alert · NVDA above 180.00  AAPL reported  TSLA -3.1%`. Click an item to open what it names: an alert opens what its own notice does (its listing, or an economic release's row in the economic calendar, with the rule selected in Alerts, `ALRT`), a report opens the company's earnings in Ticker Research, and a ticker its research.
 
+- **Which alerts.** The ones this device's alert log says went off after your last visit and before you came back, newest first, up to three, one per rule. A rule you re-armed or deleted since it went off is left out. Live scans are not named here.
+- **Which reports.** Up to three of your own tickers' reports, newest first, from the earnings Gloom has already loaded: it asks for nothing extra. A report is named only when it cannot have come out before your last visit, so one from the day of that visit or the next trading day is often left out.
 - **What counts as a move.** Each visit keeps the last price Gloom had of each ticker while you were in the app (a hidden window or a terminal in the background does not count). The next visit compares the price it loads with that one: the same listing, in the same currency and on the same price basis, the newer printed after the older. A ticker with no such pair (no current quote, a stale one, a different listing or currency, or a ratio a stock split would give) is left out rather than shown as unchanged. Moves under 1% either way are left out, and the strip shows up to five, biggest first.
-- **What it leaves out.** Lists shared with a team, portfolios imported from a 13F and option contracts. The first time you open Gloom, and any time nothing moved enough, there is no strip.
-- **Keys.** The notification keys work on it while no toast is up: the action key (`Alt+Enter`, or `Ctrl+Shift+Enter`, `Cmd+Shift+Enter` on a Mac) opens the biggest move, and the dismiss key (`Alt+Backspace`, or `Ctrl+Shift+Backspace`, `Cmd+Shift+Backspace` on a Mac) hides it.
+- **What it leaves out.** Lists shared with a team, portfolios imported from a 13F and option contracts. The first time you open Gloom, and any time nothing went off, came out or moved enough, there is no strip.
+- **Order and narrow windows.** Alerts come first, then reports, then moves. A narrow window shows fewer items, from the front.
+- **Keys.** The notification keys work on it while no toast is up: the action key (`Alt+Enter`, or `Ctrl+Shift+Enter`, `Cmd+Shift+Enter` on a Mac) opens the first item, and the dismiss key (`Alt+Backspace`, or `Ctrl+Shift+Backspace`, `Cmd+Shift+Backspace` on a Mac) hides it.
 - **Hide** puts it away until you next open Gloom. **Turn off** puts it away for good on this machine; **Since Last Visit** in the command bar turns it on again. It is saved as `"sinceLastVisit": false` in the config.
 - **Where the prices are kept.** On this machine only, in Gloom's local state store, one set per signed-in account (and one signed out), so an account never sees another's. They are never synced or sent. Turning the strip off deletes them.
 - The strip shows in the main window only: not in popped-out panes, during setup or in presentation mode.
@@ -1237,7 +1240,7 @@ While the US market is shut (weekends, exchange holidays, and the night between 
 
 Prices come from one shared stream, and a symbol shown in several panes is subscribed once. Rows on screen and the selected symbol update about 4 times a second in the terminal and about 10 on desktop and web, everything else about once a second. Minimizing or hiding the app pauses streams and polling, and plans that cap streamed symbols spend them on the rows in view.
 
-Signed out or on Free, Gloom Cloud's stock and options quotes are 15 minutes behind (crypto is real-time). Futures are delayed on every plan: 10 minutes on CME Group's exchanges (CME, CBOT, NYMEX, COMEX) and 20 on ICE Futures U.S. (coffee, sugar, cocoa, cotton, orange juice). The status bar says so once, `◷ 15m delayed`, and a click on it starts Pro; each pane whose prices are late has a yellow clock in its footer (`◷15m` in the terminal), its tooltip saying how late. A price outside a pane footer, such as a quote's headline, carries the clock and `15m` itself only while the status bar is hidden. The header's market never carries it.
+Signed out or on Free, Gloom Cloud's stock and options quotes are 15 minutes behind (crypto is real-time); Plus and Pro read them as they trade. Futures are delayed on every plan: 10 minutes on CME Group's exchanges (CME, CBOT, NYMEX, COMEX) and 20 on ICE Futures U.S. (coffee, sugar, cocoa, cotton, orange juice). The status bar says so once, `◷ 15m delayed`, and a click on it opens the plans on Plus (see [Plus and Pro](#plus-and-pro)); each pane whose prices are late has a yellow clock in its footer (`◷15m` in the terminal), its tooltip saying how late. A price outside a pane footer, such as a quote's headline, carries the clock and `15m` itself only while the status bar is hidden. The header's market never carries it.
 
 What moves while you watch:
 
@@ -1641,6 +1644,8 @@ A broker's code for an index is the index: `VIX.X` and `$VIX.X` (thinkorswim) an
 #### Company filings and calendars for a listing abroad
 
 SEC filings belong to US registrants. For a listing elsewhere, `filings` shows none when the SEC knows the symbol as another company, and says which. A company the SEC has nothing from says so (`CAR Group (ASX) files no SEC reports.`), as do `holders --form`, `insider` and INS. `RISK`, `EXEC`, `EK`, `DDIS`, `SEG` and `HDS` read the same way: `SAN:EPA` reads Sanofi's filings and never Banco Santander's.
+
+When `filings` or the Filings pane lists exchange announcements, a publisher's calendar day is shown without a clock or time-zone conversion. Releases with a reported time show it in UTC. Structured exports keep a calendar day as `YYYY-MM-DD` and a timed release as a full UTC timestamp.
 
 **Earnings dates.** `earnings` labels each date `est`, `confirmed` or `reported` in its Status column, as `events`, `EE`, `ERN` and `OSA` do (see [research data](research-data.md)).
 
@@ -2423,7 +2428,7 @@ In `PF`, a portfolio with targets shows `WEIGHT`, `TGT WT`, `DRIFT`, `TRADE` (sh
 
 Press `a` in the **Brokers** pane (`BR`), or run **Add Broker Account**, to connect a broker (**New Portfolio** can start from one too). **SnapTrade** connects the brokerages it supports and is built in, so there is no plugin to install. Gloom also imports positions from Interactive Brokers, Public, Robinhood and SimpleFIN. Each of those is a plugin with its own repository, installed on first launch and updatable on its own, from the plugin directory or `gloom install gloom-sh/gloom-public` and friends.
 
-- **SnapTrade** opens a browser sign-in page for your SnapTrade account, so link your brokerages there first (it is free, at [dashboard.snaptrade.com](https://dashboard.snaptrade.com)). Gloom asks you to sign in to your Gloom account first when you are signed out. It reads the accounts, balances, positions and orders of every brokerage you linked, and places stock and ETF orders from the order ticket (market, limit, stop and stop limit, Day or GTC) where the brokerage allows trading: see [Trading](trading.md). It runs in the terminal and the desktop app, not the browser version.
+- **SnapTrade** opens a browser sign-in page for your SnapTrade account, so link your brokerages there first (it is free, at [dashboard.snaptrade.com](https://dashboard.snaptrade.com)). Gloom asks you to sign in to your Gloom account first when you are signed out. It reads the accounts, balances, positions and orders of every brokerage you linked, and places stock and ETF orders from the order ticket (market, limit, stop and stop limit, Day or GTC) where the brokerage allows trading, plus take profit / stop loss and OCO pairs where the brokerage runs them itself, such as TradeStation, Tradier and Webull: see [Trading](trading.md). It runs in the terminal and the desktop app, not the browser version.
 - **Interactive Brokers** opens a browser sign-in page through Gloom and ends that sign-in seven days after you approve it, however often it syncs. A day before, the profile's status in `BR` shows when it ends. `c` signs in again and the seven days start over.
 - **Robinhood** opens a browser sign-in page and uses only the read-only account and equity-position tools of the Robinhood Trading MCP server. After you allow Gloom, Robinhood sends the browser back to Gloom on the same computer, which finishes connecting. When the browser is on another computer (Gloom over SSH, say) or its last page does not load, press `p` in the connect step and paste the address the browser ended on.
 - **Public** needs an API secret from Public API settings, and only the account and portfolio endpoints are used.
@@ -2460,11 +2465,20 @@ Signed in, your layouts, settings, portfolios and watchlists sync between your d
 
 Signing out pauses sync and keeps unsynced edits for your next sign-in to the same account, including after restarting the app. Signing into a different account starts by merging its cloud workspace. If a sign-in is interrupted, sync stays paused while the app automatically retries session validation; uploads resume only after the account is confirmed.
 
+### Plus and Pro
+
+Gloom Cloud has two paid plans. Plus is the free terminal in real time: US stock, ETF and options quotes as they trade, the news wire and the X feed as they are published, deals as they are announced, and a daily allowance of Ask Gloom questions and MCP tool calls. Pro adds the research functions (earnings calls, options flow and the rest of what the app marks Pro), alerts on research searches, every MCP tool and the REST API. `ACM` > Pro compares Free, Plus and Pro row by row, marks the plan you are on and, on Free, gives both prices.
+
+- **Upgrading from Free.** A delay clock, a Pro function's upgrade button and `UPGRADE` open one sheet with both plans: `↑`/`↓` picks Plus or Pro, `←`/`→` monthly or yearly, and the lines under them say what that plan adds, what today costs and when the first charge lands. It opens on Plus from a delay and from `UPGRADE`, and on Pro from a research function. Enter opens checkout in your browser for the plan and billing you picked; the app waits and turns the plan on when checkout is done.
+- **In setup.** The last step of first-run setup offers the same two plans with the same lines, open on Plus: `↑`/`↓` picks the plan, `←`/`→` monthly or yearly, Enter opens checkout and `f` keeps the account on Free.
+- **From Plus to Pro.** On Plus the same buttons open **Move to Pro**. It says Pro's price for your billing interval and what is charged before anything changes: the card on file pays the difference for the days left on Plus now, and Pro's price from the next bill. During a trial the trial runs on unchanged and nothing is charged until it ends. Enter moves the subscription, with no second checkout; Esc or **Not now** leaves it on Plus.
+- **On Plus, a Pro function** shows what it shows on Free: its preview and the upgrade button. Prices from venues that are delayed on every plan stay delayed.
+
 **Invite a friend.** `ACM` > Pro shows your invite link with **Copy**, and the panes you share carry it too. Each friend who starts paying for Pro through it earns you a free Pro month, up to three; the row counts them.
 
 **An unpaid Pro invoice.** `ACM` > Pro shows a Payment row when your personal subscription is past due, including when a team still gives you Pro. **Pay invoice** opens the current invoice in your browser to complete payment or use another card. A failed or unavailable payment page stays on that row instead of starting a new subscription. The row clears when your account refreshes after payment.
 
-**Cancel Pro.** While your own paid Pro plan renews, `ACM` > Pro has **Cancel Pro** beside Manage Pro. It asks what gloom.sh's cancel window asks, in the same steps: why you are cancelling (a reason and a note, both optional), the one offer your plan can still get when it has one, then a confirmation with the date Pro stays on to and, when you pay less than a new subscriber, the price you give up. Nothing changes until you confirm; Keep, Esc or Enter on the last step keeps Pro. Cancelling stops the renewal: Pro stays on to the end of the period you paid for, and the Plan line then says until when. A trial has **Cancel Trial** instead, and Pro through a team is the team's to cancel. The billing portal that Manage Pro opens updates your card, invoices and plan, and says where to cancel.
+**Cancel Pro.** While your own paid Pro plan renews, `ACM` > Pro has **Cancel Pro** beside Manage Pro. It asks what gloom.sh's cancel window asks, in the same steps: why you are cancelling (a reason and a note, both optional), the one offer your plan can still get when it has one, then a confirmation with the date Pro stays on to and, when you pay less than a new subscriber, the price you give up. Nothing changes until you confirm; Keep, Esc or Enter on the last step keeps Pro. Cancelling stops the renewal: Pro stays on to the end of the period you paid for, and the Plan line then says until when. A Plus plan has **Cancel Plus** there, with the same steps, and **Manage Plus** for the billing portal, since its first button is **Upgrade to Pro**. When a Pro subscription can move to Plus, the flow offers it before the confirmation: **Move to Plus** keeps real-time quotes and news at Plus's price instead of cancelling, drops the research functions, and credits the days left on Pro to your next invoices; **Continue Cancellation** goes on to the confirmation. A trial has **Cancel Trial** instead, and Pro through a team is the team's to cancel. The billing portal that Manage Pro opens updates your card, invoices and plan, and says where to cancel.
 
 **Switch to yearly billing.** When you pay for Pro monthly at the list price, `ACM` > Pro shows a Yearly row with the yearly price and what it saves against twelve monthly payments. **Review Yearly** shows the exact charge before anything is paid: the yearly price from today to your next yearly billing date, the credit for the rest of the month you already paid, any tax or account credit, the total due today and the renewal. Nothing is charged until you press **Pay … and Switch**; **Not Now** or Esc closes the review. Your billing date stays the same, so the first yearly charge covers today up to it and every renewal after is the full yearly price. If your bank asks to confirm the payment, or the card is declined, you stay on monthly billing and the row links to the invoice to finish it; an unpaid switch is dropped after about a day. The row is not shown for trials, teams, discounted or other prices, or a subscription set to cancel.
 
@@ -2472,7 +2486,7 @@ Signing out pauses sync and keeps unsynced edits for your next sign-in to the sa
 
 `MCP` opens a short setup for the [Gloom MCP server](https://gloom.sh/docs/mcp) (typing mcp, claude, codex or cursor in the command bar finds it too, and so does `ACM` > Advanced > Assistants (MCP), which needs you signed in). Pick the client and copy its one command or config with `c` or Copy. From the command line, `gloom fn DOCS MCP` prints the same setup.
 
-Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Pro) and fills it into every snippet. On Windows, pick Codex (PowerShell), which sets the key the PowerShell way and keeps the command on one line:
+Claude Code, Cursor and most recent clients sign in through your browser on first use, so they need no key. Codex, and clients without a browser, use a key: `k` creates one through your Gloom Cloud account (Plus or Pro) and fills it into every snippet. On Plus the server answers a set of its tools, with a daily allowance of calls; Pro has every tool. On Windows, pick Codex (PowerShell), which sets the key the PowerShell way and keeps the command on one line:
 
 ```powershell
 $env:GLOOM_MCP_KEY="gloom_mcp_..."
@@ -2753,7 +2767,7 @@ A thesis is why you hold something, written so it can be checked: the instrument
 
 ## Changelog
 
-`CHG` lists Gloom's versions, one row per minor version (0.20, 0.19, ...), newest first, with the day of its latest update and how many updates it had. Enter opens a version's table of updates. Enter on an update opens its full release notes, and Back returns one level at a time. After an update, the app opens on the new release's notes inside its version.
+`CHG` lists Gloom's versions, one row per minor version (0.20, 0.19, ...), newest first, with the day of its latest update and how many updates it had. Enter opens a version's table of updates. Enter on an update opens its full release notes, and Back returns one level at a time. After an update to a stable release, its notes open automatically once per profile. You can still open them any time with `CHG`.
 
 A version's title comes from [`CHANGELOG.md`](../CHANGELOG.md), edited by hand when a version ships. A version it does not cover yet takes its first update's title.
 

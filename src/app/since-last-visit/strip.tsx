@@ -3,6 +3,7 @@ import { Box, Text, useActionShortcut, useUiCapabilities } from "../../ui";
 import { Button, terminalButtonColumns } from "../../components/ui/button";
 import { TickerBadge } from "../../components/ticker/badge";
 import { getTickerBadgeText, TICKER_BADGE_CHROME_WIDTH } from "../../components/ticker/badge/format";
+import { DesktopPaneLinkChip, TerminalPaneLinkChip } from "../../components/ui/pane-link-chip";
 import { t, tf } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
 import { useQuoteEntries } from "../../market-data/hooks";
@@ -10,74 +11,59 @@ import { buildQuoteKey, resolveEntryData } from "../../market-data/selectors";
 import { useViewport } from "../../react/input";
 import { useThemeColors } from "../../theme/theme-context";
 import type { Quote } from "../../types/financials";
-import { displayWidth } from "../../utils/format";
+import { isUsListingExchange, parsePublicTickerKey } from "../../utils/exchanges";
+import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
 import { bindSinceLastVisitKeys } from "./keys";
-import { formatVisitTime, liveMovePercent, type VisitMove } from "./model";
-import type { SinceLastVisit, SinceLastVisitMove } from "./use-since-last-visit";
+import { formatVisitTime, liveMovePercent } from "./model";
+import { fitTerminalStrip, STRIP_GAP, type TerminalFit } from "./terminal-fit";
+import type { SinceLastVisit, SinceLastVisitItem } from "./use-since-last-visit";
 
-/** Cells between the lead and the chips, and between the two actions. */
-const GAP = 2;
 /** A window this wide (in cells) says "since your last visit" in full on the desktop and the web. */
 const NATIVE_FULL_LEAD_COLUMNS = 110;
 
-interface StripChip {
-  move: VisitMove;
-  percent: number;
-  quote: Quote | null;
+/** The most cells an alert's rule takes in its chip; a longer one is cut with an ellipsis. */
+const MAX_ALERT_RULE_COLUMNS = 26;
+/** The fewest cells a chip of words is cut to when it is the only one and has no room whole (`Alert · TSLA…`). */
+const MIN_CUT_CHIP_COLUMNS = 16;
+
+type MoveItem = Extract<SinceLastVisitItem, { kind: "move" }>;
+
+/** A move is a ticker chip with its move since the visit; an alert or a report a chip of words that opens it. */
+type StripChip =
+  | { kind: "move"; key: string; item: MoveItem; percent: number; quote: Quote | null }
+  | { kind: "named"; key: string; item: SinceLastVisitItem; text: string; tooltip: string };
+
+/** A rule as the strip says it: a US listing by its ticker alone (`TSLA above 420.00`), as the app names one elsewhere. */
+function shortRule(rule: string): string {
+  const [listing = "", ...rest] = rule.split(" ");
+  const { symbol, exchange } = parsePublicTickerKey(listing);
+  return exchange && rest.length > 0 && isUsListingExchange(exchange) ? [symbol, ...rest].join(" ") : rule;
 }
 
-interface TerminalFit {
-  lead: string;
-  chips: number;
-  /** Hide says its key. */
-  hideKey: boolean;
-  turnOff: boolean;
-}
-
-/**
- * What the terminal's one row has room for. The date of the last visit (the
- * short lead), Hide and one move always stay: a move without its date would
- * read as the day's. Turn off stays next, as long as a move fits beside it
- * (the command bar's Since Last Visit has it too); then as many moves as fit,
- * biggest first; then Hide's key; then the lead in full.
- */
-function fitTerminalStrip(
-  width: number,
-  [fullLead, shortLead]: readonly [string, string],
-  chipColumns: readonly number[],
-  hideColumns: { withKey: number; bare: number },
-  turnOffColumns: number,
-): TerminalFit {
-  const fit = (option: Omit<TerminalFit, "chips">): TerminalFit => {
-    // One cell of padding at each edge, a gap after the lead and before each action.
-    let room = width - 2 - displayWidth(option.lead) - GAP
-      - GAP - (option.hideKey ? hideColumns.withKey : hideColumns.bare)
-      - (option.turnOff ? GAP + turnOffColumns : 0);
-    let chips = 0;
-    for (const columns of chipColumns) {
-      if (columns > room) break;
-      room -= columns;
-      chips += 1;
-    }
-    return { ...option, chips };
+/** What a chip of words says, and what it opens, in its hover text. */
+function namedChip(item: Exclude<SinceLastVisitItem, MoveItem>): Extract<StripChip, { kind: "named" }> {
+  if (item.kind === "report") {
+    const { symbol } = item.report;
+    return { kind: "named", key: `report:${item.report.key}`, item, text: tf("{symbol} reported", { symbol }), tooltip: tf("Open {symbol} earnings", { symbol }) };
+  }
+  const { alert } = item;
+  return {
+    kind: "named",
+    key: `alert:${alert.ruleId}`,
+    item,
+    text: tf("Alert · {rule}", { rule: truncateToDisplayWidth(shortRule(alert.rule), MAX_ALERT_RULE_COLUMNS) }),
+    tooltip: alert.symbol ? tf("Open {symbol}, the alert selected in Alerts", { symbol: alert.symbol })
+      : alert.release ? t("Open the release in the economic calendar") : t("Open the alert in Alerts"),
   };
-  const withTurnOff = [
-    fit({ lead: fullLead, hideKey: true, turnOff: true }),
-    fit({ lead: shortLead, hideKey: true, turnOff: true }),
-    fit({ lead: shortLead, hideKey: false, turnOff: true }),
-  ];
-  const whole = withTurnOff.find((option) => option.chips === chipColumns.length);
-  if (whole) return whole;
-  const most = withTurnOff.reduce((best, option) => (option.chips > best.chips ? option : best));
-  return most.chips > 0 ? most : fit({ lead: shortLead, hideKey: false, turnOff: false });
 }
 
 /**
  * The strip a returning user sees above the layout: when they were last
- * here, then what moved most in their own portfolios and watchlists since,
- * each a ticker chip that opens its research. Hide puts it away for this
- * session (the notification dismiss key too); Turn off puts it away for good,
- * until Since Last Visit in the command bar turns it on again.
+ * here, then what happened since: the alerts that went off, the reports
+ * their own companies put out, and what moved most in their portfolios and
+ * watchlists, each a chip that opens it. Hide puts it away for this session
+ * (the notification dismiss key too); Turn off puts it away for good, until
+ * Since Last Visit in the command bar turns it on again.
  */
 export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
   useAppLanguage();
@@ -88,22 +74,26 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
   // The chip under the pointer says its price, as ticker chips do.
   const [hovered, setHovered] = useState<string | null>(null);
   const recap = strip.recap;
-  const moves: readonly SinceLastVisitMove[] = recap?.moves ?? [];
-  const entries = useQuoteEntries(useMemo(() => moves.map((entry) => entry.instrument), [moves]));
+  const items: readonly SinceLastVisitItem[] = recap?.items ?? [];
+  const entries = useQuoteEntries(useMemo(
+    () => items.flatMap((item) => (item.kind === "move" ? [item.instrument] : [])),
+    [items],
+  ));
   const now = Date.now();
-  const chips = moves.flatMap<StripChip>(({ move, instrument }) => {
-    const quote = resolveEntryData(entries.get(buildQuoteKey(instrument))) ?? null;
-    const percent = liveMovePercent(move, quote, now);
-    return percent == null ? [] : [{ move, percent, quote }];
+  const chips = items.flatMap<StripChip>((item) => {
+    if (item.kind !== "move") return [namedChip(item)];
+    const quote = resolveEntryData(entries.get(buildQuoteKey(item.instrument))) ?? null;
+    const percent = liveMovePercent(item.move, quote, now);
+    return percent == null ? [] : [{ kind: "move", key: `move:${item.move.key}`, item, percent, quote }];
   });
-  const first = chips[0]?.move ?? null;
+  const first = chips[0]?.item ?? null;
 
   useEffect(() => {
     if (!first) return;
     strip.noteShown();
     return bindSinceLastVisitKeys({ open: () => strip.open(first), dismiss: strip.hide });
   }, [first, strip]);
-  // Every move it named stopped comparing (a currency or a split changed under it): nothing is left to say.
+  // Everything it named is gone (a move stopped comparing, a rule was re-armed): nothing is left to say.
   const exhausted = !!recap && chips.length === 0;
   useEffect(() => {
     if (exhausted) strip.hide();
@@ -117,7 +107,8 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
   const hideButton = { label: "Hide", compact: true, shortcut: dismissKey || undefined } as const;
   const bareHideButton = { label: "Hide", compact: true } as const;
   const turnOffButton = { label: "Turn off", compact: true } as const;
-  const chipText = (chip: StripChip) => getTickerBadgeText({ symbol: chip.move.symbol, status: "ready", quote: chip.quote, move: chip.percent });
+  const chipText = (chip: StripChip) => (chip.kind === "named" ? chip.text
+    : getTickerBadgeText({ symbol: chip.item.move.symbol, status: "ready", quote: chip.quote, move: chip.percent }));
 
   // The desktop and the web lay the chips out in CSS: one that has no room wraps out of sight.
   const fit: TerminalFit = nativePaneChrome
@@ -128,21 +119,48 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
       chips.map((chip) => displayWidth(chipText(chip)) + TICKER_BADGE_CHROME_WIDTH),
       { withKey: terminalButtonColumns(hideButton), bare: terminalButtonColumns(bareHideButton) },
       terminalButtonColumns(turnOffButton),
+      chips[0]?.kind === "named" ? MIN_CUT_CHIP_COLUMNS : null,
     );
 
-  const chipNodes = chips.slice(0, fit.chips).map((chip) => (
-    <TickerBadge
-      key={chip.move.key}
-      symbol={chip.move.symbol}
-      status="ready"
-      quote={chip.quote}
-      move={chip.percent}
-      hovered={hovered === chip.move.key}
-      onHoverStart={() => setHovered(chip.move.key)}
-      onHoverEnd={() => setHovered((current) => (current === chip.move.key ? null : current))}
-      onOpen={() => strip.open(chip.move)}
-    />
-  ));
+  const chipNodes = chips.slice(0, fit.chips).map((chip, index) => {
+    if (chip.kind === "move") {
+      return (
+        <TickerBadge
+          key={chip.key}
+          symbol={chip.item.move.symbol}
+          status="ready"
+          quote={chip.quote}
+          move={chip.percent}
+          hovered={hovered === chip.key}
+          onHoverStart={() => setHovered(chip.key)}
+          onHoverEnd={() => setHovered((current) => (current === chip.key ? null : current))}
+          onOpen={() => strip.open(chip.item)}
+        />
+      );
+    }
+    const content = { title: chip.text, detail: "", icon: "" };
+    // The ticker chips' frame and spacing: a hairline of row above and below on the desktop, a cell after each.
+    return (
+      <Box key={chip.key} paddingRight={1} flexShrink={0} justifyContent={nativePaneChrome ? "center" : undefined}>
+        {nativePaneChrome ? (
+          <DesktopPaneLinkChip
+            content={content}
+            variant="inline"
+            onOpen={() => strip.open(chip.item)}
+            tooltip={chip.tooltip}
+            role="since-last-visit-chip"
+            linkKey={`since-last-visit:${chip.key}`}
+          />
+        ) : (
+          <TerminalPaneLinkChip
+            content={content}
+            width={(index === 0 && fit.firstColumns ? fit.firstColumns : displayWidth(chip.text) + TICKER_BADGE_CHROME_WIDTH) - 1}
+            onOpen={() => strip.open(chip.item)}
+          />
+        )}
+      </Box>
+    );
+  });
 
   return (
     <Box
@@ -155,7 +173,7 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
       style={nativePaneChrome ? { paddingInline: "var(--gloom-inset)", gap: "var(--gloom-space-sm)" } : undefined}
       paddingX={nativePaneChrome ? undefined : 1}
     >
-      <Box flexShrink={0} paddingRight={nativePaneChrome ? undefined : GAP}>
+      <Box flexShrink={0} paddingRight={nativePaneChrome ? undefined : STRIP_GAP}>
         <Text fg={colors.textDim}>{fit.lead}</Text>
       </Box>
       <Box
@@ -172,7 +190,7 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
       <Box
         flexDirection="row"
         flexShrink={0}
-        paddingLeft={nativePaneChrome ? undefined : GAP}
+        paddingLeft={nativePaneChrome ? undefined : STRIP_GAP}
         style={nativePaneChrome ? { gap: "var(--gloom-space-sm)" } : undefined}
       >
         <Button
@@ -183,8 +201,8 @@ export function SinceLastVisitStrip({ strip }: { strip: SinceLastVisit }) {
           onPress={strip.hide}
         />
         {fit.turnOff ? (
-          <Box paddingLeft={nativePaneChrome ? undefined : GAP}>
-            <Button {...turnOffButton} variant="plain" title={t("Stop showing what moved since your last visit")} stopPropagation onPress={strip.turnOff} />
+          <Box paddingLeft={nativePaneChrome ? undefined : STRIP_GAP}>
+            <Button {...turnOffButton} variant="plain" title={t("Stop showing what happened since your last visit")} stopPropagation onPress={strip.turnOff} />
           </Box>
         ) : null}
       </Box>

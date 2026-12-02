@@ -242,7 +242,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
 
       - name: Install WebKit
-        timeout-minutes: 8
+        timeout-minutes: 12
         uses: ./.github/actions/install-webkit
 
       - name: Paint chat in WebKit across mount, detached shell, channel opens, and window return

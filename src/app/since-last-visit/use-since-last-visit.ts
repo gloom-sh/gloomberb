@@ -5,6 +5,11 @@ import { t } from "../../i18n";
 import type { MarketDataCoordinator } from "../../market-data/coordinator";
 import type { InstrumentRef } from "../../market-data/request-types";
 import { buildQuoteKey, resolveEntryData } from "../../market-data/selectors";
+import { ALERTS_PLUGIN_ID } from "../../plugins/builtin/alerts/constants";
+import { FIRED_LOG_KEY, type FiredAlert } from "../../plugins/builtin/alerts/fired-log";
+import { firedAlertAction } from "../../plugins/builtin/alerts/fired-open";
+import { reportedEarningsSnapshot, subscribeReportedEarnings, type ReportedEarningsSnapshot } from "../../plugins/builtin/earnings/data/reported";
+import type { PluginRegistry } from "../../plugins/registry";
 import { useAppActive, useAppVisible } from "../../state/app/activity";
 import { useAppDispatch, useAppGetState, useAppSelector } from "../../state/app/context";
 import { scheduleConfigSave } from "../../state/config-save-scheduler";
@@ -13,15 +18,17 @@ import { recordFunctionOpen, recordFunctionShown } from "../../telemetry/usage-c
 import type { AppNotificationRequest } from "../../types/plugin";
 import { logFailure } from "../../utils/log-failure";
 import {
+  alertsFiredSince,
   MIN_AWAY_MS,
   observeQuote,
   recapSince,
+  reportsSince,
   trackedListings,
   visitScope,
   type TrackedListing,
   type VisitMove,
   type VisitObservation,
-  type VisitRecap,
+  type VisitReport,
 } from "./model";
 import { createVisitBaselineStore, VisitTracker } from "./visit-tracker";
 
@@ -29,11 +36,23 @@ import { createVisitBaselineStore, VisitTracker } from "./visit-tracker";
 const COMPARE_WAIT_MS = 10_000;
 /** Quotes ticking in batches are read once they settle, not on every tick. */
 const SWEEP_DELAY_MS = 2_000;
+/**
+ * How long after the return a report the panes read as out still joins the
+ * strip, or brings it up: their first reads. One first read later (a pane
+ * opened an hour on) is no news of the return; a later read of one already
+ * named can still take it off the strip.
+ */
+const REPORTS_JOIN_MS = 30_000;
+/**
+ * Ticker Research's Events > Earnings view, registered under its old id by the
+ * research plugin (`registerTickerResearchTab` in plugins/builtin/research/index.tsx).
+ */
+const EARNINGS_TAB_ID = "corporate-actions";
 
 /**
  * Usage counts, by the strip's own names: never which tickers. Showing is not
  * the user opening anything, so it counts as on screen at launch (`restored`);
- * opening a move and turning the strip off are opens.
+ * opening anything it names and turning the strip off are opens.
  */
 const SHOWN_FUNCTION = "LASTVISIT";
 const OPENED_FUNCTION = "LASTVISIT-OPEN";
@@ -52,22 +71,39 @@ const apiAccount: VisitAccountSource = {
   currentId: () => apiClient.getCurrentUser()?.id ?? null,
 };
 
-export interface SinceLastVisitMove {
-  move: VisitMove;
-  instrument: InstrumentRef;
-}
+/** One thing the strip names: an alert that went off, a report that came out, a ticker that moved. */
+export type SinceLastVisitItem =
+  | { kind: "alert"; alert: FiredAlert }
+  | { kind: "report"; report: VisitReport }
+  | { kind: "move"; move: VisitMove; instrument: InstrumentRef };
 
 export interface SinceLastVisit {
-  /** The last visit and what moved since, while the strip has something to show; null otherwise. */
-  recap: { seenAt: number; moves: SinceLastVisitMove[] } | null;
+  /**
+   * The last visit and what happened since, while the strip has something to
+   * show; null otherwise. Alerts first, then reports, then moves.
+   */
+  recap: { seenAt: number; items: SinceLastVisitItem[] } | null;
   /** Hides the strip for this session. */
   hide(): void;
   /** Turns the strip off on this machine, with a toast that can undo it. */
   turnOff(): void;
-  /** Opens a moved ticker's research. */
-  open(move: VisitMove): void;
+  /**
+   * Opens what an item names: a fired alert where its notice opens it (its
+   * listing, or an economic release's row in the calendar, with its rule
+   * selected in ALRT), a report its company's earnings in Ticker Research, a
+   * moved ticker its research.
+   */
+  open(item: SinceLastVisitItem): void;
   /** The strip is on screen: counted once per session. */
   noteShown(): void;
+}
+
+/** The return, as compared once for an account: its last visit, when it came back, and the moves. */
+interface VisitReturn {
+  scope: string;
+  seenAt: number;
+  returnedAt: number;
+  moves: VisitMove[];
 }
 
 interface UseSinceLastVisitOptions {
@@ -77,6 +113,8 @@ interface UseSinceLastVisitOptions {
   pluginState: Pick<AppPluginStateStorePort, "get" | "set" | "delete" | "keys">;
   /** Settles once every plugin has registered: the signed-in account is known by then. */
   pluginsReady?: Promise<unknown>;
+  /** The device's fired-alert log, and where a fired alert opens. */
+  pluginRegistry: Pick<PluginRegistry, "getResumeState" | "subscribeResumeState" | "getTicker" | "pinTicker" | "showPane">;
   notify(request: AppNotificationRequest): void;
   account?: VisitAccountSource;
 }
@@ -113,17 +151,107 @@ function currentObservations(
   return current;
 }
 
+/** The alerts and reports a shown return names beside its moves. */
+interface ReturnNews {
+  alerts: FiredAlert[];
+  reports: VisitReport[];
+}
+
+const NO_NEWS: ReturnNews = { alerts: [], reports: [] };
+
+interface ReturnNewsSource {
+  subscribe(listener: () => void): () => void;
+  read(): ReturnNews;
+}
+
+const IDLE_NEWS: ReturnNewsSource = { subscribe: () => () => {}, read: () => NO_NEWS };
+
+const newsKey = ({ alerts, reports }: ReturnNews) => [
+  ...alerts.map((alert) => alert.id),
+  ...reports.map((report) => `${report.key}|${report.date}|${report.at}`),
+].join("\n");
+
+/**
+ * What a shown return names beside its moves, read from the device's
+ * fired-alert log and the reports read as out, and the same object until
+ * that changes: a log written by a live scan, or a report read that is not
+ * the user's, re-renders nothing. It listens only while it can change. The
+ * alerts that went off while away can only leave (a rule re-armed or
+ * deleted), so the log is followed only while one is named; reports join only
+ * in the first `REPORTS_JOIN_MS` of the return, and past it one named can
+ * only leave (another read of it says it may have been out earlier), so the
+ * reports are followed until then and after it only while one is named. The
+ * log is read from the state store once, then again only when it is written:
+ * a render reads nothing from it.
+ */
+function returnNewsSource(
+  visit: VisitReturn,
+  listings: readonly TrackedListing[],
+  registry: UseSinceLastVisitOptions["pluginRegistry"],
+): ReturnNewsSource {
+  const rows = listings.map((listing) => ({ key: listing.key, symbol: listing.symbol, exchange: listing.instrument.exchange }));
+  const readBy = visit.returnedAt + REPORTS_JOIN_MS;
+  let log: { entries: unknown } | null = null;
+  let last: { entries: unknown; reported: ReportedEarningsSnapshot; news: ReturnNews } | null = null;
+  const read = (): ReturnNews => {
+    log ??= { entries: registry.getResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY) };
+    const { entries } = log;
+    const reported = reportedEarningsSnapshot();
+    if (last && last.entries === entries && last.reported === reported) return last.news;
+    const next: ReturnNews = {
+      alerts: alertsFiredSince(entries, visit.seenAt, visit.returnedAt),
+      reports: reportsSince(reported, rows, visit.seenAt, visit.returnedAt, readBy),
+    };
+    const news = last && newsKey(last.news) === newsKey(next) ? last.news : next;
+    last = { entries, reported, news };
+    return news;
+  };
+  const subscribe = (listener: () => void) => {
+    const stops: (() => void)[] = [];
+    // Written between the first read and here: read again.
+    log = null;
+    if (read().alerts.length > 0) {
+      stops.push(registry.subscribeResumeState(ALERTS_PLUGIN_ID, FIRED_LOG_KEY, () => {
+        log = null;
+        listener();
+      }));
+    }
+    const joining = readBy - Date.now();
+    if (joining > 0 || read().reports.length > 0) {
+      // Past the first seconds nothing joins: with no report named there is nothing left to follow.
+      const settle = () => {
+        if (read().reports.length === 0) stop();
+      };
+      const stop = subscribeReportedEarnings(() => {
+        listener();
+        if (Date.now() >= readBy) settle();
+      });
+      const timer = joining > 0 ? setTimeout(settle, joining) : null;
+      stops.push(() => {
+        if (timer != null) clearTimeout(timer);
+        stop();
+      });
+    }
+    return () => {
+      for (const stop of stops) stop();
+    };
+  };
+  return { subscribe, read };
+}
+
 /**
  * The returning-user strip's session: which account's last visit to read,
  * the one comparison of each account's return with it, and the prices this
- * visit keeps for the next one. See `./model.ts` for what counts as a move
- * and `./visit-tracker.ts` for when the visit is written.
+ * visit keeps for the next one. See `./model.ts` for what counts as a move,
+ * a fired alert and a report, and `./visit-tracker.ts` for when the visit is
+ * written.
  */
 export function useSinceLastVisit({
   active,
   marketData,
   pluginState,
   pluginsReady,
+  pluginRegistry,
   notify,
   account = apiAccount,
 }: UseSinceLastVisitOptions): SinceLastVisit {
@@ -155,8 +283,8 @@ export function useSinceLastVisit({
   useEffect(() => () => tracker.stop(), [tracker]);
 
   /** Each account's return is compared once per session; a re-enable or a flip back reuses it. */
-  const compared = useRef(new Map<string, VisitRecap | null>());
-  const [shown, setShown] = useState<{ scope: string; recap: VisitRecap } | null>(null);
+  const compared = useRef(new Map<string, VisitReturn | null>());
+  const [shown, setShown] = useState<VisitReturn | null>(null);
   const [hidden, setHidden] = useState(false);
   const countedShown = useRef(false);
 
@@ -179,13 +307,14 @@ export function useSinceLastVisit({
       return;
     }
     const listings = trackedRef.current;
-    const due = !!baseline && Date.now() - baseline.seenAt >= MIN_AWAY_MS
-      && listings.some((listing) => !!baseline.observations[listing.key]);
-    if (!due) {
+    // Back after long enough: the moves need a last price of a listing still tracked, alerts and reports only the time.
+    const returnedAt = Date.now();
+    if (!baseline || !(returnedAt - baseline.seenAt >= MIN_AWAY_MS)) {
       compared.current.set(scope, null);
       tracker.allowSaving();
       return;
     }
+    const priced = listings.filter((listing) => !!baseline.observations[listing.key]);
     let done = false;
     const settle = () => {
       if (done) return;
@@ -193,15 +322,18 @@ export function useSinceLastVisit({
       clearTimeout(timer);
       const now = Date.now();
       const recap = recapSince(baseline, trackedRef.current, currentObservations(trackedRef.current, marketData, now), now);
-      compared.current.set(scope, recap);
-      if (recap) setShown({ scope, recap });
+      const visit: VisitReturn = { scope, seenAt: baseline.seenAt, returnedAt, moves: recap?.moves ?? [] };
+      compared.current.set(scope, visit);
+      setShown(visit);
       tracker.allowSaving();
     };
-    const timer = setTimeout(settle, COMPARE_WAIT_MS);
-    marketData.loadQuotesBatch(listings.map((listing) => listing.instrument)).then(settle, (error: unknown) => {
-      logFailure("since-last-visit", "Loading the return's quotes failed")(error);
-      settle();
-    });
+    const timer = setTimeout(settle, priced.length > 0 ? COMPARE_WAIT_MS : 0);
+    if (priced.length > 0) {
+      marketData.loadQuotesBatch(listings.map((listing) => listing.instrument)).then(settle, (error: unknown) => {
+        logFailure("since-last-visit", "Loading the return's quotes failed")(error);
+        settle();
+      });
+    }
     return () => {
       // A result that lands after this (another account, turned off, gone) is not this return's.
       if (done) return;
@@ -233,17 +365,26 @@ export function useSinceLastVisit({
     };
   }, [marketData, present, running, scope, tracked, tracker]);
 
+  // Not over setup or the sign-in gate, which can open in front of a strip already shown.
+  const live = enabled && active && !hidden && shown?.scope === scope ? shown : null;
+  const newsSource = useMemo(() => (live ? returnNewsSource(live, tracked, pluginRegistry) : IDLE_NEWS), [live, pluginRegistry, tracked]);
+  // A rule re-armed or deleted since leaves the strip; a report read as out in the first seconds joins it.
+  const news = useSyncExternalStore(newsSource.subscribe, newsSource.read, newsSource.read);
   const recap = useMemo(() => {
-    // Not over setup or the sign-in gate, which can open in front of a strip already shown.
-    if (!enabled || !active || hidden || !shown || shown.scope !== scope) return null;
+    if (!live) return null;
     const instruments = new Map(tracked.map((listing) => [listing.key, listing.instrument] as const));
-    // A ticker taken out of the collections leaves the strip with it.
-    const moves = shown.recap.moves.flatMap((move) => {
+    // A ticker taken out of the collections leaves the strip with it, its report too.
+    const moves = live.moves.flatMap((move): SinceLastVisitItem[] => {
       const instrument = instruments.get(move.key);
-      return instrument ? [{ move, instrument }] : [];
+      return instrument ? [{ kind: "move", move, instrument }] : [];
     });
-    return moves.length > 0 ? { seenAt: shown.recap.seenAt, moves } : null;
-  }, [active, enabled, hidden, scope, shown, tracked]);
+    const items: SinceLastVisitItem[] = [
+      ...news.alerts.map((alert): SinceLastVisitItem => ({ kind: "alert", alert })),
+      ...news.reports.map((report): SinceLastVisitItem => ({ kind: "report", report })),
+      ...moves,
+    ];
+    return items.length > 0 ? { seenAt: live.seenAt, items } : null;
+  }, [live, news, tracked]);
 
   const setEnabled = useCallback((on: boolean) => {
     const current = getState().config;
@@ -274,11 +415,16 @@ export function useSinceLastVisit({
   }, [notify, setEnabled]);
 
   const openTicker = useInlineTickerOpener();
-  // A chip is one of the user's own rows: it opens the listing the row is (AAA held on ASX).
-  const open = useCallback((move: VisitMove) => {
+  // A move or a report is on one of the user's own rows: it opens the listing the row is (AAA held on ASX).
+  const open = useCallback((item: SinceLastVisitItem) => {
     recordFunctionOpen({ shortcut: OPENED_FUNCTION, externalPluginId: null });
-    openTicker(move.symbol, getState().tickers.get(move.symbol)?.metadata.exchange);
-  }, [getState, openTicker]);
+    if (item.kind === "alert") {
+      firedAlertAction(pluginRegistry, item.alert).onClick();
+      return;
+    }
+    const symbol = item.kind === "move" ? item.move.symbol : item.report.symbol;
+    openTicker(symbol, getState().tickers.get(symbol)?.metadata.exchange, item.kind === "report" ? EARNINGS_TAB_ID : undefined);
+  }, [getState, openTicker, pluginRegistry]);
 
   const noteShown = useCallback(() => {
     if (countedShown.current) return;

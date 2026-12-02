@@ -131,7 +131,7 @@ export function useOptionsAccessFooter({
   // Trial accounts stream real-time too, but the countdown is the status worth the row. A broker's
   // chain streams from the broker whatever the plan, so its coverage is the status, and its delay
   // is the chain's own, not Gloom Cloud's.
-  const proCoverage = broker || (access.hasProAccess && !access.isTrialActive);
+  const proCoverage = broker || (access.hasLiveAccess && !access.isTrialActive);
   const coverageDelay = broker && !(chain?.delayMinutes && chain.delayMinutes > 0) ? undefined : delayLabel;
   const accessInfo = useMemo<PaneFooterSegment[]>(() => {
     if (unserved) return [];

@@ -60,6 +60,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     exportIdentity,
     // Exports and reports read the columns in the order the reader sees them.
     columns: order.columns,
+    unfittedColumns: ownProps.unfittedColumns ?? order.unfittedColumns,
     // A pane's own export gets the same order to put on the columns it writes (`DataTableView` passes its own).
     exportCsv: ownProps.exportCsv && (() => ownProps.exportCsv!(order.order)),
     onColumnMove: ownProps.onColumnMove ?? order.onColumnMove,
@@ -110,9 +111,9 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     columns: displayColumns,
     // Every column not on screen, once: a report reads each id in one cell a row.
     reportColumns: useMemo(() => [
-      ...props.columns.filter((column) => !displayIds.has(column.id)),
+      ...props.unfittedColumns.filter((column) => !displayIds.has(column.id)),
       ...props.reportColumns ?? [],
-    ], [props.columns, displayIds, props.reportColumns]),
+    ], [props.unfittedColumns, displayIds, props.reportColumns]),
   };
   const paneId = useOptionalPaneInstanceId();
   const renderer = useRendererHost();
@@ -125,9 +126,10 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
     if (!paneId || !renderer.saveTextFile) return;
     return registerPaneTableExporter(paneId, (filename) => renderer.saveTextFile!({
       name: filename,
-      text: propsRef.current.exportCsv?.() ?? createDataTableCsv(propsRef.current.exportItems
-        ? { ...propsRef.current, items: propsRef.current.exportItems }
-        : propsRef.current),
+      text: propsRef.current.exportCsv?.() ?? createDataTableCsv({
+        ...propsRef.current,
+        items: propsRef.current.exportItems ?? propsRef.current.items,
+      }),
       mimeType: "text/csv;charset=utf-8",
     }), () => propsRef.current.exportName);
   }, [paneId, renderer]);

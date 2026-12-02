@@ -1,4 +1,5 @@
 import type { DataTableColumn } from "../../../components";
+import { keepUnfittedTableColumns } from "../../../components/ui/table-layout";
 import type { StateTone } from "../shared/research-cells";
 import type { OpenFdaDataset, OpenFdaFilters } from "./types";
 
@@ -15,7 +16,7 @@ const clamp = (value: number, min: number, max: number): number => Math.max(min,
  * recall's product) is the one column that grows, the same in the terminal,
  * which gives every spare cell to the first growing column, and the desktop.
  */
-export function recordColumns(dataset: OpenFdaDataset, width: number): RecordColumn[] {
+function columnsAtWidth(dataset: OpenFdaDataset, width: number): RecordColumn[] {
   const wide = width >= 76;
   const roomy = width >= 110;
   const date: RecordColumn = { id: "date", label: dataset === "recall" ? "Initiated" : "Received", width: 11, align: "left" };
@@ -48,6 +49,11 @@ export function recordColumns(dataset: OpenFdaDataset, width: number): RecordCol
     ...(width >= 120 ? [{ id: "reason" as const, label: "Reason", width: clamp(width * 0.24, 24, 48), align: "left" as const }] : []),
     ...(wide ? [{ id: "product" as const, label: "Product", width: 20, align: "left" as const, flexGrow: 1 }] : []),
   ];
+}
+
+export function recordColumns(dataset: OpenFdaDataset, width: number): RecordColumn[] {
+  const columns = columnsAtWidth(dataset, width);
+  return width >= 120 ? columns : keepUnfittedTableColumns(columns, columnsAtWidth(dataset, 120));
 }
 
 /**

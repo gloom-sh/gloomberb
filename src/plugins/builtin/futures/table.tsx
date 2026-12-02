@@ -5,7 +5,7 @@ import { TextAttributes } from "../../../ui";
 import { MISSING_VALUE, formatCompact, formatNumber, formatPercentRaw } from "../../../utils/format";
 import { minorUnitSign } from "../../../utils/currency-units";
 import { boardHeadlineQuote, isBoardRowLoading, renderQuoteBoardCell, type BoardQuoteMap } from "../shared/use-quote-board";
-import { futuresBoardCode, tickDecimals, type FuturesContract } from "../../../market-data/futures-board";
+import { futuresBoardCode, tickDecimals, treasuryFuturesTick, type FuturesContract } from "../../../market-data/futures-board";
 import { FUTURES_RETURN_BASE_COLUMNS, FUTURES_RETURN_COLUMNS, futuresContractHeadline, futuresSessionQuote, futuresUnitLabel, type FuturesColumnId, type FuturesTableRow } from "./model";
 import type { FuturesTermsMap } from "./use-board-terms";
 import type { FrontReturnsMap } from "./use-front-returns";
@@ -13,7 +13,7 @@ import type { FrontReturnsMap } from "./use-front-returns";
 export type FuturesColumn = DataTableColumn & { id: FuturesColumnId };
 
 /** The columns the board can draw; the 3M, 6M and 1Y returns are only the exports' (FUTURES_REPORT_COLUMNS). */
-type DrawnColumnId = Exclude<FuturesColumnId, "return3m" | "return6m" | "return1y" | keyof typeof FUTURES_RETURN_BASE_COLUMNS>;
+type DrawnColumnId = Exclude<FuturesColumnId, "priceKind" | "return3m" | "return6m" | "return1y" | keyof typeof FUTURES_RETURN_BASE_COLUMNS>;
 
 export interface FuturesColumnDef {
   id: DrawnColumnId;
@@ -145,7 +145,10 @@ const FUTURES_HEADER_LABELS: Record<DrawnColumnId, string> = {
  * carry them beside the drawn 1W, 1M and YTD (DataTable `reportColumns`), and
  * the day each return's base close is from, `1M from 2026-10-05`.
  */
+export const FUTURES_PRICE_KIND_COLUMN: FuturesColumn = { id: "priceKind", label: "PRICE FLAG", width: 10, align: "left" };
+
 export const FUTURES_REPORT_COLUMNS: readonly FuturesColumn[] = [
+  FUTURES_PRICE_KIND_COLUMN,
   { id: "return3m", label: "3M", width: 8, align: "right" },
   { id: "return6m", label: "6M", width: 8, align: "right" },
   { id: "return1y", label: "1Y", width: 8, align: "right" },
@@ -230,6 +233,10 @@ function changeDecimals(quote: Quote, contract: FuturesContract): number {
   return contract.tick || Number.isFinite(quote.price) ? priceDecimals(quote.previousClose ?? quote.price, contract) : 2;
 }
 
+function futuresFigureUnit(quote: Quote, contract: FuturesContract): string {
+  return treasuryFuturesTick(contract.code) != null ? "% of par" : minorUnitSign(quote.currency) ? "c" : quote.currency;
+}
+
 function formatContractChange(quote: Quote, contract: FuturesContract): string {
   if (!Number.isFinite(quote.change)) return MISSING_VALUE;
   const text = formatNumber(Math.abs(quote.change), changeDecimals(quote, contract));
@@ -265,9 +272,12 @@ export function renderFuturesCell(
     case "price": {
       const cell = renderQuoteBoardCell("price", state, { formatPrice: (quoted) => formatContractPrice(quoted, contract),
         formatChange: (quoted) => formatContractChange(quoted, contract) });
-      const kind = typeof cell.value === "number" ? futuresClosePriceKind(contract, quote, options?.now) : null;
-      return kind ? { ...cell, text: `${cell.text} ${kind}` } : cell;
+      if (!quote || typeof cell.value !== "number") return cell;
+      const kind = futuresClosePriceKind(contract, quote, options?.now);
+      return { ...cell, reportValueUnit: futuresFigureUnit(quote, contract), text: kind ? `${cell.text} ${kind}` : cell.text };
     }
+    case "priceKind":
+      return { text: quote && !isBoardRowLoading(state) && Number.isFinite(quote.price) ? futuresClosePriceKind(contract, quote, options?.now) ?? MISSING_VALUE : MISSING_VALUE };
     case "name":
       return futuresContractHeadline(contract, quote, options?.terms?.get(contract.symbol)?.terms, column.width);
     case "unit": {
@@ -316,9 +326,11 @@ export function renderFuturesCell(
     case "change": {
       const cell = renderQuoteBoardCell("change", state, { formatPrice: (quoted) => formatContractPrice(quoted, contract),
         formatChange: (quoted) => formatContractChange(quoted, contract) });
-      // The JSON and CSV carry the move at the precision the cell shows it, never a difference's float noise.
       const shown = state?.quote && !isBoardRowLoading(state) ? boardHeadlineQuote(state.quote) : null;
-      return shown && Number.isFinite(shown.change) ? { ...cell, value: Number(shown.change.toFixed(changeDecimals(shown, contract))) } : cell;
+      if (!shown || !Number.isFinite(shown.change)) return cell;
+      const tick = treasuryFuturesTick(contract.code);
+      const decimals = tick == null ? changeDecimals(shown, contract) : tickDecimals(tick);
+      return { ...cell, value: Number(shown.change.toFixed(decimals)), reportValueUnit: futuresFigureUnit(shown, contract) };
     }
     case "status":
       // A contract that trades Globex's whole day reads open from the reopen, not from the first print its feed shows.

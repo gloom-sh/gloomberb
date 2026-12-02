@@ -132,9 +132,9 @@ import {
 import { calendarMonthsBefore, DATE_OPTION_EXAMPLES, isoDateOption, isoDateToday } from "../../utils/calendar-date";
 import { apiClient } from "../../api-client";
 import { CLOUD_QUOTE_DELAY_MINUTES } from "../../api-client/plan-rules";
-import type { ExchangeAnnouncementsPayload } from "../../api-client/exchange-announcements";
+import { exchangeReleaseDate, type ExchangeAnnouncementsPayload } from "../../api-client/exchange-announcements";
 import {
-  listingAnnouncementsPage, exchangeAnnouncementsPublisher, isRoutineReturn, listsExchangeAnnouncements, type ExchangeAnnouncementsPage,
+  listingAnnouncementsPage, exchangeAnnouncementsPublisher, formatExchangeReleaseDate, isRoutineReturn, listsExchangeAnnouncements, type ExchangeAnnouncementsPage,
 } from "../../utils/exchange-announcements";
 import { dailyFxLeg, fxCloseOnDate, fxCloseOnOrBefore, loadDailyFxCloses, type FxCloseReading } from "../../market-data/fx-closes";
 import { zonedDateTimeParts } from "../../utils/zoned-date-time";
@@ -198,12 +198,11 @@ import {
   historyVolume,
   historyVolumeBasis,
   historyVolumeNote,
-  type HistoryRoll,
   type HistoryRow,
   type HistoryUnit,
   type HistoryVolume,
 } from "../history-rows";
-import { backAdjustHistory, contractCloses, stitchedRollsNote, type BackAdjustMethod, type StitchedRoll } from "../history-back-adjust";
+import { backAdjustedDrawdown, backAdjustHistory, contractCloses, stitchedRollsNote, type BackAdjustMethod } from "../history-back-adjust";
 import {
   historyExportColumns,
   historyExportStatus,
@@ -217,7 +216,7 @@ import { fail, failWithError, isCliFailure, NO_DATA_CODE } from "../errors";
 import { createConcurrencyLimiter, mapWithConcurrency } from "../../utils/concurrency";
 import { CLOSE_COPIED_FLAG, MISSING_VOLUME_TEXT } from "../../utils/price-history-integrity";
 import { CRYPTO_BOARD_HINT, quoteNotes } from "./crypto-hints";
-import { bareFuturesCode, futuresBoardContract, futuresContractByCode } from "../../market-data/futures-board";
+import { bareFuturesCode, futuresBoardContract, futuresContractByCode, tickDecimals, treasuryFuturesTick } from "../../market-data/futures-board";
 import { futuresListingVenue } from "../../utils/futures-generic";
 import { commodityNamedIn, commoditySearchName } from "../../market-data/commodity-names";
 import { newsEmptyMessage } from "./news-hints";
@@ -324,7 +323,7 @@ import {
 } from "../listing-arg";
 import { currencyNameMiss, currencyNameStop } from "../currency-name-hint";
 import { liveCompanyQuestion } from "../company-name-hint";
-import { bareListingNote, listingFateNotes, loadNoQuoteLastTraded, noLongerTradingNote, noQuoteLastTraded, noQuoteLastTradeNote, SUCCESSOR_CHANGE_WAIT_MS, tradingListing, usVenueOf, type NoQuoteLastTrade } from "../../tickers/listing-fate";
+import { bareListingNote, listingFateNotes, loadNoQuoteLastTraded, noLongerTradingNote, noQuoteLastTraded, noQuoteLastTradeNote, searchRecordedListingEnd, SUCCESSOR_CHANGE_WAIT_MS, tradingListing, usVenueOf, type NoQuoteLastTrade } from "../../tickers/listing-fate";
 import { isYieldIndexSymbol } from "../../tickers/index-roots";
 import {
   analyzeTaxEquivalent, distributionBasis, loadTreasuryTenors, noBondFigures, parseTaxRates, TAX_RATE_HELP_OPTIONS, taxEquivalentJson, type TaxRates,
@@ -443,6 +442,7 @@ type QuoteCliRecord = Omit<QuoteBatchResult, "error"> & {
   error: string | null;
   /** The listing the row is, named from its saved ticker when the quote names nothing. */
   listing?: { name: string | null };
+  listingEnd?: "DELISTED" | "INACTIVE";
   /** A futures row's contract, terms and latest confirmed settlement, as `ticker` reads them. */
   futuresContract?: FuturesContractTermsPayload;
   priceUnit?: string;
@@ -1036,8 +1036,8 @@ function quoteRows(results: QuoteCliRecord[], now = Date.now()) {
       extendedChangePercent: roundedPercent(extended?.changePercent),
       // The extended price is the session's bid and ask midpoint, nothing having traded in it.
       extendedMark: extended?.mark === true,
-      session: predates ? "" : quoteSessionStateLabel(quote, now) ?? "",
-      sessionLabel: predates ? "" : quoteSessionLabel(quote, now) ?? "",
+      session: predates ? "" : quoteSessionStateLabel(quote, now) ?? result.listingEnd ?? "",
+      sessionLabel: predates ? "" : quoteSessionLabel(quote, now) ?? result.listingEnd ?? "",
       // The close the shown move is measured from: the one before the session Last is.
       previousClose: price(previousClose),
       rawPreviousClose: previousClose ?? null,
@@ -1296,7 +1296,9 @@ function earningsRows(events: ResolvedEarningsEvent[]) {
     ...(event.surprise == null ? {} : { surprise: event.surprise }),
     ...(event.surpriseNotMeaningful ? { surpriseNotMeaningful: event.surpriseNotMeaningful } : {}),
     revenueEstimate: event.revenueEstimate,
-    ...(event.streetEps ? { epsBasis: event.epsBasis, streetEps: event.streetEps, gaapEps: event.gaapEps } : {}),
+    epsBasis: event.epsBasis,
+    ...(event.streetEps ? { streetEps: event.streetEps } : {}),
+    ...(event.gaapEps != null ? { gaapEps: event.gaapEps } : {}),
     revenueActual: event.revenueActual,
   }));
 }
@@ -1454,14 +1456,17 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
       && (listing.exchange || !isNotATickerMessage(errorMessage(result.error)))
       ? await loadNoQuoteLastTraded(listing.request, market.dataProvider, now) ?? await searchedDelisting(listing, market)
       : null));
-    const endedNotes = answers.map(({ listing }, index) => lastTraded[index] ? `${noQuoteLastTradeNote(listing.symbol, lastTraded[index]!)}.` : null);
+    const recordedEnds = await Promise.all(answers.map(({ result, listing }) => !result.quote && listing.exchange === "HKEX"
+      && answers.length <= MAX_CHOICE_LOOKUPS ? searchRecordedListingEnd(listing, market.dataProvider) : null));
+    const endedNotes = answers.map(({ listing }, index) => recordedEnds[index] ? `${listing.key}: ${recordedEnds[index]!.notice}.`
+      : lastTraded[index] ? `${noQuoteLastTradeNote(listing.symbol, lastTraded[index]!)}.` : null);
     // A bare symbol whose listing stopped asks after the company by that name that still trades (DBS: D05 on SGX).
     const liveCompanies = await Promise.all(answers.map(({ result, listing }) => result.quote && !listing.exchange
       && answers.length <= MAX_CHOICE_LOOKUPS && noLongerTradingNote(listing.symbol, result.quote, now)
       ? liveCompanyQuestion(listing.typed ?? listing.symbol, market, now) : null));
-    if (symbols.length === 1 && endedNotes[0]) ctx.fail(endedNotes[0], quoteChangeLine(tickerChanges[0], formerIssuers[0]) || undefined);
+    if (symbols.length === 1 && endedNotes[0] && !recordedEnds[0]) ctx.fail(endedNotes[0], quoteChangeLine(tickerChanges[0], formerIssuers[0]) || undefined);
     const failed = answers[0]?.failure;
-    if (symbols.length === 1 && failed) {
+    if (symbols.length === 1 && failed && !recordedEnds[0]) {
       ctx.fail(failed.message, [quoteChangeLine(tickerChanges[0], formerIssuers[0]), failed.details].filter(Boolean).join("\n") || undefined);
     }
     // A futures quote adds its dated settlement and contract terms, as `ticker` prints them; `compare` stays a table, whose
@@ -1508,7 +1513,11 @@ async function runQuote(rawArgs: string[], ctx: Parameters<CliCommandDef["execut
     });
     const data = answers.map(({ result, listing, failure }, index) => ({
       target: result.target,
-      listing: listingMetadata(listingIdentity(listing, result.quote)),
+      listing: listingMetadata((() => {
+        const identity = listingIdentity(listing, result.quote);
+        return { ...identity, name: identity.name || recordedEnds[index]?.name || tickerChanges[index]?.issuer || null };
+      })()),
+      ...recordedEnds[index] ? { listingEnd: recordedEnds[index]!.state } : {},
       // The figures the table shows, beside the quote they come from: a future's move as the table measures it, and the source's own beside it when that differs.
       ...quoteSessionFields(result.quote),
       // What `change` is measured from, with the label and holiday note the table shows.
@@ -2076,6 +2085,7 @@ interface ListingHistory {
   notes: string[];
   /** A continuous future that follows the most traded month (GC=F), as its contract terms say: its bars are that month's. */
   mostTraded: boolean;
+  futuresTick?: number;
   /** `--currency`: what the prices were converted from and into, and the daily FX series read. */
   fx?: HistoryConversion;
   /** A catalog series (`CAP:bond-yield:jp-10y`) read beside listings: its values are in `close`, and are no price. */
@@ -2340,14 +2350,23 @@ async function loadListingHistory(
   const futures = isFuturesInstrument(symbol, listing.saved?.metadata.assetCategory);
   const futuresTerms = futures ? settleWithin(loadFuturesContractTerms(symbol), HISTORY_PRICE_UNIT_WAIT_MS) : Promise.resolve(null);
   const priceUnit = futures ? futuresTerms.then((terms) => futuresPriceUnit(futuresBoardContract(symbol), terms)) : Promise.resolve(null);
+  const futuresBoard = futures ? futuresBoardContract(symbol) : null;
   const quoted = quoteAnswer.then((answer) => answer.quote);
+  const withdrawn = lookups && listing.exchange === "HKEX"
+    ? quoted.then((quote) => quote ? null : searchRecordedListingEnd(listing, market.dataProvider)) : null;
   // USDJPY=X's bars name Japan's interventions they span.
   const interventionPair = fxInterventionPair(symbol, exchange);
   const interventions = loadInterventionsFor(interventionPair, market);
   const fate = lookups ? listingFateLoader(listing, market, quoted, { successor: true }) : null;
   const request = { command: historyCommand(ask), noun: "history", ...(fate ? { fate } : {}) };
   const [answered, quote] = await Promise.all([
-    loadForListing(listing, market, ctx, load, (loaded) => loaded.points.length === 0, request)
+    loadForListing(listing, market, ctx, async () => {
+      const result = await load().catch(async (error: unknown): Promise<PriceHistoryResult> => {
+        if (await withdrawn && isNoProviderError(error)) return { points: [], resolution: null };
+        throw error;
+      });
+      return result.points.length === 0 && await withdrawn ? { ...result, withdrawn: true } : result;
+    }, (loaded) => loaded.points.length === 0 && !("withdrawn" in loaded), request)
       .catch((error) => failHistory(error, listing.key, ctx, window ? undefined : loadRange)),
     quoted,
   ]);
@@ -2369,7 +2388,9 @@ async function loadListingHistory(
     ? resolution === "1d" ? reconcileUsDailyClose(loaded.points, quote, barOptions) : loaded.points
     : withSessionBar(loaded.points, quote, barOptions);
   const fromQuote = points !== loaded.points;
+  const endedListing = await withdrawn;
   const identity = listingIdentity(listing, quote);
+  if (!identity.name && endedListing) identity.name = endedListing.name;
   // Without a quote currency, the listing metadata research reads (as `ticker` does) may still state it.
   const listed = quote?.currency ? quote : await market.dataProvider.getQuoteMetadata?.(symbol, exchange).catch(logFailure("cli.commands-market", "Read quote metadata for history failed", null));
   // With neither, the currency the listing was saved with from search (TMPV on NSE trades in INR) still names the unit.
@@ -2480,7 +2501,8 @@ async function loadListingHistory(
   const notes = [
     ...lastTraded ? [`${noQuoteLastTradeNote(listing.symbol, lastTraded)}.`] : [],
     // A window the source has no bar in (a typo, a weekend, a listing that had not started) is said, not an empty table alone.
-    ...data.length === 0 ? [emptyHistoryNote(listing.key, ask, firstDay)] : [],
+    ...endedListing ? [`${listing.key}: ${endedListing.notice}.${data.length === 0 ? " No stored bars for the requested period." : ""}`] : [],
+    ...data.length === 0 && !endedListing ? [emptyHistoryNote(listing.key, ask, firstDay)] : [],
     // A read of the oldest dates failed: the bars stop short of the window, and say where.
     ...loaded.truncatedBefore ? [`Bars before ${loaded.truncatedBefore} could not be read; the history shown starts there. Try again for the rest.`] : [],
     // FB's bars are the fund listed there now; META's from 2021 are from when it was FB.
@@ -2507,6 +2529,7 @@ async function loadListingHistory(
   ].flat();
   return {
     listing, identity, unit, data, resolution, interval, intraday, volume, freshness, notes, mostTraded,
+    futuresTick: (await futuresTerms)?.spec?.tick ?? futuresBoard?.tick ?? (futuresBoard ? treasuryFuturesTick(futuresBoard.code) : undefined),
     decimals,
     ...demerged.breaks.length > 0 ? { demergers: demerged.breaks } : {},
     ...basisBreak ? { unverifiedPriceBasis: true } : {},
@@ -2767,7 +2790,7 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
     const stitched = backAdjust ? await backAdjustListingHistory(history, backAdjust, market, ctx) : null;
     const data = stitched?.rows ?? history.data;
     const notes = stitched ? [stitched.note, ...history.notes] : history.notes;
-    const price = historyPrice(history.decimals);
+    const price = historyPrice(stitched && history.futuresTick ? Math.max(history.decimals, tickDecimals(history.futuresTick)) : history.decimals);
     // A bar without volume in a history that reports it prints as missing.
     const missingVolume = historyReportsVolume(data) ? MISSING_VOLUME_TEXT : "";
     const textVolumes = historyTextVolumes(data, intraday);
@@ -2785,16 +2808,17 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
     // Nor from a close that held a business the listing demerged to one that did not (TMPV before 2025-10-14): split
     // before each bar flagged `demerger`, whatever date its close is given, and named by the demerger's own day.
     const demergedOn = history.demergers?.map((entry) => entry.action.exDate) ?? [];
-    const contractDrawdown = history.unverifiedPriceBasis ? null : demergedOn.length > 0
+    const contractDrawdown = stitched || history.unverifiedPriceBasis ? null : demergedOn.length > 0
       ? deepestRunDrawdown(demergerRuns(closes).map((run) => historyContractDrawdown(run, yieldUnits ? "yield" : "return")))
       : historyContractDrawdown(closes, yieldUnits ? "yield" : "return");
     // A window's last week can close after the dates asked for (--to 2003, a week ending Fri 2 Jan 2004): measured to its end.
     const until = ask.window?.to;
-    const drawdown = contractDrawdown ? measuredUntil(contractDrawdown.drawdown, until) : null;
+    const down = stitched ? backAdjustedDrawdown(closes, stitched.from) : contractDrawdown?.drawdown;
+    const drawdown = down ? measuredUntil(down, until) : null;
     const rose = yieldUnits ? maxRunUp(closes) : null;
     const runUp = rose && measuredUntil(rose, until);
     const across = demergedOn.length > 0 ? `, not across the ${demergedOn.join(" and ")} ${demergedOn.length === 1 ? "demerger" : "demergers"}` : "";
-    const moveText = interval ? { basis: `${BAR_INTERVAL_LABELS[interval]} closes${contractDrawdown?.contract ? `, ${contractDrawdown.contract}` : ""}${across}`, price,
+    const moveText = interval ? { basis: `${BAR_INTERVAL_LABELS[interval]} closes${stitched ? `, back-adjust window from ${stitched.from}` : contractDrawdown?.contract ? `, ${contractDrawdown.contract}` : ""}${across}`, price,
       date: (text: string) => intraday ? formatUtcTime(text) : text.slice(0, 10) } : null;
     ctx.printResult({
       data,
@@ -2818,7 +2842,8 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
         asOf: freshness?.asOf ?? null,
         ...(history.fx ? { converted: history.fx } : {}),
         ...(volume ? { volumeUnit: volume.unit, volumePeriod: interval === "1d" ? "UTC day" : interval } : {}),
-        ...(stitched ? { backAdjust: { method: backAdjust, rolls: stitched.rolls, ...(stitched.unstitched.length > 0 ? { unstitched: stitched.unstitched } : {}) } } : {}),
+        ...(stitched ? { backAdjust: { method: backAdjust, from: stitched.from, rolls: stitched.rolls,
+          ...(stitched.unstitched.length > 0 ? { unstitched: stitched.unstitched } : {}) } } : {}),
       },
       ...(notes.length > 0 ? { warnings: notes } : {}),
       freshness,
@@ -2899,7 +2924,7 @@ async function backAdjustListingHistory(
   method: BackAdjustMethod,
   market: MarketContext,
   ctx: Parameters<CliCommandDef["execute"]>[1],
-): Promise<{ rows: HistoryRow[]; rolls: StitchedRoll[]; unstitched: HistoryRoll[]; note: string }> {
+) {
   const symbol = history.listing.symbol;
   const board = futuresBoardContract(symbol);
   if (!/=F$/i.test(symbol) || !board || !history.data.some((row) => row.contract)) {
@@ -2929,9 +2954,8 @@ async function backAdjustListingHistory(
   const closes = new Map(loaded.map(({ contract, closes: read }) => [contract, read]));
   // A contract the source has no bars of leaves its rolls as traded, named in the warning, and the rest are stitched.
   const unserved = new Set(loaded.flatMap(({ contract, closes: read }) => read.size === 0 ? [contract] : []));
-  const stitched = backAdjustHistory(history.data, method, (contract) => closes.get(contract));
-  const named = history.data.findIndex((row) => row.contract);
-  return { ...stitched, note: stitchedRollsNote(symbol, method, stitched.rolls, named > 0 ? history.data[named]!.date : null, stitched.unstitched, unserved) };
+  const stitched = backAdjustHistory(history.data, method, (contract) => closes.get(contract), history.futuresTick);
+  return { ...stitched, note: stitchedRollsNote(symbol, method, stitched.rolls, stitched.from, stitched.unstitched, unserved) };
 }
 
 /** A symbol of a list: its bars, or why it has none. */
@@ -3820,7 +3844,7 @@ async function registrantUsExchange(market: MarketContext, symbol: string, regis
 
 /** ASX and HKEX announcements as `filings` lists them for a listing that files nothing with the SEC. */
 const ANNOUNCEMENT_COLUMNS = [
-  { key: "date", header: "Released", format: (value: unknown) => typeof value === "string" ? `${value.slice(0, 16).replace("T", " ")} UTC` : "" },
+  { key: "date", header: "Released", format: formatExchangeReleaseDate },
   { key: "headline", header: "Headline", maxWidth: 60 },
   { key: "type", header: "Type", maxWidth: 36 },
   { key: "priceSensitive", header: "Price sensitive", format: (value: unknown) => value === true ? "yes" : "" },
@@ -3835,7 +3859,7 @@ const exchangeAnnouncementsFreshness = (publisher: string) => ({
 
 function announcementRows(payload: ExchangeAnnouncementsPayload, all: boolean) {
   return payload.announcements.filter((item) => all || !isRoutineReturn(item)).map((item) => ({
-    date: item.date,
+    date: exchangeReleaseDate(item),
     headline: item.headline,
     type: item.types.join("; "),
     priceSensitive: item.priceSensitive,
@@ -5219,7 +5243,7 @@ export const marketDataCliCommands: BuiltinCliCommandDef[] = [
         { flags: "--file <path>", description: "Read the symbols from a text or CSV file, one per line (- reads standard input), and write every symbol's bars in one table" },
         { flags: "--wide", description: "One row per date and one close column per symbol, its unit in the header, in place of one long table" },
         { flags: "--currency <code>", description: "Prices converted into that currency (USD) at each bar's date's daily FX close, the close before it on a day with none, the FX series named in a warning; each row keeps its rate, the close's date and its own close (fxRate, fxDate, localClose). Daily, weekly and monthly bars of a listing priced in a currency" },
-        { flags: "--back-adjust [ratio]", description: "A continuous future (ES=F) stitched into one series at the rolls its bars name: every price before a roll moved by the gap between the two contracts that day (by difference, or scaled by their ratio with ratio), the rolls listed in a warning and in --json metadata.backAdjust. Daily bars, --range 5Y included; a roll whose contracts the source serves no bars of is left as traded and named. Raw front-month prices are the default" },
+        { flags: "--back-adjust [ratio]", description: "Stitch a continuous future's daily bars (ES=F) by the difference in the two contracts' closes, or their ratio. Adjusted prices round to the contract tick when known. Drawdown spans stitched rolls but excludes bars before the latest continuous span of attributed, stitchable bars (see --json metadata.backAdjust.from). Earlier bars stay raw; raw front-month prices are the default" },
         EXCHANGE_OPTION,
       ],
       sections: [{

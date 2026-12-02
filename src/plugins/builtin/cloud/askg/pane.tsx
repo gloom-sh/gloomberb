@@ -1266,7 +1266,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
     if (symbol) openTicker(symbol);
   }, [answerTickers, catalog, dialog, openTicker]);
 
-  const upgrade = useCallback(() => openCommandBar("Upgrade to Pro"), [openCommandBar]);
+  const upgrade = useCallback(() => openCommandBar("UPGRADE"), [openCommandBar]);
 
   // The answer `g` and `b` rate: the one the keyboard is on (its rating, its
   // tool rows or their fold), else the newest answer, which is the one being read.

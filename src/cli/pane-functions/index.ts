@@ -49,7 +49,7 @@ import { loadBuiltinPlugin } from "../../plugins/catalog-lazy";
 import { incompleteReportGateMessage } from "./access-gate";
 import { withPersistedCloudSession } from "./cloud-session";
 import {
-  failUnchosenListing, ListingArgError, listingFateLoader, listingReadNotes, loadForListing, loadListingQuoteAnswer, quotedListingChoiceNotes, refuseMovedListing,
+  failUnchosenListing, isMovedSymbolFailure, ListingArgError, listingFateLoader, listingReadNotes, loadForListing, loadListingQuoteAnswer, quotedListingChoiceNotes, refuseMovedListing,
 } from "../listing-arg";
 import { notATickerStop } from "../company-name-hint";
 import { CLI_ERROR_CODE, failUnreachable, failWithError, isCliFailure, isSourceUnavailableAnswer, unreachableError } from "../errors";
@@ -64,7 +64,7 @@ import { checkOutputPath, resolveOutputPath, writeOutputFile } from "../output-f
 import type { CatalogCommandHit } from "../unknown-command";
 import { CLI_EXIT_CODES } from "../exit-codes";
 import { shotOptionRefusal } from "./shot-options";
-import { listingChangeLine } from "../../tickers/listing-fate";
+import { listingChangeLine, searchRecordedListingEnd } from "../../tickers/listing-fate";
 import {
   GLOSSARY,
   glossaryRecord,
@@ -496,6 +496,12 @@ async function reportPaneFunction(args: string[], ctx: CliCommandContext) {
       const fate = listing && quoteAnswer && isTickerLinkPeer(resolved.instance, registry.panes)
         ? listingFateLoader(listing, context, quoteAnswer().then((answer) => answer.quote), { successor: true })
         : null;
+      const listingEnd = fate?.().then(async (status) => {
+        if (status.delisted) return status.delisted;
+        const ended = listing?.exchange === "HKEX" && !(await quoteAnswer?.())?.quote
+          ? await searchRecordedListingEnd(listing, context.dataProvider) : null;
+        return ended ? `${listing!.key} (${ended.name}): ${ended.notice}` : undefined;
+      });
       // The retry starts with the code typed (`fn DES SQ` suggests `gloom fn DES XYZ`, not T).
       const moved = { command: "fn", retry: (key: string) => `gloom fn ${typedFunctionCode(parsed.target, resolved)} ${key}` };
       // A report that fails or comes back empty for an exchange the symbol is not listed on says so.
@@ -510,13 +516,21 @@ async function reportPaneFunction(args: string[], ctx: CliCommandContext) {
         outputPath ? () => buildForFile(buildReport) : buildReport,
         (built) => built.data.empty || !built.data.complete,
       )).catch(async (error: unknown) => {
+        if (isMovedSymbolFailure(error)) throw error;
+        const ended = await listingEnd;
+        if (ended) ctx.fail(ended);
         // A bare code several companies list (3988 in Hong Kong and Tokyo) asks which, as `quote` does, rather than "Not a ticker".
         if (listing) await failUnchosenListing(listing, context, ctx, { ...moved, noun: "data" }, error);
         throw error;
       }).finally(progress.stop);
+      const ended = await listingEnd;
+      if (ended && report.data.empty) ctx.fail(ended);
       // A report with nothing in it while the data service went unanswered is no answer, not "No data" dated now:
       // it fails as `search` and `quote` do (G, CMP, WEI and CHOKE printed empty tables and "retrieved" at the run).
-      if (reportFailedUnreached(report.data, report.tables)) failUnreachable();
+      if (reportFailedUnreached(report.data, report.tables)) {
+        if (ended) ctx.fail(ended);
+        failUnreachable();
+      }
       // A company's name typed where its ticker goes (`fn RDCF Palantir`) found nothing: the answer is `quote`'s,
       // "Not a ticker: PALANTIR. Did you mean PLTR (Palantir Technologies Inc.)?", not an empty report. A source that
       // could not answer for the word (a timeout) says nothing of it, but when search finds the company it is that.
@@ -550,7 +564,7 @@ async function reportPaneFunction(args: string[], ctx: CliCommandContext) {
       // What became of the company that had the symbol (GOGL), as `quote` says it, leads.
       const successor = fate ? listingChangeLine(await fate()) : null;
       // A note the listing and the report both make (a coin's code charted as a fund) is said once.
-      const warnings = [...new Set([...successor ? [successor] : [], ...parsed.listingNotes ?? [], ...await choice ?? [], ...report.data.warnings ?? []])];
+      const warnings = [...new Set([...ended ? [ended] : [], ...successor ? [successor] : [], ...parsed.listingNotes ?? [], ...await choice ?? [], ...report.data.warnings ?? []])];
       // A report with no data is printed as it is, and fails: exit 1, and `ok: false` in JSON with the reason.
       const failure = reportFailure(report.data, ["fn", resolved.token, parsed.arg.trim()].filter(Boolean).join(" "), {
         failsWithoutData: resolved.headless?.failsWithoutData, tables: report.tables });

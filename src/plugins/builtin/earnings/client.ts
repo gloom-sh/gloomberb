@@ -9,6 +9,7 @@ import { ApiRequestError } from "../../../api-client/errors";
 import { createPluginCache } from "../../../data/plugin-cache";
 import type { PluginPersistence } from "../../../types/plugin";
 import { cachedCloudResource, cloudDisplayCacheKey, loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
+import { noteReportsRead, reportedFromBoard } from "./data/reported";
 
 // Implied moves are captured through the session, so the board goes stale in minutes; history in hours.
 const calendarCache = createPluginCache<EarningsCalendarPayload>({
@@ -94,9 +95,12 @@ export function cachedEarningsCalendar(query: EarningsCalendarQuery) {
   return cachedCloudResource(calendarCache, cloudDisplayCacheKey(earningsCalendarKey(query)), validateEarningsCalendar);
 }
 
-export function loadEarningsBoard(query: EarningsCalendarQuery, force = false) {
-  return loadCloudResource(calendarCache, cloudDisplayCacheKey(earningsCalendarKey(query)), () => fetchEarningsCalendar(query),
+export async function loadEarningsBoard(query: EarningsCalendarQuery, force = false) {
+  const result = await loadCloudResource(calendarCache, cloudDisplayCacheKey(earningsCalendarKey(query)), () => fetchEarningsCalendar(query),
     { force, validate: validateEarningsCalendar });
+  // What it says is out joins the since-last-visit strip's reports.
+  noteReportsRead(() => reportedFromBoard(result.payload.reports));
+  return result;
 }
 
 /**
@@ -121,7 +125,9 @@ export function noHistoryAbroad(error: unknown): null {
 }
 
 /** `limit` asks for more reports than the pane's default and is cached apart from it; `accessKey` as `cachedEarningsHistory`. */
-export function loadEarningsHistory(symbol: string, force = false, limit?: number, accessKey?: string) {
-  return loadCloudResource(historyCache, historyKey(symbol, limit, accessKey), () => fetchEarningsHistory(symbol, apiClient, limit),
+export async function loadEarningsHistory(symbol: string, force = false, limit?: number, accessKey?: string) {
+  const result = await loadCloudResource(historyCache, historyKey(symbol, limit, accessKey), () => fetchEarningsHistory(symbol, apiClient, limit),
     { force, validate: (payload) => validateEarningsHistory(payload, symbol) });
+  noteReportsRead(() => reportedFromBoard(result.payload.reports));
+  return result;
 }

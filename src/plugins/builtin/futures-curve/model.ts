@@ -3,7 +3,7 @@ import type { CurvePalette, CurveSeries } from "../../../components/chart/curve/
 import { spanDigits } from "../../../components/chart-table";
 import { compositeAxisTicks } from "../../../components/chart/composite/format";
 import type { CompositeAxisDomain } from "../../../components/chart/composite/types";
-import { CME_CRYPTO_FUTURES, FUTURES_CONTRACTS, futuresBoardContractForTicker, futuresContractByCode, futuresRootVenue, tickDecimals } from "../../../market-data/futures-board";
+import { CME_CRYPTO_FUTURES, FUTURES_CONTRACTS, futuresBoardContractForTicker, futuresContractByCode, futuresRootVenue, tickDecimals, treasuryFuturesTick } from "../../../market-data/futures-board";
 import { futuresContractCode } from "../../../market-data/futures-contract";
 import { contractMonthLabel } from "../../../utils/contract-month";
 import { MISSING_VALUE, formatPercentileRank } from "../../../utils/format";
@@ -137,15 +137,13 @@ export function curveRootForTicker(ticker: unknown): string | null {
  * prices read in 32nds (106-20\u00bd); a report's numbers keep the decimals the
  * tick needs to stay exact (ZT 8, ZN 6), never float noise.
  */
-const RATE_TICKS: Readonly<Record<string, number>> = { ZT: 1 / 256, ZF: 1 / 128, ZN: 1 / 64, ZB: 1 / 32, UB: 1 / 32 };
-
 /** Whether a root's prices read in 32nds of par (the Treasury futures), not decimals. */
 export function curveReadsThirtySeconds(root: string): boolean {
-  return RATE_TICKS[root] != null;
+  return treasuryFuturesTick(root) != null;
 }
 
 function curvePriceDecimals(root: string): number {
-  const rateTick = RATE_TICKS[root];
+  const rateTick = treasuryFuturesTick(root);
   if (rateTick != null) return tickDecimals(rateTick);
   if (root === "VX") return 4;
   const tick = futuresContractByCode(root)?.tick ?? CURVE_ONLY_ROOTS.find((row) => row.code === root)?.tick;
@@ -155,7 +153,7 @@ function curvePriceDecimals(root: string): number {
 export function curvePrice(value: number | null, root: string): string {
   if (value == null) return MISSING_VALUE;
   // A Treasury future reads in 32nds, as `quote` and FUT write it: 106-20\u00bd, never 106.640625.
-  if (RATE_TICKS[root] != null) return formatThirtySeconds(Math.abs(value) < 1e-9 ? 0 : value);
+  if (curveReadsThirtySeconds(root)) return formatThirtySeconds(Math.abs(value) < 1e-9 ? 0 : value);
   const text = value.toFixed(curvePriceDecimals(root));
   // A spread that rounds to zero is unsigned: 0.00, never -0.00.
   return /[1-9]/.test(text) ? text : text.replace("-", "");
@@ -261,7 +259,7 @@ export function thinSpreadNotice(data: Pick<FuturesCurvePayload, "slope" | "cont
  * root quoted in decimals, whose axis steps 1, 2, 5.
  */
 export function curveAxisGrid(root: string): number | undefined {
-  const tick = RATE_TICKS[root];
+  const tick = treasuryFuturesTick(root);
   return tick == null ? undefined : Math.max(tick, 1 / 128);
 }
 
@@ -273,7 +271,7 @@ export function curveAxisGrid(root: string): number | undefined {
  * its ticks on the root's grid (`curveAxisGrid`).
  */
 export function curveAxisPrice(value: number, domain: CompositeAxisDomain, root: string): string {
-  if (RATE_TICKS[root] != null) return formatThirtySeconds(value);
+  if (curveReadsThirtySeconds(root)) return formatThirtySeconds(value);
   const cap = curvePriceDecimals(root);
   const tolerance = Math.abs(domain.max - domain.min) / 100;
   const needed = (tick: number) => {
@@ -338,27 +336,37 @@ function charted<T extends { expiration: string }>(rows: readonly T[], horizon: 
   return rows.filter((row) => Date.parse(row.expiration) <= end.getTime());
 }
 
-export function futuresCurveSeries(data: FuturesCurvePayload, palette?: CurvePalette & { settle?: string }, horizon = DEFAULT_CURVE_HORIZON, now = Date.now(),
-  currentLabel = data.source === "cboe" ? "Settlement" : "Latest"): CurveSeries[] {
-  const contracts = charted(data.contracts, horizon, now);
-  const point = (row: FuturesContract) => ({ id: row.symbol, label: curveContractMonth(row.symbol, row.expiration), x: Date.parse(row.expiration),
-    value: curveShownPrice(row, data), asOf: curveSettleShown(row, data) ?? row.asOf });
-  // The months shown at a settlement beside months that traded since are marked on the line, which keeps their
-  // values for the cursor and the readout. A curve of settlements alone (a past date, a weekend) has nothing to tell apart.
-  const shownAtSettle = contracts.filter((row) => curveSettleShown(row, data));
-  const settled = shownAtSettle.length < contracts.length ? shownAtSettle : [];
+export function futuresCurvePrices(data: Pick<FuturesCurvePayload, "contracts" | "settlementDate">) {
+  const date = data.settlementDate;
+  const settled = !!date && data.contracts.some((row) => row.settlement != null);
+  return {
+    basis: settled ? "settle" as const : "last" as const,
+    asOf: settled ? date : null,
+    points: data.contracts.map((row) => ({ symbol: row.symbol, expiration: row.expiration,
+      price: settled ? row.settlement ?? null : row.price, asOf: settled ? row.settlement != null ? date : null : row.asOf })),
+  };
+}
+
+function lookbackCurvePrices(ghost: FuturesCurvePayload["ghosts"][number]) {
+  const asOf = newestQuote(ghost.points.filter((row) => row.price != null));
+  return { asOf, points: ghost.points.map((row) => row.asOf === asOf ? row : { ...row, price: null, asOf: null }) };
+}
+
+export function futuresCurveSeries(data: FuturesCurvePayload, palette?: CurvePalette, horizon = DEFAULT_CURVE_HORIZON, now = Date.now()): CurveSeries[] {
+  const curve = futuresCurvePrices(data);
+  const points = charted(curve.points, horizon, now);
+  const point = (row: { symbol: string; expiration: string; price: number | null; asOf: string | null }) => ({
+    id: row.symbol, label: curveContractMonth(row.symbol, row.expiration), x: Date.parse(row.expiration), value: row.price, asOf: row.asOf,
+  });
   return [{
-    id: "current", label: currentLabel, asOf: newestQuote(contracts), color: palette?.current,
-    points: contracts.map(point),
-  }, ...settled.length ? [{ id: "settle", label: `Settle ${formatDay(data.settlementDate!, "no-year")}, no trade since`, role: "marker" as const,
-    color: palette?.settle, points: settled.map(point) }] : [],
+    id: "current", label: curve.asOf ? `Settle ${formatDay(curve.asOf, "no-year")}` : "Last trades", asOf: curve.asOf, color: palette?.current,
+    style: curve.basis === "settle" ? "line" : "points", points: points.map(point),
+  },
   ...data.ghosts.map((ghost) => {
-    // The payload dates a ghost by its oldest point, which can be a contract beyond the charted horizon.
-    const points = charted(ghost.points, horizon, now);
-    const asOf = newestQuote(points);
+    const { points, asOf } = lookbackCurvePrices(ghost);
     return {
       id: ghost.label, label: asOf ? ghost.label : `${ghost.label} unavailable`, asOf, color: palette?.ghosts[ghost.label], chartVisible: ghost.label !== "1Y",
-      points: points.map((row) => ({ id: row.symbol, label: curveContractMonth(row.symbol, row.expiration), x: Date.parse(row.expiration), value: row.price, asOf: row.asOf })),
+      points: charted(points, horizon, now).map(point),
     };
   })];
 }
@@ -368,17 +376,15 @@ export type CurveContractChanges = ReadonlyMap<string, Readonly<Record<CurveLook
 
 /**
  * How far each contract moved since the week- and month-back curves, by
- * symbol: the price it is shown at less its close then, a settlement against
- * a settlement for a month with no trade since (curveShownPrice). A leg
- * missing either side stays null rather than reading as no move.
+ * symbol, using the same prices as the plot. A leg missing either side
+ * stays null rather than reading as no move.
  */
 export function curveContractChanges(data: FuturesCurvePayload): CurveContractChanges {
-  const past = new Map(data.ghosts.map((ghost) => [ghost.label, new Map(ghost.points.map((point) => [point.symbol, point.price]))]));
-  return new Map(data.contracts.map((row) => {
-    const shown = curveShownPrice(row, data);
+  const past = new Map(data.ghosts.map((ghost) => [ghost.label, new Map(lookbackCurvePrices(ghost).points.map((point) => [point.symbol, point.price]))]));
+  return new Map(futuresCurvePrices(data).points.map((row) => {
     const change = (label: CurveLookback) => {
       const then = past.get(label)?.get(row.symbol);
-      return shown == null || then == null ? null : shown - then;
+      return row.price == null || then == null ? null : row.price - then;
     };
     return [row.symbol, { "1W": change("1W"), "1M": change("1M") }];
   }));
@@ -940,12 +946,6 @@ export function curveInterestDate(row: Pick<FuturesContract, "openInterest" | "o
   return row.openInterestAsOf ?? "n/a";
 }
 
-/** The price a live contract is plotted and measured at: its settlement when it has not traded since (curveSettleShown), else its last trade. */
-function curveShownPrice(row: Pick<FuturesContract, "price" | "settlement" | "asOf">,
-  data: Pick<FuturesCurvePayload, "source" | "settlementDate">): number | null {
-  return curveSettleShown(row, data) ? row.settlement ?? null : row.price;
-}
-
 /**
  * The live curve with every Change on the basis its table states: the last
  * trade less the settlement in the Settle column. The source's session change
@@ -1060,37 +1060,51 @@ export function archivedFuturesCurve(root: string, curve: FuturesCurveAsOfPayloa
       delayMinutes: null, stale, percentile: null, samples: 0, historyStart: null, historyEnd: null,
       // Only a row the archive confirms is a settlement; an unconfirmed one is that session's last trade.
       settlement: !stale && row.settled === true ? row.price : null,
-      lastTrade: row.lastTrade ?? row.expiration, firstNotice: row.firstNotice ?? null, inDelivery: row.inDelivery ?? false,
+      lastTrade: row.lastTrade ?? row.expiration, firstNotice: row.firstNotice ?? null,
+      inDelivery: row.inDelivery ?? (row.firstNotice != null && row.firstNotice <= (curve.asOf ?? curve.date)),
     }];
   }).sort((a, b) => a.expiration.localeCompare(b.expiration));
   const ghosts = (["1W", "1M"] as const).map((label) => {
     const past = lookbacks[label];
     return { label, requestedDate: curveLookbackDate(curve.date, label === "1W" ? 7 : 30), asOf: past?.asOf ?? null,
-      points: past ? past.contracts.flatMap((row) => row.expiration
-        ? [{ symbol: row.symbol, expiration: expiration(row)!, price: row.price, asOf: rowDate(row, archivedRowStale(row, past)) }] : []) : [] };
+      points: past ? past.contracts.flatMap((row) => row.expiration && row.settled === true && !archivedRowStale(row, past)
+        ? [{ symbol: row.symbol, expiration: expiration(row)!, price: row.price, asOf: row.tradeDate }] : []) : [] };
   });
-  // The front pair on the curve's own session: settlements where the archive has them, else that session's
-  // last trades. Carried prices, and a last trade beside a settlement, do not make a spread.
-  const settled = contracts.filter((row) => row.settlement != null);
-  const [front, next] = settled.length >= 2 ? settled : settled.length ? [] : contracts.filter((row) => !row.stale);
-  const value = front && next ? next.price! - front.price! : null;
+  const outsideDelivery = contracts.filter((row) => !row.inDelivery);
+  const useVolume = outsideDelivery.every((row) => row.openInterest == null) && outsideDelivery.some((row) => !row.stale && row.volume != null);
+  const activity = (row: FuturesContract) => useVolume ? row.stale ? null : row.volume : row.openInterest;
+  const eligible = outsideDelivery.filter((row) => useVolume ? (activity(row) ?? 0) > 0 : row.openInterest !== 0);
+  const peak = Math.max(0, ...eligible.map((row) => activity(row) ?? 0));
+  const held = (row: FuturesContract, minimum: number) => (activity(row) ?? Infinity) >= minimum;
+  const frontIndex = eligible.findIndex((row) => held(row, peak * 0.1));
+  const front = eligible[frontIndex];
+  const later = front ? eligible.slice(frontIndex + 1).filter((row) => held(row, peak * 0.01)) : [];
+  const next = later.find((row) => held(row, (front ? activity(front) ?? 0 : 0) * 0.1)) ?? later[0];
+  const skippedSymbols = next ? contracts.slice(0, contracts.indexOf(next)).filter((row) => row !== front).map((row) => row.symbol) : [];
+  const basis = front && next && !front.stale && !next.stale && front.expiration < next.expiration
+    ? front.settlement != null && next.settlement != null ? "settle"
+      : front.settlement == null && next.settlement == null ? "last" : null
+    : null;
+  const value = basis && front && next ? next.price! - front.price! : null;
   // A leg that traded under THIN_SPREAD_LOTS lots that session gets no slope call, as on the live curve.
   const thin = [front, next].find((row) => row?.volume != null && row.volume < THIN_SPREAD_LOTS)?.symbol ?? null;
   const days = front && next ? (Date.parse(next.expiration) - Date.parse(front.expiration)) / DAY_MS : 0;
-  const roll = front && next && front.price! > 0 && next.price! > 0 && days > 0 ? (front.price! / next.price! - 1) * 365 / days * 100 : null;
+  const roll = value != null && front && next && front.price! > 0 && next.price! > 0 && days > 0 ? (front.price! / next.price! - 1) * 365 / days * 100 : null;
   // The server says its caveats in `gaps` too, for a client that reads no `notes`: they are notes, not what the curve lacks.
   const notes = curve.notes ?? [];
   const gaps = curve.gaps.filter((gap) => !notes.includes(gap));
+  if (contracts.length > 1 && !next) gaps.push(`No front spread: fewer than two eligible contract months outside delivery with sufficient ${useVolume ? "session volume" : "open interest"}.`);
+  else if (front && next && !basis) gaps.push(`No front spread: ${curveContractCode(front.symbol)} and ${curveContractCode(next.symbol)} have no comparable prices for this session.`);
   return {
     root, name: curve.name, source: root === "VX" ? "cboe" : "gloom", currency: curve.currency, quoteUnit: curve.quoteUnit,
     asOf: curve.asOf, fetchedAt, status: !contracts.length ? "unavailable" : gaps.length ? "partial" : "available", stale: false,
     ...notes.length ? { notes } : {},
     catalogue: { method: "provider", complete: true, horizonEnd: null }, contracts, ghosts,
     slope: { frontSymbol: front?.symbol ?? null, nextSymbol: next?.symbol ?? null, value, annualizedRollYield: roll, percentile: null,
-      rollPercentile: null, samples: 0, historyStart: null, historyEnd: null, asOf: front && next ? curve.asOf : null,
-      basis: front && next ? settled.length >= 2 ? "settle" : "last" : null, thinSymbol: value == null ? null : thin,
+      rollPercentile: null, samples: 0, historyStart: null, historyEnd: null, asOf: basis ? curve.asOf : null,
+      basis, skippedSymbols, thinSymbol: value == null ? null : thin,
       state: value == null ? "unavailable" : thin ? "thin" : Math.abs(value) < 1e-10 ? "flat" : value > 0 ? "contango" : "backwardation" },
-    gaps, spec: curve.spec ?? null, settlementDate: settled.length ? curve.asOf : null,
+    gaps, spec: curve.spec ?? null, settlementDate: contracts.some((row) => row.settlement != null) ? curve.asOf : null,
   };
 }
 

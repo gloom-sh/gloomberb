@@ -11,7 +11,7 @@ import type {
   HeadlessRowsResult,
 } from "../../../types/plugin";
 import type { EarningsEvent } from "../../../types/data-provider";
-import { addDays, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, type BoardKind, type BoardReport } from "./board-model";
+import { addDays, boardKey, boardReport, boardReportKind, boardRowOf, fallbackReport, historyListing, MIN_AVERAGE_REPORTS, newYorkToday, withFallbackMarketCaps, type BoardKind, type BoardReport } from "./board-model";
 import { BOARD_WEEKS, boardRangeDays, boardRangeLabel, isBoardWeek, requestedBoardRange, type BoardRange } from "./calendar-model";
 import { fetchEarningsCalendar, fetchEarningsHistory, noHistoryAbroad, sameHistoryListing } from "./client";
 import { loadEarningsCalendar } from "./data/cache";
@@ -25,6 +25,9 @@ import { commandWord } from "../../../utils/shell-word";
 import { listingAbroadVenue } from "../../../utils/sec";
 import { findUsListingOfCompany } from "../../../tickers/us-listing";
 import { shortCompanyName } from "../../../tickers/company-name";
+import { searchRecordedListingEnd } from "../../../tickers/listing-fate";
+import { delistingLabel } from "../../../market-data/quotes/delisting";
+import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { REPORT_ROWS } from "../shared/headless-options";
 import { DATE_OPTION_EXAMPLES, isoDateOption } from "../../../utils/calendar-date";
 import type { HeadlessBundleSection, HeadlessPaneOptionDef } from "../../../types/headless";
@@ -251,7 +254,7 @@ async function boardRows(args: HeadlessPaneLoadArgs, context: HeadlessPaneContex
   const uncovered = fallback.status === "fulfilled" ? fallback.value.filter((event) => !covered.has(event.symbol)) : [];
   // The days ahead leave out a report just gone by, which the stored board has as the date board shows it.
   const stored = named.length && !range ? await storedPastReports(uncovered, today, context, deps) : new Map<EarningsEvent, BoardReport>();
-  const extra = uncovered.map((event) => stored.get(event) ?? fallbackReport(event, NO_OWNERSHIP, today));
+  const extra = await withFallbackMarketCaps(uncovered.map((event) => stored.get(event) ?? fallbackReport(event, NO_OWNERSHIP, today)), context.marketData);
   const limit = Number(args.options.limit ?? 200);
   const all = [...reports, ...extra].sort((left, right) => left.date.localeCompare(right.date) || (right.marketCap ?? 0) - (left.marketCap ?? 0));
   // `--kind` lists one of the pane's views alone, as `shot` opens on it: the reports to come, or those out.
@@ -270,7 +273,8 @@ async function boardRows(args: HeadlessPaneLoadArgs, context: HeadlessPaneContex
     epsEstimate: report.epsEstimate,
     epsAnalysts: report.epsAnalysts,
     epsActual: report.epsActual,
-    ...(report.streetEps ? { streetEps: report.streetEps, gaapEps: report.gaapEps } : {}),
+    ...(report.streetEps ? { streetEps: report.streetEps } : {}),
+    ...(report.gaapEps != null ? { gaapEps: report.gaapEps } : {}),
     epsActualProvisional: report.provisional,
     epsBasis: showsEpsBasis(report) ? epsBasisName(report.epsBasis) : null,
     ...surpriseFields("epsSurprise", report.epsSurprise),
@@ -374,7 +378,8 @@ async function historyReport(symbol: string, context: HeadlessPaneContext, deps:
     epsEstimate: row.epsEstimate,
     epsAnalysts: row.epsAnalysts,
     epsActual: row.epsActual,
-    ...(row.streetEps ? { streetEps: row.streetEps, gaapEps: row.gaapEps } : {}),
+    ...(row.streetEps ? { streetEps: row.streetEps } : {}),
+    ...(row.gaapEps != null ? { gaapEps: row.gaapEps } : {}),
     epsActualProvisional: row.provisional,
     epsBasis: !showsEpsBasis(row) ? null : !row.epsBasis && row.epsDilution === "basic" ? "basic" : epsBasisName(row.epsBasis),
     ...surpriseFields("epsSurprise", row.epsSurprise),
@@ -494,7 +499,18 @@ function createEarningsHeadless(deps: EarningsHeadlessDependencies = defaultDepe
         const symbol = args.symbols[0]!;
         throw new Error(`ERN ${symbol} is its report history, reports to come and out together; --kind picks one view of the board. Run \`gloom fn EVTS ${symbol} --kind ${kind}\` for the market's.`);
       }
-      return args.symbols.length === 1 ? historyReport(args.symbols[0]!, context, deps) : boardRows(args, context, deps, undefined, range);
+      if (args.symbols.length <= 1) return args.symbols.length ? historyReport(args.symbols[0]!, context, deps) : boardRows(args, context, deps, undefined, range);
+      const report = await boardRows(args, context, deps, undefined, range);
+      const shown = new Set(report.rows.flatMap((row) => typeof row.symbol === "string" ? [historyListing(row.symbol)] : []));
+      const omitted = args.symbols.filter((symbol) => !shown.has(historyListing(symbol)));
+      const notices = await Promise.all(omitted.map(async (symbol) => {
+        const listing = parsePublicTickerKey(symbol);
+        const quote = await context.marketData.getQuote(listing.symbol, listing.exchange ?? "").catch(() => null);
+        const notice = quote?.delisting ? delistingLabel(quote.delisting)
+          : !quote ? (await searchRecordedListingEnd(listing, context.marketData))?.notice : null;
+        return notice ? `${symbol} omitted: ${notice}` : null;
+      }));
+      return { ...report, notes: [...report.notes ?? [], ...notices.filter((notice): notice is string => !!notice)] };
     },
   };
 }

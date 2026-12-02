@@ -269,7 +269,7 @@ export function useOnboardingPositions({
       const result = await resolveSymbol(query);
       if (!result) {
         setFieldIdx(0);
-        setError(t("No exact ticker match."));
+        setPreview({ status: "missing", query, message: t("No exact ticker match") });
         return false;
       }
       let ticker: TickerRecord;

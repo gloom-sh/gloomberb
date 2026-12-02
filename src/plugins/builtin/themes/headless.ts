@@ -138,6 +138,12 @@ export const themesHeadless: HeadlessPaneDefinition<"rows"> = {
     }
     const observation = boardObservation(board);
     const periods = periodColumns(board);
+    const missingMembers = board.themes.flatMap((theme) => THEME_PERIODS.flatMap((period, index) => {
+      const { covered } = theme.returns[period];
+      return covered === theme.memberCount ? [] : [`${theme.name} ${periods[index]!.header}: ${covered} of ${theme.memberCount} members`];
+    }));
+    const coverageGap = missingMembers.length ? [missingMembers[0], missingMembers.length > 1 ? `${missingMembers.length - 1} other partial returns` : null] : [];
+    const incompleteDetail = [board.stale ? "Snapshot marked stale" : null, ...coverageGap].filter(Boolean).join("; ");
     return { rows: sortThemes(board.themes, DEFAULT_SORT).map((row) => ({ name: row.name, memberCount: row.memberCount,
       ...Object.fromEntries(THEME_PERIODS.map((period) => [period, row.returns[period].value])), breadth: row.breadth.value, coverage: row.returns,
       breadthCoverage: row.breadth, best: row.best?.symbol ?? null, worst: row.worst?.symbol ?? null })),
@@ -147,7 +153,8 @@ export const themesHeadless: HeadlessPaneDefinition<"rows"> = {
         { key: "best", header: "Best 1D" }, { key: "worst", header: "Worst 1D" }],
       // Each exported basket names itself; its figures are equal-weight percent returns as of the snapshot.
       rowSymbolKey: "name", unit: "%", interval: "snapshot",
-      complete: !board.stale && board.themes.every((row) => THEME_PERIODS.every((period) => row.returns[period].covered === row.memberCount)),
+      complete: !incompleteDetail,
+      ...(incompleteDetail ? { incompleteDetail } : {}),
       freshness: observation.freshness,
       metadata: observation.metadata };
   },

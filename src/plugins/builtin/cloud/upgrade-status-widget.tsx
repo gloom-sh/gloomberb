@@ -28,24 +28,24 @@ interface CloudUpgradeStatusWidgetProps {
 }
 
 /**
- * Global entitlement status: the trial countdown while Pro is on loan, or,
+ * Global entitlement status: the trial countdown while a plan is on loan, or,
  * signed out or on the free plan, the one place that says the app's prices
- * are late (`◷ 15m delayed`), pressed for the upgrade. Said here, a price
- * outside a pane footer leaves its own mark out. While the trial offer line
- * already pitches Pro, the mark stands alone. Pro accounts have nothing to
- * report.
+ * are late (`◷ 15m delayed`), pressed for the upgrade, which opens on Plus:
+ * the plan that ends the delay. Said here, a price outside a pane footer
+ * leaves its own mark out. While the trial offer line already pitches Pro,
+ * the mark stands alone. Plus and Pro accounts have nothing to report.
  */
 export function CloudUpgradeStatusWidget({ controller = chatController }: CloudUpgradeStatusWidgetProps) {
   useAppLanguage();
   const colors = useThemeColors();
-  const openUpgrade = useCloudUpgradeAction("status-widget");
+  const openUpgrade = useCloudUpgradeAction("status-widget", "plus");
   const openPlan = useCloudPlanAction();
   const offerShowing = useTrialOfferShowing();
   const { nativePaneChrome } = useUiCapabilities();
   // The status bar takes no keyboard focus; the chip names the command instead.
   const commandBarKey = useCommandBarShortcut();
   const [access, setAccess] = useState(() => resolvePlanAccess(apiClient.getCurrentUser()));
-  const delayed = !access.isTrialActive && !access.hasProAccess;
+  const delayed = !access.isTrialActive && !access.hasLiveAccess;
   // The bar holds back its usual columns for the widgets' own text, which
   // this one shares with the account chip beside it: half of them are its
   // own. The note says "delayed" where the row has room for what it draws
@@ -74,7 +74,9 @@ export function CloudUpgradeStatusWidget({ controller = chatController }: CloudU
   if (access.isTrialActive) {
     return (
       <Button
-        label={tf("Pro trial {days}d", { days: access.trialDaysLeft })}
+        label={access.tier === "plus"
+          ? tf("Plus trial {days}d", { days: access.trialDaysLeft })
+          : tf("Pro trial {days}d", { days: access.trialDaysLeft })}
         title={tf("Your plan ({key}, then {command})", { key: commandBarKey, command: "ACM" })}
         variant="plain"
         compact
@@ -83,19 +85,19 @@ export function CloudUpgradeStatusWidget({ controller = chatController }: CloudU
       />
     );
   }
-  if (access.hasProAccess) return null;
+  if (access.hasLiveAccess) return null;
 
   const mark = <DelayedMark minutes={CLOUD_QUOTE_DELAY_MINUTES} />;
   const detail = tf("{delay} delayed", { delay: `${CLOUD_QUOTE_DELAY_MINUTES}m` });
   // What is late, and by how much: stock quotes. A crypto exchange's own prices are not held back.
-  const reason = tf("Stock quotes are {minutes} min delayed without Pro.", { minutes: CLOUD_QUOTE_DELAY_MINUTES });
+  const reason = tf("Stock quotes are {minutes} min delayed without Plus.", { minutes: CLOUD_QUOTE_DELAY_MINUTES });
   const upgrade = () => { openUpgrade({ reason }).catch(logFailure("cloud.upgrade-status-widget", "Open upgrade from the delayed mark failed")); };
   return (
     <Box flexDirection="row" alignItems="center" flexShrink={0} paddingRight={1} data-gloom-role="delayed-status">
       {spelled ? (
         <Button
           label={detail}
-          title={`${reason} ${tf("Upgrade to Pro ({key}, then {command})", { key: commandBarKey, command: "UPGRADE" })}`}
+          title={`${reason} ${tf("Upgrade to Plus ({key}, then {command})", { key: commandBarKey, command: "UPGRADE" })}`}
           variant="plain"
           compact
           stopPropagation

@@ -377,7 +377,7 @@ export function OnboardingHeader({
   const sections: Array<{ id: OnboardingSectionId; label: string }> = [
     { id: "portfolio", label: t("Portfolio") },
     { id: "cloud", label: t("Gloom Cloud") },
-    { id: "pro", label: t("Pro") },
+    { id: "pro", label: t("Plans") },
   ];
   useRemoteSurfaceHeader({
     section: sections.find((section) => section.id === active)?.label,

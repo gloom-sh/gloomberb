@@ -1,21 +1,28 @@
 import { instrumentFromTicker, type InstrumentRef } from "../../market-data/request-types";
+import { readFiredAlerts, type FiredAlert } from "../../plugins/builtin/alerts/fired-log";
+import { boardKey, boardRowMatcher } from "../../plugins/builtin/earnings/board-model";
+import type { ReportedEarnings, ReportedEarningsSnapshot } from "../../plugins/builtin/earnings/data/reported";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
 import { savedCopyAt } from "../../data/saved-copies";
 import type { AppConfig } from "../../types/config";
 import type { Quote } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
 import { formatClockTime, formatShortDate } from "../../utils/datetime-format";
-import { canonicalExchange } from "../../utils/exchanges";
+import { canonicalExchange, canonicalTickerKey } from "../../utils/exchanges";
 import { instrumentIdentityKey } from "../../utils/instrument-identity";
 import { isRecord } from "../../utils/guards";
 
 /**
- * What moved in the user's own tickers since their last visit. A visit keeps
- * the last price it had of each listing in the user's portfolios and
+ * What happened in the user's own tickers since their last visit. A visit
+ * keeps the last price it had of each listing in the user's portfolios and
  * watchlists; the next visit compares the price it has now with that one.
  * A move is only ever the difference between two prices of the same listing,
  * in the same currency and on the same basis, the newer printed after the
- * older; a listing with no such pair has no move, never a zero.
+ * older; a listing with no such pair has no move, never a zero. Beside the
+ * moves, the alerts this device fired while the user was away
+ * (`alertsFiredSince`) and the reports their companies put out
+ * (`reportsSince`), each only where its time is known to fall after the
+ * last visit.
  */
 
 /** Listings a visit keeps, portfolios first: one batch of quotes, and a small row in the state store. */
@@ -24,8 +31,17 @@ const MAX_TRACKED_LISTINGS = 50;
 export const MIN_AWAY_MS = 60 * 60_000;
 /** The smallest move, in percent either way, the strip names. */
 const MIN_MOVE_PERCENT = 1;
-/** The most moves the strip names; a narrow window shows fewer. */
+/** The most moves, fired alerts and reports the strip names; a narrow window shows fewer. */
 const MAX_STRIP_MOVES = 5;
+const MAX_STRIP_ALERTS = 3;
+const MAX_STRIP_REPORTS = 3;
+const DAY_MS = 24 * 60 * 60_000;
+/**
+ * Reads of a listing's reports dated at most this many days apart are reads
+ * of one report: a company's reports are months apart, and one report's day
+ * can differ by one between sources (New York's day, the listing's own).
+ */
+const SAME_REPORT_DAYS = 1;
 
 /** One price of a listing, as a visit keeps it for the next one. */
 export interface VisitObservation {
@@ -73,6 +89,18 @@ export interface TrackedListing {
   key: string;
   symbol: string;
   instrument: InstrumentRef;
+}
+
+/** A report one of the user's listings put out since the last visit. */
+export interface VisitReport {
+  /** The listing (`instrumentIdentityKey`). */
+  key: string;
+  /** The key the ticker is saved under (`TickerMetadata.ticker`). */
+  symbol: string;
+  /** The report's day, YYYY-MM-DD. */
+  date: string;
+  /** The earliest it can have come out, epoch ms. */
+  at: number;
 }
 
 /** Whose prices a visit keeps: the signed-in account, or this device signed out. */
@@ -212,8 +240,102 @@ export function liveMovePercent(move: VisitMove, quote: Quote | null | undefined
   return after ? moveSince(move.before, after) : move.percent;
 }
 
+/** A live scan's matches go off with its pane, which opens them; they are no rule of the user's to name. */
+const LIVE_SCAN_KIND = "live_scan";
+
+/**
+ * The alerts this device fired while the user was away, from the log it
+ * keeps of them: after `seenAt` and by `returnedAt`, the last time each rule
+ * went off, newest first, at most `limit`. A rule changed after it went off
+ * (re-armed or deleted, in the app or with `gloom alerts`) has been dealt
+ * with and is left out; one deleted elsewhere is still named and opens its
+ * listing, as its notice does. The log is only ever this device's: an alert
+ * Gloom Cloud delivered somewhere else is not in it.
+ */
+export function alertsFiredSince(log: unknown, seenAt: number, returnedAt: number, limit = MAX_STRIP_ALERTS): FiredAlert[] {
+  const fired = new Map<string, { entry: FiredAlert; at: number }>();
+  const changedAt = new Map<string, number>();
+  for (const entry of readFiredAlerts(log)) {
+    const at = Date.parse(entry.firedAt);
+    if (entry.action) {
+      if (entry.action !== "created") changedAt.set(entry.ruleId, Math.max(changedAt.get(entry.ruleId) ?? at, at));
+      continue;
+    }
+    if (entry.kind === LIVE_SCAN_KIND || !(at > seenAt && at <= returnedAt)) continue;
+    const last = fired.get(entry.ruleId);
+    if (!last || at >= last.at) fired.set(entry.ruleId, { entry, at });
+  }
+  return [...fired.values()]
+    .filter(({ entry, at }) => !((changedAt.get(entry.ruleId) ?? at) > at))
+    .sort((left, right) => right.at - left.at)
+    .slice(0, Math.max(0, limit))
+    .map(({ entry }) => entry);
+}
+
+/** A day (YYYY-MM-DD) as a count of days. */
+const dayNumber = (date: string) => Math.round(Date.parse(`${date}T00:00:00Z`) / DAY_MS);
+
+/** A read as the board's rows are matched, and its day: kept per read, which never changes. */
+const boardReads = new WeakMap<ReportedEarnings, { day: number; row: { symbol: string; listings?: readonly string[] } }>();
+
+function boardRead(report: ReportedEarnings) {
+  let read = boardReads.get(report);
+  if (!read) {
+    read = { day: dayNumber(report.date), row: { symbol: boardKey(report.symbol), ...(report.listings ? { listings: report.listings } : {}) } };
+    boardReads.set(report, read);
+  }
+  return read;
+}
+
+/**
+ * The reports the user's listings put out since `seenAt`: a listing's newest
+ * report that was read this session by `readBy`, whose every possible release
+ * time falls after `seenAt`, and that could have come out by `returnedAt`,
+ * newest first, at most `limit`. A report is as early as the earliest of its
+ * reads says (`ReportedEarnings.earliestAt`), whatever source read it, under
+ * whichever of the listing's names and days, before `readBy` or after: one
+ * read that says it may have been out by the last visit keeps it unnamed. A
+ * report with a read forgotten is not named either. A read is matched to a
+ * listing as the board matches its rows (a US ticker to a US row, a listing
+ * abroad to its own line), never a bare symbol to another market's listing.
+ */
+export function reportsSince(
+  { reports, forgottenThrough }: ReportedEarningsSnapshot,
+  listings: readonly { key: string; symbol: string; exchange?: string }[],
+  seenAt: number,
+  returnedAt: number,
+  readBy: number,
+  limit = MAX_STRIP_REPORTS,
+): VisitReport[] {
+  // No read in time says a report came out after the last visit: none to name, whatever else was read.
+  if (!reports.some((report) => report.readAt <= readBy && report.earliestAt > seenAt)) return [];
+  const reads = reports.map((report) => ({ report, ...boardRead(report) }));
+  // A read of a day up to here may be gone, and an earlier bound with it.
+  const forgotten = forgottenThrough ? dayNumber(forgottenThrough) + SAME_REPORT_DAYS : -Infinity;
+  const found: VisitReport[] = [];
+  for (const listing of listings) {
+    // A vendor's suffix names its venue itself (0700.HK); a bare key by its saved venue (AAA on ASX).
+    const named = boardKey(listing.symbol).includes(":") ? listing.symbol : canonicalTickerKey(listing.symbol, listing.exchange);
+    const isListing = boardRowMatcher(named);
+    const own = reads.filter((read) => isListing(read.row)).sort((left, right) => left.day - right.day);
+    let newest: VisitReport | null = null;
+    for (let start = 0; start < own.length;) {
+      let end = start + 1;
+      while (end < own.length && own[end]!.day - own[end - 1]!.day <= SAME_REPORT_DAYS) end += 1;
+      const report = own.slice(start, end);
+      start = end;
+      const at = Math.min(...report.map((read) => read.report.earliestAt));
+      if (!(report[0]!.day > forgotten) || !report.some((read) => read.report.readAt <= readBy)) continue;
+      if (at > seenAt && at <= returnedAt) newest = { key: listing.key, symbol: listing.symbol, date: report.at(-1)!.report.date, at };
+    }
+    if (newest) found.push(newest);
+  }
+  return found
+    .sort((left, right) => right.at - left.at || left.symbol.localeCompare(right.symbol))
+    .slice(0, Math.max(0, limit));
+}
+
 const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short" });
-const DAY_MS = 24 * 60 * 60_000;
 
 function localDayStart(time: number): number {
   const date = new Date(time);

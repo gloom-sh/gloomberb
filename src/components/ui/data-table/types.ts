@@ -443,6 +443,8 @@ export interface DataTableProps<
    * the reader's order with it.
    */
   exportCsv?: (inReaderOrder: (columns: readonly C[]) => C[]) => string;
+  /** The eligible columns in reader order, before a pane's width fit. `DataTableView` resolves this when it owns column order. */
+  unfittedColumns?: readonly C[];
   /**
    * The rows Export CSV writes in place of `items`, for a table that draws
    * fewer rows than it holds: a watchlist writes the rows of a collapsed group too.

@@ -21,7 +21,7 @@ import { latestFinancialPeriodEnd } from "../../plugins/builtin/ticker-detail/fi
 import { oldestRatioPeriodEnd, periodEndClose, ratioStatements } from "../../plugins/builtin/ticker-detail/financials/ratios";
 import { shotFinancialPeriod } from "./financial-ratio-shot";
 import { loadReturnSeries } from "../../plugins/builtin/ticker-detail/data-panes/returns-history";
-import type { ReturnRange } from "../../plugins/builtin/ticker-detail/data-panes/returns-model";
+import { defaultReturnInterval, type ReturnRange } from "../../plugins/builtin/ticker-detail/data-panes/returns-model";
 import type { ManualChartResolution } from "../../time-series/resolution";
 
 const SHOT_PRICE_HISTORY_RANGE = "5Y" as const;
@@ -144,11 +144,12 @@ export async function withShotReturnHistory(
 ): Promise<TickerFinancials> {
   const support = await Promise.resolve(context.dataProvider.getChartResolutionSupport?.(instrument.symbol, exchange) ?? [])
     .catch(logFailure("cli.pane-functions-data", "Read chart resolution support failed", []));
+  const range = (resolved.options.range ?? "5D") as ReturnRange;
   const series = await loadReturnSeries(context.dataProvider, {
     symbol: instrument.symbol,
     exchange,
-    range: (resolved.options.range ?? "5D") as ReturnRange,
-    resolution: (resolved.options.interval ?? "1h") as ManualChartResolution,
+    range,
+    resolution: (resolved.options.interval ?? defaultReturnInterval(range)) as ManualChartResolution,
     support,
     now: Date.now(),
     forceRefresh: context.refresh,

@@ -22,7 +22,7 @@ import { getRowAsOfIso, periodPnlFigure, tickerDisplayName } from "../../../port
 import { listedSymbol } from "../../../portfolio/listed-symbol";
 import { displayWidth } from "../../../utils/format";
 import { QUOTE_BOOK_CELL_MAX_WIDTH } from "../../../market-data/quotes/time";
-import { dropColumnsToFit, markHiddenTableColumns } from "../../../components/ui/table-layout";
+import { dropColumnsToFit, keepUnfittedTableColumns, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { sinceLastSeenTint, type SinceLastSeenRecap } from "./since-last-seen";
 import { portfolioPnlLabel } from "../../../portfolio/position-metrics";
 import { PORTFOLIO_ROW_MENU_KEYS } from "./row-actions";
@@ -110,27 +110,30 @@ function companyDataSettled(financials: TickerFinancials | undefined, answered: 
 }
 
 /**
- * The columns a book shows: a company column no row has a figure for is
- * hidden once every row has settled, and a narrow book gives up its
- * valuation columns before its value and P&L run off the edge. A column
+ * The columns a book can show: a company column no row has a figure for is
+ * hidden once every row has settled. A column
  * already hidden (`hidden`) stays hidden while a row added since settles,
  * unless a settled row has a figure for it, so adding a row never brings it
  * back for a moment.
  */
-function fitPortfolioColumns(
+export function eligiblePortfolioColumns(
   columns: readonly ColumnConfig[],
   rows: readonly { cell: (column: ColumnConfig) => string; settled: boolean }[],
-  width: number | undefined,
   hidden: ReadonlySet<string> = new Set(),
-  /** The book shows P&L over a period: today's columns go before its P&L and CONTRIB. */
-  period = false,
 ): ColumnConfig[] {
   const settled = rows.length > 0 && rows.every((row) => row.settled);
   const figured = (column: ColumnConfig) => rows.some((row) => row.settled && !isEmptyCell(row.cell(column)));
-  const shown = columns.filter((column) => !COMPANY_COLUMN_IDS.has(column.id)
+  return columns.filter((column) => !COMPANY_COLUMN_IDS.has(column.id)
     || (settled ? figured(column) : !hidden.has(column.id) || figured(column)));
-  if (width == null || !shown.some((column) => POSITION_COLUMN_IDS.has(column.id))) return shown;
-  return dropColumnsToFit(shown, width - 1, period ? NARROW_PERIOD_DROP_ORDER : NARROW_BOOK_DROP_ORDER);
+}
+
+export function fitPortfolioColumns(eligible: ColumnConfig[], width: number | undefined, period = false): ColumnConfig[] {
+  if (width == null || !eligible.some((column) => POSITION_COLUMN_IDS.has(column.id))) return eligible;
+  const fitted = dropColumnsToFit(eligible, width - 1, period ? NARROW_PERIOD_DROP_ORDER : NARROW_BOOK_DROP_ORDER);
+  if (fitted.length === eligible.length) return eligible;
+  const shownIds = new Set(fitted.map((column) => column.id));
+  const disclosure = eligible.filter((column) => shownIds.has(column.id) || !COMPANY_COLUMN_IDS.has(column.id));
+  return keepUnfittedTableColumns(markHiddenTableColumns(disclosure, eligible.filter((column) => shownIds.has(column.id))), eligible);
 }
 
 /** A cell recomputes only when its row's records or a context input it reads change. */
@@ -366,22 +369,22 @@ export function PortfolioTickerTable({
   // The company columns hidden last time, per list, stay hidden while a row added since settles.
   const hiddenCompanyRef = useRef<{ list: string | undefined; ids: ReadonlySet<string> }>({ list: undefined, ids: new Set() });
   if (hiddenCompanyRef.current.list !== columnContext.activeTab) hiddenCompanyRef.current = { list: columnContext.activeTab, ids: new Set() };
-  const hiddenColumnIds = useMemo(() => {
-    const shown = new Set(fitPortfolioColumns(sizedColumns, sortedTickers.map((ticker) => {
+  const ineligibleColumnIds = useMemo(() => {
+    const eligible = new Set(eligiblePortfolioColumns(sizedColumns, sortedTickers.map((ticker) => {
       const financials = tableFinancialsMap.get(ticker.metadata.ticker);
       return {
         cell: (column: ColumnConfig) => resolveCell(column, ticker, financials).text,
         settled: companyDataSettled(financials, !!answeredSnapshots?.has(ticker.metadata.ticker)),
       };
-    }), width, hiddenCompanyRef.current.ids, period).map((column) => column.id));
-    return sizedColumns.filter((column) => !shown.has(column.id)).map((column) => column.id).join(",");
-  }, [answeredSnapshots, period, resolveCell, sizedColumns, sortedTickers, tableFinancialsMap, width]);
-  hiddenCompanyRef.current.ids = new Set(hiddenColumnIds.split(",").filter((id) => COMPANY_COLUMN_IDS.has(id)));
+    }), hiddenCompanyRef.current.ids).map((column) => column.id));
+    return sizedColumns.filter((column) => !eligible.has(column.id)).map((column) => column.id).join(",");
+  }, [answeredSnapshots, resolveCell, sizedColumns, sortedTickers, tableFinancialsMap]);
+  hiddenCompanyRef.current.ids = new Set(ineligibleColumnIds ? ineligibleColumnIds.split(",") : []);
   const displayColumns = useMemo(() => {
-    const hidden = new Set(hiddenColumnIds.split(","));
-    const eligible = sizedColumns.filter((column) => !hiddenCompanyRef.current.ids.has(column.id));
-    return hiddenColumnIds ? markHiddenTableColumns(eligible, eligible.filter((column) => !hidden.has(column.id))) : sizedColumns;
-  }, [hiddenColumnIds, sizedColumns]);
+    const hidden = new Set(ineligibleColumnIds.split(","));
+    const eligible = ineligibleColumnIds ? sizedColumns.filter((column) => !hidden.has(column.id)) : sizedColumns;
+    return fitPortfolioColumns(eligible, width, period);
+  }, [ineligibleColumnIds, period, sizedColumns, width]);
   // A watchlist's day change is what it is for; only a book gives it up before its P&L.
   const book = displayColumns.some((column) => POSITION_COLUMN_IDS.has(column.id));
   // The Export CSV dates each row as its AS OF does: a book at the latest print by the print its LAST is.

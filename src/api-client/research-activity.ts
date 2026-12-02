@@ -1,5 +1,5 @@
 import { logFailure } from "../utils/log-failure";
-import { apiClient } from "./index";
+import { apiClient, type PaidCloudPlan } from "./index";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import type { DesktopDeepLinkBridge } from "../types/desktop-deeplink";
 import { exposeExperiment, storedExperimentAssignments } from "./web-experiments";
@@ -559,8 +559,9 @@ export function recordWallCtaClicked(placement: string, cta: "login" | "signup")
   recordResearchActivity("wall_cta_clicked", undefined, undefined, { placement, cta });
 }
 
-export function researchUpgradeUrl(returnTo?: string): string {
-  const url = new URL("https://gloom.sh/cloud?upgrade=pro");
+/** The public Cloud page for `plan`, the one the press was about: its price and its trial, never the other plan's. */
+export function researchUpgradeUrl(returnTo?: string, plan: PaidCloudPlan = "pro"): string {
+  const url = new URL(`https://gloom.sh/cloud?upgrade=${plan}`);
   if (returnTo) url.searchParams.set("returnTo", returnTo);
   if (!researchTelemetryAllowed()) return url.href;
   if (anonymousId) url.searchParams.set(HANDOFF_ID_KEY, anonymousId);
