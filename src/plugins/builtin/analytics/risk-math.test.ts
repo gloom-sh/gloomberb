@@ -14,6 +14,8 @@ import type { DatedReturn } from "../../../portfolio/return-metrics";
 import { fetchPortfolioRiskMarket, RISK_FACTOR_INSTRUMENTS } from "./risk-client";
 import { isVenueTradingDay } from "../../../market-data/market/freshness";
 import { accountFxPair, riskConversion } from "./risk-fx";
+import { buildPortfolioRisk } from "./risk-model";
+import type { Portfolio, TickerRecord } from "../../../types/ticker";
 function returns(length = 140): DatedReturn[] {
   const start = Date.parse("2025-01-01");
   return Array.from({ length }, (_, index) => ({
@@ -185,4 +187,24 @@ test("a naira holding or account converts through USD/NGN's daily closes", () =>
   // fn PORT read "no daily FX pair for this currency" for DANGCEM:NGX and naira cash, though USDNGN=X has daily closes.
   expect(riskConversion("NGN")?.leg).toEqual({ currency: "NGN", instrument: { symbol: "NGN=X", exchange: "" }, invert: true });
   expect(accountFxPair("NGN")).toBe("USD/NGN");
+});
+
+test("a book read before the open is dated by the newest close it is valued at, not by when it loaded", () => {
+  // Read at 00:08 UTC on 2 Dec, every mark a 1 Dec close: the concentration rows said 02 Dec, a day no price was from.
+  const holding = (symbol: string, exchange: string, shares: number): TickerRecord => ({ metadata: {
+    ticker: symbol, exchange, currency: "USD", name: symbol, portfolios: ["main"], watchlists: [], custom: {}, tags: [],
+    positions: [{ portfolio: "main", shares, avgCost: 100, currency: "USD" }],
+  } });
+  const history = (symbol: string, exchange: string, date: string, price: number) => ({
+    instrument: { symbol, exchange }, currency: "USD", quote: null, returns: returns(), asOf: date,
+    closeMark: { price, date, currency: "USD" }, error: null,
+  });
+  const portfolio = { id: "main", name: "Main", currency: "USD" } as Portfolio;
+  const model = buildPortfolioRisk(portfolio, [holding("AAPL", "NASDAQ", 10), holding("SHEL", "NYSE", 20)], {
+    // SHEL's newest close is the day before, its venue shut on 1 Dec.
+    histories: [history("AAPL", "NASDAQ", "2026-12-01", 200), history("SHEL", "NYSE", "2026-11-30", 70)],
+    yields: null, volatility: null, fetchedAt: "2026-12-02T00:08:00.000Z", warnings: [],
+  });
+  const dated = model.rows.holdings.filter((row) => ["top", "top-five", "hhi"].includes(row.id));
+  expect(dated.map((row) => [row.id, row.asOf])).toEqual([["top", "2026-12-01"], ["top-five", "2026-12-01"], ["hhi", "2026-12-01"]]);
 });

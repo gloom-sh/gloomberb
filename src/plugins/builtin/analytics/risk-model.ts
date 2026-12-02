@@ -948,6 +948,9 @@ export function buildPortfolioRisk(
   const book = concentration(
     valued.filter((row) => row.marketValue! > 0).map((row) => ({ id: row.id, value: row.marketValue })),
   );
+  // What the book is valued at is as of the newest price it reads, a close's day after the bell, not when it loaded:
+  // read at 00:08 UTC on 2 Dec, its 1 Dec closes dated the concentration, cash and repricing rows 2 Dec.
+  const bookAsOf = valued.map((row) => row.priceAsOf).filter((date): date is string => !!date).sort().at(-1) ?? market.fetchedAt;
   // The days the returns are on, when the basket holds a market abroad that carries its last close over US days.
   const calendar = riskReturnCalendar(members);
   const closeMarked = members.filter((row) => row.markSource === "close").length;
@@ -1277,7 +1280,7 @@ export function buildPortfolioRisk(
             value: null,
             unit: "% basket",
             percentile: null,
-            asOf: market.fetchedAt,
+            asOf: bookAsOf,
             // What it is worth in the account currency and what moves it; the value column says it is left out.
             detail: [
               !foreign ? amount : row.value == null ? `${amount}; no current ${row.currency} rate values it` : `${amount} = ${formatNumber(row.value)} ${portfolio.currency}`,
@@ -1335,7 +1338,7 @@ export function buildPortfolioRisk(
             };
           })
         : []),
-      ...(repricing ? repricingRows(repricing, portfolio.currency, market.fetchedAt) : []),
+      ...(repricing ? repricingRows(repricing, portfolio.currency, bookAsOf) : []),
     ],
     performance: performance
       ? [
@@ -1455,7 +1458,7 @@ export function buildPortfolioRisk(
         value: book.top * 100,
         unit: HOLDINGS_SHARE_UNIT,
         percentile: null,
-        asOf: market.fetchedAt,
+        asOf: bookAsOf,
         detail: holdingsBase,
       },
       {
@@ -1464,7 +1467,7 @@ export function buildPortfolioRisk(
         value: book.topFive * 100,
         unit: HOLDINGS_SHARE_UNIT,
         percentile: null,
-        asOf: market.fetchedAt,
+        asOf: bookAsOf,
         detail: holdingsBase,
       },
       {
@@ -1473,7 +1476,7 @@ export function buildPortfolioRisk(
         value: book.hhi,
         unit: "ratio",
         percentile: null,
-        asOf: market.fetchedAt,
+        asOf: bookAsOf,
         detail: `${book.effectiveHoldings.toFixed(2)} effective holdings, cash aside`,
       },
     );
