@@ -4,13 +4,9 @@ description: >-
   Ubuntu 24.04 runner, for jobs that drive WebKit through playwright-core.
   Needs the repository's packages installed first (the setup-bun action).
 
-# The browser files come from the Actions cache, keyed by the playwright-core
-# version, so a run after the first downloads nothing. The system libraries
-# are not cached and come from apt, off the runner's slow regional mirror, in
-# a step bounded by `timeout` that tries once more after a hang or failure.
-# Steps of a composite action have no timeout-minutes of their own: the bounds
-# here are `timeout` on each command, and a caller adds timeout-minutes to its
-# step as a backstop.
+# Only the browser files are cached, keyed by the playwright-core version.
+# The commands below allow two four-minute apt attempts and a 150-second
+# browser install. Callers give the whole action a 12-minute backstop.
 runs:
   using: composite
   steps:
@@ -30,21 +26,36 @@ runs:
     - name: Install WebKit system libraries (apt)
       shell: bash
       run: |
-        mirror_list=/etc/apt/apt-mirrors.txt
-        if [[ -f "$mirror_list" ]] && grep -q 'us-east-2\.ec2\.archive\.ubuntu\.com' "$mirror_list"; then
-          echo "Using Ubuntu's primary archive instead of the slow regional mirror."
-          sudo -n sed -Ei 's|https?://us-east-2\.ec2\.archive\.ubuntu\.com/ubuntu|https://archive.ubuntu.com/ubuntu|' "$mirror_list"
-        fi
-
-        bun_path="$(command -v bun)"
-        for attempt in 1 2; do
-          sudo -n timeout -k 10s 120s "$bun_path" "$PWD/node_modules/playwright-core/cli.js" install-deps webkit && exit 0
-          status=$?
-          if [[ "$attempt" == 1 ]]; then
-            echo "::warning::WebKit apt dependencies failed to install (exit $status); retrying once."
+        echo "Using Ubuntu's primary archive for Ubuntu packages."
+        for source in /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*.{list,sources}; do
+          if [[ -f "$source" ]]; then
+            sudo -n sed -Ei 's#https?://([[:alnum:]-]+\.)*archive\.ubuntu\.com/ubuntu([/[:space:]]|$)#https://archive.ubuntu.com/ubuntu\2#g' "$source"
           fi
         done
-        echo "::error::WebKit apt dependencies failed to install after two attempts (last exit $status)."
+
+        apt_config="$(mktemp)"
+        trap 'rm -f "$apt_config"' EXIT
+        cat > "$apt_config" <<'EOF'
+        Acquire::Retries "2";
+        Acquire::http::Timeout "30";
+        Acquire::https::Timeout "30";
+        EOF
+
+        bun_path="$(command -v bun)"
+        started=$SECONDS
+        for attempt in 1 2; do
+          if sudo -n env APT_CONFIG="$apt_config" DEBIAN_FRONTEND=noninteractive \
+            timeout -k 10s 240s "$bun_path" "$PWD/node_modules/playwright-core/cli.js" install-deps webkit; then
+            echo "WebKit apt dependencies installed in $((SECONDS - started))s (attempt $attempt)."
+            exit 0
+          else
+            status=$?
+          fi
+          if [[ "$attempt" == 1 ]]; then
+            echo "::warning::WebKit apt dependencies failed to install after $((SECONDS - started))s (exit $status); retrying once."
+          fi
+        done
+        echo "::error::WebKit apt dependencies failed to install after two attempts ($((SECONDS - started))s; last exit $status)."
         exit "$status"
 
     - name: Install the pinned WebKit build
