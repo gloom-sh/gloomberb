@@ -23,7 +23,7 @@ const POSITION_COLUMN_GAP = 1;
 const ACCOUNT_MIN_WIDTH = 8;
 
 interface PositionColumn {
-  key: keyof Omit<PositionTableRow, "pnlValue" | "pnlBasis" | "quantityUnit">;
+  key: keyof Omit<PositionTableRow, "pnlValue" | "pnlBasis" | "quantityUnit" | "compact">;
   label: string;
   width: number;
   align?: "left" | "right";
@@ -499,18 +499,31 @@ const POSITION_COLUMNS: readonly PositionColumn[] = [
   { key: "ret", label: "Ret", width: 7, align: "right", color: (row) => priceColor(row.pnlValue ?? 0), minPaneWidth: 84 },
 ];
 
-function createPositionColumns(width: number, hasFaceQuantity: boolean): PositionColumn[] {
-  const columns = POSITION_COLUMNS.filter((column) => width >= (column.minPaneWidth ?? 0)).map((column) => ({
-    ...column, width: column.key === "qty" && hasFaceQuantity ? 11 : column.width,
+/**
+ * The positions table's columns at `width`: each figure as wide as its widest
+ * cell, so `45,000 sh` and `NGN1,323.00` read whole, as the header prints the
+ * price, while the account keeps its least; else the narrow table's fixed
+ * widths, with Avg and Mark fitted to them (`compact`). The account takes what
+ * the figures leave.
+ */
+export function createPositionColumns(width: number, rows: readonly PositionTableRow[]): { columns: PositionColumn[]; compact: boolean } {
+  const face = rows.some((row) => row.quantityUnit === "face");
+  const narrow = POSITION_COLUMNS.filter((column) => width >= (column.minPaneWidth ?? 0)).map((column) => ({
+    ...column, width: column.key === "qty" && face ? 11 : column.width,
   }));
-  const fixedWidth = columns.reduce((sum, column) => sum + column.width, 0) + POSITION_COLUMN_GAP * (columns.length - 1);
-  const accountColumn = columns[0]!;
-  accountColumn.width = Math.max(ACCOUNT_MIN_WIDTH, width - fixedWidth);
-  return columns;
+  const whole = narrow.map((column) => column.key === "account" ? column : {
+    ...column, width: Math.max(column.width, displayWidth(t(column.label)), ...rows.map((row) => displayWidth(row[column.key]))),
+  });
+  const fixedWidth = (columns: readonly PositionColumn[]) => columns.slice(1).reduce((sum, column) => sum + column.width, 0)
+    + POSITION_COLUMN_GAP * (columns.length - 1);
+  const compact = fixedWidth(whole) + ACCOUNT_MIN_WIDTH > width;
+  const columns = compact ? narrow : whole;
+  columns[0] = { ...columns[0]!, width: Math.max(ACCOUNT_MIN_WIDTH, width - fixedWidth(columns)) };
+  return { columns, compact };
 }
 
 export function PositionTable({ rows, width }: { rows: PositionTableRow[]; width: number }) {
-  const columns = createPositionColumns(width, rows.some(row => row.quantityUnit === "face"));
+  const { columns, compact } = createPositionColumns(width, rows);
   const pnlLabel = portfolioPnlLabel(rows.map((row) => row.pnlBasis));
   const gridColumns: ColumnGridColumn[] = columns.map((column, index) => ({
     width: column.width,
@@ -524,7 +537,7 @@ export function PositionTable({ rows, width }: { rows: PositionTableRow[]; width
     color: colors.textDim,
   }));
   const body = rows.map((row): ColumnGridCell[] => columns.map((column) => ({
-    text: row[column.key],
+    text: compact && (column.key === "avg" || column.key === "mark") ? row.compact[column.key] : row[column.key],
     color: column.color?.(row) ?? (column.key === "account" ? colors.textBright : colors.text),
   })));
 

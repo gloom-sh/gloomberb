@@ -477,7 +477,10 @@ async function buildDomPaneReportFromRender(
     // A pane with nothing but its empty state says that, not its filters' labels (`No trials match ZZQX.`).
     textLines.push(...result.render.emptyStateText.flatMap((line) => wrapText(line, proseWidth())));
   } else if (result.render.visibleText) {
-    textLines.push(...(gate === "sign-in" ? [signInWallText(result.render.visibleText, result.render.signInGate)] : proseLines(result.render, resolved.label)));
+    // The wall's own words, not the title and tab rows drawn above it, which the heading names.
+    textLines.push(...(gate === "sign-in"
+      ? [signInWallText(result.render.signInWallText ?? result.render.visibleText, result.render.signInGate)]
+      : proseLines(result.render, resolved.label)));
   } else {
     textLines.push(failureReason ?? "No rendered values were available.");
   }

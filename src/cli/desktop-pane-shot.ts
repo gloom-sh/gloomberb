@@ -307,6 +307,8 @@ export interface DesktopPaneShotRenderResult {
   /** A wall that needs an account, or a Pro lock on part of the pane. */
   accessGate?: PaneAccessGate | null;
   signInGate?: "verify-email" | "pro" | "free";
+  /** What the sign-in wall itself says, its buttons included, without the title and tabs drawn above it. */
+  signInWallText?: string;
   /**
    * The blocks of text with a figure in them that the pane's body shows
    * outside its controls, chrome, notices, charts and labels
@@ -1372,6 +1374,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         accessGate: [...root.querySelectorAll('[data-gloom-ui="sign-in-wall"]')].some(isVisible) ? "sign-in"
           : [...root.querySelectorAll('[data-gloom-ui="pro-lock"]')].some(isVisible) ? "pro" : "",
         signInGate: [...root.querySelectorAll('[data-gloom-sign-in]')].find(isVisible)?.getAttribute("data-gloom-sign-in"),
+        signInWallText: normalize([...root.querySelectorAll('[data-gloom-ui="sign-in-wall"]')].find(isVisible)?.innerText ?? ""),
         rows,
         truncated: truncationReasons.size > 0,
         truncationReasons: [...truncationReasons],
@@ -1405,6 +1408,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         cutColumns?: unknown;
         accessGate?: string;
         signInGate?: string;
+        signInWallText?: string;
         rows?: DesktopPaneShotRenderedRow[];
         truncated?: boolean;
         truncationReasons?: string[];
@@ -1465,6 +1469,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
       ? { emptyStateText: value.emptyStateText.filter((line): line is string => typeof line === "string" && line.length > 0) } : {}),
     accessGate,
     ...(signInGate === "verify-email" || signInGate === "pro" || signInGate === "free" ? { signInGate } : {}),
+    ...(typeof value?.signInWallText === "string" && value.signInWallText.trim() ? { signInWallText: value.signInWallText.replace(/\s+/g, " ").trim() } : {}),
     ...shotStateText(value?.stateText),
     ...(typeof value?.contentFigures === "number" ? { contentFigures: value.contentFigures } : {}),
     ...(Array.isArray(value?.cutColumns) && value.cutColumns.length > 0
