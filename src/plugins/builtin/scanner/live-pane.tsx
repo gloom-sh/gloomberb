@@ -468,7 +468,7 @@ export default function LiveScanPane({ focused, width, height }: PaneProps) {
       case "symbol":
         return { text: match.symbol, attributes: TextAttributes.BOLD };
       case "name":
-        return withCompanyLogo({ text: match.name ?? MISSING_VALUE }, { symbol: match.symbol, name: match.name ?? undefined }, logos);
+        return withCompanyLogo({ text: match.name ?? MISSING_VALUE }, { symbol: match.symbol, exchange: match.exchange ?? undefined, name: match.name ?? undefined }, logos);
       case "price":
         return { text: formatHiloPrice(match.price), value: match.price };
       case "change":

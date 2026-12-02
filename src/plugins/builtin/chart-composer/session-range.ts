@@ -1,5 +1,5 @@
 import type { HeadlessPaneEntry } from "../../../types/headless";
-import type { PricePoint } from "../../../types/financials";
+import type { PricePoint, Quote } from "../../../types/financials";
 import { cleanFloat32Price } from "../../../cli/history-rows";
 import { exportNumber } from "../../../cli/report-tables";
 import { isUsListingExchange, publicTickerKey } from "../../../utils/exchanges";
@@ -76,7 +76,7 @@ interface SessionRangeWindow {
   exchange: string;
   points: readonly PricePoint[];
   sessionDates?: readonly string[];
-  quote?: { currency?: string } | null;
+  quote?: Partial<Pick<Quote, "currency" | "dayRangeBasis" | "dayRangeSessionDate" | "changeSessionDate" | "low" | "high">> | null;
 }
 
 /**
@@ -129,7 +129,7 @@ export interface SessionRangeReport {
   /** For the Statistics section: `USDT-USD:CCC session low  0.99833 at 2026-10-17 11:30 UTC`. */
   entries: HeadlessPaneEntry[];
   /** For JSON: each listing's extremes with their instants. */
-  ranges: Array<{ symbol: string; exchange: string | null; low: number; lowAt: string; high: number; highAt: string }>;
+  ranges: Array<{ symbol: string; exchange: string | null; low: number; lowAt: string | null; high: number; highAt: string | null }>;
 }
 
 /**
@@ -147,24 +147,29 @@ export function sessionRangeReport(windows: readonly SessionRangeWindow[]): Sess
     const several = (window.sessionDates?.length ?? 1) > 1;
     const span = regular ? (several ? "regular-hours " : "regular-session ") : several ? "" : "session ";
     const currency = window.quote?.currency?.trim();
-    // As the bars export them: the decimal the feed's float stands for (85.1, not 85.099998).
-    const low = cleanFloat32Price(exportNumber(range.low.price));
-    const high = cleanFloat32Price(exportNumber(range.high.price));
-    const entry = (side: "low" | "high", price: number, at: Date): HeadlessPaneEntry => ({
+    const quote = window.quote;
+    const rangeDate = quote?.dayRangeSessionDate === undefined ? quote?.changeSessionDate : quote.dayRangeSessionDate;
+    const dailyRangeMatches = quote?.dayRangeBasis === "daily-bar" && window.sessionDates?.length === 1 && window.sessionDates[0] === rangeDate;
+    const clean = (price: number) => cleanFloat32Price(exportNumber(price));
+    const low = clean((dailyRangeMatches ? finitePositive(quote.low) : null) ?? range.low.price);
+    const high = clean((dailyRangeMatches ? finitePositive(quote.high) : null) ?? range.high.price);
+    const lowAt = low === clean(range.low.price) ? range.low.at : null;
+    const highAt = high === clean(range.high.price) ? range.high.at : null;
+    const entry = (side: "low" | "high", price: number, at: Date | null): HeadlessPaneEntry => ({
       key: side === "low" ? "sessionLow" : "sessionHigh",
       label: `${listing} ${span}${side}`,
       value: price,
-      formatted: `${price} at ${formatUtcTime(at)}`,
+      formatted: at ? `${price} at ${formatUtcTime(at)}` : `${price} (settled daily range; no matching intraday bar)`,
       ...currency ? { unit: currency } : {},
     });
-    report.entries.push(entry("low", low, range.low.at), entry("high", high, range.high.at));
+    report.entries.push(entry("low", low, lowAt), entry("high", high, highAt));
     report.ranges.push({
       symbol: window.symbol,
       exchange: window.exchange || null,
       low,
-      lowAt: range.low.at.toISOString(),
+      lowAt: lowAt?.toISOString() ?? null,
       high,
-      highAt: range.high.at.toISOString(),
+      highAt: highAt?.toISOString() ?? null,
     });
   }
   return report;

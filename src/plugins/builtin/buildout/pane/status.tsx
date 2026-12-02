@@ -1,4 +1,5 @@
 import { delayedFooterSegment, splitDelayedStatus, PaneStatusBody, type PaneFooterSegment } from "../../../../components";
+import { UpgradeLabel } from "../../shared/locked-rows";
 import type {
   BuildoutList,
   BuildoutLoadState,
@@ -87,6 +88,7 @@ export function renderBuildoutPageStatus(
   state: BuildoutLoadState,
   activeTab: BuildoutTabId,
   selectedList: BuildoutList | null,
+  onUpgrade: () => void,
 ) {
   const page = activeBuildoutPage(state, activeTab, selectedList);
   if (!page) return null;
@@ -94,5 +96,8 @@ export function renderBuildoutPageStatus(
     return <PaneStatusBody loading loadingLabel={`Loading ${selectedList?.name ?? activeTab}...`} />;
   }
   if (page.error) return <PaneStatusBody error={page.error} errorTitle="Could not load rows." />;
+  if (state.status === "ready" && page === state.companies && !page.items.length && state.companies.blurredCompanyCount > 0) {
+    return <UpgradeLabel text="Unlock companies with Pro" onPress={onUpgrade} />;
+  }
   return null;
 }

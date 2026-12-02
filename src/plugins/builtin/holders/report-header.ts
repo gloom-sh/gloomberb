@@ -66,16 +66,26 @@ export function holderListPeriod(
   rows: ReadonlyArray<{ reportDate?: unknown }>,
   asOf?: string | null,
 ): string | null {
-  const dates = new Set(rows.flatMap((row) => typeof row.reportDate === "string" && row.reportDate ? [row.reportDate] : []));
+  const dates = holderReportDates(rows);
   if (dates.size > 1) return "latest period per holder";
-  const [only] = dates;
-  const date = only ?? asOf;
+  const date = holderReportDate(rows, asOf);
   return date ? `as of ${date}` : null;
+}
+
+function holderReportDates(rows: ReadonlyArray<{ reportDate?: unknown }>): Set<string> {
+  return new Set(rows.flatMap((row) => typeof row.reportDate === "string" && row.reportDate ? [row.reportDate] : []));
+}
+
+export function holderReportDate(rows: ReadonlyArray<{ reportDate?: unknown }>, asOf?: string | null): string | null {
+  const dates = holderReportDates(rows);
+  if (dates.size > 1) return null;
+  const [only] = dates;
+  return only ?? asOf ?? null;
 }
 
 /** Whether a holder list's rows are of more than one report date. */
 export function holderPeriodsDiffer(rows: ReadonlyArray<{ reportDate?: unknown }>): boolean {
-  return holderListPeriod(rows) === "latest period per holder";
+  return holderReportDates(rows).size > 1;
 }
 
 /** A venue the app knows by its short name (NasdaqGS is NASDAQ); any other as the source wrote it. */

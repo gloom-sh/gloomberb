@@ -22,7 +22,9 @@ import {
   deriveCaptureReport,
   deriveHeadlessFreshness,
   deriveRenderedFreshness,
-  statusDateEvidence,
+  footerDateText,
+  paneFooterDelay,
+  paneFooterLineVariants,
   type CaptureReport,
   type CaptureStatusLine,
   type ReportFreshness,
@@ -130,7 +132,7 @@ function shotFreshness(
       observed,
     }, now),
   });
-  return ownStatus ? { ...line, ownStatus } : line;
+  return { ...line, variants: paneFooterLineVariants(line.freshness), ...(ownStatus ? { ownStatus: true } : {}) };
 }
 
 /**
@@ -395,8 +397,10 @@ export async function renderDesktopShot({
         freshness = line.freshness;
         // A row whose read failed is marked on the picture, where its figures are missing.
         const unread = unreadRowsNote(shotPayload.unreadRows);
-        return { variants: unread ? line.variants.map((variant) => `${variant} · ${unread}`) : line.variants, dates: line.dates,
-          dateEvidence: statusDateEvidence(line.freshness), ...(line.ownStatus ? { ownStatus: true } : {}) };
+        const date = footerDateText(line.freshness);
+        return { variants: unread ? (line.variants.length ? line.variants.map((variant) => `${variant} · ${unread}`) : [unread]) : line.variants,
+          dates: date ? line.dates : null, dateEvidence: date ? [[date]] : [], delay: paneFooterDelay(line.freshness),
+          ...(line.ownStatus ? { ownStatus: true } : {}) };
       },
     }));
     // A pane that shows another view than asked (a stored close while the chain is closed) covers that view's report.

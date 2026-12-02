@@ -156,7 +156,7 @@ export function earningsActionForReport(row: EarningsRecord): EarningsRecord & {
 export function earningsDetailParts(earning: EarningsRecord & Pick<EpsComparisonRow, "epsComparisonUnconfirmed">): string[] {
   if (earning.epsActual == null) {
     const status = earningsDateStatus(earning.dateStatus);
-    return [status === "reported" ? (actualPending(earning) ? ACTUAL_PENDING : null) : status, earning.epsAnalysts != null ? `${earning.epsAnalysts} analysts` : null,
+    return [status === "reported" ? (actualPending(earning) ? ACTUAL_PENDING : null) : status, earning.epsAnalysts != null ? `${earning.epsAnalysts} ${earning.epsAnalysts === 1 ? "analyst" : "analysts"}` : null,
       earningsEpsBasis(earning.epsBasis) === "adjusted" ? BASIS_TEXT.adjusted : null].filter((part): part is string => !!part);
   }
   const basis = BASIS_TEXT[epsBasisName(displayEarningsEpsBasis(earning))];

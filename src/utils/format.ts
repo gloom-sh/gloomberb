@@ -117,8 +117,11 @@ export function formatCurrencyCode(
  * fixing) or a sum of them is no finer than that, 29.8582p.
  */
 function distributionAmountDigits(currency = "USD"): number {
-  return minorUnitSign(currency) ? 4 : currencyPriceDigits(currency) + 4;
+  return minorUnitSign(currency) ? 4 : distributionMinorDigits(currency) + 4;
 }
+
+const distributionMinorDigits = (currency: string) => heldCurrencyUnit(currency).currency === "JPY"
+  ? 0 : currencyPriceDigits(currency);
 
 /**
  * A per-share distribution to distributionAmountDigits, its currency's usual
@@ -128,7 +131,7 @@ function distributionAmountDigits(currency = "USD"): number {
 export function formatDistributionAmount(value: number | undefined, currency = "USD", digits?: number): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
   return digits == null
-    ? formatMoney(value, currency, distributionAmountDigits(currency))
+    ? formatMoney(value, currency, distributionAmountDigits(currency), minorUnitSign(currency) ? 2 : distributionMinorDigits(currency))
     : formatMoney(value, currency, digits, digits);
 }
 
@@ -140,7 +143,7 @@ export function formatDistributionAmount(value: number | undefined, currency = "
  */
 export function distributionAmountsDigits(values: readonly number[], currency = "USD"): number {
   const most = distributionAmountDigits(currency);
-  let digits = Math.min(minorUnitSign(currency) ? 2 : currencyPriceDigits(currency), most);
+  let digits = Math.min(minorUnitSign(currency) ? 2 : distributionMinorDigits(currency), most);
   for (const value of values) {
     if (!Number.isFinite(value)) continue;
     const finest = Number(value.toFixed(most));

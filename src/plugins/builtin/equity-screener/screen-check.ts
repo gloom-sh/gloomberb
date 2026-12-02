@@ -106,7 +106,13 @@ function checkValueText(value: number, unit: string, criterion: ScreenCriterion)
 }
 
 export function checkRows(data: ScreenCheckPayload) {
-  return data.criteria.map((entry, index) => ({
+  const seen = new Set<string>();
+  return data.criteria.filter(({ criterion }) => {
+    const key = screenDefinitionKey({ ...data.definition, criteria: [criterion] });
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map((entry, index) => ({
     id: String(index),
     criterion: checkCriterionText(entry.criterion),
     value: entry.state === "not-covered" ? "Not covered" : entry.value === null ? "Missing" : typeof entry.value === "number"

@@ -7,7 +7,7 @@ import { formatMarketPriceWithCurrency, liveQuoteFormatOptions, type MarketForma
 import { heldCurrencyUnit } from "../../../../utils/currency-units";
 import { adrRatioText } from "../../../../utils/depositary-receipt";
 import {
-  compareDepositaryPair, dollarPairLabel, formatPairRate, isReceiptSide, listingDepositaryPair, pairListingKey, pairPriceInput, pairTimeText,
+  compareDepositaryPair, dollarPairLabel, formatPairRate, isReceiptSide, issuerDepositaryPair, listingDepositaryPair, pairListingKey, pairPriceInput, pairTimeText,
   premiumText, ratioCount, spotRateKind, type DepositaryPairComparison, type PairPriceInput, type PairSpotInput,
 } from "../../../../market-data/depositary-pair";
 import {
@@ -37,6 +37,7 @@ function sameListing(line: string, symbol: string, exchange: string | undefined)
   const ownSymbol = ownSuffix?.symbol ?? own.symbol;
   const ownVenue = canonicalExchange(ownSuffix?.exchange ?? own.exchange ?? exchange);
   if (line.toUpperCase() === symbol.toUpperCase()) return true;
+  if (line === pairListingKey(ownSymbol, ownVenue)) return true;
   // A served line's suffix names its venue, a one-letter one too (GSK.L is GSK on LSE).
   const venue = listingSuffixCandidate(line);
   return !!venue && venue.symbol === ownSymbol && canonicalExchange(venue.exchange) === ownVenue;
@@ -46,10 +47,12 @@ export function adrPairLegs(
   financials: Pick<TickerFinancials, "quote" | "fundamentals"> | null | undefined,
   ticker: Pick<TickerRecord, "metadata"> | null | undefined,
   symbol: string | null | undefined,
+  directory?: ReturnType<typeof issuerDepositaryPair>,
 ): AdrPairLegs | null {
-  const pair = listingDepositaryPair(financials);
+  const reported = listingDepositaryPair(financials);
+  const pair = reported ?? directory?.pair;
   if (!pair) return null;
-  const receiptSide = isReceiptSide(financials);
+  const receiptSide = reported ? isReceiptSide(financials) : directory?.receiptSide === true;
   const ownSymbol = ticker?.metadata.ticker ?? symbol ?? "";
   const ownExchange = ticker?.metadata.exchange || financials?.quote?.listingExchangeName || undefined;
   if (receiptSide) return { pair, receiptSide, receiptKey: pair.receipt, homeKey: pair.ordinary[0]!, otherKey: pair.ordinary[0]! };

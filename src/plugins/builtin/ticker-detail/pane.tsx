@@ -55,7 +55,8 @@ import { quoteObservation } from "../shared/report-freshness";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { ResearchTradeWorkspace } from "../broker-trading/dock";
 import { tickerAlertMenuItems } from "./alert-menu";
-import { useCrossListingTabPresence } from "./adr-pair/ah";
+import { useCrossListingTabPresence, useDirectoryDepositaryPair } from "./adr-pair/ah";
+import { listingDepositaryPair } from "../../../market-data/depositary-pair";
 
 const TICKER_RESEARCH_TAB_COMMIT_DELAY_MS = 120;
 /** A tab counts as viewed once it stays open this long, not when h/l passes over it. */
@@ -226,6 +227,8 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     ticker?.metadata.ticker ?? symbol,
     ticker?.metadata.exchange || financials?.quote?.listingExchangeName,
   );
+  const directoryPair = useDirectoryDepositaryPair(ticker?.metadata.ticker ?? symbol,
+    ticker?.metadata.exchange || financials?.quote?.listingExchangeName, !listingDepositaryPair(financials));
   const collectionTickerCount = useAppSelector((state) => getCollectionTickerCount(state, collectionId));
   const collectionName = useAppSelector((state) => getCollectionName(state, collectionId));
 
@@ -247,15 +250,14 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const optionsTarget = resolveOptionsTarget(ticker);
   const indexChainAsked = !!optionsTarget && asksIndexChain(optionsTarget.effectiveTicker)
     && tickerResearchTabs.some((tab) => tab.id === "options");
-  const indexAbroad = indexChainAsked
-    && !!optionsListingAbroad(optionsTarget, financials?.quote?.listingExchangeName || financials?.quote?.exchangeName);
-  const indexChain = useOptionsChainAnswer(indexChainAsked && !indexAbroad ? defaultOptionsChainRequest(optionsTarget!) : null);
-  const optionsOffer = optionsTabOffer(optionsTarget, { abroad: indexAbroad, answer: indexChain });
+  const optionsAbroad = !!optionsListingAbroad(optionsTarget, financials?.quote?.listingExchangeName || financials?.quote?.exchangeName);
+  const indexChain = useOptionsChainAnswer(indexChainAsked && !optionsAbroad ? defaultOptionsChainRequest(optionsTarget!) : null);
+  const optionsOffer = optionsTabOffer(optionsTarget, { abroad: optionsAbroad, answer: indexChain });
   const hasOptionsChain = optionsOffer === true;
   const allTabs = buildVisibleTickerResearchTabs(tickerResearchTabs, ticker, financials, {
     config,
     hasOptionsChain,
-    hasCrossListing: crossListing.hasPair,
+    hasCrossListing: crossListing.hasPair || !!directoryPair.pair,
   });
   const tabItemsKey = allTabs.map((tab) => `${tab.id}:${tab.name}:${tab.order}`).join("\0");
   const groups = useMemo(() => groupTickerResearchTabs(allTabs), [tabItemsKey]);
@@ -284,7 +286,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     });
   // `gloom fn DES ARCC --tab x` opens on a tab the ticker has, or fails naming the ones it has: an id no tab has at
   // once, a tab this ticker does not show (financials of a fund without statements) once its data is in.
-  const missingTab = !paneSettings.hideTabs && !!ticker && !crossListing.loading && optionsOffer !== "pending"
+  const missingTab = !paneSettings.hideTabs && !!ticker && !crossListing.loading && !directoryPair.loading && optionsOffer !== "pending"
     && !matchOptionChoice(tabChoices, committedActiveTabId)
     && (financials != null || !matchOptionChoice(tickerResearchTabs.map((tab) => ({ value: tab.id, label: t(tab.name),
       aliases: researchTabNames(tab.id, tab.name, Object.values(tab.instrumentNames ?? {})) })), committedActiveTabId));

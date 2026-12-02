@@ -3442,15 +3442,15 @@ async function runFinancials(rawArgs: string[], ctx: Parameters<CliCommandDef["e
     // The rows are the annual years served; older ones are not, and the closing lines say so, after how old
     // the latest year is when it ended over 15 months ago.
     const stale = stalePeriodNote(rows.map((row) => ({ date: row.date, lead: row.revenue != null })));
-    // Years filled from the listing's exchange, for the revenue and net income columns.
     const filled = filledPeriodsNote(financials.annualStatements.filter((statement) => rows.some((row) => row.date === statement.date)),
-      new Set(["totalRevenue", "netIncome"]));
+      new Set(["totalRevenue", "grossProfit", "operatingIncome", "netIncome", "basicEps", "eps"]));
     // GF is pointed to only when the listing's extended history goes further back than these years.
     const dates = rows.map((row) => row.date);
     const older = await hasEarlierGfRevenue(() => market.dataProvider.getTickerFinancials(listing.request.symbol, listing.request.exchange,
       { statementHistory: "extended" }), "annual", dates);
     const basis = rows.length ? financialStatementBasisNote(financials) : null;
-    const historyNotes = [...basis ? [basis] : [], ...stale ? [stale] : [], ...filled ? [filled] : [], ...statementHistoryNotes("annual", dates, listing.key, older)];
+    const eps = rows.length > 0 && rows.every((row) => row.eps == null) ? "EPS is not available for the fiscal years shown." : null;
+    const historyNotes = [...basis ? [basis] : [], ...stale ? [stale] : [], ...filled ? [filled] : [], ...eps ? [eps] : [], ...statementHistoryNotes("annual", dates, listing.key, older)];
     // No year to list says why, and where its quarters are, rather than "No results.".
     const empty = rows.length === 0 ? noFiscalYearsNote(listing.key, financials) : null;
     const notes = empty ? [...historyNotes, empty] : historyNotes;
@@ -5491,7 +5491,7 @@ export const marketDataCliCommands: BuiltinCliCommandDef[] = [
   },
   {
     name: "filings",
-    description: "Fetch recent SEC filings; a listing abroad gets its exchange's announcements page, and ASX, HKEX or SIX listings get the announcements list",
+    description: "Fetch recent SEC filings; a listing abroad gets its exchange's announcements page, and ASX, HKEX, JPX or SIX listings get the announcements list",
     help: {
       group: CLI_COMMAND_GROUPS.companyData,
       usage: ["filings <symbol> [--count <n>] [--form <form>] [--all]"],

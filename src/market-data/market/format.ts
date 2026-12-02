@@ -588,6 +588,10 @@ export function formatMarketChangeWithCurrency(
     }
   }
   const money = options.currencyCode ? formatCurrencyCode : formatCurrency;
+  if (currencyMinorDigits(currency) === 0) {
+    const body = formatMarketPriceWithCurrency(value, currency, { ...options, minimumFractionDigits: 0 });
+    return `${value > 0 && hasNonZeroDigit(body) ? "+" : ""}${body}`;
+  }
   // A move that rounds to zero cents is unsigned rather than -$0.00.
   if (Math.abs(value) < smallestMove) return money(0, currency);
   return `${value > 0 ? "+" : ""}${money(value, currency)}`;

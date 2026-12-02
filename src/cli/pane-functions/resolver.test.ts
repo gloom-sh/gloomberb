@@ -45,6 +45,7 @@ import { portfolioRiskHeadless } from "../../plugins/builtin/analytics/risk-head
 import { capabilityPluginState } from "./capabilities";
 import { newsWireModule } from "../../plugins/builtin/news/wire";
 import { holdersHeadless } from "../../plugins/builtin/holders/headless";
+import { buildoutModule } from "../../plugins/builtin/buildout";
 import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import type { SeriesSource } from "../series-search";
@@ -73,6 +74,14 @@ const context = { config: createDefaultConfig("/tmp/gloomberb-resolver-test") } 
 const fn = (args: string[], tableSection = true) => resolvePaneFunction(
   registry, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true, tableSection },
 );
+
+test.each(["themes", "companies", "sites", "intel"])("TBO accepts the %s tab", async (tab) => {
+  const [pane] = buildoutModule.panes!;
+  const [template] = buildoutModule.paneTemplates!;
+  const catalog = { ...registry, panes: new Map([[pane!.id, pane!]]), paneTemplates: new Map([[template!.id, template!]]) };
+  const resolved = await resolvePaneFunction(catalog, context, parsePaneFunctionArgsFor(catalog, ["TBO", "--tab", tab]), { strictHeadlessOptions: true });
+  expect(resolved.options.tab).toBe(tab);
+});
 
 test.each([
   { view: "afterhours", sessionDate: "2026-11-27", usable: true },

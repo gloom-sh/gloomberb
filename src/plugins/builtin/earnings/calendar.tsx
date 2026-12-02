@@ -310,7 +310,7 @@ function ReportTile({ report, selected, onPress, tileRef }: {
       style={TILE_STYLE}
     >
       <Box style={LOGO_STYLE}>
-        <CompanyLogoMark symbol={report.symbol} name={report.name} size="lead" />
+        <CompanyLogoMark symbol={report.symbol} exchange={report.exchange} name={report.name} size="lead" />
       </Box>
       <Box style={LABEL_STYLE}>
         <ClippedText text={tileLabel(report.symbol)} width={CALENDAR_SLOT_CELLS - 1} fg={ink} attributes={TextAttributes.BOLD} />

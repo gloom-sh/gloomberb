@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { useAsyncResource } from "../../../../react/async-resource";
 import { useFxRateObservations, useQuoteEntry } from "../../../../market-data/hooks";
 import { resolveEntryData } from "../../../../market-data/selectors";
-import { pairPriceInput } from "../../../../market-data/depositary-pair";
+import { issuerDepositaryPair, pairPriceInput } from "../../../../market-data/depositary-pair";
 import {
   ahListingKey, ahPairOf, ahPairSide, ahSpotFromUsdValues, compareAhPair, compareDSharePair,
   type AhComparison, type AhPair, type DShareComparison,
@@ -17,6 +17,17 @@ const NO_FX: string[] = [];
 const AH_FX = ["CNY", "HKD"];
 const AD_FX = ["CNY", "EUR"];
 const AHD_FX = ["CNY", "HKD", "EUR"];
+
+export function useDirectoryDepositaryPair(symbol: string | null | undefined, exchange: string | null | undefined, enabled: boolean) {
+  const data = useAssetData();
+  const loader = useCallback(
+    () => data!.getIssuerListings!(symbol!, exchange ?? undefined, { related: true }),
+    [data, symbol, exchange],
+  );
+  const reads = enabled && !!symbol && !!data?.getIssuerListings;
+  const { data: issuer, loading } = useAsyncResource(reads ? loader : null);
+  return { pair: reads ? issuerDepositaryPair(issuer) : null, loading: reads && loading };
+}
 
 /** Whether a listing is on a venue where an A+H or CEINEX D-share line trades, so its issuer lines are worth reading. */
 export function mayBeAhLine(symbol: string | null | undefined, exchange?: string | null): boolean {

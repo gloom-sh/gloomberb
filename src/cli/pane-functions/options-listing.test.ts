@@ -147,6 +147,9 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   const sti = index("^STI", "SGX");
   expect(optionsListingAbroad(sti, null)).toBe("SGX");
   expect(optionsTabOffer(sti, { abroad: true, answer: "unknown" })).toBe(false);
+  const foreignStock = resolveOptionsTarget(createTestTicker("9999", "Example", { exchange: "JPX" }));
+  expect(optionsListingAbroad(foreignStock)).toBe("JPX");
+  expect(optionsTabOffer(foreignStock, { abroad: true, answer: "unknown" })).toBe(false);
   expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "^MXEF"]);
 });
 

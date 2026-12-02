@@ -22,6 +22,7 @@ export type Ownership = "held" | "watched";
 export interface BoardReport extends FilingEpsDetails {
   key: string;
   symbol: string;
+  exchange?: string;
   name: string;
   date: string;
   timing: EarningsTiming | null;
@@ -144,9 +145,12 @@ export function ownershipBySymbol(tickers: Iterable<TickerRecord>): ReadonlyMap<
 }
 
 export function boardReport(report: EarningsCalendarReport, owned: ReadonlyMap<string, Ownership>): BoardReport {
+  const listing = parsePublicTickerKey(report.symbol);
+  const exchange = listing.exchange || report.listings?.map(parsePublicTickerKey).find((row) => row.symbol === listing.symbol)?.exchange;
   return {
     key: `${report.symbol}:${report.date}`,
     symbol: report.symbol,
+    ...(exchange ? { exchange } : {}),
     name: report.name ?? report.symbol,
     date: report.date,
     timing: report.timing,

@@ -319,7 +319,10 @@ export function mergePlainRootTickerResults(
 
 export function mergeShortcutTickerResults(query: string, tickerItems: ResultItem[], shortcutItems: ResultItem[]): ResultItem[] {
   const exact = tickerItems.filter((item) => isLiteralTickerResult(item, query));
-  return mergePlainRootTickerResults(query, exact, shortcutItems);
+  const merged = mergePlainRootTickerResults(query, exact, shortcutItems);
+  const shortcut = shortcutItems.find((item) => exactFunctionShortcut(query, item));
+  if (!shortcut) return merged;
+  return [shortcut, ...merged.filter((item) => item.id !== shortcut.id)];
 }
 
 /**
@@ -362,10 +365,16 @@ export function wordNamesCommand(query: string, items: readonly ResultItem[]): b
 }
 
 function commandNamedBy(query: string, item: ResultItem): boolean {
-  if (item.exactViewMatch) return true;
+  if (item.exactViewMatch || exactFunctionShortcut(query, item)) return true;
   const word = query.trim();
   return /^[a-z]{3,}$/.test(word) && (item.kind === "command" || item.kind === "action") && !item.disabled
     && commandWords(item).some((part) => word.length >= 4 ? part.startsWith(word) : part === word);
+}
+
+function exactFunctionShortcut(query: string, item: ResultItem): boolean {
+  return !item.disabled && item.defaultSelectable !== false
+    && (item.kind === "command" || item.kind === "action")
+    && !!item.shortcutQuery && item.shortcutQuery.toUpperCase() === query.trim().toUpperCase();
 }
 
 /** The bar's own rows with the commands the word names first ("full": Fullscreen Pane before Research Search's "full text"). */

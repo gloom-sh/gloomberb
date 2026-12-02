@@ -190,9 +190,9 @@ export function optionsTabOffer(
   target: ResolvedOptionsTarget | null,
   index: { abroad: boolean; answer: OptionsChainAnswer },
 ): boolean | "pending" {
-  if (!target?.effectiveTicker) return false;
+  if (!target?.effectiveTicker || index.abroad || optionsListingAbroad(target)) return false;
   if (!asksIndexChain(target.effectiveTicker)) return true;
-  if (index.abroad || index.answer === "none") return false;
+  if (index.answer === "none") return false;
   return index.answer === "pending" ? "pending" : true;
 }
 

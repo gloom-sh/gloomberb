@@ -20,17 +20,20 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
   };
 }
 
-test.each([["TOP", "Top News"], ["NEW", "New Window"], ["OIL", "Oil Prices"], ["ASK", "Ask Gloom"]])(
-  "%s leads with the literal listing in capitals but keeps the function reachable",
+test.each([["FXC", "FX Cross Rates"], ["TOP", "Top News"], ["NEW", "New Window"], ["OIL", "Oil Prices"], ["ASK", "Ask Gloom"]])(
+  "%s runs the exact function before its colliding listing",
   (symbol, label) => {
     const shortcut = { ...resultItem("function", label, "", "command"), category: "Functions", shortcutQuery: symbol };
     const ticker = resultItem("listing", symbol, "NASDAQ", "search");
     const alias = { ...resultItem("alias", "CL=F", "NYMEX", "search"), category: "Exact Match" };
     expect(isThreeLetterTickerQuery(symbol)).toBe(true);
     expect(isThreeLetterTickerQuery(symbol.toLowerCase())).toBe(false);
-    expect(mergeShortcutTickerResults(symbol, [alias, ticker], [shortcut]).map((row) => row.id)).toEqual(["listing", "function"]);
+    expect(mergeShortcutTickerResults(symbol, [alias, ticker], [shortcut]).map((row) => row.id)).toEqual(["function", "listing"]);
+    expect(mergeShortcutTickerResults(symbol, [ticker], [{ ...shortcut, disabled: true }])[0]?.id).toBe("listing");
     expect(mergeShortcutTickerResults(symbol, [alias], [shortcut])).toEqual([shortcut]);
-    expect(mergePlainRootTickerResults(symbol, [alias, ticker], [shortcut])[0]?.id).toBe("listing");
+    expect(orderListResults(mergePlainRootTickerResults(symbol, [ticker], [shortcut]), {
+      categoryPriorities: exactMatchAfterCommands(),
+    }).map((row) => row.id)).toEqual(["function", "listing"]);
     const lowercase = symbol.toLowerCase();
     expect(wordNamesCommand(lowercase, [shortcut])).toBe(true);
     expect(orderListResults(mergePlainRootTickerResults(lowercase, [ticker], [shortcut]), {

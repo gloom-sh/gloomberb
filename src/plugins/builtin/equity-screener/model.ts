@@ -33,7 +33,7 @@ import { canonicalExchange, isUsListingExchange, parsePublicTickerKey, typedExch
 import { SCREEN_INDUSTRIES, SCREEN_SECTORS } from "./categories";
 import { LATEST_DISTRIBUTION, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS } from "../../../utils/forward-dividend";
 import { MISSING_VALUE, formatCompact, formatNumber, formatPercentRaw } from "../../../utils/format";
-import { formatMarketPrice } from "../../../market-data/market/format";
+import { currencyPriceMinDigits, formatMarketPrice } from "../../../market-data/market/format";
 import { formatPriceEarnings, NOT_MEANINGFUL } from "../../../utils/price-earnings";
 import { ATTENTION_LISTED } from "../attention/listing";
 import { kpiFreeLimitNote } from "../company-kpis/model";
@@ -242,7 +242,7 @@ const COUNTS = new Set<NumericField>(["buybackBlackoutDays", "appRatingCountGrow
   "piotroskiFScore", "magicFormulaRank", "rsRating", "profitableYears", "revenueGrowthYears", "dividendGrowthYears"]);
 const MONETARY = new Set<NumericField>(["price", "marketCap", "kpiArr", "kpiRpo", "kpiCrpo", "kpiGmv", "kpiBacklog", "grahamNumber", "lynchFairValue"]);
 /** Prices and scores read to two decimals, as the quote and beta are. */
-const HUNDREDTHS = new Set<NumericField>(["price", "beta", "altmanZScore", "grahamNumber", "lynchFairValue"]);
+const HUNDREDTHS = new Set<NumericField>(["beta", "altmanZScore", "grahamNumber", "lynchFairValue"]);
 const MEMBERSHIP = new Set<NumericField>(MEMBERSHIP_FIELDS);
 /** Shown after the screen's own criteria when the pane has room. */
 const CONTEXT_FIELDS: NumericField[] = ["marketCap", "price", "changePercent", "trailingPE", "revenueGrowthPercent", "operatingMarginPercent", "dividendYieldPercent"];
@@ -252,9 +252,9 @@ const CONTEXT_FIELDS: NumericField[] = ["marketCap", "price", "changePercent", "
  * (`quotedUnitDivisor`, 100 for pence) keeps the decimals it trades in, as
  * `quote` prints it: GCP's 82.8p is 0.828, not 0.83.
  */
-export function formatScreenValue(field: NumericField, value: number | null, quotedUnitDivisor?: number): string {
+export function formatScreenValue(field: NumericField, value: number | null, quotedUnitDivisor?: number, currency?: string): string {
   if (value == null || !Number.isFinite(value)) return MISSING_VALUE;
-  if (field === "price" && quotedUnitDivisor != null && quotedUnitDivisor > 1) return formatMarketPrice(value, { quotedUnitDivisor, minimumFractionDigits: 2 });
+  if (field === "price") return formatMarketPrice(value, { currency, quotedUnitDivisor, minimumFractionDigits: currencyPriceMinDigits(currency) });
   if (COMPACT.has(field)) return formatCompact(value, { fixedDecimals: true });
   if (DAILY_COUNTS.has(field)) return value < 1_000 ? value.toFixed(0) : formatCompact(value, { fixedDecimals: true });
   if (RATIOS.has(field)) return `${value.toFixed(1)}x`;
@@ -273,8 +273,8 @@ export function formatScreenValue(field: NumericField, value: number | null, quo
 }
 
 /** A row's metric as a cell prints it: N/M for a multiple that is not meaningful, as RV and `valuation` print it. */
-export function formatScreenMetric(field: NumericField, metric: Pick<ScreenMetric, "value" | "notMeaningful"> & Partial<Pick<ScreenMetric, "reason">>, quotedUnitDivisor?: number): string {
-  const text = metric.value == null && metric.notMeaningful ? formatPriceEarnings(NOT_MEANINGFUL) : formatScreenValue(field, metric.value, quotedUnitDivisor);
+export function formatScreenMetric(field: NumericField, metric: Pick<ScreenMetric, "value" | "notMeaningful"> & Partial<Pick<ScreenMetric, "reason" | "unit">>, quotedUnitDivisor?: number): string {
+  const text = metric.value == null && metric.notMeaningful ? formatPriceEarnings(NOT_MEANINGFUL) : formatScreenValue(field, metric.value, quotedUnitDivisor, metric.unit);
   return field === "dividendGrowthYears" && metric.value != null && /^At least \d+: the stored history starts \d{4}-\d{2}-\d{2}$/.test(metric.reason ?? "") ? `${text}+` : text;
 }
 

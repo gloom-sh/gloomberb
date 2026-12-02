@@ -1,6 +1,6 @@
 import type { HeadlessPaneDefinition } from "../../../../types/headless";
 import type { Quote } from "../../../../types/financials";
-import { dollarPairLabel, spotFromUsdValue, spotRateKind } from "../../../../market-data/depositary-pair";
+import { dollarPairLabel, issuerDepositaryPair, listingDepositaryPair, spotFromUsdValue, spotRateKind } from "../../../../market-data/depositary-pair";
 import { loadHeadlessFinancials, resolveHeadlessInstrument } from "../../shared/headless-market-data";
 import { quoteObservation } from "../../shared/report-freshness";
 import { heldCurrencyUnit } from "../../../../utils/currency-units";
@@ -253,7 +253,11 @@ export const adrPairHeadless: HeadlessPaneDefinition<"bundle"> = {
     const key = symbols[0]!;
     const financials = await loadHeadlessFinancials(ctx, key);
     ctx.signal.throwIfAborted();
-    const legs = adrPairLegs(financials, null, key);
+    const instrument = await resolveHeadlessInstrument(ctx, key);
+    const directory = listingDepositaryPair(financials) ? null : await ctx.marketData.getIssuerListings?.(
+      instrument.symbol, instrument.exchange, { related: true, signal: ctx.signal },
+    ).catch(logFailure("plugins.adr-pair", "Reading the company's listings failed", null));
+    const legs = adrPairLegs(financials, null, key, issuerDepositaryPair(directory));
     const errors: string[] = [];
     const failed = (label: string) => (error: unknown) => {
       errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
