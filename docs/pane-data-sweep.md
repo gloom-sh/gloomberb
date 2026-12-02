@@ -27,7 +27,8 @@ extra coverage; tabs, interactive details and all possible instruments are not
 exhaustively visited.
 
 OSA uses a read-only strategy example and SIW explicit symbols instead of an
-unseeded workspace. CAT searches `fed funds`, and VIEW reads MOST's most-active
+unseeded workspace. DISC reads the Japan market (`JP`) without opening a disclosure.
+CAT searches `fed funds`, and VIEW reads MOST's most-active
 board through a spec of MOST's own columns. Numeric exchange-qualified BUZZ samples and unreviewed
 listed-option-IV cohorts for HVG/HVT are explicit unsupported lanes. Planning
 does not fetch coverage or infer that every small/non-US equity is incompatible.
@@ -84,9 +85,10 @@ states are distinct from passes and unexplained failures. A pane whose service i
 still working on its answer and says so in its reviewed copy (CALLS on a company's
 first open of the day, "Looking for PLPC's earnings calls...") is **pending**: a
 non-pass finding that does not fail the run. A usable strict capture
-with a data gap or an unannounced viewport cut is **partial**, not a pass or a
+with a data gap or unannounced missing rows is **partial**, not a pass or a
 broken-pane assertion. A table's own scroll indicator or row count is not a
-viewport-cut finding. Blank columns, loading,
+missing-row finding. Cut columns and visibly clipped cells are reported separately
+under **Clipping warnings** and do not change the data verdict. Blank columns, loading,
 access gates and mismatches still fail. A capture's state is read from the pane
 less its footer's note line: a note that says what the data leaves out
 ("Grossing and genre ranks are unavailable.") is no error state. A column is
@@ -97,7 +99,7 @@ are separate findings. Exit 1 means a failure, missing review/input, or failed P
 preflight; skips, exclusions and unsupported cases are always counted, never passes.
 
 Visible social `@handles` are data, not reason codes, and so is the visible text
-of panes made of third-party prose (HN story titles, X Feed posts), where a title
+of panes made of third-party prose (DISC headlines, HN story titles, X Feed posts), where a title
 can name a function such as `EVP_EncodeBlock()`; these exemptions never apply
 to state/error markers. Additional token-specific coverage/empty wording stays a
 non-pass finding. Negative-FCF reverse DCF is a narrowly verified unsupported
@@ -106,18 +108,9 @@ option IV requires matching structured coverage evidence; other faults still win
 Explicit nonzero CLI JSON errors on stderr retain their message as command errors.
 Reports are regression findings, not a count of confirmed product bugs.
 
-Stdout prints one total and non-pass findings (selection skips are detailed only
-in the reports). The caller can deduplicate/file findings using its existing tools.
+Stdout prints one total, non-pass findings (selection skips are detailed only
+in the reports), and clipping warnings. The caller can deduplicate/file findings using its existing tools.
 Inspect screenshots before sharing evidence; keep task output out of the repo.
-
-Offline regression checks: `bun test scripts/pane-chrome/data-sweep.test.ts`.
-
-Each reviewed empty state (`REVIEWED_EMPTY`, `EXPECTED_EMPTY`) has a case in that
-test whose text comes from the pane's own empty-state builder or exported copy
-constant, never from a copy of the wording. A pane that rewords an empty state
-fails the test until the sweep's pattern follows, instead of turning an honest
-empty into a failure in the next live run. A new entry needs a case built the
-same way, and a pane that draws its wording inline exports it first.
 
 ## Plugin lane
 
