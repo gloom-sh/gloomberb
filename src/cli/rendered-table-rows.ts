@@ -109,6 +109,7 @@ export function readRenderedTableRows(
       tableIndex,
       rowIndex,
       ...(rowKey ? { key: rowKey } : {}),
+      ...(row.getAttribute("data-gloom-role") === "data-table-section-header" ? { section: true } : {}),
       selected: row.getAttribute("data-selected") === "true",
       cells: kept,
     });

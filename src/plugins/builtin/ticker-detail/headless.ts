@@ -71,9 +71,8 @@ import { isPastPriceWindow, loadPriceWindowHistory, priceWindowInterval, priceWi
 import { historyCoverageNotice } from "../../../sources/history-coverage";
 import { getChartResolutionLabel, isIntradayResolution, RANGE_HISTORY_RESOLUTION, type ManualChartResolution } from "../../../time-series/resolution";
 import { DAY_SO_FAR_TEXT, reconcileUsDailyClose, requestedSessionBarSize, withSessionBar } from "../../../time-series/session-bar";
-import { buildReturnRows, closedMarketNote, defaultReturnInterval, isTodayReturnRow, returnBaseCloseDay, type ReturnRange } from "./data-panes/returns-model";
+import { buildReturnRows, closedMarketNote, defaultReturnInterval, isTodayReturnRow, returnBaseCloseDay, returnTotalsBasis, type ReturnRange } from "./data-panes/returns-model";
 import { barCloseSession } from "../../../market-data/market/bar-period";
-import { periodBaseText } from "../../../market-data/market/period-return";
 import { loadReturnSeries } from "./data-panes/returns-history";
 import { CLOSING_PRINT_PENDING_TEXT } from "../../../time-series/official-close";
 import { statementTradingBasisNote } from "../../../market-data/statement-split-basis";
@@ -975,6 +974,7 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     const returns = buildReturnRows(series.points, series.visibleFrom, series.visibleTo).reverse();
     const venue = series.venue || undefined;
     // The close every total is measured from, which the report names: `Totals from Mon 21 Sep close.`
+    const base = returns.length ? returnTotalsBasis(series.points, series.visibleFrom, series.resolution, venue, now) : null;
     const baseDay = returns.length ? returnBaseCloseDay(series.points, series.visibleFrom, series.resolution, venue, now) : null;
     const decimals = historyPriceDecimals(returns.flatMap((row) => row.price === null ? [] : [{
       open: null, high: null, low: null, close: cleanFloat32Price(row.price),
@@ -1002,11 +1002,14 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     // The largest fall from a close to a later one in the window, said under the title; a yield's in bp, with its largest rise.
     // A week's or month's close is dated by its last session, not the 1st its bar is dated by ("peak 35.70 on 31 Mar 2026").
     const closes = unmarked.map((row) => ({ date: intraday ? row.time : barCloseSession(series.resolution, row.time, venue, now), close: row.close }));
+    const unit = rows.length ? await barPriceUnit(ctx, key, symbol, exchange, null) : null;
+    const currency = headerCurrency(unit);
+    const changeUnit = currency ? ` ${currency}` : "";
     const figures: HeadlessPaneColumn[] = [
       { key: "close", header: "Price", align: "right", format: price },
-      { key: "intervalChange", header: "Int $", align: "right", format: price },
+      { key: "intervalChange", header: `Int${changeUnit}`, align: "right", format: price },
       { key: "intervalReturnPct", header: "Int %", align: "right", format: signedPercentCell },
-      { key: "totalChange", header: "Total $", align: "right", format: price },
+      { key: "totalChange", header: `Total${changeUnit}`, align: "right", format: price },
       { key: "totalReturnPct", header: "Total %", align: "right", format: signedPercentCell },
     ];
     // The text table dates a month's bar as the month and marks one still running (`2026-10 MTD`); the export keeps the day and says which bar is partial.
@@ -1027,10 +1030,9 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
       : column.key === "totalChange" ? { ...column, optional: true, dropPriority: 1 } : column);
     const textColumns: HeadlessPaneColumn[] = [timeColumn(true), ...textFigures];
     // Every exported row names what its prices are in and the bars' size, as `history --csv` does.
-    const unit = rows.length ? await barPriceUnit(ctx, key, symbol, exchange, null) : null;
     // An interval the range is too long for is served in the nearest longer bar; say so rather than switch silently.
     const otherNotices = [
-      baseDay ? `Totals ${periodBaseText(baseDay, now)}.` : null,
+      base ? `Totals ${base}.` : null,
       series.resolution !== requested
         ? `${getChartResolutionLabel(requested)} bars do not ${window ? `cover ${priceWindowText(window)}` : `reach back ${range}`}; these are ${getChartResolutionLabel(series.resolution)} bars.`
         : null,

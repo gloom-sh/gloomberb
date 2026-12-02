@@ -17,7 +17,7 @@ const SECTOR_NAMES: Record<string, string> = {
 const sectorName = (value: unknown) => typeof value === "string" ? SECTOR_NAMES[value.trim().toLowerCase()] ?? null : null;
 
 /** Signed positions as a share of net liquidation, including cash. Unknowns stay in the denominator. */
-function comparePortfolioSectors(positions: HeadlessPaneRow[], total: number, benchmark: FundMembersPayload,
+export function comparePortfolioSectors(positions: HeadlessPaneRow[], total: number, benchmark: FundMembersPayload,
   sectors: ReadonlyMap<string, string | null>) {
   if (!Number.isFinite(total) || total <= 0) throw new Error("Sector comparison needs positive net liquidation.");
   const book = new Map<string, number>(), index = new Map<string, number>();
@@ -27,6 +27,9 @@ function comparePortfolioSectors(positions: HeadlessPaneRow[], total: number, be
     if (member.weight != null && Number.isFinite(member.weight)) index.set(sector, (index.get(sector) ?? 0) + member.weight * 100);
   }
   if (![...index.values()].some(weight => weight > 0)) throw new Error("No benchmark sector weights are available.");
+  const unknownWeight = index.get("Unknown benchmark sector") ?? 0;
+  const classifiedWeight = [...index.entries()].reduce((sum, [sector, weight]) => sector === "Unknown benchmark sector" ? sum : sum + weight, 0);
+  const mostlyUnclassified = unknownWeight > classifiedWeight;
   for (const position of positions) {
     const symbol = String(position.symbol);
     const sector = symbol === CASH_SYMBOL ? "Cash" : sectorName(sectors.get(canonicalTickerKey(symbol, typeof position.exchange === "string" ? position.exchange : undefined))) ?? "Unclassified / funds";
@@ -40,10 +43,11 @@ function comparePortfolioSectors(positions: HeadlessPaneRow[], total: number, be
     if (sector === "Unclassified / funds") unknown.push({ symbol, reason: "No company sector; funds are not looked through", weightPercent: weight });
   }
   const rows = [...new Set([...book.keys(), ...index.keys()])].map(sector => ({ sector,
-    portfolioWeightPercent: book.get(sector) ?? 0, benchmarkWeightPercent: index.get(sector) ?? 0,
-    activeWeightPp: (book.get(sector) ?? 0) - (index.get(sector) ?? 0),
-  })).sort((a, b) => b.activeWeightPp - a.activeWeightPp || a.sector.localeCompare(b.sector));
-  return { rows, unknown };
+    portfolioWeightPercent: book.get(sector) ?? 0,
+    benchmarkWeightPercent: mostlyUnclassified && sector !== "Unknown benchmark sector" ? null : index.get(sector) ?? 0,
+    activeWeightPp: mostlyUnclassified || sector === "Unknown benchmark sector" ? null : (book.get(sector) ?? 0) - (index.get(sector) ?? 0),
+  })).sort((a, b) => (b.activeWeightPp ?? b.portfolioWeightPercent) - (a.activeWeightPp ?? a.portfolioWeightPercent) || a.sector.localeCompare(b.sector));
+  return { rows, unknown, unknownWeight, mostlyUnclassified };
 }
 
 export async function portfolioSectorReport(args: HeadlessPaneLoadArgs, ctx: HeadlessPaneContext): Promise<HeadlessBundleResult> {
@@ -77,7 +81,7 @@ export async function portfolioSectorReport(args: HeadlessPaneLoadArgs, ctx: Hea
     sections: [
       { title: `Sectors vs S&P 500 (${benchmark.fund.ticker} holdings)`, columns: [
         { key: "sector", header: "Sector" }, { key: "portfolioWeightPercent", header: "Book %", align: "right", format: value => formatNumber(Number(value), 2) },
-        { key: "benchmarkWeightPercent", header: `${benchmark.fund.ticker} %`, align: "right", format: value => formatNumber(Number(value), 2) }, { key: "activeWeightPp", header: "Active pp", align: "right", format: value => formatNumber(Number(value), 2) },
+        { key: "benchmarkWeightPercent", header: `${benchmark.fund.ticker} %`, align: "right", format: value => formatNumber(typeof value === "number" ? value : undefined, 2) }, { key: "activeWeightPp", header: "Active pp", align: "right", format: value => formatNumber(typeof value === "number" ? value : undefined, 2) },
       ], rows: comparison.rows },
       { title: "Unclassified holdings", columns: [{ key: "symbol", header: "Ticker" }, { key: "weightPercent", header: "Book %" }, { key: "reason", header: "Reason" }], rows: comparison.unknown },
     ],
@@ -85,7 +89,8 @@ export async function portfolioSectorReport(args: HeadlessPaneLoadArgs, ctx: Hea
     notes: ["Signed market values / net liquidation, cash included; active weights are percentage points. Direct company sectors; funds are not looked through. Unknown weights remain in the denominator.",
       `Benchmark: ${benchmark.fund.ticker} holdings as of ${benchmark.asOf}.`],
     errors: [...(holdings.errors ?? []), ...(truncated ? ["Portfolio list exceeds 200 rows; the comparison covers only those returned."] : []),
-      ...(benchmark.stale ? ["Benchmark holdings are stale."] : [])],
+      ...(benchmark.stale ? ["Benchmark holdings are stale."] : []),
+      ...(comparison.mostlyUnclassified ? [`${formatNumber(comparison.unknownWeight, 2)}% of ${benchmark.fund.ticker} has no sector classification; benchmark sector weights and active weights are withheld.`] : [])],
     metadata: { portfolio: metadata.collection, currency: metadata.currency, netLiquidation: total, benchmark: benchmark.fund.ticker, benchmarkAsOf: benchmark.asOf },
   };
 }

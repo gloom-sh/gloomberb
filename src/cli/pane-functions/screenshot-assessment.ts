@@ -183,7 +183,7 @@ export function assessPaneScreenshot(
   // symbols it chose itself) is read by the figures its body shows; one whose data is checked another way is not,
   // nor one that locks or walls off any of it: what shows beside a Pro lock is not the pane asked for.
   const contentShown = rowCount === 0 && !evidenceHook && !requiresStructuredDataEvidence(resolved) && !render.accessGate
-    && shotShowsContent(render);
+    && (shotShowsContent(render) || (render.semanticUi ?? []).some((node) => node.role === "reader-content"));
   // The capture's refusal of a request (chat, a team's) drawn where the pane's content goes is not the pane.
   const refused = shotShowsRefusal(render);
   // A column with no value in any row is data the pane lost, as Market Movers' VOL and V/AVG did before the open.

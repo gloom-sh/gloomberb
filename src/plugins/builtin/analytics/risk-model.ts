@@ -536,7 +536,7 @@ const holdingCount = (count: number) => `${count} holding${count === 1 ? "" : "s
 const shareText = (share: number) =>
   share < 0.001 ? "under 0.1%" : `${(share * 100).toFixed(1)}%`;
 const convertedText = (coverage: RiskCoverage) =>
-  coverage.converted ? `${holdingCount(coverage.converted)} converted from local currency` : null;
+  coverage.converted ? `${holdingCount(coverage.converted)} with returns converted into ${coverage.currency}` : null;
 /** Whole percents of shares that add up to one, the remainders handed out largest first, so a line of them adds up to 100. */
 function wholePercents(shares: readonly number[]): number[] {
   const raw = shares.map((share) => share * 100);
@@ -805,7 +805,8 @@ export function buildPortfolioRisk(
     // A converted listing is marked and returned in USD; its own currency is what the holding records.
     const convertedFrom = history?.converted?.currency ?? null;
     const listingCurrency =
-      quote?.currency ?? close?.currency ?? history?.listing?.currency ?? ticker.metadata.currency;
+      convertedFrom ?? quote?.currency ?? close?.currency ?? history?.listing?.currency ?? ticker.metadata.currency;
+    const localNotional = account?.currency === resolveCurrencyUnit(listingCurrency).currency ? (close?.fxClose?.rate ?? accountRate) : undefined;
     const foreign = !convertedFrom && listingCurrency !== "USD";
     const usdError =
       syntheticPositionUnsupportedReason(ticker, "USD", portfolio.id, BASKET_TAKES) ??
@@ -842,7 +843,8 @@ export function buildPortfolioRisk(
       )
         ? quantity * mark.price
         : null;
-    const accountValue = marked == null || !account ? marked : accountRate! > 0 ? marked / accountRate! : null;
+    const markRate = localNotional ?? accountRate;
+    const accountValue = marked == null || !account ? marked : markRate! > 0 ? marked / markRate! : null;
     const value = accountValue != null && Number.isFinite(accountValue) ? accountValue : null;
     const returns = inAccount?.returns ?? history?.returns ?? [];
     // A short's value is negative: it is marked, and enters the basket at its signed weight.
@@ -866,7 +868,8 @@ export function buildPortfolioRisk(
           : outsideValue(ticker, portfolio, quote ?? history?.listing ?? null, rates),
       priceAsOf: priceDate,
       markSource: close ? "close" : regularClose ? "regular-close" : quote ? "quote" : null,
-      ...(value != null ? { notionalFx: [...(convertedFrom ? fxLegLabel(convertedFrom, true, close?.fxClose) : []), ...accountMark] } : {}),
+      ...(value != null && resolveCurrencyUnit(convertedFrom ?? listingCurrency).currency !== portfolio.currency
+        ? { notionalFx: [...(convertedFrom ? fxLegLabel(convertedFrom, true, close?.fxClose) : []), ...accountMark] } : {}),
       convertedFrom,
       // Converted returns end with the account currency's last daily close.
       historyAsOf: (inAccount ? inAccount.returns.at(-1)?.dateKey : null) ?? history?.asOf ?? null,
@@ -915,7 +918,7 @@ export function buildPortfolioRisk(
     cashValue: cashGross,
     holdings: holdings.length,
     covered: qualifying.length,
-    converted: qualifying.filter((row) => row.convertedFrom != null).length,
+    converted: qualifying.filter((row) => resolveCurrencyUnit(row.convertedFrom ?? row.currency).currency !== portfolio.currency).length,
     unvalued: holdings.length - valued.length + cashHoldings.filter((row) => row.value == null).length,
     minimumShare: RISK_MIN_COVERAGE,
     sufficient,
@@ -971,6 +974,7 @@ export function buildPortfolioRisk(
       : []),
     // The factors are US ETFs: holdings listed elsewhere are measured against them, there being no local factor model.
     ...(converted ? [usFactorProxyNote(members.filter((row) => row.convertedFrom != null).map((row) => row.symbol))] : []),
+    ...(account ? [`Factor returns are in USD; portfolio returns are in ${portfolio.currency}.`] : []),
     // A pair's daily closes skip Good Friday, Easter Monday, 25 Dec and 1 Jan; returns across them use the close before.
     ...fxBridgeNotes(members),
   ];
@@ -1554,7 +1558,7 @@ export const riskValue = (row: RiskDisplayRow) =>
     ? "left out"
     : row.value == null
     ? MISSING_VALUE
-    : `${row.value.toFixed(2)}${row.unit === "%" ? "%" : ` ${row.unit}`}${riskAmount(row)}`;
+    : `${row.id === "estimated-value" ? formatNumber(row.value, 2) : row.value.toFixed(2)}${row.unit === "%" ? "%" : ` ${row.unit}`}${riskAmount(row)}`;
 /** A row's evidence with what a tail loss in money is taken on: the basket, its share of the book and what it leaves out. */
 export function riskEvidence(row: RiskDisplayRow): string {
   const method = row.calendar ? `${row.detail} on ${row.calendar}` : row.detail;
