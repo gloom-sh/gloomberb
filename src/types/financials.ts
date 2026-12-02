@@ -1365,6 +1365,9 @@ export interface PricePoint {
   high?: number;
   low?: number;
   close: number;
+  priceVenue?: string;
+  priceAsOf?: string;
+  priceDelayMinutes?: number;
   volume?: number;
   /**
    * The trades of one venue alone, when the market's volume for the bar is unavailable: never its volume, so no sum

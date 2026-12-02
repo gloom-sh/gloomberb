@@ -2,7 +2,7 @@ import { logFailure } from "../../../utils/log-failure";
 import { isPenceQuotedLine } from "../../../market-data/market/format";
 import { FINANCIAL_VINTAGE_NOTICE, SEC_EPS_BASIS_NOTICE } from "../../../utils/financial-statements";
 import { usePaneSharePreparation } from "../../../shares/prepare";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTabCursorLink } from "../../../state/app/tab-cursor";
 import { Box, useUiCapabilities } from "../../../ui";
 import {
@@ -158,6 +158,8 @@ import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator
 import { useOptionChartRange } from "./option-range";
 import { getActiveQuoteDisplay } from "../../../market-data/market/status";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
+import { coinPriceVenueText } from "../../../market-data/quotes/export-identity";
+import { ChartBarStatusContext, chartBarStatuses } from "./bar-status";
 import { useQuoteEntries } from "../../../market-data/hooks";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
@@ -1263,7 +1265,20 @@ function ChartComposerSurface({
       void coordinator.loadQuote(instrument).catch(logFailure("chart-composer.pane", "Loading a chart quote failed"));
     }
   }, [hasProAccess, marketQuoteKey]);
-  const quoteDelay = useQuoteDelayFooter(Array.from(marketQuotes.values(), resolveEntryData), "chart-delay");
+  const barStatuses = useMemo(() => chartBarStatuses(spec, plottedSeries), [spec, plottedSeries]);
+  const setResearchBarStatus = useContext(ChartBarStatusContext);
+  const showsBarStatus = barStatuses.length > 0;
+  useEffect(() => {
+    setResearchBarStatus?.(showsBarStatus);
+    return () => setResearchBarStatus?.(false);
+  }, [setResearchBarStatus, showsBarStatus]);
+  const quoteDelay = useQuoteDelayFooter(
+    Array.from(marketQuotes, ([key, entry]) => barStatuses.some((status) => status.key === key) ? null : resolveEntryData(entry)),
+    "chart-delay",
+    Math.max(0, ...barStatuses.map(({ delay }) => delay ?? 0)),
+  );
+  const venueStatusText = [...new Set(barStatuses.flatMap(({ venue }) => venue
+    ? [coinPriceVenueText({ priceVenue: venue.venue, dataSource: "live", lastUpdated: venue.asOf })] : []))].join(" · ");
   const dailyReadings = resolution.priceComparison ? [] : mixedDailyReadings(plottedSeries);
   const dailyReadingText = dailyReadings.map(({ text }) => text).join(" · ");
   const dailyReadingShort = dailyReadings.map(({ short }) => short).join(" · ");
@@ -1273,6 +1288,7 @@ function ChartComposerSurface({
     info: [
       ...(delistingKey ? [{ id: "delisted", parts: [{ text: delistingKey, tone: "warning" as const }] }] : []),
       ...savedCopyFooterInfo([savedAt]),
+      ...(venueStatusText ? [{ id: "bar-venue", asOf: true, parts: [{ text: venueStatusText, tone: "muted" as const }] }] : []),
       ...(loading
         ? [{ id: "loading", progress: true, parts: [{ text: "loading", tone: "muted" as const }] }]
         : pickingAnchor
@@ -1298,7 +1314,7 @@ function ChartComposerSurface({
       { id: "resolution", key: "b", label: "ars", title: "Bar Size", onPress: footerResolution },
       ...(anchorable ? [{ id: "vwap-anchor", key: "v", label: "wap anchor", title: "Anchor VWAP", onPress: footerAnchor }] : []),
     ],
-  }), [delistingKey, savedAt, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade]);
+  }), [delistingKey, savedAt, venueStatusText, loading, pickingAnchor, newestBeyondView, quoteDelay, comparisonGap, dailyReadingText, dailyReadingShort, footerSeries, openIndicators, indicatorsDisabled, openFormulas, formulasDisabled, footerResolution, anchorable, footerAnchor, trade]);
 
   // A fixed window (a GIP session) highlights no range, so the bar names it.
   const dateWindowLabel = useMemo(() => {

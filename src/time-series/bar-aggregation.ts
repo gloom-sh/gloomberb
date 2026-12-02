@@ -233,6 +233,8 @@ function buildBar(bucket: Bucket, intraday: boolean): AggregatedPricePoint {
     high,
     low,
     close: last.close,
+    ...(intraday && last.priceVenue ? { priceVenue: last.priceVenue, priceAsOf: last.priceAsOf } : {}),
+    ...(intraday && last.priceDelayMinutes ? { priceDelayMinutes: last.priceDelayMinutes } : {}),
     ...(volume !== undefined ? { volume } : {}),
     ...(volume !== undefined && volumeBasis ? { volumeBasis } : {}),
     ...(volume === undefined && venueVolume ? { venueVolume } : {}),

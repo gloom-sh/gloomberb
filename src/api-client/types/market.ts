@@ -8,6 +8,9 @@ export interface CloudPricePointPayload {
   high?: number;
   low?: number;
   close: number;
+  priceVenue?: string;
+  priceAsOf?: string;
+  priceDelayMinutes?: number;
   volume?: number;
   /**
    * One venue's count for a bar whose market volume is unavailable (a US session still trading, counted on IEX

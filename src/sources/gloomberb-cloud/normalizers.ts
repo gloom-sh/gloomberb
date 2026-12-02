@@ -315,12 +315,16 @@ export function mapPricePoint(
   exchange = "",
   coin = false,
 ): PricePoint {
+  const asOf = typeof point.priceAsOf === "string" ? Date.parse(point.priceAsOf) : NaN;
   return {
     date: parseCloudPricePointDate(point.date, exchange),
     open: normalizePriceValueByDivisor(point.open, divisor),
     high: normalizePriceValueByDivisor(point.high, divisor),
     low: normalizePriceValueByDivisor(point.low, divisor),
     close: normalizePriceValueByDivisor(point.close, divisor) ?? point.close,
+    ...(Number.isFinite(asOf) && typeof point.priceVenue === "string" && /^[A-Za-z][A-Za-z0-9 .-]{0,23}$/.test(point.priceVenue)
+      ? { priceVenue: point.priceVenue, priceAsOf: new Date(asOf).toISOString() } : {}),
+    ...(Number.isFinite(point.priceDelayMinutes) && point.priceDelayMinutes! > 0 ? { priceDelayMinutes: point.priceDelayMinutes } : {}),
     volume: coin && point.volume === 0 ? undefined : point.volume,
     ...(venueVolume(point.venueVolume) ?? {}),
     ...(volumeBasis(point.volumeBasis) ?? {}),
