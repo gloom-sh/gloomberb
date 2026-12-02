@@ -108,7 +108,8 @@ export function BuildoutPane({ focused, width, height }: PaneProps) {
   const tableScrollRef = useRef<ScrollBoxRenderable | null>(null);
   const favoriteBusyKeysRef = useRef<Set<string>>(new Set());
   const clearFavoriteNotesRef = useRef<() => void>(() => {});
-  const [activeTab, setActiveTab] = usePaneStateValue<BuildoutTabId>("activeTab", "themes");
+  const [reportTab] = usePaneStateValue<BuildoutTabId>("activeTabId", "themes");
+  const [activeTab, setActiveTab] = usePaneStateValue<BuildoutTabId>("activeTab", reportTab);
   const [selectedListSlug, setSelectedListSlug] = usePaneStateValue<string | null>("selectedListSlug", null);
   const [themeSlug, setThemeSlug] = usePaneStateValue<string | null>("themeSlug", null);
   const [, setCursorSymbol] = usePaneStateValue<string | null>("cursorSymbol", null);
@@ -506,7 +507,7 @@ export function BuildoutPane({ focused, width, height }: PaneProps) {
       getItemKey={rowKey}
       renderCell={renderCell}
       selectedTextOverridesCellColor
-      emptyContent={renderBuildoutPageStatus(state, activeTab, currentList)}
+      emptyContent={renderBuildoutPageStatus(state, activeTab, currentList, startUpgrade)}
       emptyStateTitle={currentList ? "No companies" : "No rows"}
       onRootKeyDown={handleRootKeyDown}
       onDetailKeyDown={handleDetailKeyDown}

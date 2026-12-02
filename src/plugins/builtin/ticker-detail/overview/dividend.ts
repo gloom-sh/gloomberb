@@ -7,6 +7,7 @@ import { measuresTrailingYield } from "../../../../market-data/quotes/live-valua
 import {
   distributionHistory,
   forwardDividendMayHaveLapsed,
+  isFutureExDate,
   lapsedDividend,
   type DividendLapse,
 } from "../../../../utils/forward-dividend";
@@ -22,7 +23,7 @@ export interface OverviewDividendState {
   pending: boolean;
   lapse: DividendLapse | null;
   /**
-   * The listing's cash history, for a trailing yield (listingDividendYield).
+   * Cash history for a trailing yield or declarations for an upcoming forward yield.
    * Null while it is read and when it cannot be, which leaves Gloom Cloud's
    * yield: a trailing yield is never withdrawn, so it is not held back.
    */
@@ -34,7 +35,7 @@ const CURRENT: OverviewDividendState = { pending: false, lapse: null };
 /**
  * The listing's distribution history as the overview's dividend yield reads
  * it. A trailing yield is measured from it as DVD measures it. A forward
- * yield's stopped dividend (lapsedDividend) is read from it only once its
+ * yield reads declarations for its next distribution, or cash history once its
  * ex-date is far enough past for the dividend to have stopped; without a
  * history, Gloom Cloud's fifteen months decide on the ex-date alone.
  */
@@ -48,7 +49,8 @@ export function useOverviewDividend(
   const forward = fundamentals?.dividendYieldBasis === "forward" && fundamentals.dividendYield != null;
   const trailing = measuresTrailingYield(fundamentals);
   const asOf = fundamentals?.exDividendDate;
-  const readsHistory = !!symbol && !!dataProvider?.getCorporateActions && (trailing || (forward && forwardDividendMayHaveLapsed(asOf)));
+  const readsDeclarations = forward && isFutureExDate(asOf);
+  const readsHistory = !!symbol && !!dataProvider?.getCorporateActions && (trailing || readsDeclarations || (forward && forwardDividendMayHaveLapsed(asOf)));
   const loader = useCallback(() => dataProvider!.getCorporateActions!(symbol!, exchange), [dataProvider, exchange, scope, symbol]);
   const cached = useMemo(() => readsHistory && scope !== null
     ? cachedValueForDisplay(dataProvider?.getCachedQuery?.("getCorporateActions", [symbol!, exchange]).getSnapshot().result)
@@ -57,6 +59,7 @@ export function useOverviewDividend(
   const actions = readsHistory ? resource.data ?? cached : null;
   if (trailing) return { pending: false, lapse: null, actions };
   if (!forward) return CURRENT;
+  if (readsDeclarations) return { pending: false, lapse: null, actions };
   if (!readsHistory) return { pending: false, lapse: lapsedDividend(asOf, null) };
   if (!actions && resource.loading) return { pending: true, lapse: null };
   return { pending: false, lapse: lapsedDividend(asOf, distributionHistory(actions)) };

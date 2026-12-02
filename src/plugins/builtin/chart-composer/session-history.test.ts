@@ -14,6 +14,7 @@ import { chartComposerModule } from ".";
 import { chartBarStatuses } from "./bar-status";
 import type { ChartPaneModel } from "./headless";
 import { buildIntradayPriceChartPreset } from "./presets";
+import { sessionRangeReport } from "./session-range";
 
 const day = "2026-10-30";
 const point = (time: string, close: number, fields?: Partial<PricePoint>): PricePoint => ({ date: new Date(`${day}T${time}:00Z`), close, ...fields });
@@ -26,6 +27,16 @@ const catalog = {
   paneTemplates: new Map((chartComposerModule.paneTemplates ?? []).map((entry) => [entry.id, entry])),
   destroy: () => {},
 };
+
+test("the settled daily range does not invent an intraday timestamp for a missing high", () => {
+  const first = point("00:05", 4840, { high: 4843, low: 4824 });
+  const last = point("06:25", 4746);
+  const quote = { dayRangeBasis: "daily-bar" as const, changeSessionDate: day, low: 4746, high: 4870 };
+  const window = { symbol: "9999", exchange: "JPX", sessionDates: [day], points: [first, last], quote };
+  expect(sessionRangeReport([window]).ranges[0]).toMatchObject({ high: 4870, highAt: null, low: 4746, lowAt: last.date.toISOString() });
+  expect(sessionRangeReport([{ ...window, quote: { ...quote, dayRangeSessionDate: "2026-10-29" } }]).ranges[0])
+    .toMatchObject({ high: 4843, highAt: first.date.toISOString() });
+});
 
 test("the newest source candle supplies chart freshness even with a newer quote-only mark", () => {
   const spec = buildIntradayPriceChartPreset("BTC-USD");

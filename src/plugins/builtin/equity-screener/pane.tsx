@@ -277,7 +277,7 @@ function ScreenDetail({
                 <KeyValueRow
                   label={EXTENDED_SESSION_LABELS[extended.session]}
                   labelWidth={24}
-                  value={`${formatScreenValue("price", extended.price, row.quotedUnitDivisor)} ${row.metrics.price.unit}`}
+                  value={`${formatScreenValue("price", extended.price, row.quotedUnitDivisor, row.metrics.price.unit)} ${row.metrics.price.unit}`}
                   detail={`${formatPercentRaw(extended.changePercent)}${extended.mark ? " mid" : ""}`}
                 />
               ) : null}

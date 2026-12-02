@@ -37,6 +37,11 @@ export const buildoutModule: PluginModule = {
     defaultFloatingSize: { width: 110, height: 34 },
     // The company under the cursor, for linked panes: its flow, a chart, a map of its sites.
     tickerSource: true,
+    reportOptions: [{
+      key: "tab", type: "enum", description: "The view to open on.",
+      values: [{ value: "themes" }, { value: "companies" }, { value: "sites" }, { value: "intel" }],
+      example: "--tab companies",
+    }],
   }, {
     id: BUILDOUT_COMPANY_PANE_ID,
     reportFreshness: { status: "not-a-feed", basis: "disclosed relationships" },

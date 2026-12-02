@@ -1,4 +1,15 @@
 import { MISSING_VALUE } from "../../../utils/format";
+import { checkRows } from "./screen-check";
+
+test("a yen screen keeps tick precision and lists its currency restriction once", () => {
+  expect(formatScreenValue("price", 5288, undefined, "JPY")).toBe("5,288");
+  expect(formatScreenValue("price", 2349.5, undefined, "JPY")).toBe("2,349.5");
+  const definition = { ...payload().definition, currency: "JPY" };
+  const check = { criterion: { field: "currency" as const, op: "in" as const, value: ["JPY"] }, value: "JPY", passes: true,
+    state: "available" as const, unit: "currency", asOf: null, observedAt: null, reason: null };
+  expect(checkRows({ version: 1, status: "available", symbol: "9999:JPX", definition, snapshot: payload().snapshot!,
+    matches: true, row: null, warnings: [], criteria: [true, false].map((implicit) => ({ ...check, implicit })) })).toHaveLength(1);
+});
 
 test("only a coverage-bounded dividend streak carries a plus sign, in cells and details", () => {
   const bounded = { value: 9, unit: "years", reason: "At least 9: the stored history starts 2016-11-15" };

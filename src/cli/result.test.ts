@@ -7,7 +7,7 @@ import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
 import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import type { CliGlobalOptions } from "./options";
-import { captureStatusLine, type ReportFreshness } from "./pane-functions/freshness";
+import { captureStatusLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
@@ -31,6 +31,54 @@ import { createDefaultConfig } from "../types/config";
 import { createTestCliContext } from "../test-support/cli-context";
 import { runPaneFunction } from "./pane-functions";
 import { DEFAULT_CLI_OPTIONS } from "./options";
+import { formatDistributionAmount } from "../utils/format";
+import { forwardDividendBasis } from "../utils/forward-dividend";
+import { dividendYearAmounts } from "../plugins/builtin/research/event-charts";
+import { withBridgeAtMarketCap } from "../market-data/quotes/regular-session-valuation";
+import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
+
+test("the enterprise value note reconciles to the same yen cap as the grid", () => {
+  const cap = { value: 13.42e12, currency: "JPY", provenance: { kind: "quote" as const } };
+  const fundamentals = { marketCapCurrency: "JPY", enterpriseValue: 16.89e12, enterpriseValueCheck: {
+    status: "differs" as const, currency: "JPY", computed: 16.57e12, source: 20.06e12, marketCap: 13.38e12,
+    totalDebt: 5.75e12, cash: 2.56e12, minorityAndPreferred: 0.32e12,
+  } };
+  const moved = withBridgeAtMarketCap(fundamentals, cap);
+  expect(moved?.enterpriseValue).toBe(16.93e12);
+  expect(enterpriseValueReconciliationNote(moved)).toContain("EV 16.93T JPY is market cap 13.42T");
+});
+
+test("yen distributions keep fractional split adjustments without giving every row their precision", () => {
+  expect(formatDistributionAmount(117, "JPY")).toBe("¥117");
+  expect(formatDistributionAmount(16.666668, "JPY")).toBe("¥16.6667");
+  const yen = dividendYearAmounts([{ total: 117 }, { total: 16.666668 }], "JPY");
+  expect([yen.total(117), yen.amount(117), yen.total(16.666668), yen.amount(16.666668)])
+    .toEqual(["117", "¥117", "16.6667", "¥16.6667"]);
+  const dollars = dividendYearAmounts([{ total: 1.94 }, { total: 2.0425 }, { total: 1234.5 }], "USD");
+  expect([dollars.total(1.94), dollars.total(2.0425), dollars.total(1234.5), dollars.amount(1.94)])
+    .toEqual(["1.9400", "2.0425", "1234.5000", "$1.9400"]);
+});
+
+test("a future dividend date is not a declaration on its own", () => {
+  const asOf = "2027-03-30";
+  const options = { currency: "JPY", now: new Date("2026-12-02") };
+  expect(forwardDividendBasis(asOf, options)).toBe("annualized from the next distribution, ex 2027-03-30");
+  expect(forwardDividendBasis(asOf, { ...options, declared: [] })).toBe("annualized from the forecast distribution, ex 2027-03-30");
+  expect(forwardDividendBasis(asOf, { ...options, declared: [{ exDate: asOf, amount: 70, payDate: "2027-06-08" }] }))
+    .toBe("annualized from the declared ¥70 payable 2027-06-08, ex 2027-03-30");
+  expect(forwardDividendBasis("2026-09-29", options)).toBe("latest distribution annualized, as of 2026-09-29");
+});
+
+test("capture footers keep the delay clock without reciting each exchange or naming our feed", () => {
+  const freshness: ReportFreshness = { source: "Gloom Cloud", status: "delayed", delayMinutes: 15,
+    retrievedAt: "2026-12-03T08:00:00Z", asOf: "2026-12-02T18:00:00Z", venueSessions: [
+      { market: "JPX", date: "2026-12-02", close: true },
+      { market: "LSE", date: "2026-12-02", close: true },
+    ] };
+  expect(paneFooterLineVariants(freshness)).toEqual(["Wed 2 Dec"]);
+  expect(paneFooterLineVariants({ ...freshness, asOf: "2026-12-03T07:00:00Z" })).toEqual([]);
+  expect(paneFooterDelay(freshness)?.delay).toBe("15m");
+});
 
 const baseOptions: CliGlobalOptions = {
   format: "text",

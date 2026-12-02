@@ -1,11 +1,45 @@
 import { expect, test } from "bun:test";
-import type { TickerFinancials } from "../../types/financials";
+import type { CorporateActionsData, TickerFinancials } from "../../types/financials";
 import { fundamentalsReportTables, renderFundamentalsReport } from "./ticker";
+import { marketDataCliCommands } from "./market";
+import { createTestCliContext } from "../../test-support/cli-context";
+import { createTestDataProvider } from "../../test-support/data-provider";
 import { renderReportCsv } from "../report-tables";
 
 const quote = { symbol: "UNITTEST", price: 100, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.parse("2026-09-11"),
   listingExchangeName: "NYSE" };
 const plainText = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, "").replace(/\u00a0/g, " ").replace(/ {2,}/g, " ");
+
+const exDate = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+const dividendFinancials = { symbol: quote.symbol, exchange: "NYSE", quote, quarterlyStatements: [], annualStatements: [], priceHistory: [],
+  fundamentals: { dividendYield: 0.02, dividendRate: 2, dividendYieldBasis: "forward" as const, exDividendDate: exDate } };
+const dividendCases: [string, CorporateActionsData["declaredDividends"], string][] = [
+  ["unconfirmed", undefined, "next distribution"],
+  ["forecast", [{ exDate: "2099-12-01", amount: 0.50 }], "forecast distribution"],
+  ["declared", [{ exDate, amount: 0.50 }], "declared $0.50"],
+];
+
+async function dividendReport(command: "valuation" | "fundamentals", format: "text" | "json", declaredDividends: CorporateActionsData["declaredDividends"]) {
+  const dataProvider = createTestDataProvider({
+    getTickerFinancials: async () => dividendFinancials,
+    getCorporateActions: async (symbol, exchange) => ({ symbol, exchange, currency: "USD", dividends: [], splits: [], earnings: [], declaredDividends }),
+  });
+  const cli = createTestCliContext({ dataProvider }, { format });
+  await marketDataCliCommands.find((entry) => entry.name === command)!.execute([`${quote.symbol}:NYSE`], cli.context);
+  return cli.printed[0]!;
+}
+
+test.each(dividendCases)("valuation text shows the %s basis after reading corporate actions", async (_status, declaredDividends, basis) => {
+  const report = await dividendReport("valuation", "text", declaredDividends);
+  expect(plainText(report.options!.text!(report.result.data))).toContain(`annualized from the ${basis}, ex ${exDate}`);
+});
+
+test.each(dividendCases)("valuation and fundamentals JSON preserve the %s basis", async (status, declaredDividends) => {
+  for (const command of ["valuation", "fundamentals"] as const) {
+    const report = await dividendReport(command, "json", declaredDividends);
+    expect(report.result.data.fundamentals).toMatchObject({ dividendDistributionStatus: status, exDividendDate: exDate, dividendYield: 0.02 });
+  }
+});
 
 // COHR after the 2026-11-27 early close: Gloom Cloud's cap and EV bridge at the 225.25 after-hours print, the close 223.79.
 test("the EV bridge adds the market cap the report shows, a held stale quote's included; a cap in another currency is named apart", () => {

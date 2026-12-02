@@ -47,7 +47,7 @@ import {
   holderValueCurrency,
   resolveHolderOwnershipPercent,
 } from "./format";
-import { holderPeriodsDiffer, holderShareBasisMarker, isNoHoldersAnswer, nonUsHolderCaveat, noHoldersText } from "./report-header";
+import { holderPeriodsDiffer, holderReportDate, holderShareBasisMarker, isNoHoldersAnswer, nonUsHolderCaveat, noHoldersText } from "./report-header";
 import {
   buildColumns,
   hasHolderChanges,
@@ -236,17 +236,19 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
   // The quarter the holders reported for dates the report, as the footer's `as of` does (the SEC index's 13F quarter,
   // with the newer quarter it is not yet indexed for), unless the rows are of different periods.
   const quarterNote = quarterFallbackText(indexed ? index.pages[0] : null);
-  const reportPeriod = !periodsDiffer && listData?.asOf ? listData.asOf : null;
-  const reportNotes = [quarterNote, shortListShown ? INDEX_UNREAD : null, heldNote].filter((note): note is string => !!note);
-  useRemoteUiNode((reportNotes.length > 0 || reportPeriod) && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
+  const reportPeriod = useMemo(() => holderReportDate(rows, listData?.asOf), [rows, listData?.asOf]);
+  const mixedPeriodNote = periodsDiffer ? "latest period per holder" : null;
+  const reportNotes = [quarterNote, mixedPeriodNote, shortListShown ? INDEX_UNREAD : null, heldNote].filter((note): note is string => !!note);
+  useRemoteUiNode((reportNotes.length > 0 || reportPeriod || periodsDiffer) && viewMode !== "13dg" && viewMode !== "disclosures" && viewMode !== "ccass" ? {
     role: "report-freshness", label: "Holder list",
     getMetadata: () => ({
       // Worded as the 13F view words its holders (SEC_FILINGS): the filings' quarter, from SEC EDGAR, not a feed.
-      ...(reportPeriod ? { asOf: reportPeriod, status: SEC_FILINGS.status, basis: indexed ? "13F filings" : "holder filings", oldest: null } : {}),
+      ...(reportPeriod || periodsDiffer ? { status: SEC_FILINGS.status, basis: indexed ? "13F filings" : "holder filings", oldest: null } : {}),
+      ...(reportPeriod ? { asOf: reportPeriod } : {}),
       ...(indexed ? { source: SEC_FILINGS.source } : {}),
       ...(reportNotes.length ? {
         note: reportNotes.join(" · "),
-        noteVariants: [[quarterNote, shortListShown ? "short list" : null, heldNote].filter(Boolean).join(" · ")],
+        noteVariants: [[quarterNote, mixedPeriodNote, shortListShown ? "short list" : null, heldNote].filter(Boolean).join(" · ")],
       } : {}),
     }),
   } : null);
@@ -437,8 +439,8 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         ...quarterFallbackFooter(indexed ? index.pages[0] : null),
         // One date only when every holder's row is of it; the PERIOD column dates each row.
         ...(periodsDiffer
-          ? [{ id: "as-of", parts: [{ text: "latest period per holder", tone: "muted" as const }] }]
-          : [timestampFooterSegment("as-of", "as of", listData?.asOf)].filter((segment) => segment !== null)),
+          ? [{ id: "as-of", capture: true, parts: [{ text: "latest period per holder", tone: "muted" as const }] }]
+          : [timestampFooterSegment("as-of", "as of", reportPeriod)].filter((segment) => segment !== null)),
         // The index's first page replaces the source's list, so it is loading too; a failed one leaves that list.
         ...loadingErrorFooterInfo(loading || (indexPending && !!data), listData ? error : null),
         ...(index.loadingMore ? [{ id: "loading-more", progress: true, parts: [{ text: "loading more", tone: "muted" as const }] }] : []),
@@ -457,7 +459,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
         ...(selectedFundMatch ? [{ id: "fund", key: "o", label: "pen 13F", onPress: () => openFundDetail(selectedRow) }] : []),
       ],
     };
-  }, [capture, data, error, fundMatching, heldNote, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
+  }, [capture, data, error, fundMatching, heldNote, index.loadingMore, index.moreError, index.pages, indexed, indexPending, listData, loading, openFundDetail, periodsDiffer, reportPeriod, savedAt, selectedFundMatch, selectedRow, shortListShown, updatedAt, viewMode]);
 
   const selectView = useCallback((value: string) => pickView(value as ViewMode), [pickView]);
   // As a research tab, h/l move between research tabs; `s` switches the view.

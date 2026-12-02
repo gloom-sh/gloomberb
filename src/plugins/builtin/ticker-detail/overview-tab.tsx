@@ -53,7 +53,7 @@ import {
   ttmConversionNote, withFinancialEnterpriseValue,
 } from "../../../utils/fundamentals";
 import { servedRatesNotMeaningful } from "../../../utils/served-rates";
-import { atRegularSessionPrice, regularSessionMarketCapitalization } from "../../../market-data/quotes/regular-session-valuation";
+import { atRegularSessionPrice, regularSessionMarketCapitalization, withBridgeAtMarketCap } from "../../../market-data/quotes/regular-session-valuation";
 import { balanceSheetRateWanted, enterpriseValueBridgeNote, listingEnterpriseValue } from "../../../market-data/quotes/listing-enterprise-value";
 import { loadBalanceSheetRate } from "../../../market-data/quotes/balance-sheet-rate";
 import { useAsyncResource } from "../../../react/async-resource";
@@ -375,7 +375,7 @@ function ResolvedOverviewTab({
   const pricedForEnterpriseValue = atRegularSessionPrice({ quote, fundamentals: withFinancialEnterpriseValue(fundamentals, profile) }).fundamentals;
   const bridgeNote = enterpriseValue?.kind === "value" ? enterpriseValueBridgeNote(enterpriseValue) : null;
   const enterpriseValueNote = bridgeNote ?? (enterpriseValueGapIsLarge(pricedForEnterpriseValue)
-    ? enterpriseValueReconciliationNote(pricedForEnterpriseValue, undefined, evInputs ?? undefined) : undefined);
+    ? enterpriseValueReconciliationNote(withBridgeAtMarketCap(pricedForEnterpriseValue, capitalization), undefined, evInputs ?? undefined) : undefined);
   // Months of cash, for a company that burns it, and an offering since its balance sheet that the cash is not in yet.
   const unadjustedRunway = useMemo(() => financials ? cashRunway(financials) : null, [financials]);
   const offerings = useRunwayOfferings(ticker.metadata.ticker, ticker.metadata.exchange,

@@ -228,7 +228,8 @@ const INSTRUMENTS_SECTION_PRIORITY = 100;
 /**
  * Where the exact listing goes when the word also names one of the bar's own
  * commands (`wordNamesCommand`): after the local matches, ahead of the other
- * listings, so "full" runs Fullscreen Pane and EQ FULL sits under it.
+ * listings, so "full" runs Fullscreen Pane and EQ FULL sits under it. A bare
+ * uppercase function code uses ranked results with the literal listing first.
  */
 const EXACT_MATCH_AFTER_COMMANDS_PRIORITY = 50;
 

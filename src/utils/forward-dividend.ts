@@ -5,12 +5,9 @@ import { declaredDividendCash, declaredDividends } from "./declared-dividends";
  * What a forward dividend yield is everywhere it shows (fundamentals, DVD,
  * EQS): the indicated annual rate Gloom Cloud serves over the price, dated by
  * the ex-date of the distribution it annualizes. While no other is announced
- * that is the latest distribution, whose ex-date has passed. Once the next one
- * is declared the rate annualizes it, and its ex-date is still ahead: the
- * basis then names the declared distribution by its ex-date and pay date, and
- * by its amount when Gloom Cloud states one for that ex-date, never a rate "as
- * of" a day that has not come. The amount is only ever the stated one, never
- * the rate divided back.
+ * that is the latest distribution, whose ex-date has passed. A future ex-date
+ * is only a forecast when current declarations were read and none matches.
+ * A declaration names the stated amount and pay date, never an amount inferred from the rate.
  */
 export const LATEST_DISTRIBUTION = "latest distribution annualized";
 /** What a forward rate is when it is the trailing year's regular payments: the label exports give it. */
@@ -32,25 +29,31 @@ function isoDay(value: string | Date | null | undefined): string | null {
   return /^\d{4}-\d{2}-\d{2}/.test(text) ? text.slice(0, 10) : null;
 }
 
-/** A rate dated by an ex-date after today annualizes a distribution declared and not yet gone ex. */
-function isDeclared(exDate: string | null, now: Date): exDate is string {
-  return exDate != null && exDate > now.toISOString().slice(0, 10);
+export function isFutureExDate(exDate: string | null | undefined, now = new Date()): exDate is string {
+  return exDate != null && /^\d{4}-\d{2}-\d{2}$/.test(exDate) && exDate > now.toISOString().slice(0, 10);
 }
 
 interface DeclaredBasisOptions {
-  /** The declared distributions Gloom Cloud states (`declaredDividends`); only the one on the rate's ex-date counts. */
+  /** Current declarations, or undefined when unavailable; only one on the rate's ex-date counts. */
   declared?: readonly DeclaredDividendAction[];
   /** The currency their amounts are in; without it no amount is named. */
   currency?: string | null;
   now?: Date;
 }
 
+export function forwardDistributionStatus(asOf: string | Date | null | undefined, options: DeclaredBasisOptions = {}) {
+  const exDate = isoDay(asOf);
+  if (!isFutureExDate(exDate, options.now)) return null;
+  if (options.declared === undefined) return "unconfirmed";
+  return options.declared.some((row) => row.exDate === exDate) ? "declared" : "forecast";
+}
+
 /** The declared row on the rate's ex-date, as `$0.98`, with its pay date; null when none is stated. */
-function statedDeclaration(exDate: string, options: DeclaredBasisOptions): { amount: string; payDate: string | null } | null {
-  const row = options.currency ? options.declared?.find((declared) => declared.exDate === exDate) : undefined;
+function statedDeclaration(exDate: string, options: DeclaredBasisOptions): { amount: string | null; payDate: string | null } | null {
+  const row = options.declared?.find((declared) => declared.exDate === exDate);
   if (!row) return null;
-  const cash = declaredDividendCash(row, options.currency);
-  return { amount: `${cash.amount}${cash.estimate ? ` (${cash.estimate})` : ""}`, payDate: isoDay(row.payDate) };
+  const cash = options.currency ? declaredDividendCash(row, options.currency) : null;
+  return { amount: cash ? `${cash.amount}${cash.estimate ? ` (${cash.estimate})` : ""}` : null, payDate: isoDay(row.payDate) };
 }
 
 /**
@@ -66,10 +69,11 @@ export function forwardDividendBasis(
   options: DeclaredBasisOptions & { payDate?: string | Date | null } = {},
 ): string {
   const exDate = isoDay(asOf);
-  if (!isDeclared(exDate, options.now ?? new Date())) return exDate ? `${LATEST_DISTRIBUTION}, as of ${exDate}` : LATEST_DISTRIBUTION;
+  if (!isFutureExDate(exDate, options.now ?? new Date())) return exDate ? `${LATEST_DISTRIBUTION}, as of ${exDate}` : LATEST_DISTRIBUTION;
   const stated = statedDeclaration(exDate, options);
   const payDate = stated?.payDate ?? isoDay(options.payDate);
-  return `annualized from the declared ${stated?.amount ?? "distribution"}${payDate ? ` payable ${payDate}` : ""}, ex ${exDate}`;
+  const basis = stated ? `declared ${stated.amount ?? "distribution"}` : options.declared === undefined ? "next distribution" : "forecast distribution";
+  return `annualized from the ${basis}${payDate ? ` payable ${payDate}` : ""}, ex ${exDate}`;
 }
 
 const DAY_MS = 86_400_000;
@@ -281,7 +285,7 @@ export function noCurrentDividend(lapse: DividendLapse): string {
 export function forwardDividendNote(asOf: string | Date | null | undefined, options: DeclaredBasisOptions = {}): string | null {
   const exDate = isoDay(asOf);
   if (!exDate) return null;
-  if (!isDeclared(exDate, options.now ?? new Date())) return `as of ${exDate}`;
+  if (!isFutureExDate(exDate, options.now ?? new Date())) return `as of ${exDate}`;
   const stated = statedDeclaration(exDate, options);
-  return stated ? `declared ${stated.amount}` : "declared";
+  return stated ? (stated.amount ? `declared ${stated.amount}` : "declared") : options.declared === undefined ? "next distribution" : "forecast";
 }

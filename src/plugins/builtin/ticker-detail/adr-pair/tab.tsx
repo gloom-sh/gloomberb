@@ -17,7 +17,7 @@ import {
   adrPairComparison, adrPairFigures, adrPairInputRows, adrPairLegs, adrPairQuotes,
   ahPairFigures, ahPairInputRows, dShareFigures, dShareInputRows, type AdrPairInputRow,
 } from "./model";
-import { useAhPair } from "./ah";
+import { useAhPair, useDirectoryDepositaryPair } from "./ah";
 
 // The price and its time first: a narrow pane keeps them and drops the role.
 const COLUMNS: DataTableColumn[] = [
@@ -39,7 +39,8 @@ function renderCell(row: AdrPairInputRow, column: DataTableColumn): DataTableCel
  */
 export function AdrPairResearchTab({ width, height, focused }: TickerResearchTabProps) {
   const { symbol, ticker, financials } = usePaneTicker();
-  const legs = adrPairLegs(financials, ticker, symbol);
+  const directory = useDirectoryDepositaryPair(symbol, ticker, financials);
+  const legs = adrPairLegs(financials, ticker, symbol, directory.pair);
   // Both legs through the quote path, so each is read alike whichever side the pane is on.
   const ownEntry = useQuoteEntry(ticker?.metadata.ticker ?? symbol, ticker);
   const otherEntry = useQuoteEntry(legs?.otherKey ?? null, null);
@@ -76,7 +77,6 @@ export function AdrPairResearchTab({ width, height, focused }: TickerResearchTab
     if (dComparison && ah) rows = [...rows, ...dShareInputRows(dComparison, ah.quotes, rows.map((row) => row.listing))];
   }
 
-  if (!legs && !ah) return <EmptyState title="No cross-listing pair for this listing." />;
   const pending = (entry: typeof receiptEntry) => !entry || entry.phase === "loading" || entry.phase === "idle";
   const hasShareClassComparison = !!ahComparison || !!dComparison;
   // A leg with a quote is not waiting on its read.
@@ -99,6 +99,8 @@ export function AdrPairResearchTab({ width, height, focused }: TickerResearchTab
       value: { ratio: comparison.ratio, impliedFx: comparison.impliedFx, premiumPercent: comparison.premiumPercent },
     }),
   } : null);
+  if (!legs && !ah) return directory.loading ? <PaneStatusBody subject="cross-listing pair" loading />
+    : <EmptyState title="No cross-listing pair for this listing." />;
   // Each note wraps to the pane's width, less its inset.
   const noteRows = notes.reduce((total, note) => total + Math.ceil(note.length / Math.max(1, width - 2)), 0);
   const tableHeight = Math.max(3, height - statGridRows(stats, width) - noteRows);

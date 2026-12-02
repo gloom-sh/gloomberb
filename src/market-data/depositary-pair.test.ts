@@ -1,9 +1,22 @@
 import { expect, test } from "bun:test";
 import type { Quote } from "../types/financials";
-import { cedearRatioText, compareDepositaryPair, depositaryPairText, listingCedearRatio, listingDepositaryPair, pairPriceInput, pesoImpliedRates, premiumText, type PairPriceInput } from "./depositary-pair";
+import { cedearRatioText, compareDepositaryPair, depositaryPairText, issuerDepositaryPair, listingCedearRatio, listingDepositaryPair, pairPriceInput, pesoImpliedRates, premiumText, type PairPriceInput } from "./depositary-pair";
 import { ahPairOf, ahPairSide, ahSpotFromUsdValues, compareAhPair, compareDSharePair } from "./ah-pair";
 
 const FRI_CLOSE = Date.UTC(2026, 9, 23, 20, 0);
+
+test("an OTC receipt pairs with its Japanese primary, not the OTC ordinary or a different share class", () => {
+  const issuer = { issuer: "example", country: "JP", name: "Example", listings: [
+    { name: "Example", symbol: "9999", exchange: "JPX", primary: true, isin: "JP0000000001" },
+    { name: "Example", symbol: "EXAMF", exchange: "OTC", primary: false },
+    { name: "Example", symbol: "EXMBY", exchange: "OTC", primary: false, depositary: true, sharesPerReceipt: 5, underlyingIsin: "JP0000000002" },
+    { name: "Example", symbol: "EXAMY", exchange: "OTC", primary: false, depositary: true, sharesPerReceipt: 20, underlyingIsin: "JP0000000001" },
+  ] };
+  const pair = { receipt: "EXAMY:OTC", ordinary: ["9999:JPX"], ratio: 20 };
+  expect(issuerDepositaryPair({ ...issuer, requestedSymbol: "9999:JPX" })).toEqual({ pair, receiptSide: false });
+  expect(issuerDepositaryPair({ ...issuer, requestedSymbol: "EXAMY:OTC" })).toEqual({ pair, receiptSide: true });
+  expect(issuerDepositaryPair({ ...issuer, requestedSymbol: "EXAMF:OTC" })).toBeNull();
+});
 
 function quote(fields: Partial<Quote>): Quote {
   return { symbol: "X", price: 1, currency: "USD", change: 0, changePercent: 0, lastUpdated: FRI_CLOSE, ...fields } as Quote;

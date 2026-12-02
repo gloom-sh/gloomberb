@@ -19,7 +19,7 @@ import { staticSeries } from "../../../components/chart/static/series";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
 import type { ChartPanelSpec, ResolvedSeries } from "../../../time-series/types";
 import { blendHex, colors } from "../../../theme/colors";
-import { MISSING_VALUE, distributionAmountsDigits, formatDistributionAmount, formatPercentRaw } from "../../../utils/format";
+import { MISSING_VALUE, formatPercentRaw } from "../../../utils/format";
 import { formatFilingDate } from "../../../utils/datetime-format";
 import { NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
 import { useAsyncResource } from "../../../react/async-resource";
@@ -37,14 +37,13 @@ import { useEventData } from "./event-data";
 import { useEventRowDetail } from "./event-detail";
 import { buildEarningsHeader, buildNextUp, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
 import { INCOMPLETE_DISTRIBUTIONS } from "../../../market-data/fund-actions";
-import { dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsQuarters, epsHeading, quartersEpsBasis, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
+import { dividendYearAmounts, dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsQuarters, epsHeading, quartersEpsBasis, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
 
 type ViewProps = { focused: boolean; width: number; height: number; footerPaneId?: string };
 type EventViewData = ReturnType<typeof useEventData>;
 
 const EARNINGS_PANELS: ChartPanelSpec[] = [{ id: "main" }];
 const DIVIDEND_PANELS = EARNINGS_PANELS;
-const YEAR_TOTAL_DIGITS = 4;
 
 /** A figure of the opening block as the kit's StatGrid takes it. */
 export const toStat = (figure: EventSummaryFigure) => ({
@@ -266,10 +265,7 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
   const coverage = actionsData?.coverage?.dividends;
   const years = useMemo(() => dividendYears(actionsData?.dividends ?? [], today, splitMarks(allRows), coverage),
     [actionsData?.dividends, allRows, coverage, today]);
-  // A year's total to one count of decimals, at most four: a sum needs no more to compare years by.
-  const digits = useMemo(() => Math.min(YEAR_TOTAL_DIGITS,
-    distributionAmountsDigits(years.flatMap((year) => (year.total == null ? [] : [year.total])), currency || "USD")), [currency, years]);
-  const amount = useCallback((value: number) => (currency ? formatDistributionAmount(value, currency, digits) : value.toFixed(digits)), [currency, digits]);
+  const { total: yearTotal, amount } = useMemo(() => dividendYearAmounts(years, currency), [years, currency]);
   const figures = useMemo(() => {
     const exDate = buildNextUp(allRows, { today, fund: true, statedExDate: data.statedExDate }).map(toStat);
     // The latest whole year and the one not over yet; one whose amounts are on different bases has no total to show.
@@ -324,14 +320,14 @@ function EventsDividendsBody({ focused, width, height, footerPaneId = "corporate
   const renderCell = useCallback((year: DividendYear, column: YearColumn): DataTableCell => {
     switch (column.id) {
       case "year": return { text: dividendYearLabel(year), value: year.year, color: colors.textBright, attributes: TextAttributes.BOLD };
-      case "paid": return year.total == null ? { text: "" } : { text: year.total.toFixed(digits), value: year.total, color: colors.text };
+      case "paid": return year.total == null ? { text: "" } : { text: yearTotal(year.total), value: year.total, color: colors.text };
       case "special": return year.special > 0 ? { text: amount(year.special), value: year.special, color: colors.warning } : { text: "" };
       case "payments": return { text: year.payments ? String(year.payments) : "", value: year.payments, color: colors.textDim };
       case "detail": return { text: dividendYearDetail(year), color: colors.textDim };
       case "change": return year.change == null ? { text: "" }
         : { text: formatPercentRaw(year.change * 100), value: year.change * 100, color: year.change > 0 ? colors.positive : year.change < 0 ? colors.negative : colors.textDim };
     }
-  }, [amount, digits]);
+  }, [amount, yearTotal]);
 
   const { createPaneFromTemplate } = usePluginAppActions();
   const openResearchTab = useOpenResearchTab();

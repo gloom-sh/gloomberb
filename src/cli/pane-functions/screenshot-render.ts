@@ -22,7 +22,9 @@ import {
   deriveCaptureReport,
   deriveHeadlessFreshness,
   deriveRenderedFreshness,
-  statusDateEvidence,
+  footerDateText,
+  paneFooterDelay,
+  paneFooterLineVariants,
   type CaptureReport,
   type CaptureStatusLine,
   type ReportFreshness,
@@ -78,7 +80,7 @@ function recordBridgedQuotes(bridge: DesktopPaneShotBridge, onSavedCopy?: (saved
  * is a report that says what its data is (EE's estimates, MDAY's study): the
  * quotes the page loaded beside them do not date them. A pane that declares a
  * status is never dated by the quotes it shows; otherwise those quotes date it,
- * with their delay and where their markets stand. Then the pane's report, as
+ * with their delay and observation dates. Then the pane's report, as
  * `fn` ends; then what the rendered view carries. A function that opens one
  * view of a pane hosting several declares it on its template (DDIS in Fixed
  * Income), so its filings, not the issuer's stock quote, date the capture.
@@ -111,12 +113,10 @@ function shotFreshness(
     && !(declared.status || declared.asOf != null || declared.sources?.length || observed.length > 0);
   const quoted = declared.status || observed.length > 0 || ownStatus
     ? undefined
-    // Quotes across markets name each one's session and open (`LSE opens Mon 08:00 UTC · US Mon 14:30 UTC`), as compare and QM do.
     : quotesFreshness(quotes, { ...declared.source ? { source: declared.source } : {}, datesEachVenue: true }, now, sourceName);
   // The footer such a view keeps says what its note would.
   const { note: _note, noteVariants: _noteVariants, ...unnoted } = declared;
-  // A pane that publishes only a word on its view (HDS's on HELD) leaves the dating to its report, which says it too:
-  // `Source: SEC EDGAR · Tue 30 Jun 2026 · not a live feed (13F filings) · no HELD: ...`.
+  // A pane that publishes a note without dating its view leaves the date to its report.
   const { note, noteVariants, ...dating } = published;
   const noted = note && report && !report.freshness.note && !ownStatus && Object.keys(dating).length === 0 && observed.length === 0
     ? { ...report, freshness: { ...report.freshness, note: note.trim(), ...(noteVariants ? { noteVariants } : {}) } } : null;
@@ -130,7 +130,7 @@ function shotFreshness(
       observed,
     }, now),
   });
-  return ownStatus ? { ...line, ownStatus } : line;
+  return { ...line, variants: paneFooterLineVariants(line.freshness), ...(ownStatus ? { ownStatus: true } : {}) };
 }
 
 /**
@@ -395,8 +395,10 @@ export async function renderDesktopShot({
         freshness = line.freshness;
         // A row whose read failed is marked on the picture, where its figures are missing.
         const unread = unreadRowsNote(shotPayload.unreadRows);
-        return { variants: unread ? line.variants.map((variant) => `${variant} · ${unread}`) : line.variants, dates: line.dates,
-          dateEvidence: statusDateEvidence(line.freshness), ...(line.ownStatus ? { ownStatus: true } : {}) };
+        const date = footerDateText(line.freshness);
+        return { variants: unread ? (line.variants.length ? line.variants.map((variant) => `${variant} · ${unread}`) : [unread]) : line.variants,
+          dates: date ? line.dates : null, dateEvidence: date ? [[date]] : [], delay: paneFooterDelay(line.freshness),
+          ...(line.ownStatus ? { ownStatus: true } : {}) };
       },
     }));
     // A pane that shows another view than asked (a stored close while the chain is closed) covers that view's report.

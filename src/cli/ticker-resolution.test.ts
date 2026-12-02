@@ -14,8 +14,14 @@ import { ListingChoiceError, resolveCliTicker, resolveTickerForCli, resolveTicke
 import { addSymbols, failedReason, failedRow, summarizeSymbolRows, type SymbolRow } from "./symbol-rows";
 import { resetBoardCoins } from "./board-coins";
 import { listLookups, RequestAllowance } from "../tickers/batched-lookups";
+import { resolveCompanyLogoSrc } from "../components/company-logo";
 
 const persistences: AppPersistence[] = [];
+
+test("logo lookups preserve a foreign listing's venue instead of routing through a bare symbol", () => {
+  expect(resolveCompanyLogoSrc({ symbol: "9999", exchange: "JPX" })).toBe(resolveCompanyLogoSrc({ symbol: "9999:JPX" }));
+  expect(resolveCompanyLogoSrc({ symbol: "BA", exchange: "LSE" })).not.toBe(resolveCompanyLogoSrc({ symbol: "BA", exchange: "NYSE" }));
+});
 
 afterEach(() => {
   for (const persistence of persistences.splice(0)) persistence.close();

@@ -1,5 +1,6 @@
 import type { CedearRatio, DepositaryPair, Fundamentals, Quote } from "../types/financials";
-import { canonicalExchange, displayTickerKey, parsePublicTickerKey } from "../utils/exchanges";
+import type { IssuerListings } from "../types/issuer-listings";
+import { canonicalExchange, displayTickerKey, isUsListingExchange, isUsOtcVenue, parsePublicTickerKey } from "../utils/exchanges";
 import { listingSuffixCandidate } from "../sources/listing-symbols";
 import { formatNumber } from "../utils/format";
 import { formatUtcDayTime } from "../utils/utc-time";
@@ -31,6 +32,22 @@ type PairRecords = { quote?: Pick<Quote, "depositaryPair" | "isDepositaryReceipt
 /** The pair a listing's records name: the quote's, else the fundamentals'. */
 export function listingDepositaryPair(records: PairRecords | null | undefined): DepositaryPair | null {
   return readDepositaryPair(records?.quote?.depositaryPair) ?? readDepositaryPair(records?.fundamentals?.depositaryPair);
+}
+
+export function issuerDepositaryPair(issuer: IssuerListings | null | undefined): { pair: DepositaryPair; receiptSide: boolean } | null {
+  if (!issuer?.requestedSymbol) return null;
+  const keyOf = (line: IssuerListings["listings"][number]) => pairListingKey(line.symbol, line.exchange);
+  const requested = displayTickerKey(issuer.requestedSymbol);
+  const own = issuer.listings.find((line) => keyOf(line) === requested || line.symbol === requested);
+  const home = issuer.listings.find((line) => line.primary && !line.depositary);
+  if (!own || !home || (own !== home && !own.depositary)) return null;
+  const matches = (line: IssuerListings["listings"][number]) => !!line.depositary && positiveCount(line.sharesPerReceipt)
+    && (!line.underlyingIsin || !home.isin || line.underlyingIsin === home.isin);
+  const receipt = own.depositary ? own : issuer.listings.find((line) => matches(line) && isUsListingExchange(line.exchange))
+    ?? issuer.listings.find((line) => matches(line) && isUsOtcVenue(line.exchange))
+    ?? issuer.listings.find(matches);
+  if (!receipt || !matches(receipt)) return null;
+  return { pair: { receipt: keyOf(receipt), ratio: receipt.sharesPerReceipt!, ordinary: [keyOf(home)] }, receiptSide: own === receipt };
 }
 
 /** Whether the listing is the pair's receipt rather than one of its home lines. */

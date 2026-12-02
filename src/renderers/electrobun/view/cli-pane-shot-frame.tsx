@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { FloatingPaneWrapper } from "../../../components/layout/floating-pane";
 import { CaptureDatesDataContext, PaneCaptureContext } from "../../../components/layout/pane/capture-status";
 import { PaneFooterProvider, datesPaneData, hasPaneFooterContent, type PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { noteLineParts } from "../../../components/layout/pane/footer/model";
+import { delayedFooterSegment, noteLineParts } from "../../../components/layout/pane/footer/model";
 import { resolvePaneBodyFrame } from "../../../components/layout/pane/sizing";
 import { Prose } from "../../../components/ui/prose";
 import { bottomEdgeCuts } from "../../../cli/scroll-truncation";
@@ -50,6 +50,7 @@ async function fitShotNotes(wraps: boolean, setLines: (lines: number) => Promise
 
 /** What a capture's status line dates (`CaptureStatusLine`): the pane's own data, the quotes on screen, or neither. */
 type ShotLineDates = "data" | "quotes" | null;
+type ShotDelay = { detail: string; delay?: string };
 
 declare global {
   interface Window {
@@ -63,7 +64,7 @@ declare global {
      * whole beside the line. With no variants the pane has nothing to date:
      * the footer row is given back to the body and the text shown is empty.
      */
-    __GLOOM_CLI_SHOT_FIT_STATUS__?: (variants: string[], options?: { dates?: ShotLineDates; ownStatus?: boolean }) => Promise<string>;
+    __GLOOM_CLI_SHOT_FIT_STATUS__?: (variants: string[], options?: { dates?: ShotLineDates; delay?: ShotDelay | null; ownStatus?: boolean }) => Promise<string>;
   }
 }
 
@@ -96,6 +97,7 @@ interface ShotStatusLineState {
   crowded: boolean;
   /** The view dates its data in its own footer, which the capture keeps. */
   ownStatus: boolean;
+  delay: ShotDelay | null;
 }
 
 function useShotStatusLine(enabled: boolean, hasAsOf: () => boolean, fitNotes: () => Promise<void>): ShotStatusLineState {
@@ -103,12 +105,14 @@ function useShotStatusLine(enabled: boolean, hasAsOf: () => boolean, fitNotes: (
   const [dates, setDates] = useState<ShotLineDates>(null);
   const [crowded, setCrowded] = useState(false);
   const [ownStatus, setOwnStatus] = useState(false);
+  const [delay, setDelay] = useState<ShotDelay | null>(null);
   useEffect(() => {
     if (!enabled) return;
     // What the line says goes before it is fitted, so the line gets its room.
     window.__GLOOM_CLI_SHOT_FIT_STATUS__ = async (variants, options) => {
       setDates(options?.dates ?? null);
       setOwnStatus(options?.ownStatus === true);
+      setDelay(options?.delay ?? null);
       setCrowded(false);
       if (variants.length === 0) {
         setText(null);
@@ -135,7 +139,7 @@ function useShotStatusLine(enabled: boolean, hasAsOf: () => boolean, fitNotes: (
       delete window.__GLOOM_CLI_SHOT_FIT_STATUS__;
     };
   }, [enabled, fitNotes, hasAsOf]);
-  return { text, dates, crowded, ownStatus };
+  return { text, dates, crowded, ownStatus, delay };
 }
 
 /**
@@ -170,7 +174,7 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
     // The note box is measured after it draws, and the body resized after that.
     await nextFrames(4);
   }), []);
-  const { text: statusText, dates, crowded, ownStatus } = useShotStatusLine(statusLine, hasAsOf, fitNotes);
+  const { text: statusText, dates, crowded, ownStatus, delay } = useShotStatusLine(statusLine, hasAsOf, fitNotes);
   const datesData = statusLine && dates === "data";
   const palette = useThemeColors();
   const [noteHeight, setNoteHeight] = useState(0);
@@ -190,7 +194,8 @@ export function PaneShotFrame({ paneId, title, width, height, preserveStatus = f
     const info = registeredFooter.info.filter((segment) => segment.icon !== "warning"
       && (preserveStatus || ownStatus || segment.capture)
       && !(datesPaneData(segment) && (datesData || crowded))
-      && !(segment.quoteStatus && statusLine && dates !== null));
+      && !(segment.quoteStatus && statusLine && (dates !== null || (delay && segment.icon === "clock"))));
+    if (delay && !info.some((segment) => segment.icon === "clock")) info.push(delayedFooterSegment({ id: "shot-delay", ...delay }));
     shownAsOf.current = info.some(datesPaneData);
     // The note box's inset takes a cell each side.
     const noteWidth = Math.max(8, width - 2);

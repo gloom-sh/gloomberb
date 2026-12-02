@@ -35,7 +35,8 @@ import { quoteVolumeCurrency, reportedQuoteVolume } from "../../../../market-dat
 import { formatChartLegendValue } from "../../../../components/chart/composite/format";
 import type { OverviewFunctionLink, PositionTableRow, StatField } from "./types";
 import type { OverviewDividendState } from "./dividend";
-import { lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
+import { forwardDividendNote, lapseValue, UNEVEN_REGULAR_PAYMENTS } from "../../../../utils/forward-dividend";
+import { readDividendDeclarations } from "../../../../utils/declared-dividends";
 import { getPortfolioPositionMetrics, getPortfolioQuoteDisplay, resolvePortfolioMarketValue, resolvePortfolioPositionPnl, portfolioPnlPercent, signedPositionDirection } from "../../../../portfolio/position-metrics";
 import { withPurchaseDateCostFx, type PurchaseDateCostFx } from "../../../../portfolio/cost-fx";
 import { resolvePortfolioTotalsCurrency } from "../../../../portfolio/totals-currency";
@@ -452,10 +453,19 @@ export function buildOverviewStats({
   const exDividendDate = lapse?.lastPaid ?? fundamentals?.exDividendDate;
   if (exDividendDate && ISO_DATE.test(exDividendDate)) {
     const days = today ? daysUntil(exDividendDate, today) : -1;
+    const now = today ? new Date(`${today}T00:00:00Z`) : undefined;
+    const next = days > 0 && !lapse ? forwardDividendNote(exDividendDate, {
+      now, declared: readDividendDeclarations(dividend?.actions, now), currency: dividend?.actions?.currency,
+    }) : null;
+    const short = next?.startsWith("declared ") ? "declared" : next;
     stats.push({
       label: lapse ? (lapse.historyEnds ? "Last Ex" : "Last Paid") : "Ex-Dividend",
       value: calendarDate(exDividendDate, today ?? exDividendDate),
-      detail: days >= 0 ? daysAhead(days) : undefined,
+      detail: days < 0 ? undefined : [
+        ...(next ? daysAhead(days, next) : []),
+        ...(short && short !== next ? daysAhead(days, short) : []),
+        ...daysAhead(days),
+      ],
       link: DIVIDENDS,
     });
   }

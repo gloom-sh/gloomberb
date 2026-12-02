@@ -59,3 +59,8 @@ export function declaredDividends(
       ...row.cashEstimate ? { cashEstimate: row.cashEstimate } : {}, ...source ? { source } : {} }];
   }).sort((left, right) => left.exDate.localeCompare(right.exDate));
 }
+
+/** An omitted or stale declaration list cannot establish that an upcoming distribution is only a forecast. */
+export function readDividendDeclarations(actions: CorporateActionsData | null | undefined, now?: Date): DeclaredDividendAction[] | undefined {
+  return actions?.stale !== true && Array.isArray(actions?.declaredDividends) ? declaredDividends(actions, now) : undefined;
+}

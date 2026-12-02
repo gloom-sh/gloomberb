@@ -36,6 +36,7 @@ export function resolveCompanyLogoSrc(input: {
 /** What a row's logo stands for: a company's listing or a coin. */
 export interface CompanyLogoSubject {
   symbol: string;
+  exchange?: string;
   /** `CRYPTO` draws the coin's logo; any other listing but cash and contracts, the company's. */
   assetCategory?: string;
   /** Its initial stands in while there is no logo; the symbol's without a name. */
@@ -47,9 +48,9 @@ export interface CompanyLogoSubject {
  * web: the logo Gloom Cloud serves for its ticker, and its initial on the
  * same tile when there is none, so a missing logo moves nothing.
  */
-export function CompanyLogoMark({ symbol, assetCategory, name, size }: CompanyLogoSubject & Pick<LogoMarkProps, "size">) {
+export function CompanyLogoMark({ symbol, assetCategory, exchange, name, size }: CompanyLogoSubject & Pick<LogoMarkProps, "size">) {
   return createElement(LogoMark, {
-    src: resolveCompanyLogoSrc({ symbol, assetCategory }),
+    src: resolveCompanyLogoSrc({ symbol, assetCategory, exchange }),
     name: name?.trim() || symbol,
     size,
     plate: true,
@@ -65,7 +66,7 @@ export function withCompanyLogo(cell: DataTableCell, subject: CompanyLogoSubject
   if (!desktop || !subject?.symbol) return cell;
   return {
     ...cell,
-    leading: createElement(CompanyLogoMark, { symbol: subject.symbol, assetCategory: subject.assetCategory, name: subject.name ?? cell.text }),
+    leading: createElement(CompanyLogoMark, { ...subject, name: subject.name ?? cell.text }),
   };
 }
 

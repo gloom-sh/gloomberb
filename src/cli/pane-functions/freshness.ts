@@ -1484,7 +1484,7 @@ function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
  * period whatever the day. Rarer dates (a release, a bar, a period to date)
  * read as the report says them.
  */
-function footerDateText(freshness: ReportFreshness): string | null {
+export function footerDateText(freshness: ReportFreshness): string | null {
   const { asOf, retrievedAt } = freshness;
   if (!asOf) return null;
   const period = freshness.periodicity;
@@ -1503,7 +1503,8 @@ function footerDateText(freshness: ReportFreshness): string | null {
   const day = (freshness.asOfClose ?? iso).slice(0, 10);
   if (onRetrievalDay(day, retrievedAt)) return null;
   if (datesObservation(freshness) && freshness.observation) return `${freshness.observation} ${asOf.slice(0, 10)}`;
-  const rarer = freshness.venueSessions?.length || freshness.referencePeriod || freshness.periodToDate || freshness.asOfLastPrint
+  if (freshness.venueSessions?.length) return observedDayText(day, retrievedAt);
+  const rarer = freshness.referencePeriod || freshness.periodToDate || freshness.asOfLastPrint
     || freshness.barStampedAfterClose || freshness.barMinutes || freshness.asOfTradeDate;
   if (rarer) return asOfText(freshness, true, false, true);
   const label = freshness.asOfLabel ? `${freshness.asOfLabel} ` : "";
@@ -1596,23 +1597,6 @@ function statusLineVariants(freshness: ReportFreshness, { source = false }: { so
   const sourced = [...new Set(variants.map((detail) => [`Source: ${freshness.source}`, ...statusLineParts(freshness, detail)].join(" · ")))];
   const floor = sourced.at(-1)!.length;
   return [...sourced, ...lines.filter((line) => line.length < floor)];
-}
-
-export function statusDateEvidence(freshness: ReportFreshness): string[][] {
-  if (!freshness.asOf) return [];
-  if (freshness.sources?.length) return [
-    sourcesAsOfParts(freshness, freshness.sources, false),
-    sourcesAsOfParts(freshness, freshness.sources, true),
-  ];
-  return [
-    [asOfText(freshness, true, false)],
-    [asOfText(freshness, true, false, true)],
-    // The compact forms a narrow line keeps (`Mon 30 Nov 2026 close`, `30 Nov 2026 close`).
-    [asOfText(freshness, true, false, false, "compact")],
-    [asOfText(freshness, true, false, false, "tight")],
-    [formatUtcTime(freshness.asOf)],
-    [narrowestAsOf(freshness, freshness.asOf)],
-  ];
 }
 
 /**

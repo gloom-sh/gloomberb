@@ -16,7 +16,7 @@ import {
   type ListingVenue,
 } from "../tickers/listing-venues";
 import { findUsListingOfCompany, type UsListing } from "../tickers/us-listing";
-import { listingDepositaryPair } from "../market-data/depositary-pair";
+import { issuerDepositaryPair, listingDepositaryPair } from "../market-data/depositary-pair";
 import {
   findListingOfCompanyName, isCompanyNameInput, marksAnotherListing, readTerminalCodeArg, serviceMarkedListing, serviceMarkedOtherListing, serviceRenamedLine, type CompanyNameListing,
 } from "../tickers/company-name-listing";
@@ -871,8 +871,18 @@ async function usListingOfCompany(
   if (!listing.exchange || isUsListingExchange(listing.exchange)) return { line: null, otc: null };
   const receipt = await depositaryReceiptLine(quote, deps);
   if (receipt && (otc || receipt.exchange !== "OTC")) return { line: receipt, otc: null };
-  const searched = await findUsListingOfCompany(deps.dataProvider, company, { otc });
-  return { line: searched, otc: searched ? null : receipt };
+  const directory = await deps.dataProvider.getIssuerListings?.(listing.symbol, listing.exchange, { related: true })
+    .catch(logFailure("cli.listing-arg", "Read the company's listings failed", null));
+  const pair = issuerDepositaryPair(directory);
+  const known = pair && !pair.receiptSide ? parsePublicTickerKey(pair.pair.receipt) : null;
+  if (known?.exchange && (isUsListingExchange(known.exchange) || isUsOtcVenue(known.exchange))) {
+    const line = { ...known, exchange: known.exchange, name: company || directory!.name };
+    if (isUsListingExchange(line.exchange) || otc) return { line, otc: null };
+    return { line: null, otc: line };
+  }
+  const searched = await findUsListingOfCompany(deps.dataProvider, company, { otc: true });
+  if (searched && (otc || !isUsOtcVenue(searched.exchange))) return { line: searched, otc: null };
+  return { line: null, otc: receipt ?? searched };
 }
 
 /**
