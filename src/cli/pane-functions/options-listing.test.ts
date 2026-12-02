@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { ivHistoryModule } from "../../plugins/builtin/iv-history";
 import { optionsModule } from "../../plugins/builtin/options";
 import { optionsPositioningModule } from "../../plugins/builtin/options-positioning";
+import { optionsPositioningHeadless } from "../../plugins/builtin/options-positioning/headless";
 import { optionsScenarioModule } from "../../plugins/builtin/options-scenario";
 import { realizedVolModule } from "../../plugins/builtin/realized-vol";
 import { realizedVolHeadless } from "../../plugins/builtin/realized-vol/headless";
@@ -32,6 +33,8 @@ import type { MarketContext } from "../types";
 import type { PaneFunctionCatalog } from "./catalog";
 import { parsePaneFunctionArgs } from "./options";
 import { applyListingArgument } from "./resolver";
+import { deriveHeadlessFreshness } from "./freshness";
+import { reportCoverage, reportGaps } from "./headless";
 
 const modules = [ivHistoryModule, optionsModule, optionsPositioningModule, optionsScenarioModule, realizedVolModule, shortInterestModule, volSurfaceModule];
 const panes = modules.flatMap((plugin) => plugin.panes ?? []);
@@ -145,6 +148,36 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   expect(optionsListingAbroad(sti, null)).toBe("SGX");
   expect(optionsTabOffer(sti, { abroad: true, answer: "unknown" })).toBe(false);
   expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "^MXEF"]);
+});
+
+test("GEX reports missing expiry coverage and provider errors without calling a full read incomplete", async () => {
+  const definition = optionsPositioningHeadless("gex");
+  const args = headlessArgs();
+  const expiry = "2026-12-18";
+  const missingExpiry = "2026-12-11";
+  const openInterest = {
+    oiDate: "2026-11-30", previousOiDate: null, spot: 100, delayed: false, warnings: [], strikes: [],
+    expiries: [expiry, missingExpiry].map((date) => ({ date, days: 16, callOI: 100, putOI: 80, putCallRatio: 0.8, maxPain: 100 })),
+  };
+  const gamma = {
+    expiry: null, expiries: [expiry], missing: [missingExpiry], total: { calls: 100, puts: 80, net: 20 }, band: null,
+    strikes: [{ strike: 100, calls: 100, puts: 80, net: 20 }], warnings: [],
+  };
+  for (const [resultGamma, gap] of [
+    [{ ...gamma, expiries: [expiry, missingExpiry], missing: [] }, null],
+    [gamma, "No volatility for 1 of 2 expiries; left out of gamma"],
+    [new Error("Source timed out"), "Dealer gamma: Source timed out"],
+  ] as const) {
+    const ctx = headlessContext();
+    Object.assign(ctx.apiClient, { optionsPositioning: async (path: string) => {
+      if (path.startsWith("open-interest?")) return openInterest;
+      if (resultGamma instanceof Error) throw resultGamma;
+      return resultGamma;
+    } });
+    const result = await definition.load(args, ctx);
+    expect(reportCoverage({ definition, args, result }).complete).toBe(gap === null);
+    expect(reportGaps({ definition, args, result }, deriveHeadlessFreshness(definition, result))).toBe(gap);
+  }
 });
 
 test.each(["HVT", "HVG"])("%s still shows foreign HV and only skips the IV request", async (code) => {

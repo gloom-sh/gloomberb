@@ -13,7 +13,7 @@ import { pluginDirectory, pluginInstallRef, pluginLaneEnv, planPlugins, type Fun
 
 const READ_ONLY = new Set(`adverse-events analyst-research apps attention-trending awards backtest buildout buildout-company
  catalysts ccass-market central-bank-rates chart-composer comment-letters commodities-energy company-kpis congress-trades corporate-actions
- correlation cpi crypto-board crypto-etf-flows csp-screen custom-view data-catalog dividend-yield earnings-calendar earnings-calls
+ correlation cpi crypto-board crypto-etf-flows csp-screen custom-view data-catalog disclosures dividend-yield earnings-calendar earnings-calls
  earnings-estimates earnings-ripple econ-calendar econ-statistics equity-dilution equity-screener estimate-revisions executives exposure fear-greed
  filing-events financial-analysis fixed-income fx-matrix gpu company-guidance hiring historical-prices holders insider ipo-calendar
  iv-history iv-screen jobs kelly-sizer litigation macro-day market-halts market-heatmap market-movers market-valuation members mna
@@ -56,6 +56,7 @@ const MOST_VIEW_SPEC = JSON.stringify({ version: 1, source: { kind: "inline", pa
   projection: { columns: ["symbol", "name", "price", "changePercent", "volume"], limit: 20 } });
 const REVIEWED_INPUTS: Record<string, string[]> = {
   "data-catalog": ["fed", "funds"],
+  disclosures: ["JP"],
   // One X search a run.
   "twitter-feed": ["$NVDA"],
   "custom-view": [MOST_VIEW_SPEC],
@@ -202,6 +203,8 @@ export interface Assessment {
   visibleText: string;
   reasonCodes: string[];
   blankColumns: string[];
+  cutColumns: string[];
+  clippedCells: boolean;
 }
 
 function candidateCodes(text: string, symbols?: readonly string[]): string[] {
@@ -219,7 +222,7 @@ function candidateCodes(text: string, symbols?: readonly string[]): string[] {
  * in that text (`EVP_EncodeBlock()` in an HN title) is the text, not a status
  * code. Their state and error markers are still read for codes.
  */
-const PROSE_TOKENS = new Set(["HN", "x-feed"]);
+const PROSE_TOKENS = new Set(["DISC", "HN", "x-feed"]);
 
 export const REVIEWED_EMPTY: Record<string, ["no-coverage" | "expected-empty" | "unsupported" | "market-closed", RegExp]> = {
   APPS: ["no-coverage", /^\S+ has no mapped apps in the observed App Store and Google Play charts\.$/],
@@ -240,7 +243,7 @@ export const REVIEWED_EMPTY: Record<string, ["no-coverage" | "expected-empty" | 
   JOBS: ["no-coverage", /^No careers system found for \S+\. Gloom reads companies' own careers systems\. This one either has none we can read or lists roles only on third-party job boards\.$/],
   LITI: ["no-coverage", /^No cases linked to \S+\. US court dockets are not collected yet, so only agency and regulator actions show\.$/],
   MA: ["expected-empty", /^No deals involving \S+\.$/],
-  RIPL: ["expected-empty", /^None of the \d+ disclosed (?:customers and suppliers|customer or supplier) of \S+ reports from \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2} \(the next \d+ days\)\.$/],
+  RIPL: ["no-coverage", /^No listed customer, supplier or partner of .+ is on record\.$/],
   RISK: ["no-coverage", /^No 10-K risk factors on file for \S+\.$/],
   SEG: ["no-coverage", /^No revenue breakdown\. This company's filings do not split revenue by product, segment or region\.$/],
   TBOC: ["no-coverage", /^(?:No relationships in TheBuildout yet|\S+ is not in TheBuildout)\.$/],
@@ -256,6 +259,7 @@ export const EXPECTED_EMPTY: Record<string, RegExp> = {
   ERN: /^No reports on the calendar /m,
   // A company nobody had asked about: the server looks for its careers system, the pane fills in when it is read.
   JOBS: /^Looking for \S+'s careers system\./m,
+  RIPL: /^No (?:customer, supplier or partner of|company two hops from) .+ reports in the next \d+ days\.$/m,
 };
 
 /**
@@ -278,7 +282,7 @@ function emptyCompanyCalendar(evidence: Record<string, unknown>, symbol: string)
 }
 
 export function assessCapture(result: CommandResult, token: string): Assessment {
-  const base = { reason: null, states: [], stateText: {}, visibleText: "", reasonCodes: [], blankColumns: [] };
+  const base = { reason: null, states: [], stateText: {}, visibleText: "", reasonCodes: [], blankColumns: [], cutColumns: [], clippedCells: false };
   if (result.timedOut) return { ...base, status: "timeout", reason: "Capture exceeded its time limit" };
   let envelope: unknown;
   const fromStderr = !result.stdout.trim() && result.exitCode !== 0;
@@ -297,7 +301,7 @@ export function assessCapture(result: CommandResult, token: string): Assessment 
     || typeof data.usable !== "boolean" || typeof data.complete !== "boolean" || typeof data.empty !== "boolean"
     || typeof data.rowCount !== "number" || typeof rendered.visibleText !== "string"
     || ["errorStateDetected", "emptyStateDetected", "loadingStateDetected"].some((key) => typeof rendered[key] !== "boolean")
-    || (data.blankColumns !== undefined && !strings(data.blankColumns))
+    || [data.blankColumns, data.cutColumns].some((columns) => columns !== undefined && !strings(columns))
     || (data.symbols !== undefined && !strings(data.symbols))
     || ["emptyStateText", "errorStateMarkers", "emptyStateMarkers", "truncationReasons"].some((key) => rendered[key] !== undefined && !strings(rendered[key]))
     || (rendered.stateText !== undefined && (!isRecord(rendered.stateText)
@@ -318,11 +322,13 @@ export function assessCapture(result: CommandResult, token: string): Assessment 
   const reasonCodes = [...new Set([...PROSE_TOKENS.has(token) ? [] : candidateCodes(render.visibleText, shot.symbols ?? []),
     ...candidateCodes([...diagnostics, ...markers].join("\n"))])];
   const blankColumns = shot.blankColumns ?? [];
+  const cutColumns = shot.cutColumns ?? [];
+  const clippedCells = render.truncationReasons?.includes("one or more cells are visibly clipped") ?? false;
   const hasError = render.errorStateDetected || !!stateText.error?.length || !!render.errorStateMarkers?.length;
   const hasEmpty = render.emptyStateDetected || shot.empty || !!stateText.empty?.length || !!render.emptyStateText?.length || !!render.emptyStateMarkers?.length;
   const states = [hasError ? "error" : "", hasEmpty ? "empty" : "",
     render.loadingStateDetected ? "loading" : "", render.accessGate ? `access:${render.accessGate}` : ""].filter(Boolean);
-  const evidence = { reason, states, stateText, visibleText: render.visibleText, reasonCodes, blankColumns };
+  const evidence = { reason, states, stateText, visibleText: render.visibleText, reasonCodes, blankColumns, cutColumns, clippedCells };
   const negativeFcfText = "reverse DCF unavailable. Free cash flow over the last twelve months is negative, so no growth rate prices it.";
   const negativeFcf = token === "RDCF" && !shot.usable && shot.empty && shot.rowCount === 0
     && stateText.error?.join(" ") === negativeFcfText && render.emptyStateText?.join(" ") === negativeFcfText
@@ -364,7 +370,6 @@ export function assessCapture(result: CommandResult, token: string): Assessment 
     const texts = [stateText.empty, render.emptyStateText, render.emptyStateMarkers].filter((lines) => lines?.length).map((lines) => lines!.join(" ").replace(/\s+/g, " ").trim());
     if (!expected && reviewed && texts.length && texts.every((text) => reviewed[1].test(text))) expected = reviewed[0];
     if (!expected && pending && texts.length && texts.every((text) => pending.test(text))) expected = "pending";
-    if (!expected && token === "RIPL" && texts.length && texts.every((text) => /^No US-listed customer or supplier with a share of revenue is disclosed for \S+, so no report date was looked up from \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2} \(the next \d+ days\)\.$/.test(text))) expected = "no-coverage";
     if (!expected && (/\bno (?:analyst |estimate |ratings? )?coverage\b|\bnot covered\b/i.test(said)
       || (token === "ANR" && /\bsource lists them mainly for North American listings\b/.test(said)))) {
       expected = "no-coverage";
@@ -692,12 +697,18 @@ async function main(signal: AbortSignal) {
       result.blankColumns?.length ? `blank columns: ${result.blankColumns.join(", ")}` : ""].filter(Boolean).join(" | ");
     return { status: result.status, text: `${result.id}: ${result.status} — ${evidence}` };
   });
+  const clipping = ordered.flatMap((result) => {
+    const warnings = [result.cutColumns?.length ? `cut columns: ${result.cutColumns.join(", ")}` : "", result.clippedCells ? "visibly clipped cells" : ""].filter(Boolean);
+    return warnings.length ? [`${result.id} (${result.status}): ${warnings.join("; ")}`] : [];
+  });
   await writeFile(join(out, "results.md"), [`# Rendered pane data sweep`, "", total, ...(stopped ? [`Fatal: ${stopped}`] : []), "",
     ...plugins.map((plugin) => `- Plugin ${plugin.repo} at ${plugin.commit ?? "no commit"}${plugin.error ? `: ${plugin.error}` : ""}`),
-    ...findings.map((finding) => `- ${finding.text.replaceAll("\n", " ")}`)].join("\n"));
+    ...findings.map((finding) => `- ${finding.text.replaceAll("\n", " ")}`),
+    ...(clipping.length ? ["", "## Clipping warnings", ...clipping.map((warning) => `- ${warning.replaceAll("\n", " ")}`)] : [])].join("\n"));
   console.log(total);
   if (stopped) console.error(`FATAL: ${stopped}`);
   for (const finding of findings) if (finding.status !== "skipped" && finding.status !== "excluded") console.log(finding.text);
+  for (const warning of clipping) console.log(`Clipping warning: ${warning}`);
   if (stopped || ordered.some((result) => result.evidenceError || ["failure", "timeout", "invalid-output", "command-error", "missing"].includes(result.status))) process.exitCode = 1;
 }
 

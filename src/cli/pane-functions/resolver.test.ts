@@ -1,5 +1,6 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
+import { THEME_PERIODS } from "../../api-client/themes";
 import { getLoadablePlugins } from "../../plugins/catalog";
 import { centralBankRatesModule } from "../../plugins/builtin/central-bank-rates";
 import { futuresCurveModule } from "../../plugins/builtin/futures-curve";
@@ -13,6 +14,7 @@ import { earningsCallsHeadless } from "../../plugins/builtin/earnings-calls/head
 import { ipoCalendarPlugin } from "../../plugins/builtin/ipo-calendar";
 import { openFdaPlugin } from "../../plugins/builtin/openfda";
 import { ratePathModule } from "../../plugins/builtin/rate-path";
+import { themesHeadless } from "../../plugins/builtin/themes/headless";
 import { marketMoversModule } from "../../plugins/builtin/market-movers";
 import { buildSessionMoverColumns, renderSessionMoverCell } from "../../plugins/builtin/market-movers/session-table";
 import type { CloudSessionMoverItem } from "../../api-client/market-movers";
@@ -27,6 +29,8 @@ import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { assessPaneScreenshot } from "./screenshot-assessment";
+import { deriveHeadlessFreshness } from "./freshness";
+import { reportCoverage, reportGaps } from "./headless";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
 import { appCommandPointer } from "../known-gaps";
 import { createMovedSymbolsProvider } from "../../test-support/moved-symbols";
@@ -112,6 +116,63 @@ test.each([
   }, "", "most.png");
   expect(shot.usable).toBe(usable);
   expect(shot.unusableReason).toBe(usable ? null : "The RVOL column is blank in every row.");
+});
+
+test.each([
+  ["verified and shown", "+20.00%", "+20.00%", "1.00", true],
+  ["verified but missing", "+20.00%", "—", "1.00", false],
+  ["verified but omitted", "+20.00%", null, "1.00", false],
+  ["verified but wrong", "+20.00%", "+25.00%", "1.00", false],
+  ["verified non-meaningful", "N/M", "N/M", "-1.00", true],
+  ["not comparable", null, "—", "1.00", true],
+  ["no consensus", null, "—", null, true],
+] as const)("strict EVT quarter comparison: %s", async (_case, expected, surprise, estimate, usable) => {
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map(researchModule.panes!.map((entry) => [entry.id, entry])),
+    paneTemplates: new Map(researchModule.paneTemplates!.map((entry) => [entry.id, entry])),
+    destroy: () => {},
+  };
+  const resolved = await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["EVT", "DWSN"]), { command: "shot" });
+  const key = "earn:2026-02-13";
+  const shot = assessPaneScreenshot(resolved, {
+    config: context.config, paneId: resolved.instance.instanceId, widthCells: 80, heightCells: 24, widthPx: 720, heightPx: 480,
+    tickers: [], financials: [], intradayHistories: [], optionsChains: [], valuationSeries: [], statSeries: [], paneState: {},
+  }, {
+    visibleText: `DWSN Q4 FY2025 1.20 ${estimate ?? "no consensus"} ${surprise ?? ""}`,
+    rows: [{ tableIndex: 0, rowIndex: 0, key, selected: false, cells: [
+      { columnId: "period", columnLabel: "QUARTER", text: "Q4 FY2025" },
+      { columnId: "eps", columnLabel: "EPS", text: "1.20" },
+      { columnId: "estimate", columnLabel: "EST", text: estimate ?? "—", ...(estimate == null ? { mayBeBlank: true } : {}) },
+      ...(surprise == null ? [] : [{ columnId: "surprise", columnLabel: "SURPRISE", text: surprise, ...(expected == null ? { mayBeBlank: true as const } : {}) }]),
+    ] }],
+    semanticUi: [{ id: "comparisons", role: "earnings-quarter-comparisons", actions: [], metadata: { surprises: expected == null ? {} : { [key]: expected } } }],
+    truncated: false, truncationReasons: [], loadingStateDetected: false,
+    errorStateDetected: false, errorStateMarkers: [], emptyStateDetected: false, emptyStateMarkers: [],
+  }, "DWSN", "evt.png");
+  expect(shot.usable).toBe(usable);
+  expect(shot.semanticMismatch).toBe(!usable);
+});
+
+test("THEM explains a partial basket without treating its published return as missing", async () => {
+  const definition = themesHeadless;
+  const asOf = "2026-12-02T15:00:00Z";
+  const args = { rawArgument: "", argument: null, options: {}, symbols: [] };
+  for (const covered of [7, 8]) {
+    const aggregate = { value: 2, covered: 8, total: 8 };
+    const result = await definition.load(args, {
+      config: context.config, marketData: createTestDataProvider(), signal: new AbortController().signal,
+      apiClient: { getCloudThemes: async () => ({ asOf, snapshotId: "fixture", stale: false, themes: [{
+        id: "example", name: "Example", description: "Fixture", keywords: [], memberCount: 8, present: 8, stale: false,
+        returns: { ...Object.fromEntries(THEME_PERIODS.map((period) => [period, aggregate])), changePercent: { ...aggregate, covered } },
+        breadth: aggregate, best: null, worst: null,
+      }] }) } as Parameters<typeof definition.load>[1]["apiClient"],
+    });
+    const loaded = { definition, args, result };
+    expect(reportCoverage(loaded).complete).toBe(covered === 8);
+    const gap = reportGaps(loaded, deriveHeadlessFreshness(definition, result, Date.parse(asOf)));
+    if (covered === 7) expect(gap).toContain("7 of 8 members");
+    else expect(gap).toBeNull();
+  }
 });
 
 test("--section picks a report table, unless the function has a section option of its own", async () => {

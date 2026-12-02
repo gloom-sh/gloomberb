@@ -23,6 +23,7 @@ import { MISSING_VALUE, distributionAmountsDigits, formatDistributionAmount, for
 import { formatFilingDate } from "../../../utils/datetime-format";
 import { NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
 import { useAsyncResource } from "../../../react/async-resource";
+import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { usePluginAppActions, usePluginPaneState } from "../../runtime";
 import { useOpenResearchTab } from "../ticker-detail/research-tab-navigation";
 import { SignInWall } from "../cloud/auth-actions";
@@ -149,6 +150,12 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   const [openRowId, setOpenRowId] = usePluginPaneState<string | null>("openRowId", null);
   const openQuarter = openRowId ? quarters.find((quarter) => quarter.rowId === openRowId) ?? null : null;
   const openRow = openQuarter ? allRows.find((row) => row.id === openQuarter.rowId) ?? null : null;
+  useRemoteUiNode(!openRow && quarters.length ? {
+    role: "earnings-quarter-comparisons",
+    getMetadata: () => ({ surprises: Object.fromEntries(quarters.flatMap((quarter) => quarter.surpriseNotMeaningful
+      ? [[quarter.id, NOT_MEANINGFUL_TEXT]]
+      : quarter.surprisePercent == null ? [] : [[quarter.id, formatPercentRaw(quarter.surprisePercent)]])) }),
+  } : null);
   const detail = useEventRowDetail(openRow, { symbol, exchange, ticker, width });
   // A row no listed quarter is drawn from (a dividend a layout saved open, a report older than the list) closes
   // once the rows are in, not while they load.
@@ -184,7 +191,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
         if (quarter.surpriseNotMeaningful) return { text: NOT_MEANINGFUL_TEXT, color: colors.textDim };
         const surprise = quarter.surprisePercent;
         return { text: surprise == null ? MISSING_VALUE : formatPercentRaw(surprise), ...(surprise != null ? { value: surprise } : {}),
-          mayBeBlank: quarter.withoutConsensus,
+          mayBeBlank: surprise == null,
           color: surprise == null ? colors.textDim : surprise > 0 ? colors.positive : surprise < 0 ? colors.negative : colors.textDim };
       }
       case "revenue": return { text: quarter.upcoming ? "" : metric(quarter.revenue, quarter.revenueCurrency, revenueUnit, "revenue"), ...(quarter.revenue != null ? { value: quarter.revenue } : {}), color: colors.text };
