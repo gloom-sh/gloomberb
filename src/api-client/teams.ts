@@ -12,7 +12,6 @@ import type {
   TeamSentInvitation,
   TeamSummary,
   TeamUpdatedEvent,
-  TeamUsernameInvitation,
 } from "./types";
 import type { CloudApiRequest } from "./request";
 type TeamNotificationListener = (notification: TeamNotification) => void;
@@ -56,19 +55,6 @@ export class CloudTeamsApi {
       `/teams/${encodeURIComponent(teamId)}/activity`,
     );
     return body.items;
-  }
-
-  async inviteTeamMemberByUsername(
-    teamId: string,
-    username: string,
-  ): Promise<TeamUsernameInvitation> {
-    return this.options.request<TeamUsernameInvitation>(
-      `/teams/${encodeURIComponent(teamId)}/invitations`,
-      {
-        method: "POST",
-        body: JSON.stringify({ username }),
-      },
-    );
   }
 
   async listTeamInviteLinks(teamId: string): Promise<TeamInviteLink[]> {

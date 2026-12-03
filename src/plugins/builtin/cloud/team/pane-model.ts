@@ -14,6 +14,7 @@ import {
   teamChannelId,
 } from "../../../../team/model";
 import type { TeamPaneSection } from "../../../../team/pane-request";
+import { formatWeekdayDay } from "../../../../utils/datetime-format";
 
 /** In the order the number keys pick them: 1 is the feed, where the pane opens. */
 export const TEAM_PANE_SECTIONS: readonly { value: TeamPaneSection; label: string }[] = [
@@ -50,6 +51,24 @@ export function teamActivityTarget(teamId: string, item: TeamActivityItem): Team
     default:
       return null;
   }
+}
+
+/**
+ * The day a feed line is listed under, on the reader's clock: Today,
+ * Yesterday, then the weekday and date, with the year once it is another one.
+ */
+export function feedDayLabel(at: string, now = Date.now()): string {
+  const time = new Date(at).getTime();
+  if (!Number.isFinite(time)) return "Earlier";
+  const midnight = (value: number) => {
+    const date = new Date(value);
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  };
+  // Rounded, since a day with a DST change is 23 or 25 hours long.
+  const daysAgo = Math.round((midnight(now) - midnight(time)) / 86_400_000);
+  if (daysAgo <= 0) return "Today";
+  if (daysAgo === 1) return "Yesterday";
+  return formatWeekdayDay(at, { year: new Date(time).getFullYear() !== new Date(now).getFullYear() });
 }
 
 /** The feed line a control of the ring belongs to: one id per line, by its place. */
@@ -168,9 +187,8 @@ function sectionControlIds(input: Parameters<typeof sectionFieldIds>[0]): string
   if (section === "names") {
     const ids: string[] = [];
     for (const name of input.names ?? []) {
-      ids.push(`search-name:${name.key}`);
       if (name.comps) ids.push(`comps-name:${name.key}`);
-      ids.push(`edit-name:${name.key}`, `remove-name:${name.key}`);
+      ids.push(`search-name:${name.key}`, `edit-name:${name.key}`, `remove-name:${name.key}`);
     }
     ids.push("name-name", "name-aliases", "name-comps", "name-save");
     if (input.editingName) ids.push("name-cancel");
@@ -186,12 +204,11 @@ function sectionControlIds(input: Parameters<typeof sectionFieldIds>[0]): string
   }
   if (section === "invites") {
     const ids: string[] = [];
-    if (manage) ids.push("invite-username", "invite-send");
-    if (manage) ids.push(...input.invitationIds.map((id) => `cancel-invitation:${id}`));
     if (canInviteToTeam(team)) {
-      ids.push("new-link");
       for (const token of input.linkTokens) ids.push(`copy-link:${token}`, `revoke-link:${token}`);
+      ids.push("new-link");
     }
+    if (manage) ids.push(...input.invitationIds.map((id) => `cancel-invitation:${id}`));
     return ids;
   }
   if (section === "channels") {
@@ -210,7 +227,7 @@ function sectionControlIds(input: Parameters<typeof sectionFieldIds>[0]): string
   return ids;
 }
 
-const TEXT_FIELD_IDS = new Set(["name", "shortName", "invite-username", "channel-name", "name-name", "name-aliases", "name-comps"]);
+const TEXT_FIELD_IDS = new Set(["name", "shortName", "channel-name", "name-name", "name-aliases", "name-comps"]);
 
 /** A text input takes every typed letter while it holds the ring. */
 export function isTextFieldId(id: string | null): boolean {

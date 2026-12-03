@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import type { TeamAccentColor } from "../../../../api-client";
 import { Badge, Button, Checkbox, FieldLabel, Notice, SectionHeading, TextField, type ButtonVariant } from "../../../../components";
 import { colors } from "../../../../theme/colors";
-import { Box, Span, Text, TextAttributes, type BoxRenderable } from "../../../../ui";
+import { Box, Span, Text, TextAttributes, useUiCapabilities, type BoxRenderable } from "../../../../ui";
 import { TEAM_ACCENT_COLORS, teamAccentHex, teamPrefix } from "../../../../team/model";
 
 /**
@@ -172,9 +172,9 @@ export function PaneCheckbox({
 }
 
 /**
- * The accent picker shows every color as a swatch and marks the chosen one
- * with a filled block, and it previews the team the way the rest of the app
- * will show it: the sidebar header, the status chip, a tab marker.
+ * The accent picker shows every color as a swatch in that color and checks
+ * the chosen one, and it previews the team the way the rest of the app will
+ * show it: the sidebar header, the status chip, a tab marker.
  */
 export function AccentPicker({
   id,
@@ -220,7 +220,7 @@ export function AccentPicker({
                   onChange(candidate);
                 }}
               >
-                <Badge label=" " color={hex} variant={selected ? "solid" : "subtle"} />
+                <Badge label={selected ? "" : " "} icon={selected ? "check" : undefined} color={hex} variant="solid" translate={false} />
               </Button>
             );
           })}
@@ -336,23 +336,37 @@ export function RowReason({ state, width, indent = 2 }: { state?: TeamRowState; 
   );
 }
 
-/** A row with a leading accent dot; used for members, invites, and channels. */
+/** A row with a leading accent dot; used for the feed, members, invites, names and channels. */
 export function AccentRow({
   accent,
   children,
   width,
   state,
+  onPress,
 }: {
   accent: string;
   children: ReactNode;
   width: number;
   /** Its status cell goes among `children`; the reason goes under the row. */
   state?: TeamRowState;
+  /** A row that leads somewhere takes a press anywhere on it, as its own button does. */
+  onPress?: () => void;
 }) {
+  const { nativePaneChrome } = useUiCapabilities();
   // One shape with or without a reason, so the row's own box is never restyled into its wrapper.
   return (
     <Box flexDirection="column" width={width}>
-      <Box height={1} width={width} flexDirection="row" alignItems="center" gap={1} overflow="hidden">
+      <Box
+        height={1}
+        width={width}
+        flexDirection="row"
+        alignItems="center"
+        gap={1}
+        overflow="hidden"
+        onMouseDown={onPress}
+        {...(onPress ? { cursor: "pointer" as const } : {})}
+        {...(onPress && nativePaneChrome ? { "data-gloom-interactive": "true", hoverBackgroundColor: "var(--gloom-hover-fill)" } : {})}
+      >
         <Text fg={accent} flexShrink={0}>●</Text>
         {children}
       </Box>

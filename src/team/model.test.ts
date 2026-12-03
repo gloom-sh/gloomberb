@@ -95,7 +95,7 @@ describe("notifications", () => {
         author: { id: "u1", username: "ada", displayName: "Ada" },
       },
     };
-    expect(describeTeamNotification(layout).body).toBe("@ada published Morning r4.");
+    expect(describeTeamNotification(layout).body).toBe("Ada updated the layout Morning.");
     expect(countTeamUpdates([invite, joined, layout])).toEqual(new Map([["org-1", 3]]));
   });
 });
