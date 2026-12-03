@@ -40,14 +40,15 @@ const NEWS: OverviewFunctionLink = { name: "News", tabId: TICKER_NEWS_TAB_ID, te
 export function OverviewResearchTab({ width, height, focused }: TickerResearchTabProps) {
   const { symbol, ticker, financials } = usePaneTicker();
   const betaRequest = ticker ? overviewBetaRequest(ticker, financials) : null;
+  const benchmark = betaRequest?.pair[1];
   const { data: betaHistory, error: betaError } = useRelationshipHistories(
     betaRequest?.pair ?? null, betaRequest?.range ?? DEFAULT_RELATIONSHIP_RANGE, ticker?.metadata.exchange ?? "",
   );
   const beta = useMemo(() => {
     const [left, right] = betaHistory ?? [];
-    if (betaError || !left || !right) return null;
-    return buildOverviewBeta(buildRelationshipAnalysis(left.points, right.points, DEFAULT_RELATIONSHIP_CORRELATION_WINDOW).stats);
-  }, [betaError, betaHistory]);
+    if (betaError || !benchmark || !left || right?.symbol !== benchmark) return null;
+    return buildOverviewBeta(buildRelationshipAnalysis(left.points, right.points, DEFAULT_RELATIONSHIP_CORRELATION_WINDOW).stats, benchmark);
+  }, [benchmark, betaError, betaHistory]);
   const coin = useCoinOverview(ticker, financials, focused);
   const snapshot = useTickerSnapshotState(symbol, ticker);
   const dispatch = useAppDispatch();
@@ -72,7 +73,7 @@ export function OverviewResearchTab({ width, height, focused }: TickerResearchTa
   const openFunction = useCallback((link: OverviewFunctionLink) => {
     if (link.tabId && openResearchTab?.(link.tabId)) return;
     const symbol = ticker?.metadata.ticker;
-    if (symbol) createPaneFromTemplate(link.templateId, { symbol, symbols: [symbol], ticker });
+    if (symbol) createPaneFromTemplate(link.templateId, { symbol, symbols: link.benchmark ? [symbol, link.benchmark] : [symbol], ticker });
   }, [createPaneFromTemplate, openResearchTab, ticker]);
   // A headline opens its story in this pane's News view when it has one.
   const openNewsView = useCallback(() => !!openResearchTab?.(TICKER_NEWS_TAB_ID), [openResearchTab]);

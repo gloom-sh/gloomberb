@@ -34,9 +34,8 @@ export function moneyMarketRowNote(row: MoneyMarketRow): string | null {
     : row.status === "stale" ? `${row.label}: stale, last observation ${row.asOf ?? "unknown"}.` : null;
 }
 
-/** Each row's note: the report's, which lists them; the pane says each on its row (`moneyMarketRowNote`). */
-export function moneyMarketRowNotices(rows: readonly MoneyMarketRow[]): string[] {
-  return rows.flatMap((row) => moneyMarketRowNote(row) ?? []);
+export function moneyMarketRowErrors(rows: readonly MoneyMarketRow[]): string[] {
+  return rows.flatMap((row) => row.status === "unavailable" ? moneyMarketRowNote(row) ?? [] : []);
 }
 
 /** What concerns the whole board: the bills curve and its comparisons, which are no row of it. */
@@ -48,9 +47,6 @@ export function moneyMarketBoardNotices(data: MoneyMarketsPayload): string[] {
   return notices;
 }
 
-export function moneyMarketNotices(data: MoneyMarketsPayload): string[] {
-  return [...moneyMarketRowNotices([...data.rows, data.netLiquidity]), ...moneyMarketBoardNotices(data)];
-}
 export function moneyMarketCurves(data: MoneyMarketsPayload, palette?: CurvePalette): CurveSeries[] {
   const curve = data.billsCurve;
   return [{ id: "today", label: "Latest", ...curve }, ...curve.comparisons.map((ghost) => ({ id: ghost.period, label: ghost.period, ...ghost }))]
@@ -72,7 +68,7 @@ function moneyMarketHistory(row: MoneyMarketRow) {
 }
 
 /**
- * The rank window's fixings. FRED dates bank holidays with no value; no rate
+ * The rank window's fixings. No rate
  * was published those days, so charts run across them instead of breaking.
  */
 export function moneyMarketObservations(row: MoneyMarketRow): Array<{ date: string; value: number }> {
