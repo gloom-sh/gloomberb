@@ -38,7 +38,7 @@ import { SignInWall } from "../cloud/auth-actions";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { WallTeaser } from "../shared/wall-teaser";
-import { useCloudDisplayScope, usePlanAccess } from "../../../api-client/plan-access";
+import { usePlanAccess } from "../../../api-client/plan-access";
 import {
   createSavedSearch,
   deleteSavedSearch,
@@ -50,7 +50,7 @@ import {
   statusOf,
   updateSavedSearch,
 } from "./data";
-import { useDocumentFocusRequest, usePrivateResearchQuery } from "./focus-handoff";
+import { useDocumentFocusRequest, usePrivateResearchQuery, usePrivateResearchScope } from "./focus-handoff";
 import { SearchDocumentView } from "./document-view";
 import { searchArticle } from "./article";
 import { useOpenTickerChoice } from "../shared/ticker-choice";
@@ -102,10 +102,13 @@ function useResearchSearchState<T>(transient: boolean, key: string, fallback: T)
 }
 
 export function ResearchSearchPane(props: PaneProps) {
-  const scope = useCloudDisplayScope();
   const [teamSearch] = usePaneSettingValue("teamSearch", false);
-  const privateSearch = teamSearch === true;
-  return <ResearchSearchContent key={privateSearch ? scope : undefined} {...props} privateSearch={privateSearch} />;
+  return teamSearch === true ? <PrivateResearchSearchPane {...props} /> : <ResearchSearchContent {...props} privateSearch={false} />;
+}
+
+function PrivateResearchSearchPane(props: PaneProps) {
+  const scope = usePrivateResearchScope();
+  return <ResearchSearchContent key={scope ?? "pending"} {...props} privateSearch />;
 }
 
 function ResearchSearchContent({ focused, paneId, width, height, privateSearch }: PaneProps & { privateSearch: boolean }) {

@@ -1,6 +1,6 @@
-import { useEffect } from "react";
-import type { CloudSearchHit } from "../../../api-client";
-import { cloudDisplayScope } from "../../../api-client/plan-access";
+import { useEffect, useSyncExternalStore } from "react";
+import { apiClient, type CloudSearchHit } from "../../../api-client";
+import { confirmedCloudDisplayScope } from "../../../api-client/plan-access";
 import type { PaneTemplateCreateOptions } from "../../../types/plugin";
 import { PRIVATE_RESEARCH_SEARCH_PANE_ID, RESEARCH_SEARCH_TEMPLATE_ID } from "./model";
 
@@ -15,7 +15,7 @@ export function openPrivateResearchSearch(
   openPane: (id: string, options: PaneTemplateCreateOptions) => void,
   query: string,
 ): void {
-  const scope = cloudDisplayScope();
+  const scope = confirmedCloudDisplayScope();
   if (!scope) return;
   pendingPrivateQuery = { scope, query: query.trim(), expiresAt: Date.now() + 30_000 };
   openPane(RESEARCH_SEARCH_TEMPLATE_ID, { values: { teamSearch: "true" } });
@@ -23,9 +23,20 @@ export function openPrivateResearchSearch(
 }
 
 function deliverPrivateQuery(listener: (query: string) => void): void {
+  const query = takePrivateResearchQuery();
+  if (query !== null) listener(query);
+}
+
+export function takePrivateResearchQuery(): string | null {
   const pending = pendingPrivateQuery;
   pendingPrivateQuery = null;
-  if (pending && pending.expiresAt >= Date.now() && pending.scope === cloudDisplayScope()) listener(pending.query);
+  return pending && pending.expiresAt >= Date.now() && pending.scope === confirmedCloudDisplayScope() ? pending.query : null;
+}
+
+const subscribeToUser = (listener: () => void) => apiClient.subscribeCurrentUser(listener);
+
+export function usePrivateResearchScope(): string | null {
+  return useSyncExternalStore(subscribeToUser, confirmedCloudDisplayScope, confirmedCloudDisplayScope);
 }
 
 export function usePrivateResearchQuery(paneId: string, listener: (query: string) => void): void {

@@ -7,7 +7,7 @@ import { buildDockStack } from "../layout/pane-manager/dock-stack";
 import { layoutContentFingerprint } from "../layout-marketplace/cloud";
 import { findReusablePaneInstance } from "../components/command-bar/workflow/pane-reuse";
 import { attachPane, attachedPaneContext } from "../plugins/builtin/cloud/askg/pane-attachment";
-import { openPrivateResearchSearch, resetDocumentFocusRequests } from "../plugins/builtin/research-search/focus-handoff";
+import { openPrivateResearchSearch, takePrivateResearchQuery } from "../plugins/builtin/research-search/focus-handoff";
 import { researchSearchPlugin } from "../plugins/builtin/research-search";
 import { paneWithoutHomeArea } from "../plugins/builtin/world-venue-map/place";
 import type { PluginRegistry } from "../plugins/registry";
@@ -341,7 +341,8 @@ describe("layout marketplace payloads", () => {
     const query = "Sample orchard";
     const calls: Array<Parameters<NonNullable<typeof template.createInstance>>> = [];
     openPrivateResearchSearch((_id, options) => { calls.push([{} as never, options]); }, query);
-    resetDocumentFocusRequests();
+    expect(takePrivateResearchQuery()).toBe(query);
+    expect(takePrivateResearchQuery()).toBeNull();
     expect(calls).toHaveLength(1);
     expect(JSON.stringify(calls)).not.toContain(query);
     const spec = (await template.createInstance!(...calls[0]!))!;

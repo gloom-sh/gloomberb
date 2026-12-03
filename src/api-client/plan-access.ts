@@ -35,6 +35,12 @@ export function cloudDisplayScope(): string | null {
   return JSON.stringify([user?.id ?? null, access.emailVerified, access.tier === "plus" ? "plus" : access.hasProAccess]);
 }
 
+export function confirmedCloudDisplayScope(): string | null {
+  if (apiClient.isChangingSession() || apiClient.isCookieIdentityUnavailable()) return null;
+  const user = apiClient.getCurrentUser();
+  return user && apiClient.getConfirmedDisplayUser() !== user ? null : cloudDisplayScope();
+}
+
 /** Non-secret identity for display data whose answer depends on cloud access. */
 export function useCloudDisplayScope(): string | null {
   usePlanAccess();
