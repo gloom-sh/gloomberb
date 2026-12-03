@@ -41,10 +41,11 @@ import {
   financialColumnName,
   financialColumnMonths,
   financialColumnPeriod,
-  financialGrowthNotice,
+  financialGrowthBasis,
   financialPeriodEnd,
   financialPeriodFiling,
   financialPeriodHeaderLabel,
+  financialPeriodEndLabel,
   financialReportFigure,
   formatFinancialCell,
   formatFinancialCellValue,
@@ -379,7 +380,6 @@ export function ResolvedFinancialsTab({
     }
   }, [hasAnnualStatements, hasQuarterlyStatements, period, setStoredPeriod, storedPeriod]);
 
-  const isAnnual = resolvedPeriod === "annual";
   const selected = useMemo(
     () => selectFinancialStatements(resolvedPeriod, subTab.key, annualStatements, quarterlyStatements, undefined, financials?.trailingStatement),
     [annualStatements, quarterlyStatements, resolvedPeriod, subTab.key, financials?.trailingStatement],
@@ -388,13 +388,13 @@ export function ResolvedFinancialsTab({
   // does of a newer quarter the TTM passed over.
   const { statements: displayStatements, notInYet, trailingNotInYet } = selected;
   const previousStatementMap = selected.previousStatementMap;
-  // One currency for every column goes in the query bar with the growth basis;
-  // a column in a different currency (or none) says so in its own header.
-  const growthBasis = isAnnual ? "YoY" : "QoQ";
-  useRemoteUiNode(!showExchange && !ratioTab && displayStatements.length ? {
+  const growthBases = useMemo(() => displayStatements.map((statement) => financialGrowthBasis(statement, previousStatementMap.get(statement.date))),
+    [displayStatements, previousStatementMap]);
+  const growthBasis = [...new Set(growthBases.filter(Boolean))].join(" / ");
+  useRemoteUiNode(!showExchange && !ratioTab && growthBasis ? {
     role: "report-notice",
     label: "Growth",
-    getMetadata: () => ({ text: financialGrowthNotice(resolvedPeriod, displayStatements), key: "growthBasis", value: growthBasis }),
+    getMetadata: () => ({ text: `Growth: ${growthBasis}.`, key: "growthBasis", value: growthBasis }),
   } : null);
   const yearEndMonth = useMemo(() => fiscalYearEndMonth(annualStatements), [annualStatements]);
   const annualDates = useMemo(() => new Set(annualStatements.map(({ date }) => date)), [annualStatements]);
@@ -428,8 +428,8 @@ export function ResolvedFinancialsTab({
     const values = [...everyRow, ...rows].flatMap((row) => displayStatements.map((statement) => (
       formatFinancialCellValue(row, statement)
     )));
-    return financialPeriodWidth(values, periodHeaders, periodEnds.map((end) => end && formatDay(end)));
-  }, [displayStatements, periodEnds, periodHeaders, ratioTab, rows, subTab.rows]);
+    return financialPeriodWidth(values, periodHeaders, periodEnds.map((end, index) => end && financialPeriodEndLabel(end, growthBases[index])));
+  }, [displayStatements, growthBases, periodEnds, periodHeaders, ratioTab, rows, subTab.rows]);
   const tableRows = useMemo<StatementTableRow[]>(() => datedPeriods ? [PERIOD_END_ROW, ...rows] : rows, [datedPeriods, rows]);
   const columns = useMemo<FinancialTableColumn[]>(() => [
     {
@@ -454,14 +454,14 @@ export function ResolvedFinancialsTab({
   ], [annualDates, displayStatements, metricHeader, nativePaneChrome, periodFilings, periodHeaders, periodWidth, resolvedPeriod, width]);
   const periodEnd = latestFinancialPeriodEnd(displayStatements);
   // A report's CSV reads each period's growth in a column of its own (`Q2 FY27 YoY (%)`), its figures as numbers.
-  const growthColumns = useMemo<FinancialTableColumn[]>(() => displayStatements.map((statement, index) => ({
+  const growthColumns = useMemo<FinancialTableColumn[]>(() => displayStatements.flatMap((statement, index) => growthBases[index] ? [{
     id: `growth:${statement.date}:${index}`,
     kind: "growth",
     statement,
-    label: `${periodHeaders[index]!.trim()} ${growthBasis}`,
+    label: `${periodHeaders[index]!.trim()} ${growthBases[index]}`,
     width: FINANCIAL_COL_W,
     align: "right",
-  })), [displayStatements, growthBasis, periodHeaders]);
+  }] : []), [displayStatements, growthBases, periodHeaders]);
   // A figure read from the company's own filings opens its source: the filing at its page, or a quarter's two years to date.
   const dialog = useOptionalDialog();
   const rendererHost = useRendererHost();
@@ -519,7 +519,7 @@ export function ResolvedFinancialsTab({
     }
     if (row.kind === "period-end") {
       if (column.kind === "metric") return PERIOD_END_NAME_CELL;
-      return periodEndCell(financialPeriodEnd(column.statement), column.width, nativePaneChrome || column.last, column.filingUrl);
+      return periodEndCell(financialPeriodEnd(column.statement), column.width, nativePaneChrome || column.last, column.filingUrl, growthBases[column.index]);
     }
     if (column.kind === "metric") {
       if (row.kind === "group") {
@@ -588,7 +588,7 @@ export function ResolvedFinancialsTab({
         </Box>
       ),
     };
-  }, [comparisonCurrency, filedEntries, nativePaneChrome, openFigureSources, previousStatementMap, toggleGroup]);
+  }, [comparisonCurrency, filedEntries, growthBases, nativePaneChrome, openFigureSources, previousStatementMap, toggleGroup]);
   useEffect(() => {
     if (rows.length === 0) {
       if (selectedRowId !== null) setSelectedRowId(null);
@@ -825,14 +825,14 @@ export function ResolvedFinancialsTab({
             ...(financials.statementScope ? [["Statement basis", financials.statementScope.label]] : []),
             // Each row's figures are in its own unit (CNY bn, CNY per share, %), which its currency_or_unit says.
             ["Currency", comparisonCurrency ?? "per column"],
-            ["Growth", growthBasis],
+            ...(growthBasis ? [["Growth", growthBasis]] : []),
             ...(periodEnd ? [["As of", periodEnd]] : []),
             ...columns.flatMap((column) => column.kind === "statement" && column.filingUrl
               ? [[`Issuer filing for ${financialPeriodEnd(column.statement)}`, column.filingUrl]] : []),
           ]}
           showHorizontalScrollbar
           resetScrollKey={`${resolvedPeriod}:${subTab.key}:${displayStatements.length}`}
-          rootBefore={queryBar(growthBasis ?? "")}
+          rootBefore={queryBar("")}
         />
       </PaneLinkMenu>)}
     </Box>

@@ -36,6 +36,12 @@ import { forwardDividendBasis } from "../utils/forward-dividend";
 import { dividendYearAmounts } from "../plugins/builtin/research/event-charts";
 import { withBridgeAtMarketCap } from "../market-data/quotes/regular-session-valuation";
 import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
+import { buildDividendMetrics, toDividendPayment } from "../plugins/builtin/dividend-yield/client";
+import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/dividend-yield/headless";
+import { themesHeadless } from "../plugins/builtin/themes/headless";
+import { exportRowsTable } from "./report-tables";
+import { serializeHeadlessPaneResult } from "./pane-functions/headless";
+import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";
 
 test("the enterprise value note reconciles to the same yen cap as the grid", () => {
   const cap = { value: 13.42e12, currency: "JPY", provenance: { kind: "quote" as const } };
@@ -57,6 +63,71 @@ test("yen distributions keep fractional split adjustments without giving every r
   const dollars = dividendYearAmounts([{ total: 1.94 }, { total: 2.0425 }, { total: 1234.5 }], "USD");
   expect([dollars.total(1.94), dollars.total(2.0425), dollars.total(1234.5), dollars.amount(1.94)])
     .toEqual(["1.9400", "2.0425", "1234.5000", "$1.9400"]);
+});
+
+test("dividend exports date each observation and keep cash at its stored precision", () => {
+  const asOf = "2026-12-02T21:00:00Z";
+  const now = new Date(asOf);
+  for (const { dates, prior, latest, count } of [
+    { dates: ["2026-11-30", "2026-10-30", "2026-09-30", "2026-08-31"], prior: 0.2715, latest: 0.274, count: 12 },
+    { dates: ["2026-12-01", "2026-09-01", "2026-06-02", "2026-03-03"], prior: 1.86, latest: 1.93, count: 4 },
+  ]) {
+    const payments = dates.map((date, index) => toDividendPayment(date, index === 0 ? latest : prior, "USD")!);
+    const estimated = { declaredCurrency: "CAD", basis: "Cash conversion not fixed" };
+    payments[1]!.cashEstimate = estimated;
+    const summary = {
+      trailingAnnualDividendRate: null, trailingAnnualDividendYield: null, forwardAnnualDividendRate: prior * count,
+      forwardRateAsOf: dates[0], payoutRatio: 0.5, payoutPeriodEnd: "2026-09-30", exDividendDate: null, dividendDate: null, currency: "USD",
+    };
+    const metrics = buildDividendMetrics(payments, summary, 60, { now });
+    expect(metrics.forwardRate).toBeCloseTo(latest * count, 10);
+    expect(metrics).toMatchObject({ forwardRateAsOf: dates[0], payoutPeriodEnd: "2026-09-30" });
+    expect(metrics.forwardYield).toBeCloseTo(latest * count / 60, 10);
+    expect(buildDividendMetrics(payments, { ...summary, forwardRateAsOf: "2026-12-31" }, 60, { now }).forwardRate).toBe(prior * count);
+    const report = projectDividendYieldHeadless({ metrics, payments, price: 60, priceAsOf: asOf, currency: "USD" },
+      { rawArgument: "TEST", argument: "TEST", symbols: ["TEST"], options: {} });
+    const [summarySection, history] = report.sections;
+    expect(summarySection?.entries?.find((entry) => entry.label === "Payout (TTM diluted EPS)"))
+      .toMatchObject({ asOf: "2026-09-30", period: "2026-09-30" });
+    expect(history?.rows?.map((row) => row[history.rowAsOfKey!])).toEqual(dates);
+    const csv = exportRowsTable(history!.title, history!.columns ?? [], history!.rows ?? [], { rowUnitKey: "currency" });
+    expect(csv.rows[1]).toContain(prior);
+    expect(csv.rows[1]?.[csv.columns.indexOf("Cash estimate")]).toBe(estimated.basis);
+    expect(serializeHeadlessPaneResult(dividendYieldHeadless, report)).toMatchObject({ sections: [
+      { entries: expect.arrayContaining([expect.objectContaining({ label: "Payout (TTM diluted EPS)", asOf: "2026-09-30" })]) },
+      { rows: expect.arrayContaining([expect.objectContaining({ exDate: dates[1], amount: prior })]) },
+    ] });
+  }
+});
+
+test("thematic exports require a genuine match and identify the basket and price unit", async () => {
+  const aggregate = { value: 1, total: 1, covered: 1 };
+  const theme: ThemeSummary = { id: "crypto-equities", name: "Crypto-linked equities", description: "", keywords: ["crypto miners"],
+    memberCount: 1, present: 1, best: null, worst: null, breadth: aggregate, stale: false,
+    returns: Object.fromEntries(THEME_PERIODS.map((period) => [period, aggregate])) as ThemeSummary["returns"] };
+  const snapshot = { asOf: "2026-12-02T21:00:00Z", snapshotId: "fixture", stale: false };
+  let memberReads = 0;
+  const context = { apiClient: {
+    getCloudThemes: async () => ({ ...snapshot, themes: [theme] }),
+    getCloudThemeMembers: async () => {
+      memberReads += 1;
+      return { ...snapshot, theme, members: [{ symbol: "TEST", name: "Test Inc", price: 10, present: true, stale: false, exchange: "NYSE",
+        changePercent: 1, return1WPercent: 1, return1MPercent: 1, return3MPercent: 1, returnYtdPercent: 1,
+        asOf: { price: "2026-12-02" }, extendedSession: "POST", extendedPrice: 11, extendedChangePercent: 10 }] };
+    },
+  } } as unknown as HeadlessPaneContext;
+  const load = (argument: string) => themesHeadless.load({ rawArgument: argument, argument, symbols: [], options: {} }, context);
+  await expect(load("REITs")).rejects.toThrow('No thematic basket matches "REITs".');
+  await expect(load("minerz")).rejects.toThrow("Close matches: Crypto-linked equities.");
+  expect(memberReads).toBe(0);
+  for (const query of [theme.id, theme.name, "miners"]) {
+    const result = await load(query);
+    const csv = exportRowsTable("Theme", result.columns ?? [], result.rows);
+    expect(csv.columns).toContain("After Hours (USD)");
+    expect(csv.rows[0]?.[csv.columns.indexOf("Theme")]).toBe(theme.name);
+    expect(csv.rows[0]?.[csv.columns.indexOf("After Hours (USD)")]).toBe(11);
+    expect(serializeHeadlessPaneResult(themesHeadless, result)).toMatchObject({ rows: [{ theme: theme.name }] });
+  }
 });
 
 test("a future dividend date is not a declaration on its own", () => {

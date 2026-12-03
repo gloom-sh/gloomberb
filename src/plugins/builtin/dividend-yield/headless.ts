@@ -14,7 +14,7 @@ import { MISSING_VALUE, formatDistributionAmount, formatPercent } from "../../..
 import { NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
 import { forwardDividendBasis, historyEndsText, noCurrentDividend, TRAILING_DIVIDEND_BASIS, TRAILING_REGULAR_PAYMENTS, UNEVEN_REGULAR_PAYMENTS } from "../../../utils/forward-dividend";
 import { currencyPriceMinDigits, formatMarketPriceWithCurrency } from "../../../market-data/market/format";
-import type { Quote } from "../../../types/financials";
+import type { DividendCashEstimate, Quote } from "../../../types/financials";
 import { regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
 import { dividendPriceStatus, dividendQuotePriceMetadata } from "./reference-price";
 import { logFailure } from "../../../utils/log-failure";
@@ -44,8 +44,8 @@ function paymentColumns(converted: boolean, digits: DividendAmountDigits, subUni
     ? formatConvertedAmount(value, currency, subUnit, digits) : formatDistributionAmount(value, currency, digits.get(currency));
   return [
     { key: "exDate", header: "Ex-date" },
-    { key: "amount", header: "Amount", align: "right" as const,
-      format: (value: unknown, row: Record<string, unknown>) => typeof value === "number" && typeof row.currency === "string" && row.currency
+    { key: "amount", header: "Amount", align: "right" as const, unitKey: "currency",
+      textFormat: (value: unknown, row: Record<string, unknown>) => typeof value === "number" && typeof row.currency === "string" && row.currency
         ? `${row.cashEstimate ? "estimated " : ""}${amount(value, row.currency)}` : value == null ? MISSING_VALUE : String(value) },
     // As the pane: a currency or type every row shares is no column (the amounts carry the currency).
     { key: "currency", header: "CCY", omitWhenSame: true },
@@ -60,8 +60,8 @@ const SOURCE_COLUMN = { key: "source", header: "Source",
   format: (value: unknown) => typeof value === "string" ? value : "" };
 
 /** After the amount, for a company declaring in another currency than the listing pays: what it declared, one precision down the column. */
-const declaredColumn = (digits: DividendAmountDigits) => ({ key: "declared", header: "Declared", align: "right" as const,
-  format: (value: unknown, row: Record<string, unknown>) => typeof value === "number" && typeof row.declaredCurrency === "string"
+const declaredColumn = (digits: DividendAmountDigits) => ({ key: "declared", header: "Declared", align: "right" as const, unitKey: "declaredCurrency",
+  textFormat: (value: unknown, row: Record<string, unknown>) => typeof value === "number" && typeof row.declaredCurrency === "string"
     ? formatDistributionAmount(value, row.declaredCurrency, digits.get(row.declaredCurrency)) : MISSING_VALUE });
 
 /** What a ticker's read needs: the market data, Gloom Cloud, and the listing a typed key stands for. */
@@ -187,7 +187,7 @@ function matchesType(payment: DividendPayment, type: string): boolean {
  * with `--tax-rate`, a section gives the tax-equivalent yield and the
  * muni/Treasury ratio, each saying what it was computed from.
  */
-function projectDividendYieldHeadless(
+export function projectDividendYieldHeadless(
   data: DividendData,
   args: HeadlessPaneLoadArgs,
   { bond = null, tax = null }: { bond?: FundBondFacts | null; tax?: TaxEquivalentAnalysis | null } = {},
@@ -215,11 +215,14 @@ function projectDividendYieldHeadless(
   const subUnit = data.convertedSubUnit;
   const paymentColumnList = paymentColumns(!!convertedFrom, dividendAmountDigits(rows, !!convertedFrom, subUnit), subUnit);
   const declared = rows.flatMap((row) => typeof row.declared === "number" && row.declaredCurrency ? [{ amount: row.declared, currency: row.declaredCurrency }] : []);
-  const historyColumns = [
+  const historyTextColumns = [
     ...(declared.length
       ? [...paymentColumnList.slice(0, 2), declaredColumn(dividendAmountDigits(declared)), ...paymentColumnList.slice(2)] : paymentColumnList),
     ...(rows.some((row) => row.source) ? [SOURCE_COLUMN] : []),
   ];
+  const historyColumns = rows.some((row) => row.cashEstimate) ? [...historyTextColumns, {
+    key: "cashEstimate", header: "Cash estimate", format: (value: unknown) => (value as DividendCashEstimate | null)?.basis ?? "",
+  }] : historyTextColumns;
   const metrics = data.metrics;
   const currency = data.currency ?? data.payments[0]?.currency ?? "";
   // A rate from an estimated cash amount says so beside the figure; what it is estimated from is said once, below.
@@ -318,7 +321,7 @@ function projectDividendYieldHeadless(
           { label: `Forward rate${trailingForwardLabel}`, value: metrics.forwardRate, ...(metrics.forwardRate != null && currency && !convertedFrom ? { unit: currency } : { formatted: cashRate(metrics.forwardRate) }),
             asOf: metrics.forwardRate == null ? null : metrics.forwardRateAsOf },
           { label: PAYOUT_LABEL, value: roundedRatio(metrics.payoutRatio), formatted: metrics.payoutNotMeaningful ? PAYOUT_NOT_MEANINGFUL : formatDividendYield(metrics.payoutRatio),
-            exportUnit: "pct", asOf: null },
+            exportUnit: "pct", asOf: metrics.payoutPeriodEnd ?? null, period: metrics.payoutPeriodEnd ?? null },
           { ...growthEntry("1Y Cash Growth", metrics.growth1Y, metrics.growth1YPayments, metrics.growth1YNotMeaningful), exportUnit: "pct", asOf: metrics.growth1Y == null ? null : lastEx },
           { ...growthEntry("3Y Cash CAGR", metrics.growth3Y, metrics.growth3YPayments, metrics.growth3YNotMeaningful), exportUnit: "pct", asOf: metrics.growth3Y == null ? null : lastEx },
           { label: "Frequency", value: metrics.paymentFrequency, asOf: null },
@@ -329,9 +332,11 @@ function projectDividendYieldHeadless(
       {
         title: convertedFrom ? `Dividend history (amounts ${convertedFromText(convertedFrom)})` : "Dividend history",
         columns: historyColumns,
+        textColumns: historyTextColumns,
         rows,
         // Each amount is in its own row's currency.
         rowUnitKey: "currency",
+        rowAsOfKey: "exDate",
       },
     ],
     metadata: {

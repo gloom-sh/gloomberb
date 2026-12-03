@@ -1,5 +1,5 @@
 import { THEME_PERIODS, type ThemeMember, type ThemeMembersPayload, type ThemeSummary, type ThemesPayload } from "../../../api-client/themes";
-import type { ExtendedSession } from "../../../market-data/market/status";
+import { EXTENDED_SESSION_LABELS, type ExtendedSession } from "../../../market-data/market/status";
 import { extendedPriceColumn } from "../shared/extended-print";
 import { argumentText } from "../shared/headless-options";
 import type { HeadlessPaneColumn, HeadlessPaneDefinition, HeadlessPaneFreshness } from "../../../types/plugin";
@@ -8,7 +8,7 @@ import { formatUtcDayTime, newestReportTime, parseReportTime } from "../../../ut
 import { fetchThemeMembers, fetchThemes } from "./client";
 import {
   aggregateText, boardClose, boardYtdBase, DEFAULT_SORT, matchTheme, memberExtended, memberExtendedSessions, memberPrice, percent, periodLabel,
-  isLiveBoard, SNAPSHOT_STALE_MS, sortMembers, sortThemes, THEME_LISTING_SCOPE,
+  isLiveBoard, noMatchingTheme, SNAPSHOT_STALE_MS, sortMembers, sortThemes, THEME_LISTING_SCOPE,
 } from "./model";
 
 /** The period columns; YTD names the close it is measured from, `YTD vs 31 Dec close`. */
@@ -21,6 +21,7 @@ const periodColumns = (payload: ThemesPayload | ThemeMembersPayload): HeadlessPa
 const extendedColumn = (session: ExtendedSession): HeadlessPaneColumn => extendedPriceColumn(
   session,
   (value, row) => `${memberPrice(value)} ${percent(typeof row.extendedChangePercent === "number" ? row.extendedChangePercent : null)}`,
+  { header: `${EXTENDED_SESSION_LABELS[session]} (USD)`, literalHeader: true },
 );
 
 /**
@@ -115,22 +116,23 @@ export const themesHeadless: HeadlessPaneDefinition<"rows"> = {
     const argument = argumentText(args.argument);
     if (argument) {
       const theme = matchTheme(board.themes, argument);
-      if (!theme) throw new Error(`No theme matches ${argument}. Themes: ${board.themes.map((row) => row.name).join(", ")}.`);
+      if (!theme) throw new Error(noMatchingTheme(board.themes, argument));
       const data = await fetchThemeMembers(theme.id, context.apiClient);
       const observation = boardObservation(data);
       // Price and 1D are the regular session's; an extended print gets a column only when a member has one.
       const extendedSessions = memberExtendedSessions(data.members);
       const periods = periodColumns(data);
+      const textColumns: HeadlessPaneColumn[] = [{ key: "symbol", header: "Ticker" }, { key: "name", header: "Name" },
+        { key: "price", header: "Price $", align: "right", format: (value) => memberPrice(value as number | null) },
+        periods[0]!, ...extendedSessions.map(extendedColumn), ...periods.slice(1)];
       return { rows: sortMembers(data.members, DEFAULT_SORT).map((row) => {
         const extended = memberExtended(row);
-        return { ...row, priceAsOf: quotedAt(row) ?? row.asOf?.price ?? null, extendedSession: extended?.session ?? null, extendedPrice: extended?.price ?? null,
+        return { ...row, theme: data.theme.name, priceAsOf: quotedAt(row) ?? row.asOf?.price ?? null, extendedSession: extended?.session ?? null, extendedPrice: extended?.price ?? null,
           extendedChange: extended?.change ?? null, extendedChangePercent: extended?.changePercent ?? null };
       }),
         // Each exported member names its ticker and the time of its own quote; prices are in dollars, returns in percent.
         rowSymbolKey: "symbol", rowAsOfKey: "priceAsOf", unit: "USD", interval: "snapshot",
-        columns: [{ key: "symbol", header: "Ticker" }, { key: "name", header: "Name" },
-          { key: "price", header: "Price $", align: "right", format: (value) => memberPrice(value as number | null) },
-          periods[0]!, ...extendedSessions.map(extendedColumn), ...periods.slice(1)],
+        textColumns, columns: [...textColumns, { key: "theme", header: "Theme", exportLast: true }],
         complete: !data.stale && data.members.every((row) => row.present && THEME_PERIODS.every((period) => row[period] !== null)),
         unavailableSymbols: data.members.filter((row) => !row.present).map((row) => row.symbol),
         freshness: memberObservation(data, observation),

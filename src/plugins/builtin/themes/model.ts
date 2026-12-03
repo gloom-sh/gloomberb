@@ -5,6 +5,7 @@ import { dropColumnsToFit, getTableWidth, TABLE_COLUMN_GAP } from "../../../comp
 import { extendedSessionStateLabel, type ExtendedSession } from "../../../market-data/market/status";
 import { yearToDateBaseLabel } from "../../../market-data/market/year-to-date";
 import { compareSortValues, type SortDirection } from "../../../utils/sort-values";
+import { editDistance } from "../../../utils/typo-distance";
 import { fitTickerColumn } from "../shared/column-fit";
 
 const PERIOD_LABELS: Record<ThemePeriod, string> = { changePercent: "1D", return1WPercent: "1W", return1MPercent: "1M", return3MPercent: "3M", returnYtdPercent: "YTD" };
@@ -129,7 +130,7 @@ export function memberExtendedSessions(rows: readonly ThemeMember[]): ExtendedSe
   return (["PRE", "POST"] as const).filter((session) => rows.some((row) => memberExtended(row)?.session === session));
 }
 
-/** Exact id/name, then words, then a subsequence. Server keywords keep new themes searchable. */
+/** Exact id/name, then contiguous terms in the name or its keywords. */
 export function matchTheme(rows: readonly ThemeSummary[], input: string): ThemeSummary | null {
   const query = input.trim().toLowerCase();
   if (!query) return null;
@@ -140,11 +141,22 @@ export function matchTheme(rows: readonly ThemeSummary[], input: string): ThemeS
     const labels = [row.name, ...row.keywords].map((label) => label.toLowerCase());
     const score = labels.some((label) => label === query) ? 0
       : labels.some((label) => label.startsWith(query)) ? 1
-      : words.every((word) => labels.some((label) => label.includes(word))) ? 2
-      : labels.some((label) => { let i = 0; for (const char of label) if (char === query[i]) i++; return i === query.length; }) ? 3 : 4;
+      : words.every((word) => labels.some((label) => label.includes(word))) ? 2 : 3;
     return { row, score };
-  }).filter(({ score }) => score < 4).sort((a, b) => a.score - b.score || a.row.name.localeCompare(b.row.name));
+  }).filter(({ score }) => score < 3).sort((a, b) => a.score - b.score || a.row.name.localeCompare(b.row.name));
   return candidates[0]?.row ?? null;
+}
+
+export function noMatchingTheme(rows: readonly ThemeSummary[], input: string): string {
+  const query = input.trim().toLowerCase();
+  const close = rows.map((row) => ({ row, distance: Math.min(...[row.id, row.name, ...row.keywords].flatMap((label) => {
+    const lower = label.toLowerCase();
+    return [lower, ...lower.split(/[^\p{L}\p{N}]+/u)].filter(Boolean).map((part) => editDistance(query, part));
+  })) })).filter(({ distance }) => distance <= Math.floor(query.length / 3))
+    .sort((left, right) => left.distance - right.distance || left.row.name.localeCompare(right.row.name));
+  const message = `No thematic basket matches ${JSON.stringify(input)}.`;
+  if (close.length) return `${message} Close matches: ${close.slice(0, 5).map(({ row }) => row.name).join(", ")}.`;
+  return rows.length ? `${message} Available baskets: ${rows.map(({ name }) => name).join(", ")}.` : message;
 }
 
 const column = (id: string, label: string, width: number, align: "left" | "right" = "right"): DataTableColumn => ({ id, label, width, align });

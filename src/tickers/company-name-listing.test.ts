@@ -160,6 +160,18 @@ test("a company's name opens the listing search calls its primary, not a one-off
   expect(await findListingOfCompanyName({ search: async () => marked }, "SIEMENS AG")).toMatchObject({ symbol: "SIEME", exchange: "BUD" });
 });
 
+test("a listed real estate trust is an equity and keeps its primary venue over a receipt", async () => {
+  for (const type of ["REIT", "Real Estate Investment Trust"]) {
+    const answer = [row(`RECO | Realty Example Company | NYSE | ${type} | home | Realty Example`),
+      row("RECO | Realty Example Company | BYMA | Depositary Receipt")];
+    const provider = createTestDataProvider({ search: async () => answer,
+      getQuote: async (symbol, exchange) => ({ symbol, exchangeName: exchange, price: 42 }) as Quote });
+    for (const quoted of [false, true]) {
+      expect(await findListingOfCompanyName(provider, "Realty Example", { quoted })).toMatchObject({ symbol: "RECO", exchange: "NYSE" });
+    }
+  }
+});
+
 test("with quoted, a listing with no quote gives way to the next of its company's lines that has one, never to another company's home line", async () => {
   const quoting = (answers: Record<string, string[]>, priced: string[], busy = false) => ({
     ...answering(answers),
