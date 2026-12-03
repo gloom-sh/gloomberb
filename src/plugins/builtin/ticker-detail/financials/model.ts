@@ -1,4 +1,5 @@
 import type { FinancialStatement, StatementPeriodFiling, TickerFinancials } from "../../../../types/financials";
+import { formatDay } from "../../../../utils/day-format";
 import { ebitdaLacksDepreciation } from "../../../../utils/ebitda";
 import { safeExternalUrl } from "../../../../utils/external-url";
 import { longerPeriodLabel, statementPeriodLabel, ttmPeriodLabel } from "../../../../utils/fiscal-period";
@@ -455,11 +456,18 @@ export function latestFinancialPeriodEnd(statements: readonly FinancialTableStat
     .reduce<string | undefined>((max, end) => (end && (!max || end > max) ? end : max), undefined);
 }
 
-export function financialGrowthBasis(statement: FinancialTableStatement, previous: FinancialStatement | undefined): "YoY" | "QoQ" | null {
+export type FinancialGrowthBasis = "YoY" | "QoQ";
+
+export function financialGrowthBasis(statement: FinancialTableStatement, previous: FinancialStatement | undefined): FinancialGrowthBasis | null {
   if (!previous) return null;
   if (statement.date === "TTM") return "YoY";
   const days = (Date.parse(statement.date) - Date.parse(previous.date)) / 86_400_000;
   return days >= 300 ? "YoY" : "QoQ";
+}
+
+export function financialPeriodEndLabel(end: string, growthBasis?: FinancialGrowthBasis | null): string {
+  const date = formatDay(end);
+  return growthBasis ? `${date} · ${growthBasis}` : date;
 }
 
 export function financialStatementDateNotice(statements: readonly FinancialStatement[]): string {

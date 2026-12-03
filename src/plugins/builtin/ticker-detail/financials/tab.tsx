@@ -45,6 +45,7 @@ import {
   financialPeriodEnd,
   financialPeriodFiling,
   financialPeriodHeaderLabel,
+  financialPeriodEndLabel,
   financialReportFigure,
   formatFinancialCell,
   formatFinancialCellValue,
@@ -427,8 +428,7 @@ export function ResolvedFinancialsTab({
     const values = [...everyRow, ...rows].flatMap((row) => displayStatements.map((statement) => (
       formatFinancialCellValue(row, statement)
     )));
-    return financialPeriodWidth(values, periodHeaders, periodEnds.map((end, index) => end && (growthBases[index]
-      ? `${formatDay(end)} · ${growthBases[index]}` : formatDay(end))));
+    return financialPeriodWidth(values, periodHeaders, periodEnds.map((end, index) => end && financialPeriodEndLabel(end, growthBases[index])));
   }, [displayStatements, growthBases, periodEnds, periodHeaders, ratioTab, rows, subTab.rows]);
   const tableRows = useMemo<StatementTableRow[]>(() => datedPeriods ? [PERIOD_END_ROW, ...rows] : rows, [datedPeriods, rows]);
   const columns = useMemo<FinancialTableColumn[]>(() => [

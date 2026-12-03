@@ -10,9 +10,9 @@ import {
   financialColumnName,
   financialColumnPeriod,
   financialPeriodEnd,
+  financialPeriodEndLabel,
 } from "../../plugins/builtin/ticker-detail/financials/model";
 import { fiscalYearEndMonth } from "../../utils/fiscal-period";
-import { formatDay } from "../../utils/day-format";
 import type { FundamentalPeriod, GraphKind, GraphMetricKey } from "../../time-series/reporting";
 import type { TimeRange } from "../../time-series/range";
 import { subtractTimeRange } from "../../time-series/date-window";
@@ -319,7 +319,10 @@ export function shotFinancialText(resolved: ResolvedPaneFunction, payload: Deskt
   return {
     firstLabel,
     header: financialColumnName(statement, kind, fiscalYearEndMonth(annual)),
-    periodEnd: end ? { columnId: ratioColumn?.columnId ?? `statement:${statement.date}:0`, text: formatDay(end) } : undefined,
+    periodEnd: end ? {
+      columnId: ratioColumn?.columnId ?? `statement:${statement.date}:0`,
+      text: financialPeriodEndLabel(end, ratioTab ? null : table.growthBases[0]),
+    } : undefined,
   };
 }
 

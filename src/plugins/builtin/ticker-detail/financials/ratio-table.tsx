@@ -19,7 +19,7 @@ import { PERIOD_END_ROW_ID } from "../../../../utils/financial-statements";
 import { displayWidth, padTo } from "../../../../utils/format";
 import { useBoundTicker, useTickerRequest } from "../../shared/ticker-request";
 import type { FinancialTableStatement } from "./aggregation";
-import { FINANCIAL_COL_W, financialLabelWidth, financialPeriodHeaderLabel } from "./model";
+import { FINANCIAL_COL_W, financialLabelWidth, financialPeriodEndLabel, financialPeriodHeaderLabel, type FinancialGrowthBasis } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
   ratioCellText,
@@ -54,10 +54,10 @@ export const PERIOD_END_NAME_CELL: DataTableCell = { text: "Period end", color: 
  * edge on the desktop and the web and in the last column (`flush`), and a
  * cell short of it elsewhere, so the day is drawn the same way.
  */
-export function periodEndCell(end: string | undefined, width: number, flush: boolean, filingUrl?: string, growthBasis?: string | null): DataTableCell {
+export function periodEndCell(end: string | undefined, width: number, flush: boolean, filingUrl?: string, growthBasis?: FinancialGrowthBasis | null): DataTableCell {
   if (!end) return { text: "" };
   const shown = formatDay(end);
-  const day = financialPeriodHeaderLabel(growthBasis ? `${shown} · ${growthBasis}` : shown, width);
+  const day = financialPeriodHeaderLabel(financialPeriodEndLabel(end, growthBasis), width);
   const padded = flush ? day : `${day} `;
   const start = day.indexOf(shown);
   return {
