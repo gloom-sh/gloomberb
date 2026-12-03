@@ -4,16 +4,17 @@ import { formatShortDate } from "../../../utils/datetime-format";
 
 /**
  * "FQ4 26", "H1 26" or "FY 26": the fiscal period, compact enough for a table
- * column. A half year's results have no quarter, as a year's do, and are told
- * apart by `fiscalHalf` (SHKP's interim and annual results calls of FY2026).
+ * column. If only the fiscal year is known, show it without a period prefix.
  */
 function formatPeriod(
   fiscalYear: number | null,
   fiscalQuarter: number | null,
   fiscalHalf?: number | null,
+  fiscalFullYear?: true,
 ): string {
   if (!fiscalQuarter && !fiscalYear) return MISSING_VALUE;
-  const quarter = fiscalQuarter ? `FQ${fiscalQuarter}` : fiscalHalf ? `H${fiscalHalf}` : "FY";
+  const quarter = fiscalQuarter ? `FQ${fiscalQuarter}` : fiscalHalf ? `H${fiscalHalf}` : fiscalFullYear ? "FY" : "";
+  if (!quarter) return String(fiscalYear);
   const year = fiscalYear ? ` ${String(fiscalYear).slice(-2)}` : "";
   return `${quarter}${year}`;
 }
@@ -66,7 +67,7 @@ export function formatTimestamp(seconds: number): string {
 
 type NamedCall = Pick<
   CloudEarningsCallPayload,
-  "ticker" | "fiscalYear" | "fiscalQuarter" | "fiscalHalf" | "eventKind" | "eventLabel"
+  "ticker" | "fiscalYear" | "fiscalQuarter" | "fiscalHalf" | "fiscalFullYear" | "eventKind" | "eventLabel"
 >;
 
 /** An event that is not an earnings call (a deal call, an investor day), shown by its label and never as a quarter. */
@@ -90,7 +91,7 @@ const SHORT_EVENT_LABELS: Record<string, string> = {
 export function callPeriod(call: Omit<NamedCall, "ticker">): string {
   const label = eventLabelOf(call);
   if (label) return SHORT_EVENT_LABELS[label] ?? label;
-  return formatPeriod(call.fiscalYear, call.fiscalQuarter, call.fiscalHalf);
+  return formatPeriod(call.fiscalYear, call.fiscalQuarter, call.fiscalHalf, call.fiscalFullYear);
 }
 
 /**
@@ -129,6 +130,6 @@ export function callLengthMayBeBlank(call: Pick<CloudEarningsCallPayload, "hasTr
 export function callTitle(call: NamedCall): string {
   const label = eventLabelOf(call);
   if (label) return `${call.ticker} ${label}`;
-  const period = formatPeriod(call.fiscalYear, call.fiscalQuarter, call.fiscalHalf);
+  const period = formatPeriod(call.fiscalYear, call.fiscalQuarter, call.fiscalHalf, call.fiscalFullYear);
   return period === MISSING_VALUE ? call.ticker : `${call.ticker} ${period}`;
 }
