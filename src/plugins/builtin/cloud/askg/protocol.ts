@@ -51,10 +51,16 @@ export interface ASKGCapabilities {
    * takes them out of the answer's text, so no client ever reads them there.
    */
   followUps?: 1;
+  /**
+   * 1: completed server tool calls also emit structured `artifact` frames
+   * (inline charts, tables, headline KPIs, highlighted excerpts, and source
+   * citations).
+   */
+  artifacts?: 1;
 }
 
 /** What this build offers at session start. */
-export const ASKG_CLIENT_CAPABILITIES: ASKGCapabilities = { scripts: 1, feedback: 1, sources: 1, followUps: 1 };
+export const ASKG_CLIENT_CAPABILITIES: ASKGCapabilities = { scripts: 1, feedback: 1, sources: 1, followUps: 1, artifacts: 1 };
 
 /** A thumbs up or down on one answer. */
 export type ASKGFeedbackRating = "up" | "down";
@@ -319,6 +325,87 @@ interface ASKGToolExecutedEvent extends ASKGEventBase {
   ref?: number;
 }
 
+/** Headline KPI item extracted from a tool result. */
+export interface ASKGArtifactKpi {
+  id: string;
+  label: string;
+  value: string;
+  delta?: string | null;
+  tone?: "pos" | "neg" | "neutral";
+  source?: string | null;
+}
+
+/** One series inside an inline chart artifact. */
+interface ASKGArtifactChartSeries {
+  label: string;
+  unit?: string | null;
+  points: Array<{ x: string; y: number | null }>;
+}
+
+/** Time-series chart extracted from a tool result. */
+export interface ASKGArtifactChart {
+  id: string;
+  title: string;
+  subtitle?: string | null;
+  kind: "line" | "bar";
+  unit?: string | null;
+  source?: string | null;
+  series: ASKGArtifactChartSeries[];
+}
+
+/** Structured table extracted from a tool result. */
+export interface ASKGArtifactTable {
+  id: string;
+  title: string;
+  source?: string | null;
+  columns: Array<{ key: string; label: string; align?: "left" | "right" }>;
+  rows: Array<Record<string, string | number | null>>;
+}
+
+/** One quoted filing, transcript, or local-news excerpt with optional `<mark>` terms. */
+export interface ASKGArtifactExcerptItem {
+  id: string;
+  ticker?: string | null;
+  companyName?: string | null;
+  title?: string | null;
+  docType?: string | null;
+  date?: string | null;
+  excerpt: string;
+  url?: string | null;
+}
+
+/** Group of highlighted source excerpts extracted from a tool result. */
+export interface ASKGArtifactExcerpt {
+  id: string;
+  title: string;
+  source?: string | null;
+  items: ASKGArtifactExcerptItem[];
+}
+
+/** Rich citation metadata for a cited tool read. */
+export interface ASKGArtifactCitation {
+  index: number;
+  title: string;
+  source: string;
+  date?: string | null;
+  url?: string | null;
+  metric?: string | null;
+}
+
+/** Structured visual artifacts emitted for a completed server tool call. */
+interface ASKGArtifactEvent extends ASKGEventBase {
+  type: "artifact";
+  turnId: string;
+  toolCallId: string;
+  name: string;
+  ref?: number;
+  kpis?: ASKGArtifactKpi[];
+  charts?: ASKGArtifactChart[];
+  tables?: ASKGArtifactTable[];
+  excerpts?: ASKGArtifactExcerpt[];
+  citation?: ASKGArtifactCitation;
+}
+
 /** Confirms that one client tool result was accepted by the turn loop. */
 interface ASKGToolResultAckEvent extends ASKGEventBase {
   type: "tool-result-ack";
@@ -381,6 +468,7 @@ export type ASKGSseEvent =
   | ASKGTextDeltaEvent
   | ASKGToolCallEvent
   | ASKGToolExecutedEvent
+  | ASKGArtifactEvent
   | ASKGToolResultAckEvent
   | ASKGErrorEvent
   | ASKGUsageEvent

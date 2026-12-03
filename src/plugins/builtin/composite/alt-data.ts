@@ -8,7 +8,6 @@ import { companyAttentionModule } from "../company-attention";
 import { exposureModule } from "../exposure";
 import { gpuModule } from "../gpu";
 import { jobsModule } from "../jobs";
-import { localNewsModule } from "../local-news";
 import { powerModule } from "../power";
 import { socialMentionsModule } from "../social-mentions";
 import { storeFootprintsModule } from "../store-footprints";
@@ -18,6 +17,6 @@ export const altDataPlugin = composeBuiltinPlugin({
   ...altDataPluginMeta,
   modules: [
     ...[attentionModule, gpuModule, powerModule].map((module) => ({ module, stateId: "market-overview" })),
-    ...[supplyChainModule, exposureModule, awardsModule, companyAttentionModule, jobsModule, socialMentionsModule, storeFootprintsModule, altKpisModule, localNewsModule].map(rendererOnly),
+    ...[supplyChainModule, exposureModule, awardsModule, companyAttentionModule, jobsModule, socialMentionsModule, storeFootprintsModule, altKpisModule].map(rendererOnly),
   ],
 });

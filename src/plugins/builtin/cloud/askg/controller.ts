@@ -130,6 +130,7 @@ function turnCapabilities(session: ASKGSessionStartResponse): ASKGCapabilities |
     ...(session.capabilities?.scripts === 1 ? { scripts: 1 as const } : {}),
     ...(session.capabilities?.sources === 1 ? { sources: 1 as const } : {}),
     ...(session.capabilities?.followUps === 1 ? { followUps: 1 as const } : {}),
+    ...(session.capabilities?.artifacts === 1 ? { artifacts: 1 as const } : {}),
   };
   return Object.keys(capabilities).length > 0 ? capabilities : null;
 }

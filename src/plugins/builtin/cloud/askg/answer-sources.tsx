@@ -1,10 +1,12 @@
 import {
   DesktopPaneLinkChip,
+  openUrl,
   TerminalPaneLinkChip,
   type PaneLinkChipContent,
 } from "../../../../components/ui";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../../../ui";
+import type { ASKGArtifactCitation } from "./protocol";
 import { formatSourceCommand, type ASKGAnswerSource } from "./sources";
 import { describeToolRow, type ToolDisplayContext } from "./tool-display";
 
@@ -14,10 +16,22 @@ import { describeToolRow, type ToolDisplayContext } from "./tool-display";
  * citations in the answer are drawn as. A read no pane shows, or a number no
  * read carries, says so.
  */
-function answerSourceChip(source: ASKGAnswerSource, context: ToolDisplayContext): PaneLinkChipContent {
+function answerSourceChip(
+  source: ASKGAnswerSource,
+  context: ToolDisplayContext,
+  citation?: ASKGArtifactCitation,
+): PaneLinkChipContent {
   const icon = source.ref === null ? source.target.kind === "pane" ? source.target.icon : "" : String(source.ref);
   if (source.target.kind === "pane") {
     return { title: formatSourceCommand(source.target.command), detail: source.target.label, icon };
+  }
+  if (citation) {
+    const detailParts = [citation.source, citation.date ? citation.date.slice(0, 10) : null].filter(Boolean);
+    return {
+      title: citation.title.length > 48 ? `${citation.title.slice(0, 47)}…` : citation.title,
+      detail: detailParts.join(" · ") || "Source",
+      icon,
+    };
   }
   if (!source.row) return { title: "Not found", detail: "No read carries this number", icon };
   const view = describeToolRow(source.row, context);
@@ -40,12 +54,14 @@ export function answerSourceLabel(source: ASKGAnswerSource, context: ToolDisplay
  */
 export function AnswerSources({
   sources,
+  citations,
   readNothing,
   width,
   context,
   onOpen,
 }: {
   sources: readonly ASKGAnswerSource[];
+  citations?: readonly ASKGArtifactCitation[];
   readNothing: boolean;
   width: number;
   context: ToolDisplayContext;
@@ -60,12 +76,26 @@ export function AnswerSources({
       </Box>
     ) : null;
   }
-  const chips = sources.map((source, index) => ({
-    key: `${source.ref ?? "read"}:${index}`,
-    content: answerSourceChip(source, context),
-    open: source.target.kind === "pane" ? () => onOpen(source) : undefined,
-    linkKey: source.target.kind === "pane" ? `source:${formatSourceCommand(source.target.command)}` : "source:none",
-  }));
+  const citationByRef = new Map<number, ASKGArtifactCitation>();
+  for (const item of citations ?? []) citationByRef.set(item.index, item);
+  const chips = sources.map((source, index) => {
+    const citation = source.ref !== null ? citationByRef.get(source.ref) : undefined;
+    const open = source.target.kind === "pane"
+      ? () => onOpen(source)
+      : citation?.url
+        ? () => openUrl(citation.url!)
+        : undefined;
+    return {
+      key: `${source.ref ?? "read"}:${index}`,
+      content: answerSourceChip(source, context, citation),
+      open,
+      linkKey: source.target.kind === "pane"
+        ? `source:${formatSourceCommand(source.target.command)}`
+        : citation?.url
+          ? `source-url:${citation.index}`
+          : "source:none",
+    };
+  });
   if (nativePaneChrome) {
     return (
       <Box

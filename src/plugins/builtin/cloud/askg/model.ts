@@ -5,6 +5,11 @@ import type {
   ASKGConversationTool,
 } from "../../../../api-client/askg";
 import type {
+  ASKGArtifactChart,
+  ASKGArtifactCitation,
+  ASKGArtifactExcerpt,
+  ASKGArtifactKpi,
+  ASKGArtifactTable,
   ASKGFeedback,
   ASKGLimits,
   ASKGSseEvent,
@@ -90,6 +95,15 @@ export interface ASKGTurnFeedback extends ASKGFeedback {
   shareFailed?: boolean;
 }
 
+/** Structured visual artifacts attached to one answer turn. */
+export interface ASKGTurnArtifacts {
+  kpis: ASKGArtifactKpi[];
+  charts: ASKGArtifactChart[];
+  tables: ASKGArtifactTable[];
+  excerpts: ASKGArtifactExcerpt[];
+  citations: ASKGArtifactCitation[];
+}
+
 export interface ASKGTurn {
   id: string;
   /** Server turn id, known once the stream announces itself. */
@@ -110,6 +124,8 @@ export interface ASKGTurn {
   numbered?: true;
   /** Questions to ask next, from the server once the answer finished. */
   followUps?: string[];
+  /** Structured charts, tables, KPIs, highlighted excerpts, and citations emitted by server tools. */
+  artifacts?: ASKGTurnArtifacts;
 }
 
 /** What a server adds to the prompt version of a turn whose reads it numbered. */
@@ -388,6 +404,36 @@ function applyEvent(
         };
       });
     }
+    case "artifact":
+      return patchTurn(next, event.turnId, (turn) => {
+        const prev = turn.artifacts ?? { kpis: [], charts: [], tables: [], excerpts: [], citations: [] };
+        const mergeById = <T extends { id: string }>(existing: readonly T[], incoming?: readonly T[]): T[] => {
+          if (!incoming?.length) return [...existing];
+          const seen = new Set(existing.map((item) => item.id));
+          const merged = [...existing];
+          for (const item of incoming) {
+            if (!seen.has(item.id)) {
+              seen.add(item.id);
+              merged.push(item);
+            }
+          }
+          return merged;
+        };
+        const citations = [...prev.citations];
+        if (event.citation && !citations.some((c) => c.index === event.citation!.index)) {
+          citations.push(event.citation);
+        }
+        return {
+          ...turn,
+          artifacts: {
+            kpis: mergeById(prev.kpis, event.kpis),
+            charts: mergeById(prev.charts, event.charts),
+            tables: mergeById(prev.tables, event.tables),
+            excerpts: mergeById(prev.excerpts, event.excerpts),
+            citations,
+          },
+        };
+      });
     case "tool-result-ack":
       return next;
     case "error":

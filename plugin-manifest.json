@@ -25,7 +25,7 @@
     {
       "id": "alt-data",
       "name": "Supply Chain & Alt Data",
-      "description": "Supply chains and exposure, government awards, hiring, apps and job postings, social mentions, store footprints, operational KPIs, local financial press, GPU prices, and power queues.",
+      "description": "Supply chains and exposure, government awards, hiring, apps and job postings, social mentions, store footprints, operational KPIs, GPU prices, and power queues.",
       "tagline": "Supply chains, hiring, apps, GPUs and power.",
       "categories": [
         "research",
@@ -49,7 +49,6 @@
           "gpu",
           "hiring",
           "jobs",
-          "local-news",
           "power",
           "social-mentions",
           "store-footprints",
@@ -125,11 +124,6 @@
             "code": "AKPI",
             "name": "Operational KPIs & SSS",
             "description": "High-frequency operational KPIs, monthly same-store sales, unit deliveries, and sector demand series."
-          },
-          {
-            "code": "LNEWS",
-            "name": "Local Financial Press",
-            "description": "Pan-Asia local-language financial press across 13 markets with English headlines and summaries."
           }
         ]
       },

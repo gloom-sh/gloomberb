@@ -43,6 +43,8 @@ export interface MarkdownTextProps {
    * source chip it opens.
    */
   linkChips?: boolean;
+  /** Draws company logo icons inside inline ticker badges on desktop and web. */
+  badgeLogos?: boolean;
 }
 
 type LinkReading = boolean | ((href: string) => boolean);
@@ -510,6 +512,7 @@ function MarkdownLine({
   onHover,
   onOpenLink,
   linkChips,
+  badgeLogos,
 }: {
   parsed: ParsedLine;
   lineWidth?: number;
@@ -520,6 +523,7 @@ function MarkdownLine({
   onHover: (symbol: string | null) => void;
   onOpenLink?: (href: string) => void;
   linkChips?: boolean;
+  badgeLogos?: boolean;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
   const parsed = nativePaneChrome ? readerLine(sourceLine) : sourceLine;
@@ -626,6 +630,7 @@ function MarkdownLine({
               key={`badge:${segIdx}:${tokIdx}:${token.symbol}`}
               symbol={token.symbol}
               entry={entry}
+              showLogo={badgeLogos}
               hovered={hoveredSymbol === token.symbol}
               onHoverStart={() => onHover(token.symbol)}
               onHoverEnd={() => onHover(null)}
@@ -647,6 +652,7 @@ export function MarkdownText({
   onOpenLink,
   readsLink,
   linkChips,
+  badgeLogos,
   paragraphGap,
   headingStyle,
 }: MarkdownTextProps) {
@@ -694,6 +700,7 @@ export function MarkdownText({
             onHover={setHoveredSymbol}
             onOpenLink={onOpenLink}
             linkChips={linkChips}
+            badgeLogos={badgeLogos}
           />
         );
         // A line's height comes from --cell-h, in em of its own size.
