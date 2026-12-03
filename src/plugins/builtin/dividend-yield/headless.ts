@@ -14,7 +14,7 @@ import { MISSING_VALUE, formatDistributionAmount, formatPercent } from "../../..
 import { NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
 import { forwardDividendBasis, historyEndsText, noCurrentDividend, TRAILING_DIVIDEND_BASIS, TRAILING_REGULAR_PAYMENTS, UNEVEN_REGULAR_PAYMENTS } from "../../../utils/forward-dividend";
 import { currencyPriceMinDigits, formatMarketPriceWithCurrency } from "../../../market-data/market/format";
-import type { Quote } from "../../../types/financials";
+import type { DividendCashEstimate, Quote } from "../../../types/financials";
 import { regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
 import { dividendPriceStatus, dividendQuotePriceMetadata } from "./reference-price";
 import { logFailure } from "../../../utils/log-failure";
@@ -215,11 +215,14 @@ export function projectDividendYieldHeadless(
   const subUnit = data.convertedSubUnit;
   const paymentColumnList = paymentColumns(!!convertedFrom, dividendAmountDigits(rows, !!convertedFrom, subUnit), subUnit);
   const declared = rows.flatMap((row) => typeof row.declared === "number" && row.declaredCurrency ? [{ amount: row.declared, currency: row.declaredCurrency }] : []);
-  const historyColumns = [
+  const historyTextColumns = [
     ...(declared.length
       ? [...paymentColumnList.slice(0, 2), declaredColumn(dividendAmountDigits(declared)), ...paymentColumnList.slice(2)] : paymentColumnList),
     ...(rows.some((row) => row.source) ? [SOURCE_COLUMN] : []),
   ];
+  const historyColumns = rows.some((row) => row.cashEstimate) ? [...historyTextColumns, {
+    key: "cashEstimate", header: "Cash estimate", format: (value: unknown) => (value as DividendCashEstimate | null)?.basis ?? "",
+  }] : historyTextColumns;
   const metrics = data.metrics;
   const currency = data.currency ?? data.payments[0]?.currency ?? "";
   // A rate from an estimated cash amount says so beside the figure; what it is estimated from is said once, below.
@@ -329,6 +332,7 @@ export function projectDividendYieldHeadless(
       {
         title: convertedFrom ? `Dividend history (amounts ${convertedFromText(convertedFrom)})` : "Dividend history",
         columns: historyColumns,
+        textColumns: historyTextColumns,
         rows,
         // Each amount is in its own row's currency.
         rowUnitKey: "currency",

@@ -73,6 +73,8 @@ test("dividend exports date each observation and keep cash at its stored precisi
     { dates: ["2026-12-01", "2026-09-01", "2026-06-02", "2026-03-03"], prior: 1.86, latest: 1.93, count: 4 },
   ]) {
     const payments = dates.map((date, index) => toDividendPayment(date, index === 0 ? latest : prior, "USD")!);
+    const estimated = { declaredCurrency: "CAD", basis: "Cash conversion not fixed" };
+    payments[1]!.cashEstimate = estimated;
     const summary = {
       trailingAnnualDividendRate: null, trailingAnnualDividendYield: null, forwardAnnualDividendRate: prior * count,
       forwardRateAsOf: dates[0], payoutRatio: 0.5, payoutPeriodEnd: "2026-09-30", exDividendDate: null, dividendDate: null, currency: "USD",
@@ -90,6 +92,7 @@ test("dividend exports date each observation and keep cash at its stored precisi
     expect(history?.rows?.map((row) => row[history.rowAsOfKey!])).toEqual(dates);
     const csv = exportRowsTable(history!.title, history!.columns ?? [], history!.rows ?? [], { rowUnitKey: "currency" });
     expect(csv.rows[1]).toContain(prior);
+    expect(csv.rows[1]?.[csv.columns.indexOf("Cash estimate")]).toBe(estimated.basis);
     expect(serializeHeadlessPaneResult(dividendYieldHeadless, report)).toMatchObject({ sections: [
       { entries: expect.arrayContaining([expect.objectContaining({ label: "Payout (TTM diluted EPS)", asOf: "2026-09-30" })]) },
       { rows: expect.arrayContaining([expect.objectContaining({ exDate: dates[1], amount: prior })]) },
