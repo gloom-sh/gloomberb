@@ -4,6 +4,7 @@ import { THEME_PERIODS } from "../../api-client/themes";
 import { getLoadablePlugins } from "../../plugins/catalog";
 import { centralBankRatesModule } from "../../plugins/builtin/central-bank-rates";
 import { futuresCurveModule } from "../../plugins/builtin/futures-curve";
+import { fxMatrixHeadless } from "../../plugins/builtin/fx-matrix/headless";
 import { cryptoBoardModule } from "../../plugins/builtin/crypto-board";
 import { volatilityModule } from "../../plugins/builtin/volatility";
 import { chartComposerModule } from "../../plugins/builtin/chart-composer";
@@ -49,6 +50,16 @@ import { buildoutModule } from "../../plugins/builtin/buildout";
 import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import type { SeriesSource } from "../series-search";
+
+test("FXC converts large amounts at the rate in its text and structured reports", async () => {
+  const report = await fxMatrixHeadless.load({ argument: "2500000 EUR/USD", options: { currencies: "EUR,USD" } } as Parameters<typeof fxMatrixHeadless.load>[0], {
+    marketData: createTestDataProvider({ getExchangeRate: async () => 1.0841284 }),
+    signal: new AbortController().signal,
+  } as Parameters<typeof fxMatrixHeadless.load>[1]);
+  const row = report.rows.find(({ pair }) => pair === "EUR/USD")!;
+  expect(row).toMatchObject({ rate: 1.08413, converted: 2_710_325 });
+  expect(fxMatrixHeadless.compact!(report).rows.find(({ pair }) => pair === "EUR/USD")).toMatchObject({ rate: 1.08413, converted: 2_710_325 });
+});
 
 const pane = (id: string): PaneDef => ({ id, name: id, component: () => null, defaultPosition: "right" });
 const template = (prefix: string, paneId: string, headless: HeadlessPaneDefinition): PaneTemplateDef => ({

@@ -266,6 +266,16 @@ describe("composite chart scene", () => {
     expect(logScene?.panels[0]?.series[0]?.points.map((entry) => entry.breakBefore)).toEqual([true, true]);
   });
 
+  test.each(["line", "area"] as const)("%s bars preserve both sides of a long history gap", (style) => {
+    const prices = series({ id: "price", dataShape: "ohlcv", style, points: [
+      point("1994-06-01", 1), point("1994-07-01", 1.1),
+      point("2003-12-01", 1.2), point("2004-01-01", 1.3), point("2004-02-01", 1.4),
+    ] });
+    const viewport = { start: new Date("1994-06-01"), end: new Date("2004-02-01") };
+    const scene = buildCompositeChartScene([prices], [{ id: "main" }], { width: 80, height: 10, viewport });
+    expect(scene?.panels[0]?.series[0]?.points.map((entry) => entry.breakBefore)).toEqual([true, false, true, false, false]);
+  });
+
   test("allocates every available row without starving a panel", () => {
     expect(allocateCompositePanelHeights(
       [{ id: "one", height: 3 }, { id: "two", height: 1 }, { id: "three", height: 1 }],

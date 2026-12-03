@@ -279,7 +279,8 @@ function chartBarsNotice(
     const forming = size === "1wk"
       ? now < start + 7 * 86_400_000
       : startDate.getUTCFullYear() === new Date(now).getUTCFullYear() && startDate.getUTCMonth() === new Date(now).getUTCMonth();
-    return `${range} of ${name} bars; the newest is the ${period} of ${day(start)}${forming ? `, to date, its volume that ${period}'s so far` : ""}.`;
+    const volume = forming && newest.volume != null && newest.volume > 0;
+    return `${range} of ${name} bars; the newest is the ${period} of ${day(start)}${forming ? ", to date" : ""}${volume ? `, its volume that ${period}'s so far` : ""}.`;
   }
   if (size === "1d") return `${range} of daily bars; the newest is ${day(start)}.`;
   return `${range} of ${name} bars; the newest starts ${formatUtcDayTime({ time: start, dateOnly: false }, now)} UTC.`;
