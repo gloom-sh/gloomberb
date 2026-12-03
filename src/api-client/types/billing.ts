@@ -47,6 +47,12 @@ export interface CloudAccountPlan {
     active?: boolean;
     /** The interval it bills on; null without a subscription. */
     billingInterval?: "month" | "year" | null;
+    /**
+     * What the subscription's own price bills each interval, in dollars before
+     * any discount; null without a subscription. It stays the price the
+     * subscriber signed up at when the list price moves.
+     */
+    amountUsd?: number | null;
     /** ISO end of the period paid for: the renewal, or the end once cancelled. */
     currentPeriodEnd?: string | null;
     /** A cancel is scheduled for the period end. */

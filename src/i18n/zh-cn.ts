@@ -733,7 +733,6 @@ export const zhCN: Record<string, string> = {
   "Soon": "即将推出",
   "AI Screener": "AI 选股器",
   "Capability": "功能",
-  "$70/mo": "$70/月",
   "Public Profile": "公开资料",
   "Incoming DMs": "接收私信",
   "Username": "用户名",
@@ -1676,7 +1675,6 @@ export const zhCN: Record<string, string> = {
   "Yearly, {months} months free": "按年，免费 {months} 个月",
   "{months} months free": "免费 {months} 个月",
   "{amount}/yr": "{amount}/年",
-  "$630/yr": "$630/年",
 
   // ── Feedback ─────────────────────────────────────────────────
   "Feedback": "反馈",
@@ -2011,8 +2009,6 @@ export const zhCN: Record<string, string> = {
   "Plus until {date}": "Plus 至 {date}",
   "{delay} delayed · try Plus live": "延迟 {delay} · 试用 Plus 实时数据",
   "Upgrade to Plus": "升级到 Plus",
-  "$29/mo": "$29/月",
-  "$249/yr": "$249/年",
   "Plus trial · ends {date}": "Plus 试用 · {date} 结束",
   "The price now, not 15 minutes ago": "现在的价格，而不是 15 分钟前的",
   "US stocks, ETFs and options as they trade": "美股、ETF 和期权，成交即显示",

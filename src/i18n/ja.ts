@@ -733,7 +733,6 @@ export const ja: Record<string, string> = {
   "Soon": "近日対応",
   "AI Screener": "AI スクリーナー",
   "Capability": "機能",
-  "$70/mo": "$70/月",
   "Public Profile": "公開プロフィール",
   "Incoming DMs": "受信 DM",
   "Username": "ユーザー名",
@@ -1676,7 +1675,6 @@ export const ja: Record<string, string> = {
   "Yearly, {months} months free": "年払い、{months} か月無料",
   "{months} months free": "{months} か月無料",
   "{amount}/yr": "{amount}/年",
-  "$630/yr": "$630/年",
 
   // ── Feedback ─────────────────────────────────────────────────
   "Feedback": "フィードバック",
@@ -2011,8 +2009,6 @@ export const ja: Record<string, string> = {
   "Plus until {date}": "Plus（{date} まで）",
   "{delay} delayed · try Plus live": "{delay}遅延 · Plus のリアルタイムを試す",
   "Upgrade to Plus": "Plus にアップグレード",
-  "$29/mo": "$29/月",
-  "$249/yr": "$249/年",
   "Plus trial · ends {date}": "Plus トライアル · {date} まで",
   "The price now, not 15 minutes ago": "15 分前ではなく、今の価格を",
   "US stocks, ETFs and options as they trade": "米国株・ETF・オプションを約定と同時に",

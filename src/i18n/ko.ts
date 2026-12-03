@@ -731,7 +731,6 @@ export const ko: Record<string, string> = {
   "Soon": "출시 예정",
   "AI Screener": "AI 스크리너",
   "Capability": "기능",
-  "$70/mo": "$70/월",
   "Public Profile": "공개 프로필",
   "Incoming DMs": "받은 DM",
   "Username": "사용자명",
@@ -1674,7 +1673,6 @@ export const ko: Record<string, string> = {
   "Yearly, {months} months free": "연간, {months}개월 무료",
   "{months} months free": "{months}개월 무료",
   "{amount}/yr": "{amount}/년",
-  "$630/yr": "$630/년",
 
   // ── Feedback ─────────────────────────────────────────────────
   "Feedback": "피드백",
@@ -2009,8 +2007,6 @@ export const ko: Record<string, string> = {
   "Plus until {date}": "Plus ({date}까지)",
   "{delay} delayed · try Plus live": "{delay} 지연 · Plus 실시간 사용해 보기",
   "Upgrade to Plus": "Plus로 업그레이드",
-  "$29/mo": "$29/월",
-  "$249/yr": "$249/년",
   "Plus trial · ends {date}": "Plus 체험 · {date} 종료",
   "The price now, not 15 minutes ago": "15분 전이 아닌 지금의 가격",
   "US stocks, ETFs and options as they trade": "미국 주식, ETF, 옵션을 체결되는 대로",
