@@ -10,18 +10,21 @@ import { createTestDataProvider } from "../../../../test-support/data-provider";
 import { createDefaultConfig, type AppConfig } from "../../../../types/config";
 import type { CommandDef } from "../../../../types/plugin";
 import type { AssistRowHandlers } from "../../assist/model";
-import { commands } from "../../commands/registry";
+import { commands, getCommandPrefixes } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
-import type { ResultItem } from "../../list/model";
+import { isDefaultSelectable, orderListResults, type ResultItem } from "../../list/model";
 import {
   buildPaneShortcutItems,
   buildPaneTemplateContext,
   buildPaneTemplateItem,
   getAvailablePaneShortcutTemplatesForQuery,
   paneTemplateArgError,
+  paneTemplateShortcutPrefixes,
 } from "../../pane-templates/items";
 import { buildRootResultModel, type RootResultModelOptions } from "./results";
+import { rootEnterSelection } from "./selection";
 import { leadingShortcutCode, parseRootShortcutIntent } from "./shortcuts";
+import { mergeShortcutTickerResults } from "../ticker-search/results";
 
 /**
  * `gloom catalog` lists what each function takes after its code. Typed in the
@@ -191,6 +194,37 @@ function rootRows(query: string, { functions = false, opened = [] }: { functions
 }
 
 describe("the catalog's functions in the command bar", () => {
+  test("an exact runnable function code wins Enter over a listing with the same symbol", () => {
+    const codes = new Set([
+      ...entries.flatMap((entry) => entry.shortcut ? [entry.shortcut] : []),
+      ...commands.flatMap(getCommandPrefixes),
+      ...[...contributions.paneTemplatesMap.values()].flatMap(paneTemplateShortcutPrefixes),
+    ]);
+    let runnable = 0;
+    const collisions: string[] = [];
+    for (const code of codes) {
+      const { intent } = readQuery(code);
+      if (intent.kind === "none") continue;
+      const local = rootRows(code, { functions: true });
+      const expected = local[0];
+      if (!expected || !isDefaultSelectable(expected)) continue;
+      runnable += 1;
+      const listing: ResultItem = {
+        id: `listing:${code}`, label: `${code}:MCE`, right: "MCE", detail: "Equity",
+        category: "Instruments", kind: "search", action: () => {},
+      };
+      const rows = orderListResults(mergeShortcutTickerResults(code, [listing], local), { sectionOrder: "ranked" });
+      const highlighted = rows.find(isDefaultSelectable);
+      const enter = (row: ResultItem | undefined, navigated: boolean) => rootEnterSelection({
+        query: code, renderedQuery: code, intent, highlighted: row, navigated, searchPending: false, resolveTyped: () => expected,
+      }).selected?.id;
+      if (enter(highlighted, false) !== expected.id
+        || enter(rows.find((row) => row.id === listing.id), true) !== listing.id) collisions.push(code);
+    }
+    expect(runnable).toBeGreaterThan(100);
+    expect(collisions).toEqual([]);
+  });
+
   test("every function typed with an argument it takes is that function, never left to Ask AI", () => {
     // A function with no code (a story or feed pane other panes open) is never typed in the bar.
     const withArgument = entries.filter((entry) => entry.shortcut && entry.argKind && entry.argKind !== "none");

@@ -218,7 +218,9 @@ test("an estimated EPS and the share count it is struck on read ≈ in every col
   const annual = buildFinancialTableModel(financials, { expandAll: true })!;
   expect(annual.statements.map(({ date }) => date)).toEqual(["TTM", "2024-12-31"]);
   const quarterly = buildFinancialTableModel(financials, { period: "quarterly", expandAll: true })!;
-  // The group's EPS, Diluted EPS (Basic EPS, the same figure, is folded into it) and the average count.
+  expect(quarterly.rows.find(({ id }) => id === "income:per-share")!.cells.map(({ value }) => value))
+    .toEqual([undefined, undefined, undefined, undefined]);
+  // Diluted EPS (Basic EPS, the same figure, is folded into it) and the average count.
   for (const key of ["eps", "basicShares"]) {
     expect(marked(annual, key)).toEqual([true, false]);
     expect(marked(quarterly, key)).toEqual([true, false, false, false]);

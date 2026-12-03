@@ -322,11 +322,7 @@ export function mergeShortcutTickerResults(query: string, tickerItems: ResultIte
   const merged = mergePlainRootTickerResults(query, exact, shortcutItems);
   const shortcut = shortcutItems.find((item) => exactFunctionShortcut(query, item));
   if (!shortcut) return merged;
-  const listing = merged.find((item) => item.category === "Exact Match" && isLiteralTickerResult(item, query));
-  const rest = merged.filter((item) => item.id !== shortcut.id && item !== listing);
-  if (!listing) return [shortcut, ...rest];
-  return [listing, shortcut, ...rest.map((item) => item.category === "Exact Match"
-    ? { ...item, category: ROOT_INSTRUMENTS_CATEGORY } : item)];
+  return [shortcut, ...merged.filter((item) => item.id !== shortcut.id)];
 }
 
 /**
@@ -360,8 +356,8 @@ function commandWords(item: ResultItem): readonly string[] {
  * Whether a word typed in small letters begins a word that names one of the
  * bar's own commands or actions (`commandWords`): "full" and "maxim" name
  * Fullscreen Pane. Such a word is the command, and a listing the same
- * letters make (EQ FULL) follows it. Uppercase function codes keep a literal
- * listing first, with the function immediately below. Three letters name one only as its whole word: "ask"
+ * letters make (EQ FULL) follows it. Explicit shortcut queries are ranked by
+ * `mergeShortcutTickerResults`. Three letters name one only as its whole word: "ask"
  * is Ask Gloom, ahead of EQ ASK, but "ful" begins too much to name anything.
  */
 export function wordNamesCommand(query: string, items: readonly ResultItem[]): boolean {
@@ -376,7 +372,7 @@ function commandNamedBy(query: string, item: ResultItem): boolean {
     && commandWords(item).some((part) => word.length >= 4 ? part.startsWith(word) : part === word);
 }
 
-function exactFunctionShortcut(query: string, item: ResultItem): boolean {
+export function exactFunctionShortcut(query: string, item: ResultItem): boolean {
   return !item.disabled && item.defaultSelectable !== false
     && (item.kind === "command" || item.kind === "action")
     && !!item.shortcutQuery && item.shortcutQuery.toUpperCase() === query.trim().toUpperCase();

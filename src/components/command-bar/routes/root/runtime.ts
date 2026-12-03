@@ -10,7 +10,7 @@ import type { CommandBarCategoryPriorities } from "../../view-model";
 import type { CommandBarActionRuntime } from "../../action-runtime";
 import type { CommandBarNavigationState } from "../../routing/navigation-state";
 import type { CommandBarEnvironment } from "../../surface/environment";
-import { isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
+import { exactFunctionShortcut, isLiteralTickerResult, isThreeLetterTickerQuery, normalizeCommandTickerSearchText, readRootTickerQuery } from "../ticker-search/results";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import { useTickerSearchRouteResults } from "../ticker-search/route";
 import { buildRootResultModel, type RootResultModel } from "./results";
@@ -320,7 +320,9 @@ export function useCommandBarRootRuntime({
   // (`upd`, `list`) is that row and runs at once. DES's rows before its answer
   // are saved tickers the letters match (`DES BA:LSE` finds Berkshire's BRK.B),
   // never the listing typed: none is highlighted, and Enter runs the text.
-  const rootSymbolAnswerPending = !rootResultsCurrent && (shortcutTickerQuery !== null || rootSecurityDescriptionArg !== null || (rootPlainTickerSearchArg !== null
+  const shortcutNeedsListing = shortcutTickerQuery !== null
+    && !rootResultModel.items.some((item) => exactFunctionShortcut(shortcutTickerQuery, item));
+  const rootSymbolAnswerPending = !rootResultsCurrent && (shortcutNeedsListing || rootSecurityDescriptionArg !== null || (rootPlainTickerSearchArg !== null
     && (rootTickerReading !== null || rootListingChoice !== null || readsAsSymbol(rootPlainTickerSearchArg, answeredRootResults))));
   // Nor does the AI hold a place for itself meanwhile: its Thinking row would
   // lead the list until the symbol's rows came in above it.
