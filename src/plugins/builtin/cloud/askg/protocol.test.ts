@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { HeadlessPaneDefinition } from "../../../../types/headless";
 import { marketValuationHeadless } from "../../market-valuation/headless";
+import { artifactUrlDestination } from "./artifacts";
+import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
 import {
   ASKG_PROTOCOL_VERSION,
   TOOL_NAME_PATTERN,
@@ -10,6 +12,31 @@ import {
   type ClientToolManifest,
   type ToolResultPayload,
 } from "./protocol";
+
+test("optional artifacts are bounded and do not interrupt a turn when some content is unusable", () => {
+  let state = askgReducer(EMPTY_ASKG_CONVERSATION, { type: "prompt", turnId: "sample", prompt: "Summarize", at: 0 });
+  const artifact = { type: "artifact", turnId: "sample", toolCallId: "summary", name: "Summary" } as const;
+  state = askgReducer(state, { type: "event", event: {
+    ...artifact,
+    seq: 1,
+    charts: [{ id: "chart", title: "Sample", kind: "line", series: [null, { label: "Revenue", points: [null, { x: "2026-01-01", y: 1 }] }] }],
+    excerpts: { items: [] },
+    tables: [null, { id: "table", title: "Summary", columns: [{ key: "amount", label: "Amount" }], rows: [{ amount: { value: 10 } }] }],
+    citation: { index: 1, title: "Report", source: "Sample publisher", url: "https://DATA.example:8443/report" },
+  } as unknown as ASKGSseEvent });
+  for (let seq = 2; seq <= 10; seq++) {
+    state = askgReducer(state, { type: "event", event: { ...artifact, seq, kpis: [{ id: `item-${seq}`, label: "Revenue", value: "1".repeat(500) }] } });
+  }
+  state = askgReducer(state, { type: "event", event: { type: "text-delta", turnId: "sample", seq: 11, delta: "Summary ready." } });
+  const turn = state.turns[0]!;
+  expect(turn.answer).toBe("Summary ready.");
+  expect(turn.artifacts?.charts[0]?.series[0]?.points).toEqual([{ x: "2026-01-01", y: 1 }]);
+  expect(turn.artifacts?.tables[0]?.rows).toEqual([{ amount: null }]);
+  expect(turn.artifacts?.excerpts).toEqual([]);
+  expect(turn.artifacts?.kpis).toHaveLength(6);
+  expect(turn.artifacts?.kpis[0]?.value).toHaveLength(256);
+  expect(artifactUrlDestination(turn.artifacts?.citations[0]?.url)?.hostname).toBe("data.example");
+});
 
 function jsonRoundTrip<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;

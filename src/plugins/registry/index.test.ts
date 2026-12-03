@@ -33,6 +33,8 @@ import { composeBuiltinPlugin } from "../builtin/plugin-module";
 import { useAssetData, usePluginAppActions } from "../runtime";
 import { usePluginRenderContext } from "../runtime/context";
 import { PluginRegistry } from "./index";
+import { createPluginTeamState } from "../team-state";
+import { firstPartyTeamStorageId } from "../../team/state-keys";
 import { getLanguage, registerTranslations, setLanguage, tPlugin } from "../../i18n";
 import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../test-support/data-provider";
 
@@ -125,6 +127,19 @@ function plugin(id: string, setup: (ctx: GloomPluginContext) => void): GloomPlug
     setup,
   };
 }
+
+test("team state keeps its storage ids without registering them as plugin namespaces", async () => {
+  const registry = createRegistry();
+  const names = firstPartyTeamStorageId("team:names");
+  const brief = firstPartyTeamStorageId("team:brief");
+  expect([names, brief]).toEqual(["private-names", "team-brief"]);
+  for (const id of ["team:names", names.toUpperCase(), brief, "draft state", "notes\n"]) {
+    await expect(registry.register(plugin(id, () => {}))).rejects.toThrow("invalid or reserved");
+    await expect(registry.register({ ...plugin("example", () => {}), stateId: id })).rejects.toThrow("invalid or reserved");
+    expect(() => createPluginTeamState(id)).toThrow("invalid or reserved");
+  }
+  await registry.register({ ...plugin("example", () => {}), stateId: "example.v2" });
+});
 
 function contextMenuLabels(items: ReturnType<PluginRegistry["getContextMenuItems"]>): string[] {
   return items.flatMap((item) => item.type === "divider" || !item.label ? [] : [item.label]);

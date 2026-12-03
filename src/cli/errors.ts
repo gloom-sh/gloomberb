@@ -4,6 +4,7 @@ import { DEFAULT_CLI_OPTIONS, type CliGlobalOptions } from "./options";
 import { serializeCliError, type CliErrorObject } from "./result";
 import { unreachableHint } from "./unreachable";
 import { cliStyles, cliTerminalWidth, wrapText } from "../utils/cli-output";
+import { withoutControlCharacters } from "../utils/untrusted-text";
 import { withSearchHints, type FredSeriesCheck } from "./not-a-ticker";
 import { isProviderBusy, isSourceFailure, SEARCH_BUSY_CODE, SEARCH_BUSY_MESSAGE, serviceDidNotAnswerMessage } from "../sources/provider-errors";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE, isNetworkFailure } from "../utils/network-failure";
@@ -181,21 +182,21 @@ export function inferCliErrorOptions(rawArgs: string[]): CliGlobalOptions {
 
 function formatCliErrorText(error: CliErrorObject, context: CliErrorContext): string {
   const width = cliTerminalWidth();
-  const details = error.details == null
-    ? []
-    : width == null ? String(error.details).split("\n") : wrapText(String(error.details), width);
-  if (error.message.startsWith(USAGE_PREFIX)) {
+  const detail = error.details == null ? "" : withoutControlCharacters(String(error.details));
+  const details = !detail ? [] : width == null ? detail.split("\n") : wrapText(detail, width);
+  const message = withoutControlCharacters(error.message);
+  if (message.startsWith(USAGE_PREFIX)) {
     const lines = [
-      `${cliStyles.heading("Usage:")} ${error.message.slice(USAGE_PREFIX.length)}`,
+      `${cliStyles.heading("Usage:")} ${message.slice(USAGE_PREFIX.length)}`,
       ...details.map((line) => cliStyles.muted(line)),
     ];
     if (context.command) {
-      lines.push(cliStyles.muted(`Run gloom help ${context.command} for details.`));
+      lines.push(cliStyles.muted(withoutControlCharacters(`Run gloom help ${context.command} for details.`)));
     }
     return lines.join("\n");
   }
   return [
-    `${cliStyles.danger(cliStyles.bold("error:"))} ${error.message}`,
+    `${cliStyles.danger(cliStyles.bold("error:"))} ${message}`,
     ...details.map((line) => cliStyles.muted(line)),
   ].join("\n");
 }

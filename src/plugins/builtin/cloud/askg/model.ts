@@ -21,6 +21,7 @@ import type {
   WriteTier,
 } from "./protocol";
 import { capToolNote } from "./notes";
+import { ingestArtifacts } from "./artifacts";
 
 /** What a call that waited too long for approval says, in the timeline and to Gloom. */
 export const NOT_APPROVED_IN_TIME_NOTE = "Not approved in time, so nothing was changed.";
@@ -405,35 +406,12 @@ function applyEvent(
       });
     }
     case "artifact":
-      return patchTurn(next, event.turnId, (turn) => {
-        const prev = turn.artifacts ?? { kpis: [], charts: [], tables: [], excerpts: [], citations: [] };
-        const mergeById = <T extends { id: string }>(existing: readonly T[], incoming?: readonly T[]): T[] => {
-          if (!incoming?.length) return [...existing];
-          const seen = new Set(existing.map((item) => item.id));
-          const merged = [...existing];
-          for (const item of incoming) {
-            if (!seen.has(item.id)) {
-              seen.add(item.id);
-              merged.push(item);
-            }
-          }
-          return merged;
-        };
-        const citations = [...prev.citations];
-        if (event.citation && !citations.some((c) => c.index === event.citation!.index)) {
-          citations.push(event.citation);
-        }
-        return {
-          ...turn,
-          artifacts: {
-            kpis: mergeById(prev.kpis, event.kpis),
-            charts: mergeById(prev.charts, event.charts),
-            tables: mergeById(prev.tables, event.tables),
-            excerpts: mergeById(prev.excerpts, event.excerpts),
-            citations,
-          },
-        };
-      });
+      return typeof event.turnId === "string" && event.turnId
+        ? patchTurn(next, event.turnId, (turn) => {
+          const artifacts = ingestArtifacts(turn.artifacts, event);
+          return artifacts === turn.artifacts ? turn : { ...turn, artifacts };
+        })
+        : next;
     case "tool-result-ack":
       return next;
     case "error":

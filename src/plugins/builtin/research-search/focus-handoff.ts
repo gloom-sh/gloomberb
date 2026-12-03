@@ -1,10 +1,41 @@
 import { useEffect } from "react";
 import type { CloudSearchHit } from "../../../api-client";
+import { cloudDisplayScope } from "../../../api-client/plan-access";
+import type { PaneTemplateCreateOptions } from "../../../types/plugin";
+import { PRIVATE_RESEARCH_SEARCH_PANE_ID, RESEARCH_SEARCH_TEMPLATE_ID } from "./model";
 
 type FocusListener = (hit: CloudSearchHit) => void;
 
 const pendingByPaneId = new Map<string, CloudSearchHit>();
 const listenersByPaneId = new Map<string, Set<FocusListener>>();
+const privateQueryListeners = new Set<(query: string) => void>();
+let pendingPrivateQuery: { scope: string; query: string; expiresAt: number } | null = null;
+
+export function openPrivateResearchSearch(
+  openPane: (id: string, options: PaneTemplateCreateOptions) => void,
+  query: string,
+): void {
+  const scope = cloudDisplayScope();
+  if (!scope) return;
+  pendingPrivateQuery = { scope, query: query.trim(), expiresAt: Date.now() + 30_000 };
+  openPane(RESEARCH_SEARCH_TEMPLATE_ID, { values: { teamSearch: "true" } });
+  for (const listener of privateQueryListeners) deliverPrivateQuery(listener);
+}
+
+function deliverPrivateQuery(listener: (query: string) => void): void {
+  const pending = pendingPrivateQuery;
+  pendingPrivateQuery = null;
+  if (pending && pending.expiresAt >= Date.now() && pending.scope === cloudDisplayScope()) listener(pending.query);
+}
+
+export function usePrivateResearchQuery(paneId: string, listener: (query: string) => void): void {
+  useEffect(() => {
+    if (paneId !== PRIVATE_RESEARCH_SEARCH_PANE_ID) return;
+    privateQueryListeners.add(listener);
+    deliverPrivateQuery(listener);
+    return () => { privateQueryListeners.delete(listener); };
+  }, [paneId, listener]);
+}
 
 /**
  * Hands a hit to the pane that is about to show it. Opening a document from the
@@ -44,4 +75,6 @@ export function useDocumentFocusRequest(paneId: string, onFocus: FocusListener):
 export function resetDocumentFocusRequests(): void {
   pendingByPaneId.clear();
   listenersByPaneId.clear();
+  privateQueryListeners.clear();
+  pendingPrivateQuery = null;
 }

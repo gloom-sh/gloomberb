@@ -5,7 +5,7 @@
  * key a name, where the server reads them for the team's feed and its
  * morning brief. The limits here are the server's.
  */
-export const TEAM_NAMES_PLUGIN_ID = "private-names";
+export const TEAM_NAMES_STATE_KEY = "team:names";
 
 const NAME_MAX_LENGTH = 80;
 const MAX_ALIASES = 8;
