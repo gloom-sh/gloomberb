@@ -53,7 +53,7 @@ import {
   futuresContractLines, futuresPricePer, futuresTickOption, isFuturesInstrument, loadFuturesContractTerms, loadUsdPerMmbtu, usdPerMmbtuText, type UsdPerMmbtu,
 } from "../../market-data/futures-contract";
 import { currencyCodeLabel, heldCurrencyUnit } from "../../utils/currency-units";
-import { quotedFxPair } from "../../utils/currency-pair";
+import { currencyPairSpelling, quotedFxPair } from "../../utils/currency-pair";
 import type { AppConfig } from "../../types/config";
 import { cleanFloat32Price, decimalPlaces } from "../../utils/float32-price";
 import type { CompanyProfile, DeclaredDividendAction, FinancialStatement, Quote, TickerFinancials } from "../../types/financials";
@@ -114,7 +114,7 @@ import type { ReportFreshness } from "../pane-functions/freshness";
 import { fundamentalsFreshness, quotesFreshness } from "../freshness";
 import { distributionHistory, forwardDividendBasis, forwardDividendMayHaveLapsed, forwardDistributionStatus, isFutureExDate, lapsedDividend, noCurrentDividend, TRAILING_DIVIDEND_BASIS, UNEVEN_REGULAR_PAYMENTS, type DistributionHistory, type DividendLapse } from "../../utils/forward-dividend";
 import { readDividendDeclarations } from "../../utils/declared-dividends";
-import { atLivePriceEarnings, historyTrailingDividendYield, measuresTrailingYield, statedYearRange } from "../../market-data/quotes/live-valuation";
+import { atLivePriceEarnings, historyTrailingDividendYield, liveFiftyTwoWeekRange, measuresTrailingYield } from "../../market-data/quotes/live-valuation";
 import { loadOfferingFilings, loadStatementFilings, resultsReleaseText, statementPeriodText, type StatementFilingsReport } from "../statement-filings";
 import type { BankFiguresPayload } from "../../api-client/bank-figures";
 import { bankSection } from "../bank-section";
@@ -127,6 +127,16 @@ import { ipoDetailNotes, ipoMetricRows, loadTickerIpo, type TickerIpo } from "..
 import { newsFallbackNotice } from "../../sources/gloomberb-cloud/news";
 
 const NEWS_ITEM_LIMIT = 5;
+
+export function selectRecentTickerNews<Article extends Pick<NewsArticle, "title" | "publishedAt">>(articles: readonly Article[], fxSymbol?: string): Article[] {
+  const base = fxSymbol?.slice(0, 3);
+  const quote = fxSymbol?.slice(3, 6);
+  const separator = "(?:\\s*[/_-]\\s*)?";
+  const pair = base && quote ? new RegExp(`\\b(?:${base}${separator}${quote}|${quote}${separator}${base})\\b`, "i") : null;
+  const time = (item: Article) => parseDisplayDate(item.publishedAt)?.getTime() ?? Number.NEGATIVE_INFINITY;
+  return articles.filter((item) => !pair || pair.test(item.title))
+    .sort((left, right) => time(right) - time(left)).slice(0, NEWS_ITEM_LIMIT);
+}
 const SEC_FILING_LIMIT = 5;
 
 const NOTHING_HIDDEN: HiddenFilings = { pricingSupplements: 0, ownershipReportsAboutOthers: 0 };
@@ -200,11 +210,11 @@ function appendMetricSection(lines: string[], title: string, metrics: Array<[str
  * it reads 650.56, as Last and the day's range do, and a pence line's
  * 25.5377 keeps its four.
  */
-function yearRangeOptions(quote: Quote, options: MarketFormatOptions): MarketFormatOptions {
+function yearRangeOptions(quote: Quote, options: MarketFormatOptions, range: { low: number; high: number }): MarketFormatOptions {
   if (options.fixedFractionDigits !== undefined) return options;
   const stable = withStablePriceDigits(options, quote.currency, quote);
   if (stable.fixedFractionDigits === undefined) return stable;
-  const written = [quote.low52w, quote.high52w].flatMap((price) => price != null && Number.isFinite(price) ? [decimalPlaces(cleanFloat32Price(price))] : []);
+  const written = [range.low, range.high].map((price) => decimalPlaces(cleanFloat32Price(price)));
   const digits = Math.max(options.minimumFractionDigits ?? 0, ...written);
   return { ...stable, fixedFractionDigits: Math.min(stable.fixedFractionDigits, digits) };
 }
@@ -215,9 +225,9 @@ function yearRangeOptions(quote: Quote, options: MarketFormatOptions): MarketFor
  * the service read from the stored daily bars in place of its source's.
  */
 function yearRangeText(quote: Quote, options: MarketFormatOptions): string {
-  const range = statedYearRange(quote);
+  const range = liveFiftyTwoWeekRange(quote);
   if (!range) return "—";
-  const text = formatPriceRange(range.low, range.high, quote.currency, yearRangeOptions(quote, options));
+  const text = formatPriceRange(range.low, range.high, quote.currency, yearRangeOptions(quote, options, range));
   return quote.yearRangeBasis === "daily-bars" ? `${text} (daily bars)` : text;
 }
 
@@ -1408,13 +1418,14 @@ async function buildTickerReport({
     ...futuresTickOption(futuresContract), yieldIndex };
   const baseCurrency = config.baseCurrency.trim().toUpperCase();
   const codes = writesCurrencyCodes(config);
+  const pair = currencyPairSpelling(quote?.symbol ?? symbol, quote?.listingExchangeName || quote?.exchangeName || listingExchange);
   const rates: ReportRateNotes = {
     noted: new Set(),
     boughtAt: boughtRateCurrencies(tickerFile, quote?.currency?.trim() || tickerFile?.metadata.currency?.trim() || "", config.baseCurrency),
   };
   // Pad money prices to the currency's minor unit so a range reads £35.10 - £35.485, never past it (JPY has none).
   const quoteOptions = withNearParCoinDigits(
-    withCurrencyMinorDigits(codes ? { ...baseQuoteOptions, currencyCode: true } : baseQuoteOptions, quote?.currency),
+    withCurrencyMinorDigits(codes || (pair && !pair.ambiguous) ? { ...baseQuoteOptions, currencyCode: true } : baseQuoteOptions, quote?.currency),
     quote,
   );
   const lines: string[] = [];
@@ -1544,7 +1555,7 @@ async function buildTickerReport({
         : "—"],
       // The year's high and low come from bars (a continuous future's are float32, 54.97999954): they print at
       // the instrument's own decimals, as the Overview's ranges do, never at every digit the bars carry.
-      // Only a range that is one (statedYearRange); one read from the stored daily bars says so.
+      // Only a range that is one; one read from the stored daily bars says so.
       ["52W Range", yearRangeText(quote, quoteOptions)],
       ["Bid / Ask", bidAskText(quote, quoteOptions)],
       // An index's and a perpetual's 0 means none is counted, not no trades: no Volume row.
@@ -1925,6 +1936,8 @@ export async function ticker(symbol: string, dependencies: TickerCommandDependen
       ? (dependencies.listingIpo ?? loadTickerIpo)({ symbol: requestSymbol, exchange: exchange || quote.listingExchangeName || quote.exchangeName })
         .catch(logFailure("cli.commands-ticker", "Read a listing's IPO failed", null))
       : Promise.resolve(null);
+    const pair = currencyPairSpelling(requestSymbol, exchange || quote?.listingExchangeName || quote?.exchangeName);
+    const fxSymbol = pair && !pair.ambiguous ? pair.symbol : undefined;
     const [notesResult, newsResult, secFilingsResult] = await Promise.allSettled([
       notesFiles.load(tickerFile?.metadata.ticker ?? normalized),
       dataProvider.getNews({
@@ -1934,7 +1947,7 @@ export async function ticker(symbol: string, dependencies: TickerCommandDependen
         ticker: requestSymbol,
         exchange: exchange || quote?.exchangeName || "",
         tickerTier: "primary",
-        limit: NEWS_ITEM_LIMIT,
+        limit: fxSymbol ? NEWS_ITEM_LIMIT * 4 : NEWS_ITEM_LIMIT,
         // A coin pair with no story filed under it searches for the coin by this name.
         ...(isRoundTheClockCoin(requestSymbol, exchange || quote?.exchangeName) && (quote?.name || tickerFile?.metadata.name)
           ? { listingName: quote?.name || tickerFile?.metadata.name }
@@ -1953,7 +1966,7 @@ export async function ticker(symbol: string, dependencies: TickerCommandDependen
     const usdPerMmbtu = await loadUsdPerMmbtu(getRegularSessionDisplay(quote)?.price, futuresContract, quote?.currency,
       (currency) => dataProvider.getExchangeRate(currency));
     const notes = notesResult.status === "fulfilled" ? notesResult.value : "";
-    const recentNews = newsResult.status === "fulfilled" ? newsResult.value : [];
+    const recentNews = newsResult.status === "fulfilled" ? selectRecentTickerNews(newsResult.value, fxSymbol) : [];
     const { filings: secFilings, hidden: hiddenSecFilings } = secFilingsResult.status === "fulfilled"
       ? secFilingsResult.value : { filings: [], hidden: NOTHING_HIDDEN };
     const recentSecFilings = await withFilingSummaries(secFilings, dataProvider);

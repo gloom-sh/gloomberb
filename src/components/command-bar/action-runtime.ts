@@ -44,9 +44,11 @@ export function useCommandBarActionRuntime({
   const { pushRoute, setRootQuery } = nav;
 
   const { changePaneTicker, duplicatePane, focusTicker, persistLayoutChange } = useCommandBarPaneActions({
+    dataProvider,
     dispatch,
     pluginRegistry,
     stateRef,
+    tickerRepository,
   });
 
   const tickerSearchActions = useCommandBarTickerSearchActions({

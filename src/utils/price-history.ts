@@ -93,6 +93,15 @@ export function getPricePointTimestamp(point: PricePoint): number {
   return time;
 }
 
+/** Ordinary weekends and holidays are not gaps; allow four typical bar intervals, at least a week. */
+export function largeHistoryGapMs(times: readonly number[]): number {
+  const intervals = times.slice(1).map((time, index) => time - times[index]!)
+    .filter((interval) => Number.isFinite(interval) && interval > 0);
+  if (intervals.length < 2) return Number.POSITIVE_INFINITY;
+  intervals.sort((left, right) => left - right);
+  return Math.max(7 * DAY_MS, 4 * intervals[Math.floor((intervals.length - 1) / 2)]!);
+}
+
 function hasFiniteClose(point: PricePoint): boolean {
   return Number.isFinite(point.close);
 }

@@ -3,7 +3,7 @@ import { colors, type ThemeColors } from "../../theme/colors";
 import { appendLiveQuotePoint } from "../../time-series/chart-data";
 import type { PricePoint, Quote } from "../../types/financials";
 import { clamp } from "../../utils/math";
-import { getPricePointTimestamp } from "../../utils/price-history";
+import { getPricePointTimestamp, largeHistoryGapMs } from "../../utils/price-history";
 
 const SPARKLINE_FALLBACK_POINTS = 22;
 /** Vertical steps a one-row sparkline can show; a smaller live move redraws nothing. */
@@ -60,14 +60,23 @@ export function resolveSparklineHistory(priceHistory: PricePoint[], period: Spar
     if (time < cutoffTime) break;
     windowHistory.push(point);
   }
-  if (windowHistory.length >= 2) return windowHistory.reverse();
+  if (windowHistory.length >= 2) return recentContinuousHistory(windowHistory.reverse());
 
   const recentHistory: PricePoint[] = [];
   for (let index = latest; index >= 0 && recentHistory.length < PERIOD_FALLBACK_POINTS[period]; index -= 1) {
     const point = priceHistory[index]!;
     if (Number.isFinite(getPricePointTimestamp(point))) recentHistory.push(point);
   }
-  return recentHistory.reverse();
+  return recentContinuousHistory(recentHistory.reverse());
+}
+
+function recentContinuousHistory(history: PricePoint[]): PricePoint[] {
+  const times = history.map(getPricePointTimestamp);
+  const maxGap = largeHistoryGapMs(times);
+  for (let index = times.length - 1; index > 0; index--) {
+    if (times[index]! - times[index - 1]! > maxGap) return history.slice(index);
+  }
+  return history;
 }
 
 export function sparklineValues(priceHistory: PricePoint[]): number[] {

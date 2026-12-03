@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CorporateActionsData, TickerFinancials } from "../../types/financials";
-import { fundamentalsReportTables, renderFundamentalsReport } from "./ticker";
+import { fundamentalsReportTables, renderFundamentalsReport, selectRecentTickerNews } from "./ticker";
 import { marketDataCliCommands } from "./market";
 import { createTestCliContext } from "../../test-support/cli-context";
 import { createTestDataProvider } from "../../test-support/data-provider";
@@ -9,6 +9,16 @@ import { renderReportCsv } from "../report-tables";
 const quote = { symbol: "UNITTEST", price: 100, currency: "USD", change: 0, changePercent: 0, lastUpdated: Date.parse("2026-09-11"),
   listingExchangeName: "NYSE" };
 const plainText = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, "").replace(/\u00a0/g, " ").replace(/ {2,}/g, " ");
+
+test("ticker news leads with the newest story and keeps only pair headlines for FX", () => {
+  const stories = [
+    { title: "EUR/USD slips", publishedAt: new Date("2026-11-26") },
+    { title: "Lam Research buyback: USD 25 billion; EUR 183 per share", publishedAt: new Date("2026-12-03") },
+    { title: "USD/EUR rises ahead of the decision", publishedAt: new Date("2026-12-02") },
+  ];
+  expect(selectRecentTickerNews(stories)).toEqual([stories[1], stories[2], stories[0]]);
+  expect(selectRecentTickerNews(stories, "EURUSD=X")).toEqual([stories[2], stories[0]]);
+});
 
 const exDate = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
 const dividendFinancials = { symbol: quote.symbol, exchange: "NYSE", quote, quarterlyStatements: [], annualStatements: [], priceHistory: [],

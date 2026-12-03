@@ -1,4 +1,6 @@
-import { useCallback, type Dispatch } from "react";
+import { useCallback, useRef, type Dispatch } from "react";
+import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
+import type { DataProvider } from "../../types/data-provider";
 import {
   createPaneInstance,
   findPaneInstance,
@@ -18,6 +20,11 @@ import type { PaneDef, PinTickerOptions } from "../../types/plugin";
 import { instrumentFromTicker } from "../../market-data/request-types";
 import { resolveTickerForPane, type AppAction, type AppState } from "../../state/app/context";
 import { recordFunctionOpen } from "../../telemetry/usage-counts";
+import { resolveTickerOpenTarget, tickerOpenFailureMessage, type TickerOpenTarget } from "../../tickers/open-target";
+import { offerTickerListings, publishTickerOpenTarget } from "../../app/pane-runtime/ticker-open-target";
+import { AmbiguousTickerError } from "../../tickers/search";
+import { errorMessage } from "../../utils/errors";
+import { logFailure } from "../../utils/log-failure";
 
 /** Points the portfolio pane the focus follows (or the main one) at a collection. */
 export function showCollectionInPortfolioPane(
@@ -57,16 +64,21 @@ export function resolveTickerEnterTarget(
 }
 
 interface CommandBarPaneActionsOptions {
+  dataProvider: DataProvider;
   dispatch: Dispatch<AppAction>;
   pluginRegistry: PluginRegistry;
   stateRef: { current: AppState };
+  tickerRepository: AppTickerRepositoryPort;
 }
 
 export function useCommandBarPaneActions({
+  dataProvider,
   dispatch,
   pluginRegistry,
   stateRef,
+  tickerRepository,
 }: CommandBarPaneActionsOptions) {
+  const pendingRetargets = useRef(new Map<string, symbol>());
   const openFixedTickerPane = useCallback((symbol: string, options?: PinTickerOptions) => {
     pluginRegistry.pinTicker(symbol, {
       floating: true,
@@ -82,21 +94,40 @@ export function useCommandBarPaneActions({
   }, [pluginRegistry]);
 
   /** Pins `target` on the ticker; the focus stays on the pane it was on. */
-  const retargetPane = useCallback((target: PaneInstanceConfig, symbol: string, options?: PinTickerOptions) => {
-    const currentState = stateRef.current;
-    // Opening a research pane is counted in pinTicker; retargeting one here is DES too.
-    if (target.paneId === TICKER_RESEARCH_PANE_ID) recordFunctionOpen({ shortcut: "DES", externalPluginId: null });
-    const instrument = options?.instrument !== undefined
-      ? options.instrument
-      : instrumentFromTicker(currentState.tickers.get(symbol))?.instrument ?? undefined;
-    persistLayoutChange(retargetTickerPane(currentState.config.layout, target, symbol, {
-      instrument,
-      listing: options?.listing,
-      previous: resolveTickerForPane(currentState, target.instanceId),
-      paneDef: pluginRegistry.panes.get(target.paneId),
-    }));
-    dispatch({ type: "FOCUS_PANE", paneId: currentState.focusedPaneId ?? target.instanceId });
-  }, [dispatch, persistLayoutChange, pluginRegistry.panes, stateRef]);
+  const retargetPane = useCallback(async (target: PaneInstanceConfig, symbol: string, options?: PinTickerOptions) => {
+    const request = Symbol();
+    pendingRetargets.current.set(target.instanceId, request);
+    const isPending = () => pendingRetargets.current.get(target.instanceId) === request;
+    const focusedPaneId = stateRef.current.focusedPaneId;
+    try {
+      const { tickers } = stateRef.current;
+      const saved = tickers.get(symbol) ?? await tickerRepository.loadTicker(symbol);
+      const resolved: TickerOpenTarget | null = saved ? { symbol: saved.metadata.ticker, ticker: saved, created: false }
+        : await resolveTickerOpenTarget({ query: symbol, tickers, dataProvider, tickerRepository,
+          publicOnly: options?.instrument === null, exchange: options?.exchange });
+      const currentState = stateRef.current;
+      const currentPane = findPaneInstance(currentState.config.layout, target.instanceId);
+      if (!isPending() || !currentPane || currentPane.binding !== target.binding) return;
+      if (!resolved) throw new Error(tickerOpenFailureMessage(symbol));
+      publishTickerOpenTarget(resolved, { tickers: currentState.tickers, dispatch, events: pluginRegistry.events });
+      if (target.paneId === TICKER_RESEARCH_PANE_ID) recordFunctionOpen({ shortcut: "DES", externalPluginId: null });
+      const instrument = options?.instrument !== undefined ? options.instrument
+        : resolved.instrument !== undefined ? resolved.instrument : instrumentFromTicker(resolved.ticker)?.instrument;
+      persistLayoutChange(retargetTickerPane(currentState.config.layout, currentPane, resolved.symbol, {
+        instrument,
+        listing: options?.listing ?? resolved.listing,
+        previous: resolveTickerForPane(currentState, target.instanceId),
+        paneDef: pluginRegistry.panes.get(target.paneId),
+      }));
+      if (currentState.focusedPaneId === focusedPaneId) dispatch({ type: "FOCUS_PANE", paneId: focusedPaneId ?? target.instanceId });
+    } catch (error) {
+      if (!isPending()) return;
+      if (error instanceof AmbiguousTickerError) offerTickerListings(error, symbol, dispatch);
+      else pluginRegistry.notify({ type: "error", body: errorMessage(error) });
+    } finally {
+      if (isPending()) pendingRetargets.current.delete(target.instanceId);
+    }
+  }, [dataProvider, dispatch, persistLayoutChange, pluginRegistry, stateRef, tickerRepository]);
 
   /**
    * DES and the command bar's ticker rows: a focused Ticker Research pane changes to the ticker,
@@ -107,7 +138,7 @@ export function useCommandBarPaneActions({
     const target = options?.forceNewPane
       ? null
       : resolveTickerEnterTarget(currentState.config.layout, currentState.focusedPaneId, pluginRegistry.panes, "des");
-    if (target) retargetPane(target, symbol, options);
+    if (target) retargetPane(target, symbol, options).catch(logFailure("command-bar", "Retarget ticker pane failed"));
     else openFixedTickerPane(symbol, options);
   }, [openFixedTickerPane, pluginRegistry.panes, retargetPane, stateRef]);
 
@@ -121,7 +152,7 @@ export function useCommandBarPaneActions({
     const target = options?.forceNewPane
       ? null
       : resolveTickerEnterTarget(currentState.config.layout, currentState.focusedPaneId, pluginRegistry.panes, "pane");
-    if (target) retargetPane(target, symbol, options);
+    if (target) retargetPane(target, symbol, options).catch(logFailure("command-bar", "Retarget ticker pane failed"));
     else openFixedTickerPane(symbol, options);
   }, [openFixedTickerPane, pluginRegistry.panes, retargetPane, stateRef]);
 

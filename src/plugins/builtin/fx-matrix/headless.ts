@@ -8,7 +8,7 @@ import { fxPairObservation, fxRateObservations } from "../shared/fx-rate-freshne
 import { loadFxBoard, type FxLegReading } from "./client";
 import { crossMovePercent } from "./direction";
 import { formatAmountFigure, formatFxBoardAmount, parseFxBoardAmount, parseFxBoardCurrencies, withAmountCurrencies, type FxBoardAmount } from "./amount";
-import { FX_CURRENCY_KEYWORDS, formatRate, resolveCurrencies, type FxCurrency } from "./pairs";
+import { displayedFxRate, FX_CURRENCY_KEYWORDS, formatRate, resolveCurrencies, type FxCurrency } from "./pairs";
 import { FX_MATRIX_REPORT_OPTIONS, fxMatrixReportNotices } from "./settings";
 
 const iso = (time: number | null | undefined) => time != null && Number.isFinite(time) ? new Date(time).toISOString() : null;
@@ -100,27 +100,27 @@ function projectFxCrosses(
   // With an amount, its crosses come first, each with the amount in its quote currency at the board's rate.
   const amount = options.amount ?? null;
   const bases = amount ? [amount.currency, ...currencies.filter((currency) => currency !== amount.currency)] : currencies;
-  const converted = (base: string, rate: number | null) => (
-    amount ? { converted: base === amount.currency && rate != null ? amount.amount * rate : null } : {}
-  );
   const rows = bases.flatMap((base) => currencies.filter((quote) => quote !== base).map((quote) => {
     const pair = `${base}/${quote}`;
     const baseRate = rates.get(base);
     const quoteRate = rates.get(quote);
     // A missing leg leaves the cross unavailable, never at parity.
-    if (baseRate == null || quoteRate == null) return { pair, base, quote, rate: null, ...converted(base, null), movePercent: null, asOf: null };
+    if (baseRate == null || quoteRate == null) return { pair, base, quote, rate: null, ...(amount ? { converted: null } : {}), movePercent: null, asOf: null };
     // A cross drawn from a leg's saved copy, its refresh having failed, is as old as that copy.
     const saved = [base, quote].flatMap((currency) => readings.get(currency)?.savedAt ?? []);
     const legs = [base, quote].flatMap((currency) => observed.get(currency) ?? []);
     const observation = fxPairObservation(legs);
     const baseReference = reference(base);
     const quoteReference = reference(quote);
+    const rawRate = baseRate / quoteRate;
+    const converting = amount?.currency === base;
+    const rate = converting ? displayedFxRate(rawRate, quote) : rawRate;
     return servedFromSavedCopy({
       pair,
       base,
       quote,
-      rate: baseRate / quoteRate,
-      ...converted(base, baseRate / quoteRate),
+      rate,
+      ...(amount ? { converted: converting ? amount.amount * rate : null } : {}),
       movePercent: baseReference != null && quoteReference != null
         ? crossMovePercent(baseRate, baseReference, quoteRate, quoteReference)
         : null,
@@ -179,6 +179,7 @@ export const fxMatrixHeadless: HeadlessPaneDefinition<"rows"> = {
   shape: "rows",
   argument: {
     kind: "free-text", optional: true, placeholder: "amount or currencies",
+    examples: ['"2500000 EUR"', "USD,TRY"],
     description: "An amount to convert into each currency, as the pane's Amount field takes it (2500000 EUR, 2,500,000 EUR/USD), or currencies to add to the board (TRY, USD,TRY).",
   },
   description: "Cross rates between currencies, one row per ordered pair, each with its move since the previous close, observation time and stale flag.",
@@ -202,7 +203,7 @@ export const fxMatrixHeadless: HeadlessPaneDefinition<"rows"> = {
     ...result,
     rows: result.rows.map(({ pair, rate, converted, movePercent, asOf, stale }) => ({
       pair,
-      rate: typeof rate === "number" ? Number(rate.toPrecision(6)) : null,
+      rate: typeof rate === "number" ? (typeof converted === "number" ? rate : Number(rate.toPrecision(6))) : null,
       ...(converted === undefined ? {} : { converted: typeof converted === "number" ? Number(converted.toFixed(2)) : null }),
       movePercent: typeof movePercent === "number" ? Number(movePercent.toFixed(3)) : null,
       asOf,

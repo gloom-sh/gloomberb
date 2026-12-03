@@ -5,6 +5,7 @@ import type { ResolvedSeries, TimeSeriesPoint } from "../../../../time-series/ty
 import { effectiveTimeSeriesPointTime, sortedUniquePoints, timeSeriesObservationKey } from "../../../../time-series/alignment";
 import type { CompositeTimeScale } from "../types";
 import { isFiniteNumber } from "../../../../utils/guards";
+import { largeHistoryGapMs } from "../../../../utils/price-history";
 
 export function resolveTimeSeriesPointValue(point: TimeSeriesPoint): number | null {
   if (isFiniteNumber(point.value)) return point.value;
@@ -129,6 +130,18 @@ function computeNormalizedSourcePoints(
   ));
 }
 
+function withBarGaps(series: ResolvedSeries, points: NormalizedSourcePoint[]): NormalizedSourcePoint[] {
+  if (series.dataShape !== "ohlcv" || (series.style !== "line" && series.style !== "area")) return points;
+  const maxGap = largeHistoryGapMs(points.map(({ timestamp }) => timestamp));
+  return points.flatMap((next, index) => {
+    const previous = points[index - 1];
+    if (!previous || previous.value === null || next.value === null || next.timestamp - previous.timestamp <= maxGap) return [next];
+    const timestamp = Math.floor((previous.timestamp + next.timestamp) / 2);
+    const date = new Date(timestamp);
+    return [{ timestamp, value: null, point: { date, observedAt: date, value: null } }, next];
+  });
+}
+
 export function normalizedSourcePoints(
   series: ResolvedSeries,
   timeScale?: CompositeTimeScale,
@@ -158,7 +171,7 @@ export function normalizedSourcePoints(
   }
   let normalized = cached.byPlacement.get(effectiveTimes);
   if (!normalized) {
-    normalized = computeNormalizedSourcePoints(series, timeScale);
+    normalized = withBarGaps(series, computeNormalizedSourcePoints(series, timeScale));
     cached.byPlacement.set(effectiveTimes, normalized);
   }
   return normalized;

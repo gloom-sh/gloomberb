@@ -1,4 +1,5 @@
 import type { CloudShortRate } from "../api-client/types";
+import { signedFixed } from "../utils/format";
 
 /**
  * An FX forward implied by covered interest parity: the spot carried by each
@@ -144,8 +145,7 @@ function formatRatePercent(value: number): string {
 
 /** `+0.2416%`, signed, to four decimals. */
 export function formatSignedPercent(value: number, decimals = 4): string {
-  const fixed = value.toFixed(decimals);
-  return `${value >= 0 ? "+" : ""}${fixed}%`;
+  return `${signedFixed(value, decimals)}%`;
 }
 
 /** Forward points to a tenth of a point, signed: `+430.6`. */

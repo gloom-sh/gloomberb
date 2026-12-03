@@ -74,7 +74,8 @@ function QuickAddPreview({
   }
 
   if (validation.status === "missing" || validation.status === "error") {
-    return <Text fg={colors.textMuted}>{cleared ? `${validation.query}  ${t(validation.message)}` : t(validation.message)}</Text>;
+    const message = t(validation.message);
+    return <Text fg={colors.textMuted}>{cleared && validation.message !== QUICK_ADD_REFUSAL ? `${validation.query}  ${message}` : message}</Text>;
   }
 
   if (validation.status === "choose") {
@@ -495,7 +496,7 @@ export function QuickAddTickerInput({
           : currentValidation.status === "checking"
             ? "Ticker lookup is still in progress."
             : currentValidation.message;
-        notify({ type: "error", body });
+        if (body !== QUICK_ADD_REFUSAL || width < 48) notify({ type: "error", body });
         // Only a symbol nothing lists leaves the field. A lookup that failed (offline) keeps what was typed, to try again.
         if (currentValidation.status === "missing") clearFailedInput(currentValidation);
         return;
@@ -552,6 +553,7 @@ export function QuickAddTickerInput({
     validateInput,
     validateQuery,
     validation,
+    width,
   ]);
 
   useShortcut((event) => {

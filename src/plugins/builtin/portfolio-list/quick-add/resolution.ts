@@ -38,7 +38,7 @@ const QUICK_ADD_MAX_QUERY_LENGTH = 32;
 const QUICK_ADD_SYMBOL_RE = /^[A-Z0-9^][A-Z0-9.\-/=^:&\s]*$/i;
 const QUICK_ADD_NAME_RE = /^\p{L}[\p{L}\p{M}\p{N}\s.&'’·・-]*$/u;
 /** What a refusal says the row takes. */
-export const QUICK_ADD_REFUSAL = "Type a ticker (AAPL, EURUSD=X, ^GSPC) or a list";
+export const QUICK_ADD_REFUSAL = "Try AAPL, EURUSD=X, ^GSPC or a list";
 /** The separators a pasted list carries; a typed line of symbols has spaces. */
 const QUICK_ADD_LIST_SEPARATOR = /[,;\t\r\n]/;
 

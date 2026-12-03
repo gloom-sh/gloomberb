@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { CloudShortRate } from "../api-client/types";
-import { forwardPointSize, impliedForward, parseForwardTenor, shortRateFor } from "./fx-forward";
+import { formatSignedPercent, forwardPointSize, impliedForward, parseForwardTenor, shortRateFor } from "./fx-forward";
+
+test("only percentages that survive display rounding carry a sign", () => {
+  expect([-0.001, 0, 0.001, -0.006, 0.006].map((value) => formatSignedPercent(value, 2)))
+    .toEqual(["0.00%", "0.00%", "0.00%", "-0.01%", "+0.01%"]);
+});
 
 function shortRate(currency: string, value: number | null, overrides: Partial<CloudShortRate> = {}): CloudShortRate {
   return {
