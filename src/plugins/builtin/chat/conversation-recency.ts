@@ -55,19 +55,3 @@ export type ConversationActivity = Readonly<Record<string, number>>;
 export function activityOfChannel(activity: ConversationActivity, channel: Pick<ChatChannel, "id">): number {
   return activity[channel.id] ?? NO_ACTIVITY;
 }
-
-/**
- * The channels with the direct and group conversations in recency order, each
- * in a slot a conversation already held: every other channel stays where it is.
- */
-export function orderConversationChannels<T extends Pick<ChatChannel, "id" | "kind">>(
-  channels: readonly T[],
-  activity: ConversationActivity,
-): T[] {
-  const ordered = sortByConversationActivity(
-    channels.filter(isPeopleConversation),
-    (channel) => activityOfChannel(activity, channel),
-  );
-  let next = 0;
-  return channels.map((channel) => (isPeopleConversation(channel) ? ordered[next++]! : channel));
-}
