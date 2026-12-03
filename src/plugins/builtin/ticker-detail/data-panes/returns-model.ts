@@ -14,6 +14,7 @@ import type { PricePoint } from "../../../../types/financials";
 import { priceWindowInterval, type PriceWindow } from "../../../../utils/price-window";
 import { isAlwaysOpenExchange, isRegularSessionTime, latestRegularSessionClose, sessionCalendarTimeZone } from "../../../../market-data/market/freshness";
 import { barLastSession } from "../../../../market-data/market/bar-period";
+import { futuresSessionOpenMinute, latestTradingSessionOpen } from "../../../../market-data/market/trading-sessions";
 import {
   barCloseDay, barSessionDay, isIntradayDailyBar, isReturnPeriod, periodBaseDay, periodBaseIndex, periodBaseText,
 } from "../../../../market-data/market/period-return";
@@ -23,6 +24,7 @@ import { pricePointValues } from "../../../../utils/price-history-integrity";
 import { timeZoneCity, zonedClock } from "../../../../utils/utc-time";
 import { zonedDateKey } from "../../../../utils/zoned-date-time";
 import { historyDateHeader } from "./history-bars";
+import { historyRollNote } from "../../../../cli/history-rows";
 
 export type ReturnRange = "6H" | "1D" | "5D" | TimeRange;
 
@@ -47,8 +49,9 @@ export const RETURN_INTERVAL_VALUES: Array<{ value: ManualChartResolution; alias
  * then the bars a price history of the range uses (daily to 1Y, weekly for
  * 5Y, monthly for ALL), and a window's (priceWindowInterval) for `--from`.
  */
-export function defaultReturnInterval(range: ReturnRange, window?: PriceWindow | null): ManualChartResolution {
+export function defaultReturnInterval(range: ReturnRange, window?: PriceWindow | null, continuous = false): ManualChartResolution {
   if (window) return priceWindowInterval(window);
+  if (continuous && (range === "5D" || range === "1W")) return "1d";
   if (range === "6H" || range === "1D" || range === "5D" || range === "1W") return "1h";
   return RANGE_HISTORY_RESOLUTION[range];
 }
@@ -264,20 +267,33 @@ export function effectiveReturnResolution(
 export interface ReturnRow {
   key: string;
   timestamp: number;
-  /** The bar's close; null when its prices contradict each other. */
+  /** The reported close, independent of the bar's range. */
   price: number | null;
   intervalChange: number | null;
   intervalPercent: number | null;
   cumulativeChange: number | null;
   cumulativePercent: number | null;
-  /** The bar's OHLC contradict each other, so it takes no part in any return. */
   inconsistent: boolean;
+  contract?: string;
+  roll?: true;
+  rollFrom?: string;
 }
 
 interface Bar {
   timestamp: number;
   close: number | null;
   inconsistent: boolean;
+  contract?: string;
+}
+
+interface ContinuousReturnListing {
+  symbol: string;
+  venue: string | undefined;
+  resolution: ManualChartResolution;
+}
+
+function hasSessionBasis({ symbol, venue, resolution }: ContinuousReturnListing): boolean {
+  return isIntradayResolution(resolution) && futuresSessionOpenMinute(symbol, venue) !== null;
 }
 
 function pointTime(point: PricePoint): number | null {
@@ -292,7 +308,7 @@ function toBars(points: readonly PricePoint[]): Bar[] {
     const timestamp = pointTime(point);
     if (timestamp === null) continue;
     const values = pricePointValues(point);
-    byTime.set(timestamp, { timestamp, close: values.close, inconsistent: !!values.integrity });
+    byTime.set(timestamp, { timestamp, close: values.close, inconsistent: !!values.integrity, contract: point.contract });
   }
   return [...byTime.values()].sort((left, right) => left.timestamp - right.timestamp);
 }
@@ -316,26 +332,38 @@ function returnBaseBar(bars: readonly Bar[], first: number): Bar | undefined {
  * row's interval runs from it and every cumulative return is measured against
  * it, so compounding the interval returns gives the cumulative one. Without
  * it (or when its prices are unusable), the first priced bar in the window is
- * the base and the window's first bar has no interval return. A
- * bar with contradictory prices has no price, so the returns that need it are
- * gaps rather than a longer move presented as one interval.
+ * the base and the window's first bar has no interval return. A continuous
+ * future starts a new base at each contract boundary. Unattributed intraday
+ * closes are comparable only within one trading session.
  */
 export function buildReturnRows(
   points: readonly PricePoint[],
   visibleFrom = Number.NEGATIVE_INFINITY,
   visibleTo = Number.POSITIVE_INFINITY,
+  listing?: ContinuousReturnListing,
 ): ReturnRow[] {
   const bars = toBars(points);
   const first = bars.findIndex((bar) => bar.timestamp > visibleFrom);
   if (first < 0) return [];
-  const base = returnBaseBar(bars, first)?.close ?? null;
+  const prior = bars[first - 1];
+  const sessionBasis = !!listing && hasSessionBasis(listing);
+  const session = (bar: Bar | undefined) => listing && sessionBasis && bar && !bar.contract
+    ? latestTradingSessionOpen(listing.symbol, listing.venue, bar.timestamp) : null;
+  let previousSession = session(prior);
+  let base = listing ? prior?.close ?? null : returnBaseBar(bars, first)?.close ?? null;
+  let lastContract = listing ? bars.slice(0, first).findLast((bar) => bar.contract)?.contract : undefined;
   const rows: ReturnRow[] = [];
   for (let index = first; index < bars.length; index += 1) {
     const bar = bars[index]!;
     if (bar.timestamp > visibleTo) break;
-    const previous = index > 0 ? bars[index - 1]!.close : null;
-    const interval = change(bar.close, previous);
-    const cumulative = change(bar.close, base);
+    const previous = bars[index - 1];
+    const rollFrom = bar.contract && lastContract && bar.contract !== lastContract ? lastContract : undefined;
+    const currentSession = session(bar);
+    const comparable = !listing || (bar.contract ? bar.contract === previous?.contract
+      : currentSession !== null && currentSession === previousSession);
+    const interval = change(bar.close, comparable ? previous?.close ?? null : null);
+    const cumulative = change(bar.close, comparable ? base : null);
+    if (listing && (!comparable || base === null)) base = bar.close;
     rows.push({
       key: String(bar.timestamp),
       timestamp: bar.timestamp,
@@ -345,9 +373,25 @@ export function buildReturnRows(
       cumulativeChange: cumulative.change,
       cumulativePercent: cumulative.percent,
       inconsistent: bar.inconsistent,
+      ...(bar.contract ? { contract: bar.contract } : {}),
+      ...(rollFrom ? { roll: true, rollFrom } : {}),
     });
+    if (listing && bar.contract) lastContract = bar.contract;
+    previousSession = currentSession;
   }
   return rows.reverse();
+}
+
+export function returnRollNotice(listing: ContinuousReturnListing, rows: readonly ReturnRow[], mostTraded: boolean | null = null): string | null {
+  const { symbol, resolution } = listing;
+  const marks = [...rows].sort((left, right) => left.timestamp - right.timestamp)
+    .map((row) => ({ ...row, date: new Date(row.timestamp).toISOString().slice(0, isIntradayResolution(resolution) ? undefined : 10) }));
+  const note = historyRollNote(symbol, marks, { interval: resolution, continuous: true, mostTraded });
+  if (!note) return null;
+  const contracts = rows.some((row) => row.contract) ? "Returns stay within each identified contract; totals restart at a contract boundary." : null;
+  const sessions = rows.some((row) => !row.contract) && hasSessionBasis(listing)
+    ? "Without contract attribution, intraday returns stay within one trading session and totals restart each session." : null;
+  return [note, contracts, sessions ?? (!contracts ? "Returns are unavailable without contract attribution." : null)].filter(Boolean).join(" ");
 }
 
 /**

@@ -24,8 +24,8 @@ function cotPublishedAt(data: Pick<CotContractPayload, "asOf" | "publishedAt" | 
 }
 /** The CFTC's full publisher name for exports of its reports. */
 const COT_PUBLISHER = "Commodity Futures Trading Commission (CFTC)";
-function cotReleased(publishedAt: string | null, source: CotContractPayload["source"]) {
-  return { freshness: { source, publisher: source === "CFTC" ? COT_PUBLISHER : source, ...(publishedAt ? { publishedAt } : {}) } };
+function cotReleased(asOf: string | null, publishedAt: string | null, source: CotContractPayload["source"]) {
+  return { freshness: { asOf, source, publisher: source === "CFTC" ? COT_PUBLISHER : source, ...(publishedAt ? { publishedAt } : {}) } };
 }
 
 /** The pane's columns: percentiles as their rank value, net share of open interest to one decimal. */
@@ -110,7 +110,7 @@ function cotHistoryNote(data: CotContractPayload, since: string | null): string 
 export const cotHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle",
   // Tuesday positions published the Friday after; two weeks without a new report means one was missed.
-  freshness: { source: "Commitments of Traders", status: "not-a-feed", basis: "weekly report", maxAgeMinutes: 14 * 24 * 60 },
+  freshness: { source: "Commitments of Traders", status: "not-a-feed", basis: "weekly report", observedKey: "reportDate", maxAgeMinutes: 14 * 24 * 60 },
   argument: { kind: "free-text", optional: true, placeholder: "code or name", description: "Futures root (KC), commodity name (coffee, Brent, gasoil) or CFTC/ICE market code; omit for the extremes board." },
   options: [{ key: "report", type: "enum", values: COT_FAMILIES.map(({ value }) => ({ value })), description: "Report: legacy (default), disaggregated (default for ICE Europe markets), or tff (Traders in Financial Futures)." },
     { key: "traderClass", type: "enum", values: TRADER_CLASSES.map((value) => ({ value })), description: "Trader class for the extremes board; defaults by report family.",
@@ -159,7 +159,7 @@ export const cotHeadless: HeadlessPaneDefinition<"bundle"> = {
           ...Object.fromEntries(row.positions.map((position) => [`${camelClass(position.id)}Net`, position.net])) })) }],
       // "jet fuel" reads heating oil's positions, and says so.
       ...(proxy || historyNote ? { notes: [...(proxy ? [cotProxyNote(proxy)] : []), ...(historyNote ? [historyNote] : [])] } : {}),
-      errors: data.gaps, metadata: { ...data, publishedAt, complete: data.status === "available" }, ...cotReleased(publishedAt, data.source) };
+      errors: data.gaps, metadata: { ...data, publishedAt, complete: data.status === "available" }, ...cotReleased(data.asOf, publishedAt, data.source) };
     }
     const traderClass = cotClass(family, args.options.traderClass);
     if (args.options.traderClass && traderClass !== args.options.traderClass) throw new Error("Trader class does not belong to this report family");
@@ -178,6 +178,6 @@ export const cotHeadless: HeadlessPaneDefinition<"bundle"> = {
         { key: "openInterest", header: "Open interest", align: "right", format: count }, { key: "reportDate", header: "As of", omitWhenSame: true }],
       rows: rows.map((row) => ({ contractCode: row.contractCode, root: cotRoot(row.contractCode) ?? row.contractCode, marketName: cotMarketName(row.marketName), reportDate: row.reportDate, openInterest: row.openInterest, ...cotPositionRow(row.position) })) }],
     ...(rows.length < scopedRows.length ? { notes: [`Showing the first ${rows.length} of ${scopedRows.length} markets.`] } : {}),
-    errors: data.gaps, metadata: { ...data, rows, scope, publishedAt, complete: data.status === "available" }, ...cotReleased(publishedAt, data.source) };
+    errors: data.gaps, metadata: { ...data, rows, scope, publishedAt, complete: data.status === "available" }, ...cotReleased(data.asOf, publishedAt, data.source) };
   },
 };

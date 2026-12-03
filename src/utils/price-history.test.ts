@@ -83,6 +83,18 @@ describe("history freshness across a midday break", () => {
 });
 
 describe("normalizePriceHistory", () => {
+  test.each([["2001-07-02", "2001-07-09", "2001-07-16"], ["2001-06-01", "2001-07-01", "2001-08-01"]])(
+    "drops a duplicate opening bucket %s only when OHLC and volume corroborate the old basis", (first, next, third) => {
+      const points: PricePoint[] = [
+        { date: new Date(first), open: 72.30, high: 73.59, low: 70.58, close: 72.65, volume: 201100 },
+        { date: new Date(next), open: 8.0333, high: 8.1767, low: 7.8422, close: 8.0722, volume: 1809900 },
+        { date: new Date(third), open: 7.9278, high: 8.0778, low: 7.5444, close: 7.8722, volume: 4601700 },
+      ];
+      expect(normalizePriceHistory(points)).toEqual(points.slice(1));
+      const distinct = [{ ...points[0]!, volume: 290000 }, ...points.slice(1)];
+      expect(normalizePriceHistory(distinct)).toEqual(distinct);
+    },
+  );
   test("drops poisoned cached history when every timestamp collapses to the same value", () => {
     const history = normalizePriceHistory([
       { date: null as any, close: 101 },

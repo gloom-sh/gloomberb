@@ -27,7 +27,7 @@ import {
   quoteSessionColor,
   quoteSessionLabel,
 } from "../../../market-data/market/status";
-import { buildPriceReturnFields, headlinePriceReturnEnd, priceReturnDailyWindow, priceReturnIntegrityNotice } from "../../../market-data/performance";
+import { buildPriceReturnFields, headlinePriceReturnEnd, priceReturnDailyWindow } from "../../../market-data/performance";
 import type { ChartRequest } from "../../../market-data/request-types";
 import { buildChartKey } from "../../../market-data/selectors";
 import { changeBasisLabel, changeBasisNote, changeBasisSessionDate, closeDayLabel, futuresQuoteFromSettle, quoteChangeBasis, quoteSettleText } from "../../../market-data/market/change-basis";
@@ -396,7 +396,6 @@ function ResolvedOverviewTab({
   const noQuoteNote = !noQuote || endedPending ? null
     : ended ? `${noQuoteLastTradeNote(parsePublicTickerKey(ticker.metadata.ticker).symbol, ended)}.`
     : t("Current quote unavailable. Other research data is still available.");
-  const returnIntegrityNotice = priceReturnIntegrityNotice(performanceFields);
   // A float on another class's count than the shares outstanding beside it (BRK.B's class A float) is withheld.
   const floatNote = implausibleFloatNote(shownFundamentals);
   // A listing that no longer trades has no book: its quote is its last session's close.
@@ -594,9 +593,6 @@ function ResolvedOverviewTab({
     ...(changeNote ? [changeNote] : []),
     ...(noQuoteNote ? [noQuoteNote] : []),
     ...(offering ? [offering] : []),
-    // A bar with contradictory prices is said only where it leaves a shown return blank: on a chart of years one
-    // bar's gap is a hairline that changes no figure, and a return reads only the bars at its ends.
-    ...(returnIntegrityNotice ? [returnIntegrityNotice] : []),
     ...(hiddenOnLog > 0 ? [logScaleHiddenWarning(priceSeries.label, hiddenOnLog)] : []),
     ...(enterpriseValueNote ? [enterpriseValueNote] : []),
     ...(ttmNote ? [ttmNote] : []),
@@ -621,7 +617,7 @@ function ResolvedOverviewTab({
     profile,
     isin: ticker.metadata.isin,
   });
-  const hasPerformance = performanceFields.some((field) => field.value != null || field.unavailableReason);
+  const hasPerformance = performanceFields.some((field) => field.value != null);
   const loadPositionFx = useCallback(async () => new Map(await Promise.all([...positionCurrencyGroups].map(async ([into, positions]) =>
     [into, await loadPurchaseDateCostFx([{ ...ticker, metadata: { ...ticker.metadata, positions } }], { into, history: apiClient })] as const,
   ))), [positionCurrencyGroups, ticker]);

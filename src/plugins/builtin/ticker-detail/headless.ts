@@ -18,7 +18,7 @@ import { MISSING_VALUE, formatNumber } from "../../../utils/format";
 import { formatPriceObservation, penceFigure, quoteFormatOptions } from "../../../market-data/market/format";
 import {
   closeOnlyCount, MISSING_VOLUME_TEXT, missingVolumeBars, missingVolumeNotice, pricePointOpenWithheld, withoutPriceOnlyVolume, pricePointWickFlags, priceHistoryIntegrityNotice,
-  priceHistoryOpenNotice, priceHistoryRescaleNotice, priceHistoryWickNotice,
+  priceHistoryOpenNotice, priceHistoryRescaleNotice, priceHistoryWickNotice, pricePointValues,
 } from "../../../utils/price-history-integrity";
 import { indexBarVolume } from "../../../market-data/market/index-level";
 import {
@@ -64,12 +64,13 @@ import {
 import { barHistoryFreshness, brokerNameOf, REPORTED_DATA } from "../shared/report-freshness";
 import {
   BAR_INTERVAL_LABELS, barPriceDecimals, cleanBarPrice, cleanFloat32Price, formatBarPrice, historyAllStart, historyAllStartNote, historyBarFlags,
-  historyBarValues, historyExportUnit, historyMissingPeriodsNote, historyPriceDecimals, historyUnit, priceTableIntegrityNotice, quotedPriceDivisor,
+  historyExportUnit, historyFlagNote, historyMissingPeriodsNote, historyPriceDecimals, historyUnit, quotedPriceDivisor,
   historyBarStatusNote, historyContractDrawdown, historyRollNote, historyRows, historyThinNote,
 } from "../../../cli/history-rows";
 import { formatUtcTime } from "../../../utils/utc-time";
 import { closeMoves, maxDrawdownText, measuredUntil } from "../../../utils/max-drawdown";
 import { isFuturesInstrument, loadFuturesContractTerms } from "../../../market-data/futures-contract";
+import { isContinuousFuture } from "../../../market-data/futures-roll-returns";
 import { settleWithin } from "../../../utils/async-deadline";
 import { isYieldIndexSymbol } from "../../../tickers/index-roots";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
@@ -77,7 +78,7 @@ import { isPastPriceWindow, loadPriceWindowHistory, priceWindowInterval, priceWi
 import { historyCoverageNotice } from "../../../sources/history-coverage";
 import { getChartResolutionLabel, isIntradayResolution, RANGE_HISTORY_RESOLUTION, type ManualChartResolution } from "../../../time-series/resolution";
 import { DAY_SO_FAR_TEXT, reconcileUsDailyClose, requestedSessionBarSize, withSessionBar } from "../../../time-series/session-bar";
-import { buildReturnRows, closedMarketNote, defaultReturnInterval, isTodayReturnRow, returnBaseCloseDay, returnTotalsBasis, type ReturnRange } from "./data-panes/returns-model";
+import { buildReturnRows, closedMarketNote, defaultReturnInterval, isTodayReturnRow, returnBaseCloseDay, returnRollNotice, returnTotalsBasis, type ReturnRange } from "./data-panes/returns-model";
 import { barCloseSession } from "../../../market-data/market/bar-period";
 import { loadReturnSeries } from "./data-panes/returns-history";
 import { CLOSING_PRINT_PENDING_TEXT } from "../../../time-series/official-close";
@@ -903,13 +904,11 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     // a London line's cleaned in the pence it was priced in.
     const priceDivisor = quotedPriceDivisor(quote);
     const clean = (value: number | null) => value == null ? null : cleanBarPrice(value, priceDivisor);
-    // A monthly bar whose prices contradict each other keeps its close, flagged, as `history` keeps it.
-    const monthly = historyBarSize(points.map((point) => new Date(point.date).getTime()), requested) === "1mo";
     // A price on its own after intraday bars (a closing auction's price) has no volume of its own, never 0.
     const futuresRows = futures ? historyRows(points, history.resolution ?? barOptions.barSize ?? null, null, null, null, priceDivisor) : null;
     const rows = futuresRows ?? withoutPriceOnlyVolume(points.map((point) => {
       const date = new Date(point.date);
-      const values = historyBarValues(point, monthly);
+      const values = pricePointValues(point);
       const flags = historyBarFlags(point);
       return {
         date: Number.isFinite(date.getTime()) ? date.toISOString() : String(point.date),
@@ -922,7 +921,7 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
         ...(point.filled ? { filled: true } : {}),
       };
     }).sort((left, right) => left.date.localeCompare(right.date)));
-    const notice = priceTableIntegrityNotice(rows);
+    const notice = historyFlagNote(rows);
     const size = futuresRows?.[0]?.interval ?? historyBarSize(rows.map((row) => Date.parse(row.date)), requested);
     // A weekly or monthly bar whose period runs on is dated by how far it runs, as `history` dates it.
     const forming = formingHistoryBar(size, rows.at(-1)?.date, venue, now);
@@ -962,12 +961,13 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     // As are bars the source served in the wrong unit, shown scaled back.
     const openNotice = priceHistoryOpenNotice(points.filter(pricePointOpenWithheld).length);
     const otherNotices = [notice, openNotice, wickNotice, priceHistoryRescaleNotice(points),
-      ...futuresRows ? [historyRollNote(listing, futuresRows, { mostTraded: terms?.roll?.mostTraded === true }), historyThinNote(futuresRows),
+      ...futuresRows ? [historyRollNote(listing, futuresRows, { mostTraded: terms?.roll?.mostTraded === true, interval: size, continuous: isContinuousFuture(symbol) }), historyThinNote(futuresRows),
         historyBarStatusNote(futuresRows)] : [],
     ].filter((line): line is string => line != null);
     // A window's last week can close after the dates asked for: the fall is measured to its end.
     const { drawdown, runUp, notices: reportNotices, textNotices: textReportNotices } = buildCloseMoveNotices(
-      closes, symbol, `${historyBarSizeWord(size)} closes`, (value) => formatBarPrice(value, decimals), !isDailyOrLongerBar(size), window?.to, otherNotices, futures,
+      closes, symbol, `${historyBarSizeWord(size)} closes`, (value) => formatBarPrice(value, decimals), !isDailyOrLongerBar(size), window?.to, otherNotices,
+      { futures, continuous: isContinuousFuture(symbol) },
     );
     const flagged = rows.some((row) => row.flag);
     // Every exported bar names what it is priced in and its size, as `history --csv` does.
@@ -1003,26 +1003,30 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
   shape: "rows",
   description: "Interval and cumulative price returns of one ticker's bars over a range: each bar's close, its move from the bar before, and its move from the bar before the window.",
   describe: ({ symbols, options }) => `Returns | ${symbols[0]} | ${reportWindowText(options) ?? options.range ?? "5D"} | ${
-    options.interval ?? defaultReturnInterval((options.range ?? "5D") as ReturnRange, readReportWindow(options))}`,
+    options.interval ?? defaultReturnInterval((options.range ?? "5D") as ReturnRange, readReportWindow(options), isContinuousFuture(symbols[0] ?? ""))}`,
   async load({ symbols, options }, ctx) {
     const key = symbols[0]!;
     const { symbol, exchange } = await resolveHeadlessInstrument(ctx, key);
+    const continuous = isContinuousFuture(symbol);
     const range = (options.range ?? "5D") as ReturnRange;
     // --from 2007 --to 2009 measures those dates' returns in place of the range.
     const window = readReportWindow(options);
     // No --interval: the bars grow with the range, daily to 1Y.
-    const requested = (options.interval ?? defaultReturnInterval(range, window)) as ManualChartResolution;
+    const requested = (options.interval ?? defaultReturnInterval(range, window, continuous)) as ManualChartResolution;
     const pastWindow = !!window && isPastPriceWindow(window);
     const support = await Promise.resolve(ctx.marketData.getChartResolutionSupport?.(symbol, exchange ?? "") ?? []).catch(logFailure("ticker-detail.headless", "Read return interval support failed", []));
     const now = Date.now();
     const series = await loadReturnSeries(ctx.marketData, {
       symbol, exchange: exchange ?? "", range, resolution: requested, support, now, forceRefresh: ctx.refresh, window,
     });
-    const returns = buildReturnRows(series.points, series.visibleFrom, series.visibleTo).reverse();
     const venue = series.venue || undefined;
+    const listing = continuous ? { symbol, venue, resolution: series.resolution } : undefined;
+    const returns = buildReturnRows(series.points, series.visibleFrom, series.visibleTo, listing).reverse();
+    const terms = continuous && returns.some((row) => row.roll) ? await settleWithin(loadFuturesContractTerms(symbol, ctx.apiClient), 1_500) : null;
+    const rollNotice = listing ? returnRollNotice(listing, returns, terms?.roll ? terms.roll.mostTraded === true : null) : null;
     // The close every total is measured from, which the report names: `Totals from Mon 21 Sep close.`
-    const base = returns.length ? returnTotalsBasis(series.points, series.visibleFrom, series.resolution, venue, now) : null;
-    const baseDay = returns.length ? returnBaseCloseDay(series.points, series.visibleFrom, series.resolution, venue, now) : null;
+    const base = returns.length && !rollNotice ? returnTotalsBasis(series.points, series.visibleFrom, series.resolution, venue, now) : null;
+    const baseDay = returns.length && !rollNotice ? returnBaseCloseDay(series.points, series.visibleFrom, series.resolution, venue, now) : null;
     const decimals = historyPriceDecimals(returns.flatMap((row) => row.price === null ? [] : [{
       open: null, high: null, low: null, close: cleanFloat32Price(row.price),
     }]));
@@ -1038,6 +1042,8 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
       totalChange: rounded(row.cumulativeChange),
       totalReturnPct: percent(row.cumulativePercent),
       ...(row.inconsistent ? { inconsistent: true } : {}),
+      ...(row.contract ? { contract: row.contract } : {}),
+      ...(row.roll ? { roll: true as const, rollFrom: row.rollFrom } : {}),
     }));
     // A weekly or monthly bar whose period runs on is the period so far: marked partial, and dated by how far it runs.
     const forming = formingHistoryBar(series.resolution, unmarked.at(-1)?.time, venue, now);
@@ -1048,7 +1054,8 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     const price = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value.toFixed(decimals) : MISSING_VALUE;
     // The largest fall from a close to a later one in the window, said under the title; a yield's in bp, with its largest rise.
     // A week's or month's close is dated by its last session, not the 1st its bar is dated by ("peak 35.70 on 31 Mar 2026").
-    const closes = unmarked.map((row) => ({ date: intraday ? row.time : barCloseSession(series.resolution, row.time, venue, now), close: row.close }));
+    const closes = unmarked.map((row) => ({ date: intraday ? row.time : barCloseSession(series.resolution, row.time, venue, now),
+      close: row.close, contract: row.contract, roll: row.roll }));
     const unit = rows.length ? await barPriceUnit(ctx, key, symbol, exchange, null) : null;
     const currency = headerCurrency(unit);
     const changeUnit = currency ? ` ${currency}` : "";
@@ -1070,16 +1077,20 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     const columns: HeadlessPaneColumn[] = [
       timeColumn(false),
       ...figures,
+      ...continuous ? [{ key: "contract", header: "Contract" }, { key: "roll", header: "Roll" }, { key: "rollFrom", header: "Roll from" }] : [],
       ...forming || dayToDate ? [{ key: "partial", header: "Partial", format: (value: unknown) => value === true ? "true" : "" }] : [],
     ];
     // A narrow table drops the dollar moves, the interval's first, rather than putting Total % on a line under every row.
     const textFigures = figures.map((column) => column.key === "intervalChange" ? { ...column, optional: true, dropPriority: 2 }
       : column.key === "totalChange" ? { ...column, optional: true, dropPriority: 1 } : column);
-    const textColumns: HeadlessPaneColumn[] = [timeColumn(true), ...textFigures];
+    const textColumns: HeadlessPaneColumn[] = [timeColumn(true), ...textFigures, ...returns.some((row) => row.roll) ? [{
+      key: "roll", header: "Roll", format: (_value: unknown, row: Record<string, unknown>) => row.roll ? `to ${row.contract}` : MISSING_VALUE,
+    }] : []];
     // Every exported row names what its prices are in and the bars' size, as `history --csv` does.
     // An interval the range is too long for is served in the nearest longer bar; say so rather than switch silently.
     const otherNotices = [
       base ? `Totals ${base}.` : null,
+      rollNotice,
       series.resolution !== requested
         ? `${getChartResolutionLabel(requested)} bars do not ${window ? `cover ${priceWindowText(window)}` : `reach back ${range}`}; these are ${getChartResolutionLabel(series.resolution)} bars.`
         : null,
@@ -1088,6 +1099,7 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     ].filter((notice): notice is string => !!notice);
     const { drawdown, runUp, notices, textNotices } = buildCloseMoveNotices(
       closes, symbol, `${BAR_INTERVAL_LABELS[series.resolution]} closes`, price, intraday, window?.to, otherNotices,
+      { futures: continuous, continuous, attributedOnly: continuous },
     );
     return {
       rows,
@@ -1143,16 +1155,17 @@ function buildCloseMoveNotices(
   intraday: boolean,
   windowTo: string | undefined,
   otherNotices: readonly string[],
-  futures = false,
+  { futures = false, continuous = false, attributedOnly = false }: { futures?: boolean; continuous?: boolean; attributedOnly?: boolean } = {},
 ) {
-  const contractMove = futures ? historyContractDrawdown(closes) : null;
+  const contractMove = futures ? historyContractDrawdown(closes, "return", attributedOnly) : null;
   const moves = (day: (value: string) => string) => {
     const text = { basis, price, date: (value: string) => intraday ? formatUtcTime(value) : day(value.slice(0, 10)) };
     if (!futures) return closeMoves(closes, drawdownScaleOf(symbol), text, windowTo);
     const drawdown = contractMove ? measuredUntil(contractMove.drawdown, windowTo) : null;
     const contract = contractMove?.contract;
-    return { drawdown: drawdown && contract ? { ...drawdown, contract } : drawdown, runUp: null,
-      lines: drawdown ? [maxDrawdownText(drawdown, { ...text, basis: contract ? `${basis}, ${contract}` : basis })] : [] };
+    const unattributed = !!drawdown && !contract && continuous && closes.some((row) => !row.contract);
+    return { drawdown: drawdown && contract ? { ...drawdown, contract } : drawdown && unattributed ? { ...drawdown, basis: "continuous-unattributed" } : drawdown, runUp: null,
+      lines: drawdown ? [maxDrawdownText(drawdown, { ...text, basis: contract ? `${basis}, ${contract}` : unattributed ? `${basis}, continuous, rolls not marked` : basis })] : [] };
   };
   const { drawdown, runUp, lines } = moves((day) => day);
   return {

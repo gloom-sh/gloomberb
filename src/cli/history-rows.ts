@@ -17,7 +17,7 @@ import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { currencyUnitLabel, resolveCurrencyUnit } from "../utils/currency-units";
 import { dailyBarDate, getPricePointTimestamp } from "../utils/price-history";
 import {
-  CLOSE_COPIED_FLAG, CLOSE_REBUILT_FLAG, closeOnlyCount, isWickFlag, missingVolumeNotice, OPEN_WITHHELD_FLAG, priceHistoryIntegrityNotice, priceOnlyPoint,
+  CLOSE_COPIED_FLAG, CLOSE_REBUILT_FLAG, closeOnlyCount, isWickFlag, missingVolumeNotice, OPEN_WITHHELD_FLAG, priceOnlyPoint,
   pricePointIntegrityFlags, pricePointOpenWithheld, pricePointValues, pricePointWickFlags,
 } from "../utils/price-history-integrity";
 import { formatUtcTime } from "../utils/utc-time";
@@ -283,38 +283,6 @@ function flagCodes(row: Pick<HistoryRow, "flag">): string[] {
   return row.flag ? row.flag.split(",") : [];
 }
 
-const finiteOrNull = (value: number | undefined | null) => typeof value === "number" && Number.isFinite(value) ? value : null;
-
-/** Whether a contradictory monthly bar's close can stand: a positive number. */
-function keptMonthlyClose(point: PricePoint): boolean {
-  return typeof point.close === "number" && Number.isFinite(point.close) && point.close > 0;
-}
-
-/**
- * A bar's prices as `history` and HP show them (pricePointValues). A monthly
- * bar whose prices contradict each other keeps its close and volume: a
- * continuous future's month (ZC=F's September 2000) can join one contract's
- * open to another's range. Every other contradictory bar is blanked whole.
- */
-export function historyBarValues(point: PricePoint, monthly: boolean): ReturnType<typeof pricePointValues> {
-  const values = pricePointValues(point);
-  return monthly && values.integrity && keptMonthlyClose(point)
-    ? { ...values, close: point.close!, volume: finiteOrNull(point.volume) } : values;
-}
-
-/**
- * What HP says of its bars whose prices contradict each other: one left
- * blank whole as every price view says it ("1 bar has contradictory prices;
- * left blank."), a month that keeps its close as `history` says it
- * (historyFlagNote, with no daily bars read). Undefined when none.
- */
-export function priceTableIntegrityNotice(rows: readonly { flag?: string | null; close: number | null; integrity?: unknown }[]): string | undefined {
-  const blanked = rows.filter((row) => row.integrity && row.close == null).length;
-  const kept = historyFlagNote(rows.map((row) => ({ flag: row.integrity && row.close != null ? row.flag ?? null : null, close: row.close })),
-    { dailyRebuild: false });
-  return [priceHistoryIntegrityNotice(blanked), kept].filter(Boolean).join(" ") || undefined;
-}
-
 /**
  * What a bar is flagged with, as `history` and HP flag it: each way its prices contradict each other, an open withheld
  * as outside the range the rest of the bar agrees on (`open withheld`), and a withheld wick.
@@ -445,7 +413,7 @@ export function historyRows(
     const time = times[index]!;
     const iso = Number.isFinite(time) ? new Date(time).toISOString() : "";
     const flags = historyBarFlags(point);
-    const read = historyBarValues(point, interval === "1mo");
+    const read = pricePointValues(point);
     const values = index === latestTrade && read.volume === 0 ? { ...read, volume: null } : read;
     const price = (value: number | null) => value == null ? null : cleanBarPrice(value, priceDivisor);
     return {
@@ -562,31 +530,31 @@ export interface HistoryRoll {
   to: string;
 }
 
+type HistoryRollRow = Pick<HistoryRow, "date" | "contract" | "roll"> & { rollFrom?: string };
+
 /** Every roll in a history's bars (`roll`), oldest first. */
-export function historyRolls(rows: readonly Pick<HistoryRow, "date" | "contract" | "roll">[]): HistoryRoll[] {
+export function historyRolls(rows: readonly HistoryRollRow[]): HistoryRoll[] {
   let contract: string | null = null;
   const rolls: HistoryRoll[] = [];
   for (const row of rows) {
-    if (row.roll && contract && row.contract) rolls.push({ date: row.date, from: contract, to: row.contract });
+    const from = row.rollFrom ?? contract;
+    if (row.roll && from && row.contract) rolls.push({ date: row.date, from, to: row.contract });
     if (row.contract) contract = row.contract;
   }
   return rolls;
 }
 
 /**
- * A history's bars split at every roll, each run one contract's, oldest
- * first: what a drawdown or a change is read within, never across a roll.
- * One run, named by no contract, for a history that names none.
+ * Split at rolls and attribution boundaries. An unattributed run is never
+ * assigned to the next (or previous) known contract.
  */
 function historyContractRuns<Row extends Pick<HistoryRow, "contract" | "roll">>(rows: readonly Row[]): Array<{ contract: string | null; rows: Row[] }> {
   const runs: Array<{ contract: string | null; rows: Row[] }> = [];
   for (const row of rows) {
     const current = runs.at(-1);
-    if (!current || row.roll) runs.push({ contract: row.contract ?? null, rows: [row] });
-    else {
-      current.rows.push(row);
-      current.contract ??= row.contract ?? null;
-    }
+    const contract = row.contract ?? null;
+    if (!current || row.roll || current.contract !== contract) runs.push({ contract, rows: [row] });
+    else current.rows.push(row);
   }
   return runs;
 }
@@ -600,13 +568,15 @@ function historyContractRuns<Row extends Pick<HistoryRow, "contract" | "roll">>(
 export function historyContractDrawdown(
   rows: readonly Pick<HistoryRow, "date" | "close" | "contract" | "roll">[],
   scale: DrawdownScale = "return",
+  attributedOnly = false,
 ): { drawdown: MaxDrawdown; contract: string | null } | null {
   const runs = historyContractRuns(rows);
   let deepest: { drawdown: MaxDrawdown; contract: string | null } | null = null;
   const depth = (drawdown: MaxDrawdown) => drawdown.bp ?? drawdown.drawdown;
   for (const run of runs) {
+    if (attributedOnly && !run.contract) continue;
     const drawdown = maxDrawdown(run.rows, scale);
-    if (drawdown && (!deepest || depth(drawdown) < depth(deepest.drawdown))) deepest = { drawdown, contract: runs.length > 1 ? run.contract : null };
+    if (drawdown && (!deepest || depth(drawdown) < depth(deepest.drawdown))) deepest = { drawdown, contract: runs.length > 1 || attributedOnly ? run.contract : null };
   }
   return deepest;
 }
@@ -619,16 +589,21 @@ export function historyContractDrawdown(
  */
 export function historyRollNote(
   symbol: string,
-  rows: readonly Pick<HistoryRow, "date" | "contract" | "roll">[],
-  { mostTraded = false }: { mostTraded?: boolean } = {},
+  rows: readonly HistoryRollRow[],
+  { mostTraded = false, interval, continuous = false }: { mostTraded?: boolean | null; interval?: string | null; continuous?: boolean } = {},
 ): string | null {
   const rolls = historyRolls(rows);
-  if (rolls.length === 0) return null;
+  const unmarked = rows.some((row) => !row.contract) && (continuous || rolls.length > 0);
+  const unattributed = unmarked ? "Unattributed bars are continuous history; rolls are not marked there." : null;
+  if (rolls.length === 0) return unattributed;
   const shown = rolls.slice(-LISTED_GAPS);
   const earlier = rolls.length - shown.length;
-  const listed = shown.map((roll) => `from ${roll.from} to ${roll.to} on ${historyDate(roll.date)}`);
-  return `${symbol} is the ${mostTraded ? "most traded" : "front"} month: ${earlier > 0 ? `${earlier} earlier ${earlier === 1 ? "roll" : "rolls"}, then ` : ""}`
-    + `rolled ${listItems(listed)} (marked roll); drawdowns are read within one contract`;
+  const calendarBars = interval === "1wk" || interval === "1mo";
+  const listed = shown.map((roll) => calendarBars ? `from ${roll.from} to ${roll.to}, first shown in the bar dated ${historyDate(roll.date)}`
+    : `from ${roll.from} to ${roll.to} on ${historyDate(roll.date)}`);
+  const listing = mostTraded === null ? `${symbol}: ` : `${symbol} is the ${mostTraded ? "most traded" : "front"} month: `;
+  return listing + `${earlier > 0 ? `${earlier} earlier ${earlier === 1 ? "roll" : "rolls"}, then ` : ""}`
+    + `rolled ${listItems(listed)} (marked roll).${unattributed ? ` ${unattributed}` : ""}`;
 }
 
 /**
@@ -1272,12 +1247,13 @@ export function historyGapNote(
  * blank.
  */
 export function historyFlagNote(
-  rows: readonly Pick<HistoryRow, "flag" | "close" | "rebuilt">[],
-  { dailyRebuild = true }: { dailyRebuild?: boolean } = {},
+  rows: readonly (Pick<HistoryRow, "close" | "rebuilt"> & { flag?: string | null })[],
+  { dailyRebuild = false }: { dailyRebuild?: boolean } = {},
 ): string | null {
-  const flagged = rows.filter((row) => blankingCodes(row).length > 0);
+  const flagsOf = (row: typeof rows[number]) => blankingCodes({ flag: row.flag ?? null });
+  const flagged = rows.filter((row) => flagsOf(row).length > 0);
   if (flagged.length === 0) return null;
-  const codes = new Set(flagged.flatMap(blankingCodes));
+  const codes = new Set(flagged.flatMap(flagsOf));
   const kinds = [
     codes.has("high<open") || codes.has("high<close") ? "high below open or close" : "",
     codes.has("low>open") || codes.has("low>close") ? "low above open or close" : "",
@@ -1287,7 +1263,7 @@ export function historyFlagNote(
   const said = `${count} ${flagged.length === 1 ? "has" : "have"} ${kinds.join(", or ")} in the source data`;
   // A monthly bar keeps its close; its open, high and low come from the month's daily bars where they cover it.
   const kept = flagged.filter((row) => row.close != null);
-  if (kept.length === 0) return `${said}; ${flagged.length === 1 ? "its" : "their"} prices are left blank`;
+  if (kept.length === 0) return `${said}; open, high and low are blank, and no close was reported`;
   const rebuilt = kept.filter((row) => row.rebuilt).length;
   const blank = flagged.length - kept.length;
   const keep = blank > 0 ? `${kept.length} keep their close` : flagged.length === 1 ? "it keeps its close" : "they keep their close";
@@ -1295,7 +1271,7 @@ export function historyFlagNote(
     : rebuilt === kept.length ? ", with open, high and low from the month's daily bars"
     : rebuilt > 0 ? `; open, high and low come from the month's daily bars for ${rebuilt} and are blank for ${kept.length - rebuilt}, whose daily bars do not cover the month without contradiction`
       : `; open, high and low are blank, the month's daily bars not covering ${kept.length === 1 ? "it" : "them"} without contradiction`;
-  return `${said}; ${keep}${ohl}${blank > 0 ? `; ${blank} ${blank === 1 ? "is" : "are"} left blank` : ""}`;
+  return `${said}; ${keep}${ohl}${blank > 0 ? `; ${blank} had no reported close` : ""}`;
 }
 
 /**

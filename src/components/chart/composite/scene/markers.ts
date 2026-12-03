@@ -45,9 +45,9 @@ export function attachLastPriceMarker(
   const projected = panel?.series.find((entry) => entry.source.id === primary.id);
   const domain = panel?.axes[primary.axis];
   if (!panel || !projected || !domain) return;
-  // A rejected or missing latest bar cannot make an older close current.
+  // A missing latest close cannot make an older close current.
   const latest = normalizedSourcePoints(primary).at(-1);
-  if (latest?.point.provenance?.priceHistoryIntegrity || latest?.value === null) return;
+  if (latest?.value === null) return;
   const value = lastCloseOf(projected.points, primary.style === "heikin-ashi");
   if (value === null) return;
   const yRatio = projectCompositeValue(value, domain);

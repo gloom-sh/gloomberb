@@ -61,7 +61,7 @@ import {
 import { cliArrow, cliStyles, colorBySign, renderSection, renderStats } from "../../utils/cli-output";
 import { filledPeriodsNote, financialStatementBasisNote, stalePeriodNote, statementHistoryNotes } from "../../utils/financial-statements";
 import { hasEarlierGfRevenue } from "../../time-series/fundamentals/history-link";
-import { priceBasisBreaks, priceBasisFactor } from "../../market-data/market/split-price-basis";
+import { priceBasisBreaks, priceBasisDrawdownNotice } from "../../market-data/market/split-price-basis";
 import { formatPerShareNumber } from "../../utils/reported-money";
 import { isCurrencyPairListing } from "../../utils/fx-market-hours";
 import {
@@ -96,6 +96,7 @@ import {
   futuresContractLines, futuresPricePer, futuresPriceUnit, futuresPriceUnitLabel, futuresRollLines, futuresTickOption, isFuturesInstrument, loadFuturesContractTerms, loadFuturesPriceUnit, loadUsdPerMmbtu,
   usdPerMmbtuText, type UsdPerMmbtu,
 } from "../../market-data/futures-contract";
+import { isContinuousFuture } from "../../market-data/futures-roll-returns";
 import {
   chainHasExpiry,
   formatExpiryList,
@@ -2450,7 +2451,6 @@ async function loadListingHistory(
   const data = flaggedSplits.rows;
   const interval = data[0]?.interval ?? null;
   const basisBreak = priceBasisBreaks(data, splits, { interval, venue })[0];
-  const basisBreakDate = interval === "1wk" || interval === "1mo" ? `in the ${BAR_INTERVAL_LABELS[interval]} bar dated` : "on";
   const splitNote = historySplitNote(listing.symbol, flaggedSplits.splits, !basisBreak);
   // Intraday bars print in UTC, as the charts and time and sales label them, not the host zone.
   const intraday = data.some((row) => row.date.length > 10);
@@ -2517,15 +2517,15 @@ async function loadListingHistory(
     ...window ? [...windowHistoryNotes(window, data), coverage ?? []]
       : range === "YTD" ? ytdHistoryNotes(data) : [...historyNotes(range, interval, data[0]?.date, Date.now(), coverage != null), coverage ?? []],
     // The status line says how far a bar still forming runs; the note is for the bars it does not name.
-    gaps ?? [], historyJumpNote(data) ?? [], historyRescaleNote(data) ?? [], historyFlagNote(data) ?? [], historyOpenNote(data) ?? [], historyWickNote(data) ?? [],
+    gaps ?? [], historyJumpNote(data) ?? [], historyRescaleNote(data) ?? [], historyFlagNote(data, { dailyRebuild: interval === "1mo" }) ?? [], historyOpenNote(data) ?? [], historyWickNote(data) ?? [],
     historyCopiedCloseNote(data) ?? [],
     historyMissingVolumeNote(data) ?? [],
     historyVenueVolumeNote(data) ?? [],
     // NG=F's rows are November's to the 23rd and December's from the 26th: each roll named, and thin bars said.
-    historyRollNote(listing.symbol, data, { mostTraded }) ?? [], historyThinNote(data) ?? [],
+    historyRollNote(listing.symbol, data, { mostTraded, interval, continuous: isContinuousFuture(listing.symbol) }) ?? [], historyThinNote(data) ?? [],
     historyDemergerNote(data, demerged.breaks, historyPrice(decimals)) ?? [],
     splitNote ?? [],
-    ...basisBreak ? [`${listing.symbol}: ${basisBreak.kind === "close" ? "close jumps" : "high/low range is"} ${priceBasisFactor(basisBreak.ratio)}× ${basisBreakDate} ${basisBreak.day} near the ${basisBreak.split!.date.slice(0, 10)} split. A consistent split-adjusted price basis cannot be verified; no split rescaling was applied and drawdown is withheld.`] : [],
+    ...basisBreak ? [priceBasisDrawdownNotice(listing.symbol, basisBreak)] : [],
     historyAdjustmentNote(listing.symbol, adjusted.adjustments) ?? [],
     historyBarStatusNote(forming ? served : data, { tradingDay: venueTradingDay(venue, Date.now()) }) ?? [],
     await interventionWindowNote(interventions, interventionPair, data) ?? [],
@@ -2821,7 +2821,9 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
     const rose = yieldUnits ? maxRunUp(closes) : null;
     const runUp = rose && measuredUntil(rose, until);
     const across = demergedOn.length > 0 ? `, not across the ${demergedOn.join(" and ")} ${demergedOn.length === 1 ? "demerger" : "demergers"}` : "";
-    const moveText = interval ? { basis: `${BAR_INTERVAL_LABELS[interval]} closes${stitched ? `, back-adjust window from ${stitched.from}` : contractDrawdown?.contract ? `, ${contractDrawdown.contract}` : ""}${across}`, price,
+    const continuousBasis = contractDrawdown && !contractDrawdown.contract && isContinuousFuture(history.listing.symbol) && data.some((row) => !row.contract)
+      ? ", continuous, rolls not marked" : "";
+    const moveText = interval ? { basis: `${BAR_INTERVAL_LABELS[interval]} closes${stitched ? `, back-adjust window from ${stitched.from}` : contractDrawdown?.contract ? `, ${contractDrawdown.contract}` : continuousBasis}${across}`, price,
       date: (text: string) => intraday ? formatUtcTime(text) : text.slice(0, 10) } : null;
     ctx.printResult({
       data,
@@ -2839,7 +2841,8 @@ async function runHistory(rawArgs: string[], ctx: Parameters<CliCommandDef["exec
         // The first bar after the last gap or jump; the first bar when there is none.
         unbrokenFrom: historyUnbrokenFrom(data) ?? data[0]?.date ?? null,
         bars: data.length,
-        maxDrawdown: drawdown && contractDrawdown?.contract ? { ...drawdown, contract: contractDrawdown.contract } : drawdown,
+        maxDrawdown: drawdown && contractDrawdown?.contract ? { ...drawdown, contract: contractDrawdown.contract }
+          : drawdown && continuousBasis ? { ...drawdown, basis: "continuous-unattributed" } : drawdown,
         ...(history.demergers ? { demergers: history.demergers.map(({ date, action }) => ({ bar: date, ...action })) } : {}),
         ...(runUp ? { maxRunUp: runUp } : {}),
         asOf: freshness?.asOf ?? null,

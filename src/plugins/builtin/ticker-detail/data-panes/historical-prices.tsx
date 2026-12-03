@@ -25,8 +25,8 @@ import { indexBarVolume } from "../../../../market-data/market/index-level";
 import { quoteExportUnit } from "../../../../market-data/quotes/export-identity";
 import { isPenceQuotedLine, penceFigure, quoteFormatOptions, type MarketFormatOptions } from "../../../../market-data/market/format";
 import {
-  barPriceDecimals, formatBarPrice, historyAllStart, historyBarFlags, historyBarsAfterHole, historyBarValues, historyChangeBaseNote,
-  historyMissingPeriodsNote, priceTableIntegrityNotice, quotedPriceDivisor,
+  barPriceDecimals, formatBarPrice, historyAllStart, historyBarFlags, historyBarsAfterHole, historyChangeBaseNote,
+  historyFlagNote, historyMissingPeriodsNote, quotedPriceDivisor,
 } from "../../../../cli/history-rows";
 import {
   closeOnlyCount, MISSING_VOLUME_TEXT, missingVolumeBars, missingVolumeNotice, priceOnlyPoint, pricePointOpenWithheld, pricePointValues, pricePointWickFlags,
@@ -145,10 +145,9 @@ function buildHistoricalPriceRows(points: PricePoint[], venue: string | undefine
     return date ? [{ source: point, date, sourceIndex }] : [];
   });
   const size = historyBarSize(dated.map((entry) => entry.date.getTime()), requested);
-  // A monthly bar whose prices contradict each other keeps its close, as `history` keeps it.
   const sorted = dated
     .map(({ source, date, sourceIndex }) => ({
-      point: historyBarValues(source, size === "1mo"), date, sourceIndex,
+      point: pricePointValues(source), date, sourceIndex,
       partial: source.partial === true, filled: source.filled === true, contract: source.contract,
       flag: historyBarFlags(source).join(",") || null,
     }))
@@ -301,7 +300,7 @@ export function HistoricalPricesPane({ focused, width, height }: PaneProps) {
     [points, range, venue],
   );
   // A month that keeps its close is said as `history` says it.
-  const integrityNotice = priceTableIntegrityNotice(rows.map((row) => ({ flag: row.flag, close: row.point.close, integrity: row.point.integrity })));
+  const integrityNotice = historyFlagNote(rows.map((row) => ({ flag: row.flag, close: row.point.close })));
   const wickNotice = useMemo(() => priceHistoryWickNotice(points.filter((point) => pricePointWickFlags(point).length > 0).length), [points]);
   const openNotice = useMemo(() => priceHistoryOpenNotice(points.filter(pricePointOpenWithheld).length), [points]);
   const rescaleNotice = useMemo(() => priceHistoryRescaleNotice(points), [points]);
