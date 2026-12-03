@@ -1,32 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import {
   Button,
-  confirmDialog,
   EmptyState,
-  Notice,
   Spinner,
-  StatGrid,
   loadingText,
   usePaneFooter,
   type PaneHint,
-  type StatItem,
 } from "../../../components";
-import { apiClient, type CalendarFeed } from "../../../api-client";
-import { ApiRequestError } from "../../../api-client/errors";
 import { t } from "../../../i18n";
 import { useAppLanguage } from "../../../i18n/react";
-import { Box, useRendererHost } from "../../../ui";
-import { useDialog } from "../../../ui/dialog";
-import { formatTimeAgo } from "../../../utils/datetime-format";
-import { logFailure } from "../../../utils/log-failure";
-
-type Message = { tone: "info" | "success" | "error"; text: string };
-
-function errorText(error: unknown, fallback: string): string {
-  // A server without the endpoint yet answers 404 for the route itself.
-  if (error instanceof ApiRequestError && error.status === 404) return t("Calendar links are not available yet.");
-  return error instanceof Error && error.message ? error.message : fallback;
-}
+import { Box } from "../../../ui";
+import { CalendarLinkStats, CalendarLinkText, useCalendarLink } from "./calendar-link";
 
 /**
  * The Calendar tab of the account pane: one private link to subscribe to in
@@ -35,98 +19,7 @@ function errorText(error: unknown, fallback: string): string {
  */
 export function CalendarAccountTab({ width, sessionMarker }: { width: number; sessionMarker: string }) {
   const language = useAppLanguage();
-  const renderer = useRendererHost();
-  const dialog = useDialog();
-  const [feed, setFeed] = useState<CalendarFeed | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<Message | null>(null);
-  const [shownUrl, setShownUrl] = useState<string | null>(null);
-  const busyRef = useRef(false);
-
-  // A failed load lands in `loadError`. Retry waits on it, to stay busy until the answer is in.
-  const loadAndWait = useCallback(async (isCurrent: () => boolean = () => true) => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const next = await apiClient.getCalendarFeed();
-      if (isCurrent()) setFeed(next);
-    } catch (error) {
-      if (isCurrent()) setLoadError(errorText(error, t("Failed to load the calendar link.")));
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  }, []);
-  const load = useCallback((isCurrent?: () => boolean) => {
-    loadAndWait(isCurrent).catch(logFailure("account-management.calendar-tab", "Loading the calendar link failed"));
-  }, [loadAndWait]);
-
-  useEffect(() => {
-    let current = true;
-    // Another account's link must never linger on screen.
-    setFeed(null);
-    setShownUrl(null);
-    setMessage(null);
-    load(() => current);
-    return () => {
-      current = false;
-    };
-  }, [load, sessionMarker]);
-
-  // Clipboard writes can fail (a browser after a network wait) or do nothing
-  // (a terminal without OSC 52), and the footer cuts a long link short, so a
-  // copied link also shows in the body until the tab closes.
-  const copy = useCallback(async (url: string, copied: string) => {
-    setShownUrl(url);
-    try {
-      await renderer.copyText(url);
-      setMessage({ tone: "success", text: copied });
-    } catch {
-      setMessage({ tone: "info", text: t("Copy failed. Select the link below.") });
-    }
-  }, [renderer]);
-
-  const run = useCallback(async (task: () => Promise<void>, failure: string) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    setBusy(true);
-    try {
-      await task();
-    } catch (error) {
-      setMessage({ tone: "error", text: errorText(error, failure) });
-    } finally {
-      busyRef.current = false;
-      setBusy(false);
-    }
-  }, []);
-
-  const copyLink = useCallback(() => run(async () => {
-    // An existing link is copied straight away, without a request first.
-    const current = feed ?? await apiClient.ensureCalendarFeed();
-    setFeed(current);
-    setLoadError(null);
-    await copy(current.url, t("Link copied."));
-  }, t("Failed to create the calendar link.")), [copy, feed, run]);
-
-  const regenerateLink = useCallback(async () => {
-    if (!feed || busyRef.current) return;
-    const confirmed = await confirmDialog(dialog, {
-      title: t("Regenerate Link"),
-      body: [
-        t("Calendars using the current link stop updating."),
-        t("Add the new link to keep them current."),
-      ],
-      confirmLabel: t("Regenerate"),
-      confirmVariant: "danger",
-    });
-    if (!confirmed) return;
-    await run(async () => {
-      const next = await apiClient.rotateCalendarFeed();
-      setFeed(next);
-      await copy(next.url, t("New link copied. The old one no longer works."));
-    }, t("Failed to regenerate the calendar link."));
-  }, [copy, dialog, feed, run]);
+  const { feed, loading, loadError, busy, message, shownUrl, retry, copyLink, regenerateLink } = useCalendarLink(sessionMarker);
 
   const hints = useMemo<PaneHint[]>(() => {
     if (!feed && (loading || loadError)) return [];
@@ -152,17 +45,6 @@ export function CalendarAccountTab({ width, sessionMarker }: { width: number; se
     hints,
   }), [busy, hints, language, message]);
 
-  const stats = useMemo<StatItem[]>(() => feed ? [
-    { id: "link", label: "Link", value: t("Active"), tone: "positive", detail: t("updates on its own") },
-    {
-      id: "read",
-      label: "Last read",
-      value: feed.lastFetchedAt ? formatTimeAgo(feed.lastFetchedAt) : t("Not yet"),
-      detail: feed.lastFetchedAt ? undefined : t("add it in a calendar app"),
-      tone: feed.lastFetchedAt ? undefined : "muted",
-    },
-  ] : [], [feed, language]);
-
   if (loading && !feed) return <Spinner label={loadingText(t("calendar link"))} />;
 
   if (loadError && !feed) {
@@ -170,7 +52,7 @@ export function CalendarAccountTab({ width, sessionMarker }: { width: number; se
       <EmptyState
         status="error"
         title={loadError}
-        retry={{ onRetry: () => loadAndWait(), pending: loading }}
+        retry={{ onRetry: () => retry(), pending: loading }}
       />
     );
   }
@@ -194,8 +76,8 @@ export function CalendarAccountTab({ width, sessionMarker }: { width: number; se
 
   return (
     <Box flexDirection="column" width={width} gap={1}>
-      <StatGrid items={stats} width={width} />
-      {shownUrl ? <Box data-gloom-selectable="true"><Notice tone="muted">{shownUrl}</Notice></Box> : null}
+      <CalendarLinkStats feed={feed} width={width} />
+      <CalendarLinkText url={shownUrl} />
     </Box>
   );
 }
