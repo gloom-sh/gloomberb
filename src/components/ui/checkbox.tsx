@@ -54,7 +54,9 @@ export function Checkbox({
   const marker = checked ? "\u2713" : " ";
   const visibleLabel = displayLabel ?? label;
   const fg = disabled ? colors.textMuted : active ? colors.textBright : colors.text;
-  const descriptionWidth = typeof width === "number" ? Math.max(20, width - 2) : 28;
+  // Under the label, as the desktop sets it: past the marker and the room for the ring's mark.
+  const descriptionIndent = flush ? 4 : 6;
+  const descriptionWidth = typeof width === "number" ? Math.max(20, width - descriptionIndent) : 28;
   return (
     <Box
       flexDirection="column"
@@ -71,9 +73,11 @@ export function Checkbox({
         {`${flush ? "" : active ? "> " : "  "}[${marker}] ${visibleLabel}`}
       </Text>
       {description ? (
-        <Text fg={colors.textMuted} wrapText width={descriptionWidth}>
-          {description}
-        </Text>
+        <Box paddingLeft={descriptionIndent}>
+          <Text fg={colors.textMuted} wrapText width={descriptionWidth}>
+            {description}
+          </Text>
+        </Box>
       ) : null}
     </Box>
   );

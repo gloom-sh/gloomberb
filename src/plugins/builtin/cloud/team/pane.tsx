@@ -11,7 +11,7 @@ import {
   type TeamSummary,
 } from "../../../../api-client";
 import { ApiRequestError } from "../../../../api-client/errors";
-import { QueryBar, loadingText, unavailableText, useFieldRing, usePaneFooter, usePaneMenuItems, usePaneTabs, type PaneFooterSegment, type PaneHint } from "../../../../components";
+import { QueryBar, READING_WIDTH, loadingText, unavailableText, useFieldRing, usePaneFooter, usePaneMenuItems, usePaneTabs, type PaneFooterSegment, type PaneHint } from "../../../../components";
 import { useShortcut } from "../../../../react/input";
 import { colors } from "../../../../theme/colors";
 import type { PaneProps } from "../../../../types/plugin";
@@ -43,6 +43,7 @@ import {
   teamChannelId,
   teamIdFromChannelId,
   teamPrefix,
+  teamPersonName,
   userHandle,
 } from "../../../../team/model";
 import {
@@ -124,7 +125,7 @@ interface RowAction {
   failure: string;
 }
 
-type TeamForm = "invite" | "link" | "channel" | "name" | "brief";
+type TeamForm = "link" | "channel" | "name" | "brief";
 
 const NO_ROWS: readonly string[] = [];
 const rowKey = (row: string) => row;
@@ -467,7 +468,6 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<TeamDraft>(() => emptyTeamDraft());
   const [createDraft, setCreateDraft] = useState<TeamDraft>(() => emptyTeamDraft());
-  const [inviteUsername, setInviteUsername] = useState("");
   const [channelName, setChannelName] = useState("");
   const [nameDraft, setNameDraft] = useState<TeamNameDraft>(() => emptyTeamNameDraft());
   const [busy, setBusy] = useState<string | null>(null);
@@ -713,31 +713,6 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     });
   }, [draft, run, team]);
 
-  const invite = useCallback(() => {
-    if (!team) return;
-    const username = inviteUsername.trim().replace(/^@/, "");
-    if (!username) return;
-    void runForm("invite", async () => {
-      const invitation = await apiClient.inviteTeamMemberByUsername(team.id, username);
-      setInviteUsername("");
-      setDetails((previous) => ({
-        ...previous,
-        invitations: [
-          {
-            id: invitation.id,
-            status: invitation.status,
-            role: "member",
-            expiresAt: invitation.expiresAt,
-            createdAt: new Date().toISOString(),
-            inviter: { id: selfUserId ?? "", username: apiClient.getCurrentUser()?.username ?? null, displayName: "You" },
-            invitee: invitation.invitee,
-          },
-          ...previous.invitations.filter((entry) => entry.id !== invitation.id),
-        ],
-      }));
-    });
-  }, [inviteUsername, runForm, selfUserId, setDetails, team]);
-
   /** A link copied is a toast, as every copy is; one that would not copy says so on its row, with the link to copy by hand. */
   const copyLink = useCallback(async (link: TeamInviteLink) => {
     const row = `link:${link.token}`;
@@ -918,7 +893,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   }, [dirty, draft, openChannel, saveSettings, section, showCreate, signedIn, snapshot.teams.length, team]);
   const result = message ?? (details.error ? { tone: "error" as const, text: details.error } : null);
   // A row's action, or a form's, shows on its row or button; the footer has the team's own.
-  const teamBusy = !!busy && !busyRow && !["invite", "link", "channel", "name", "brief"].includes(busy);
+  const teamBusy = !!busy && !busyRow && !["link", "channel", "name", "brief"].includes(busy);
   const syncing = details.loading || feed.loading || teamNames.loading;
   usePaneFooter(TEAM_PANE_ID, () => ({
     info: [
@@ -981,7 +956,8 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     return <SignInWall placement="team-signin" width={width} height={height} action="use teams" />;
   }
 
-  const contentWidth = Math.max(24, width - 2);
+  // A wide pane keeps its rows a line's length: a row's buttons stay beside what they act on.
+  const contentWidth = Math.min(Math.max(24, width - 2), READING_WIDTH);
   const banners = snapshot.invitations;
   // The section bar or the teams status line; the create form has neither.
   const sectionRows = showCreate ? 0 : 1;
@@ -1109,7 +1085,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
                     const members = await apiClient.removeTeamMember(team.id, member.id);
                     setDetails((previous) => ({ ...previous, members }));
                     teamStore.refresh();
-                    return { tone: "info", text: `Removed ${userHandle(member.user)}.` };
+                    return { tone: "info", text: `Removed ${teamPersonName(member.user)}.` };
                   });
                 }}
               />
@@ -1120,16 +1096,10 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
                 links={details.links}
                 invitationsError={details.invitationsError}
                 linksError={details.linksError}
-                username={inviteUsername}
                 width={contentWidth}
                 busy={busy}
                 rowState={rowState}
-                formError={formErrorFor}
-                onUsernameChange={(value) => {
-                  setInviteUsername(value);
-                  if (formError?.form === "invite") setFormError(null);
-                }}
-                onInvite={invite}
+                formError={formErrorFor("link")}
                 onCancelInvitation={(invitation) => {
                   void runRow(invitation.id, { row: `invitation:${invitation.id}`, verb: "Canceling…", failure: "Cancel failed" }, async () => {
                     await apiClient.cancelTeamInvitation(team.id, invitation.id);

@@ -83,6 +83,11 @@ export function userHandle(user: TeamUser): string {
   return user.username ? `@${user.username}` : user.displayName;
 }
 
+/** A teammate as the team's own lists name them: by name, as colleagues do, the handle only for someone who has none. */
+export function teamPersonName(user: TeamUser): string {
+  return user.displayName.trim() || userHandle(user);
+}
+
 /** "in 6d", "in 3h", or "expired", for invites and links. */
 export function describeExpiry(iso: string, now = Date.now()): string {
   const remaining = new Date(iso).getTime() - now;
@@ -208,7 +213,8 @@ export function describeTeamActivity(item: TeamActivityItem, symbols = 6): strin
     case "thesis.written":
       return `wrote the thesis ${title}`;
     case "layout.published":
-      return `published the layout ${title}${item.detail ? ` r${item.detail}` : ""}`;
+      // Its revision is the detail: the first is the layout published, a later one a change to it.
+      return `${Number(item.detail) > 1 ? "updated" : "published"} the layout ${title}`;
     case "view.saved":
       return `saved the view ${title}`;
     case "name.saved":
@@ -224,15 +230,17 @@ export function describeTeamNotification(notification: TeamNotification): {
   body: string;
 } {
   const data = notification.data;
-  const who = (actor: { username: string | null; displayName: string }) =>
+  // An invitation names its sender by handle, which is theirs alone; a teammate is named as the team's lists name them.
+  const handle = (actor: { username: string | null; displayName: string }) =>
     actor.username ? `@${actor.username}` : actor.displayName;
+  const who = (actor: { username: string | null; displayName: string }) => actor.displayName.trim() || handle(actor);
   switch (data.kind) {
     case "team-invite":
       return {
         title: teamLabel(data.team),
         body: data.via === "email-domain"
           ? `Your work email is on ${data.team.name}'s domain. Run TEAM to join.`
-          : `${who(data.inviter)} invited you to ${data.team.name}. Run TEAM to accept.`,
+          : `${handle(data.inviter)} invited you to ${data.team.name}. Run TEAM to accept.`,
       };
     case "team-joined":
       return {
@@ -242,7 +250,7 @@ export function describeTeamNotification(notification: TeamNotification): {
     case "layout-updated":
       return {
         title: teamLabel(data.team),
-        body: `${who(data.author)} published ${data.layoutName} r${data.revision}.`,
+        body: `${who(data.author)} ${data.revision > 1 ? "updated" : "published"} the layout ${data.layoutName}.`,
       };
     default:
       return { title: "Team", body: "Team update." };

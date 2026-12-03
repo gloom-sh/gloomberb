@@ -21,14 +21,16 @@ import {
   roleLabel,
   teamAccentHex,
   teamChannelId,
+  teamPersonName,
   teamPrefix,
   userHandle,
 } from "../../../../team/model";
 import { teamNameProblem, type TeamNameDraft, type TeamPrivateName } from "../../../../team/names";
-import { formatTimeAgo } from "../../../../utils/datetime-format";
+import { formatClockTime } from "../../../../utils/datetime-format";
 import {
   describeBriefTime,
   draftProblem,
+  feedDayLabel,
   feedFieldId,
   setDraftName,
   setDraftShortName,
@@ -59,6 +61,8 @@ const buttonRoom = (label: string) => label.length + 3;
 const SPACER_ROOM = 1;
 /** Fewer cells than this and a private name's other names say too little to show. */
 const MIN_ALIASES_ROOM = 12;
+/** A clock time, "14:05". */
+const CLOCK_WIDTH = 5;
 
 /** What the pane's work on one row shows, by the row's key (`member:<id>`, `invitation:<id>`, `link:<token>`, `channel:<id>`). */
 export type TeamRowStates = (row: string) => TeamRowState | undefined;
@@ -83,8 +87,13 @@ function FormError({ text, width, indent = LABEL_WIDTH + 1 }: { text: string | n
 
 /** A column's text on the desktop and the web, cut in CSS where its width ends. */
 const CELL_CLIP_STYLE = NATIVE_CLIP_STYLE;
-/** An invite link gives way, cut in CSS, to its uses and expiry beside it. */
-const LINK_CLIP_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
+/**
+ * A row's one text of no fixed width on the desktop and the web: it gives way,
+ * cut in CSS, to the columns and buttons beside it. The desktop never shrinks
+ * a line of text by itself, so without this a long one pushes the row's
+ * buttons out of the pane.
+ */
+const SHRINK_CLIP_STYLE = { ...NATIVE_CLIP_STYLE, flex: "0 1 auto" } as const;
 
 function truncate(value: string, width: number): string {
   if (width <= 0) return "";
@@ -93,9 +102,10 @@ function truncate(value: string, width: number): string {
 }
 
 /**
- * The team's feed, newest first: who joined and what was shared. A line that
- * has a pane of its own (a list, the notes, a thesis) or a section here opens
- * it; the rest only say what happened.
+ * The team's feed, newest first and day by day: who joined and what was
+ * shared. A line that has a pane of its own (a list, the notes, a thesis) or a
+ * section here opens it, from its button or a press anywhere on it; the rest
+ * only say what happened.
  */
 export function FeedSection({
   team,
@@ -125,37 +135,54 @@ export function FeedSection({
       </Muted>
     );
   }
-  const lines = items.map((item) => ({
+  const lines = items.map((item, index) => ({
     item,
-    when: formatTimeAgo(item.at, { short: true }),
-    who: item.actor ? userHandle(item.actor) : "Someone",
+    index,
+    day: feedDayLabel(item.at),
+    who: item.actor ? teamPersonName(item.actor) : "Someone",
     target: teamActivityTarget(team.id, item),
   }));
-  // Each column as wide as its longest on screen: "3h" in a busy week, "5 Nov" after one.
-  const whenWidth = lines.reduce((room, line) => Math.max(room, line.when.length), 2);
-  const whoWidth = Math.min(width < 64 ? 12 : 16, lines.reduce((room, line) => Math.max(room, line.who.length), 4));
+  // One block per day, in the order the feed came in.
+  const days: { label: string; lines: typeof lines }[] = [];
+  for (const line of lines) {
+    const last = days[days.length - 1];
+    if (last && last.label === line.day) last.lines.push(line);
+    else days.push({ label: line.day, lines: [line] });
+  }
+  // The name column as wide as its longest on screen, up to what a narrow pane can give.
+  const whoWidth = Math.min(width < 64 ? 12 : 18, lines.reduce((room, line) => Math.max(room, line.who.length), 4));
   // What is left once the dot, the columns and an Open button have their cells.
-  const textWidth = Math.max(8, width - 2 - whenWidth - 1 - whoWidth - 1 - SPACER_ROOM - (lines.some((line) => line.target) ? buttonRoom("Open") : 0));
+  const textWidth = Math.max(8, width - 2 - CLOCK_WIDTH - 1 - whoWidth - 1 - SPACER_ROOM - (lines.some((line) => line.target) ? buttonRoom("Open") : 0));
   const symbols = width < 90 ? 4 : 6;
   return (
-    <Box flexDirection="column" width={width}>
+    <Box flexDirection="column" gap={1} width={width}>
       {error ? <Notice tone="negative">{error}</Notice> : null}
-      {lines.map(({ item, when, who, target }, index) => {
-        const text = describeTeamActivity(item, symbols);
-        return (
-          <AccentRow key={`${item.kind}:${item.ref ?? ""}:${item.at}:${index}`} accent={item.kind === "member.joined" ? accent : colors.textMuted} width={width}>
-            <Text width={whenWidth} flexShrink={0} fg={colors.textDim}>{when}</Text>
-            <Text width={whoWidth} flexShrink={0} fg={colors.textBright} style={clip}>
-              {nativePaneChrome ? who : truncate(who, whoWidth)}
-            </Text>
-            <Text fg={colors.text} wrapMode="none" flexShrink={1} minWidth={0} style={clip}>
-              {nativePaneChrome ? text : truncate(text, textWidth)}
-            </Text>
-            <Box flexGrow={1} />
-            {target ? <PaneButton id={feedFieldId(index)} label="Open" variant="ghost" onPress={() => onOpen(target)} /> : null}
-          </AccentRow>
-        );
-      })}
+      {days.map((day) => (
+        <Box key={`${day.label}:${day.lines[0]?.index}`} flexDirection="column" width={width}>
+          <SectionTitle>{day.label}</SectionTitle>
+          {day.lines.map(({ item, index, who, target }) => {
+            const text = describeTeamActivity(item, symbols);
+            return (
+              <AccentRow
+                key={`${item.kind}:${item.ref ?? ""}:${item.at}:${index}`}
+                accent={item.kind === "member.joined" ? accent : colors.textMuted}
+                width={width}
+                onPress={target ? () => onOpen(target) : undefined}
+              >
+                <Text width={CLOCK_WIDTH} flexShrink={0} fg={colors.textDim}>{formatClockTime(item.at)}</Text>
+                <Text width={whoWidth} flexShrink={0} fg={colors.textBright} style={clip}>
+                  {nativePaneChrome ? who : truncate(who, whoWidth)}
+                </Text>
+                <Text fg={colors.text} wrapMode="none" flexShrink={1} minWidth={0} style={nativePaneChrome ? SHRINK_CLIP_STYLE : undefined}>
+                  {nativePaneChrome ? text : truncate(text, textWidth)}
+                </Text>
+                <Box flexGrow={1} />
+                {target ? <PaneButton id={feedFieldId(index)} label="Open" variant="ghost" onPress={() => onOpen(target)} /> : null}
+              </AccentRow>
+            );
+          })}
+        </Box>
+      ))}
     </Box>
   );
 }
@@ -207,9 +234,9 @@ export function NamesSection({
   const typed = !!(draft.name.trim() || draft.aliases.trim() || draft.comps.trim());
   const problem = teamNameProblem(draft, names);
   const saving = busy === "name";
-  const compact = width < 80;
-  const nameWidth = compact ? 16 : 22;
-  // The other names give up their cells to a row's status first, for every row alike.
+  // The name column as wide as its longest on screen, up to what a narrow pane can give.
+  const nameWidth = Math.min(width < 80 ? 22 : 28, names.reduce((room, name) => Math.max(room, name.name.length), 12));
+  // The comps and the other names give up their cells to a row's status first, for every row alike.
   const room = statusRoom(rowState, names.map((name) => `name:${name.key}`));
   const fieldWidth = Math.min(width, 64);
   return (
@@ -225,29 +252,32 @@ export function NamesSection({
         <Box flexDirection="column">
           {names.map((name) => {
             const state = rowState(`name:${name.key}`);
-            // The first comps beside the button that opens them all; the other names give way to them.
             const more = name.comps.length - COMPS_ON_ROW;
-            const comps = compact ? "" : `${name.comps.slice(0, COMPS_ON_ROW).join(" ")}${more > 0 ? ` +${more}` : ""}`;
+            const compsText = name.comps.length > 0 ? `${name.comps.slice(0, COMPS_ON_ROW).join(" ")}${more > 0 ? ` +${more}` : ""}` : "";
             const aliases = name.aliases.join(", ");
-            const buttons = buttonRoom("Search") + (name.comps.length > 0 ? buttonRoom("Comps") : 0) + buttonRoom("Edit") + buttonRoom("Remove");
-            const aliasesRoom = width - 2 - nameWidth - 1 - SPACER_ROOM - (comps ? comps.length + 1 : 0) - buttons - room;
+            // Search, Edit and Remove end every row, so they stand in three columns; Comps comes before them, beside its comps.
+            const buttons = (name.comps.length > 0 ? buttonRoom("Comps") : 0) + buttonRoom("Search") + buttonRoom("Edit") + buttonRoom("Remove");
+            const free = width - 2 - nameWidth - SPACER_ROOM - buttons - room;
+            // The first comps before the other names: they are short, and they say what Comps opens.
+            const showComps = !!compsText && free >= compsText.length + 1;
+            const aliasesRoom = free - (showComps ? compsText.length + 1 : 0) - 1;
             return (
               <AccentRow key={name.key} accent={colors.textMuted} width={width} state={state}>
                 <Text width={nameWidth} flexShrink={0} fg={colors.textBright} style={clip}>
                   {nativePaneChrome ? name.name : truncate(name.name, nameWidth)}
                 </Text>
                 {aliases && aliasesRoom >= MIN_ALIASES_ROOM ? (
-                  <Text fg={colors.textDim} wrapMode="none" flexShrink={1} minWidth={0} style={clip}>
+                  <Text fg={colors.textDim} wrapMode="none" flexShrink={1} minWidth={0} style={nativePaneChrome ? SHRINK_CLIP_STYLE : undefined}>
                     {nativePaneChrome ? aliases : truncate(aliases, aliasesRoom)}
                   </Text>
                 ) : null}
                 <Box flexGrow={1} />
-                {comps ? <Text fg={colors.textDim} flexShrink={0}>{comps}</Text> : null}
+                {showComps ? <Text fg={colors.textDim} flexShrink={0}>{compsText}</Text> : null}
                 <RowStatus state={state} />
-                <PaneButton id={`search-name:${name.key}`} label="Search" variant="ghost" onPress={() => onSearch(name)} />
                 {name.comps.length > 0 ? (
                   <PaneButton id={`comps-name:${name.key}`} label="Comps" variant="ghost" onPress={() => onComps(name)} />
                 ) : null}
+                <PaneButton id={`search-name:${name.key}`} label="Search" variant="ghost" onPress={() => onSearch(name)} />
                 <PaneButton id={`edit-name:${name.key}`} label="Edit" variant="ghost" onPress={() => onEdit(name)} />
                 <ConfirmAction
                   id={`remove-name:${name.key}`}
@@ -339,10 +369,12 @@ export function MembersSection({
   const manage = canManageTeam(team.role);
   const accent = teamAccentHex(team.accentColor);
   const compact = width < 64;
-  const handleWidth = compact ? 16 : 18;
-  // The display name gives up its columns to a row's status first, for every row alike.
+  // The name column as wide as its longest on screen, up to what a narrow pane can give.
+  const nameWidth = Math.min(compact ? 16 : 22, members.reduce((cells, member) => Math.max(cells, teamPersonName(member.user).length), 8));
+  // The handle gives up its columns to a row's status first, for every row alike.
   const room = statusRoom(rowState, members.map((member) => `member:${member.id}`));
-  const nameWidth = compact ? 0 : Math.max(0, Math.min(22, width - handleWidth - 40 - room));
+  const longestHandle = members.reduce((cells, member) => Math.max(cells, member.user.username ? userHandle(member.user).length : 0), 0);
+  const handleWidth = compact ? 0 : Math.max(0, Math.min(18, longestHandle, width - nameWidth - 40 - room));
   return (
     <Box flexDirection="column" gap={1} width={width}>
       <SectionTitle detail={[`${members.length} of ${team.memberLimit ?? 25}`, ...(team.plan === "pro" && team.planEndsAt ? [describeTeamPlan(team)] : [])].join(" · ")}>Members</SectionTitle>
@@ -352,15 +384,17 @@ export function MembersSection({
           const editable = manage && member.role !== "owner" && !self;
           const busy = busyId === member.id;
           const state = rowState(`member:${member.id}`);
-          const displayName = member.user.username ? member.user.displayName : "";
+          const person = teamPersonName(member.user);
+          // The handle is how chat mentions them; someone without one is named once.
+          const handle = member.user.username ? userHandle(member.user) : "";
           return (
             <AccentRow key={member.id} accent={member.role === "owner" ? accent : colors.textMuted} width={width} state={state}>
-              <Text width={handleWidth} flexShrink={0} fg={self ? colors.textBright : colors.text} attributes={self ? TextAttributes.BOLD : 0} style={clip}>
-                {nativePaneChrome ? userHandle(member.user) : truncate(userHandle(member.user), handleWidth)}
+              <Text width={nameWidth} flexShrink={0} fg={self ? colors.textBright : colors.text} attributes={self ? TextAttributes.BOLD : 0} style={clip}>
+                {nativePaneChrome ? person : truncate(person, nameWidth)}
               </Text>
-              {nameWidth > 0 ? (
-                <Text width={nameWidth} fg={colors.textDim} style={clip}>
-                  {nativePaneChrome ? displayName : truncate(displayName, nameWidth)}
+              {handleWidth > 0 ? (
+                <Text width={handleWidth} fg={colors.textDim} style={clip}>
+                  {nativePaneChrome ? handle : truncate(handle, handleWidth)}
                 </Text>
               ) : null}
               <Text width={7} fg={member.role === "owner" ? accent : colors.textDim}>
@@ -381,7 +415,7 @@ export function MembersSection({
                   <ConfirmAction
                     id={`remove:${member.id}`}
                     label="Remove"
-                    question={`Remove ${userHandle(member.user)}?`}
+                    question={`Remove ${person}?`}
                     confirmLabel="Remove"
                     busy={busy}
                     onConfirm={() => onRemove(member)}
@@ -396,19 +430,21 @@ export function MembersSection({
   );
 }
 
+/**
+ * How people get in: an invite link to send, the team's work email where it
+ * has one, and what is left of invitations sent to one person, which the
+ * server no longer makes and which can still be cancelled.
+ */
 export function InvitesSection({
   team,
   invitations,
   links,
   invitationsError,
   linksError,
-  username,
   width,
   busy,
   rowState,
   formError,
-  onUsernameChange,
-  onInvite,
   onCancelInvitation,
   onNewLink,
   onCopyLink,
@@ -420,14 +456,11 @@ export function InvitesSection({
   /** Set when that list did not load: it shows the error, not an empty list. */
   invitationsError: string | null;
   linksError: string | null;
-  username: string;
   width: number;
   busy: string | null;
   rowState: TeamRowStates;
-  /** What stopped the invite or a new link, by form. */
-  formError: (form: "invite" | "link") => string | null;
-  onUsernameChange: (value: string) => void;
-  onInvite: () => void;
+  /** What stopped a new link. */
+  formError: string | null;
   onCancelInvitation: (invitation: TeamSentInvitation) => void;
   onNewLink: () => void;
   onCopyLink: (link: TeamInviteLink) => void;
@@ -441,87 +474,53 @@ export function InvitesSection({
   const linkStatusRoom = statusRoom(rowState, links.map((link) => `link:${link.token}`));
   return (
     <Box flexDirection="column" gap={1} width={width}>
-      {manage ? (
-        <Box flexDirection="column" gap={1}>
-          <SectionTitle>Invite by username</SectionTitle>
-          <Box flexDirection="column">
-            <Box flexDirection="row" gap={1} alignItems="center">
-              <PaneField
-                id="invite-username"
-                label="Username"
-                value={username}
-                placeholder="@analyst"
-                width={Math.max(30, width - 16)}
-                labelWidth={LABEL_WIDTH}
-                onChange={onUsernameChange}
-                onSubmit={onInvite}
-              />
-              <PaneButton id="invite-send" label={busy === "invite" ? "Sending…" : "Send"} variant="primary" disabled={busy === "invite" || !username.trim()} onPress={onInvite} />
-            </Box>
-            <FormError text={formError("invite")} width={width} />
-          </Box>
-        </Box>
-      ) : null}
-
-      {manage ? (
-        <Box flexDirection="column" gap={1}>
-          <SectionTitle detail={invitations.length === 0 && !invitationsError ? "none pending" : undefined}>Pending</SectionTitle>
-          {invitationsError ? <Notice tone="negative">{invitationsError}</Notice> : null}
-          {invitations.map((invitation) => {
-            const state = rowState(`invitation:${invitation.id}`);
-            const invitee = invitation.invitee ? userHandle(invitation.invitee) : "someone by email";
-            return (
-              <AccentRow key={invitation.id} accent={colors.textMuted} width={width} state={state}>
-                <Text width={18} fg={colors.text} style={clip}>
-                  {nativePaneChrome ? invitee : truncate(invitee, 18)}
-                </Text>
-                <Text fg={colors.textDim} truncate wrapMode="none" flexShrink={1} minWidth={0}>{`from ${userHandle(invitation.inviter)} · expires ${describeExpiry(invitation.expiresAt)}`}</Text>
-                <Box flexGrow={1} />
-                <RowStatus state={state} />
-                <PaneButton
-                  id={`cancel-invitation:${invitation.id}`}
-                  label="Cancel"
-                  variant="ghost"
-                  disabled={busy === invitation.id}
-                  onPress={() => onCancelInvitation(invitation)}
-                />
-              </AccentRow>
-            );
-          })}
-        </Box>
-      ) : null}
-
       <Box flexDirection="column" gap={1}>
         <SectionTitle detail={canLink && !linksError ? `${links.length} of 10 active` : undefined}>Invite links</SectionTitle>
         {canLink ? (
           <>
             {linksError ? <Notice tone="negative">{linksError}</Notice> : null}
-            {links.map((link) => {
-              const uses = link.maxUses === null ? `${link.uses} uses` : `${link.uses}/${link.maxUses} uses`;
-              const state = rowState(`link:${link.token}`);
-              return (
-                <AccentRow key={link.token} accent={colors.textMuted} width={width} state={state}>
-                  <Text fg={colors.text} flexShrink={0} style={nativePaneChrome ? LINK_CLIP_STYLE : undefined}>
-                    {nativePaneChrome ? shortenInviteUrl(link.url) : truncate(shortenInviteUrl(link.url), Math.max(12, width - 44 - linkStatusRoom))}
-                  </Text>
-                  <Text fg={colors.textDim} truncate wrapMode="none" flexShrink={1} minWidth={0}>{`· ${uses} · ${describeExpiry(link.expiresAt)}`}</Text>
-                  <Box flexGrow={1} />
-                  <RowStatus state={state} />
-                  <PaneButton id={`copy-link:${link.token}`} label="Copy" variant="ghost" onPress={() => onCopyLink(link)} />
-                  <ConfirmAction
-                    id={`revoke-link:${link.token}`}
-                    label="Revoke"
-                    question="Revoke?"
-                    confirmLabel="Revoke"
-                    busy={busy === link.token}
-                    onConfirm={() => onRevokeLink(link)}
-                  />
-                </AccentRow>
-              );
-            })}
+            {links.length === 0 && !linksError ? (
+              <Muted width={width}>{`Anyone with a link joins ${team.name} as a member. Send it in a message, revoke it here.`}</Muted>
+            ) : null}
+            {links.length > 0 ? (
+              <Box flexDirection="column">
+                {links.map((link) => {
+                  const uses = link.maxUses === null ? `${link.uses} uses` : `${link.uses}/${link.maxUses} uses`;
+                  const state = rowState(`link:${link.token}`);
+                  return (
+                    <AccentRow key={link.token} accent={colors.textMuted} width={width} state={state}>
+                      <Text fg={colors.text} flexShrink={0} style={nativePaneChrome ? SHRINK_CLIP_STYLE : undefined}>
+                        {nativePaneChrome ? shortenInviteUrl(link.url) : truncate(shortenInviteUrl(link.url), Math.max(12, width - 44 - linkStatusRoom))}
+                      </Text>
+                      <Text fg={colors.textDim} truncate wrapMode="none" flexShrink={1} minWidth={0}>{`· ${uses} · ${describeExpiry(link.expiresAt)}`}</Text>
+                      <Box flexGrow={1} />
+                      <RowStatus state={state} />
+                      <PaneButton id={`copy-link:${link.token}`} label="Copy" variant="ghost" onPress={() => onCopyLink(link)} />
+                      <ConfirmAction
+                        id={`revoke-link:${link.token}`}
+                        label="Revoke"
+                        question="Revoke?"
+                        confirmLabel="Revoke"
+                        busy={busy === link.token}
+                        onConfirm={() => onRevokeLink(link)}
+                      />
+                    </AccentRow>
+                  );
+                })}
+              </Box>
+            ) : null}
             <Box flexDirection="column">
-              <PaneButton id="new-link" label={busy === "link" ? "Creating…" : "New link"} disabled={busy === "link"} onPress={onNewLink} />
-              <FormError text={formError("link")} width={width} indent={0} />
+              {/* In a row, so the button is as wide as its words. */}
+              <Box flexDirection="row">
+                <PaneButton
+                  id="new-link"
+                  label={busy === "link" ? "Creating…" : "New link"}
+                  variant={links.length === 0 ? "primary" : "secondary"}
+                  disabled={busy === "link"}
+                  onPress={onNewLink}
+                />
+              </Box>
+              <FormError text={formError} width={width} indent={0} />
             </Box>
           </>
         ) : (
@@ -535,6 +534,36 @@ export function InvitesSection({
         <Box flexDirection="column" gap={1}>
           <SectionTitle detail={team.emailDomains.map((domain) => `@${domain}`).join(", ")}>Work email</SectionTitle>
           <Muted width={width}>Anyone who signs in with a verified address there is offered a seat, with no invitation.</Muted>
+        </Box>
+      ) : null}
+
+      {manage && (invitations.length > 0 || invitationsError) ? (
+        <Box flexDirection="column" gap={1}>
+          <SectionTitle>Pending</SectionTitle>
+          {invitationsError ? <Notice tone="negative">{invitationsError}</Notice> : null}
+          <Box flexDirection="column">
+            {invitations.map((invitation) => {
+              const state = rowState(`invitation:${invitation.id}`);
+              const invitee = invitation.invitee ? userHandle(invitation.invitee) : "someone by email";
+              return (
+                <AccentRow key={invitation.id} accent={colors.textMuted} width={width} state={state}>
+                  <Text width={18} fg={colors.text} style={clip}>
+                    {nativePaneChrome ? invitee : truncate(invitee, 18)}
+                  </Text>
+                  <Text fg={colors.textDim} truncate wrapMode="none" flexShrink={1} minWidth={0}>{`from ${teamPersonName(invitation.inviter)} · expires ${describeExpiry(invitation.expiresAt)}`}</Text>
+                  <Box flexGrow={1} />
+                  <RowStatus state={state} />
+                  <PaneButton
+                    id={`cancel-invitation:${invitation.id}`}
+                    label="Cancel"
+                    variant="ghost"
+                    disabled={busy === invitation.id}
+                    onPress={() => onCancelInvitation(invitation)}
+                  />
+                </AccentRow>
+              );
+            })}
+          </Box>
         </Box>
       ) : null}
     </Box>
@@ -680,18 +709,14 @@ function TeamDraftFields({
         onChange={(accentColor) => onChange({ ...draft, accentColor })}
       />
       {editable ? (
-        <Box flexDirection="column">
-          <PaneCheckbox
-            id="allowMemberInvites"
-            label="Members can share invite links"
-            checked={draft.allowMemberInvites}
-            width={width}
-            onChange={(allowMemberInvites) => onChange({ ...draft, allowMemberInvites })}
-          />
-          <Box paddingLeft={LABEL_WIDTH + 1}>
-            <Muted>Otherwise only owners and admins invite people.</Muted>
-          </Box>
-        </Box>
+        <PaneCheckbox
+          id="allowMemberInvites"
+          label="Members can share invite links"
+          description="Otherwise only owners and admins invite people."
+          checked={draft.allowMemberInvites}
+          width={width}
+          onChange={(allowMemberInvites) => onChange({ ...draft, allowMemberInvites })}
+        />
       ) : null}
     </Box>
   );
@@ -779,20 +804,15 @@ export function SettingsSection({
             <PaneCheckbox
               id="brief"
               label={`Post it in #general on weekdays at ${describeBriefTime(brief.hour, brief.timeZone)}`}
+              description="Deals, IPOs, 13F filings and earnings calls since the last one, with the news on the team's lists and private names. Nothing is posted on a quiet day."
               checked={brief.enabled}
               width={width}
               onChange={onBriefChange}
             />
-            <Box paddingLeft={LABEL_WIDTH + 1}>
-              <Muted width={Math.max(8, width - LABEL_WIDTH - 1)}>
-                Deals, IPOs, 13F filings and earnings calls since the last one, with the news on the team's lists and private names. Nothing is posted on a quiet day.
-              </Muted>
-            </Box>
-            <FormError text={briefError} width={width} />
+            <FormError text={briefError} width={width} indent={0} />
           </Box>
         </>
       ) : null}
-      <Box height={1} />
       {(() => {
         const isOwner = team.role === "owner";
         const id = isOwner ? "delete" : "leave";
@@ -806,14 +826,16 @@ export function SettingsSection({
                   ? "Removes the team for everyone: its channels, shared layouts, notes, watchlists, and views. Members keep personal copies of linked tabs."
                   : "Your linked tabs become personal copies. Team notes and collections leave your terminal."}
               </Muted>
-              <ConfirmAction
-                id={id}
-                label={title}
-                question={isOwner ? `Delete ${team.name} for everyone?` : `Leave ${team.name}?`}
-                confirmLabel={isOwner ? "Delete team" : "Leave"}
-                busy={busy === id}
-                onConfirm={isOwner ? onDelete : onLeave}
-              />
+              <Box flexDirection="row">
+                <ConfirmAction
+                  id={id}
+                  label={title}
+                  question={isOwner ? `Delete ${team.name} for everyone?` : `Leave ${team.name}?`}
+                  confirmLabel={isOwner ? "Delete team" : "Leave"}
+                  busy={busy === id}
+                  onConfirm={isOwner ? onDelete : onLeave}
+                />
+              </Box>
             </Box>
           </>
         );

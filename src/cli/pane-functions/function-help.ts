@@ -1177,8 +1177,8 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     bloomberg: ["MSG"],
   },
   TEAM: {
-    summary: "The feed, members, invites, channels, private names and settings of your teams, which share layouts, lists, notes, theses, views and chat. TEAM new creates one; TEAM invite @user adds people.",
-    usage: ["TEAM", "TEAM new", "TEAM invite @user"],
+    summary: "The feed, members, invites, channels, private names and settings of your teams, which share layouts, lists, notes, theses, views and chat. TEAM new creates one; TEAM invite link makes a link that adds people.",
+    usage: ["TEAM", "TEAM new", "TEAM invite link"],
     keys: [key("n", "ew team"), key("i", "nvite"), key("c", "hat")],
   },
   FOCUS: {

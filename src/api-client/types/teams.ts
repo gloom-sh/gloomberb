@@ -120,13 +120,6 @@ export interface TeamUpdatedEvent {
   change: "settings" | "members" | "channels" | "deleted";
 }
 
-export interface TeamUsernameInvitation {
-  id: string;
-  status: string;
-  expiresAt: string;
-  invitee: { id: string; username: string | null; displayName: string };
-}
-
 interface TeamActor {
   id: string;
   username: string | null;
