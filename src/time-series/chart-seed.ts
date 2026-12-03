@@ -29,6 +29,7 @@ import {
   requestResolution,
   filterPoints,
   comparisonDisplayBounds,
+  endAtComparedClose,
   followLatestMarketObservation,
   latestSessionView,
 } from "./chart-bounds";
@@ -140,6 +141,8 @@ export function seedChartResolutionResult(
     return clipPriceComparison(limitSeriesObservations(spec, clipped), priceComparison);
   });
   const priceHistoryIntegrity = resolvePriceHistoryIntegrity(spec, series, visible, bounds, resolution, spec.viewport.dateWindow ?? null);
+  const shownBounds = endAtComparedClose(displayBounds, priceComparison, visible,
+    authored ? !interaction && spec.viewport.dateWindow?.endAtLatestObservation === true : true);
   return {
     series: visible,
     ...(priceHistoryIntegrity.length ? { priceHistoryIntegrity } : {}),
@@ -148,8 +151,8 @@ export function seedChartResolutionResult(
     legendSeries: visible,
     ...(spec.viewport.maxPoints === undefined ? { bufferedSeries } : {}),
     ...((explicitBounds(spec) !== null || spec.viewport.maxPoints === undefined)
-      && displayBounds.start !== null && displayBounds.end !== null
-      ? { viewport: { start: new Date(displayBounds.start), end: new Date(displayBounds.end) } } : {}),
+      && shownBounds.start !== null && shownBounds.end !== null
+      ? { viewport: { start: new Date(shownBounds.start), end: new Date(shownBounds.end) } } : {}),
     loading: true,
     errors: studies.errors,
     warnings: [...studies.warnings, ...axisWarnings, ...chartPriceHistoryIntegrityNotices(priceHistoryIntegrity), ...(priceComparison ? [priceComparison.notice] : [])],

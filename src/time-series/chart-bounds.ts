@@ -353,6 +353,23 @@ export function endAtNewestObservation(bounds: DateBounds, series: readonly Reso
 }
 
 /**
+ * A comparison's lines all stop at the last close its legs share: Hong Kong
+ * and Paris have Thursday's bar hours before New York opens, and the legs are
+ * then compared to Wednesday's close. A window that follows the newest data
+ * (`followsNewest`: a preset range, or dates left open) ends there too, where
+ * `drawn` ends, not on a day no line reaches. Set dates and a panned view
+ * keep their own end.
+ */
+export function endAtComparedClose(
+  bounds: DateBounds,
+  comparison: PriceComparison | null,
+  drawn: readonly ResolvedSeries[],
+  followsNewest: boolean,
+): DateBounds {
+  return comparison?.legs && followsNewest ? endAtNewestObservation(bounds, drawn) : bounds;
+}
+
+/**
  * 1D shows the latest trading session of the chart's first market listing,
  * from its open to the newest bar, with the close before it as a reference.
  * Null keeps the rolling day: crypto, open FX and venues without known hours.

@@ -18,6 +18,7 @@ import type { CompositeChartProps, CompositeChartScene } from "./types";
 import { DIRECTION_MARKER, seriesColorsDirection, seriesCueCssBackground, type SeriesLineCue } from "./series-cues";
 import { DisclosureMarker as KitDisclosureMarker } from "../../ui/disclosure-marker";
 import { usePaneCapture } from "../../layout/pane/capture-status";
+import { fitLegendLine } from "./chart-layout";
 
 const LEGEND_WHEEL_DELTA_PER_CELL = 8;
 const NO_LINE_CUES: ReadonlyMap<string, SeriesLineCue> = new Map();
@@ -622,15 +623,16 @@ export function CompositeLegend({
   const accessorySpacerWidth = accessory
     ? Math.max(reservedAccessoryGap, innerWidth - seriesWidth - foldedWidth - resolvedAccessoryWidth)
     : 0;
-  const keyboardEntryStart = keyboardIndex === null || keyboardIndex === undefined || lines
+  // The line that scrolls is the one line, or a wrapped legend's last: the series keys bring an entry past its
+  // edge into view, and an entry on a line above brings it back to its start.
+  const scrollingLine = lines ? lines.at(-1)! : entries.map((_, index) => index);
+  const keyboardPosition = keyboardIndex === null || keyboardIndex === undefined ? -1 : scrollingLine.indexOf(keyboardIndex);
+  const keyboardEntryStart = keyboardIndex === null || keyboardIndex === undefined || !entries[keyboardIndex]
     ? null
-    : entries.slice(0, keyboardIndex).reduce(
-      (total, entry, index) => total + entry.width + (index > 0 ? 1 : 0),
-      0,
-    ) + (keyboardIndex > 0 ? 1 : 0);
+    : keyboardPosition < 0 ? 0 : lineWidth(scrollingLine.slice(0, keyboardPosition)) + (keyboardPosition > 0 ? 1 : 0);
   const keyboardEntryEnd = keyboardEntryStart === null
     ? null
-    : keyboardEntryStart + (entries[keyboardIndex!]?.width ?? 0);
+    : keyboardEntryStart + (keyboardPosition < 0 ? 0 : entries[keyboardIndex!]!.width);
 
   useEffect(() => {
     if (keyboardEntryStart === null || keyboardEntryEnd === null) return;
@@ -739,14 +741,17 @@ export function CompositeLegend({
     );
   };
   const scrollLine = (line: number[] | null, key: string | number, ref: typeof scrollRef | undefined) => {
+    const lineEntries = line ? line.map((index) => entries[index]!) : entries;
     const contentWidth = line ? lineWidth(line) : desiredSeriesWidth;
-    const count = ref && !collapsed && series.length > 1 && contentWidth > seriesWidth ? `${series.length} series` : "";
-    const countWidth = count ? Math.min(seriesWidth, displayWidth(count) + 1) : 0;
+    // More entries than the line holds: it ends on a whole one and counts the ones past it, which the wheel and the
+    // series keys bring into view.
+    const fit = ref && !collapsed ? fitLegendLine(lineEntries.map((entry) => entry.width), seriesWidth) : null;
+    const count = fit ? `+${fit.more}` : "";
     return (
       <Box key={key} flexDirection="row" width={seriesWidth} height={1} flexShrink={0}>
         <ScrollBox
           ref={ref}
-          width={Math.max(0, seriesWidth - countWidth)}
+          width={fit ? fit.width : seriesWidth}
           height={1}
           flexShrink={0}
           scrollX
@@ -759,10 +764,10 @@ export function CompositeLegend({
             {line ? line.map((index) => renderEntry(entries[index]!, index)) : entries.map(renderEntry)}
           </Box>
         </ScrollBox>
-        {count ? (
-          <Box width={countWidth} height={1} flexShrink={0} paddingLeft={countWidth > displayWidth(count) ? 1 : 0}
-            data-gloom-role="composite-chart-legend-count" title={series.map((entry) => entry.label).join(" · ")}>
-            <Text fg={themeColors.textDim}>{countWidth < displayWidth(count) ? String(series.length) : count}</Text>
+        {fit ? (
+          <Box width={fit.countWidth} height={1} flexShrink={0} paddingLeft={fit.countWidth > displayWidth(count) ? 1 : 0}
+            data-gloom-role="composite-chart-legend-count" title={lineEntries.slice(fit.shown).map(({ entry }) => entry.label).join(" · ")}>
+            <Text fg={themeColors.textDim}>{count}</Text>
           </Box>
         ) : null}
       </Box>
