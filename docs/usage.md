@@ -836,7 +836,7 @@ News rows credit the article's publisher and open its original URL. The managed 
 
 A story opened from `SRCH` or a news pane is set for reading: headline, source and time, the tickers it names as chips (click one, or `t`), then the text. A long `SRCH` story shows a **Key facts** list and about a screen of text, with the rest behind **Read more**.
 
-A story's **Coverage** lists the outlets that tell the story first, by how much of its own wording each shares, then any wider post it took in. A story about insiders buying or selling lists the Form 4s it reports under **Filings**, matched by Gloom Cloud: each insider it names at one of its companies, their total, and each filing's accession (linked to EDGAR), filed date, trade dates, shares, weighted average price and whether a Rule 10b5-1 plan covers it. `f`, or a click on the insider, opens INS on that company filtered to them. The other way, an INS transaction lists the stories that report its filing (`s` opens one), an SEC Form 4 names them as facts, and `fn INS` and `fn SEC` print them under the filing's rows with the id `fn story` opens.
+A story's **Coverage** lists the outlets that tell the story first, by how much of its own wording each shares, then any wider post it took in. A story about insiders buying or selling lists the Form 4s it reports under **Filings**, matched by Gloom Cloud: each insider it names at one of its companies, their total, and each filing's accession (linked to EDGAR), filed date, trade dates, shares, weighted average price and whether a Rule 10b5-1 plan covers it. `f`, or a click on the insider, opens INS on that company filtered to them. The other way, an INS transaction lists the stories that report its filing (`s` opens one), an SEC Form 4 names them as facts, and `fn INS` and `fn SEC` print them under the filing's rows with the id `fn story` opens. `fn story <id>` prints the story's headline and, on a `URL:` line under the heading, where it is published (`metadata.url` in `--json`).
 
 Space and Shift+Space page, `]` and `[` jump between sections, `n` and `p` open the next and previous result, and **Show Original Text** in the pane menu (`.`) shows the text as indexed.
 
@@ -1273,7 +1273,7 @@ Human-readable output is the default: tables fit the terminal width, and a singl
 
 **Plain output.** `--plain` prints text for a screen reader or very large text. It is on without the flag when `NO_COLOR` is set to a non-empty value (an empty `NO_COLOR` is the same as unset) or the output is not a terminal (piped or redirected). `--no-plain` turns it off, piped or not.
 
-- Tables have no rule under their header and keep the same columns from one query to the next: an empty cell reads `—` (`econ` prints Actual and Forecast before they are out).
+- Tables have no rule under their header and keep the same columns from one query to the next: an empty cell reads `—` (`econ` prints Actual and Forecast before they are out). A row that only heads the rows under it (a statement's `Margins` in `fn DES MSFT --tab financials`) is its name alone, since no value of it is missing.
 - Arrows are words in tables and in the lines the CLI writes itself: a sort mark after a header reads `(sorted descending)` instead of `▼`, and `→` reads `to`. Free text outside a table, such as a note or an answer, prints as it is.
 - Colour is off unless `--color` asks for it. `--json`, `--csv` and `--ndjson` are the same with or without it.
 

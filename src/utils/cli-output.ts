@@ -53,6 +53,11 @@ export interface CliTableOptions {
   below?: ReadonlyArray<readonly string[] | undefined>;
   /** Each line under a row stays one line, cut to the table's width, rather than wrapping: a story's summary. */
   cutBelow?: boolean;
+  /**
+   * The rows, by index, that head the rows under them and hold no values (a statement's Margins). Plain output
+   * leaves their cells blank: a dash there read as a value missing in every period.
+   */
+  headings?: ReadonlySet<number>;
 }
 
 export type CliStatEntry = readonly [label: string, value: string];
@@ -765,6 +770,8 @@ function renderTableLayout(
       const value = cells[index] ?? "";
       // Plain output prints every column under every row (`--plain` promises it); a fitted table keeps to `stackRows`.
       if (!keepsEmpty && (rowIndex >= (column.stackRows ?? Infinity) || EMPTY_CELL.test(stripAnsi(value).trim()))) continue;
+      // A heading has no value in a moved column either.
+      if (options.headings?.has(rowIndex) && !stripAnsi(value).trim()) continue;
       const piece = `${cliStyles.muted(column.header)} ${value}`;
       if (line && visibleLength(line) + COLUMN_GAP + visibleLength(piece) <= width) {
         line += `${" ".repeat(COLUMN_GAP)}${piece}`;
@@ -803,7 +810,7 @@ function renderTableLayout(
  * every row has the same one (a currency, a feed). Of the ways that fit, the
  * one with the fewest lines prints, the one that moves fewer columns on a tie.
  * Plain output (`setCliPlainOverride`) has no rule under the header, words
- * for arrows and "—" in every empty cell.
+ * for arrows and "—" in every empty cell but a heading row's (`headings`).
  */
 export function renderTable(columns: CliTableColumn[], rows: string[][], options: CliTableOptions = {}): string {
   columns = columns.map((column) => ({ ...column, header: cliText(column.header) }));
@@ -812,7 +819,9 @@ export function renderTable(columns: CliTableColumn[], rows: string[][], options
   if (cliPlainEnabled()) {
     const ascii = cliAsciiEnabled();
     columns = columns.map((column) => ({ ...column, header: plainHeader(column.header, ascii) }));
-    rows = rows.map((row) => columns.map((_, index) => plainCell(row[index] ?? "", ascii)));
+    rows = rows.map((row, rowIndex) => columns.map((_, index) => (
+      options.headings?.has(rowIndex) && !stripAnsi(row[index] ?? "").trim() ? "" : plainCell(row[index] ?? "", ascii)
+    )));
     if (options.below) options = { ...options, below: options.below.map((lines) => lines?.map((line) => ascii ? asciiText(plainWords(line)) : plainWords(line))) };
   }
   const maxWidth = options.maxWidth === undefined ? cliTerminalWidth() : options.maxWidth;

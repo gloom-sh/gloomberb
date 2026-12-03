@@ -53,15 +53,33 @@ interface SignalsBase {
  * security, which loads a quarter weeks after its deadline.
  */
 export function quarterFallbackText(data: Pick<SignalsBase, "period" | "fallbackFromPeriod"> | null | undefined): string | null {
+  return quarterFallbackForms(data)?.[0] ?? null;
+}
+
+/**
+ * The note and its shorter forms, longest first, for a footer row with less room: without the deadline, without
+ * "holders" and "yet", then the quarter not in alone. Each is a whole statement, where a row cut the one note
+ * wherever it ran out (`30 Sep holders not`).
+ */
+function quarterFallbackForms(data: Parameters<typeof quarterFallbackText>[0]): [string, ...string[]] | null {
   if (!data?.fallbackFromPeriod || data.fallbackFromPeriod <= data.period) return null;
   const year = data.fallbackFromPeriod.slice(0, 4) !== data.period.slice(0, 4) ? "numeric" : false;
   const date = (period: string) => formatShortDate(period, { utc: true, year });
-  return `${date(data.fallbackFromPeriod)} holders not indexed yet (13Fs due ${date(thirteenFDueDate(data.fallbackFromPeriod))}); showing ${date(data.period)}`;
+  const newer = date(data.fallbackFromPeriod);
+  const shown = `showing ${date(data.period)}`;
+  return [
+    `${newer} holders not indexed yet (13Fs due ${date(thirteenFDueDate(data.fallbackFromPeriod))}); ${shown}`,
+    `${newer} holders not indexed yet; ${shown}`,
+    `${newer} not indexed; ${shown}`,
+    `${newer} not indexed yet`,
+  ];
 }
 
 export function quarterFallbackFooter(data: Parameters<typeof quarterFallbackText>[0]): PaneFooterSegment[] {
-  const text = quarterFallbackText(data);
-  return text ? [{ id: "quarter-fallback", parts: [{ text, tone: "warning" }] }] : [];
+  const forms = quarterFallbackForms(data);
+  if (!forms) return [];
+  const [text, ...shorter] = forms;
+  return [{ id: "quarter-fallback", parts: [{ text, tone: "warning" }], variants: shorter.map((form) => [{ text: form, tone: "warning" as const }]) }];
 }
 export interface TickerHoldings extends SignalsBase {
   ticker: string;
