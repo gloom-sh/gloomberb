@@ -3,6 +3,7 @@ import type { FinancialStatement } from "../../types/financials";
 import { areNearbyFinancialPeriodEnds, completeAvailability, statementFieldAvailability } from "../../utils/financial-statements";
 import { copyIncomeField, incomeFieldKnowledgeDate, incomeFieldOwner, isIncomeStatementField } from "../../utils/income-statement";
 import { hasStatementGap, mergeStatementGaps } from "../../utils/statement-gaps";
+import { carryPerShareEstimate } from "../../utils/estimated-per-share";
 import {
   completeStatementAvailability,
   type InternalStatement,
@@ -53,6 +54,7 @@ function mergeStatementPeriodGroup(statements: readonly InternalStatement[]): In
   const merged: InternalStatement = { date: dateSource.date, currency: dateSource.currency };
   const compatibleStatements = statements.filter((statement) => statement.currency === dateSource.currency);
   const derivedFields: NumericStatementField[] = [];
+  const selectedFrom = new Map<string, InternalStatement>();
   const fieldAvailability: Record<string, string> = {};
   const record = merged as unknown as Record<string, unknown>;
 
@@ -90,12 +92,14 @@ function mergeStatementPeriodGroup(statements: readonly InternalStatement[]): In
     if (candidates.length === 0) continue;
     const selected = selectFieldCandidate(verifiedEps.length ? verifiedEps : candidates);
     record[field] = selected.value;
+    selectedFrom.set(field, selected.statement);
     if (field === "eps" && selected.statement.epsBasis) merged.epsBasis = selected.statement.epsBasis;
     if (selected.availableAt) fieldAvailability[field] = selected.availableAt;
     if (selected.derived) derivedFields.push(field);
   }
 
   mergeStatementGaps(merged, compatibleStatements);
+  carryPerShareEstimate(merged, (field) => [selectedFrom.get(field)]);
   merged.fieldAvailability = fieldAvailability;
   merged.availableAt = completeStatementAvailability(merged);
   if (NUMERIC_STATEMENT_FIELDS.every(field => statementNumber(merged, field) === null)) {

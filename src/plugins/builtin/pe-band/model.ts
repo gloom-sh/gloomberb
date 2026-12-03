@@ -24,6 +24,8 @@ interface PeBandWeek {
   /** Trailing EPS in force that week, in price units; null when none or not positive. */
   eps: number | null;
   pe: number | null;
+  /** That EPS is an estimate (utils/estimated-per-share). */
+  estimated?: boolean;
 }
 
 export interface PeBandRow extends EpsStep {
@@ -90,6 +92,12 @@ export interface PeBandModel {
   unavailable: number;
   /** Set when current EPS was converted to the listing currency. */
   conversion: EpsConversion | null;
+  /**
+   * What rests on an estimated EPS (utils/estimated-per-share): today's EPS and
+   * P/E, the range and percentile (a week of the sample priced on one), and
+   * whether anything the pane shows does.
+   */
+  estimated: { current: boolean; range: boolean; any: boolean };
   /** Blocks the pane: nothing can be priced. */
   error: string | null;
   /** The pane still draws, but without bands. */
@@ -248,7 +256,7 @@ export function projectPeBand(
 ): PeBandModel {
   const currency = financials?.quote?.currency ?? null;
   const empty: PeBandModel = { symbol: options.symbol, currency, weeks: [], points: [], rows: [], multiples: [], current: null, range: null, sample: null, bandCeiling: null,
-    undated: 0, unavailable: 0, conversion: null, error: null, notice: null };
+    undated: 0, unavailable: 0, conversion: null, estimated: { current: false, range: false, any: false }, error: null, notice: null };
   if (!financials) return { ...empty, error: "Fundamentals unavailable." };
   // A warrant's, a right's, a unit's or an unratioed receipt's price over its company's EPS is no P/E at any date.
   const share = notTheShare(financials);
@@ -294,7 +302,8 @@ export function projectPeBand(
     const step = stepForPrice(point.date.getTime());
     const eps = step ? pricedSteps.get(step)?.eps ?? null : null;
     const positive = eps != null && eps > 0 ? eps : null;
-    return { date: point.date, close: point.close, eps: positive, pe: canPrice && positive ? point.close / positive : null };
+    return { date: point.date, close: point.close, eps: positive, pe: canPrice && positive ? point.close / positive : null,
+      ...(positive != null && step?.estimated ? { estimated: true } : {}) };
   };
   const weeks = (scoped?.weeks ?? closingSessions(sorted, daily)).filter((point) => point.date.getTime() >= start).map(reading);
 
@@ -339,8 +348,11 @@ export function projectPeBand(
   });
   const byTime = new Map([...weeks, ...rowDays].map((point) => [point.date.getTime(), point]));
   const points = [...byTime.values()].sort((a, b) => a.date.getTime() - b.date.getTime());
+  const estimatedNow = !!currentStep?.estimated && currentEps != null;
+  const estimatedRange = ranked.some((week) => week.estimated);
   return {
     ...empty, weeks, points, rows, multiples,
+    estimated: { current: estimatedNow, range: estimatedRange, any: estimatedNow || estimatedRange || rows.some((row) => row.estimated) },
     conversion: latestFx && currentStep?.currency ? { currency: currentStep.currency, latest: latestFx } : null,
     sample: ranked.length ? { start: ranked[0]!.date, weeks: ranked.length } : null,
     bandCeiling: highestClose > 0 ? Math.max(highestClose * 1.5, above != null && currentEps != null ? above * currentEps : 0) : null,

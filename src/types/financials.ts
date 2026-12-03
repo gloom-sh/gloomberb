@@ -1134,6 +1134,21 @@ export interface StatementTradingBasis {
   splits: StatementSplit[];
 }
 
+/**
+ * EPS Gloom Cloud worked out for a period no EPS was reported for: its net income to common over the average of the
+ * share counts at the period's start and end. `fields` names the lines that are estimates (utils/estimated-per-share).
+ */
+export interface StatementPerShareEstimate {
+  method?: "net-income-over-average-shares";
+  /** The net income to common the figure is struck on. */
+  netIncomeCommonStockholders?: number;
+  /** The share counts averaged: at the period's start (`from`) and at its end. */
+  shares?: [number, number];
+  /** The day the period started from: the end of the period before. */
+  from?: string;
+  fields: Array<"eps" | "basicEps" | "basicShares">;
+}
+
 export interface StatementScope {
   registrant: string;
   entity?: string;
@@ -1195,6 +1210,8 @@ export interface FinancialStatement {
   unavailableFields?: StatementGapField[];
   /** Lines filled from the listing's exchange for a year the statements source lacks. */
   filledFrom?: StatementFill;
+  /** EPS and the share count it is struck on, estimated where none was reported (utils/estimated-per-share). */
+  perShareDerived?: StatementPerShareEstimate;
   // Income Statement
   totalRevenue?: number;
   costOfRevenue?: number;

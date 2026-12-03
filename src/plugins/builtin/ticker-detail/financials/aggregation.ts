@@ -8,6 +8,7 @@ import {
 } from "../../../../utils/financial-statements";
 import { hasStatementGap } from "../../../../utils/statement-gaps";
 import { trailingEpsAcrossFiscalYearEnd } from "../../../../utils/trailing-eps";
+import { carryPerShareEstimate } from "../../../../utils/estimated-per-share";
 
 export type FinancialPeriod = "annual" | "quarterly";
 
@@ -232,6 +233,8 @@ function aggregateQuarterlyStatements(
   if (unresolvedEps) aggregate.epsBasis = unresolvedEps.epsBasis;
   const withheld = new Set<string>(gapped);
   if (unresolvedEps) withheld.add("eps");
+  // The rows each per-share line was summed from, when not the four quarters (trailingEpsAcrossFiscalYearEnd).
+  const perShareInputs = new Map<string, FinancialStatement[]>();
   for (const key of FLOW_KEYS) {
     if (withheld.has(key)) continue;
     const values = statements
@@ -245,6 +248,7 @@ function aggregateQuarterlyStatements(
       if (!acrossYearEnd) continue;
       aggregate[key] = acrossYearEnd.value;
       retainAvailability(key, acrossYearEnd.inputs);
+      perShareInputs.set(key, acrossYearEnd.inputs);
     }
   }
 
@@ -271,6 +275,8 @@ function aggregateQuarterlyStatements(
       retainAvailability(key, statements);
     }
   }
+  // A sum or an average with an estimated quarter in it is an estimate.
+  carryPerShareEstimate(aggregate, (field) => perShareInputs.get(field) ?? statements, true);
   if (Object.keys(availability).length > 0) aggregate.fieldAvailability = availability;
   const availableAt = completeAvailability(includedFields.map((key) => availability[key]));
   if (availableAt) aggregate.availableAt = availableAt;

@@ -2,6 +2,7 @@ import type { FinancialStatement, ResultsFillField, StatementFill, StatementFill
 import { fiscalYearEndMonth } from "./fiscal-period";
 import { copyIncomeField, incomeFieldOwner, INCOME_STATEMENT_FIELDS, isIncomeStatementField } from "./income-statement";
 import { mergeStatementGaps } from "./statement-gaps";
+import { carryPerShareEstimate } from "./estimated-per-share";
 
 export const FINANCIAL_VINTAGE_NOTICE = "Latest available statements may include restatements. Historical as-of values are not reconstructed.";
 
@@ -436,7 +437,7 @@ export function quarterRows<T extends Pick<FinancialStatement, "filledFrom">>(ro
 
 export const SEC_EPS_BASIS_NOTICE = "SEC EPS uses corroborated split-adjusted share bases. Unverified bases are unavailable.";
 
-const STATEMENT_METADATA_KEYS = new Set(["date", "dateSource", "accountingStandard", "providerDate", "dateEvidence", "currency", "availableAt", "fieldAvailability", "epsBasis", "fieldSources", "unavailableFields", "withdrawnObservations", "operatingResult", "operatingResultAggregation", "earningsResult", "unavailableEarnings", "filledFrom", "withheld", "tradingBasis"]);
+const STATEMENT_METADATA_KEYS = new Set(["date", "dateSource", "accountingStandard", "providerDate", "dateEvidence", "currency", "availableAt", "fieldAvailability", "epsBasis", "fieldSources", "unavailableFields", "withdrawnObservations", "operatingResult", "operatingResultAggregation", "earningsResult", "unavailableEarnings", "filledFrom", "withheld", "tradingBasis", "perShareDerived"]);
 const NEARBY_PERIOD_END_MS = 7 * 24 * 60 * 60 * 1_000;
 
 /** An explicit field map is authoritative: omitted fields have unknown availability. */
@@ -655,6 +656,9 @@ export function mergeFinancialStatementRows(
     const fill = retainedFill(merged, [row, fallback]);
     if (fill) merged.filledFrom = fill;
     else delete merged.filledFrom;
+    // A line is an estimate when the figure kept is the estimated one, never beside the other copy's reported figure.
+    carryPerShareEstimate(merged, (field) => [[row, fallback].find((source) => (
+      hasMetricValue(source, field) && Object.is(metricValue(source, field), metricValue(merged, field))))]);
     // A fallback row-level date cannot safely date a different primary value.
     // Retained fallback fields still carry their own per-field provenance.
     for (const key of keys) if (!hasMetricValue(merged, key)) delete fieldAvailability[key];

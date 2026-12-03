@@ -22,8 +22,7 @@ import type { FinancialTableStatement } from "./aggregation";
 import { FINANCIAL_COL_W, financialLabelWidth, financialPeriodHeaderLabel } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
-  formatRatioInput,
-  formatRatioValue,
+  ratioCellText,
   ratioPeriodEnd,
   type RatioAmount,
   type RatioTableModel,
@@ -203,15 +202,14 @@ export function RatioTable({
     if (!cell) return { text: "" };
     if (row.kind === "input") {
       const amount = cell.inputs[row.index]!;
-      const input = row.def.inputs[row.index]!;
       return {
-        text: padTo(formatRatioInput(input.format, amount, row.divisor, row.def.format), FINANCIAL_COL_W, "right"),
+        text: padTo(ratioCellText(row, cell), FINANCIAL_COL_W, "right"),
         color: amountColor(amount, colors.textDim),
       };
     }
     const tone = row.def.signed && typeof cell.value === "number" && cell.value !== 0 ? priceColor(cell.value) : colors.text;
     return {
-      text: padTo(formatRatioValue(row.def.format, cell.value), FINANCIAL_COL_W, "right"),
+      text: padTo(ratioCellText(row, cell), FINANCIAL_COL_W, "right"),
       color: amountColor(cell.value, tone),
     };
   }, [cells, columns, nativePaneChrome, onToggle]);

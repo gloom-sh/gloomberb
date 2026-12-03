@@ -9,6 +9,7 @@ import { listingEnterpriseValue } from "../../../../market-data/quotes/listing-e
 import { formatPerShareNumber } from "../../../../utils/reported-money";
 import { normalizeLookupToken } from "../../../../utils/lookup-token";
 import { hasStatementGap } from "../../../../utils/statement-gaps";
+import { isEstimatedPerShare, withEstimateMark } from "../../../../utils/estimated-per-share";
 import { statementNopat } from "./nopat";
 import { debtAndLeases, leaseBasis, leasesOutsideDebt, type LeaseBasis } from "../../../../utils/lease-liabilities";
 import { cashAndShortTermInvestments, cashFlowAfterCapex, excludesCashRunway, formatRunwayMonths, SHORT_RUNWAY_HISTORY, monthlyOperatingBurn, netProceedsAfter, QUARTER_MONTHS, reportsShortTermTotal, runwayMonths, YEAR_MONTHS, type OfferingFiling } from "../../../../utils/cash-runway";
@@ -103,6 +104,8 @@ interface RatioInputDef {
    */
   memo?: boolean;
   value: (period: RatioPeriod) => RatioAmount;
+  /** Whether the figure `value` reads for the period is an estimate (utils/estimated-per-share). */
+  estimated?: (period: RatioPeriod) => boolean;
 }
 
 export interface RatioDef {
@@ -130,6 +133,8 @@ export interface RatioCell {
   value: RatioAmount;
   /** Each input as reported for the period (summed over four quarters when trailing), before annualization. */
   inputs: RatioAmount[];
+  /** Which inputs are estimates, and whether the ratio is (an operand is); absent when none is. */
+  estimated?: { inputs: boolean[]; value: boolean };
 }
 
 const QUARTERS_PER_YEAR = 4;
@@ -284,6 +289,8 @@ function dilutedEps({ statement }: RatioPeriod): RatioAmount {
   if (hasStatementGap(statement, "eps") || statement.epsBasis?.status === "unresolved") return "not-reported";
   return reported(finite(statement.eps));
 }
+
+const estimatedEps = ({ statement }: RatioPeriod) => isEstimatedPerShare(statement, "eps");
 
 /**
  * Period-end close times period-end shares outstanding, never weighted-average shares; the newest column's is
@@ -613,7 +620,7 @@ export const RATIO_TABS: RatioTabDef[] = [
         inputs: [
           { label: "Price", format: "perShare", value: ({ price }) => price },
           // The summed quarters withhold EPS as a quarter does, when one has a gap or an unresolved basis.
-          { label: "Diluted EPS", operator: "÷", format: "perShare", trailing: true, value: dilutedEps },
+          { label: "Diluted EPS", operator: "÷", format: "perShare", trailing: true, value: dilutedEps, estimated: estimatedEps },
         ],
         compute: ([price, eps]) => over(price!, eps!),
       },
@@ -666,21 +673,51 @@ export const RATIO_TAB_KEYS = new Set(RATIO_TABS.map((tab) => tab.key));
  */
 const GAP_ORDER: RatioGap[] = ["not-reported", "no-opening", "short-history", "no-burn", "not-meaningful", "no-price", "loading"];
 
+/** The period an input reads: a quarterly column's trailing four quarters for a flow over a year. */
+function inputPeriod(input: RatioInputDef, period: RatioPeriod): RatioPeriod | null {
+  if (!input.trailing || !period.quarterly) return period;
+  return period.trailing ? { ...period, statement: period.trailing } : null;
+}
+
 function inputAmount(input: RatioInputDef, period: RatioPeriod): RatioAmount {
-  if (!input.trailing || !period.quarterly) return input.value(period);
-  return period.trailing ? input.value({ ...period, statement: period.trailing }) : "short-history";
+  const read = inputPeriod(input, period);
+  return read ? input.value(read) : "short-history";
+}
+
+/** Which of a ratio's inputs read an estimated figure, and whether the ratio rests on one; null when none does. */
+function estimatedInputs(def: RatioDef, period: RatioPeriod, inputs: readonly RatioAmount[]): RatioCell["estimated"] | null {
+  const flags = def.inputs.map((input, index) => {
+    const read = inputPeriod(input, period);
+    return typeof inputs[index] === "number" && !!read && input.estimated?.(read) === true;
+  });
+  return flags.some(Boolean) ? { inputs: flags, value: flags.some((flag, index) => flag && !def.inputs[index]!.memo) } : null;
 }
 
 export function evaluateRatio(def: RatioDef, period: RatioPeriod): RatioCell {
   const inputs = def.inputs.map((input) => inputAmount(input, period));
+  const estimated = estimatedInputs(def, period, inputs);
   const operands = inputs.filter((_, index) => !def.inputs[index]!.memo);
   const gap = GAP_ORDER.find((candidate) => operands.includes(candidate));
-  if (gap) return { value: gap, inputs };
+  if (gap) return { value: gap, inputs, ...(estimated ? { estimated: { ...estimated, value: false } } : {}) };
   const values = def.inputs.flatMap((input, index) => (
     input.memo ? [] : [input.annualized && period.quarterly ? (inputs[index] as number) * QUARTERS_PER_YEAR : inputs[index] as number]
   ));
   const value = def.compute(values, period);
-  return { value: isGap(value) || Number.isFinite(value) ? value : "not-meaningful", inputs };
+  const result = isGap(value) || Number.isFinite(value) ? value : "not-meaningful";
+  return { value: result, inputs, ...(estimated ? { estimated: { ...estimated, value: estimated.value && typeof result === "number" } } : {}) };
+}
+
+/** Whether a ratio table cell shows an estimate: the ratio (`input` undefined) or one of its inputs. */
+export function ratioCellEstimated(cell: RatioCell | undefined, input?: number): boolean {
+  return input === undefined ? cell?.estimated?.value === true : cell?.estimated?.inputs[input] === true;
+}
+
+/** A ratio table cell's text, the ratio or one of its inputs, led by ≈ when it is an estimate: the pane, its report and its capture check read this. */
+export function ratioCellText(row: RatioTableRow, cell: RatioCell): string {
+  return row.kind === "ratio"
+    ? withEstimateMark(formatRatioValue(row.def.format, cell.value), ratioCellEstimated(cell))
+    : withEstimateMark(formatRatioInput(row.def.inputs[row.index]!.format, cell.inputs[row.index]!, row.divisor, row.def.format),
+      ratioCellEstimated(cell, row.index));
 }
 
 /** The label an input row shows: the operator that joins it and a quarterly column's basis, ×4 or TTM. */

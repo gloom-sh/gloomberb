@@ -1,4 +1,5 @@
 import { splitShareTerms } from "../../market-data/split-terms";
+import { ESTIMATED_PER_SHARE_NOTE, isEstimatedPerShare, withEstimateMark } from "../../utils/estimated-per-share";
 import {
   adjustedForText, adjustmentsAfter, demergerSuccessor, priceAdjustment, priceAdjustments, publishedDividend, publishedEps, withPriceAdjustmentKinds,
 } from "../../market-data/price-adjustments";
@@ -1087,6 +1088,8 @@ function financialStatementRows(financials: FinancialsCliData) {
     operatingIncome: statement.operatingIncome ?? null,
     netIncome: statement.netIncome ?? statement.netIncomeCommonStockholders ?? null,
     eps: statement.eps ?? statement.basicEps ?? null,
+    // An EPS estimated where none was reported (utils/estimated-per-share), marked ≈ in the text.
+    epsEstimated: isEstimatedPerShare(statement, statement.eps != null ? "eps" : "basicEps"),
     currency: statement.currency?.trim() || financials.financialCurrency?.trim() || "",
   }))
     // A provider row holding only balance-sheet remnants has nothing for these columns.
@@ -3291,7 +3294,7 @@ const STATEMENT_COLUMNS: CliResultColumn<ReturnType<typeof financialStatementRow
   { key: "grossProfit", header: "Gross", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value)) },
   { key: "operatingIncome", header: "Op Inc", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value)) },
   { key: "netIncome", header: "Net Inc", align: "right", format: (value) => value == null ? "" : formatCompact(Number(value)) },
-  { key: "eps", header: "EPS", align: "right", format: (value) => value == null ? "" : formatPerShareNumber(Number(value)) },
+  { key: "eps", header: "EPS", align: "right", format: (value, row) => value == null ? "" : withEstimateMark(formatPerShareNumber(Number(value)), row.epsEstimated) },
   { key: "currency", header: "Cur" },
 ];
 
@@ -3449,7 +3452,8 @@ async function runFinancials(rawArgs: string[], ctx: Parameters<CliCommandDef["e
     const older = await hasEarlierGfRevenue(() => market.dataProvider.getTickerFinancials(listing.request.symbol, listing.request.exchange,
       { statementHistory: "extended" }), "annual", dates);
     const basis = rows.length ? financialStatementBasisNote(financials) : null;
-    const eps = rows.length > 0 && rows.every((row) => row.eps == null) ? "EPS is not available for the fiscal years shown." : null;
+    const eps = rows.length > 0 && rows.every((row) => row.eps == null) ? "EPS is not available for the fiscal years shown."
+      : rows.some((row) => row.epsEstimated) ? ESTIMATED_PER_SHARE_NOTE : null;
     const historyNotes = [...basis ? [basis] : [], ...stale ? [stale] : [], ...filled ? [filled] : [], ...eps ? [eps] : [], ...statementHistoryNotes("annual", dates, listing.key, older)];
     // No year to list says why, and where its quarters are, rather than "No results.".
     const empty = rows.length === 0 ? noFiscalYearsNote(listing.key, financials) : null;

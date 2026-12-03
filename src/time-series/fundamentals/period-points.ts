@@ -5,7 +5,7 @@ import { statementPeriodLabel, ttmPeriodLabel } from "../../utils/fiscal-period"
 import { hasStatementGap } from "../../utils/statement-gaps";
 import type { SecuritySeriesSource, TimeSeriesPoint } from "../types";
 import { validDate } from "./statement";
-import { metricAvailability } from "./statement-fields";
+import { metricAvailability, metricEstimated } from "./statement-fields";
 
 export function pointForStatement(
   statement: FinancialStatement,
@@ -36,7 +36,9 @@ export function pointForStatement(
     // The period as FA's columns name it (`Q3 FY26`, a filled half `H1 FY26`), which the legend prints beside the value.
     fiscalPeriod: period === "ttm" ? ttmPeriodLabel(statement.date, yearEndMonth) : statementPeriodLabel(statement, period, yearEndMonth),
     provenance: {
-      quality: derived || (metric === "eps" && statement.epsBasis?.factor !== undefined && statement.epsBasis.factor !== 1) ? "derived" : "reported",
+      // EPS estimated where none was reported reads `Estimated` on a chart point, as it is marked in tables.
+      quality: metricEstimated(statement, metric) ? "estimated"
+        : derived || (metric === "eps" && statement.epsBasis?.factor !== undefined && statement.epsBasis.factor !== 1) ? "derived" : "reported",
       ...((metric === "eps" || metric === "trailingPE") && statement.epsBasis ? { secEpsBasis: statement.epsBasis } : {}),
       ...((metric === "eps" || metric === "trailingPE") && hasStatementGap(statement, "eps")
         ? { unavailableEarnings: ["eps" as const] } : {}),

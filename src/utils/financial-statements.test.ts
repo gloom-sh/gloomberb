@@ -8,6 +8,7 @@ import { financialColumnMonths } from "../plugins/builtin/ticker-detail/financia
 import { exchangeResultsNotes, matchExchangeResults } from "./exchange-results";
 import { filedFigureSource, filedFigureSourceText } from "./filed-figure-source";
 import type { FinancialStatement } from "../types/financials";
+import { ESTIMATED_PER_SHARE_NOTE, estimatedPerShareNote, isEstimatedPerShare, withEstimateMark } from "./estimated-per-share";
 
 test("period evidence follows the selected fiscal date without inventing field availability", () => {
   const dateEvidence = { accessionNumber: "0000909832-26-000050", filed: "2026-06-04", startDate: "2026-02-16" };
@@ -181,6 +182,29 @@ describe("mergeFinancialStatementRows", () => {
 
     expect(merged).toHaveLength(1);
     expect(merged[0]?.date).toBe("2025-06-28");
+  });
+
+  // Gloom Cloud estimates EPS from net income to common over the average share count where none was reported.
+  test("an estimated EPS keeps its marker beside the figure it marks, and never beside another copy's reported one", () => {
+    const perShareDerived = { method: "net-income-over-average-shares" as const, netIncomeCommonStockholders: 7_161e6,
+      shares: [1_167e6, 1_167e6] as [number, number], from: "2024-12-31", fields: ["eps" as const, "basicEps" as const, "basicShares" as const] };
+    const estimated: FinancialStatement = { date: "2025-12-31", currency: "EUR", netIncomeCommonStockholders: 7_161e6,
+      eps: 6.1359, basicEps: 6.1359, basicShares: 1_167e6, perShareDerived };
+    const reported: FinancialStatement = { date: "2025-12-31", currency: "EUR", netIncomeCommonStockholders: 7_161e6, eps: 6.1, basicEps: 6.14 };
+    // The reader: a marked line with a figure; the mark leads its text, never a missing one's.
+    expect([isEstimatedPerShare(estimated), isEstimatedPerShare(estimated, "dilutedShares"), isEstimatedPerShare({ ...estimated, eps: undefined })])
+      .toEqual([true, false, false]);
+    expect([withEstimateMark("6.14", true), withEstimateMark("—", true), withEstimateMark("6.14", false)]).toEqual(["≈6.14", "—", "6.14"]);
+    expect(estimatedPerShareNote([reported, estimated], ["totalRevenue"])).toBeNull();
+    expect(estimatedPerShareNote([reported, estimated], ["eps"])).toBe(ESTIMATED_PER_SHARE_NOTE);
+
+    // An estimate kept over a reported copy stays marked; a reported figure kept over an estimate does not take its marker.
+    expect(mergeFinancialStatementRows([estimated], [reported])[0]).toMatchObject({ eps: 6.1359, perShareDerived });
+    const kept = mergeFinancialStatementRows([reported], [estimated])[0]!;
+    expect([kept.eps, kept.basicEps, kept.basicShares, kept.perShareDerived]).toEqual([6.1, 6.14, 1_167e6, { ...perShareDerived, fields: ["basicShares"] }]);
+    // A copy with no EPS of its own takes the estimate, marked.
+    const income = { date: "2025-12-31", currency: "EUR", totalRevenue: 36_800e6 };
+    expect(mergeFinancialStatementRows([income], [estimated])[0]).toMatchObject({ eps: 6.1359, perShareDerived });
   });
 });
 

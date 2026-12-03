@@ -22,6 +22,7 @@ import {
   type FinancialTableStatement,
 } from "./aggregation";
 import { FINANCIAL_SUB_TABS } from "./schema";
+import { isEstimatedPerShare, withEstimateMark } from "../../../../utils/estimated-per-share";
 
 export { FINANCIAL_SUB_TABS } from "./schema";
 export type { FinancialPeriod } from "./aggregation";
@@ -220,11 +221,20 @@ export function financialCellParts(
   return { value, formattedValue: formatFinancialCellValue(row, statement), growth };
 }
 
-/** A row's figure for a period as its cell shows it: N/M for a margin over revenue that is zero or negative. */
+/**
+ * A row's figure for a period as its cell shows it: N/M for a margin over revenue that is zero or negative, and an
+ * estimated EPS or share count led by ≈ (financialCellEstimated).
+ */
 export function formatFinancialCellValue(row: FinancialTableRow, statement: FinancialStatement): string {
   return row.kind === "metric" && statementMetricNotMeaningful(row, statement)
     ? NOT_MEANINGFUL_TEXT
-    : formatFinancialValue(financialCellValue(row, statement), row, statement);
+    : withEstimateMark(formatFinancialValue(financialCellValue(row, statement), row, statement), financialCellEstimated(row, statement));
+}
+
+/** Whether a row's figure for a period is an EPS or share count estimated where none was reported (utils/estimated-per-share). */
+function financialCellEstimated(row: Pick<FinancialTableRow, "kind"> & { key?: string; summaryKey?: string }, statement: FinancialStatement): boolean {
+  const key = row.kind === "group" ? row.summaryKey : row.key;
+  return !!key && isEstimatedPerShare(statement, key);
 }
 
 const SHARE_COUNT_FIELDS = new Set<keyof FinancialStatement>([
@@ -754,6 +764,8 @@ interface FinancialTableCellModel {
   value: number | undefined;
   growth: number | undefined;
   semanticGrowth: number | undefined;
+  /** The figure is an estimate (financialCellEstimated); its text leads with ≈. */
+  estimated?: true;
 }
 
 interface FinancialTableModelRow {
@@ -968,6 +980,7 @@ export function buildFinancialTableModel(
         // A number, or null with the cell's growth text reading N/M.
         growth: typeof growth === "number" ? growth : undefined,
         semanticGrowth: semanticGrowthValue(growth, row.growthDirection),
+        ...(financialCellEstimated(row, statement) ? { estimated: true as const } : {}),
       };
     });
     return {

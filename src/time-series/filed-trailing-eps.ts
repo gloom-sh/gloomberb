@@ -32,6 +32,8 @@ export interface EpsStep {
   /** Statement currency units; null when unavailable (a declared gap or an incomplete run of quarters). */
   eps: number | null;
   currency: string | null;
+  /** The figure rests on an EPS estimated where none was reported (utils/estimated-per-share). */
+  estimated: boolean;
 }
 
 function epsSeries(financials: TickerFinancials, period: "ttm" | "annual"): TimeSeriesPoint[] {
@@ -55,13 +57,14 @@ export function trailingEpsSteps(
   if (financials.statementScope) {
     const earnings = financials.fundamentals?.scopedEarnings;
     return earnings?.epsAvailableAt ? [{ periodEnd: earnings.periodEnd, basis: "ttm", knownAt: new Date(financialAvailabilityTime(earnings.epsAvailableAt)), dated: true,
-      eps: earnings.eps, currency: earnings.currency }] : [];
+      eps: earnings.eps, currency: earnings.currency, estimated: false }] : [];
   }
   const adjusted = { ...financials, quarterlyStatements: financials.quarterlyStatements.map(known),
     annualStatements: financials.annualStatements.map(known) };
   const toStep = (basis: EpsStep["basis"]) => (point: TimeSeriesPoint): EpsStep => ({
     periodEnd: point.observedAt.toISOString().slice(0, 10), basis, knownAt: point.date, dated: point.availableAt !== undefined,
     eps: point.value != null && Number.isFinite(point.value) ? point.value : null, currency: point.provenance?.currency ?? null,
+    estimated: point.provenance?.quality === "estimated",
   });
   const steps = epsSeries(adjusted, "annual").map(toStep("annual"));
   for (const step of epsSeries(adjusted, "ttm").map(toStep("ttm"))) {
@@ -95,7 +98,7 @@ const isReceipt = (financials: TrailingEpsInputs) => !!(
 );
 
 /** `filed` is the day the latest EPS on record was filed (a restated one's restating filing), the period end when none is dated. */
-type LatestStep = { periodEnd: string; eps: number; currency: string; filed: string } | null;
+type LatestStep = { periodEnd: string; eps: number; currency: string; filed: string; estimated: boolean } | null;
 
 /**
  * The last period's step by what it is read from: the router answers the same
@@ -109,6 +112,7 @@ const rowKey = (row: FinancialStatement) => [
   row.date, row.currency ?? "", row.eps ?? "", statementFieldAvailability(row, "eps") ?? "", row.availableAt ?? "", row.dateSource ?? "",
   Object.keys(row.fieldAvailability ?? {}).length,
   row.unavailableFields?.join("+") ?? "", row.unavailableEarnings?.join("+") ?? "", row.epsBasis?.status ?? "", row.shareBasis ?? "",
+  row.perShareDerived?.fields.join("+") ?? "",
 ].join("|");
 
 /** The trailing EPS step for the last period on record, null when that period gives none. */
@@ -128,7 +132,7 @@ function latestStep(financials: TrailingEpsInputs): LatestStep {
     .flatMap((row) => typeof row.eps === "number" ? [statementFieldAvailability(row, "eps")?.slice(0, 10)] : [])
     .filter((date): date is string => !!date).sort().at(-1);
   const step = found?.eps != null && found.currency
-    ? { periodEnd: found.periodEnd, eps: found.eps, currency: found.currency, filed: filed && filed > found.periodEnd ? filed : found.periodEnd }
+    ? { periodEnd: found.periodEnd, eps: found.eps, currency: found.currency, filed: filed && filed > found.periodEnd ? filed : found.periodEnd, estimated: found.estimated }
     : null;
   if (latestSteps.size >= LATEST_STEPS_KEPT) latestSteps.delete(latestSteps.keys().next().value!);
   latestSteps.set(key, step);
@@ -143,14 +147,15 @@ function latestStep(financials: TrailingEpsInputs): LatestStep {
  * when its currency is not the price's, for a depositary receipt, whose
  * statements are per ordinary share, when a split went ex after the last of
  * its figures was filed (they are on the old share count until a filing
- * restates them), and when it is more than SERVED_EPS_RATIO_LIMIT times
- * Gloom Cloud's figure either way.
+ * restates them), when it is more than SERVED_EPS_RATIO_LIMIT times
+ * Gloom Cloud's figure either way, and when it rests on an estimated EPS.
  */
 function filedTrailingEps(financials: TrailingEpsInputs, now = Date.now()): FiledTrailingEps | null {
   const price = resolveCurrencyUnit(financials.quote?.currency);
   if (!financials.quote || price.divisor !== 1 || !/^[A-Z]{3}$/.test(price.currency) || isReceipt(financials)) return null;
   const step = latestStep(financials);
-  if (!step || now - Date.parse(step.periodEnd) > STALE_TRAILING_EPS_MS) return null;
+  // An estimated EPS never stands in for Gloom Cloud's trailing figure: the headline EPS and P/E stay reported.
+  if (!step || step.estimated || now - Date.parse(step.periodEnd) > STALE_TRAILING_EPS_MS) return null;
   const currency = resolveCurrencyUnit(step.currency);
   if (currency.currency !== price.currency || currency.divisor !== 1) return null;
   // The trailing block's amounts are in another currency: an EPS beside them in this one would be read as theirs.

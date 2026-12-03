@@ -1,3 +1,4 @@
+import { ESTIMATED_PER_SHARE_NOTE, estimatedPerShareNote, withEstimateMark } from "../../../utils/estimated-per-share";
 import { formatDay } from "../../../utils/day-format";
 import {
   FILL_FIELDS, FINANCIAL_VINTAGE_NOTICE, fillDate, filledPeriodPublications, filledPeriodsNote, financialStatementBasisNote, reportsHalfYearly, stalePeriodNote,
@@ -46,6 +47,8 @@ import {
   formatRatioInput,
   formatRatioValue,
   latestRunwayPeriodEnd,
+  ratioCellEstimated,
+  ratioCellText,
   oldestRatioPeriodEnd,
   ratioGapText,
   ratioPeriodEnd,
@@ -191,20 +194,22 @@ function statementFigure(row: { format: "compact" | "eps" | "percent"; moneyUnit
  * (`needs prior period`, `N/M`) goes to the `status` column rather than into a column of numbers.
  */
 function financialPeriodColumn(date: string, header: string, index: number, withGrowth: boolean): HeadlessPaneColumn {
-  type Cell = { formatted: string; growthFormatted?: string };
+  type Cell = { formatted: string; growthFormatted?: string; estimated?: boolean };
   const cellOf = (row: Record<string, unknown>) => (row.cells as Cell[] | undefined)?.[index];
   const draw = (value: unknown, row: Record<string, unknown>) => {
     if (typeof value !== "number" || !Number.isFinite(value)) return cellOf(row)?.formatted ?? MISSING_VALUE;
     const format = row.figure as FigureFormat | undefined;
     return format ? drawFigure(format, value, Number(row.divisor) || 1, row.kind === "ratio" || row.kind === "input") : value.toFixed(2);
   };
+  // The text marks an estimate with ≈ (utils/estimated-per-share); the JSON says so on the cell.
+  const text = (value: unknown, row: Record<string, unknown>) => withEstimateMark(draw(value, row), cellOf(row)?.estimated === true);
   return {
     key: date, header, align: "right",
     // Exports write the amount alone, every digit; its growth (or N/M) is in the JSON and on the text table.
     format: draw,
-    ...withGrowth ? {
-      textFormat: (value: unknown, row: Record<string, unknown>) => [draw(value, row), cellOf(row)?.growthFormatted].filter(Boolean).join(" "),
-    } : {},
+    textFormat: withGrowth
+      ? (value: unknown, row: Record<string, unknown>) => [text(value, row), cellOf(row)?.growthFormatted].filter(Boolean).join(" ")
+      : text,
   };
 }
 
@@ -246,7 +251,9 @@ const LONG_FINANCIAL_COLUMNS: HeadlessPaneColumn[] = [
   { key: "periodEnd", header: "Period End" },
   { key: "metric", header: "Metric" },
   { key: "value", header: "Value", align: "right", unitKey: "unit",
-    format: (value, row) => typeof value === "number" && Number.isFinite(value) ? String(row.formatted) : String(row.gap ?? MISSING_VALUE) },
+    format: (value, row) => typeof value === "number" && Number.isFinite(value) ? String(row.formatted) : String(row.gap ?? MISSING_VALUE),
+    textFormat: (value, row) => typeof value === "number" && Number.isFinite(value)
+      ? withEstimateMark(String(row.formatted), row.estimated === true) : String(row.gap ?? MISSING_VALUE) },
 ];
 
 type Financials = Awaited<ReturnType<typeof loadHeadlessFinancials>>;
@@ -278,7 +285,7 @@ function financialReportNote({ statementBasis, statementReview }: FinancialRepor
 async function loadLongFinancialReport(symbols: string[], options: HeadlessPaneOptionValues, ctx: HeadlessPaneContext): Promise<HeadlessRowsResult> {
   const loaded = await loadHeadlessSymbols(symbols, ctx, (symbol) => loadFinancialReport(symbol, options, ctx));
   type WideRow = { kind: string; label: string; figure: FigureFormat; divisor: number;
-    cells: Array<{ value: number | null; formatted: string; gap?: string | null }> };
+    cells: Array<{ value: number | null; formatted: string; gap?: string | null; estimated?: boolean }> };
   type WideColumn = { period: string; periodEnd: string; currency: string | null };
   const tables = loaded.entries.map(({ symbol, data }) => ({
     symbol, data, rows: data.rows as unknown as WideRow[], columns: (data.metadata?.columns ?? []) as WideColumn[],
@@ -306,6 +313,7 @@ async function loadLongFinancialReport(symbols: string[], options: HeadlessPaneO
           value: value == null ? null : longFigureValue(row.figure, value, rowDivisor),
           unit: figureUnit(row.figure, monetary && target ? target : column.currency, rowDivisor),
           formatted: value == null ? null : drawLongFigure(row.figure, value, rowDivisor),
+          ...(cell?.estimated && value != null ? { estimated: true } : {}),
           gap: native != null && rate == null ? "No FX rate" : value == null ? cell?.gap ?? (cell?.formatted && cell.formatted !== MISSING_VALUE ? cell.formatted : null) : null,
           ...(fx && monetary && native != null ? { nativeValue: longFigureValue(row.figure, native, rowDivisor), nativeUnit,
             nativeFormatted: `${drawLongFigure(row.figure, native, rowDivisor)} ${nativeUnit}` } : {}),
@@ -410,7 +418,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   const tradingBasisNotice = table?.rows.some(isPerShareFinancialRow) ? statementTradingBasisNote(table.statements) : null;
   const annualDates = new Set(financials.annualStatements.map(({ date }) => date));
   const dates = table?.statements.map((statement) => {
-    const { date, dateSource, providerDate, dateEvidence, availableAt, fieldAvailability, fieldSources, unavailableFields, epsBasis, unavailableEarnings, aggregation, shareBasis, filledFrom } = statement;
+    const { date, dateSource, providerDate, dateEvidence, availableAt, fieldAvailability, fieldSources, unavailableFields, epsBasis, unavailableEarnings, aggregation, shareBasis, filledFrom, perShareDerived } = statement;
     const filled = date === "TTM" || filledFrom?.source !== "results" ? null : fillDate(statement, listRows);
     const issuerFiling = financialPeriodFiling(financials.periodFilings, statement, financialColumnPeriod(statement, requestedPeriod, annualDates));
     return {
@@ -430,6 +438,8 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
       ...(unavailableFields ? { unavailableFields } : {}),
       ...(epsBasis ? { epsBasis } : {}),
       ...(unavailableEarnings ? { unavailableEarnings } : {}),
+      // EPS and the share count it is struck on, estimated where none was reported, and what from.
+      ...(perShareDerived ? { perShareDerived } : {}),
       ...(aggregation ? { aggregation } : {}),
       providerDate: date === "TTM" ? null : providerDate ?? null,
       dateEvidence: date === "TTM" || dateSource !== "sec" ? null : dateEvidence ?? null,
@@ -461,6 +471,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
         return {
           date: dates[index]?.date ?? "", value: cell.value ?? null,
           growth: cell.growth ?? null, formatted: cell.valueText.trim(), growthFormatted: cell.growthText.trim(),
+          ...(cell.estimated ? { estimated: true } : {}),
           ...(source ? { source } : {}),
         };
       }),
@@ -482,6 +493,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   // said again in the results line.
   const shownFields = table ? financialSubTabFields(table.subTab) : undefined;
   const filled = table ? filledPeriodsNote(table.statements, shownFields) : null;
+  const estimated = table ? estimatedPerShareNote(table.statements, shownFields) : null;
   const periodDates = dates.map(({ date }) => date);
   const [announced, newerRelease] = await Promise.all([
     table ? reportExchangeResults(ctx, symbol, financials, filledPeriodPublications(table.statements, shownFields)) : [],
@@ -504,7 +516,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     rowUnitKey: "unit", rowAsOfKey: "periodEnd", interval: requestedPeriod,
     // The report closes with how old its latest period is, how far back its periods go, and how to read further.
     notes: [...notInYet ? [notInYet] : [], ...newerRelease ? [newerRelease] : [], ...announced, ...stale ? [stale] : [], ...filled ? [filled] : [],
-      ...offering ? [offering] : [],
+      ...estimated ? [estimated] : [], ...offering ? [offering] : [],
       ...statementHistoryNotes(requestedPeriod, periodDates, symbol, await reportOlderStatements(ctx, symbol, requestedPeriod, periodDates)),
       ...table?.subTab.key === "cashflow" ? [CASH_FLOW_NOTE] : [], ...dateSourceNotes(dates)],
     metadata: {
@@ -660,13 +672,13 @@ async function loadRatioReport(
   const rows = table?.rows.map((row) => {
     const cells = table.cells.get(row.def.id)!.map((cell, index) => {
       const amount = row.kind === "ratio" ? cell.value : cell.inputs[row.index]!;
+      const estimated = ratioCellEstimated(cell, row.kind === "ratio" ? undefined : row.index);
       return {
         date: dates[index]!.date,
         value: reportAmount(amount),
         gap: typeof amount === "number" ? null : ratioGapText(amount, row.def.format),
-        formatted: row.kind === "ratio"
-          ? formatRatioValue(row.def.format, amount)
-          : formatRatioInput(row.def.inputs[row.index]!.format, amount, row.divisor, row.def.format),
+        formatted: ratioCellText(row, cell),
+        ...(estimated ? { estimated: true } : {}),
       };
     });
     const figure: FigureFormat = row.kind === "ratio" ? row.def.format : row.def.inputs[row.index]!.format;
@@ -722,6 +734,7 @@ async function loadRatioReport(
       ...currencyNotes.filter((note): note is string => !!note),
       ...[stalePeriodNote(dates.map(({ periodEnd }) => ({ date: periodEnd, lead: true })))].filter((note): note is string => !!note),
       ...[filledPeriodsNote(table?.periods.map(({ statement }) => statement) ?? [])].filter((note): note is string => !!note),
+      ...rows.some((row) => row.cells.some((cell) => cell.estimated)) ? [ESTIMATED_PER_SHARE_NOTE] : [],
       ...offering ? [offering] : [],
       ...runwayPeriodEnd ? [runwayMethod(reportsShortTermTotal([...financials.quarterlyStatements, ...financials.annualStatements]))] : [],
       ...statementHistoryNotes(period, periodDates, symbol, await reportOlderStatements(ctx, symbol, period, periodDates)),

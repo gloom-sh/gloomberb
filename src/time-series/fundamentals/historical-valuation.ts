@@ -69,6 +69,7 @@ export function dailyStatementValuation(financials: TickerFinancials, metric: st
       availableAt: publication,
       observedAt,
       periodLabel: point?.periodLabel,
+      ...(point?.provenance?.quality === "estimated" ? { estimated: true } : {}),
       atPrice: (price: number) => {
         // An undated newer period must stop the previous TTM from continuing.
         // Its period end only bounds the gap; it never publishes a value.

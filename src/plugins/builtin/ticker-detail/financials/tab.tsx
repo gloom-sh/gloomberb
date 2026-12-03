@@ -98,6 +98,7 @@ import { latestBalanceSheetDate, useOfferingNote, useRunwayOfferings } from "./o
 import { burnsCash, cashRunway, runwayOfferingNote } from "../../../../utils/cash-runway";
 import { useBoundTicker } from "../../shared/ticker-request";
 import { createValuationCurrencyContext } from "../../../../time-series/valuation-currency";
+import { estimatedPerShareNote } from "../../../../utils/estimated-per-share";
 
 const RATIOS_SEGMENT = "ratios";
 type FinancialView = FinancialPeriod | "exchange";
@@ -639,6 +640,10 @@ export function ResolvedFinancialsTab({
   // Years filled from the listing's exchange, with the lines this table shows.
   const filledFields = useMemo(() => ratioTab ? undefined : financialSubTabFields(subTab), [ratioTab, subTab]);
   const filledPeriods = useMemo(() => filledPeriodsNote(displayStatements, filledFields), [displayStatements, filledFields]);
+  // What ≈ marks, where a figure shown is an EPS or share count estimated where none was reported; the valuation
+  // tab's P/E divides by EPS.
+  const estimatedNote = useMemo(() => !ratioTab ? estimatedPerShareNote(displayStatements, filledFields)
+    : isValuation ? estimatedPerShareNote(displayStatements, ["eps"]) : null, [displayStatements, filledFields, isValuation, ratioTab]);
   const filledDates = useMemo(() => filledPeriodPublications(displayStatements, filledFields), [displayStatements, filledFields]);
   // An HKEX company's latest period dated by its results announcement, unless the filled periods already date it, and
   // what was announced after it.
@@ -686,6 +691,7 @@ export function ResolvedFinancialsTab({
       ...exchangeResults,
       ...(stalePeriod ? [stalePeriod] : []),
       ...(filledPeriods ? [filledPeriods] : []),
+      ...(estimatedNote ? [estimatedNote] : []),
       ...financialStatementLimitations(financials),
       ...(offeringNote ? [offeringNote] : []),
       ...(isValuation && history.error && !history.data ? ["Period-end prices are unavailable, so valuation ratios are too."] : []),
