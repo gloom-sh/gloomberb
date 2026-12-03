@@ -11,6 +11,8 @@ export interface DailyValuationBasis {
   observedAt: Date;
   atPrice: (price: number) => number | null;
   periodLabel?: string;
+  /** The figure rests on an estimated EPS or share count (utils/estimated-per-share): its points say `Estimated`. */
+  estimated?: boolean;
 }
 
 /** Reprice a stepped financial figure at each source daily close. */
@@ -59,7 +61,7 @@ export function dailyValuationHistory(
       value: value !== null && Number.isFinite(value) ? value : null,
       periodLabel: active?.periodLabel,
       provenance: {
-        quality: "derived",
+        quality: active?.estimated && value !== null ? "estimated" : "derived",
         ...(price?.integrity ? { priceHistoryIntegrity: price.integrity } : {}),
         ...(price?.issue ? { valuationPriceIssues: [{ ...price.issue, affectedAt: date.toISOString() }] } : {}),
       },

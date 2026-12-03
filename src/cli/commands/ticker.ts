@@ -1,4 +1,5 @@
 import { logFailure } from "../../utils/log-failure";
+import { estimatedPerShareNote, isEstimatedPerShare, withEstimateMark } from "../../utils/estimated-per-share";
 import { ebitdaLacksDepreciation } from "../../utils/ebitda";
 import { formatShortDate, parseDisplayDate } from "../../utils/datetime-format";
 import { formatReportedMoney, REPORTING_CURRENCY_NOT_SOURCED } from "../../utils/reported-money";
@@ -297,7 +298,8 @@ function buildStatementMetrics(
     ["Total Liabilities", balance("totalLiabilities")],
     ["Total Debt", balance("totalDebt")],
     ["Equity", balance("totalEquity")],
-    ["Diluted EPS", money(statement.eps, true)],
+    // An EPS estimated where none was reported leads with ≈, said under the section (utils/estimated-per-share).
+    ["Diluted EPS", withEstimateMark(money(statement.eps, true), isEstimatedPerShare(statement, "eps"))],
     // Labelled only when the service says the row counts receipts.
     ["Diluted Shares", statement.dilutedShares != null && statement.shareBasis === "depositary_receipt"
       ? `${formatCompact(statement.dilutedShares)} (ADR equivalent)`
@@ -1631,6 +1633,8 @@ async function buildTickerReport({
   }
   const basis = latestAnnual || latestQuarter ? financialStatementBasisNote(financials) : null;
   if (basis) lines.push(cliStyles.muted(basis));
+  const estimated = estimatedPerShareNote([latestAnnual, latestQuarter], ["eps"]);
+  if (estimated) lines.push(cliStyles.muted(estimated));
   // The statements stop a quarter short of the results the company has released.
   if (statementFilings?.resultsRelease && (latestAnnual || latestQuarter)) lines.push(cliStyles.muted(resultsReleaseText(statementFilings.resultsRelease)));
 

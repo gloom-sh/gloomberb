@@ -3,6 +3,7 @@ import type { FinancialStatement } from "../../types/financials";
 import { areNearbyFinancialPeriodEnds, completeAvailability, statementFieldAvailability } from "../../utils/financial-statements";
 import { hasStatementGap } from "../../utils/statement-gaps";
 import { trailingEpsAcrossFiscalYearEnd } from "../../utils/trailing-eps";
+import { carryPerShareEstimate } from "../../utils/estimated-per-share";
 import { isFiniteNumber } from "../../utils/guards";
 import {
   completeStatementAvailability,
@@ -250,6 +251,8 @@ export function buildTtmStatements(
       const availableAt = completeAvailability(acrossYearEnd.inputs.map((statement) => statementFieldAvailability(statement, "eps")));
       if (availableAt) ttm.fieldAvailability!.eps = availableAt;
     }
+    // A sum with an estimated quarter in it is an estimate.
+    carryPerShareEstimate(ttm, (field) => field === "eps" && acrossYearEnd ? acrossYearEnd.inputs : window, true);
 
     for (const field of QUARTERLY_SNAPSHOT_FIELDS) {
       const value = statementNumber(latest, field);

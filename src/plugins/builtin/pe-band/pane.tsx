@@ -16,6 +16,7 @@ import { useAssetData } from "../../runtime";
 import { loadPeBandInputs } from "./client";
 import { formatEpsFx, formatPerShare, perShareDigits, projectPeBand, type PeBandModel, type PeBandRow } from "./model";
 import { statementTradingBasisNote } from "../../../market-data/statement-split-basis";
+import { ESTIMATED_PER_SHARE_NOTE, withEstimateMark } from "../../../utils/estimated-per-share";
 
 export const LOOKBACK_OPTIONS = [{ value: "5", label: "5Y" }, { value: "10", label: "10Y" }, { value: "0", label: "Max" }];
 
@@ -50,7 +51,8 @@ function renderCell(row: PeBandRow, column: DataTableColumn, colors: ReturnType<
     // A figure with no publication date on record steps at its period end.
     case "known": return row.dated ? dayCell(row.knownAt)
       : { text: "period end", color: colors.textMuted };
-    case "eps": return { text: row.eps == null ? MISSING_VALUE : `${formatPerShare(row.eps)}${fxTarget && row.currency ? ` ${row.currency}` : ""}`, value: row.eps,
+    // An estimated EPS, and the P/E on it, lead with ≈ (utils/estimated-per-share).
+    case "eps": return { text: row.eps == null ? MISSING_VALUE : withEstimateMark(`${formatPerShare(row.eps)}${fxTarget && row.currency ? ` ${row.currency}` : ""}`, row.estimated), value: row.eps,
       color: row.eps != null && row.eps <= 0 ? colors.negative : undefined };
     case "yoy": return { text: pct(row.yoy), value: row.yoy == null ? null : row.yoy * 100,
       color: row.yoy == null || Math.abs(row.yoy) < 0.0005 ? undefined : row.yoy > 0 ? colors.positive : colors.negative };
@@ -58,7 +60,7 @@ function renderCell(row: PeBandRow, column: DataTableColumn, colors: ReturnType<
       return { text: row.fx && row.currency && fxTarget ? formatEpsFx(row.currency, fxTarget, row.fx.rate) : MISSING_VALUE, value: row.fx?.rate };
     }
     case "price": return { text: row.price == null ? MISSING_VALUE : formatPerShare(row.price), value: row.price };
-    default: return { text: multiple(row.pe), value: row.pe };
+    default: return { text: withEstimateMark(multiple(row.pe), row.estimated), value: row.pe };
   }
 }
 
@@ -135,7 +137,8 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
     ? statementTradingBasisNote([...inputs.data.financials.annualStatements, ...inputs.data.financials.quarterlyStatements]) : null, [inputs.data?.financials]);
   usePaneNoticeFooter({ registrationId: "pe-band-notices", focused, notices: [...new Set([identityError, inputs.error, inputs.data?.historyError,
     model?.notice, model && !model.error && inputs.data?.fxError ? `EPS in another currency is not converted: ${inputs.data.fxError}.` : null,
-    unavailableNotice, undatedNotice, tradingBasisNotice].filter((value): value is string => !!value))] });
+    unavailableNotice, undatedNotice, tradingBasisNotice, model?.estimated.any && !model.error ? ESTIMATED_PER_SHARE_NOTE : null]
+    .filter((value): value is string => !!value))] });
   usePaneFooter("pe-band", () => ({ info: [
     ...(inputs.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading statements", tone: "muted" as const }] }] : []),
     ...(inputs.data?.stale ? [{ id: "stale", parts: [{ text: "stale", tone: "warning" as const }] }] : []),
@@ -149,11 +152,13 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
     // Converted EPS says what it was converted from, and at which close.
     const converted = step?.eps != null && conversion && currency && step.currency === conversion.currency
       ? ` · from ${conversion.currency} ${formatPerShare(step.eps)} at ${formatEpsFx(conversion.currency, currency, conversion.latest.rate)}` : "";
+    const { estimated } = model;
     return [
-      { id: "pe", label: "P/E", value: multiple(current.pe),
+      { id: "pe", label: "P/E", value: withEstimateMark(multiple(current.pe), estimated.current),
         detail: current.pe != null ? formatPercentileRank(current.percentile, windowLabel) : current.eps != null ? "EPS not positive" : "EPS unavailable" },
-      { id: "median", label: "Median P/E", value: multiple(range?.median), detail: range ? `${multiple(range.min)} to ${multiple(range.max)}` : undefined },
-      { id: "eps", label: "EPS", value: current.eps == null ? MISSING_VALUE : formatCurrency(current.eps, currency, perShareDigits(current.eps)),
+      { id: "median", label: "Median P/E", value: withEstimateMark(multiple(range?.median), estimated.range),
+        detail: range ? withEstimateMark(`${multiple(range.min)} to ${multiple(range.max)}`, estimated.range) : undefined },
+      { id: "eps", label: "EPS", value: current.eps == null ? MISSING_VALUE : withEstimateMark(formatCurrency(current.eps, currency, perShareDigits(current.eps)), estimated.current),
         detail: step ? `${periodLabel(step)}${converted}` : undefined },
       { id: "price", label: "Price", value: formatCurrency(current.price, currency, perShareDigits(current.price)) },
     ];

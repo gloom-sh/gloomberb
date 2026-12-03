@@ -5,6 +5,7 @@ import { hasStatementGap } from "../../utils/statement-gaps";
 import { isFiniteNumber } from "../../utils/guards";
 import { rateValue, revenueMargin } from "../../utils/growth";
 import { type InternalStatement, type NumericStatementField, statementNumber } from "./statement";
+import { isEstimatedPerShare } from "../../utils/estimated-per-share";
 
 export function ratio(numerator: unknown, denominator: unknown): number | null {
   return isFiniteNumber(numerator) && isFiniteNumber(denominator) && denominator !== 0
@@ -125,6 +126,11 @@ function metricDependencies(metric: string, statement: FinancialStatement): Nume
     ]);
   }
   return [metric as NumericStatementField];
+}
+
+/** Whether a metric of the statement rests on an estimated per-share figure or share count (utils/estimated-per-share). */
+export function metricEstimated(statement: FinancialStatement, metric: string): boolean {
+  return metricDependencies(metric, statement).some((field) => isEstimatedPerShare(statement, field));
 }
 
 export function metricAvailability(statement: FinancialStatement, metric: string): string | undefined {

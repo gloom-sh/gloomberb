@@ -120,6 +120,13 @@ describe("financial ratios", () => {
     expect(evaluateRatio(ratio("pe"), period(statement, undefined, { ...quarter, trailing: { ...statement, eps: 4 } })).value).toBe(5);
     expect(evaluateRatio(ratio("pe"), period(statement, undefined, { ...quarter, trailing: null })).value).toBe("short-history");
     expect(evaluateRatio(ratio("pe"), period(statement, undefined, { price: "loading" })).value).toBe("loading");
+    // An EPS estimated where none was reported makes the P/E on it an estimate, the trailing year's in a quarterly column.
+    const estimated = { ...statement, perShareDerived: { fields: ["eps" as const] } };
+    expect(evaluateRatio(ratio("pe"), period(estimated, undefined, { price: 20 })).estimated).toEqual({ inputs: [false, true], value: true });
+    expect(evaluateRatio(ratio("pe"), period(statement, undefined, { ...quarter, trailing: { ...estimated, eps: 4 } })).estimated)
+      .toEqual({ inputs: [false, true], value: true });
+    expect(evaluateRatio(ratio("pe"), period(estimated, undefined, { price: "loading" })).estimated).toEqual({ inputs: [false, true], value: false });
+    expect(evaluateRatio(ratio("pe"), priced).estimated).toBeUndefined();
   });
 
   test("the newest column is priced at today's quote and cap, the ones RV and the screener divide by", () => {

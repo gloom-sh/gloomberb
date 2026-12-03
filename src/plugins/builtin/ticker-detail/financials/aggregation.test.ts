@@ -185,6 +185,36 @@ test("TTM share growth survives different currency windows while monetary growth
   expect(table.rows.find(({ key }) => key === "basicShares")!.cells[0]).toMatchObject({ value: 20, growth: 1 });
 });
 
+// Gloom Cloud estimates EPS from net income to common over the average share count where none was reported.
+test("an estimated EPS and the share count it is struck on read ≈ in every column they reach, a TTM summing one included", () => {
+  const perShareDerived = { fields: ["eps" as const, "basicEps" as const, "basicShares" as const] };
+  const row = (date: string, estimated: boolean): FinancialStatement => ({ date, currency: "EUR", totalRevenue: 9e9,
+    netIncomeCommonStockholders: 2e9, eps: 1.7, basicEps: 1.7, basicShares: 1.17e9, dilutedShares: 1.18e9,
+    ...(estimated ? { perShareDerived } : {}) });
+  const cell = (table: ReturnType<typeof buildFinancialTableModel>, key: string, column: number) =>
+    table!.rows.find((line) => line.key === key || (line.kind === "group" && line.summaryKey === key))!.cells[column]!;
+  const diluted = (table: ReturnType<typeof buildFinancialTableModel>) => table!.rows.find((line) => line.kind === "metric" && line.key === "eps")!;
+  const marked = (table: ReturnType<typeof buildFinancialTableModel>, key: string) => table!.statements.map((_, column) => (
+    cell(table, key, column).valueText.trim().startsWith("≈") && cell(table, key, column).estimated === true));
+  // A reported year, then four quarters whose newest is estimated: the TTM column sums it, so it is an estimate too.
+  const financials = { annualStatements: [row("2024-12-31", false)], quarterlyStatements: dates.map((date, index) => row(date, index === 3)) };
+  const annual = buildFinancialTableModel(financials, { expandAll: true })!;
+  expect(annual.statements.map(({ date }) => date)).toEqual(["TTM", "2024-12-31"]);
+  const quarterly = buildFinancialTableModel(financials, { period: "quarterly", expandAll: true })!;
+  // The group's EPS, Diluted EPS (Basic EPS, the same figure, is folded into it) and the average count.
+  for (const key of ["eps", "basicShares"]) {
+    expect(marked(annual, key)).toEqual([true, false]);
+    expect(marked(quarterly, key)).toEqual([true, false, false, false]);
+  }
+  expect(cell(annual, "eps", 0)).toMatchObject({ value: 6.8, valueText: expect.stringContaining("≈6.80") });
+  expect(diluted(quarterly).cells.map((figure) => figure.valueText.trim())).toEqual(["≈1.70", "1.70", "1.70", "1.70"]);
+  // The lines Gloom Cloud did not estimate stay as they were.
+  for (const key of ["dilutedShares", "totalRevenue"]) expect(marked(quarterly, key)).toEqual([false, false, false, false]);
+  // The Per Share group, folded, shows its EPS marked as well.
+  const folded = buildFinancialTableModel({ annualStatements: [row("2025-12-31", true)], quarterlyStatements: [] })!;
+  expect(cell(folded, "eps", 0).valueText.trim()).toBe("≈1.70");
+});
+
 test("TTM EPS is withheld when a quarter declares it unavailable or its share basis is unresolved", () => {
   const quarters = (override: Partial<FinancialStatement>): FinancialStatement[] => dates.map((date, index) => ({
     date, currency: "USD", totalRevenue: 10, eps: 1, basicEps: 1, ...(index === 3 ? override : {}),
