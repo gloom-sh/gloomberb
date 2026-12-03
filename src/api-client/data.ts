@@ -126,7 +126,6 @@ import {
 import {
   normalizeSavedSearchResponse,
   normalizeSearchResponse,
-  normalizeTweetSearchResponse,
 } from "./normalizers";
 import {
   cloudCdsHistoryPath,
@@ -170,8 +169,6 @@ import {
   cloudSavedSearchesPath,
   cloudSearchDocumentPath,
   cloudSearchPath,
-  cloudTickerTweetsPath,
-  cloudTweetSearchPath,
   queryPath,
   type CloudCdsHistoryParams,
   type CloudCdsParams,
@@ -183,8 +180,6 @@ import {
   type CloudSearchParams,
   type CloudSecFilingParams,
   type CloudSecFilingsParams,
-  type CloudTickerTweetsParams,
-  type CloudTweetSearchParams,
 } from "./paths";
 import type {
   CloudAnalystResearchPayload,
@@ -239,7 +234,6 @@ import type {
   CloudOptionsChainPayload,
   CloudPricePointPayload,
   CloudQuotePayload,
-  CloudTweetSearchResponse,
   CloudWorldVenueMapPayload,
   CloudYieldPointPayload,
   ScannerFlowHistoryPage,
@@ -1602,12 +1596,6 @@ export class CloudDataApi {
   /** The stories that report each Form 4, by accession number: the match a story's own filings come from, run the other way. */
   getCloudInsiderFilingStories(accessions: readonly string[]): Promise<CloudInsiderFilingStoriesResponse> {
     return this.request(queryPath("/news/insider-filing-stories", { accessions: accessions.join(",") }));
-  }
-  async getCloudTickerTweets(params: CloudTickerTweetsParams): Promise<CloudTweetSearchResponse> {
-    return normalizeTweetSearchResponse(await this.request<CloudTweetSearchResponse>(cloudTickerTweetsPath(params)));
-  }
-  async searchCloudTweets(params: CloudTweetSearchParams): Promise<CloudTweetSearchResponse> {
-    return normalizeTweetSearchResponse(await this.request<CloudTweetSearchResponse>(cloudTweetSearchPath(params)));
   }
   getDilutionCompany(symbol: string): Promise<DilutionCompanyPayload> { return this.request(cloudDilutionCompanyPath(symbol)); }
   getDilutionForm144(options: { symbol?: string; plan10b51Only?: boolean; limit?: number } = {}): Promise<DilutionForm144FeedPayload> {

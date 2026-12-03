@@ -575,6 +575,11 @@ class GloomApiClient {
     return this.transport.request<T>(path, options, canApplySession);
   }
 
+  /** Executes a Gloom Cloud API request using the active session and renderer transport. */
+  async requestJson<T>(path: string, options?: RequestInit): Promise<T> {
+    return this.request<T>(path, options);
+  }
+
   private getSocketAuthToken(): string | null {
     return this.transport.getSocketAuthToken();
   }

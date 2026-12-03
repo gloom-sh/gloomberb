@@ -15,8 +15,6 @@ import type {
   CloudSavedSearch,
   CloudSearchHit,
   CloudSearchResponse,
-  CloudTweetPayload,
-  CloudTweetSearchResponse,
   TeamNotification,
 } from "./types";
 import { normalizeTimestamp } from "../utils/timestamp";
@@ -243,24 +241,5 @@ export function normalizeTeamNotification(
   return {
     ...notification,
     createdAt: normalizeTimestamp(notification.createdAt),
-  };
-}
-
-function normalizeTweet(tweet: CloudTweetPayload): CloudTweetPayload {
-  return {
-    ...tweet,
-    createdAt: normalizeTimestamp(tweet.createdAt),
-  };
-}
-
-export function normalizeTweetSearchResponse(
-  response: CloudTweetSearchResponse,
-): CloudTweetSearchResponse {
-  return {
-    ...response,
-    since: normalizeTimestamp(response.since),
-    until: normalizeTimestamp(response.until),
-    asOf: normalizeTimestamp(response.asOf),
-    tweets: response.tweets.map(normalizeTweet),
   };
 }

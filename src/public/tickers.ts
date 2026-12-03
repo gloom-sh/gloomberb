@@ -18,6 +18,7 @@ import { getSharedRegistry } from "../plugins/registry/shared";
 import type { TickerRecord } from "../types/ticker";
 
 export { findExactTickerSearchMatch, upsertTickerFromSearchResult } from "../tickers/search";
+export { collectUniqueTickerSymbols } from "../tickers/tokenizer";
 
 /**
  * The repository the running app saves tickers in, or null before services are

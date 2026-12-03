@@ -38,6 +38,8 @@ export { getSharedMarketDataCoordinator } from "../market-data/coordinator";
 // recompute by hand: whether a quote's timestamp can be trusted, trailing
 // returns, and the market capitalization with its currency and provenance.
 export { hasValidQuoteObservationTime } from "../market-data/quotes/freshness";
+export { quoteFeedDelayMinutes } from "../market-data/market/freshness";
+export { regularSessionValuationPrice } from "../market-data/quotes/regular-session-valuation";
 export { computeTickerPriceReturns } from "../market-data/ticker-price-returns";
 export { selectMarketCapitalization } from "../utils/market-capitalization";
 export type { MarketCapitalization } from "../utils/market-capitalization";

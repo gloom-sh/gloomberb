@@ -1,7 +1,6 @@
 import type {
   CloudSearchDocType,
   CloudSearchSort,
-  CloudTweetQueryType,
 } from "./types";
 import { isUsListingExchange, normalizeSymbol, parsePublicTickerKey, publicTickerKey } from "../utils/exchanges";
 import { nonUsSecListingVenue } from "../utils/sec";
@@ -97,22 +96,6 @@ export type CloudNewsParams = {
   since?: Date;
   until?: Date;
   cursor?: string;
-};
-
-export type CloudTickerTweetsParams = {
-  ticker: string;
-  limit?: number;
-  offset?: number;
-  hours?: number;
-  includeReplies?: boolean;
-};
-
-export type CloudTweetSearchParams = {
-  query: string;
-  queryType?: CloudTweetQueryType;
-  limit?: number;
-  offset?: number;
-  hours?: number;
 };
 
 const LOGO_SYMBOL_RE = /^[A-Z0-9][A-Z0-9._^:-]{0,23}$/;
@@ -595,25 +578,5 @@ export function cloudNewsSearchPath(
     topics: joinCsv(topics),
     tickers: joinCsv(options.tickers),
     closest: options.closest ? "1" : undefined,
-  });
-}
-
-export function cloudTickerTweetsPath(params: CloudTickerTweetsParams): string {
-  return queryPath("/news/tweets", {
-    ticker: params.ticker,
-    limit: params.limit,
-    offset: params.offset || undefined,
-    hours: params.hours,
-    includeReplies: params.includeReplies,
-  });
-}
-
-export function cloudTweetSearchPath(params: CloudTweetSearchParams): string {
-  return queryPath("/news/tweets/search", {
-    query: params.query,
-    queryType: params.queryType || undefined,
-    limit: params.limit,
-    offset: params.offset || undefined,
-    hours: params.hours,
   });
 }

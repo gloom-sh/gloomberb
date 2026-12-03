@@ -42,6 +42,7 @@ export type {
   BitmapSurface,
   BoxRenderable,
   ChartSurfaceProps,
+  ChartVectorShape,
   HostCheckboxProps,
   HostMenuItem,
   HostMenuProps,

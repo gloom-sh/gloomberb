@@ -123,6 +123,8 @@ Several official plugins live in separate GitHub repositories under `gloom-sh/*`
 - `gloom-sh/gloom-polls` (`POLL`)
 - `gloom-sh/gloom-prediction-markets` (`PM`)
 - `gloom-sh/gloom-byok-ai` (`AGENT` / `AI`)
+- `gloom-sh/gloom-buildout` (`TBO` / `TBOC`)
+- `gloom-sh/gloom-twitter` (`TWIT`)
 - Broker plugins: `gloom-sh/gloom-ibkr`, `gloom-sh/gloom-ibkr-gateway`, `gloom-sh/gloom-public`, `gloom-sh/gloom-robinhood`, `gloom-sh/gloom-simplefin`
 
 If `git` is not installed on the machine, Gloom starts normally without them and `gloom doctor` lists which official plugins could not be seeded. Install any plugin manually later with `gloom install gloom-sh/<repo>`.

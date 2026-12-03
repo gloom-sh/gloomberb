@@ -51,7 +51,6 @@ import { portfolioRiskHeadless } from "../../plugins/builtin/analytics/risk-head
 import { capabilityPluginState } from "./capabilities";
 import { newsWireModule } from "../../plugins/builtin/news/wire";
 import { holdersHeadless } from "../../plugins/builtin/holders/headless";
-import { buildoutModule } from "../../plugins/builtin/buildout";
 import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
 import { storyPageExtras } from "../../plugins/builtin/news/wire/news/story-evidence";
@@ -91,14 +90,6 @@ const context = { config: createDefaultConfig("/tmp/gloomberb-resolver-test") } 
 const fn = (args: string[], tableSection = true) => resolvePaneFunction(
   registry, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true, tableSection },
 );
-
-test.each(["themes", "companies", "sites", "intel"])("TBO accepts the %s tab", async (tab) => {
-  const [pane] = buildoutModule.panes!;
-  const [template] = buildoutModule.paneTemplates!;
-  const catalog = { ...registry, panes: new Map([[pane!.id, pane!]]), paneTemplates: new Map([[template!.id, template!]]) };
-  const resolved = await resolvePaneFunction(catalog, context, parsePaneFunctionArgsFor(catalog, ["TBO", "--tab", tab]), { strictHeadlessOptions: true });
-  expect(resolved.options.tab).toBe(tab);
-});
 
 test.each([
   { view: "afterhours", sessionDate: "2026-11-27", usable: true },
@@ -653,13 +644,6 @@ test("every function the catalog lists with no argument refuses one, a rendered 
     }
     expect(await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["HALT", "DHI"])).catch((error: Error) => error.message))
       .toBe("HALT does not accept an argument. Run: gloom fn HALT");
-    // A rendered view that reads its argument with no shortcut declares it, so the catalog lists it and fn passes it on.
-    const feed = entries.find((entry) => entry.templateId === "twitter-feed-pane");
-    expect(feed?.argPlaceholder).toBe("query");
-    const feedQuery = await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["twitter-feed-pane", "nvda"]));
-    expect(feedQuery.instance.params?.query).toBe("nvda");
-    // An X query may be a ticker, and is read as one: only an id the pane opens (the story pane's) is not.
-    expect(feedQuery.instance.binding).toEqual({ kind: "fixed", symbol: "NVDA" });
     // A pane opened by its id stands for its templates, which take a ticker: it is not one of the catalog's functions.
     const byPaneId = await resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["realized-vol", "DHI"]));
     expect(byPaneId.instance.binding).toEqual({ kind: "fixed", symbol: "DHI" });

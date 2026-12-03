@@ -38,6 +38,8 @@ export const EXTRACTED_PLUGINS = [
   // Bring-your-own-key AI left under a new id, so the choice to switch the old
   // one off is recorded against `ai` rather than against this entry.
   { id: "byok-ai", name: "BYOK AI", repo: "gloom-sh/gloom-byok-ai", directory: "gloom-byok-ai", codes: ["AGENT", "AI"], previousOwnerIds: ["ai"] },
+  { id: "buildout", name: "TheBuildout", repo: "gloom-sh/gloom-buildout", directory: "gloom-buildout", codes: ["TBO", "TBOC"], previousOwnerIds: ["gloomberb-cloud"] },
+  { id: "twitter", name: "X Feed", repo: "gloom-sh/gloom-twitter", directory: "gloom-twitter", codes: ["TWIT"], previousOwnerIds: ["gloomberb-cloud"] },
 ] as const;
 
 type ExtractedPlugin = (typeof EXTRACTED_PLUGINS)[number];

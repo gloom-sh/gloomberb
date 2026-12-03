@@ -36,7 +36,7 @@ import type { PluginRuntimeAccess as HostPluginRuntimeAccess } from "../plugins/
  */
 export type PluginRuntimeAccess = HostPluginRuntimeAccess;
 
-export { useInlineTickerOpener, useInlineTickers } from "../state/hooks/inline-tickers";
+export { useInlineTickerOpener, useInlineTickerQuote, useInlineTickerQuoteFact, useInlineTickers } from "../state/hooks/inline-tickers";
 
 // Any feed plugin needs to remember which items have been read, persisted and
 // capped. Substack and the news wire both use this; a third-party feed plugin
@@ -111,7 +111,7 @@ export { useFxRatesMap, useTickerFinancialsMap } from "../market-data/hooks";
 // every other pane; a covered pane's quotes drop to the off-screen cadence and
 // a hidden app pauses them. Pass `visible: false` for values that are only
 // aggregated (totals, weights) rather than shown per row.
-export { useLiveTickerFinancials, useLiveTickerFinancialsMap } from "../state/hooks/live-ticker-financials";
+export { useLiveTickerFinancials, useLiveTickerFinancialsMap, useTickerQuoteStream } from "../state/hooks/live-ticker-financials";
 export type { LiveQuoteStreamOptions } from "../state/hooks/live-ticker-financials";
 
 // Loading one thing asynchronously into a pane: data, loading, error, reload.
@@ -139,3 +139,7 @@ export { ConnectionHealthRegistry } from "../core/connection-health";
 // Shared navigation honours the user's keyboard layout and leaves fields editable.
 export { useNavigationKey } from "../app/keybindings/react";
 export type { NavigationAction } from "../app/keybindings";
+export { useThemeColors } from "../theme/theme-context";
+export { useRemoteUiNode } from "../remote/semantic-tree";
+export { useOpenDescription } from "../plugins/builtin/shared/open-description";
+export { createTickerSurfacePaneTemplate } from "../plugins/builtin/shared/ticker-surface";

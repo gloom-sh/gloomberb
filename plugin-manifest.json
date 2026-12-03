@@ -861,8 +861,6 @@
         "panes": [
           "account-management",
           "askg",
-          "buildout",
-          "buildout-company",
           "chat",
           "congress-trades",
           "team",
@@ -896,16 +894,6 @@
             "code": "ASKG",
             "name": "Ask Gloom",
             "description": "Ask a question about your panes and watch the tools Gloom runs"
-          },
-          {
-            "code": "TBO",
-            "name": "TheBuildout",
-            "description": "Open TheBuildout infrastructure intelligence: themes, companies, sites and intel."
-          },
-          {
-            "code": "TBOC",
-            "name": "TheBuildout Company",
-            "description": "One company in TheBuildout: its power and hosting deals, suppliers and customers as a flow, its sites, hiring by site and the signals that name it."
           },
           {
             "code": "CG",
@@ -1890,6 +1878,10 @@
   ],
   "extracted": [
     {
+      "id": "buildout",
+      "repo": "gloom-sh/gloom-buildout"
+    },
+    {
       "id": "byok-ai",
       "repo": "gloom-sh/gloom-byok-ai"
     },
@@ -1928,6 +1920,10 @@
     {
       "id": "tv",
       "repo": "gloom-sh/gloom-tv"
+    },
+    {
+      "id": "twitter",
+      "repo": "gloom-sh/gloom-twitter"
     }
   ]
 }

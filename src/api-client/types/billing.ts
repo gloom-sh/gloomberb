@@ -1,36 +1,3 @@
-export interface BuildoutAccountResponse {
-  user: {
-    id: string;
-    email: string;
-    emailVerified: boolean;
-  };
-  subscription: {
-    product: "buildout";
-    plan: "free" | "pro";
-    active: boolean;
-    billingInterval: "month" | "year" | null;
-    stripeSubscriptionId: string | null;
-    stripeSubscriptionStatus: string | null;
-  };
-  prices: {
-    monthly: {
-      priceId: string;
-      amountUsd: number;
-      interval: "month";
-    };
-    yearly: {
-      priceId: string;
-      amountUsd: number;
-      interval: "year";
-    };
-  };
-}
-
-export interface BuildoutTokenResponse {
-  token: string;
-  expiresAt: string;
-}
-
 interface CloudPricingTier {
   /** Charged amount, in integer cents. */
   amount: number;
