@@ -7,6 +7,7 @@ export interface OverviewFunctionLink {
   name: string;
   tabId?: string;
   templateId: string;
+  benchmark?: string;
 }
 
 export interface StatField {

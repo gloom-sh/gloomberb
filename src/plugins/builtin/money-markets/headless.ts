@@ -4,13 +4,12 @@ import type { HeadlessPaneFreshness } from "../../../types/headless";
 import type { MoneyMarketRow } from "../../../api-client/money-markets";
 import { savedCopyMark, unansweredRefreshError } from "../../../data/saved-copies";
 import { loadHongKongMoneyMarkets, loadMoneyMarkets } from "./client";
-import { isHongKongTab, MONEY_MARKET_TABS, moneyMarketChange, moneyMarketNotices, moneyMarketRowNotices, moneyMarketRows, moneyMarketValue } from "./model";
+import { isHongKongTab, MONEY_MARKET_TABS, moneyMarketChange, moneyMarketRowErrors, moneyMarketRows, moneyMarketValue } from "./model";
 
-const FRED_FRESHNESS = { source: "FRED", status: "not-a-feed", basis: "published daily and weekly data" } as const;
-const HONG_KONG_FRESHNESS = { ...FRED_FRESHNESS, source: "HKMA", basis: "published Exchange Fund Bill closing yields" } as const;
+const MONEY_MARKET_FRESHNESS = { source: "US money markets", status: "not-a-feed", basis: "published daily and weekly data" } as const;
+const HONG_KONG_FRESHNESS = { ...MONEY_MARKET_FRESHNESS, source: "HKMA", basis: "published Exchange Fund Bill closing yields" } as const;
 
-/** Bills read from Treasury's own daily file, which posts the day that afternoon, where FRED lags a session or two. */
-const TREASURY_BILL_FRESHNESS = { ...FRED_FRESHNESS, source: "U.S. Treasury", basis: "published daily bill rates" } as const;
+const TREASURY_BILL_FRESHNESS = { ...MONEY_MARKET_FRESHNESS, source: "U.S. Treasury", basis: "published daily bill rates" } as const;
 
 /** The rows a view reports, without their histories, and what the view declares about them beyond the definition. */
 export function moneyMarketReport(rows: readonly MoneyMarketRow[], hongKong: boolean) {
@@ -30,7 +29,7 @@ export const moneyMarketsHeadless: HeadlessPaneDefinition<"bundle"> = {
     limitations: ["Published daily and weekly observations.", "Treasury bills: Treasury's daily closing bid as a discount rate with its coupon equivalent, not the yield curve's constant-maturity yield.", "Net liquidity is a same-date proxy.",
       "Hong Kong: HKMA's Exchange Fund Bill closing yields, a week or two after the day; each row is dated by its own day. HIBOR is not licensed for redistribution."] },
   shape: "bundle", argument: { kind: "none" },
-  freshness: FRED_FRESHNESS,
+  freshness: MONEY_MARKET_FRESHNESS,
   options: [{ key: "tab", type: "enum", description: "Money-market view: US rates, bills or liquidity, or Hong Kong's Exchange Fund Bill yields.",
     values: MONEY_MARKET_TABS.map(({ value, label }) => ({ value, label })), defaultValue: "rates" }],
   describe: (args) => isHongKongTab(args.options.tab) ? "Hong Kong money markets" : "US money markets",
@@ -39,10 +38,10 @@ export const moneyMarketsHeadless: HeadlessPaneDefinition<"bundle"> = {
     const result = hongKong ? await loadHongKongMoneyMarkets(ctx.refresh, ctx.apiClient) : await loadMoneyMarkets(ctx.refresh, ctx.apiClient);
     const data = result.payload;
     const rows: MoneyMarketRow[] = "billsCurve" in data ? moneyMarketRows(data, String(args.options.tab)) : data.rows;
-    const errors = "billsCurve" in data ? moneyMarketNotices(data) : moneyMarketRowNotices(data.rows);
+    const errors = moneyMarketRowErrors(rows);
     const refreshError = unansweredRefreshError(result);
     if (refreshError) errors.push(refreshError);
-    const complete = data.status === "available" && errors.length === 0;
+    const complete = rows.length > 0 && rows.every((row) => row.status !== "unavailable") && errors.length === 0;
     const report = moneyMarketReport(rows, hongKong);
     return { complete, ...report.freshness ? { freshness: report.freshness } : {},
       sections: [{ title: hongKong ? "Exchange Fund Bill yields" : "Observations", columns: [

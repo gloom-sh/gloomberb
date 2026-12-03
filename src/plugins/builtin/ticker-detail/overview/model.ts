@@ -1,5 +1,6 @@
 import { forwardFiscalYear, forwardPEAsked, formatPriceEarnings, NOT_MEANINGFUL } from "../../../../utils/price-earnings";
 import { formatDay } from "../../../../utils/day-format";
+import { canonicalExchange, isUsListingExchange } from "../../../../utils/exchanges";
 import { convertMarketCapitalization, withheldMarketCap } from "../../../../utils/market-capitalization";
 import { priceColor } from "../../../../theme/colors";
 import { notMeaningfulColor } from "../../../../components/ui/not-meaningful";
@@ -62,22 +63,32 @@ const RELATIONSHIP_GRAPH: OverviewFunctionLink = { name: "Relationship Graph", t
 // Require about 80% of a trading year for DES's 1Y label, allowing for unmatched holidays and missing sessions.
 const MIN_OVERVIEW_BETA_RETURNS = 200;
 
+const LOCAL_BENCHMARKS: Readonly<Record<string, string>> = {
+  HKEX: "^HSI", JPX: "^N225", KRX: "^KS11", KOSDAQ: "^KQ11", TWSE: "^TWII",
+  SSE: "000001.SS", SZSE: "399001.SZ", NSE: "^NSEI", BSE: "^BSESN",
+  ASX: "^AXJO", NZX: "^NZ50", SGX: "^STI", LSE: "^FTSE", XETRA: "^GDAXI", FWB: "^GDAXI",
+  EPA: "^FCHI", AMS: "^AEX", BRU: "^BFX", SWX: "^SSMI", VIE: "^ATX", SFB: "^OMX",
+  HEL: "^OMXH25", CPH: "^OMXC25", LIS: "^PSI20", TSX: "^GSPTSE", TSXV: "^GSPTSE",
+  BMV: "^MXX", B3: "^BVSP",
+};
+
 export function overviewBetaRequest(ticker: TickerRecord, financials: TickerFinancials | null) {
   const kind = resolveTickerInstrumentKind(ticker, financials);
   const symbol = ticker.metadata.ticker;
-  const benchmark = DEFAULT_RELATIONSHIP_SECOND_SYMBOL;
-  return symbol !== benchmark && (kind === "equity" || kind === "fund")
+  const venue = canonicalExchange(ticker.metadata.exchange || financials?.quote?.listingExchangeName || financials?.quote?.exchangeName);
+  const benchmark = isUsListingExchange(venue) ? DEFAULT_RELATIONSHIP_SECOND_SYMBOL : LOCAL_BENCHMARKS[venue];
+  return benchmark && symbol !== benchmark && (kind === "equity" || kind === "fund")
     ? { pair: [symbol, benchmark] as [string, string], range: DEFAULT_RELATIONSHIP_RANGE }
     : null;
 }
 
-export function buildOverviewBeta(stats: Pick<RelationshipRegressionStats, "beta" | "sampleSize"> | null) {
+export function buildOverviewBeta(stats: Pick<RelationshipRegressionStats, "beta" | "sampleSize"> | null, benchmark: string) {
   if (!stats || stats.sampleSize < MIN_OVERVIEW_BETA_RETURNS || !finite(stats.beta)) return null;
   return {
     label: "Beta", value: formatNumber(stats.beta, 3),
     // A narrow column keeps the benchmark at least.
-    detail: [relationshipBetaBasis(DEFAULT_RELATIONSHIP_RANGE, DEFAULT_RELATIONSHIP_SECOND_SYMBOL), `vs ${DEFAULT_RELATIONSHIP_SECOND_SYMBOL}`],
-    link: RELATIONSHIP_GRAPH,
+    detail: [relationshipBetaBasis(DEFAULT_RELATIONSHIP_RANGE, benchmark), `vs ${benchmark}`],
+    link: { ...RELATIONSHIP_GRAPH, benchmark },
   };
 }
 const HOLDERS: OverviewFunctionLink = { name: "Holders", tabId: "holders", templateId: "holders-pane" };

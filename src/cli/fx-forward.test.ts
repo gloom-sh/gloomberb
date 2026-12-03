@@ -16,6 +16,16 @@ function shortRate(currency: string, value: number | null, overrides: Partial<Cl
 }
 
 describe("covered interest parity", () => {
+  test("HKD and USD use their own bases and give reciprocal forward levels", () => {
+    const hkd = { ...shortRate("HKD", 2.95, { name: "91-day Exchange Fund Bill", tenorDays: 91, dayCountBasis: 365 }), value: 2.95 };
+    const usd = { ...shortRate("USD", 3.99, { name: "SOFR" }), value: 3.99 };
+    const days = 90;
+    const spot = 7.79;
+    const forward = impliedForward(spot, days, usd, hkd);
+    expect(forward.forward).toBeCloseTo(spot * (1 + 0.0295 * days / 365) / (1 + 0.0399 * days / 360), 12);
+    expect(impliedForward(1 / spot, days, hkd, usd).forward).toBeCloseTo(1 / forward.forward, 12);
+    expect(forward.points).toBeLessThan(0);
+  });
   test("USD/MXN 30d carries spot by TIIE over SOFR, ACT/360 on both sides", () => {
     // TIIE 28d 6.776% and SOFR 3.87% on 18.35: 18.35 × (1 + 0.06776 × 30/360) / (1 + 0.0387 × 30/360).
     const forward = impliedForward(18.35, 30, { value: 3.87, dayCountBasis: 360 }, { value: 6.776, dayCountBasis: 360, currency: "MXN" });

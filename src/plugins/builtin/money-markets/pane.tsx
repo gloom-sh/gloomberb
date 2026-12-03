@@ -54,10 +54,9 @@ function ObservationDetail({ row, width, height, focused = false }: { row: Money
       detail: `${formatPercentileRank(p.value, "1Y")} · ${row.asOf ?? MISSING_VALUE}` },
     { id: "change", label: "Change", value: moneyMarketChange(row.change, row.changeUnit), detail: `since ${row.previousAsOf ?? MISSING_VALUE}` },
     { id: "range", label: "1Y range", value: `${moneyMarketValue(p.min, row.unit)} to ${moneyMarketValue(p.max, row.unit)}` },
-    // A bill yield is HKMA's; a US bill read from Treasury's daily file says so; the other US rows name their FRED series.
     row.group === "efb" ? { id: "series", label: "Source", value: "HKMA", detail: "closing yield, 16:00 HKT" }
       : row.sourceName === "U.S. Treasury" ? { id: "series", label: "Source", value: "U.S. Treasury", detail: "daily bill rates" }
-      : { id: "series", label: "FRED", value: row.sourceSeriesIds.join(", "), detail: row.frequency },
+      : { id: "series", label: "Frequency", value: row.frequency },
   ];
   // A bill's discount rate understates what it pays: its coupon equivalent is the rate to set beside a fund's yield.
   if (row.couponEquivalent != null) {
@@ -97,7 +96,6 @@ export function MoneyMarketsPane({ width, height, focused }: PaneProps) {
     value: slope.valueBps == null ? MISSING_VALUE : `${slope.valueBps > 0 ? "+" : ""}${slope.valueBps.toFixed(1)}bp`,
     detail: [formatPercentileRank(slope.percentile.value, "1Y"),
       slope.asOf && slope.asOf !== data?.billsCurve.asOf ? slope.asOf : null].filter(Boolean).join(" · ") }] : [];
-  // A bill row and its tenor on the curve are one selection, matched by FRED series.
   const bills = useMemo(() => {
     const tenors = new Map<string, { tenor: string; years: number }>();
     for (const snapshot of data ? [data.billsCurve, ...data.billsCurve.comparisons] : []) {
