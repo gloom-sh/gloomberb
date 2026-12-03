@@ -61,6 +61,7 @@ export const storeFootprintsHeadless: HeadlessPaneDefinition<"bundle"> = {
             { key: "primarySymbol", header: "Ticker" },
             { key: "topCountry", header: "Top Mkt" },
             { key: "totalOpen", header: "Open", align: "right", format: (v) => formatStoreCount(typeof v === "number" ? v : null) },
+            { key: "listedStoreCount", header: "Listed", align: "right", format: (v) => formatStoreCount(typeof v === "number" ? v : null) },
             { key: "netChange30d", header: "30D Net", align: "right", format: (v) => formatSignedDelta(typeof v === "number" ? v : null) },
             { key: "avgRating", header: "Rating", align: "right", format: (v) => formatRating(typeof v === "number" ? v : null) },
             { key: "totalReviews", header: "Reviews", align: "right", format: (v) => formatStoreCount(typeof v === "number" ? v : null) },

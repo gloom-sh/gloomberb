@@ -42,6 +42,7 @@ function renderBoardCell(row: CloudAltStoreBoardRow, column: DataTableColumn, _i
       : column.id === "primarySymbol" ? (row.primarySymbol ?? "-")
       : column.id === "topCountry" ? (row.topCountry ?? "-")
       : column.id === "totalOpen" ? formatStoreCount(row.totalOpen)
+      : column.id === "listedStoreCount" ? formatStoreCount(row.listedStoreCount)
       : column.id === "netChange30d" ? formatSignedDelta(row.netChange30d)
       : column.id === "avgRating" ? formatRating(row.avgRating)
       : formatStoreCount(row.totalReviews);
@@ -239,7 +240,7 @@ export function StoreFootprintsPane({ width, height, focused }: Pick<PaneProps, 
               <StatGrid
                 width={width}
                 items={[
-                  { id: "open", label: "Open stores", value: formatStoreCount(fp.totalOpen), detail: data.entity?.name },
+                  { id: "open", label: "Open stores", value: formatStoreCount(fp.totalOpen), detail: fp.listedStoreCount != null ? `${formatStoreCount(fp.listedStoreCount)} listed` : undefined },
                   { id: "net", label: "30D net", value: formatSignedDelta(fp.netChange30d), detail: `+${fp.opened30d} / -${fp.closed30d}` },
                   { id: "rating", label: "Avg rating", value: formatRating(fp.avgRating), detail: fp.totalReviews ? `${formatStoreCount(fp.totalReviews)} reviews` : undefined },
                   { id: "top", label: "Top markets", value: fp.byCountry.slice(0, 3).map((c) => `${c.country} ${formatStoreCount(c.count)}`).join(" · ") || "-" },
@@ -294,7 +295,7 @@ export function StoreFootprintsPane({ width, height, focused }: Pick<PaneProps, 
               <StatGrid
                 width={width}
                 items={[
-                  { id: "open", label: "Tracked stores", value: formatStoreCount(totals.open) },
+                  { id: "open", label: "Tracked stores", value: formatStoreCount(totals.open), detail: totals.listedCoverage ? `${formatStoreCount(totals.listed)} listed (${totals.listedCoverage}/${totals.brands})` : undefined },
                   { id: "net", label: "30D net", value: formatSignedDelta(totals.net30d), detail: `+${totals.opened30d} / -${totals.closed30d}` },
                   { id: "market", label: "Market", value: country || "Pan-Asia & Global" },
                 ]}

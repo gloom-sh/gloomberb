@@ -20,6 +20,7 @@ interface CloudAltStoreCityRow {
 
 interface CloudAltStoreFootprint {
   totalOpen: number;
+  listedStoreCount?: number | null;
   totalClosed: number;
   opened30d: number;
   closed30d: number;
@@ -52,6 +53,7 @@ export interface CloudAltStoreBoardRow {
   entityName: string;
   primarySymbol: string | null;
   totalOpen: number;
+  listedStoreCount?: number | null;
   totalClosed: number;
   opened30d: number;
   closed30d: number;
