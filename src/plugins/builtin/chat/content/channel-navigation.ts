@@ -3,10 +3,11 @@ import type { MutableRefObject } from "react";
 import type { ChatChannel } from "../../../../api-client";
 import { useThrottledCommitValue } from "../../../../react/use-throttled-commit-value";
 import { teamStore } from "../../../../team/store";
-import { orderConversationChannels, type ConversationActivity } from "../conversation-recency";
+import type { ConversationActivity } from "../conversation-recency";
 import { chatSidebarStore } from "../sidebar-store";
 import {
   buildChatSidebarRows,
+  orderChatSidebarChannels,
   chatSidebarHeaderKey,
   isChatSidebarHeader,
   type ChatSidebarHeaderRow,
@@ -144,10 +145,10 @@ export function useChatChannelNavigation({
   }, [channelId, channels, expandDirectSection]);
 
   // Cycling steps through the channels as the sidebar lists them, so the next
-  // DM is the one drawn below.
+  // one is the one drawn below.
   const cycleOrder = useMemo(
-    () => orderConversationChannels(channels, conversationActivity),
-    [channels, conversationActivity],
+    () => orderChatSidebarChannels({ channels, conversationActivity, getTeam: (teamId) => teamStore.getTeam(teamId) }),
+    [channels, conversationActivity, teamSnapshot.teams],
   );
   const cycleChannel = useCallback((direction: 1 | -1) => {
     if (cycleOrder.length <= 1 || !onChannelChange) return false;

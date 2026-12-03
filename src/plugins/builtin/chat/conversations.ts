@@ -30,7 +30,7 @@ export interface ChatConversation {
   username: string | null;
   unreadCount: number;
   lastActivityAt: number;
-  /** Position in the Chat sidebar: channels, then team channels, then DMs. */
+  /** Position in the Chat sidebar: team channels, then channels, then DMs. */
   order: number;
   /** What the conversation is called, lower case: channel, username, full name, group name. */
   names: string[];
@@ -75,7 +75,7 @@ function conversationKind(channel: ChatChannel): ChatConversationKind {
   return "channel";
 }
 
-const KIND_ORDER: Record<ChatConversationKind, number> = { channel: 0, team: 1, direct: 2, group: 2 };
+const KIND_ORDER: Record<ChatConversationKind, number> = { team: 0, channel: 1, direct: 2, group: 2 };
 
 function memberLabel(member: ChatUserSummary): string | null {
   return member.username ? `@${member.username}` : member.displayName?.trim() || null;
