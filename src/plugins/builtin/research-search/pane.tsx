@@ -50,7 +50,7 @@ import {
   statusOf,
   updateSavedSearch,
 } from "./data";
-import { useDocumentFocusRequest } from "./focus-handoff";
+import { useDocumentFocusRequest, usePrivateResearchQuery, usePrivateResearchScope } from "./focus-handoff";
 import { SearchDocumentView } from "./document-view";
 import { searchArticle } from "./article";
 import { useOpenTickerChoice } from "../shared/ticker-choice";
@@ -95,7 +95,23 @@ interface RequestFailure {
   status?: number;
 }
 
-export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps) {
+function useResearchSearchState<T>(transient: boolean, key: string, fallback: T) {
+  const local = useState<T>(fallback);
+  const stored = usePluginPaneState<T>(key, fallback);
+  return transient ? local : stored;
+}
+
+export function ResearchSearchPane(props: PaneProps) {
+  const [teamSearch] = usePaneSettingValue("teamSearch", false);
+  return teamSearch === true ? <PrivateResearchSearchPane {...props} /> : <ResearchSearchContent {...props} privateSearch={false} />;
+}
+
+function PrivateResearchSearchPane(props: PaneProps) {
+  const scope = usePrivateResearchScope();
+  return <ResearchSearchContent key={scope ?? "pending"} {...props} privateSearch />;
+}
+
+function ResearchSearchContent({ focused, paneId, width, height, privateSearch }: PaneProps & { privateSearch: boolean }) {
   const access = usePlanAccess();
   const openPlan = useCloudPlanAction();
   const openUpgrade = useCloudUpgradeAction("srch-wall");
@@ -103,14 +119,20 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
   const saveKey = useShortcutLabel()("Ctrl+S");
 
   const [seedQuery] = usePaneSettingValue("query", "");
-  const [mode, setMode] = usePluginPaneState<PaneMode>("mode", "results");
-  const [query, setQuery] = usePluginPaneState<string>("query", String(seedQuery ?? "").trim());
-  const [filters, setFilters] = usePluginPaneState<SearchFilters>("filters", DEFAULT_FILTERS);
+  const [mode, setMode] = useResearchSearchState<PaneMode>(privateSearch, "mode", "results");
+  const [query, setQuery] = useResearchSearchState(privateSearch, "query", privateSearch ? "" : String(seedQuery ?? "").trim());
+  const [filters, setFilters] = useResearchSearchState<SearchFilters>(privateSearch, "filters", DEFAULT_FILTERS);
 
   // The selected row and the open document are kept by hit id, so a reload or
   // a shared layout comes back to the same document.
-  const [selectedHitId, setSelectedHitId] = usePluginPaneState<string | null>("selectedHitId", null);
-  const [openHitId, setOpenHitId] = usePluginPaneState<string | null>("openHitId", null);
+  const [selectedHitId, setSelectedHitId] = useResearchSearchState<string | null>(privateSearch, "selectedHitId", null);
+  const [openHitId, setOpenHitId] = useResearchSearchState<string | null>(privateSearch, "openHitId", null);
+  usePrivateResearchQuery(paneId, useCallback((nextQuery: string) => {
+    setOpenHitId(null);
+    setSelectedHitId(null);
+    setFilters(DEFAULT_FILTERS);
+    setQuery(nextQuery);
+  }, [setFilters, setOpenHitId, setQuery, setSelectedHitId]));
   const [document, setDocument] = useState<CloudSearchDocument | null>(null);
   const [documentLoading, setDocumentLoading] = useState(false);
   const [documentFailure, setDocumentFailure] = useState<RequestFailure | null>(null);
@@ -136,7 +158,7 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
   // The last results stay up while a refined query loads.
   const search = usePagedRows(trimmedQuery && access.emailVerified ? searchPage : null, {
     getId: hitDocumentKey,
-    keepPreviousRows: true,
+    keepPreviousRows: !privateSearch,
   });
   const { loadingMore, status } = search;
   const hits = search.rows;
@@ -153,6 +175,7 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
   // A link to the pane says what it is on: the result open or picked. Never
   // the words typed in the search, which are the person's own.
   usePaneShareItem(() => {
+    if (privateSearch) return null;
     const picked = openHit ?? hits.find((hit) => hit.id === selectedHitId);
     return picked ? { title: picked.title, excerpt: shareItemExcerpt(snippetPlainText(picked.snippet)) } : null;
   });
@@ -227,7 +250,7 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
   }, [mode, refreshSaved]);
 
   const saveCurrentSearch = useCallback(() => {
-    if (!trimmedQuery || savedBusy) return;
+    if (privateSearch || !trimmedQuery || savedBusy) return;
     setSavedBusy(true);
     void createSavedSearch({
       name: savedSearchName(trimmedQuery, filters),
@@ -245,7 +268,7 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
         setSavedFailure({ message: errorMessage(error), status: statusOf(error) });
       })
       .finally(() => setSavedBusy(false));
-  }, [filters, savedBusy, setMode, trimmedQuery]);
+  }, [filters, privateSearch, savedBusy, setMode, trimmedQuery]);
 
   const toggleAlert = useCallback((search: CloudSavedSearch) => {
     const next = !search.alertEnabled;
@@ -451,13 +474,14 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
     }
     return [
       ...(hintTickers.length > 0 ? [{ id: "ticker", key: "t", label: "icker", onPress: () => openTickerChoice(hintTickers) }] : []),
-      ...(!openHit && trimmedQuery ? [{ id: "save", key: "Ctrl+S", label: "save search", onPress: saveCurrentSearch }] : []),
+      ...(!privateSearch && !openHit && trimmedQuery ? [{ id: "save", key: "Ctrl+S", label: "save search", onPress: saveCurrentSearch }] : []),
     ];
   }, [
     hintTickers,
     mode,
     openHit,
     openTickerChoice,
+    privateSearch,
     proRequired,
     removeSaved,
     saved,
@@ -484,7 +508,7 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
 
   const modeTabs = MODE_TABS;
   // Every tab leads to the same wall, so the strip waits until it is gone.
-  const { strip: tabs, rows: tabRows } = usePaneTabs(signInRequired || verificationRequired ? null : {
+  const { strip: tabs, rows: tabRows } = usePaneTabs(privateSearch || signInRequired || verificationRequired ? null : {
     tabs: modeTabs,
     activeValue: mode,
     onSelect: (value) => setMode(value as PaneMode),
@@ -623,6 +647,7 @@ export function ResearchSearchPane({ focused, paneId, width, height }: PaneProps
     <Box flexDirection="column" width={width} height={height}>
       {tabs}
       <DataTableStackView<CloudSearchHit, SearchColumn>
+        exportEnabled={!privateSearch}
         focused={focused && activeField === null && !typePickerOpen}
         detailOpen={!!openHit}
         onBack={closeDetail}

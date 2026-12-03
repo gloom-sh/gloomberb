@@ -13,6 +13,7 @@ import { formatFilingDate, formatShortDate } from "../../../utils/datetime-forma
 
 export const RESEARCH_SEARCH_PANE_ID = "research-search";
 export const RESEARCH_SEARCH_TEMPLATE_ID = "research-search-pane";
+export const PRIVATE_RESEARCH_SEARCH_PANE_ID = "team-research-search";
 const RESEARCH_SEARCH_PAGE_SIZE = 40;
 
 /** One pane per query, so two searches can sit side by side. */

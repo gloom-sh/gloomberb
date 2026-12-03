@@ -1,5 +1,6 @@
 import type { DesktopPaneShotRenderedRow } from "../desktop-pane-shot";
-import { cliStyles, cliTerminalWidth, renderSection, renderTable, wrapText } from "../../utils/cli-output";
+import { cliStyles, cliTerminalWidth, renderCliText, renderSection, renderTable, wrapText } from "../../utils/cli-output";
+import { withoutControlCharacters } from "../../utils/untrusted-text";
 import { formatUtcTime, parseReportTime } from "../../utils/utc-time";
 import type { MarketContext } from "../types";
 import type { PaneFunctionReport } from "./report";
@@ -453,8 +454,6 @@ async function buildDomPaneReportFromRender(
   // The figures beside a table say what it is read with (OMON's ATM IV, DES Ownership's Period): the report keeps them.
   const figures = hasStructuredRows ? renderedFigures(result.render, notices) : [];
   const figureLines = figures.map((figure) => `${figure.label}: ${figure.value}`);
-  const textLines = [renderedReportHeading(resolved.label, headingSymbols, result.render.semanticUi ?? []), "", ...notices, ...(notices.length > 0 ? [""] : []),
-    ...figureLines.flatMap((line) => wrapText(line, proseWidth())), ...(figureLines.length > 0 ? [""] : [])];
   // A wall in place of the whole pane: nothing was read, so the report says
   // what is locked and how to reach it, and cites no source.
   const gate = !hasStructuredRows ? result.render.accessGate ?? null : null;
@@ -470,22 +469,27 @@ async function buildDomPaneReportFromRender(
     : null;
   const locked = gate === "sign-in" || lockNote ? gate : null;
   const lockReason = lockNote ? lockNoteReason(lockNote) : null;
-  if (hasStructuredRows) {
-    textLines.push(...renderDomTables(domTables(tables, selected, true)));
-  } else if (lockNote) {
-    textLines.push(...lockNoteLines(lockNote));
-  } else if (gate !== "sign-in" && result.render.emptyStateText?.length) {
-    // A pane with nothing but its empty state says that, not its filters' labels (`No trials match ZZQX.`).
-    textLines.push(...result.render.emptyStateText.flatMap((line) => wrapText(line, proseWidth())));
-  } else if (result.render.visibleText) {
-    // The wall's own words, not the title and tab rows drawn above it, which the heading names.
-    textLines.push(...(gate === "sign-in"
-      ? [signInWallText(result.render.signInWallText ?? result.render.visibleText, result.render.signInGate)]
-      : proseLines(result.render, resolved.label)));
-  } else {
-    textLines.push(failureReason ?? "No rendered values were available.");
-  }
-  if (failureReason && rows.length > 0) textLines.push("", failureReason);
+  const text = renderCliText(() => {
+    const lines = [renderedReportHeading(resolved.label, headingSymbols, result.render.semanticUi ?? []), "", ...notices, ...(notices.length > 0 ? [""] : []),
+      ...figureLines.flatMap((line) => wrapText(line, proseWidth())), ...(figureLines.length > 0 ? [""] : [])];
+    if (hasStructuredRows) {
+      lines.push(...renderDomTables(domTables(tables, selected, true)));
+    } else if (lockNote) {
+      lines.push(...lockNoteLines(lockNote));
+    } else if (gate !== "sign-in" && result.render.emptyStateText?.length) {
+      // A pane with nothing but its empty state says that, not its filters' labels (`No trials match ZZQX.`).
+      lines.push(...result.render.emptyStateText.flatMap((line) => wrapText(line, proseWidth())));
+    } else if (result.render.visibleText) {
+      // The wall's own words, not the title and tab rows drawn above it, which the heading names.
+      lines.push(...(gate === "sign-in"
+        ? [signInWallText(result.render.signInWallText ?? result.render.visibleText, result.render.signInGate)]
+        : proseLines(result.render, resolved.label)));
+    } else {
+      lines.push(failureReason ?? "No rendered values were available.");
+    }
+    if (failureReason && rows.length > 0) lines.push("", failureReason);
+    return lines.join("\n").trimEnd();
+  });
   // A pane that knows its feed dates the report; the footer and cell times fill in the rest.
   const declared = { ...declaredReportFreshness(resolved), ...renderedReportFreshness(result.render.semanticUi ?? []) };
   const derived = deriveRenderedFreshness(declared, {
@@ -526,7 +530,7 @@ async function buildDomPaneReportFromRender(
       ...(notices.length > 0 || figures.length > 0 ? { metadata: { ...rendered.facts, ...notices.length > 0 ? { notices } : {}, ...figures.length > 0 ? { figures } : {} } } : {}),
       ...(locked ? { locked } : { freshness }),
     },
-    text: textLines.join("\n").trimEnd(),
+    text,
     tables: domReportTables(
       domTables(tables, selected),
       resolved.label,
@@ -550,7 +554,7 @@ export function appendDomReportFooter(
     text,
     "",
     ...fit(domReportNote(view)),
-    ...(freshness ? fit(formatFreshnessLine(freshness)).map((line) => cliStyles.muted(line)) : []),
+    ...(freshness ? fit(withoutControlCharacters(formatFreshnessLine(freshness))).map((line) => cliStyles.muted(line)) : []),
   ].join("\n");
 }
 
@@ -611,7 +615,7 @@ function emptyDomReport(
       ...(freshness ? { freshness } : {}),
       ...(locked ? { locked } : {}),
     },
-    text: [resolved.label, "", ...textLines].join("\n").trimEnd(),
+    text: withoutControlCharacters([resolved.label, "", ...textLines].join("\n")).trimEnd(),
     tables: { tables: [], footer: reportFooterLines({ ...(freshness ? { freshness } : {}), incomplete: reason }) },
   };
 }

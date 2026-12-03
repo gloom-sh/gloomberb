@@ -353,6 +353,8 @@ export default {
 
 `stateId` moves nothing: it is the namespace the plugin's `configState`, `resume` state, persistence, and `usePluginPaneState` keys are read and written under, and it defaults to `id`. Everything else (the toggle, seeding, the marketplace) keys off `id`.
 
+Both `id` and `stateId` start with an ASCII letter or digit and use at most 120 ASCII letters, digits, periods, underscores, or hyphens. Namespaces used for first-party team settings are reserved.
+
 ### Plugins with a native half
 
 The terminal imports a plugin straight into Bun, so `node:net`, `node:dns`, and

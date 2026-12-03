@@ -2,9 +2,10 @@ import { useMemo } from "react";
 import type { PaneFooterSegment } from "../../../../../components";
 import { delayedFooterSegment } from "../../../../../components/layout/pane/footer/model";
 import type { NewsAccess } from "../../../../../news/types";
+import type { CloudAltLocalNewsPayload } from "../../../../../api-client/altdata";
 import { tf } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
-import { useCloudAccessFooter } from "../../../shared/cloud-upgrade";
+import { CLOUD_PLAN_KEY, useCloudAccessFooter, useCloudUpgradeAction } from "../../../shared/cloud-upgrade";
 import { cloudNewsFreshness, cloudPlanRealtimeAccess } from "../../../shared/report-freshness";
 import { apiClient } from "../../../../../api-client";
 import { CLOUD_NEWS_DELAY_HOURS } from "../../../../../api-client/plan-access";
@@ -34,6 +35,7 @@ interface UseNewsArticleFooterOptions {
   onPopOut?: () => void;
   /** Which news the list on screen is, from the service's answer; null or absent when it did not say. */
   feedAccess?: NewsAccess | null;
+  regionalAccess?: Pick<CloudAltLocalNewsPayload, "pro" | "locked"> | null;
 }
 
 /**
@@ -56,10 +58,13 @@ export function useNewsArticleFooter({
   error,
   onPopOut,
   feedAccess = null,
+  regionalAccess,
 }: UseNewsArticleFooterOptions) {
   const language = useAppLanguage();
   const delayLabel = tf("{count}h", { count: CLOUD_NEWS_DELAY_HOURS });
-  const realtime = newsFeedRealtime(feedAccess);
+  const realtime = regionalAccess === undefined ? newsFeedRealtime(feedAccess) : null;
+  const preview = regionalAccess && !regionalAccess.pro && regionalAccess.locked > 0;
+  const openPro = useCloudUpgradeAction("regional-news-footer");
   const { access, hint: upgradeHint, segment } = useCloudAccessFooter({
     delayLabel,
     focused,
@@ -88,7 +93,12 @@ export function useNewsArticleFooter({
     }
     return segment ? [segment] : [];
   }, [access.hasLiveAccess, access.isTrialActive, delayLabel, feedAccess, language, realtime, segment, storyPastDelay]);
-  const footerInfo = useMemo(() => [...accessInfo, ...(info ?? [])], [accessInfo, info]);
+  const footerInfo = useMemo<PaneFooterSegment[]>(() => [...accessInfo, ...(preview ? [{
+    id: "news-preview",
+    parts: [{ text: tf("{count} more with Pro", { count: regionalAccess.locked }), tone: "warning" as const }],
+    onPress: openPro,
+    ...(access.isTrialActive ? {} : { shortcut: CLOUD_PLAN_KEY, label: "Upgrade to Pro" }),
+  }] : []), ...(info ?? [])], [access.isTrialActive, accessInfo, info, openPro, preview, regionalAccess]);
 
   // The story's header names its source, so the footer keeps to the link.
   usePaneStatusLinkFooter({

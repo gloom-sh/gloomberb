@@ -1,10 +1,12 @@
 import { MISSING_VALUE } from "../utils/format";
+import { withoutControlCharacters } from "../utils/untrusted-text";
 import type { CliGlobalOptions } from "./options";
 import {
   cliPlainEnabled,
   cliStyles,
   cliText,
   cliTerminalWidth,
+  renderCliText,
   renderForFile,
   renderStats,
   renderTable,
@@ -96,6 +98,8 @@ export interface CliResultColumn<Row = Record<string, unknown>> extends CliTable
 
 export interface CliResultRenderOptions<T = unknown, Row = Record<string, unknown>> {
   text?: (data: T) => string;
+  /** Finished CLI text, with data already cleaned before it was styled. */
+  renderedText?: string;
   columns?: CliResultColumn<Row>[];
   /** Columns for text mode only. CSV and the JSON envelope keep `columns`, or the data keys without them. */
   textColumns?: CliResultColumn<Row>[];
@@ -293,7 +297,7 @@ function formatTextValue(
   if (typeof value === "number") return isTimeValue(key, value) ? formatUtcTime(value) : formatTextNumber(value);
   if (typeof value === "string") {
     // A date and time without a zone stays as the source wrote it: its zone is unknown.
-    return isZonedIsoDateTime(value) ? formatUtcTime(value) : value;
+    return isZonedIsoDateTime(value) ? formatUtcTime(value) : withoutControlCharacters(value);
   }
   if (Array.isArray(value)) {
     if (value.length === 0) return context === "record" ? cliStyles.muted("none") : "";
@@ -579,9 +583,11 @@ export function serializeCliResult<T, Row extends Record<string, unknown> = Reco
     };
     return JSON.stringify(envelope, exportJsonValue, 2);
   }
-  const body = serializeCliRows(rest, options, renderOptions, cited);
-  if (options.format !== "text" || !freshness) return body;
-  return body ? `${body}\n\n${cliFreshnessFooter(freshness)}` : cliFreshnessFooter(freshness);
+  if (options.format !== "text") return serializeCliRows(rest, options, renderOptions, cited);
+  const body = renderCliText(renderOptions.renderedText ?? (() => serializeCliRows(rest, options, renderOptions, cited)));
+  if (!freshness) return body;
+  const footer = renderCliText(() => cliFreshnessFooter(freshness));
+  return body ? `${body}\n\n${footer}` : footer;
 }
 
 function serializeCliRows<T, Row extends Record<string, unknown>>(
@@ -758,7 +764,8 @@ export function printCliResult<T, Row extends Record<string, unknown> = Record<s
   if (options.quiet && options.format === "text") return;
   result = withUnreachedSavedCopyWarning(result);
   // JSON keeps the router's own words; everything else is for a person, so a "Not a ticker" gets its hint.
-  const hinted = (text: string) => options.format === "json" ? text : withSearchHints(text, args, isFredSeries);
+  const displayArgs = options.format === "text" ? args.map(withoutControlCharacters) : args;
+  const hinted = (text: string) => options.format === "json" ? text : withSearchHints(text, displayArgs, isFredSeries);
   // A CSV's status cell is where its row says why, so it gets the hint the warning line has: a cell ends in a comma,
   // which the text's sentence search does not take for the sentence's end.
   const cells = options.format === "csv" ? withHintedCells(result, hinted) : result;
@@ -776,18 +783,18 @@ export function printCliResult<T, Row extends Record<string, unknown> = Record<s
   if (toFile) fileExport.push(output);
   // Bun's console writer can truncate a large pipe write after stdout has been
   // initialized. The stream queues the remaining bytes until the reader drains.
-  else if (output && !process.stdout.write(`${output}\n`)) {
+  else if (output && !process.stdout.write(`${options.format === "text" ? cliText(output) : output}\n`)) {
     stdoutWritten = new Promise((resolve) => process.stdout.once("drain", () => resolve()));
   }
   if (options.format !== "json" && !options.quiet) {
     // Each wraps to a narrow --width, as a note does.
     for (const warning of result.warnings ?? []) {
-      console.error(wrapToTerminal(`${cliStyles.warning("warning:")} ${hinted(cliText(warning))}`));
+      console.error(wrapToTerminal(`${cliStyles.warning("warning:")} ${withoutControlCharacters(hinted(warning))}`));
     }
   }
-  if (!options.quiet) for (const line of footer) console.error(cliText(line));
+  if (!options.quiet) for (const line of footer) console.error(withoutControlCharacters(line));
   if (options.format === "ndjson" && !options.quiet) {
-    for (const note of exportNdjsonNotes(result, options, renderOptions)) console.error(cliText(`note: ${note}`));
+    for (const note of exportNdjsonNotes(result, options, renderOptions)) console.error(withoutControlCharacters(`note: ${note}`));
   }
 }
 
@@ -806,5 +813,6 @@ export function serializeCliError(error: CliErrorObject, options: CliGlobalOptio
   if (options.format === "json" || options.format === "ndjson") {
     return JSON.stringify({ ok: false, error }, exportJsonValue, options.format === "json" ? 2 : 0);
   }
-  return error.details == null ? error.message : `${error.message}\n${String(error.details)}`;
+  const text = error.details == null ? error.message : `${error.message}\n${String(error.details)}`;
+  return options.format === "text" ? withoutControlCharacters(text) : text;
 }

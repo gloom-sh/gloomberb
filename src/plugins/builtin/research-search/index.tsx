@@ -4,6 +4,7 @@ import { attachResearchSearchPersistence, resetResearchSearchPersistence } from 
 import { resetDocumentFocusRequests } from "./focus-handoff";
 import {
   researchSearchInstanceId,
+  PRIVATE_RESEARCH_SEARCH_PANE_ID,
   RESEARCH_SEARCH_PANE_ID,
   RESEARCH_SEARCH_TEMPLATE_ID,
 } from "./model";
@@ -42,6 +43,8 @@ export const researchSearchPlugin: GloomPlugin = {
       name: "Research Search",
       icon: "RS",
       shareItem: { open: true },
+      identitySettings: ["teamSearch"],
+      personalData: ({ settings }) => settings.teamSearch === true ? "personal" : null,
       get component(): typeof import("./pane").ResearchSearchPane { const { ResearchSearchPane } = require("./pane"); return ResearchSearchPane; },
       defaultPosition: "right",
       defaultMode: "floating",
@@ -76,6 +79,9 @@ export const researchSearchPlugin: GloomPlugin = {
         argOptional: true,
       },
       createInstance(_context, options) {
+        if (options?.values?.teamSearch === "true") {
+          return { instanceId: PRIVATE_RESEARCH_SEARCH_PANE_ID, title: "Research Search", placement: "floating", settings: { teamSearch: true } };
+        }
         const query = queryFromOptions(options);
         return {
           instanceId: researchSearchInstanceId(query),

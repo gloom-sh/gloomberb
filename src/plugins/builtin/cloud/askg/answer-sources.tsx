@@ -6,6 +6,7 @@ import {
 } from "../../../../components/ui";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Text, useUiCapabilities } from "../../../../ui";
+import { artifactUrlDestination } from "./artifacts";
 import type { ASKGArtifactCitation } from "./protocol";
 import { formatSourceCommand, type ASKGAnswerSource } from "./sources";
 import { describeToolRow, type ToolDisplayContext } from "./tool-display";
@@ -26,7 +27,8 @@ function answerSourceChip(
     return { title: formatSourceCommand(source.target.command), detail: source.target.label, icon };
   }
   if (citation) {
-    const detailParts = [citation.source, citation.date ? citation.date.slice(0, 10) : null].filter(Boolean);
+    const destination = artifactUrlDestination(citation.url);
+    const detailParts = [destination?.hostname ?? citation.source, citation.date ? citation.date.slice(0, 10) : null].filter(Boolean);
     return {
       title: citation.title.length > 48 ? `${citation.title.slice(0, 47)}…` : citation.title,
       detail: detailParts.join(" · ") || "Source",
@@ -80,10 +82,11 @@ export function AnswerSources({
   for (const item of citations ?? []) citationByRef.set(item.index, item);
   const chips = sources.map((source, index) => {
     const citation = source.ref !== null ? citationByRef.get(source.ref) : undefined;
+    const destination = artifactUrlDestination(citation?.url);
     const open = source.target.kind === "pane"
       ? () => onOpen(source)
-      : citation?.url
-        ? () => openUrl(citation.url!)
+      : destination
+        ? () => openUrl(destination.url)
         : undefined;
     return {
       key: `${source.ref ?? "read"}:${index}`,
@@ -91,8 +94,8 @@ export function AnswerSources({
       open,
       linkKey: source.target.kind === "pane"
         ? `source:${formatSourceCommand(source.target.command)}`
-        : citation?.url
-          ? `source-url:${citation.index}`
+        : destination
+          ? `source-url:${source.ref}`
           : "source:none",
     };
   });

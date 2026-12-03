@@ -83,7 +83,7 @@ import { logFailure } from "../../../../utils/log-failure";
 import { useRowNotes } from "../../../../components/ui/row-notes";
 import { wrapTextLines } from "../../../../utils/text-wrap";
 import {
-  TEAM_NAMES_PLUGIN_ID,
+  TEAM_NAMES_STATE_KEY,
   draftFromTeamName,
   emptyTeamNameDraft,
   parseTeamPrivateName,
@@ -94,11 +94,15 @@ import {
   type TeamNameDraft,
   type TeamPrivateName,
 } from "../../../../team/names";
+import { firstPartyTeamStorageId } from "../../../../team/state-keys";
 import { formatTickerListInput } from "../../../../tickers/list";
-import { RESEARCH_SEARCH_TEMPLATE_ID } from "../../research-search/model";
+import { openPrivateResearchSearch } from "../../research-search/focus-handoff";
 import { openThesisPane } from "../thesis/pane-request";
 
 type Message = { tone: "info" | "success" | "error"; text: string } | null;
+
+const TEAM_NAMES_STORAGE_ID = firstPartyTeamStorageId(TEAM_NAMES_STATE_KEY);
+const TEAM_BRIEF_STORAGE_ID = firstPartyTeamStorageId("team:brief");
 
 /**
  * What the last action on one row (a member, an invitation, a link, a
@@ -328,7 +332,7 @@ function useTeamNames(teamId: string | null, active: boolean) {
     setState((previous) => (previous.teamId === teamId
       ? { ...previous, loading: true, error: null }
       : { teamId, names: [], loading: true, error: null }));
-    apiClient.listTeamPluginState(teamId, TEAM_NAMES_PLUGIN_ID).then((entries) => {
+    apiClient.listTeamPluginState(teamId, TEAM_NAMES_STORAGE_ID).then((entries) => {
       if (generation.current !== current) return;
       const names = entries
         .map((entry) => parseTeamPrivateName(entry.key, entry.value))
@@ -349,7 +353,7 @@ function useTeamNames(teamId: string | null, active: boolean) {
     return apiClient.subscribeCloudEvent("plugin-state.updated", (data) => {
       const event = data as TeamPluginStateEvent | null;
       if (!event || event.teamId !== teamId) return;
-      if (("state" in event ? event.state.pluginId : event.pluginId) === TEAM_NAMES_PLUGIN_ID) reload();
+      if (("state" in event ? event.state.pluginId : event.pluginId) === TEAM_NAMES_STORAGE_ID) reload();
     });
   }, [active, reload, teamId]);
 
@@ -360,7 +364,6 @@ function useTeamNames(teamId: string | null, active: boolean) {
   return { names: state.teamId === teamId ? state : EMPTY_NAMES, setNames };
 }
 
-const TEAM_BRIEF_PLUGIN_ID = "team-brief";
 const TEAM_BRIEF_SETTINGS_KEY = "settings";
 /** The hour a brief is first set to, in the time zone of whoever turns it on. */
 const TEAM_BRIEF_HOUR = 8;
@@ -383,7 +386,7 @@ function useTeamBrief(teamId: string | null, active: boolean) {
   useEffect(() => {
     if (!active || !teamId) return;
     let stale = false;
-    apiClient.getTeamPluginState(teamId, TEAM_BRIEF_PLUGIN_ID, TEAM_BRIEF_SETTINGS_KEY).then((entry) => {
+    apiClient.getTeamPluginState(teamId, TEAM_BRIEF_STORAGE_ID, TEAM_BRIEF_SETTINGS_KEY).then((entry) => {
       if (!stale) setState({ teamId, brief: parseBriefSetting(entry?.value) ?? defaultBriefSetting() });
     }).catch(logFailure("cloud.team.pane", "Morning brief setting request failed"));
     return () => {
@@ -784,7 +787,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     const value = teamNameValue(nameDraft);
     const key = nameDraft.key ?? teamNameKey(value.name, teamNames.names.map((entry) => entry.key));
     runForm("name", async () => {
-      await apiClient.putTeamPluginState(team.id, TEAM_NAMES_PLUGIN_ID, key, value);
+      await apiClient.putTeamPluginState(team.id, TEAM_NAMES_STORAGE_ID, key, value);
       setNames((names) => [...names.filter((entry) => entry.key !== key), { key, ...value }]);
       setNameDraft(emptyTeamNameDraft());
     }).catch(logFailure("cloud.team.pane", "Save a private name failed"));
@@ -794,7 +797,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     if (!team || !brief) return;
     const next = { ...brief, enabled };
     runForm("brief", async () => {
-      await apiClient.putTeamPluginState(team.id, TEAM_BRIEF_PLUGIN_ID, TEAM_BRIEF_SETTINGS_KEY, next);
+      await apiClient.putTeamPluginState(team.id, TEAM_BRIEF_STORAGE_ID, TEAM_BRIEF_SETTINGS_KEY, next);
       setBrief(next);
     }).catch(logFailure("cloud.team.pane", "Change the morning brief failed"));
   }, [brief, runForm, setBrief, team]);
@@ -1070,7 +1073,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
                 }}
                 onSave={saveName}
                 onCancelEdit={() => setNameDraft(emptyTeamNameDraft())}
-                onSearch={(name) => createPaneFromTemplate(RESEARCH_SEARCH_TEMPLATE_ID, { arg: name.name })}
+                onSearch={(name) => openPrivateResearchSearch(createPaneFromTemplate, name.name)}
                 onComps={(name) => createPaneFromTemplate("relative-valuation-pane", { symbols: name.comps, arg: formatTickerListInput(name.comps) })}
                 onEdit={(name) => {
                   setNameDraft(draftFromTeamName(name));
@@ -1078,7 +1081,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
                 }}
                 onRemove={(name) => {
                   runRow(`name:${name.key}`, { row: `name:${name.key}`, verb: "Removing…", failure: "Remove failed" }, async () => {
-                    await apiClient.deleteTeamPluginState(team.id, TEAM_NAMES_PLUGIN_ID, name.key);
+                    await apiClient.deleteTeamPluginState(team.id, TEAM_NAMES_STORAGE_ID, name.key);
                     setNames((names) => names.filter((entry) => entry.key !== name.key));
                     if (nameDraft.key === name.key) setNameDraft(emptyTeamNameDraft());
                     return { tone: "info", text: `Removed ${name.name}.` };

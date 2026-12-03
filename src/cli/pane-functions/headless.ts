@@ -26,7 +26,7 @@ import type {
   HeadlessSeriesResult,
   HeadlessSnapshotResult,
 } from "../../types/plugin";
-import { cliPlainEnabled, cliStyles, renderSection, renderStats, renderTable, wrapToTerminal } from "../../utils/cli-output";
+import { cliPlainEnabled, cliStyles, renderCliText, renderSection, renderStats, renderTable, wrapToTerminal } from "../../utils/cli-output";
 import { humanizeCliKey } from "../result";
 import {
   exportEntriesTable,
@@ -1347,7 +1347,7 @@ export async function buildHeadlessFunctionReport(
       ...serialized,
       freshness,
     },
-    text: renderHeadlessPaneText(
+    text: renderCliText(() => renderHeadlessPaneText(
       loaded.definition,
       loaded.result,
       loaded.args,
@@ -1355,7 +1355,7 @@ export async function buildHeadlessFunctionReport(
       freshness,
       resolved.token,
       resolved.rowWindow != null,
-    ),
+    )),
     tables: headlessReportTables(
       loaded.definition,
       loaded.result,

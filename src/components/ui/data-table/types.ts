@@ -421,6 +421,7 @@ export interface DataTableProps<
   freezeFirstColumn?: boolean;
   /** Append export-only source records after the displayed table. */
   getExportMetadata?: () => readonly (readonly unknown[])[];
+  exportEnabled?: boolean;
   /** What the table is of, which names its exported file (`Asia shock-2026-…csv`) in place of the pane's title. */
   exportName?: string;
   /**

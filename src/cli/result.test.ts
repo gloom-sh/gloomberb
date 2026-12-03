@@ -5,7 +5,8 @@ import { printCliError } from "./errors";
 import { reportFailure } from "./pane-functions";
 import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
-import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
+import { cliStyles, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
+import { withoutControlCharacters } from "../utils/untrusted-text";
 import type { CliGlobalOptions } from "./options";
 import { captureStatusLine, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
@@ -177,6 +178,24 @@ const baseOptions: CliGlobalOptions = {
 };
 
 describe("serializeCliResult", () => {
+  test("printable text drops control characters without changing structured data", () => {
+    const headline = "Sample\u0000\u0007\u0084 story";
+    const heading = "Daily\u000b report";
+    const result = { data: [{ headline }] };
+    const text = serializeCliResult(result, baseOptions, { heading, details: () => "First\n\tsecond\u009f\u007f" });
+    expect(text).toContain("Daily report");
+    expect(text).toContain("Sample story");
+    expect(text).toContain("First\n\tsecond");
+    expect(text).not.toMatch(/[\u0000-\u0008\u000b-\u001a\u001c-\u001f\u007f-\u009f]/);
+    const json = serializeCliResult(result, { ...baseOptions, format: "json" });
+    expect(JSON.parse(json).data).toEqual([{ headline }]);
+    for (const format of ["csv", "ndjson"] as const) {
+      expect(serializeCliResult(result, { ...baseOptions, format })).toContain("\u0084");
+    }
+    expect(serializeCliError({ code: "sample", message: "Try\u0007 again", details: "Line\n\tnote\u0084" }, baseOptions))
+      .toBe("Try again\nLine\n\tnote");
+  });
+
   test("--limit keeps the first rows and says when they are a series' oldest; --tail keeps the newest in printed order", () => {
     const ascending = [{ date: "2026-10-05" }, { date: "2026-10-06" }, { date: "2026-10-07" }, { date: "2026-10-08" }];
     const descending = [...ascending].reverse();
@@ -850,23 +869,24 @@ test("plain output words the arrows of its tables and nothing else: a note, an a
   }
 });
 
-test("a warning, an export note and a command's own text print without the terminal commands in them, and keep their colours", async () => {
-  const hostile = "late\u001b]0;renamed\u0007 data\u001b[2J\u009b31m.";
-  const clean = "late]0;renamed data[2J31m.";
+test("command-owned text keeps its colours while warnings and export notes drop controls", async () => {
+  const content = "Late\u0007 data\u0084.";
+  const clean = "Late data.";
   setCliColorEnabledOverride(true);
   try {
+    const ownText = `${withoutControlCharacters(content)} \u001b[31mSample\u001b[0m ${cliStyles.danger("Review")}`;
     const text = await captureConsole(() => printCliResult(
-      { data: { text: `${hostile} \u001b[31mred\u001b[0m` }, warnings: [hostile] },
+      { data: { text: content }, warnings: [content] },
       baseOptions,
-      { text: (data) => data.text },
+      { renderedText: ownText },
     ));
-    expect(text.stdout).toBe(`${clean} \u001b[31mred\u001b[0m`);
+    expect(text.stdout).toBe(`${clean} \u001b[31mSample\u001b[0m \u001b[31mReview\u001b[0m`);
     expect(text.stderr).toBe(`\u001b[33mwarning:\u001b[0m ${clean}`);
 
     const csv = await captureConsole(() => printCliResult(
-      { data: [], warnings: [hostile] },
+      { data: [], warnings: [content] },
       { ...baseOptions, format: "csv" },
-      { tables: { tables: [{ title: "A", columns: ["x"], rows: [[1]] }], footer: [`note: ${hostile}`] } },
+      { tables: { tables: [{ title: "A", columns: ["x"], rows: [[1]] }], footer: [`note: ${content}`] } },
     ));
     expect(csv.stderr.split("\n")).toEqual([`\u001b[33mwarning:\u001b[0m ${clean}`, `note: ${clean}`]);
     expect(csv.stdout).toBe(`x,export_notes\n1,note: ${clean} | warning: ${clean}`);

@@ -19,6 +19,7 @@ import { quoteBlockStyle, terminalAccentTint } from "../../../../components/ui/q
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Span, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import type { ASKGTurnArtifacts } from "./model";
+import { artifactUrlDestination } from "./artifacts";
 import type {
   ASKGArtifactChart,
   ASKGArtifactExcerptItem,
@@ -295,6 +296,7 @@ function ArtifactExcerptCard({
     ? `${item.excerpt.slice(0, COLLAPSED_EXCERPT_CHARS)}...`
     : item.excerpt;
   const dayText = item.date ? item.date.slice(0, 10) : null;
+  const destination = artifactUrlDestination(item.url);
 
   return (
     <Box
@@ -322,12 +324,12 @@ function ArtifactExcerptCard({
         </Box>
         <Box flexDirection="row" alignItems="center" gap={2}>
           {dayText ? <Text fg={colors.textMuted}>{dayText}</Text> : null}
-          {item.url ? (
+          {destination ? (
             <Button
-              label="Source"
+              label={destination.hostname}
               variant="ghost"
               compact
-              onPress={() => openUrl(item.url!)}
+              onPress={() => openUrl(destination.url)}
             />
           ) : null}
         </Box>

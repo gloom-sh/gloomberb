@@ -1,4 +1,5 @@
 import type { PluginTeamState, PluginTeamStateEntry } from "../types/plugin";
+import { assertPluginStateId } from "../team/state-keys";
 
 /**
  * What the cloud plugin installs so any plugin's `ctx.teamState` reaches the
@@ -43,6 +44,7 @@ function requireTeam(teamId: string | undefined): string {
 }
 
 export function createPluginTeamState(pluginId: string): PluginTeamState {
+  assertPluginStateId(pluginId);
   return {
     activeTeamId: () => host?.activeTeamId() ?? null,
     async get(key, options) {

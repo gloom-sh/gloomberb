@@ -22,12 +22,17 @@ import type { CloudSessionMoverItem } from "../../api-client/market-movers";
 import { dataTableDisplayColumns } from "../../components/ui/data-table/display-columns";
 import { paneSchemas } from "../../plugins/builtin/chart-composer/headless-schema";
 import { createDefaultConfig } from "../../types/config";
+import { createTestCliContext } from "../../test-support/cli-context";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import type { HeadlessPaneDefinition, PaneDef, PaneTemplateDef } from "../../types/plugin";
 import type { MarketContext } from "../types";
 import { buildPaneCatalogEntries, findFunctionCode, type PaneFunctionCatalog } from "./catalog";
 import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
+import { runPaneFunction } from "./index";
+import { serializeCliResult } from "../result";
+import type { CliGlobalOptions } from "../options";
+import { setCliColorEnabledOverride, setCliPlainOverride } from "../../utils/cli-output";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { assessPaneScreenshot } from "./screenshot-assessment";
 import { deriveHeadlessFreshness } from "./freshness";
@@ -229,6 +234,41 @@ test("--limit and --tail pick the report's rows of a function with no such optio
   // A capture draws the pane, which lists every row: it still refuses an option the pane does not draw.
   await expect(resolvePaneFunction(catalog, context, parsePaneFunctionArgs(["CRV"], { limit: 3 }), { strictHeadlessOptions: true, command: "shot" }))
     .rejects.toThrow("CRV does not support --limit");
+});
+
+test("a finished fn report keeps its styles and prints external values as text", async () => {
+  const sample = "Sample\u001b[35m name\u0084";
+  const curve: HeadlessPaneDefinition<"bundle"> = {
+    shape: "bundle", argument: { kind: "none" }, options: [],
+    load: () => ({ sections: [{ title: "Contracts", rows: [{ name: sample }] }, { title: "Terms", entries: [{ label: "Unit", value: sample }] }] }),
+  };
+  const printReport = async (format: CliGlobalOptions["format"]) => {
+    const cli = createTestCliContext({ config: context.config, dataProvider: createTestDataProvider(),
+      persistence: { close: () => {}, pluginState: { get: () => null } } }, { format });
+    cli.context.plugins = [{ id: "sample-cli", name: "Sample CLI", version: "0.0.0", panes: [pane("curve")],
+      paneTemplates: [template("SAMPLECLI", "curve", curve)] }];
+    await runPaneFunction(["SAMPLECLI"], cli.context);
+    const { result, options } = cli.printed[0]!;
+    return serializeCliResult(result, cli.context.cliOptions, options);
+  };
+  setCliColorEnabledOverride(true);
+  setCliPlainOverride(false);
+  try {
+    const text = await printReport("text");
+    expect(text).toContain("\u001b[1;33mContracts\u001b[0m");
+    expect(text).toContain("\u001b[1mName\u001b[0m");
+    expect(text).toMatch(/\u001b\[90mUnit *\u001b\[0m +Sample\[35m name/);
+    expect(text.match(/Sample\[35m name/g)).toHaveLength(2);
+    expect(text).not.toMatch(/\u001b\[35m|\u0084/);
+
+    const json = await printReport("json");
+    expect(JSON.parse(json).data.sections[0].rows[0].name).toBe(sample);
+    expect(await printReport("csv")).toContain(sample);
+    expect(await printReport("ndjson")).toContain(JSON.stringify(sample));
+  } finally {
+    setCliColorEnabledOverride(null);
+    setCliPlainOverride(null);
+  }
 });
 
 test("a pair option reads the words after its flag, and a refused option is named as it was typed", async () => {

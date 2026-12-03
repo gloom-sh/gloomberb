@@ -5,6 +5,10 @@ import type { DockLayoutNode, LayoutConfig } from "../types/config";
 import { buildAskGloomPaneAttachment } from "../ask-gloom/pane-context";
 import { buildDockStack } from "../layout/pane-manager/dock-stack";
 import { layoutContentFingerprint } from "../layout-marketplace/cloud";
+import { findReusablePaneInstance } from "../components/command-bar/workflow/pane-reuse";
+import { attachPane, attachedPaneContext } from "../plugins/builtin/cloud/askg/pane-attachment";
+import { openPrivateResearchSearch, takePrivateResearchQuery } from "../plugins/builtin/research-search/focus-handoff";
+import { researchSearchPlugin } from "../plugins/builtin/research-search";
 import { paneWithoutHomeArea } from "../plugins/builtin/world-venue-map/place";
 import type { PluginRegistry } from "../plugins/registry";
 import { createInitialState } from "../state/app/context";
@@ -328,6 +332,36 @@ describe("layout marketplace payloads", () => {
     const stateFails = attach({ scope: "list:family", window: "week" }, { ...def, portableShare: { ...portableShare, prepareState: failing } });
     expect(stateFails.args).toEqual({ layer: "rail" });
     expect(stateFails.title).toBe("Names");
+  });
+
+  test("a team search keeps its query out of the pane definition, shares, and default Ask Gloom context", async () => {
+    const def = researchSearchPlugin.panes![0]!;
+    const template = researchSearchPlugin.paneTemplates![0]!;
+    const templates = new Map([[template.id, template]]);
+    const query = "Sample orchard";
+    const calls: Array<Parameters<NonNullable<typeof template.createInstance>>> = [];
+    openPrivateResearchSearch((_id, options) => { calls.push([{} as never, options]); }, query);
+    expect(takePrivateResearchQuery()).toBe(query);
+    expect(takePrivateResearchQuery()).toBeNull();
+    expect(calls).toHaveLength(1);
+    expect(JSON.stringify(calls)).not.toContain(query);
+    const spec = (await template.createInstance!(...calls[0]!))!;
+    const ordinary = { ...spec, instanceId: "ordinary-search", settings: { query: "Sample market" } };
+    const binding = { kind: "none" } as const;
+    expect(findReusablePaneInstance([{ ...ordinary, paneId: def.id, binding }], template, templates, spec, { paneDef: def })).toBeNull();
+    const instance = { ...spec, instanceId: spec.instanceId!, paneId: def.id, binding };
+    const config = createDefaultConfig("/gloom");
+    config.layout = { ...config.layout, instances: [instance] };
+    const registry = {
+      paneTemplates: templates, brokers: new Map(), getPanePluginId: () => def.id, getBrokerPluginId: () => null,
+    } as unknown as PluginRegistry;
+    const attached = attachPane(buildAskGloomPaneAttachment({
+      registry, pane: { instance, def }, state: createInitialState(config), layout: config.layout,
+      title: instance.title!, visibleText: `Search: ${query}`,
+    }));
+    expect(attached.consent).toBe("pending");
+    expect(JSON.stringify(attachedPaneContext(attached))).not.toContain(query);
+    expect(JSON.stringify(publishableMarketplacePane(instance, {}, new Map([[def.id, def]])))).not.toContain(query);
   });
 
   test("shares portable pane setup and state while redacting private data", () => {

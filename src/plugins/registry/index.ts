@@ -51,6 +51,7 @@ import { externalPluginIcon } from "../external-runtime";
 import { isReservedBuiltinPluginId } from "../ownership";
 import { createPluginPersistence } from "../plugin-persistence";
 import { createPluginTeamState } from "../team-state";
+import { assertPluginStateId } from "../../team/state-keys";
 import { withPluginRender, type PluginRuntimeAccess } from "../runtime";
 import { resolveRegistryContextMenuItems } from "./context-menu";
 import { RegistryContributions, requireContributionId, type PluginItems } from "./contributions";
@@ -689,6 +690,8 @@ export class PluginRegistry implements PluginRuntimeAccess {
   private registryLog = debugLog.createLogger("registry");
 
   async register(plugin: GloomPlugin): Promise<void> {
+    assertPluginStateId(plugin.id);
+    if (plugin.stateId !== undefined) assertPluginStateId(plugin.stateId);
     this.registryLog.info(`Registering plugin: ${plugin.id} v${plugin.version ?? "?"}`);
     if (isReservedBuiltinPluginId(plugin.id)) {
       throw new Error(`Plugin id is reserved by a built-in module: ${plugin.id}`);

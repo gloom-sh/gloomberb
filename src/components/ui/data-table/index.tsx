@@ -123,7 +123,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
   const reportedRowsRef = useRef<{ source: readonly unknown[]; rows: ReturnType<typeof reportedRows> } | null>(null);
 
   useEffect(() => {
-    if (!paneId || !renderer.saveTextFile) return;
+    if (!paneId || !renderer.saveTextFile || props.exportEnabled === false) return;
     return registerPaneTableExporter(paneId, (filename) => renderer.saveTextFile!({
       name: filename,
       text: propsRef.current.exportCsv?.() ?? createDataTableCsv({
@@ -132,7 +132,7 @@ export function DataTable<T, C extends DataTableColumn = DataTableColumn>(
       }),
       mimeType: "text/csv;charset=utf-8",
     }), () => propsRef.current.exportName);
-  }, [paneId, renderer]);
+  }, [paneId, props.exportEnabled, renderer]);
 
   const semanticNodeId = useRemoteUiNode({
     role: "table",

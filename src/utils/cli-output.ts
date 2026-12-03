@@ -231,9 +231,32 @@ function plainCell(cell: string, ascii: boolean): string {
   return ascii ? asciiText(plain) : plain;
 }
 
+let renderStyleTag: string | null = null;
+
+function sgr(code: string): string {
+  return `\x1b[${code}${renderStyleTag ? `;${renderStyleTag}` : ""}m`;
+}
+
+/** A string is finished CLI text; a callback renders raw values together with the CLI's styles. */
+export function renderCliText(render: string | (() => string)): string {
+  if (typeof render === "string") return cliText(colorEnabled() ? render : stripAnsi(render));
+  if (renderStyleTag) return render();
+  if (!colorEnabled()) return withoutControlCharacters(render());
+  const tag = Array.from(crypto.getRandomValues(new Uint32Array(4))).join(";");
+  renderStyleTag = tag;
+  try {
+    const tail = `;${tag}m`;
+    return render().split(ANSI_SPLIT).map((part) => ANSI_PREFIX.test(part) && part.endsWith(tail)
+      ? `${part.slice(0, -tail.length)}m`
+      : withoutControlCharacters(part)).join("");
+  } finally {
+    renderStyleTag = null;
+  }
+}
+
 function applyAnsi(text: string, code: string): string {
   if (!colorEnabled()) return text;
-  return `\x1b[${code}m${text}\x1b[0m`;
+  return `${sgr(code)}${text}${sgr("0")}`;
 }
 
 function stripAnsi(text: string): string {
@@ -316,12 +339,12 @@ function truncateDisplay(text: string, width: number): string {
     }
     for (const { segment } of graphemes.segment(part)) {
       const segmentWidth = visibleLength(segment);
-      if (used + segmentWidth > width - 1) return `${output}${ELLIPSIS}${styled ? "\x1b[0m" : ""}`;
+      if (used + segmentWidth > width - 1) return `${output}${ELLIPSIS}${styled ? sgr("0") : ""}`;
       output += segment;
       used += segmentWidth;
     }
   }
-  return `${output}${ELLIPSIS}${styled ? "\x1b[0m" : ""}`;
+  return `${output}${ELLIPSIS}${styled ? sgr("0") : ""}`;
 }
 
 /**
@@ -606,10 +629,11 @@ function wrapCell(text: string, width: number): string[] {
   const lines = wrapText(text, width);
   if (lines.length < 2 || !text.includes("\x1b[")) return lines;
   let open = "";
+  const reset = sgr("0");
   return lines.map((line) => {
     const carried = open;
-    for (const code of line.match(ANSI_PATTERN) ?? []) open = code === "\x1b[0m" ? "" : `${open}${code}`;
-    return `${carried}${line}${open ? "\x1b[0m" : ""}`;
+    for (const code of line.match(ANSI_PATTERN) ?? []) open = code === reset ? "" : `${open}${code}`;
+    return `${carried}${line}${open ? reset : ""}`;
   });
 }
 

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Box } from "../../../../../ui";
 import { apiClient } from "../../../../../api-client";
-import type { CloudAltLocalNewsItem } from "../../../../../api-client/altdata";
+import type { CloudAltLocalNewsItem, CloudAltLocalNewsPayload } from "../../../../../api-client/altdata";
+import { cloudNewsSnapshotScope } from "../../../../../news/cloud-session";
+import { RegionalNewsCache } from "../../../../../news/regional-cache";
 import type { NewsAccess, NewsArticle, NewsQuery } from "../../../../../news/types";
 import { useLoadNewsStory, useNewsArticles, useNewsTableLoadMore } from "../../../../../news/hooks";
 import type { PaneProps } from "../../../../../types/plugin";
@@ -36,6 +38,7 @@ interface NewsArticleStackOptions {
   error: string | null;
   /** Which news the rows are, from the service's answer, for the footer's real-time or delayed label. */
   feedAccess?: NewsAccess | null;
+  regionalAccess?: Pick<CloudAltLocalNewsPayload, "pro" | "locked"> | null;
 }
 
 /**
@@ -53,6 +56,7 @@ export function useNewsArticleStack({
   refreshing,
   error,
   feedAccess,
+  regionalAccess,
 }: NewsArticleStackOptions) {
   const [selectedArticleId, setSelectedArticleId] = useDebouncedPluginPaneState<string | null>(
     `${paneKey}:selectedArticleId`,
@@ -67,7 +71,7 @@ export function useNewsArticleStack({
   const loadNewsStory = useLoadNewsStory();
   const { detailArticle, detailLoading, detailError, openArticle, closeDetail } = useNewsArticleDetail(
     visibleArticles,
-    loadNewsStory,
+    regionalAccess === undefined ? loadNewsStory : undefined,
     `${paneKey}:openArticleId`,
   );
   const { readArticleIds, markArticleRead } = useNewsReadState();
@@ -103,6 +107,7 @@ export function useNewsArticleStack({
     error: [error, detailError].filter(Boolean).join(" ") || null,
     onPopOut: readableArticle ? popOutReadable : undefined,
     feedAccess,
+    regionalAccess,
   });
 
   return {
@@ -154,8 +159,11 @@ const LOCAL_NEWS_REGIONS = [
   { value: "PH", label: "Philippines (PH)" },
 ] as const;
 
-const regionalCache = new Map<string, { articles: NewsArticle[]; fetchedAt: number }>();
-const REGIONAL_CACHE_TTL_MS = 90_000;
+const regionalCache = new RegionalNewsCache(cloudNewsSnapshotScope);
+const subscribeRegionalScope = (listener: () => void) => apiClient.subscribeCurrentUser(() => {
+  regionalCache.current();
+  listener();
+});
 
 function localNewsItemToArticle(item: CloudAltLocalNewsItem): NewsArticle {
   const parsed = new Date(item.publishedAt);
@@ -209,42 +217,38 @@ function NewsPresetPane({
   regionalFilter = false,
 }: PaneProps & NewsPresetPaneConfig) {
   const [region, setRegion] = usePluginPaneState<string>(`${paneKey}:region`, "ALL");
-  const useRegional = regionalFilter && region !== "ALL";
-  const [regionalArticles, setRegionalArticles] = useState<NewsArticle[]>([]);
-  const [regionalLoading, setRegionalLoading] = useState(false);
-  const [regionalError, setRegionalError] = useState<string | null>(null);
+  const useRegional = regionalFilter && region !== "ALL" && LOCAL_NEWS_REGIONS.some((item) => item.value === region);
+  const scope = useSyncExternalStore(subscribeRegionalScope, regionalCache.current, regionalCache.current);
+  const [regionalResult, setRegionalResult] = useState<{
+    scope: typeof scope;
+    region: string;
+    payload?: CloudAltLocalNewsPayload;
+    error?: string;
+  } | null>(null);
+  const result = regionalResult?.scope === scope && regionalResult.region === region ? regionalResult : null;
+  const regionalPayload = result?.payload;
+  const regionalArticles = useMemo(() => regionalPayload?.items.map(localNewsItemToArticle) ?? [], [regionalPayload]);
+  const regionalError = result?.error ?? null;
 
   useEffect(() => {
-    if (!useRegional) return;
-    const cached = regionalCache.get(region);
-    if (cached && Date.now() - cached.fetchedAt < REGIONAL_CACHE_TTL_MS) {
-      setRegionalArticles(cached.articles);
-      setRegionalError(null);
-      setRegionalLoading(false);
-      return;
-    }
+    setRegionalResult(null);
+    if (!useRegional || !scope.scope) return;
     const controller = new AbortController();
-    setRegionalLoading(true);
-    setRegionalError(null);
-    void apiClient
-      .getCloudAltLocalNews(
+    void regionalCache.load(scope, region, controller.signal, () => apiClient.getCloudAltLocalNews(
         { country: region === "ASIA" ? undefined : region, limit: 80 },
         { signal: controller.signal },
-      )
+      ))
       .then((payload) => {
-        if (controller.signal.aborted) return;
-        const mapped = payload.items.map(localNewsItemToArticle);
-        regionalCache.set(region, { articles: mapped, fetchedAt: Date.now() });
-        setRegionalArticles(mapped);
-        setRegionalLoading(false);
+        if (payload && !controller.signal.aborted && scope === regionalCache.current()) {
+          setRegionalResult({ scope, region, payload });
+        }
       })
       .catch((err) => {
-        if (controller.signal.aborted) return;
-        setRegionalError(err instanceof Error ? err.message : "Unable to load regional news.");
-        setRegionalLoading(false);
+        if (controller.signal.aborted || scope !== regionalCache.current()) return;
+        setRegionalResult({ scope, region, error: err instanceof Error ? err.message : "Unable to load regional news." });
       });
     return () => controller.abort();
-  }, [region, useRegional]);
+  }, [region, scope, useRegional]);
 
   const [storedFeeds] = usePluginConfigState<unknown>("feeds", null);
   const [storedDisabledIds] = usePluginConfigState<unknown>("disabledDefaultFeedIds", null);
@@ -264,7 +268,7 @@ function NewsPresetPane({
   const wireError = settingsError ?? newsState.error;
 
   const articles = useRegional ? regionalArticles : wireArticles;
-  const loading = useRegional ? regionalLoading && regionalArticles.length === 0 : wireLoading;
+  const loading = useRegional ? !result : wireLoading;
   const error = useRegional ? regionalError : wireError;
 
   const { search, searchQuery, ...stack } = useNewsArticleStack({
@@ -274,9 +278,10 @@ function NewsPresetPane({
     width,
     columns,
     defaultSort,
-    refreshing: useRegional ? regionalLoading && regionalArticles.length > 0 : wireLoading && persisted.length > 0,
+    refreshing: !useRegional && wireLoading && persisted.length > 0,
     error,
     feedAccess: useRegional ? null : newsState.access,
+    regionalAccess: useRegional ? regionalPayload ?? null : undefined,
   });
   const emptyCopy = newsListEmptyCopy({
     query: searchQuery,
