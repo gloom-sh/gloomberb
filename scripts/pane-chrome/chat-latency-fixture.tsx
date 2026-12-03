@@ -12,8 +12,8 @@ import { createCoreSyncContributors } from "../../src/sync/core-contributors";
 import { cloudSyncController } from "../../src/sync/controller";
 import { useCloudSyncRuntime } from "../../src/sync/react";
 import type { SyncSnapshot } from "../../src/sync/types";
-import { ChatContent } from "../../src/plugins/builtin/chat/content";
-import type { ChatController } from "../../src/plugins/builtin/chat/controller";
+import { ChatContent } from "../../src/plugins/builtin/cloud/chat/content";
+import type { ChatController } from "../../src/plugins/builtin/cloud/chat/controller";
 import type { PaneProps } from "../../src/types/plugin";
 import { cloneLayout, type LayoutConfig, type SavedLayout } from "../../src/types/config";
 

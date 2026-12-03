@@ -7,7 +7,7 @@ import { DelayedMark, delayedMarkWidth, useStateQuoteDelay } from "../../../comp
 import { Box, Text, useCommandBarShortcut, useUiCapabilities } from "../../../ui";
 import { useViewport } from "../../../react/input";
 import { useThemeColors } from "../../../theme/theme-context";
-import { chatController, type ChatController } from "../chat/controller";
+import { chatController, type ChatController } from "./chat/controller";
 import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { CLOUD_QUOTE_DELAY_MINUTES, resolvePlanAccess } from "../../../api-client/plan-access";
 import { logFailure } from "../../../utils/log-failure";

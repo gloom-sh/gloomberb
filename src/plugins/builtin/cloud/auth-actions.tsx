@@ -28,6 +28,7 @@ import type { AccountMode } from "../../../account/auth-model";
 import { recordWallCtaClicked } from "../../../api-client/research-activity";
 import { useLockWall } from "../shared/lock-wall";
 import type { ProLock } from "../shared/pro-lock-note";
+import { useCloudPromptsActive } from "../../cloud-prompts";
 
 function openAuth(
   openCommandBar: (query?: string) => void,
@@ -90,6 +91,7 @@ export interface InlineAuthActionsProps {
 }
 
 export function InlineAuthActions({ showSignup = true, needsVerification = false, variant = "buttons" }: InlineAuthActionsProps) {
+  const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
   const authenticate = (mode: AccountMode) => openAuth(openCommandBar, mode);
   const logIn = () => authenticate("login");
@@ -97,12 +99,16 @@ export function InlineAuthActions({ showSignup = true, needsVerification = false
   const resend = () => resendVerification(openCommandBar);
   // Inside a pane (the chat composer) the pane menu lists them, so they need
   // no mouse; the status bar copy has the Log In command instead.
-  usePaneMenuItems(`inline-auth:${useId()}`, () => needsVerification
-    ? [{ id: "resend-verification", label: t(RESEND_VERIFICATION), onSelect: resend }]
-    : [
-      ...(showSignup ? [{ id: "sign-up", label: t("Sign up free"), onSelect: signUp }] : []),
-      { id: "log-in", label: t("Log in"), onSelect: logIn },
-    ], [openCommandBar, needsVerification, showSignup]);
+  usePaneMenuItems(`inline-auth:${useId()}`, () => {
+    if (!cloudPrompts) return null;
+    return needsVerification
+      ? [{ id: "resend-verification", label: t(RESEND_VERIFICATION), onSelect: resend }]
+      : [
+        ...(showSignup ? [{ id: "sign-up", label: t("Sign up free"), onSelect: signUp }] : []),
+        { id: "log-in", label: t("Log in"), onSelect: logIn },
+      ];
+  }, [cloudPrompts, openCommandBar, needsVerification, showSignup]);
+  if (!cloudPrompts) return null;
   if (variant === "plain") {
     return (
       <Box flexDirection="row">
@@ -154,9 +160,19 @@ export interface SignInWallProps {
 
 /** The account wall for a pane body that cannot render until the account is right. */
 export function SignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, symbol, exchange }: SignInWallProps) {
+  const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
-  const offer = useLockWall(lock, "sign-in", symbol, exchange);
+  const offer = useLockWall(cloudPrompts ? lock : undefined, "sign-in", symbol, exchange);
+  if (!cloudPrompts) {
+    return (
+      <PaneStatusBody
+        empty
+        emptyTitle={t("Gloom Cloud is disabled.")}
+        emptyMessage={t("Enable the Gloom Cloud plugin to sign in.")}
+      />
+    );
+  }
   if (offer.pending || offer.none) return <LockState none={offer.none} />;
   const hint = [paneHint, offer.free].filter(Boolean).join(" ") || undefined;
   const title = needsVerification
@@ -204,9 +220,19 @@ export interface ProWallProps {
 
 /** The upgrade wall for a pane body that needs Pro; Manage account covers a plan the account already has. */
 export function ProWall({ placement, title, message, lock, symbol, exchange }: ProWallProps) {
+  const cloudPrompts = useCloudPromptsActive();
   const openUpgrade = useCloudUpgradeAction(placement);
   const openPlan = useCloudPlanAction();
-  const offer = useLockWall(lock, "pro", symbol, exchange);
+  const offer = useLockWall(cloudPrompts ? lock : undefined, "pro", symbol, exchange);
+  if (!cloudPrompts) {
+    return (
+      <PaneStatusBody
+        empty
+        emptyTitle={t("Gloom Cloud is disabled.")}
+        emptyMessage={t("Enable the Gloom Cloud plugin to access this dataset.")}
+      />
+    );
+  }
   if (offer.pending || offer.none) return <LockState none={offer.none} />;
   // The status body carries the pane inset that a bare EmptyState lacks.
   return (

@@ -6,7 +6,7 @@ import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
 import type { MarketDataCoordinator } from "../../market-data/coordinator";
 import { instrumentFromTicker, type InstrumentRef } from "../../market-data/request-types";
 import { useSavedLayoutWarmup } from "./layout-warmup";
-import { chatController } from "../../plugins/builtin/chat/controller";
+import { chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { PLUGIN_MARKETPLACE_PANE_ID } from "../../plugins/marketplace/ids";
 import { activateInstall } from "../../plugins/marketplace/activation";
 import { getMarketplaceHost, getPluginManager } from "../../plugins/marketplace/store";

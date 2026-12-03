@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "./index";
-import { ChatController } from "../plugins/builtin/chat/controller";
+import { ChatController } from "../plugins/builtin/cloud/chat/controller";
 import { replaceCredentialInResponseHeaders } from "../test-support/cloud-api";
 import { MemoryPluginPersistence } from "../test-support/plugin-persistence";
 

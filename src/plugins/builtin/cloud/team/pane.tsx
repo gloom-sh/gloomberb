@@ -27,7 +27,7 @@ import {
 } from "../../../../ui";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { usePluginAppActions, usePluginPaneState } from "../../../runtime";
-import { chatController } from "../../chat/controller";
+import { chatController } from "../chat/controller";
 import { SignInWall } from "../auth-actions";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
 import { useCloudUpgradeAction } from "../../shared/cloud-upgrade";

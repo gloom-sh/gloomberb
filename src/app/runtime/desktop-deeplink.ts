@@ -11,10 +11,10 @@ import {
 } from "../../types/config";
 import type { DesktopDeepLinkBridge } from "../../types/desktop-deeplink";
 import type { DesktopWindowBridge } from "../../types/desktop-window";
-import { requestAccountManagementTab } from "../../plugins/builtin/account-management/navigation";
+import { requestAccountManagementTab } from "../../plugins/builtin/cloud/account-management/navigation";
 import { openTeamPane } from "../../team/pane-request";
-import { hasOnlyDmUsernameArgs, parseDmUsernames } from "../../plugins/builtin/chat/channels";
-import { chatController } from "../../plugins/builtin/chat/controller";
+import { hasOnlyDmUsernameArgs, parseDmUsernames } from "../../plugins/builtin/cloud/chat/channels";
+import { chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { getShare, type ShareRecord } from "../../shares/api";
 import type { PaneShareData } from "../../shares/payload";
 import { openSharedPane, openShareLink, registerShareOpener } from "../../shares/open";

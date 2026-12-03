@@ -3,6 +3,7 @@ import { resetSeenPaneNoticesForTest } from "../components/pane-notice-seen";
 import { resetListingIndexForTests } from "../tickers/search/listing-index";
 import { resetOpeningTickerPanesForTests } from "../state/opening-ticker-panes";
 import { resetCrashReporterForTests } from "../telemetry/crash-reports";
+import { resetCloudPromptsForTests } from "../plugins/cloud-prompts";
 import { setCliAsciiLocaleOverride, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 
 /**
@@ -25,6 +26,7 @@ import { setCliAsciiLocaleOverride, setCliColorEnabledOverride, setCliPlainOverr
  */
 beforeEach(() => {
   resetCrashReporterForTests();
+  resetCloudPromptsForTests();
   resetSeenPaneNoticesForTest();
   resetListingIndexForTests();
   resetOpeningTickerPanesForTests();

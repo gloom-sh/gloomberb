@@ -1,5 +1,5 @@
 import type { PluginModule } from "../../plugin-module";
-import { chatController } from "../../chat/controller";
+import { chatController } from "../chat/controller";
 import { createCloudTeamCapability } from "./capability";
 import { registerTeamCommands } from "./command";
 import { teamChannelId } from "../../../../team/model";

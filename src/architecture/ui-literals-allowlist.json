@@ -67,7 +67,7 @@
     },
     "why": "Split bar segments are data marks rounded at their ends."
   },
-  "src/plugins/builtin/chat/attachments/desktop.tsx": {
+  "src/plugins/builtin/cloud/chat/attachments/desktop.tsx": {
     "literals": {
       "font size": 3,
       "radius": 5,
@@ -75,7 +75,7 @@
     },
     "why": "Chat has its own owner and conventions; reported, not changed."
   },
-  "src/plugins/builtin/chat/content/handle-prompt.tsx": {
+  "src/plugins/builtin/cloud/chat/content/handle-prompt.tsx": {
     "literals": {
       "font weight": 1,
       "spacing": 2

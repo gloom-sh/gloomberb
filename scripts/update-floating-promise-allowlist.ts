@@ -3,7 +3,7 @@ import { join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 import { buildRepoImportGraph, readGitChangedFiles, selectFloatingPromiseFiles } from "./test-scope";
 
-const EXCLUDED = ["src/plugins/builtin/chat/"];
+const EXCLUDED = ["src/plugins/builtin/cloud/chat/"];
 
 export function runtimeFiles(dir: string, result: string[] = []): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {

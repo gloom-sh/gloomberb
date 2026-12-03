@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { Icon, type DataTableCell } from "../../../components";
 import { useThemeColors } from "../../../theme/theme-context";
+import { isCloudPromptsActive, useCloudPromptsActive } from "../../cloud-prompts";
 
 /**
  * Placeholder rows a free account sees in place of data only Pro unlocks,
@@ -23,8 +24,10 @@ export function Blurred({ children }: { children: ReactNode }) {
  * partner's lock is told apart from a Gloom Pro one.
  */
 export function UpgradeLabel({ text, onPress, role, plan }: { text: string; onPress: () => void; role?: string; plan?: string }) {
+  const cloudPrompts = useCloudPromptsActive();
   const colors = useThemeColors();
   const { nativePaneChrome } = useUiCapabilities();
+  if (!plan && !cloudPrompts) return null;
   return (
     <Box flexDirection="row" gap={1} onMouseDown={onPress} style={{ cursor: "pointer" }} data-gloom-role={role} data-gloom-ui="pro-lock" data-gloom-lock-plan={plan}>
       {/* The lock is the locked colour on the desktop; the label is the action. */}
@@ -40,7 +43,9 @@ export function UpgradeLabel({ text, onPress, role, plan }: { text: string; onPr
  * where the rows end, so it reaches back up over the last `rows` rows.
  */
 export function LockedOverlay({ rows, text, onPress, role }: { rows: number; text: string; onPress: () => void; role?: string }) {
+  const cloudPrompts = useCloudPromptsActive();
   const { cellHeightPx = 18 } = useUiCapabilities();
+  if (!cloudPrompts) return null;
   return (
     <Box
       style={{
@@ -87,10 +92,12 @@ export function lockedTableCell({
   onMouseDown?: () => void;
 }): DataTableCell {
   if (!desktop && isLabelCell) {
+    const promptsActive = isCloudPromptsActive();
     return {
-      text: labelText,
-      content: <UpgradeLabel text={upgradeText} onPress={onUpgrade} role={role} />,
-      ...(onMouseDown ? { onMouseDown } : {}),
+      text: promptsActive ? labelText : shadeText,
+      ...(promptsActive
+        ? { content: <UpgradeLabel text={upgradeText} onPress={onUpgrade} role={role} />, ...(onMouseDown ? { onMouseDown } : {}) }
+        : { color: dimColor }),
     };
   }
   return desktop

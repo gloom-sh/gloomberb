@@ -12,6 +12,7 @@ import { ListRowLines } from "../ui/list-row-lines";
 import { TITLEBAR_OVERLAY_HEIGHT_PX } from "../layout/titlebar-overlay";
 import { RemoteSurface, useRemoteSurfaceHeader, useRemoteSurfaceHeading } from "../../remote/surface";
 import { holdSetupCard } from "./setup-cards";
+import { useCloudPromptsActive, useOnboardingUpgradeEnabled } from "../../plugins/cloud-prompts";
 
 /**
  * Spacing for the DOM card, in px. The card is a form the user fills in, not
@@ -374,10 +375,12 @@ export function OnboardingHeader({
 }) {
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
+  const cloudPrompts = useCloudPromptsActive();
+  const onboardingUpgrade = useOnboardingUpgradeEnabled();
   const sections: Array<{ id: OnboardingSectionId; label: string }> = [
     { id: "portfolio", label: t("Portfolio") },
-    { id: "cloud", label: t("Gloom Cloud") },
-    { id: "pro", label: t("Plans") },
+    ...(cloudPrompts ? [{ id: "cloud" as const, label: t("Gloom Cloud") }] : []),
+    ...(onboardingUpgrade ? [{ id: "pro" as const, label: t("Plans") }] : []),
   ];
   useRemoteSurfaceHeader({
     section: sections.find((section) => section.id === active)?.label,

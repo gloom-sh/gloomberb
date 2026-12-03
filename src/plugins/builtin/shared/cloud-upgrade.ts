@@ -10,7 +10,7 @@ import { useAppLanguage } from "../../../i18n/react";
 import { useRendererHost } from "../../../ui";
 import type { RendererHost } from "../../../ui";
 import { getSharedRegistry } from "../../registry";
-import { requestAccountManagementTab } from "../account-management/navigation";
+import { requestAccountManagementTab } from "../cloud/account-management/navigation";
 import { freeQuotesDelayMinutes, resolvePlanAccess, usePlanAccess, type PlanAccess, type QuoteDelayFacts } from "../../../api-client/plan-access";
 import { useViewport } from "../../../react/input";
 import { type DialogApi, useOptionalDialog } from "../../../ui/dialog";
@@ -18,6 +18,9 @@ import { promptCloudUpgrade } from "../../../account/upgrade-dialog";
 import { isAuthDialogOpen, requestAuthDialog } from "../../../account/auth-dialog";
 import { type CheckoutHandoffTarget, promptCheckoutHandoff } from "../../../account/checkout-handoff";
 import { promptMoveToPro } from "../../../account/plan-move-dialog";
+import { CLOUD_PLAN_KEY, isCloudPromptsActive, useCloudPromptsActive } from "../../cloud-prompts";
+
+export { CLOUD_PLAN_KEY };
 
 /** The public Cloud page on `plan`, for when neither checkout nor a session handoff can be made. */
 function cloudUpgradeUrl(plan: PaidCloudPlan): string {
@@ -207,6 +210,7 @@ async function openCheckoutWithHandoff(
  * {@link CloudUpgradeOptions.plan}).
  */
 export function openCloudUpgradeUrl(placement: string, plan: PaidCloudPlan = "pro"): boolean {
+  if (!isCloudPromptsActive()) return false;
   const opener = [...cloudUpgradeOpeners].at(-1);
   if (!opener) return false;
   // The opener is whichever prompt mounted last: the plan is said here, not left to it.
@@ -251,6 +255,7 @@ export function useCloudUpgradeAction(placement: string, plan: PaidCloudPlan = "
   const viewportWidthRef = useRef(viewport.width);
   viewportWidthRef.current = viewport.width;
   const openUpgrade = useCallback(async (options?: unknown) => {
+    if (!isCloudPromptsActive()) return;
     const checkout: CloudUpgradeOptions = { placement, plan, ...(isCloudUpgradeOptions(options) ? options : {}) };
     const openCheckout = async (resolved: CloudUpgradeOptions) => {
       if (resolved.recordIntent !== false) recordUpgradeIntent(resolved.placement);
@@ -339,16 +344,11 @@ export function useBillingPortalAction(): () => Promise<void> {
 /** Opens the account pane on its plan tab, where plan and billing live. */
 export function useCloudPlanAction(): () => void {
   return useCallback(() => {
+    if (!isCloudPromptsActive()) return;
     requestAccountManagementTab("pro");
     getSharedRegistry()?.showPane("account-management");
   }, []);
 }
-
-/**
- * The key for the Pro call to action. Not `u`: that is the app's install-update
- * key, and one press must not both update and open checkout.
- */
-export const CLOUD_PLAN_KEY = "$";
 
 export interface CloudAccessFooterOptions {
   /** Compact delay the free tier gets on this pane's data, e.g. "15m" or "12h". */
@@ -397,10 +397,11 @@ export function useCloudAccessFooter({
 }: CloudAccessFooterOptions): CloudAccessFooter {
   const language = useAppLanguage();
   const access = usePlanAccess();
+  const cloudPrompts = useCloudPromptsActive();
   const openUpgrade = useCloudUpgradeAction(placement, "plus");
   const openPlan = useCloudPlanAction();
 
-  const showTrial = access.isTrialActive;
+  const showTrial = cloudPrompts && access.isTrialActive;
   const showUpgrade = !showTrial && !access.hasLiveAccess && degraded;
   const plusTrial = access.tier === "plus";
 
@@ -423,18 +424,20 @@ export function useCloudAccessFooter({
     if (!showUpgrade) return null;
     // The footer's clock, pressed for the upgrade. With a key the pitch is the
     // upgrade hint, so the clock says only what is true of the data; without
-    // one its tooltip carries the pitch too.
+    // one its tooltip carries the pitch too. When Gloom Cloud is disabled, keep
+    // only the factual delay label with no upgrade link.
     return delayedFooterSegment({
       id: segmentId,
-      detail: shortcutScope
+      detail: !cloudPrompts || shortcutScope
         ? tf("{delay} delayed", { delay: delayLabel })
         : tf("{delay} delayed · try Plus live", { delay: delayLabel }),
       delay: delayLabel,
-      onPress: openUpgrade,
+      onPress: cloudPrompts ? openUpgrade : undefined,
       showLabel: showDelayLabel,
     });
   }, [
     access.trialDaysLeft,
+    cloudPrompts,
     delayLabel,
     language,
     openPlan,
@@ -448,10 +451,10 @@ export function useCloudAccessFooter({
   ]);
 
   const hint = useMemo<PaneHint | null>(
-    () => (shortcutScope && showUpgrade
+    () => (cloudPrompts && shortcutScope && showUpgrade
       ? { id: `${segmentId}-upgrade`, key: CLOUD_PLAN_KEY, label: t("upgrade"), title: t("Upgrade to Plus"), onPress: openUpgrade }
       : null),
-    [language, openUpgrade, segmentId, shortcutScope, showUpgrade],
+    [cloudPrompts, language, openUpgrade, segmentId, shortcutScope, showUpgrade],
   );
 
   return { access, hint, openUpgrade, segment };
@@ -471,25 +474,29 @@ export function useQuoteDelayFooter(
 ): PaneFooterSegment | null {
   const language = useAppLanguage();
   const access = usePlanAccess();
+  const cloudPrompts = useCloudPromptsActive();
   const minutes = access.hasLiveAccess ? null : Math.max(observedDelayMinutes ?? 0, freeQuotesDelayMinutes(access, quotes) ?? 0) || null;
   const openUpgrade = useCloudUpgradeAction(placement, "plus");
   return useMemo(() => (minutes == null ? null : delayedFooterSegment({
     id: "quote-delay",
-    detail: tf("{delay} delayed · try Plus live", { delay: `${minutes}m` }),
+    detail: cloudPrompts
+      ? tf("{delay} delayed · try Plus live", { delay: `${minutes}m` })
+      : tf("{delay} delayed", { delay: `${minutes}m` }),
     delay: `${minutes}m`,
-    onPress: openUpgrade,
+    onPress: cloudPrompts ? openUpgrade : undefined,
     quoteStatus: true,
-  })), [language, minutes, openUpgrade]);
+  })), [cloudPrompts, language, minutes, openUpgrade]);
 }
 
 export function useListDelayFooter(delayMinutes: number | null, placement: string): PaneFooterSegment | null {
   const language = useAppLanguage();
   const { hasLiveAccess } = usePlanAccess();
+  const cloudPrompts = useCloudPromptsActive();
   const openUpgrade = useCloudUpgradeAction(placement, "plus");
   return useMemo(() => delayMinutes == null ? null : delayedFooterSegment({
     id: "list-delay",
     detail: tf("{delay} delayed", { delay: tf("{count}m", { count: delayMinutes }) }),
     showLabel: true,
-    onPress: hasLiveAccess ? undefined : openUpgrade,
-  }), [delayMinutes, hasLiveAccess, language, openUpgrade]);
+    onPress: !cloudPrompts || hasLiveAccess ? undefined : openUpgrade,
+  }), [cloudPrompts, delayMinutes, hasLiveAccess, language, openUpgrade]);
 }

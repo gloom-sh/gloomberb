@@ -13,6 +13,7 @@ import {
 } from "react";
 import {
   combinePaneFooterRegistrations,
+  EMPTY_FOOTER,
   savedCopyFooterSegment,
   samePaneFooterRegistration,
   type CombinedPaneFooter,
@@ -20,6 +21,7 @@ import {
 } from "./model";
 import { useAppLanguage } from "../../../../i18n/react";
 import type { ContextMenuItem } from "../../../../types/context-menu";
+import { CLOUD_PLAN_KEY, useCloudPromptsActive } from "../../../../plugins/cloud-prompts";
 
 const usePaneFooterRegistrationEffect =
   typeof document === "undefined" ? useEffect : useLayoutEffect;
@@ -74,7 +76,11 @@ export function PaneFooterProvider({
   }, []);
 
   const value = useMemo(() => ({ register, unregister }), [register, unregister]);
-  const footer = useMemo(() => combinePaneFooterRegistrations(registrations), [registrations]);
+  const cloudPrompts = useCloudPromptsActive();
+  const footer = useMemo(
+    () => filterCloudFooter(combinePaneFooterRegistrations(registrations), cloudPrompts),
+    [cloudPrompts, registrations],
+  );
 
   const [arrowClaims, setArrowClaim] = useMemberSet();
   const [strips, setStrip] = useMemberSet();
@@ -98,6 +104,21 @@ export function PaneFooterProvider({
       </PaneArrowContext.Provider>
     </PaneFooterContext.Provider>
   );
+}
+
+function filterCloudFooter(footer: CombinedPaneFooter, cloudPrompts: boolean): CombinedPaneFooter {
+  if (cloudPrompts) return footer;
+  const info = footer.info.map((segment) => (
+    segment.shortcut === CLOUD_PLAN_KEY
+      ? { ...segment, shortcut: undefined, onPress: undefined }
+      : segment
+  ));
+  const hints = footer.hints.filter((hint) => hint.key !== CLOUD_PLAN_KEY);
+  const keys = footer.keys.filter((key) => key.key !== CLOUD_PLAN_KEY);
+  if (info.length === 0 && hints.length === 0 && footer.menu.length === 0 && keys.length === 0) {
+    return EMPTY_FOOTER;
+  }
+  return { ...footer, info, hints, keys };
 }
 
 function useMemberSet(): [ReadonlySet<string>, (id: string, member: boolean) => void] {

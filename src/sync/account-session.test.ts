@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "../api-client";
 import { installTestWebSocket } from "../test-support/cloud-api";
-import { ChatController } from "../plugins/builtin/chat/controller";
+import { ChatController } from "../plugins/builtin/cloud/chat/controller";
 import { performEmailAuth } from "../account/auth-model";
 import { accountSession, registerAccountSession } from "../account/session";
 import type { AppState } from "../core/state/app/state";

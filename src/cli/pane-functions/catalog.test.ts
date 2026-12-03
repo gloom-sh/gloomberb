@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
-import { chatController } from "../../plugins/builtin/chat/controller";
+import { chatController } from "../../plugins/builtin/cloud/chat/controller";
 import { subscribeASKGQuestions } from "../../plugins/builtin/cloud/askg/pending-question";
 import { subscribeRequestedThesis } from "../../plugins/builtin/cloud/thesis/pane-request";
 import { getLoadablePlugins } from "../../plugins/catalog";

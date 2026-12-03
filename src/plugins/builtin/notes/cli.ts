@@ -12,7 +12,7 @@ import type { BuiltinCliCommandDef } from "../../../cli/command-options";
 import { cliStyles } from "../../../utils/cli-output";
 import { errorMessage } from "../../../utils/errors";
 import { logFailure } from "../../../utils/log-failure";
-import { readChatSessionState } from "../chat/controller/persistence";
+import { readChatSessionState } from "../cloud/chat/controller/persistence";
 import { describeExportSkip, exportNotesToDirectory, type NotesExportSource } from "./export";
 import { NotesFiles } from "./files";
 import { CloudNotesStore } from "./store";

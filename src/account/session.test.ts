@@ -1,8 +1,8 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { apiClient, setCloudApiFetchTransport, type AuthUser } from "../api-client";
-import { ChatController, chatController } from "../plugins/builtin/chat/controller";
-import { readChatComposerState, writeChatComposerState } from "../plugins/builtin/chat/controller/persistence";
-import { createEmptyChannelState } from "../plugins/builtin/chat/controller/state";
+import { ChatController, chatController } from "../plugins/builtin/cloud/chat/controller";
+import { readChatComposerState, writeChatComposerState } from "../plugins/builtin/cloud/chat/controller/persistence";
+import { createEmptyChannelState } from "../plugins/builtin/cloud/chat/controller/state";
 import { MemoryPluginPersistence } from "../test-support/plugin-persistence";
 import { changeAccountPassword, performEmailAuth } from "./auth-model";
 import { DeviceSignInController } from "./device-signin";

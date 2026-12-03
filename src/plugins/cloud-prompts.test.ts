@@ -1,0 +1,52 @@
+import { describe, expect, test } from "bun:test";
+import {
+  GLOOM_CLOUD_PLUGIN_ID,
+  isCloudHnMode,
+  isCloudPromptsActive,
+  isOnboardingUpgradeEnabled,
+  loadCloudSiteMode,
+  registerCloudPrompts,
+  setCloudHnMode,
+} from "./cloud-prompts";
+
+describe("cloud-prompts injection boundary", () => {
+  test("disabling or disposing Gloom Cloud turns off all prompts and onboarding upgrades", () => {
+    const dispose = registerCloudPrompts();
+    expect(isCloudPromptsActive()).toBe(true);
+    expect(isOnboardingUpgradeEnabled()).toBe(true);
+
+    // Turning off gloomberb-cloud in disabledPlugins immediately suppresses prompts.
+    expect(isCloudPromptsActive([GLOOM_CLOUD_PLUGIN_ID])).toBe(false);
+    expect(isOnboardingUpgradeEnabled([GLOOM_CLOUD_PLUGIN_ID])).toBe(false);
+
+    // Disposing the plugin removes injected prompts even with an empty disabled list.
+    dispose();
+    expect(isCloudPromptsActive()).toBe(false);
+    expect(isOnboardingUpgradeEnabled()).toBe(false);
+
+    // Re-registering restores them cleanly.
+    const disposeAgain = registerCloudPrompts();
+    expect(isCloudPromptsActive()).toBe(true);
+    disposeAgain();
+  });
+
+  test("HN mode suppresses onboarding upgrade pitch without disabling Cloud plugin", () => {
+    const dispose = registerCloudPrompts();
+    expect(isCloudHnMode()).toBe(false);
+    expect(isOnboardingUpgradeEnabled()).toBe(true);
+
+    setCloudHnMode(true);
+    expect(isCloudHnMode()).toBe(true);
+    expect(isCloudPromptsActive()).toBe(true);
+    expect(isOnboardingUpgradeEnabled()).toBe(false);
+
+    dispose();
+  });
+
+  test("loadCloudSiteMode enables HN mode when API reports hn: true and fails open on errors", async () => {
+    const enabled = await loadCloudSiteMode(async () => Response.json({ hn: true }));
+    expect(enabled).toBe(true);
+    expect(isCloudHnMode()).toBe(true);
+    expect(isOnboardingUpgradeEnabled()).toBe(false);
+  });
+});

@@ -3,7 +3,7 @@ import { Button } from "../../../../components/ui/button";
 import { Box } from "../../../../ui";
 import { t, tf } from "../../../../i18n";
 import { getSharedRegistry } from "../../../registry";
-import { requestAccountManagementTab } from "../../account-management/navigation";
+import { requestAccountManagementTab } from "../account-management/navigation";
 import type { RelayActivity } from "./engine";
 
 /** An assistant counts as connected for this long after its last call. */

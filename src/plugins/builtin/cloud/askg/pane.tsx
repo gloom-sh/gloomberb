@@ -101,7 +101,7 @@ import { confirmDialog } from "../../../../components/ui/confirm-dialog";
 import { useDialog } from "../../../../ui/dialog";
 import { subscribeASKGPaneAttachments, subscribeASKGQuestions } from "./pending-question";
 import type { AskGloomPaneAttachment } from "../../../../ask-gloom/pane-request";
-import { moveComposerCursorToOffset } from "../../chat/content/composer-cursor";
+import { moveComposerCursorToOffset } from "../chat/content/composer-cursor";
 import {
   ASKG_PANE_QUESTION,
   attachPane,

@@ -66,6 +66,7 @@ import {
 import { useOnboardingBrokerFields, useOnboardingBrokerForm } from "./use-onboarding-broker-form";
 import { useOnboardingProgress, useOnboardingWorkspace, useOnboardingCompletion } from "./use-onboarding-progress";
 import { useOnboardingUpgrade } from "./use-onboarding-upgrade";
+import { useCloudPromptsActive, useOnboardingUpgradeEnabled } from "../../plugins/cloud-prompts";
 
 export { keyReachesPastOnboardingModal } from "./onboarding-keyboard";
 
@@ -129,6 +130,8 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   const language = useAppLanguage();
   const colors = useThemeColors();
   const desktop = useUiCapabilities().nativePaneChrome === true;
+  const cloudPrompts = useCloudPromptsActive();
+  const onboardingUpgrade = useOnboardingUpgradeEnabled();
   const rendererHost = useRendererHost();
   const commandBarShortcut = useCommandBarShortcut();
   const notificationActionShortcut = useActionShortcut("notification-action");
@@ -183,12 +186,16 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     stateRef, dispatch,
   });
 
-  // Pro follows sign-in directly. Email verification continues in the status
-  // bar, so an unread inbox never stalls the first session.
+  // Pro follows sign-in directly unless Gloom Cloud upgrades are suppressed
+  // (e.g. HN launch mode or Cloud plugin disabled). Email verification
+  // continues in the status bar, so an unread inbox never stalls the first session.
   const account = useOnboardingAccount({
     nextStep: () => {
       if (!rerun) recordResearchActivity("onboarding_signed_in");
-      saveProgressInBackground({ stage: "upgrade", accountStatus: "signed-in" });
+      saveProgressInBackground({
+        stage: onboardingUpgrade ? "upgrade" : "ready",
+        accountStatus: "signed-in",
+      });
     },
     setEditingField,
   });
@@ -327,11 +334,24 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     // The QR panel owns enter (retry after a denial); approval advances itself.
     if (account.accountSub === "qr") return;
     if (account.accountSub === "signed-in") {
-      saveProgressInBackground({ stage: "upgrade", accountStatus: "signed-in" });
+      saveProgressInBackground({
+        stage: onboardingUpgrade ? "upgrade" : "ready",
+        accountStatus: "signed-in",
+      });
       return;
     }
     submitAccountField();
-  }, [account.accountSub, saveProgressInBackground, submitAccountField]);
+  }, [account.accountSub, onboardingUpgrade, saveProgressInBackground, submitAccountField]);
+
+  // If Cloud is disabled or onboarding upgrades are suppressed, advance past
+  // any stored Cloud/upgrade stage straight to ready.
+  useEffect(() => {
+    if (stage === "account" && !cloudPrompts) {
+      saveProgressInBackground({ stage: "ready", accountStatus: progress.accountStatus });
+    } else if (stage === "upgrade" && !onboardingUpgrade) {
+      saveProgressInBackground({ stage: "ready", accountStatus: progress.accountStatus });
+    }
+  }, [cloudPrompts, onboardingUpgrade, progress.accountStatus, saveProgressInBackground, stage]);
 
   // The account step opens on the email form with the cursor in it.
   useEffect(() => {
@@ -363,13 +383,14 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       return;
     }
     if (section === "cloud") {
+      if (!cloudPrompts) return;
       saveProgressInBackground({ stage: "account" });
       return;
     }
-    if (planAccess.signedIn) {
+    if (onboardingUpgrade && planAccess.signedIn) {
       saveProgressInBackground({ stage: "upgrade", accountStatus: "signed-in" });
     }
-  }, [isBrokerCommitting, planAccess.signedIn, saveProgressInBackground, workspaceBuilt]);
+  }, [cloudPrompts, isBrokerCommitting, onboardingUpgrade, planAccess.signedIn, saveProgressInBackground, workspaceBuilt]);
 
   /** Back and Esc: to the step the user came from, never one that is done for good. */
   const goBack = useCallback(() => {
@@ -386,10 +407,10 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   const sectionAvailability: Partial<Record<OnboardingSectionId, boolean>> = {
     portfolio: !isBrokerCommitting && !workspaceBuilt,
     // The workspace is built when the desks (and the tickers after them) are picked, so those steps come first.
-    cloud: !isBrokerCommitting && stage !== "desks" && stage !== "tickers"
+    cloud: cloudPrompts && !isBrokerCommitting && stage !== "desks" && stage !== "tickers"
       && (stage === "account" || stage === "upgrade" || stage === "ready" || !!progress.tickerSymbol),
     // Never from "Which tickers do you follow?": the workspace is built once it closes.
-    pro: !isBrokerCommitting && stage !== "tickers" && planAccess.signedIn && (
+    pro: onboardingUpgrade && !isBrokerCommitting && stage !== "tickers" && planAccess.signedIn && (
       stage === "upgrade"
       || stage === "ready"
       || progress.accountStatus === "signed-in"
@@ -411,7 +432,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
     setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside,
     inputCaptured, positionsButtons, positionsButton, setPositionsButton, tickers, finishTickers,
-    buildingWorkspace: buildingDesks,
+    buildingWorkspace: buildingDesks, cloudPrompts,
   });
 
   const coachKeysHidden = inputCaptured || typingInField;
@@ -435,17 +456,19 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
             keyboard, the keys are the field's: the card shows none. */}
         <OnboardingButton
           label="Keep exploring"
-          variant="ghost"
+          variant={cloudPrompts ? "ghost" : "primary"}
           shortcut={!desktop && !coachKeysHidden ? "Esc" : undefined}
           title={desktop ? `${t("Keep exploring")} (Esc)` : undefined}
           onPress={() => { void finish(); }}
         />
-        <OnboardingButton
-          label="Connect free Cloud"
-          variant="primary"
-          shortcut={!coachKeysHidden && notificationActionShortcut || undefined}
-          onPress={() => saveProgressInBackground({ stage: "account" })}
-        />
+        {cloudPrompts ? (
+          <OnboardingButton
+            label="Connect free Cloud"
+            variant="primary"
+            shortcut={!coachKeysHidden && notificationActionShortcut || undefined}
+            onPress={() => saveProgressInBackground({ stage: "account" })}
+          />
+        ) : null}
       </>}>
       {/* A skipped "What do you hold?" leaves no holdings to draw: the card names what is there. */}
       <Text fg={colors.textDim} wrapText>{tf(progress.positionsImported === 0
@@ -716,8 +739,9 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   }
 
   if (stage === "account") {
+    if (!cloudPrompts) return null;
     const accountActionLabel = account.accountSub === "signed-in"
-      ? t("See plans")
+      ? onboardingUpgrade ? t("See plans") : t("Continue")
       : account.accountSub === "login"
         ? t("Log in")
         : t("Continue");
@@ -734,7 +758,9 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
         ? t("Gloom Cloud adds the data layer: quotes, news, filings and Ask Gloom, synced to every device. Free account.")
         : account.accountSub === "login"
           ? t("Enter the password for this account.")
-          : t("Next: real-time data.");
+          : onboardingUpgrade
+            ? t("Next: real-time data.")
+            : t("Your account is connected.");
     const accountStatusRows = account.accountSubmitting || account.accountValidationError || account.accountSubmitError
       ? 1
       : 0;
@@ -805,6 +831,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   }
 
   if (stage === "upgrade") {
+    if (!onboardingUpgrade) return null;
     const stepCopy = proStepCopy(offer);
     const onPlus = planAccess.tier === "plus";
     // An account that has a plan sees what it has; the rest pick between the two.
@@ -918,12 +945,14 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
       ticker: progress.tickerSymbol,
       shortcut: commandBarShortcut,
     })
-    : t("Your local workspace is ready. You can connect Cloud or add a portfolio later.");
+    : cloudPrompts
+      ? t("Your local workspace is ready. You can connect Cloud or add a portfolio later.")
+      : t("Your local workspace is ready.");
 
   return renderCard({
     width: 66,
     height: 12,
-    active: progress.accountStatus === "signed-in" ? "pro" : "cloud",
+    active: !cloudPrompts ? "portfolio" : onboardingUpgrade && progress.accountStatus === "signed-in" ? "pro" : "cloud",
     showDismiss: false,
     step: t("READY"),
     title: t("Your workspace is ready"),

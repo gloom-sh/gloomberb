@@ -3,7 +3,7 @@ import { Button } from "../../../../components/ui/button";
 import { colors } from "../../../../theme/colors";
 import { Box, Span, Text, TextAttributes, useCommandBarShortcut } from "../../../../ui";
 import { usePluginAppActions } from "../../../runtime";
-import { chatController } from "../../chat/controller";
+import { chatController } from "../chat/controller";
 import { countTeamUpdates, teamAccentHex, teamIdFromChannelId } from "../../../../team/model";
 import { openTeamPane } from "../../../../team/pane-request";
 import { teamStore } from "../../../../team/store";
