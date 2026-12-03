@@ -7,7 +7,7 @@ import { Box, Text } from "../../../../ui";
 import { useDialogKeyboard } from "../../../../ui/dialog";
 import { isPlainKey } from "../../../../utils/keyboard";
 import { getSharedRegistry } from "../../../registry";
-import { requestAccountManagementTab } from "../../account-management/navigation";
+import { requestAccountManagementTab } from "../account-management/navigation";
 import type { McpConnectSectionProps } from "../mcp-connect/sections";
 import { type AssistantGrant, terminalRelayGrants } from "./grants";
 

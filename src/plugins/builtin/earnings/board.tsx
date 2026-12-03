@@ -29,7 +29,7 @@ import { pluginCommandAvailable } from "../../../ui/context-menu";
 import { useAssetData, usePluginAppActions, usePluginTickerActions } from "../../runtime";
 import { earningsResultsAlertValues } from "../alerts/research-builder";
 import { eventAlertWriter } from "../alerts/event-alert-writer";
-import { ADD_TO_CALENDAR, useAddToCalendar } from "../account-management/calendar-link-dialog";
+import { ADD_TO_CALENDAR, useAddToCalendar } from "../cloud/account-management/calendar-link-dialog";
 import { cachedMembers, loadMembers } from "../members/client";
 import { isBoardRowLoading, useQuoteBoard } from "../shared/use-quote-board";
 import { usePlanAccess } from "../../../api-client/plan-access";

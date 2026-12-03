@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient, type PaidCloudPlan } from "../../api-client";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import { useAppActive } from "../../state/app/activity";
-import { chatController } from "../../plugins/builtin/chat/controller";
+import { chatController } from "../../plugins/builtin/cloud/chat/controller";
 import type { CloudBillingInterval } from "../../account/billing";
 import { loadUpgradeOffer, plusOffered, type UpgradeOffer } from "../../account/upgrade-dialog";
 import { useCloudUpgradeAction } from "../../plugins/builtin/shared/cloud-upgrade";

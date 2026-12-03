@@ -3,7 +3,7 @@ import type { ASKGTransport } from "../../../../api-client/askg";
 import { keepsPaneLayer } from "../../../../components/layout/shell/fullscreen";
 import { appReducer, createInitialState, type AppAction, type AppState } from "../../../../core/state/app/state";
 import { findDockLeaf, insertAtRootEdge, isPaneDetached, removePane } from "../../../../layout/pane-manager";
-import type { PluginRegistry } from "../../../../plugins/registry";
+import type { PluginRegistry } from "../../../registry";
 import { createAppRemoteController } from "../../../../remote/controller";
 import { MAIN_WINDOW_ID } from "../../../../renderers/desktop/screen-setup";
 import { createDesktopWorkspace, type DesktopWorkspace } from "../../../../renderers/electrobun/bun/desktop/workspace";

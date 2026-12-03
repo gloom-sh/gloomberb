@@ -3,7 +3,7 @@ import { t } from "../../../../i18n";
 import type { Portfolio, Watchlist } from "../../../../types/ticker";
 import { getSharedRegistry } from "../../../registry";
 import { usePluginAppActions } from "../../../runtime";
-import { ADD_TO_CALENDAR, useAddToCalendar } from "../../account-management/calendar-link-dialog";
+import { ADD_TO_CALENDAR, useAddToCalendar } from "../../cloud/account-management/calendar-link-dialog";
 import { COLLECTION_SETTING, collectionScope } from "../../earnings/scope";
 
 /** ERN, which opens the earnings board without tickers. */

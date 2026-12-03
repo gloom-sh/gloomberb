@@ -115,7 +115,7 @@ export function useOnboardingKeyboard({
   setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
   setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside = false,
   inputCaptured = false, positionsButtons = [], positionsButton = null, setPositionsButton = () => {},
-  tickers, finishTickers = () => {}, buildingWorkspace = false,
+  tickers, finishTickers = () => {}, buildingWorkspace = false, cloudPrompts = true,
 }: {
   stage: OnboardingStage;
   progress: OnboardingProgress;
@@ -179,6 +179,8 @@ export function useOnboardingKeyboard({
   finishTickers?: (picks: readonly TickerPick[], skipped: boolean) => void;
   /** The workspace is being built: the step's keys wait. */
   buildingWorkspace?: boolean;
+  /** False when Gloom Cloud is disabled: suppresses the Connect free Cloud shortcut on the coach card. */
+  cloudPrompts?: boolean;
 }) {
   const activeSection: OnboardingSectionId = stage === "portfolio" || stage === "desks" || stage === "tickers"
     ? "portfolio"
@@ -470,7 +472,7 @@ export function useOnboardingKeyboard({
   useShortcut((event) => {
     // A terminal reports Alt as meta, which reaches a handler even in a field: the field keeps it.
     if (event.targetEditable === true) return;
-    const connect = matchesKeybindingAction(keybindings, "notification-action", event);
+    const connect = cloudPrompts && matchesKeybindingAction(keybindings, "notification-action", event);
     const dismiss = matchesKeybindingAction(keybindings, "notification-dismiss", event) || isPlainKey(event, "f10");
     if (!connect && !dismiss) return;
     event.preventDefault();

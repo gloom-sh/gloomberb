@@ -1,6 +1,6 @@
 import type { GloomPluginContext } from "../../../types/plugin";
 import { apiClient } from "../../../api-client";
-import { chatController } from "../chat/controller";
+import { chatController } from "./chat/controller";
 import { requestAuthDialog } from "../../../account/auth-dialog";
 import { requestDeviceSignInDialog } from "../../../account/device-signin-dialog";
 

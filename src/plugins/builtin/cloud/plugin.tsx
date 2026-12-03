@@ -1,8 +1,8 @@
 import type { GloomPlugin } from "../../../types/plugin";
 import { apiClient } from "../../../api-client";
 import { createGloomberbCloudCapabilities, createGloomberbCloudProvider } from "../../../sources/gloomberb-cloud";
-import { accountManagementModule } from "../account-management";
-import { chatModule } from "../chat";
+import { accountManagementModule } from "./account-management";
+import { chatModule } from "./chat";
 import {
   CONGRESS_TRADES_PANE_ID,
   CongressPane,
@@ -26,6 +26,8 @@ import { terminalRelayGrants } from "./terminal-relay/grants";
 import { TerminalRelayStatusWidget } from "./terminal-relay/indicator";
 import { thesisModule } from "./thesis/module";
 import { askgLockNote } from "./askg/lock-note";
+import { loadCloudSiteMode, registerCloudPrompts } from "../../cloud-prompts";
+import { fireAndForget } from "../../../utils/fire-and-forget";
 
 function createCloudDataModule(): PluginModule {
   return {
@@ -44,6 +46,8 @@ function createCloudDataModule(): PluginModule {
   };
 }
 
+let removeCloudPrompts: (() => void) | null = null;
+
 /** Sign-in, upgrade and MCP setup commands, and the email verification and upgrade prompts. */
 const cloudAccountModule: PluginModule = {
   slots: {
@@ -55,9 +59,16 @@ const cloudAccountModule: PluginModule = {
     ),
   },
   setup: (ctx) => {
+    removeCloudPrompts?.();
+    removeCloudPrompts = registerCloudPrompts();
+    fireAndForget(loadCloudSiteMode(), "cloud.site-mode");
     registerCloudAuthCommands(ctx);
     registerCloudUpgradeCommand(ctx);
     registerMcpConnectCommand(ctx);
+  },
+  dispose: () => {
+    removeCloudPrompts?.();
+    removeCloudPrompts = null;
   },
 };
 
