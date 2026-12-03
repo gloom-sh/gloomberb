@@ -19,8 +19,6 @@ import { registerCloudAuthCommands } from "./auth-commands";
 import { registerMcpConnectCommand } from "./mcp-connect/command";
 import { registerCloudUpgradeCommand } from "./upgrade-command";
 import { CloudUpgradeStatusWidget } from "./upgrade-status-widget";
-import { registerTrialOfferCommand, TrialOfferStatusWidget } from "./trial-offer-status-widget";
-import { OneTapPrompt } from "./one-tap/one-tap-prompt";
 import { CloudVerificationStatusWidget } from "./verification-status-widget";
 import { createPublicPaneShare } from "../shared/public-pane";
 import { teamModule } from "./team/module";
@@ -48,26 +46,19 @@ function createCloudDataModule(): PluginModule {
   };
 }
 
-/**
- * Sign-in, upgrade and MCP setup commands, and the email verification,
- * upgrade and trial prompts, and the hosted terminal's Google One Tap, which
- * draws nothing in the status bar itself.
- */
+/** Sign-in, upgrade and MCP setup commands, and the email verification and upgrade prompts. */
 const cloudAccountModule: PluginModule = {
   slots: {
     "status:widget": () => (
       <>
         <CloudVerificationStatusWidget />
         <CloudUpgradeStatusWidget />
-        <TrialOfferStatusWidget />
-        <OneTapPrompt />
       </>
     ),
   },
   setup: (ctx) => {
     registerCloudAuthCommands(ctx);
     registerCloudUpgradeCommand(ctx);
-    registerTrialOfferCommand(ctx);
     registerMcpConnectCommand(ctx);
   },
 };

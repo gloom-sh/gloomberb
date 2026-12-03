@@ -1,8 +1,22 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 import { buildRepoImportGraph, readGitChangedFiles, selectFloatingPromiseFiles } from "./test-scope";
-import { EXCLUDED, runtimeFiles } from "./update-silent-catch-allowlist";
+
+const EXCLUDED = ["src/plugins/builtin/chat/"];
+
+export function runtimeFiles(dir: string, result: string[] = []): string[] {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== "__snapshots__" && entry.name !== "test-support") runtimeFiles(path, result);
+    } else if (entry.isFile() && /\.tsx?$/.test(path) && !/\.d\.ts$/.test(path)
+      && !/\.(test|spec)\./.test(path) && !/(?:test-helpers|test-fixture|test-harness|test-utils)\.[^/]+$/.test(path)) {
+      result.push(path);
+    }
+  }
+  return result;
+}
 
 const ROOT = resolve(import.meta.dir, "..");
 const ALLOWLIST = "src/architecture/floating-promise-allowlist.json";

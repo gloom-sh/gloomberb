@@ -49,7 +49,6 @@ function registeredPluginInfo({ services, config }: CliServicesContext, plugin: 
 const TELEMETRY_CONFIG_KEYS = {
   "telemetry.crashReports": "crashReports",
   "telemetry.usage": "usage",
-  "telemetry.attention": "attention",
 } as const satisfies Record<string, keyof TelemetryConfig>;
 type TelemetryConfigKey = keyof typeof TELEMETRY_CONFIG_KEYS;
 /** The one-time GitHub star line in the terminal's status bar. */
@@ -119,21 +118,6 @@ function describeBaseCurrency(value: unknown): string {
 
 function describeTimezone(value: unknown): string {
   return typeof value === "string" && value ? value : "not set, times print in UTC alone";
-}
-
-/** What `config get telemetry.attention` prints while the setting is untouched. */
-const ATTENTION_DEFAULT = "default";
-
-/**
- * Attention Counts as set, not as "on": unset is the default, which counts an
- * account only once the app has shown it its notice, so it is not `true`.
- */
-function attentionSetting(telemetry: TelemetryConfig | undefined): boolean | typeof ATTENTION_DEFAULT {
-  return telemetry?.attention ?? ATTENTION_DEFAULT;
-}
-
-function describeAttentionSetting(value: unknown): string {
-  return value === ATTENTION_DEFAULT ? "default: on once the app has shown its notice" : describeConfigValue(value);
 }
 
 function describeConfigValue(value: unknown): string {
@@ -282,7 +266,6 @@ export function createSystemCliCommands(): CliCommandDef[] {
         "config set theme <id>",
         "config set telemetry.crashReports false",
         "config set telemetry.usage false",
-        "config set telemetry.attention false",
         "config set starPrompt.enabled false",
         "config set timezone <Region/City>|none",
         "config set updates.channel stable|nightly",
@@ -363,7 +346,6 @@ export function createSystemCliCommands(): CliCommandDef[] {
           valueFlashingEnabled: context.config.valueFlashingEnabled,
           "telemetry.crashReports": context.config.telemetry?.crashReports !== false,
           "telemetry.usage": context.config.telemetry?.usage !== false,
-          "telemetry.attention": attentionSetting(context.config.telemetry),
           [STAR_PROMPT_CONFIG_KEY]: context.config.starPrompt?.enabled !== false,
           [TIMEZONE_CONFIG_KEY]: context.config.timezone ?? null,
           [UPDATE_CHANNEL_CONFIG_KEY]: context.config.updates?.channel ?? "stable",
@@ -380,7 +362,6 @@ export function createSystemCliCommands(): CliCommandDef[] {
               ...(key === TIMEZONE_CONFIG_KEY ? { format: describeTimezone } : {}),
               ...(key === CSV_DECIMAL_CONFIG_KEY ? { format: describeCsvDecimal } : {}),
               ...(key === "baseCurrency" ? { format: describeBaseCurrency } : {}),
-              ...(key === "telemetry.attention" ? { format: describeAttentionSetting } : {}),
             })),
           });
           return;
@@ -402,7 +383,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
               : key === TIMEZONE_CONFIG_KEY ? describeTimezone(data.value)
                 : key === CSV_DECIMAL_CONFIG_KEY ? describeCsvDecimal(data.value)
                 : key === "baseCurrency" ? describeBaseCurrency(data.value)
-                  : key === "telemetry.attention" ? describeAttentionSetting(data.value) : describeConfigValue(data.value),
+                  : describeConfigValue(data.value),
           });
           return;
         }

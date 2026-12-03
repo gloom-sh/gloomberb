@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="src/assets/gloomberb-logo.svg" alt="Gloom logo" width="76" />
+<img src="src/assets/gloomberb-logo.svg" alt="Gloomberb logo" width="76" />
 
-# Gloom
+# Gloomberb
 
 **Open-source finance terminal. Fast, keyboard-driven, and extensible.**
 
@@ -53,7 +53,7 @@ bun install -g @gloom-sh/terminal
 
 `npm install -g @gloom-sh/terminal` works too, but the command runs on Bun, so install [Bun](https://bun.sh) first.
 
-Then run `gloom` (`gloomberb`, its old name, still works, except from the Windows PowerShell install). On Apple Silicon the script also installs the desktop app, Gloom.app. Homebrew, the Windows desktop installer and manual downloads are in the [installation guide](docs/installation.md).
+Then run `gloom` (or `gloomberb`, except from the Windows PowerShell install). On Apple Silicon the script also installs the desktop app, Gloom.app. Homebrew, the Windows desktop installer and manual downloads are in the [installation guide](docs/installation.md).
 
 Charts draw as images in Kitty-compatible terminals such as Ghostty, Kitty and WezTerm, and as text elsewhere.
 
@@ -65,7 +65,7 @@ From your shell, `gloom quote AAPL` prints a quote; add `--json` for scripts. Th
 
 ## Data and privacy
 
-Free market data is delayed: quotes by 15 minutes, news by 12 hours. Pro adds real-time data. Market data and Ask Gloom come from [Gloom Cloud](https://gloom.sh/cloud), a hosted service that is not open source; the app itself is MIT licensed. See [what is open and what is not](docs/open-source.md).
+Free market data is delayed: quotes by 15 minutes, news by 12 hours. Plus and Pro add real-time data. Market data and Ask Gloom come from [Gloom Cloud](https://gloom.sh/cloud), a hosted service that is not open source; the app itself is MIT licensed. See [what is open and what is not](docs/open-source.md).
 
 Crash reports and usage counts can be turned off: [what is sent](docs/telemetry.md).
 

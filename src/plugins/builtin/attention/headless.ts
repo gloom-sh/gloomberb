@@ -6,8 +6,8 @@ export const attentionHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle", argument: { kind: "free-text", optional: true, placeholder: "TICKER", description: "Optional listing-qualified ticker, such as 6758:JPX." },
   options: [enumOption("tab", ATTENTION_TABS, { defaultValue: "ranking", description: "Rankings, abnormal attention, groups, history or evidence." }),
     enumOption("window", WINDOWS.map(({ value }) => value), { defaultValue: "now", description: "Latest completed publication hour, UTC day or trailing week." })],
-  discovery: { aliases: ["ATTN"], dataRequirements: ["Privacy-qualified published research counts"],
-    limitations: ["Pro dataset with three-row preview and latest history point.", "Suppressed hours are absent, never zero.", "Counts come from signed-in Gloom users and are not representative of all investors."] },
+  discovery: { aliases: ["ATTN"], dataRequirements: ["Published research attention aggregates"],
+    limitations: ["Pro dataset with three-row preview and latest history point.", "Unpublished hours are absent, never zero."] },
   describe: "Gloom research attention (Pro)",
   async load(args, ctx) {
     const tab = attentionTab(args.options.tab);

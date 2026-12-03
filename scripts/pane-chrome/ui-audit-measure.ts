@@ -311,7 +311,7 @@ export const UI_AUDIT_MEASURE = (scope: string | null) => `(() => {
     ["menu-item", (el) => el.getAttribute("role") === "menuitem" || el.classList.contains("gloom-menu-item")],
     ["tooltip", (el) => el.getAttribute("role") === "tooltip" || el.classList.contains("gloom-popover") || /tooltip/.test(role(el))],
     ["toast", (el) => el.classList.contains("gloom-toast")],
-    ["state-locked", (el) => R("sign-in-wall", "sign-in-gate", "pro-lock", "wall-teaser", "trial-offer", "pane-lock")(el)],
+    ["state-locked", (el) => R("sign-in-wall", "sign-in-gate", "pro-lock", "pane-lock")(el)],
     ["state-empty", (el) => R("empty-state")(el)],
     ["state-loading", (el) => R("spinner")(el) || el.getAttribute("data-gloom-ui") === "spinner"],
     ["state-notice", (el) => R("notice", "pane-status")(el)],
@@ -486,7 +486,7 @@ export const UI_AUDIT_MEASURE = (scope: string | null) => `(() => {
     elements: [...elementGroups.values()],
     rows: [...rowGroups.values()],
     media,
-    gated: !!scopeEl.querySelector(["sign-in-wall", "sign-in-gate", "pro-lock", "wall-teaser"].map((name) => "[data-gloom-role=" + name + "], [data-gloom-ui=" + name + "]").join(", ")),
+    gated: !!scopeEl.querySelector(["sign-in-wall", "sign-in-gate", "pro-lock"].map((name) => "[data-gloom-role=" + name + "], [data-gloom-ui=" + name + "]").join(", ")),
     detailOpen: !!scopeEl.querySelector("[data-gloom-role=page-stack-detail]"),
     text: ((body ?? scopeEl).innerText || "").slice(0, 160),
   };

@@ -65,7 +65,7 @@ bun install -g @gloom-sh/terminal
 
 ## 数据与隐私
 
-免费行情为延迟数据：报价延迟 15 分钟，新闻延迟 12 小时。Pro 提供实时数据。行情与 Ask Gloom 来自托管服务 [Gloom Cloud](https://gloom.sh/cloud)，该服务不开源；应用本身采用 MIT 许可证。详见[哪些开源、哪些不开源（英文）](docs/open-source.md)。
+免费行情为延迟数据：报价延迟 15 分钟，新闻延迟 12 小时。Plus 和 Pro 提供实时数据。行情与 Ask Gloom 来自托管服务 [Gloom Cloud](https://gloom.sh/cloud)，该服务不开源；应用本身采用 MIT 许可证。详见[哪些开源、哪些不开源（英文）](docs/open-source.md)。
 
 崩溃报告与使用统计可以关闭：[发送了哪些内容（英文）](docs/telemetry.md)。
 

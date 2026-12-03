@@ -6,8 +6,7 @@ import {
   selectTestsForChanges,
   type RepoImportGraph,
 } from "./test-scope";
-import { compareFloatingPromises, type FloatingPromise } from "./update-floating-promise-allowlist";
-import { runtimeFiles } from "./update-silent-catch-allowlist";
+import { compareFloatingPromises, runtimeFiles, type FloatingPromise } from "./update-floating-promise-allowlist";
 
 function syntheticGraph(overrides: Partial<RepoImportGraph> = {}): RepoImportGraph {
   const testFiles = [

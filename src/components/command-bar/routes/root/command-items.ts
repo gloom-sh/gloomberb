@@ -119,9 +119,6 @@ export function createRootCommandItemBuilder({
         if (state.updateProgress?.phase === "ready") return "Update ready, restart to apply";
         if (state.updateProgress?.phase === "error") return failedUpdateLabel(state.updateProgress);
         return command.label;
-      // Unlike its neighbours it started out off, so the row says what the default is now.
-      case "toggle-attention-counts":
-        return `${command.label} (on by default)`;
       default:
         return command.label;
     }
@@ -193,10 +190,6 @@ export function createRootCommandItemBuilder({
         return state.config.telemetry?.crashReports === false ? "Currently off" : "Currently on";
       case "toggle-usage-counts":
         return state.config.telemetry?.usage === false ? "Currently off" : "Currently on";
-      case "toggle-attention-counts":
-        return state.config.telemetry?.attention === false
-          ? "Currently off. Signed in, this turns it off on your other devices too"
-          : "Currently on: tickers you open go to Gloom, published only as hourly totals of 20+ people";
       case "release-channel":
         if (resolveUpdateChannel(state.config) === "nightly") return `Currently nightly: ${NIGHTLY_CHANNEL_SUMMARY}`;
         return isPrereleaseVersion(VERSION)
@@ -219,8 +212,6 @@ export function createRootCommandItemBuilder({
         return state.config.telemetry?.crashReports === false ? "off" : "on";
       case "toggle-usage-counts":
         return state.config.telemetry?.usage === false ? "off" : "on";
-      case "toggle-attention-counts":
-        return state.config.telemetry?.attention === false ? "off" : "on";
       case "toggle-since-last-visit":
         return state.config.sinceLastVisit === false ? "off" : "on";
       // Its code stays beside its state: the detail saying it is cut first on a narrow bar.

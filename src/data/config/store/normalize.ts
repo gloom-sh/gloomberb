@@ -34,7 +34,6 @@ import { DEFAULT_THEME, themes } from "../../../theme/themes";
 import { sanitizeStarPrompt } from "../../../app/star-prompt/model";
 import { sanitizeCommandBarOpens } from "../../../app/command-bar-intro";
 import { sanitizeUpdatesConfig } from "../../../updater/channel";
-import { ATTENTION_NOTICE_ACCOUNTS } from "../../../telemetry/attention-setting";
 import { sanitizeHeaderMarketChoice } from "../../../market-data/market/header-market";
 
 const configLog = debugLog.createLogger("config");
@@ -219,26 +218,14 @@ function withUpdates(updates: AppConfig["updates"]): Pick<AppConfig, "updates"> 
   return updates ? { updates } : {};
 }
 
-/**
- * Only the switches that are set survive; an empty object is the same as none.
- * Attention Counts is on by default, so a value that cannot be read turns it
- * off instead: a hand-edited "false" or a broken block never counts as on.
- */
+/** Only the switches that are set survive; an empty object is the same as none. */
 function sanitizeTelemetry(value: unknown): TelemetryConfig | undefined {
-  if (value === undefined) return undefined;
-  if (!isRecord(value)) return { attention: false };
+  if (!isRecord(value)) return undefined;
   const telemetry: TelemetryConfig = {
     ...(typeof value.crashReports === "boolean" ? { crashReports: value.crashReports } : {}),
     ...(typeof value.usage === "boolean" ? { usage: value.usage } : {}),
-    ...(value.attention !== undefined ? { attention: value.attention === true } : {}),
-    ...sanitizeAttentionNotice(value.attentionNoticeShownTo),
   };
   return Object.keys(telemetry).length > 0 ? telemetry : undefined;
-}
-
-function sanitizeAttentionNotice(value: unknown): Pick<TelemetryConfig, "attentionNoticeShownTo"> {
-  const accounts = sanitizeUniqueStringList(value).slice(-ATTENTION_NOTICE_ACCOUNTS);
-  return accounts.length > 0 ? { attentionNoticeShownTo: accounts } : {};
 }
 
 /**

@@ -14,7 +14,6 @@ import { settleTypedListingKey } from "../../../tickers/listing-venues";
 import { tickerHasListingSuffix } from "../../../sources/listing-symbols";
 import { isProviderBusy } from "../../../sources/provider-errors";
 import { isSharedExchangeCode, parsePublicTickerKey, publicTickerKey, typedExchangeCode } from "../../../utils/exchanges";
-import { captureAttentionAction } from "../../../telemetry/attention-counts";
 
 export interface SharedWorkflowDeps {
   dataProvider: DataProvider;
@@ -253,15 +252,11 @@ export async function applyCollectionMembershipChange(
   collectionId: string,
   deps: SharedWorkflowDeps,
 ): Promise<{ changed: boolean; ticker: TickerRecord }> {
-  const recordAttention = captureAttentionAction();
   const result = withCollectionMembership(ticker, kind, action, collectionId);
   if (!result.changed) return result;
 
   await deps.tickerRepository.saveTicker(result.ticker);
   deps.dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
-  if (kind === "watchlist" && action === "add") {
-    recordAttention(publicTickerKey(result.ticker.metadata.ticker, result.ticker.metadata.exchange), "watchlist_add");
-  }
   return result;
 }
 

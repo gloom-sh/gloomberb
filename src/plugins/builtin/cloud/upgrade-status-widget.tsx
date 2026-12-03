@@ -10,7 +10,6 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { chatController, type ChatController } from "../chat/controller";
 import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { CLOUD_QUOTE_DELAY_MINUTES, resolvePlanAccess } from "../../../api-client/plan-access";
-import { useTrialOfferShowing } from "./trial-offer-status-widget";
 import { logFailure } from "../../../utils/log-failure";
 import {
   NARROW_STATUS_BAR_COLUMNS,
@@ -32,15 +31,13 @@ interface CloudUpgradeStatusWidgetProps {
  * signed out or on the free plan, the one place that says the app's prices
  * are late (`◷ 15m delayed`), pressed for the upgrade, which opens on Plus:
  * the plan that ends the delay. Said here, a price outside a pane footer
- * leaves its own mark out. While the trial offer line already pitches Pro,
- * the mark stands alone. Plus and Pro accounts have nothing to report.
+ * leaves its own mark out. Plus and Pro accounts have nothing to report.
  */
 export function CloudUpgradeStatusWidget({ controller = chatController }: CloudUpgradeStatusWidgetProps) {
   useAppLanguage();
   const colors = useThemeColors();
   const openUpgrade = useCloudUpgradeAction("status-widget", "plus");
   const openPlan = useCloudPlanAction();
-  const offerShowing = useTrialOfferShowing();
   const { nativePaneChrome } = useUiCapabilities();
   // The status bar takes no keyboard focus; the chip names the command instead.
   const commandBarKey = useCommandBarShortcut();
@@ -59,9 +56,9 @@ export function CloudUpgradeStatusWidget({ controller = chatController }: CloudU
   // The mark, the space before the word, the word and the space after the note.
   const noteColumns = delayedMarkWidth(CLOUD_QUOTE_DELAY_MINUTES, false) + 1 + displayWidth(word) + 1;
   const overflow = Math.max(0, noteColumns - STATUS_WIDGET_COLUMNS / 2);
-  const spelled = !offerShowing && (nativePaneChrome
+  const spelled = nativePaneChrome
     ? barColumns >= NARROW_STATUS_BAR_COLUMNS
-    : room - STATUS_WIDGET_COLUMNS - othersClaimed >= overflow);
+    : room - STATUS_WIDGET_COLUMNS - othersClaimed >= overflow;
   useStatusWidgetClaim(CLAIM_ID, delayed && spelled && !nativePaneChrome ? overflow : 0);
   useStateQuoteDelay(delayed);
 
