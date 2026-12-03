@@ -72,14 +72,17 @@ function CalendarLinkDialog({ dialogId, dismiss }: PromptContext<void>) {
 
   return (
     <DialogFrame
-      title={t("Add to Calendar")}
-      subtitle={t("Earnings, ex-dividend dates and major US releases for what you hold and watch, in Google, Apple or Outlook Calendar.")}
+      title="Add to Calendar"
       footer={failed || waiting ? "Esc close" : "c copy link · Esc close"}
       // The desktop's button shows its key, and the close button stands for Esc.
       desktopFooter={null}
       onClose={dismiss}
     >
       <Box flexDirection="column" gap={1} {...(desktop ? { style: { width: fitDialogWidth(CONTENT_WIDTH) } } : { width })}>
+        {/* In the body, not the frame's subtitle: a line longer than the body would widen the desktop dialog to fit it. */}
+        <Text fg={colors.textDim} wrapText>
+          {t("Earnings, ex-dividend dates and major US releases for what you hold and watch, in Google, Apple or Outlook Calendar.")}
+        </Text>
         {waiting ? <Spinner label={loadingText(t("calendar link"))} /> : failed ? (
           <EmptyState status="error" title={loadError} retry={{ onRetry: () => retry(), pending: loading }} />
         ) : (
