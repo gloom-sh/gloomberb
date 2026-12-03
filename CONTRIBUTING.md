@@ -78,6 +78,8 @@ bun run check:floating-promises  # promises nothing awaits or handles
 bun test
 ```
 
+`bun run typecheck` uses `tsc` for the scripts project to catch DOM library errors that `bun check` can miss. It uses `bun check` for the other projects when available. Run `bun run scripts/typecheck-all.ts --tsc` to match the nightly check.
+
 CI also runs the checks for the areas a change touches, such as the plugin manifest, the web build and the UI benchmark, and a failing job names the command to run locally. [Checks by area](docs/checks.md) lists every one, including the two you run yourself.
 
 Try UI changes in the app as well. [`.agents/skills/tui-testing/SKILL.md`](.agents/skills/tui-testing/SKILL.md) shows how to drive the terminal app from tmux; give it a throwaway `GLOOMBERB_HOME`.
