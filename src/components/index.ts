@@ -59,7 +59,6 @@ export { TickerBadgeText } from "./ticker/badge/text";
 // rather than the document around it.
 export { InlineTickerBadge } from "./ticker/badge";
 export type { InlineTickerBadgeProps } from "./ticker/badge";
-export { CompanyBadge, type CompanyBadgeProps } from "./company-badge";
 export { InputSearchBar } from "./input-search-bar";
 export { isTableScrollNearEnd, useTableLoadMore } from "./table-view-shared";
 // An offset-paged list behind that scroll trigger: first page, appended pages,

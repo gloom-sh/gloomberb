@@ -3,7 +3,6 @@ import {
   Badge,
   Button,
   ColumnGrid,
-  CompanyBadge,
   openUrl,
   resolveChartPalette,
   SectionHeading,
@@ -15,7 +14,7 @@ import {
   type StaticChartOverlay,
   type StatItem,
 } from "../../../../components";
-import { normalizeBadgeSymbol } from "../../../../components/company-badge";
+import { CompanyBadge, normalizeBadgeSymbol } from "../../../../components/company-badge";
 import { quoteBlockStyle, terminalAccentTint } from "../../../../components/ui/quote";
 import { useThemeColors } from "../../../../theme/theme-context";
 import { Box, Span, Text, TextAttributes, useUiCapabilities } from "../../../../ui";

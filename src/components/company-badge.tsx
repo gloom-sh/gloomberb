@@ -92,7 +92,7 @@ function displayBadgeSymbol(raw?: string | null): string {
   return trimmed;
 }
 
-export interface CompanyBadgeProps {
+interface CompanyBadgeProps {
   symbol?: string | null;
   name?: string | null;
   exchange?: string;
