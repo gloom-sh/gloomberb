@@ -50,3 +50,9 @@ export function priceBasisBreaks(
 export function priceBasisFactor(ratio: number): string {
   return String(Number(Math.max(ratio, 1 / ratio).toPrecision(3)));
 }
+
+export function priceBasisDrawdownNotice(symbol: string, issue: PriceBasisBreak): string {
+  const move = issue.kind === "close" ? "close jumps" : "high/low range is";
+  const evidence = issue.split ? ` near the ${issue.split.date.slice(0, 10)} split` : ", with no recorded split nearby";
+  return `${symbol}: ${move} ${priceBasisFactor(issue.ratio)}× at the bar dated ${issue.day}${evidence}. A consistent price basis cannot be verified; drawdown is withheld.`;
+}

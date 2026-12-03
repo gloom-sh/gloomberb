@@ -34,7 +34,7 @@ export interface BarAggregationListing {
   resolution?: ManualChartResolution;
 }
 
-/** A built bar. It carries the integrity of a source bar whose prices contradict each other, so the bar is left blank as that one is. */
+/** A built bar carries source diagnostics so a contradictory range is not treated as a valid aggregate. */
 export type AggregatedPricePoint = PricePoint & { integrity?: PriceHistoryIntegrity };
 
 interface Bucket {

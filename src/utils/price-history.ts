@@ -183,9 +183,25 @@ function normalizePriceHistoryUncached(points: PricePoint[]): PricePoint[] {
   if (!sawDistinctTimestamp) return [];
 
   if (requiresSort) {
-    return [...validPoints].sort(comparePricePointsByDate);
+    validPoints.sort(comparePricePointsByDate);
   }
-  return validPoints.length === points.length ? points : validPoints;
+  if (leadingCalendarDuplicate(validPoints)) return validPoints.slice(1);
+  return !requiresSort && validPoints.length === points.length ? points : validPoints;
+}
+
+/** An extra opening bucket can repeat the next bar on the old share basis. Require all four prices and reciprocal volume. */
+function leadingCalendarDuplicate(points: PricePoint[]): boolean {
+  const [first, next, third] = points;
+  if (!first || !next || !third || first.contract || next.contract) return false;
+  const gap = (getPricePointTimestamp(next) - getPricePointTimestamp(first)) / DAY_MS;
+  const cadence = (getPricePointTimestamp(third) - getPricePointTimestamp(next)) / DAY_MS;
+  if (!(gap === 7 && cadence === 7) && !(gap >= 28 && gap <= 31 && cadence >= 28 && cadence <= 31)) return false;
+  const factor = Math.round(first.close / next.close);
+  if (!(factor >= 2 && Number.isSafeInteger(factor))) return false;
+  const matches = (unscaled: number | undefined, scaled: number | undefined) => unscaled != null && scaled != null
+    && unscaled > 0 && Math.abs(unscaled - scaled * factor) / unscaled < 0.001;
+  return matches(first.open, next.open) && matches(first.high, next.high) && matches(first.low, next.low)
+    && matches(first.close, next.close) && matches(next.volume, first.volume);
 }
 
 /**

@@ -30,6 +30,7 @@ import {
 } from "../../../../time-series/resolution";
 import { historyCoverageNotice } from "../../../../sources/history-coverage";
 import { cleanFloat32Price, historyPriceDecimals } from "../../../../cli/history-rows";
+import { isContinuousFuture } from "../../../../market-data/futures-roll-returns";
 import { formatPriceObservation, quoteFormatOptions } from "../../../../market-data/market/format";
 import { usePaneTicker } from "../../../../state/app/context";
 import type { PaneProps } from "../../../../types/plugin";
@@ -47,6 +48,7 @@ import {
   lastSessionText,
   effectiveReturnResolution,
   isTodayReturnRow,
+  returnRollNotice,
   returnTotalsBasis,
   returnTimeHeader,
   returnTimeLabel,
@@ -137,10 +139,11 @@ function sortValue(row: ReturnRow, id: ReturnColumnId): number | null {
 export function ReturnsPane({ focused, width, height }: PaneProps) {
   const dataProvider = useAssetData();
   const { symbol, exchange, ticker } = useBoundTicker();
+  const continuous = !!symbol && isContinuousFuture(symbol);
   const [range, setRange] = usePluginPaneState<ReturnRange>("range", "5D");
   // Unchosen, the interval grows with the range (hourly to 1W, daily to 1Y); a choice stays saved.
   const [chosenResolution, setResolution] = usePluginPaneState<ManualChartResolution | null>("interval", null);
-  const resolution = chosenResolution ?? defaultReturnInterval(range);
+  const resolution = chosenResolution ?? defaultReturnInterval(range, null, continuous);
   const [view, setView] = usePluginPaneState<ReturnView>("view", "table");
   const chartView = view === "chart";
   const { nativePaneChrome } = useUiCapabilities();
@@ -186,8 +189,8 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
   usePaneRefreshKey(reload, { focused: focused && !searchActive });
 
   const returnRows = useMemo(
-    () => data ? buildReturnRows(data.points, data.visibleFrom, data.visibleTo) : [],
-    [data],
+    () => data ? buildReturnRows(data.points, data.visibleFrom, data.visibleTo, continuous) : [],
+    [continuous, data],
   );
   const barSize = data?.resolution ?? shownResolution;
   const venue = data?.venue || undefined;
@@ -239,10 +242,11 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
   const dayToDate = !!data && isTodayReturnRow(returnRows[0], data.resolution, data.venue || undefined, Date.now());
   const formingKey = forming || dayToDate ? returnRows[0]?.key : undefined;
   const bars = useMemo(() => buildReturnBars(returnRows, barSize, venue, formingKey), [barSize, formingKey, returnRows, venue]);
+  const rollNotice = useMemo(() => continuous && symbol ? returnRollNotice(symbol, returnRows, barSize) : null, [barSize, continuous, returnRows, symbol]);
   // The close every total is measured from: `from Mon 21 Sep close`.
   const baseText = useMemo(() => {
-    return data && returnRows.length ? returnTotalsBasis(data.points, data.visibleFrom, data.resolution, data.venue || undefined, Date.now()) : null;
-  }, [data, returnRows.length]);
+    return data && returnRows.length && !rollNotice ? returnTotalsBasis(data.points, data.visibleFrom, data.resolution, data.venue || undefined, Date.now()) : null;
+  }, [data, returnRows.length, rollNotice]);
   // A shut market's window ends at its last session, which the footer names; the header says the market is shut.
   const lastSession = data?.lastSession ? lastSessionText(data.lastSession, data.visibleTo) : null;
   const marketInfo = useMemo<PaneFooterSegment[]>(() => [
@@ -266,7 +270,7 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
 
   usePaneNoticeFooter({
     registrationId: "returns:notices",
-    notices: [coverageNotice, integrityNotice].filter((notice): notice is string => !!notice),
+    notices: [coverageNotice, integrityNotice, rollNotice].filter((notice): notice is string => !!notice),
     focused,
     title: "Price history data",
   });
@@ -290,11 +294,11 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
       }];
     };
     return [
-      ...total === null ? [] : [{ id: "total", label: "Total", value: formatPercent(total), tone: moveTone(total) }],
+      ...total === null || rollNotice ? [] : [{ id: "total", label: "Total", value: formatPercent(total), tone: moveTone(total) }],
       ...moveItem("best", "Best", best),
       ...moveItem("worst", "Worst", worst),
     ];
-  }, [barSize, returnRows, venue]);
+  }, [barSize, returnRows, rollNotice, venue]);
 
   const chooseSort = useCallback((id: string) => {
     setSort((current) => nextHeaderSort(current, id as ReturnColumnId, { firstDirection: "desc" }));
@@ -304,9 +308,10 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
     switch (column.id) {
       case "time": {
         const shown = returnTimeText(row.timestamp, barSize, venue);
+        const label = isIntradayResolution(barSize) ? returnTimeLabel(shown) : historyBarDate(shown, barSize, row.key === formingKey);
         // A daily or longer bar is a date; a month's reads as the month, and one still running says so.
         return {
-          text: isIntradayResolution(barSize) ? returnTimeLabel(shown) : historyBarDate(shown, barSize, row.key === formingKey),
+          text: row.roll ? `↻ ${label}` : label,
           value: new Date(row.timestamp).toISOString(),
           color: colors.textDim,
         };
@@ -424,6 +429,7 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
         ["Basis", "Price returns of bar closes; dividends are not included"],
         ...(coverageNotice ? [["Coverage", coverageNotice]] : []),
         ...(integrityNotice ? [["Warning", integrityNotice]] : []),
+        ...(rollNotice ? [["Rolls", rollNotice]] : []),
         ...(error ? [["Error", error]] : []),
       ]}
       emptyStateTitle={emptyTitle}

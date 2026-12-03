@@ -60,7 +60,7 @@ function gapAfterCursorValue(
     if (timestamp < after) return undefined;
     if (timestamp > cursorTime) continue;
     const later = timestamp > after || (timestamp === projected?.timestamp && point.observedAt > projected.point.observedAt);
-    if (later && (point.provenance?.priceHistoryIntegrity || value === null)) return entry;
+    if (later && value === null) return entry;
   }
   return undefined;
 }

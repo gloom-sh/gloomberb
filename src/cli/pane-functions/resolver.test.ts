@@ -36,6 +36,8 @@ import { setCliColorEnabledOverride, setCliPlainOverride } from "../../utils/cli
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
 import { assessPaneScreenshot } from "./screenshot-assessment";
 import { deriveHeadlessFreshness } from "./freshness";
+import { cotHeadless } from "../../plugins/builtin/cot/headless";
+import type { CotContractPayload } from "../../api-client/cot";
 import { reportCoverage, reportGaps } from "./headless";
 import { applyListingArgument, findPaneFunction, parsePaneFunctionArgsFor, resolvePaneFunction, UnknownPaneFunctionError, withRenamedTickers, withTickerList } from "./resolver";
 import { appCommandPointer } from "../known-gaps";
@@ -199,6 +201,22 @@ test("THEM explains a partial basket without treating its published return as mi
     if (covered === 7) expect(gap).toContain("7 of 8 members");
     else expect(gap).toBeNull();
   }
+});
+
+test("weekly positioning reports date observations by the report, never by its ingestion", async () => {
+  const asOf = "2026-11-24";
+  const publishedAt = "2026-11-30T20:30:00.000Z";
+  const observedAt = "2026-11-30T21:01:44.358Z";
+  const contract: CotContractPayload & { observedAt: string } = {
+    source: "CFTC", scope: "futures-only", reportFamily: "disaggregated", asOf, publishedAt, observedAt,
+    fetchedAt: observedAt, generatedAt: "2026-12-03T12:00:00Z", status: "available", gaps: [], classes: [],
+    contract: null, sourceUrl: null, openInterest: 200, positions: [], history: [{ reportDate: asOf, openInterest: 200, positions: [] }],
+  };
+  const result = await cotHeadless.load({ rawArgument: "ZC", argument: "ZC", options: { report: "disaggregated" }, symbols: [] }, {
+    config: context.config, marketData: createTestDataProvider(), signal: new AbortController().signal,
+    apiClient: { getCloudCotContract: async () => contract } as Parameters<typeof cotHeadless.load>[1]["apiClient"],
+  });
+  expect(deriveHeadlessFreshness(cotHeadless, result, Date.parse(contract.generatedAt))).toMatchObject({ asOf, publishedAt });
 });
 
 test("--section picks a report table, unless the function has a section option of its own", async () => {

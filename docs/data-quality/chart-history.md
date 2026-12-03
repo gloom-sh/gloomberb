@@ -12,6 +12,12 @@ Moving-average periods count observations. Weekends, holidays, market sessions a
 
 Local snapshots retain incompatible acquisitions for the same instrument separately, including the request identity when an interval is unknown. Replay uses the captured observations and their cadence. Existing snapshots without cadence metadata retain their legacy behavior.
 
+## Price basis and contract rolls
+
+When a reported range contradicts the open or close, price history and charts keep the reported close and volume. The open, high and low are withheld and flagged; monthly `history` can restore them when the daily bars independently establish the full range. A large unexplained price-basis break withholds drawdown rather than treating it as a loss.
+
+For continuous futures, daily history and `RETURN` mark the first bar on a different contract. Weekly and monthly marks identify the bar where the new contract first appears, not the trading date it rolled. In `history`, a drawdown measured over unattributed bars is labeled continuous, with rolls not marked. `RETURN` does not calculate across contract boundaries or from unattributed bars. Its totals restart at each contract boundary.
+
 ## Regular-session history freshness
 
 A completed regular-session equity history can remain useful overnight, over weekends and holidays, and before the next opening bar is due. Its freshness differs from a live or extended-hours quote. Eligible sources declare the actual listing, interval, opening-time alignment and original acquisition time with the history. That declaration survives caches and snapshots; reading a cache does not renew the source acquisition time. A partial final bar cannot become a completed close merely by remaining in a cache overnight. After the closing delivery grace, opening-time bars require an acquisition after the close plus the 15-minute feed allowance. A separately verified native closing observation can establish the closing mark.

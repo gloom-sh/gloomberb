@@ -161,14 +161,15 @@ export function pricePointIntegrity(point: PricePoint): PriceHistoryIntegrity | 
   });
 }
 
-/** Calculation/display fields deliberately exclude the contradictory source row. */
-export function pricePointValues(point: PricePoint, integrity = pricePointIntegrity(point)) {
-  const value = (number: number | undefined) => !integrity && isFiniteNumber(number) ? number : null;
+/** A contradictory range does not invalidate the separately reported close and volume. */
+export function pricePointValues(point: PricePoint & { integrity?: PriceHistoryIntegrity }, integrity = point.integrity ?? pricePointIntegrity(point)) {
+  const value = (number: number | undefined) => isFiniteNumber(number) ? number : null;
   // A wick too far from the body to have traded is left out; the rest of the bar stands.
   const wicks = pricePointWicks(point);
   return {
     // An open alone outside the bar's range is withheld; the rest of the bar stands (pricePointOpenWithheld).
-    open: pricePointOpenWithheld(point) ? null : value(point.open), high: value(wicks.high), low: value(wicks.low),
+    open: integrity || pricePointOpenWithheld(point) ? null : value(point.open),
+    high: integrity ? null : value(wicks.high), low: integrity ? null : value(wicks.low),
     close: value(point.close), volume: value(point.volume),
     ...(integrity ? { integrity } : {}),
   };
@@ -178,13 +179,11 @@ export function pricePointValues(point: PricePoint, integrity = pricePointIntegr
 export const CONTRADICTORY_PRICES = "contradictory prices";
 
 /**
- * "2 bars have contradictory prices; left blank.", or undefined for none: the bars a view shows blank because their
- * high, low, open and close contradict each other. Only views that show those bars say it; a figure read across them
- * names itself instead (priceReturnIntegrityNotice).
+ * What a view says of bars whose range is withheld, without implying their closes were discarded.
  */
 export function priceHistoryIntegrityNotice(count: number): string | undefined {
   return count > 0
-    ? `${count === 1 ? "1 bar has" : `${count} bars have`} ${CONTRADICTORY_PRICES}; left blank.`
+    ? `${count === 1 ? "1 bar has" : `${count} bars have`} ${CONTRADICTORY_PRICES}; open, high and low are blank, close and volume kept where reported.`
     : undefined;
 }
 
