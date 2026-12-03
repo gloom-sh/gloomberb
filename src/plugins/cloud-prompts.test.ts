@@ -8,6 +8,8 @@ import {
   registerCloudPrompts,
   setCloudHnMode,
 } from "./cloud-prompts";
+import { setSharedRegistryForTests } from "./registry/shared";
+import type { PluginRegistry } from "./registry";
 
 describe("cloud-prompts injection boundary", () => {
   test("disabling or disposing Gloom Cloud turns off all prompts and onboarding upgrades", () => {
@@ -48,5 +50,20 @@ describe("cloud-prompts injection boundary", () => {
     expect(enabled).toBe(true);
     expect(isCloudHnMode()).toBe(true);
     expect(isOnboardingUpgradeEnabled()).toBe(false);
+  });
+
+  test("ignores partial or unbound shared registries without throwing", () => {
+    setSharedRegistryForTests({} as unknown as PluginRegistry);
+    expect(isCloudPromptsActive()).toBe(true);
+
+    setSharedRegistryForTests({
+      getConfig() {
+        throw new Error("getConfig is not bound");
+      },
+    } as unknown as PluginRegistry);
+    expect(isCloudPromptsActive()).toBe(true);
+    expect(isCloudPromptsActive([GLOOM_CLOUD_PLUGIN_ID])).toBe(false);
+
+    setSharedRegistryForTests(null);
   });
 });

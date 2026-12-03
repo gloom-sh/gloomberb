@@ -97,6 +97,17 @@ function isCloudDisabledInList(disabledPlugins: readonly string[] | undefined): 
   return !!disabledPlugins?.includes(GLOOM_CLOUD_PLUGIN_ID);
 }
 
+function readRegistryDisabledPlugins(): readonly string[] | undefined {
+  const registry = getSharedRegistry();
+  if (!registry || typeof registry.getConfig !== "function") return undefined;
+  try {
+    return registry.getConfig()?.disabledPlugins;
+  } catch {
+    // A registry before bindHost() throws "getConfig is not bound"; fall back safely.
+    return undefined;
+  }
+}
+
 /**
  * Whether Gloom Cloud prompts (upgrade buttons, paywalls, sign-in CTAs) should
  * render right now. False whenever `gloomberb-cloud` is disabled in config or
@@ -104,8 +115,7 @@ function isCloudDisabledInList(disabledPlugins: readonly string[] | undefined): 
  */
 export function isCloudPromptsActive(disabledPlugins?: readonly string[]): boolean {
   if (isCloudDisabledInList(disabledPlugins)) return false;
-  const registry = getSharedRegistry();
-  if (registry && isCloudDisabledInList(registry.getConfig().disabledPlugins)) return false;
+  if (isCloudDisabledInList(readRegistryDisabledPlugins())) return false;
   if (registeredOnce) return providers.size > 0;
   return true;
 }
@@ -122,7 +132,7 @@ function useOptionalDisabledPlugins(): readonly string[] | undefined {
   const subscribe = app && "subscribe" in app ? app.subscribe : subscribeNoop;
   const getSnapshot = () => {
     if (!app) return undefined;
-    return "getState" in app ? app.getState().config.disabledPlugins : app.state.config.disabledPlugins;
+    return "getState" in app ? app.getState()?.config?.disabledPlugins : app.state?.config?.disabledPlugins;
   };
   return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
