@@ -2,7 +2,7 @@ import { expect, setSystemTime, test } from "bun:test";
 import type { PricePoint } from "../types/financials";
 import type { HeadlessPaneContext } from "../types/headless";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
-import { pricePointIntegrity, pricePointValues } from "../utils/price-history-integrity";
+import { closeOnlyCount, missingVolumeBars, missingVolumeNotice, pricePointIntegrity, pricePointValues } from "../utils/price-history-integrity";
 import { historicalPricesHeadless } from "../plugins/builtin/ticker-detail/headless";
 import { loadChartPaneModel } from "../plugins/builtin/chart-composer/headless";
 import { extractPriceSeries } from "./market";
@@ -15,7 +15,7 @@ import { buildPriceReturnFields, priceReturnIntegrityNotice } from "../market-da
 import { pricePointsToResolvedSeries } from "../components/chart/composite/price-series";
 import { applyCompositeChartCursor, buildCompositeChartScene } from "../components/chart/composite/scene";
 import { CHART_SPEC_VERSION, type ChartSpec, type ResolvedSeries, type SeriesPeriod, type SeriesTransform } from "./types";
-import { historyContractDrawdown, historyRows } from "../cli/history-rows";
+import { historyContractDrawdown, historyMissingVolumeNote, historyRows } from "../cli/history-rows";
 import { exportRowsTable, renderReportCsv } from "../cli/report-tables";
 import { withShotPriceHistory } from "../cli/pane-functions/data";
 import type { MarketContext } from "../cli/types";
@@ -74,6 +74,25 @@ test("HP keeps history's trading dates, contract runs and last-trade flags at th
   } finally {
     setSystemTime();
   }
+});
+
+// `history MSFT --range 1Y --tail 5` after the bell: the newest day had its close and nothing else, four blank cells,
+// and the warning named the volume alone.
+test("a bar with its close alone is said to be one, by history and by HP's count alike", () => {
+  const traded = (day: string, close: number): PricePoint => ({ date: new Date(`${day}T14:30:00Z`), open: close + 1, high: close + 2, low: close - 2, close, volume: 30_000_000 });
+  const points: PricePoint[] = [traded("2026-11-30", 487.2), traded("2026-12-01", 475.46), { date: new Date("2026-12-02T14:30:00Z"), close: 476.54 }];
+  const closeOnly = "1 of 3 bars has a close only: no reported open, high, low or volume (\u2014)";
+  expect(historyMissingVolumeNote(historyRows(points, "1d"))).toBe(closeOnly);
+  const bars = points.map((point) => ({ ...point, volume: point.volume ?? null }));
+  expect(missingVolumeNotice(missingVolumeBars(bars).length, bars.length, closeOnlyCount(missingVolumeBars(bars)))).toBe(closeOnly);
+  // A bar that traded with no volume reported keeps its wording, and the close-only ones among several are counted.
+  const unreported: PricePoint = { date: new Date("2026-12-03T14:30:00Z"), open: 470, high: 472, low: 466, close: 468 };
+  expect(historyMissingVolumeNote(historyRows([...points.slice(0, 2), unreported], "1d"))).toBe("1 of 3 bars has no reported volume (\u2014)");
+  expect(historyMissingVolumeNote(historyRows([...points, unreported], "1d")))
+    .toBe("2 of 4 bars have no reported volume (\u2014); 1 of them has no reported open, high or low either");
+  // A contract's bar with its close alone is its settlement, which its own flag says.
+  const settled = historyRows([...points.slice(0, 2).map((point) => ({ ...point, contract: "GCZ26" })), { ...points[2]!, contract: "GCZ26" }], "1d");
+  expect(historyMissingVolumeNote(settled)).toBe("1 of 3 bars has no reported volume (\u2014)");
 });
 
 test("a research chart capture preserves a reported history gate, not a genuine empty answer", async () => {

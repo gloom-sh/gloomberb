@@ -35,6 +35,8 @@ import { parsePaneFunctionArgs } from "./options";
 import { applyListingArgument } from "./resolver";
 import { deriveHeadlessFreshness } from "./freshness";
 import { reportCoverage, reportGaps } from "./headless";
+import { reportFailure } from "./index";
+import { optionsScenarioHeadless } from "../../plugins/builtin/options-scenario/headless";
 
 const modules = [ivHistoryModule, optionsModule, optionsPositioningModule, optionsScenarioModule, realizedVolModule, shortInterestModule, volSurfaceModule];
 const panes = modules.flatMap((plugin) => plugin.panes ?? []);
@@ -74,6 +76,22 @@ test.each(["HIVG", "VCA", "OVDV", "OPX", "GEX", "OSA", "CSP"])("%s refuses the f
   expect(await refusal(code, "PIRC")).toEqual(explicit);
   expect((await apply(code, "AAPL")).arg).toBe("AAPL");
   expect((await apply(code, "AAPL:NASDAQ")).arg).toBe("AAPL:NASDAQ");
+});
+
+// `fn OSA MSFT` with neither --legs nor --strategy has nothing to value. Its report prints the reason under Errors,
+// and it is a failed run, not an empty success: exit 1, and `ok: false` with `no_data` in JSON.
+test("OSA with no position is a failed report that says a position is missing", async () => {
+  const args = headlessArgs({ rawArgument: "AAPL", argument: "AAPL", symbols: ["AAPL"] });
+  const ctx = headlessContext({
+    marketData: { ...dataProvider, getOptionsChain: async () => ({ underlyingSymbol: "AAPL", expirationDates: [1_797_552_000], calls: [], puts: [] }) },
+    apiClient: { getCloudYieldCurve: async () => { throw new Error("Test yield curve unavailable"); } } as unknown as HeadlessPaneContext["apiClient"],
+  });
+  const result = await optionsScenarioHeadless.load(args, ctx);
+  expect(result.errors?.at(-1)).toBe("No position supplied; add --legs or select --strategy");
+  const coverage = reportCoverage({ definition: optionsScenarioHeadless, args, result });
+  expect(coverage).toMatchObject({ rowCount: 0, complete: false, unavailableSymbols: ["AAPL"] });
+  const failure = reportFailure({ ...coverage, empty: coverage.rowCount === 0, errors: result.errors }, "fn OSA AAPL");
+  expect(failure).toMatchObject({ code: "no_data", message: expect.stringContaining("No position supplied; add --legs or select --strategy.") });
 });
 
 test("a foreign listing already saved without its venue in the key is still refused", async () => {

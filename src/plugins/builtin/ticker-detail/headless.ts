@@ -17,7 +17,7 @@ import type { TimeRange } from "../../../time-series/range";
 import { MISSING_VALUE, formatNumber } from "../../../utils/format";
 import { formatPriceObservation, penceFigure, quoteFormatOptions } from "../../../market-data/market/format";
 import {
-  MISSING_VOLUME_TEXT, missingVolumeCount, missingVolumeNotice, pricePointOpenWithheld, withoutPriceOnlyVolume, pricePointWickFlags, priceHistoryIntegrityNotice,
+  closeOnlyCount, MISSING_VOLUME_TEXT, missingVolumeBars, missingVolumeNotice, pricePointOpenWithheld, withoutPriceOnlyVolume, pricePointWickFlags, priceHistoryIntegrityNotice,
   priceHistoryOpenNotice, priceHistoryRescaleNotice, priceHistoryWickNotice,
 } from "../../../utils/price-history-integrity";
 import { indexBarVolume } from "../../../market-data/market/index-level";
@@ -936,8 +936,10 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     const display = quoteFormatOptions(quote);
     const decimals = barPriceDecimals(rows, display.assetCategory, priceDivisor, display.listingTickTable);
     const marked = shown.some((row) => row.partial === true);
-    const volumeMissing = missingVolumeCount(shown);
-    const volumeNote = missingVolumeNotice(volumeMissing, shown.length);
+    const withoutVolume = missingVolumeBars(shown);
+    const volumeMissing = withoutVolume.length;
+    // A bar with its close alone says so, as `history` says it; a contract's settlement has its own flag.
+    const volumeNote = missingVolumeNotice(volumeMissing, shown.length, closeOnlyCount(withoutVolume.filter((row) => !("settleOnly" in row && row.settleOnly))));
     // Every month or week without a bar is named, and ALL says where the source's bars start (BTC-USD's in 2014-09).
     const interval = size === "intraday" ? null : size;
     const gapNote = historyMissingPeriodsNote(rows.map((row) => Date.parse(row.date)), interval);

@@ -29,7 +29,7 @@ import {
   historyMissingPeriodsNote, priceTableIntegrityNotice, quotedPriceDivisor,
 } from "../../../../cli/history-rows";
 import {
-  MISSING_VOLUME_TEXT, missingVolumeCount, missingVolumeNotice, priceOnlyPoint, pricePointOpenWithheld, pricePointValues, pricePointWickFlags,
+  closeOnlyCount, MISSING_VOLUME_TEXT, missingVolumeBars, missingVolumeNotice, priceOnlyPoint, pricePointOpenWithheld, pricePointValues, pricePointWickFlags,
   priceHistoryOpenNotice, priceHistoryRescaleNotice, priceHistoryWickNotice,
 } from "../../../../utils/price-history-integrity";
 import {
@@ -305,10 +305,12 @@ export function HistoricalPricesPane({ focused, width, height }: PaneProps) {
   const wickNotice = useMemo(() => priceHistoryWickNotice(points.filter((point) => pricePointWickFlags(point).length > 0).length), [points]);
   const openNotice = useMemo(() => priceHistoryOpenNotice(points.filter(pricePointOpenWithheld).length), [points]);
   const rescaleNotice = useMemo(() => priceHistoryRescaleNotice(points), [points]);
-  const volumeMissing = useMemo(() => missingVolumeCount(rows.map((row) => ({
+  const withoutVolume = useMemo(() => missingVolumeBars(rows.map((row) => ({
     ...row.point, date: row.time, partial: row.partial, filled: row.filled,
   }))), [rows]);
-  const volumeNotice = missingVolumeNotice(volumeMissing, rows.length);
+  const volumeMissing = withoutVolume.length;
+  // A bar with its close alone says so, as `history` says it.
+  const volumeNotice = missingVolumeNotice(volumeMissing, rows.length, closeOnlyCount(withoutVolume));
   // Daily and longer bars are dates; only intraday bars carry a time.
   const intraday = rows.length > 0 ? rows.some((row) => row.timed) : range === "1D" || range === "1W";
   const newestRowDate = rows[0]?.date ?? "";

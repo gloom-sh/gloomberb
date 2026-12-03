@@ -174,8 +174,11 @@ export function renderCommandHelp(command: CliCommandDef): string {
       { width, termStyle: cliStyles.command },
     ));
   }
-  lines.push("", renderSection("Output And Row Limits"));
-  lines.push(...renderDefinitions(GLOBAL_OPTIONS.filter(([flag]) => ["--csv", "--limit <n>", "--tail <n>"].includes(flag)), { width, termStyle: cliStyles.command }));
+  // A command that prints no rows has no export of them and none to keep: `shot` refuses --limit and --tail.
+  if (help.rowOutput !== false) {
+    lines.push("", renderSection("Output And Row Limits"));
+    lines.push(...renderDefinitions(GLOBAL_OPTIONS.filter(([flag]) => ["--csv", "--limit <n>", "--tail <n>"].includes(flag)), { width, termStyle: cliStyles.command }));
+  }
 
   for (const section of help.sections ?? []) {
     lines.push("", renderSection(section.title));
