@@ -1,7 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import type { PricePoint } from "../types/financials";
 import type { HeadlessPaneContext } from "../types/headless";
-import { createTestDataProvider } from "../test-support/data-provider";
+import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import { pricePointIntegrity, pricePointValues } from "../utils/price-history-integrity";
 import { historicalPricesHeadless } from "../plugins/builtin/ticker-detail/headless";
 import { loadChartPaneModel } from "../plugins/builtin/chart-composer/headless";
@@ -15,6 +15,11 @@ import { buildPriceReturnFields, priceReturnIntegrityNotice } from "../market-da
 import { pricePointsToResolvedSeries } from "../components/chart/composite/price-series";
 import { applyCompositeChartCursor, buildCompositeChartScene } from "../components/chart/composite/scene";
 import { CHART_SPEC_VERSION, type ChartSpec, type ResolvedSeries, type SeriesPeriod, type SeriesTransform } from "./types";
+import { historyContractDrawdown, historyRows } from "../cli/history-rows";
+import { exportRowsTable, renderReportCsv } from "../cli/report-tables";
+import { withShotPriceHistory } from "../cli/pane-functions/data";
+import type { MarketContext } from "../cli/types";
+import { createProviderMiss, PERPETUAL_HISTORY_LOCKED } from "../sources/provider-errors";
 
 // A SPY row from the September 10 Gloom history cache, its close moved over
 // the reported high as well as its open: a later close does not tell us which
@@ -30,6 +35,56 @@ const history: PricePoint[] = [
   { date: new Date("2026-09-14T13:30:00Z"), close: 761 },
 ];
 const source = { kind: "security" as const, instrument: { symbol: "SPY", exchange: "ARCX" }, fieldId: "market.ohlcv" };
+
+test("HP keeps history's trading dates, contract runs and last-trade flags at the same range", async () => {
+  const points: PricePoint[] = [
+    { date: new Date("2026-11-23"), close: 100, contract: "GCZ26" },
+    { date: new Date("2026-11-24"), close: 98, contract: "GCZ26" },
+    { date: new Date("2026-11-25"), close: 99, contract: "GCZ26" },
+    { date: new Date("2026-11-27"), close: 77.4, contract: "GCG27", unsettled: true },
+  ];
+  const history = { points, resolution: "1d" as const };
+  const args = { symbols: ["GC=F"], options: { range: "1M" }, argument: "GC=F", rawArgument: "GC=F" };
+  const ctx = {
+    apiClient: { getCloudFuturesContract: async () => { throw new Error("Unavailable in fixture"); } },
+    marketData: createTestDataProvider({
+      getPriceHistoryWithMetadata: async (_symbol, _exchange, range) => {
+        expect(range).toBe("1M");
+        return history;
+      },
+      getDetailedPriceHistoryWithMetadata: async () => ({ ...history, points: points.slice(0, 3) }),
+      getQuote: async () => createTestQuote({ symbol: "GC=F", instrumentType: "FUTURE", listingExchangeName: "CMX",
+        price: 78, lastUpdated: Date.parse("2026-11-27T19:44:59Z"), futuresPriceKind: "last-trade" }),
+    }),
+  } as unknown as HeadlessPaneContext;
+  setSystemTime(new Date("2026-11-29T06:04:00Z"));
+  try {
+    const hp = await historicalPricesHeadless.load(args, ctx);
+    const expected = historyRows(points, "1d");
+    expect(hp.rows).toEqual(expected);
+    expect(hp.metadata?.maxDrawdown).toEqual({ ...historyContractDrawdown(expected)?.drawdown, contract: "GCZ26" });
+    expect(hp.textNotices?.join(" ")).toContain("Max drawdown -2.0% (daily closes, GCZ26)");
+    expect(hp.textColumns?.find(({ key }) => key === "flag")?.format?.(hp.rows[3]?.flag, hp.rows[3]!)).toContain("unsettled roll to GCG27");
+    const csv = renderReportCsv({ tables: [exportRowsTable("HP", hp.columns!, hp.rows)], footer: [] });
+    expect(csv).toContain("Contract,Unsettled,Roll");
+    expect(csv).toMatch(/2026-11-27,.*77\.4.*GCG27.*true/);
+    const dated = await historicalPricesHeadless.load({ ...args, options: { from: "2026-11-23", to: "2026-11-25" } }, ctx);
+    expect(dated.rows).toEqual(historyRows(points.slice(0, 3), "1d"));
+    expect(dated.metadata?.maxDrawdown).toEqual(historyContractDrawdown(expected.slice(0, 3))?.drawdown);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a research chart capture preserves a reported history gate, not a genuine empty answer", async () => {
+  const data = { annualStatements: [], quarterlyStatements: [], priceHistory: [] };
+  const locked = () => Promise.reject(createProviderMiss(PERPETUAL_HISTORY_LOCKED, PERPETUAL_HISTORY_LOCKED));
+  const context = (getPriceHistoryForResolution: () => Promise<PricePoint[]>) => ({
+    dataProvider: createTestDataProvider({ getPriceHistoryForResolution }),
+  } as MarketContext);
+  await expect(withShotPriceHistory(context(locked), "BZUSDT:BINANCE", null, data, true)).rejects.toThrow(PERPETUAL_HISTORY_LOCKED);
+  await expect(withShotPriceHistory(context(async () => []), "BZUSDT:BINANCE", null, data, true)).resolves.toEqual(data);
+});
 function spec(transform: SeriesTransform = "raw"): ChartSpec {
   return {
     version: CHART_SPEC_VERSION,

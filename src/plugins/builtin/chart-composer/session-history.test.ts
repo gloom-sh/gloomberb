@@ -38,6 +38,46 @@ test("the settled daily range does not invent an intraday timestamp for a missin
     .toMatchObject({ high: 4843, highAt: first.date.toISOString() });
 });
 
+test("GIP futures report the observed overnight bars and keep the latest observation under --limit", async () => {
+  const session = "2026-11-27";
+  const points = [
+    { date: new Date(`${session}T07:12:00Z`), close: 83.50 },
+    { date: new Date(`${session}T14:37:00Z`), close: 84.00, high: 84.18, low: 83.80 },
+    { date: new Date(`${session}T18:00:00Z`), close: 82.85 },
+  ];
+  const asked: string[] = [];
+  const market = { config: createDefaultConfig("."), store: { loadTicker: async () => null }, dataProvider: createTestDataProvider({
+    getQuote: async () => createTestQuote({ symbol: "CL=F", instrumentType: "FUTURE", listingExchangeName: "NYM", marketState: "CLOSED",
+      price: 83.08, dayRangeBasis: "daily-bar", dayRangeSessionDate: session, high: 85, low: 80,
+      lastUpdated: Date.parse(`${session}T19:44:59Z`) }),
+    getDetailedPriceHistoryWithMetadata: async (_symbol, _exchange, _start, _end, interval) => {
+      asked.push(interval);
+      return { resolution: "1m", points };
+    },
+  }) } as unknown as MarketContext;
+  setSystemTime(new Date("2026-11-29T06:04:00Z"));
+  try {
+    const raw = "CL=F";
+    const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(["GIP", raw, "--session", session, "--limit", "1"]),
+      { command: "fn", rowWindow: true });
+    const report = await buildFunctionReport(resolved, market, raw, catalog);
+    const json = JSON.parse(JSON.stringify(report.data));
+    expect(json.series[0]).toMatchObject({ points: [expect.objectContaining({ close: 83.5 })],
+      latest: { close: 82.85, date: `${session}T18:00:00.000Z` } });
+    expect(json.metadata.sessionRanges[0]).toMatchObject({ basis: "observed-bars", high: 84.18, highAt: `${session}T14:37:00.000Z`,
+      lastBarAt: `${session}T18:00:00.000Z`, firstBarAt: `${session}T07:12:00.000Z` });
+    expect(report.text).toContain("not a full-session range");
+    expect(report.text).toMatch(/18:00 UTC\s+82\.85/);
+    expect(report.text).not.toContain("session high");
+    const csv = renderReportCsv(report.tables, report.data.freshness);
+    expect(csv).toContain("latest observation time,2026-11-27T18:00:00.000Z");
+    expect(csv).toContain("observed high");
+    expect(asked).not.toContain("1d");
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("the newest source candle supplies chart freshness even with a newer quote-only mark", () => {
   const spec = buildIntradayPriceChartPreset("BTC-USD");
   const { id, source } = spec.series[0]!;

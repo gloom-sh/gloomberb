@@ -7,7 +7,7 @@ import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
 import { setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import type { CliGlobalOptions } from "./options";
-import { captureStatusLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
+import { captureStatusLine, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
@@ -20,6 +20,21 @@ import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
 import { displayTimeZone, setDisplayTimeZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
 import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/news/wire/news/row";
+
+test("mixed quotes name the venue for each calendar reopen, including the first to reopen", () => {
+  const fixtures = [["CL=F", "NYM"], ["GC=F", "CMX"], ["LMT", "NYSE"], ["TLT", "NASDAQ"], ["0883", "HKEX"]] as const;
+  const quotes = fixtures.map(([symbol, listingExchangeName]) => createTestQuote({ symbol, listingExchangeName,
+    marketState: "CLOSED", lastUpdated: Date.parse("2026-11-27T19:44:59Z") }));
+  const now = Date.parse("2026-11-29T06:04:00Z");
+  const mixed = quotesFreshness(quotes, { datesEachVenue: true }, now)!;
+  expect(mixed.markets?.map(({ market, reopensAt }) => [market, reopensAt])).toEqual([
+    ["NYM", "2026-11-29T23:00:00.000Z"], ["CMX", "2026-11-29T23:00:00.000Z"],
+    ["US", "2026-11-30T14:30:00.000Z"], ["HKEX", "2026-11-30T01:30:00.000Z"],
+  ]);
+  expect(formatFreshnessLine(mixed)).toContain("NYM reopens 23:00 UTC");
+  const cash = quotesFreshness(quotes.slice(2), { datesEachVenue: true }, now)!;
+  expect(formatFreshnessLine(cash)).toContain("HKEX opens Mon 01:30 UTC");
+});
 import type { MarketNewsItem } from "../types/news-source";
 import { observationFooterSegment } from "../components/layout/pane/footer/freshness";
 import type { HeadlessPaneFreshness } from "../types/headless";

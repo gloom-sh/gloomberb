@@ -65,9 +65,12 @@ import { barHistoryFreshness, brokerNameOf, REPORTED_DATA } from "../shared/repo
 import {
   BAR_INTERVAL_LABELS, barPriceDecimals, cleanBarPrice, cleanFloat32Price, formatBarPrice, historyAllStart, historyAllStartNote, historyBarFlags,
   historyBarValues, historyExportUnit, historyMissingPeriodsNote, historyPriceDecimals, historyUnit, priceTableIntegrityNotice, quotedPriceDivisor,
+  historyBarStatusNote, historyContractDrawdown, historyRollNote, historyRows, historyThinNote,
 } from "../../../cli/history-rows";
 import { formatUtcTime } from "../../../utils/utc-time";
-import { closeMoves } from "../../../utils/max-drawdown";
+import { closeMoves, maxDrawdownText, measuredUntil } from "../../../utils/max-drawdown";
+import { isFuturesInstrument, loadFuturesContractTerms } from "../../../market-data/futures-contract";
+import { settleWithin } from "../../../utils/async-deadline";
 import { isYieldIndexSymbol } from "../../../tickers/index-roots";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { isPastPriceWindow, loadPriceWindowHistory, priceWindowInterval, priceWindowText, readPriceWindow, type PriceWindow } from "../../../utils/price-window";
@@ -831,6 +834,7 @@ function historyColumns(
   flagged = false,
   /** The currency the prices are in, which the text table's price headers name. */
   currency?: string | null,
+  futures = false,
 ): HeadlessPaneColumn[] {
   const daily = isDailyOrLongerBar(size);
   const date: HeadlessPaneColumn = {
@@ -838,13 +842,24 @@ function historyColumns(
     header: daily ? historyDateHeader(size) ?? "Date" : "Time (UTC)",
     format: (value, row) => daily
       ? (text ? historyBarDate(String(value).slice(0, 10), size, row.partial === true) : String(value).slice(0, 10))
-      : String(value).slice(0, 16).replace("T", " "),
+      : text || !futures ? String(value).slice(0, 16).replace("T", " ") : String(value),
   };
   const marked: HeadlessPaneColumn[] = partial && !text
     ? [{ key: "partial", header: "Partial", format: (value) => value === true ? "true" : "" }]
     : [];
-  const flag: HeadlessPaneColumn[] = flagged ? [{ key: "flag", header: "Flag", format: (value) => typeof value === "string" ? value : "" }] : [];
-  return [date, ...historyPriceColumns(volumeMissing, decimals, text ? pence : undefined, text ? currency : undefined), ...flag, ...marked];
+  const flag: HeadlessPaneColumn[] = flagged || (futures && text) ? [{ key: "flag", header: "Flag", format: (value, row) => [
+    value,
+    futures && text && row.unsettled ? "unsettled" : null,
+    futures && text && row.roll ? `roll to ${row.contract}` : null,
+    futures && text && row.thin ? "thin" : null,
+    futures && text && row.settleOnly ? "settle only" : null,
+  ].filter(Boolean).join(" ") }] : [];
+  const contract: HeadlessPaneColumn[] = !futures ? [] : [
+    { key: "contract", header: "Contract" },
+    ...!text ? [{ key: "unsettled", header: "Unsettled" }, { key: "roll", header: "Roll" },
+      { key: "thin", header: "Thin" }, { key: "settleOnly", header: "Settle only" }] : [],
+  ];
+  return [date, ...historyPriceColumns(volumeMissing, decimals, text ? pence : undefined, text ? currency : undefined), ...contract, ...flag, ...marked];
 }
 
 export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
@@ -862,19 +877,26 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     const pastWindow = !!window && isPastPriceWindow(window);
     // A range of daily or longer bars reaches into the session now trading, whose bar is the quote's (withSessionBar).
     const { symbol: listing, exchange } = await resolveHeadlessInstrument(ctx, symbol);
-    const [loaded, quote] = await Promise.all([
-      window ? loadPriceWindowHistory(ctx.marketData, listing, exchange ?? "", window).then((result) => result.points)
-        : loadHeadlessPriceHistory(ctx, symbol, range),
+    const future = isFuturesInstrument(listing, undefined);
+    const [history, quote, terms] = await Promise.all([
+      window ? loadPriceWindowHistory(ctx.marketData, listing, exchange ?? "", window)
+        : future && ctx.marketData.getPriceHistoryWithMetadata
+          ? ctx.marketData.getPriceHistoryWithMetadata(listing, exchange ?? "", range)
+          : (future ? ctx.marketData.getPriceHistory(listing, exchange ?? "", range) : loadHeadlessPriceHistory(ctx, symbol, range))
+            .then((points) => ({ points, resolution: null })),
       (pastWindow && priceWindowInterval(window) !== "1d") || (!window && isIntradayResolution(RANGE_HISTORY_RESOLUTION[range])) ? null
         : ctx.marketData.getQuote(listing, exchange ?? "").catch(logFailure("ticker-detail.headless", "Load historical prices quote failed", null)),
+      future && /=F$/i.test(listing) ? settleWithin(loadFuturesContractTerms(listing, ctx.apiClient), 1_500) : null,
     ]);
+    const loaded = history.points;
+    const futures = future || isFuturesInstrument(listing, quote?.instrumentType) || loaded.some((point) => point.contract || point.unsettled);
     // The venue whose sessions say whether a day, week or month is still running: the key's, or for a bare symbol its quote's.
-    const venue = exchange || quote?.listingExchangeName || quote?.exchangeName || undefined;
+    const venue = (futures ? quote?.listingExchangeName || exchange : exchange || quote?.listingExchangeName || quote?.exchangeName) || undefined;
     const now = Date.now();
     // The bars the range or window asks for: a thin listing's daily bars a week or two apart are still daily.
-    const requested = window ? priceWindowInterval(window) : RANGE_HISTORY_RESOLUTION[range];
+    const requested = (futures ? history.resolution : null) ?? (window ? priceWindowInterval(window) : RANGE_HISTORY_RESOLUTION[range]);
     const barOptions = { now, venue, ...requestedSessionBarSize(loaded, requested) };
-    const points = pastWindow
+    const points = futures ? loaded : pastWindow
       ? barOptions.barSize === "1d" ? reconcileUsDailyClose(loaded, quote, barOptions) : loaded
       : withSessionBar(loaded, quote, barOptions);
     // Providers serve float32 prices (4013.39990234 for 4013.4): the rows hold the decimal each is, as `history` does,
@@ -884,7 +906,8 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     // A monthly bar whose prices contradict each other keeps its close, flagged, as `history` keeps it.
     const monthly = historyBarSize(points.map((point) => new Date(point.date).getTime()), requested) === "1mo";
     // A price on its own after intraday bars (a closing auction's price) has no volume of its own, never 0.
-    const rows = withoutPriceOnlyVolume(points.map((point) => {
+    const futuresRows = futures ? historyRows(points, history.resolution ?? barOptions.barSize ?? null, null, null, null, priceDivisor) : null;
+    const rows = futuresRows ?? withoutPriceOnlyVolume(points.map((point) => {
       const date = new Date(point.date);
       const values = historyBarValues(point, monthly);
       const flags = historyBarFlags(point);
@@ -900,13 +923,13 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
       };
     }).sort((left, right) => left.date.localeCompare(right.date)));
     const notice = priceTableIntegrityNotice(rows);
-    const size = historyBarSize(rows.map((row) => Date.parse(row.date)), requested);
+    const size = futuresRows?.[0]?.interval ?? historyBarSize(rows.map((row) => Date.parse(row.date)), requested);
     // A weekly or monthly bar whose period runs on is dated by how far it runs, as `history` dates it.
     const forming = formingHistoryBar(size, rows.at(-1)?.date, venue, now);
     // A complete one is dated by the day its last session closed, the day its close is from.
     const closedDay = closedHistoryBarDay(size, rows.at(-1)?.date, venue, now);
     // A daily bar of a session still trading is as of its listing's latest quote, never its midnight.
-    const quotedAt = size === "1d" && !closedDay && rows.length && quote && Number.isFinite(quote.lastUpdated)
+    const quotedAt = !futures && size === "1d" && !closedDay && rows.length && quote && Number.isFinite(quote.lastUpdated)
       && quote.lastUpdated >= Date.parse(`${rows.at(-1)!.date.slice(0, 10)}T00:00:00Z`) ? new Date(quote.lastUpdated).toISOString() : null;
     const shown = forming ? [...rows.slice(0, -1), { ...rows.at(-1)!, partial: true }] : rows;
     // One decimal count for the table, by the instrument's display rules when the quote names its kind.
@@ -931,27 +954,30 @@ export const historicalPricesHeadless: HeadlessPaneDefinition<"rows"> = {
     };
     // The largest fall from a close to a later one in the bars shown, said under the title; a yield's in bp, with its largest rise.
     // A week's or month's close is dated by its last session, not the 1st its bar is dated by.
-    const closes = shown.map((row) => ({ date: isDailyOrLongerBar(size) ? barCloseSession(size, row.date, venue, now) : row.date, close: row.close }));
+    const closes = shown.map((row) => ({ ...row, date: isDailyOrLongerBar(size) ? barCloseSession(size, row.date, venue, now) : row.date }));
     // A wick left out of the range is said, though the bar's close still counts.
     const wickNotice = priceHistoryWickNotice(points.filter((point) => pricePointWickFlags(point).length > 0).length);
     // As are bars the source served in the wrong unit, shown scaled back.
     const openNotice = priceHistoryOpenNotice(points.filter(pricePointOpenWithheld).length);
-    const otherNotices = [notice, openNotice, wickNotice, priceHistoryRescaleNotice(points)].filter((line): line is string => line != null);
+    const otherNotices = [notice, openNotice, wickNotice, priceHistoryRescaleNotice(points),
+      ...futuresRows ? [historyRollNote(listing, futuresRows, { mostTraded: terms?.roll?.mostTraded === true }), historyThinNote(futuresRows),
+        historyBarStatusNote(futuresRows)] : [],
+    ].filter((line): line is string => line != null);
     // A window's last week can close after the dates asked for: the fall is measured to its end.
     const { drawdown, runUp, notices: reportNotices, textNotices: textReportNotices } = buildCloseMoveNotices(
-      closes, symbol, `${historyBarSizeWord(size)} closes`, (value) => formatBarPrice(value, decimals), !isDailyOrLongerBar(size), window?.to, otherNotices,
+      closes, symbol, `${historyBarSizeWord(size)} closes`, (value) => formatBarPrice(value, decimals), !isDailyOrLongerBar(size), window?.to, otherNotices, futures,
     );
     const flagged = rows.some((row) => row.flag);
     // Every exported bar names what it is priced in and its size, as `history --csv` does.
     const unit = await barPriceUnit(ctx, symbol, listing, exchange, quote);
     const barInterval = size === "intraday" ? isIntradayResolution(requested) ? requested : null : size;
     return {
-      rows: shown,
+      rows: shown.map((row) => ({ ...row })),
       ...(unit ? { unit } : {}),
       ...(barInterval ? { interval: barInterval } : {}),
-      columns: historyColumns(size, marked, false, false, decimals, undefined, flagged),
+      columns: historyColumns(size, marked, false, false, decimals, undefined, flagged, undefined, futures),
       textColumns: historyColumns(size, marked, true, volumeMissing > 0, decimals,
-        (close) => penceFigure(Number(close.toFixed(Math.min(20, decimals))), quote, decimals), flagged, headerCurrency(unit)),
+        (close) => penceFigure(Number(close.toFixed(Math.min(20, decimals))), quote, decimals), flagged, headerCurrency(unit), futures),
       freshness,
       ...(notes.length > 0 ? { notes } : {}),
       ...(reportNotices.length ? { textNotices: textReportNotices } : {}),
@@ -1108,17 +1134,24 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
  * returning both ISO notices for exports/JSON and day-first notices for text.
  */
 function buildCloseMoveNotices(
-  closes: ReadonlyArray<{ date: string; close: number | null }>,
+  closes: ReadonlyArray<{ date: string; close: number | null; contract?: string; roll?: true }>,
   symbol: string,
   basis: string,
   price: (value: number) => string,
   intraday: boolean,
   windowTo: string | undefined,
   otherNotices: readonly string[],
+  futures = false,
 ) {
-  const moves = (day: (value: string) => string) => closeMoves(closes, drawdownScaleOf(symbol), {
-    basis, price, date: (value) => intraday ? formatUtcTime(value) : day(value.slice(0, 10)),
-  }, windowTo);
+  const contractMove = futures ? historyContractDrawdown(closes) : null;
+  const moves = (day: (value: string) => string) => {
+    const text = { basis, price, date: (value: string) => intraday ? formatUtcTime(value) : day(value.slice(0, 10)) };
+    if (!futures) return closeMoves(closes, drawdownScaleOf(symbol), text, windowTo);
+    const drawdown = contractMove ? measuredUntil(contractMove.drawdown, windowTo) : null;
+    const contract = contractMove?.contract;
+    return { drawdown: drawdown && contract ? { ...drawdown, contract } : drawdown, runUp: null,
+      lines: drawdown ? [maxDrawdownText(drawdown, { ...text, basis: contract ? `${basis}, ${contract}` : basis })] : [] };
+  };
   const { drawdown, runUp, lines } = moves((day) => day);
   return {
     drawdown,

@@ -1,6 +1,6 @@
 import { SnapshotHistoryUnavailableError } from "../market-data/snapshot-provider";
 import { HistoryCoverageError, historyCoverageNotice } from "../sources/history-coverage";
-import { isUnservedHistory, notATickerSymbol, ProviderMissError } from "../sources/provider-errors";
+import { isPriceHistoryLocked, isUnservedHistory, notATickerSymbol, ProviderMissError } from "../sources/provider-errors";
 import { indexRootSuggestion } from "../tickers/index-roots";
 import {
   HISTORY_RETENTION_MAX_AGE_MS,
@@ -389,7 +389,7 @@ export async function loadPriceHistory(
   // Whether every read so far found its sources holding no bars, none failing or saying why.
   let unservedOnly = true;
   const observeFailure = (error: unknown) => {
-    if (error instanceof SnapshotHistoryUnavailableError) throw error;
+    if (error instanceof SnapshotHistoryUnavailableError || isPriceHistoryLocked(error)) throw error;
     if (error instanceof HistoryCoverageError) coverageNotice ??= error.message;
     if (isHistoryRetentionError(error)) retentionError ??= error;
     notATicker ??= notATickerText(error);

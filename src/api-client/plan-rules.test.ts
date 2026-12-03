@@ -135,9 +135,10 @@ describe("the delay a price is shown with", () => {
       expect(freeQuoteDelayMinutes(accounts[name], cloud("NASDAQ"))).toBe(15);
     }
     for (const name of ["trial", "Pro"] as const) expect(freeQuoteDelayMinutes(accounts[name], cloud("SGX"))).toBeNull();
-    // Another source's delayed quote, and a perpetual's, state no lag: the free tier's applies.
+    // A polled perpetual quote has no fixed delay; another source's ordinary quote can fall back to the free-tier lag.
     expect(freeQuoteDelayMinutes(accounts.free, { dataSource: "delayed", providerId: "other", listingExchangeName: "SGX" })).toBe(15);
-    expect(freeQuoteDelayMinutes(accounts.free, cloud("HYPERLIQUID"))).toBe(15);
+    expect(freeQuoteDelayMinutes(accounts.free, { ...cloud("BINANCE"), instrumentType: "PERP" })).toBeNull();
+    expect(freeQuotesDelayMinutes(accounts.free, [{ ...cloud("BINANCE"), instrumentType: "PERP" }, cloud("NASDAQ")])).toBe(15);
     expect(freeQuoteDelayMinutes(accounts.free, { ...cloud("SGX"), dataSource: "live" })).toBeNull();
     // A board's clock says the longest any of its prices is late.
     expect(freeQuotesDelayMinutes(accounts.free, [cloud("NASDAQ"), cloud("ASX"), live])).toBe(20);

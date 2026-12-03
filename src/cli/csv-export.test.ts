@@ -27,6 +27,7 @@ test("rendered futures prices export figures, flags and units independently of t
   });
   expect(rows[1]![2]!.value).toBe(-0.015625);
   const table = exportTextTable("Futures", columns.map((column) => column.label), rows);
+  expect(serializeCsv([table.columns, ...table.rows])).toBe("PRICE,PRICE unit,PRICE FLAG,CHG,CHG unit\n538.5,c,T,0.25,c\n105.828125,% of par,S,-0.015625,% of par");
   setCsvDecimal("comma");
   expect(serializeCsv([table.columns, ...table.rows])).toBe("PRICE;PRICE unit;PRICE FLAG;CHG;CHG unit\n538,5;c;T;0,25;c\n105,828125;% of par;S;-0,015625;% of par");
 });

@@ -844,6 +844,7 @@ export interface HeadlessSeriesTrailing {
 export interface HeadlessSeriesResult extends HeadlessPaneResultBase {
   series: HeadlessSeries[];
   stats?: Record<string, unknown> | HeadlessPaneEntry[];
+  exportSeriesLatest?: boolean;
 }
 
 export interface HeadlessSnapshotResult extends HeadlessPaneResultBase {

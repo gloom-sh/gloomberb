@@ -401,7 +401,8 @@ export function serializeHeadlessPaneResult(
       const series = result as HeadlessSeriesResult;
       // `textDecimals` and `textCompact` only shape the text report; JSON keeps every digit and does not carry them.
       return { ...common, series: series.series.map(({ textDecimals: _decimals, textCompact: _compact, textWhole: _whole, ...kept }) => (
-        kept.unit ? { ...kept, unit: currencyRateUnitText(kept.unit) } : kept
+        { ...kept, ...(kept.unit ? { unit: currencyRateUnitText(kept.unit) } : {}),
+          ...(series.exportSeriesLatest ? { latest: wholeSeriesLatest(_whole ? { ...kept, textWhole: _whole } : kept) ?? null } : {}) }
       )), ...(series.stats ? { stats: series.stats } : {}) };
     }
     case "snapshot": {
@@ -538,7 +539,7 @@ function seriesLatestReading(series: HeadlessSeries, point: HeadlessSeriesPoint)
  */
 function seriesLastDays(series: readonly HeadlessSeries[]): Array<string | undefined> {
   const days = series.map((entry) => {
-    const latest = [...entry.points].reverse().find((point) => point.value != null || point.close != null);
+    const latest = wholeSeriesLatest(entry);
     const day = entry.notMeaningful ? null : latest ? seriesLatestDate(entry, latest.date) : null;
     return day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : undefined;
   });
@@ -675,6 +676,10 @@ function latestObservation(series: Pick<HeadlessSeries, "points">): HeadlessSeri
   return [...series.points].reverse().find((point) => point.value != null || point.close != null);
 }
 
+function wholeSeriesLatest(series: Pick<HeadlessSeries, "points" | "textWhole">): HeadlessSeriesPoint | undefined {
+  return series.textWhole ? series.textWhole.latest ?? undefined : latestObservation(series);
+}
+
 /** The averages, and the change with what it is against: the year-ago mean and the days it is of. */
 const TRAILING_COLUMNS: HeadlessPaneColumn[] = [
   { key: "avg7", header: "7D avg", literalHeader: true, align: "right" },
@@ -704,7 +709,7 @@ function renderSeries(result: HeadlessSeriesResult, showPoints: boolean): string
   const mixedBars = new Set(barSizes.filter(Boolean)).size > 1;
   const rows = result.series.map((series, index) => {
     // A series `--limit` cut still reads as its latest observation, never the last of the rows printed.
-    const latest = series.textWhole ? series.textWhole.latest ?? undefined : latestObservation(series);
+    const latest = wholeSeriesLatest(series);
     // N/M stands for the period the series would end on, not an older value before it.
     return {
       series: series.label,
@@ -1050,7 +1055,16 @@ function headlessReportTables(
         const table = seriesTable(series);
         return days[index] ? { ...table, identity: { ...table.identity, asOf: days[index] } } : table;
       });
-      if (seriesResult.stats) tables.push(exportEntriesTable("Statistics", statisticsEntries(seriesResult.stats)));
+      const stats = seriesResult.stats ? statisticsEntries(seriesResult.stats) : [];
+      const latest = seriesResult.exportSeriesLatest ? seriesResult.series.flatMap((series): HeadlessPaneEntry[] => {
+        const point = wholeSeriesLatest(series);
+        if (!point) return [];
+        return [
+          { label: `${series.label} latest observation time`, value: new Date(point.date).toISOString() },
+          { label: `${series.label} latest value`, value: point.value ?? point.close, unit: series.unit },
+        ];
+      }) : [];
+      if (stats.length || latest.length) tables.push(exportEntriesTable("Statistics", [...stats, ...latest]));
       break;
     }
     case "snapshot": {

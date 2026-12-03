@@ -42,6 +42,7 @@ import { shownPaneChoice } from "../../../core/state/app/pane-choices";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
 import { captureAttentionAction } from "../../../telemetry/attention-counts";
 import { tickerHasListingSuffix } from "../../../sources/listing-symbols";
+import { PERPETUAL_TYPE } from "../../../tickers/perpetual-listing";
 import { tickerQuoteFooterInfo } from "./quote-footer";
 import { ChartBarStatusContext } from "../chart-composer/bar-status";
 import { ResearchTabKeysProvider, useResearchTabKeysHost } from "./research-tab-keys";
@@ -345,6 +346,7 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
     delayLabel: tf("{count}m", { count: quoteDelay }),
     // A listing that no longer trades has no delay to speak of: its quote is its last session's close.
     degraded: !delistingNotice && !ended && financials?.quote?.priceObservation !== "nav"
+      && financials?.quote?.instrumentType !== PERPETUAL_TYPE
       && financials?.quote?.dataSource !== "live",
     focused: focused && quoteFooterActive,
     segmentId: "ticker-research-access",
