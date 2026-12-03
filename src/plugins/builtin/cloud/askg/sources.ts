@@ -148,6 +148,46 @@ const SERVER_TOOL_SOURCES: Record<string, ServerToolSource> = {
   "company.hiring": onTicker("JOBS", "ticker"),
   "hiring.momentum": onTicker("HIRE"),
   "apps.attention": onTicker("APPS"),
+  "company.supply_chain": onTicker("SPLC"),
+  "company.revenue_breakdown": onTicker("SEG"),
+  "company.debt_maturities": onTicker("DDIS"),
+  "company.awards": onTicker("AWARDS"),
+  "company.disclosures": onTicker("DISC"),
+  "market.disclosures": (args) => command("DISC", text(args.symbol).toUpperCase()),
+  "market.catalysts": (args) => command("CATL", text(args.symbol).toUpperCase()),
+  "catalysts.event": (args) => command("CATL", text(args.symbol).toUpperCase()),
+  "search.documents": (args) => {
+    const query = text(args.query);
+    return query ? command("SRCH", query) : null;
+  },
+  "hk.ccass": (args) => {
+    const sym = text(args.symbol) || text(args.code);
+    if (sym) return command("CCASS", listing(sym.toUpperCase(), sym.includes(":") || sym.includes(".") ? undefined : "HKEX"));
+    const participant = text(args.participantId) || text(args.id);
+    if (participant) return command("CCASSM", participant.toUpperCase());
+    if (args.depositsOnly === true) return command("CCASSM", "deposits");
+    if (text(args.view) === "concentration") return command("CCASSM", "conc");
+    return command("CCASSM", "big");
+  },
+  "altdata.store_footprints": (args) => {
+    const entity = text(args.entity) || symbols(args.entities)[0] || text(args.symbol);
+    return command("STORES", entity, { country: text(args.country).toUpperCase() || undefined });
+  },
+  "altdata.query_series": (args) => {
+    const entity = symbols(args.entities)[0] || text(args.entity) || text(args.symbol);
+    return command("AKPI", entity, { country: text(args.geography).toUpperCase() || undefined });
+  },
+  "altdata.utilization_pulse": (args) => command("AKPI", "", { country: text(args.geography).toUpperCase() || undefined }),
+  "altdata.ecommerce_velocity": (args) => {
+    const entity = symbols(args.entities)[0] || text(args.entity) || text(args.symbol);
+    return command("AKPI", entity);
+  },
+  "altdata.asia_filings_search": (args) => {
+    const cats = symbols(args.categories);
+    if (cats.includes("local_news")) return command("N");
+    const entity = symbols(args.entities)[0] || text(args.symbol);
+    return command("DISC", entity);
+  },
 };
 
 /**
@@ -158,7 +198,12 @@ const SERVER_TOOL_SOURCES: Record<string, ServerToolSource> = {
  * (a ticker, a search, a chamber), and without them it opens nothing rather
  * than a pane near what it read, like a bare news feed for a search.
  */
-const SERVER_TOOLS_WITHOUT_ARGS: ReadonlySet<string> = new Set(["macro.calendar", "macro.yield_curve"]);
+const SERVER_TOOLS_WITHOUT_ARGS: ReadonlySet<string> = new Set([
+  "macro.calendar",
+  "macro.yield_curve",
+  "altdata.store_footprints",
+  "altdata.utilization_pulse",
+]);
 
 /** The function a tool the platform ran shows its data in, or null when none does. */
 function serverToolCommand(name: string, args: Record<string, JsonValue>): ASKGSourceCommand | null {

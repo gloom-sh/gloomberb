@@ -85,6 +85,7 @@ import {
   type ASKGSourceTarget,
 } from "./sources";
 import { AnswerSources, answerSourceLabel } from "./answer-sources";
+import { AnswerArtifacts } from "./answer-artifacts";
 import { AnswerFollowUps, followUpKey } from "./answer-follow-ups";
 import { openSharedPane } from "../../../../shares/open";
 import { createShare, openLiveShareUrl } from "../../../../shares/api";
@@ -575,13 +576,22 @@ function TurnView({
             onOpenLink={openLink}
             readsLink={isSourceLink}
             linkChips
+            badgeLogos
           />
         </Box>
+      ) : null}
+      {turn.artifacts ? (
+        <AnswerArtifacts
+          artifacts={turn.artifacts}
+          width={answerWidth}
+          openTicker={openTicker}
+        />
       ) : null}
       {turn.status === "streaming" ? <TurnProgress turn={turn} /> : null}
       {finished ? (
         <AnswerSources
           sources={sources}
+          citations={turn.artifacts?.citations}
           readNothing={answerReadNothing(turn)}
           width={width}
           context={displayContext}

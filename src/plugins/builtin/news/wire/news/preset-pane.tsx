@@ -1,10 +1,12 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box } from "../../../../../ui";
+import { apiClient } from "../../../../../api-client";
+import type { CloudAltLocalNewsItem } from "../../../../../api-client/altdata";
 import type { NewsAccess, NewsArticle, NewsQuery } from "../../../../../news/types";
 import { useLoadNewsStory, useNewsArticles, useNewsTableLoadMore } from "../../../../../news/hooks";
 import type { PaneProps } from "../../../../../types/plugin";
 import { useDebouncedPluginPaneState, usePluginConfigState, usePluginPaneState } from "../../../../runtime";
-import { PaneStatusBody, QueryBar, type QueryBarSearch } from "../../../../../components";
+import { PaneStatusBody, QueryBar, type QueryBarFilter, type QueryBarSearch } from "../../../../../components";
 import { NewsDetailView, useNewsArticleDetail } from "./detail-view";
 import {
   NewsArticleStackView,
@@ -134,6 +136,53 @@ export function useNewsArticleStack({
   };
 }
 
+const LOCAL_NEWS_REGIONS = [
+  { value: "ALL", label: "Global wire" },
+  { value: "ASIA", label: "Asia local (all)" },
+  { value: "HK", label: "Hong Kong (HK)" },
+  { value: "JP", label: "Japan (JP)" },
+  { value: "KR", label: "Korea (KR)" },
+  { value: "CN", label: "China (CN)" },
+  { value: "TW", label: "Taiwan (TW)" },
+  { value: "SG", label: "Singapore (SG)" },
+  { value: "IN", label: "India (IN)" },
+  { value: "AU", label: "Australia (AU)" },
+  { value: "MY", label: "Malaysia (MY)" },
+  { value: "TH", label: "Thailand (TH)" },
+  { value: "ID", label: "Indonesia (ID)" },
+  { value: "VN", label: "Vietnam (VN)" },
+  { value: "PH", label: "Philippines (PH)" },
+] as const;
+
+const regionalCache = new Map<string, { articles: NewsArticle[]; fetchedAt: number }>();
+const REGIONAL_CACHE_TTL_MS = 90_000;
+
+function localNewsItemToArticle(item: CloudAltLocalNewsItem): NewsArticle {
+  const parsed = new Date(item.publishedAt);
+  const publishedAt = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const summaryParts = [
+    item.titleOriginal ? `Original headline: ${item.titleOriginal}` : null,
+    item.summary,
+  ].filter(Boolean);
+  return {
+    id: `local:${item.id}`,
+    title: item.title,
+    url: item.url ?? "",
+    source: item.country ? `${item.country} · ${item.publisher}` : item.publisher,
+    publishedAt,
+    summary: summaryParts.join("\n\n") || undefined,
+    topic: item.category || "local_news",
+    topics: item.country ? [item.country] : [],
+    sectors: [],
+    categories: [item.country, item.language].filter((v): v is string => Boolean(v)),
+    tickers: item.symbol ? [item.symbol] : [],
+    scores: { importance: 0, urgency: 0, marketImpact: 0, novelty: 0, confidence: 0 },
+    isBreaking: false,
+    isDeveloping: false,
+    importance: 0,
+  };
+}
+
 export interface NewsPresetPaneConfig {
   paneKey: string;
   title: string;
@@ -142,6 +191,8 @@ export interface NewsPresetPaneConfig {
   defaultSort: NewsSortPreference;
   emptyStateTitle: string;
   emptyStateHint: string;
+  /** Enables a Region filter in QueryBar to switch between the global wire and regional local financial press. */
+  regionalFilter?: boolean;
 }
 
 function NewsPresetPane({
@@ -155,7 +206,46 @@ function NewsPresetPane({
   defaultSort,
   emptyStateTitle,
   emptyStateHint,
+  regionalFilter = false,
 }: PaneProps & NewsPresetPaneConfig) {
+  const [region, setRegion] = usePluginPaneState<string>(`${paneKey}:region`, "ALL");
+  const useRegional = regionalFilter && region !== "ALL";
+  const [regionalArticles, setRegionalArticles] = useState<NewsArticle[]>([]);
+  const [regionalLoading, setRegionalLoading] = useState(false);
+  const [regionalError, setRegionalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!useRegional) return;
+    const cached = regionalCache.get(region);
+    if (cached && Date.now() - cached.fetchedAt < REGIONAL_CACHE_TTL_MS) {
+      setRegionalArticles(cached.articles);
+      setRegionalError(null);
+      setRegionalLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setRegionalLoading(true);
+    setRegionalError(null);
+    void apiClient
+      .getCloudAltLocalNews(
+        { country: region === "ASIA" ? undefined : region, limit: 80 },
+        { signal: controller.signal },
+      )
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        const mapped = payload.items.map(localNewsItemToArticle);
+        regionalCache.set(region, { articles: mapped, fetchedAt: Date.now() });
+        setRegionalArticles(mapped);
+        setRegionalLoading(false);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setRegionalError(err instanceof Error ? err.message : "Unable to load regional news.");
+        setRegionalLoading(false);
+      });
+    return () => controller.abort();
+  }, [region, useRegional]);
+
   const [storedFeeds] = usePluginConfigState<unknown>("feeds", null);
   const [storedDisabledIds] = usePluginConfigState<unknown>("disabledDefaultFeedIds", null);
   // The first query can finish before RSS registers, and desktop queries may
@@ -165,30 +255,49 @@ function NewsPresetPane({
     : undefined, [query.feed, storedFeeds, storedDisabledIds]);
   const newsState = useNewsArticles(query);
   const persisted = usePersistedNewsArticles(`${paneKey}:articles`, newsState.articles, newsState.phase === "error");
-  const articles = useNewsMuteFilter(persisted, newsMutesApplyToFeed(query.feed));
+  const wireArticles = useNewsMuteFilter(persisted, newsMutesApplyToFeed(query.feed));
   const { scrollRef, onBodyScrollActivity } = useNewsTableLoadMore(query, newsState);
   // The aggregator opens a query in "loading", so the first paint is a loading
   // body rather than a definitive empty wire.
-  const loading = newsState.phase === "loading"
+  const wireLoading = newsState.phase === "loading"
     || (newsState.phase === "refreshing" && persisted.length === 0);
-  const error = settingsError ?? newsState.error;
+  const wireError = settingsError ?? newsState.error;
+
+  const articles = useRegional ? regionalArticles : wireArticles;
+  const loading = useRegional ? regionalLoading && regionalArticles.length === 0 : wireLoading;
+  const error = useRegional ? regionalError : wireError;
+
   const { search, searchQuery, ...stack } = useNewsArticleStack({
-    paneKey,
+    paneKey: useRegional ? `${paneKey}:region:${region}` : paneKey,
     articles,
     focused,
     width,
     columns,
     defaultSort,
-    refreshing: loading && persisted.length > 0,
+    refreshing: useRegional ? regionalLoading && regionalArticles.length > 0 : wireLoading && persisted.length > 0,
     error,
-    feedAccess: newsState.access,
+    feedAccess: useRegional ? null : newsState.access,
   });
   const emptyCopy = newsListEmptyCopy({
     query: searchQuery,
-    loadedCount: persisted.length,
+    loadedCount: useRegional ? regionalArticles.length : persisted.length,
     unmutedCount: articles.length,
-    fallback: { title: emptyStateTitle, hint: emptyStateHint },
+    fallback: useRegional
+      ? { title: "No regional articles", hint: "Try another market or clear the filter." }
+      : { title: emptyStateTitle, hint: emptyStateHint },
   });
+
+  const filters: QueryBarFilter[] | undefined = useMemo(() => {
+    if (!regionalFilter) return undefined;
+    return [{
+      kind: "select",
+      id: "region",
+      label: "Region",
+      value: region,
+      options: LOCAL_NEWS_REGIONS.map((item) => ({ value: item.value, label: item.label })),
+      onChange: setRegion,
+    }];
+  }, [region, regionalFilter, setRegion]);
 
   return (
     <NewsArticleStackView
@@ -198,6 +307,7 @@ function NewsPresetPane({
         <QueryBar
           width={width}
           search={search}
+          filters={filters}
         />
       )}
       emptyContent={(

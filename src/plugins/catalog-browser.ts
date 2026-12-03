@@ -21,7 +21,6 @@ import { cryptoEtfFlowsModule } from "./builtin/crypto-etf-flows";
 import { socialMentionsModule } from "./builtin/social-mentions";
 import { storeFootprintsModule } from "./builtin/store-footprints";
 import { altKpisModule } from "./builtin/alt-kpis";
-import { localNewsModule } from "./builtin/local-news";
 import { timeSalesModule } from "./builtin/time-sales";
 import { estimateRevisionsModule } from "./builtin/estimate-revisions";
 import type { GloomPlugin } from "../types/plugin";
@@ -215,7 +214,6 @@ const browserAltDataPlugin = composeBuiltinPlugin({
     socialMentionsModule,
     storeFootprintsModule,
     altKpisModule,
-    localNewsModule,
   ],
 });
 

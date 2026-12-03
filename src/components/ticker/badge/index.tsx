@@ -9,6 +9,7 @@ import { displayWidth, padTo } from "../../../utils/format";
 import { tf } from "../../../i18n";
 import { usePaneLinkMenuEntry } from "../../ui/external-link";
 import { useDataTableRowMuted } from "../../ui/data-table/muted-row";
+import { CompanyLogoMark } from "../../company-logo";
 
 export interface TickerBadgeProps {
   symbol: string;
@@ -24,6 +25,8 @@ export interface TickerBadgeProps {
   trailingGap?: boolean;
   /** A move in percent the chip says and takes its tone from, instead of the day's change. */
   move?: number;
+  /** Draws the company's logo icon inside the chip on desktop and web. */
+  showLogo?: boolean;
   onHoverStart?: () => void;
   onHoverEnd?: () => void;
   onOpen: (symbol: string) => void;
@@ -31,6 +34,7 @@ export interface TickerBadgeProps {
 
 /** The one chip (display.tsx Badge): 16px in an 18px row, the small-mark radius. */
 const NATIVE_CHIP_STYLE = { height: "calc(100% - 2px)", borderRadius: "var(--gloom-radius-sm)", position: "relative" };
+const NATIVE_LOGO_CHIP_STYLE = { height: "calc(100% - 2px)", borderRadius: "var(--gloom-radius-sm)", position: "relative", alignItems: "center", gap: "var(--gloom-space-xs)" };
 /**
  * Desktop and web: under the pointer the resting text stays in the flow,
  * unseen, and the price is laid over it. The chip keeps the width its resting
@@ -50,6 +54,7 @@ export function TickerBadge({
   maxTextWidth,
   trailingGap = true,
   move,
+  showLogo = false,
   onHoverStart,
   onHoverEnd,
   onOpen,
@@ -85,12 +90,13 @@ export function TickerBadge({
   return (
     <Box paddingRight={trailingGap ? 1 : 0} flexShrink={0} justifyContent={nativePaneChrome ? "center" : undefined}>
       <Box
+        flexDirection="row"
         paddingX={1}
         backgroundColor={backgroundColor}
         // A chip as tall as its row runs into the one below in a column of
         // badges; the desktop leaves a hairline of row above and below.
         justifyContent={nativePaneChrome ? "center" : undefined}
-        style={nativePaneChrome ? NATIVE_CHIP_STYLE : undefined}
+        style={nativePaneChrome ? (showLogo ? NATIVE_LOGO_CHIP_STYLE : NATIVE_CHIP_STYLE) : undefined}
         role="button"
         aria-label={symbol}
         data-gloom-context-menu-surface="true"
@@ -118,6 +124,15 @@ export function TickerBadge({
       >
         {nativePaneChrome ? (
           <>
+            {showLogo ? (
+              <CompanyLogoMark
+                symbol={key}
+                exchange={ticker?.metadata?.exchange}
+                assetCategory={ticker?.metadata?.assetCategory}
+                name={ticker?.metadata?.name ?? symbol}
+                size="row"
+              />
+            ) : null}
             <Text fg={color} attributes={weight} style={price ? NATIVE_RESTING_TEXT_UNDER_PRICE : undefined}>
               {text}
             </Text>

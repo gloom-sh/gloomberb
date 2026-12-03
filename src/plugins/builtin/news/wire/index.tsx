@@ -48,6 +48,7 @@ const FeedPane = createNewsPresetPane({
   defaultSort: { columnId: "time", direction: "desc" },
   emptyStateTitle: "No feed stories yet",
   emptyStateHint: "Run the Add News Feed command to wire up another source.",
+  regionalFilter: true,
 });
 
 const BreakingPane = createNewsPresetPane({
