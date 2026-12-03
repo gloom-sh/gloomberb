@@ -59,6 +59,8 @@ export const WEB_LINK_ONLY_HOSTS: ReadonlySet<string> = new Set([
   "www.jpx.co.jp",
   "www.nahb.org",
   "www.nasdaq.com",
+  // OpenStreetMap pin pages opened from STORES branch rows; the store footprints themselves come through Gloom Cloud.
+  "www.openstreetmap.org",
   "www.sec.gov",
   "www.ssga.com",
   // TSA's checkpoint travel numbers page, the catalog's link for the TSA series; the figures come through Gloom Cloud.

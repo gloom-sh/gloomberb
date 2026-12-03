@@ -25,7 +25,7 @@
     {
       "id": "alt-data",
       "name": "Supply Chain & Alt Data",
-      "description": "Supply chains and exposure, government awards, hiring, apps and job postings, social mentions, GPU prices, and power queues.",
+      "description": "Supply chains and exposure, government awards, hiring, apps and job postings, social mentions, store footprints, operational KPIs, local financial press, GPU prices, and power queues.",
       "tagline": "Supply chains, hiring, apps, GPUs and power.",
       "categories": [
         "research",
@@ -40,6 +40,7 @@
       ],
       "contributes": {
         "panes": [
+          "alt-kpis",
           "apps",
           "attention",
           "attention-trending",
@@ -48,8 +49,10 @@
           "gpu",
           "hiring",
           "jobs",
+          "local-news",
           "power",
           "social-mentions",
+          "store-footprints",
           "supply-chain"
         ],
         "capabilities": [],
@@ -112,6 +115,21 @@
             "code": "BUZZ",
             "name": "Social Mentions",
             "description": "Daily posts on X naming the ticker's cashtag, the day's top posts and their stance; alone, the tickers whose posts jump above their own median."
+          },
+          {
+            "code": "STORES",
+            "name": "Store Footprints",
+            "description": "Physical retail and restaurant store counts, 30-day openings and closures, ratings, and branch directories."
+          },
+          {
+            "code": "AKPI",
+            "name": "Operational KPIs & SSS",
+            "description": "High-frequency operational KPIs, monthly same-store sales, unit deliveries, and sector demand series."
+          },
+          {
+            "code": "LNEWS",
+            "name": "Local Financial Press",
+            "description": "Pan-Asia local-language financial press across 13 markets with English headlines and summaries."
           }
         ]
       },

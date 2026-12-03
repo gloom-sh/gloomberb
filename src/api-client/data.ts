@@ -1,3 +1,13 @@
+import type {
+  CloudAltKpisParams,
+  CloudAltKpisPayload,
+  CloudAltLocalNewsParams,
+  CloudAltLocalNewsPayload,
+  CloudAltSignalsParams,
+  CloudAltSignalsPayload,
+  CloudAltStoresParams,
+  CloudAltStoresPayload,
+} from "./altdata";
 import type { JpxShortPositions } from "./jpx-short-positions";
 import type { SgxShortSales, KoreanShortPositions, KoreanVenue, MainlandLendingBalances, MainlandVenue, TaiwanShortBalances, TaiwanVenue } from "./exchange-short-balances";
 import type { StockConnectReport, StockConnectVenue } from "./stock-connect";
@@ -1481,6 +1491,18 @@ export class CloudDataApi {
   getCloudOtcVolume(symbol: string): Promise<OtcVolumePayload> { return this.request(queryPath("/cloud/otc-volume", { symbol }), timeoutInit(20_000)); }
   getCloudShortVolume(symbol: string, scope: ShortVolumeScope = "nms"): Promise<ShortVolumePayload> { return this.request(queryPath("/cloud/short-volume", { symbol, scope }), timeoutInit(20_000)); }
   getCloudSocialMentions(symbol: string, range: SocialMentionsRange = "1y"): Promise<SocialMentionsPayload> { return this.request(queryPath("/cloud/social-mentions", { symbol, range }), timeoutInit(30_000)); }
+  getCloudAltStores(params: CloudAltStoresParams = {}, options?: { signal?: AbortSignal }): Promise<CloudAltStoresPayload> {
+    return this.request(queryPath("/cloud/altdata/stores", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
+  }
+  getCloudAltKpis(params: CloudAltKpisParams = {}, options?: { signal?: AbortSignal }): Promise<CloudAltKpisPayload> {
+    return this.request(queryPath("/cloud/altdata/kpis", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
+  }
+  getCloudAltLocalNews(params: CloudAltLocalNewsParams = {}, options?: { signal?: AbortSignal }): Promise<CloudAltLocalNewsPayload> {
+    return this.request(queryPath("/cloud/altdata/local-news", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
+  }
+  getCloudAltSignals(params: CloudAltSignalsParams = {}, options?: { signal?: AbortSignal }): Promise<CloudAltSignalsPayload> {
+    return this.request(queryPath("/cloud/altdata/signals", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
+  }
   getCloudSocialMentionPosts(symbol: string, day: string): Promise<SocialMentionDayPosts> { return this.request(queryPath("/cloud/social-mentions/posts", { symbol, day }), timeoutInit(30_000)); }
   /** The market's social outliers: tickers posted about most against their own 30-day median. */
   getCloudSocialOutliers(params: CloudSocialOutliersParams = {}, options?: { signal?: AbortSignal }): Promise<SocialOutliersPayload> {
