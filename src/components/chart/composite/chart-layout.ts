@@ -132,3 +132,26 @@ export function stepTopPanel(
   if (laidOut[0] !== top) return null;
   return laidOut.every((rows, index) => index === 0 || rows >= Math.min(minRows, panels[index]!.rows)) ? weight : null;
 }
+
+/**
+ * A legend line with more entries than it has room for ends on a whole entry
+ * and counts the ones past it: `× 0700 -44.08% in HKD +3`, never a value cut
+ * through (`o MC -37.84` of -37.84%) beside a total that reads as part of it.
+ * `widths` are the entries' cells, one cell apart. `shown` entries stay whole
+ * from the line's start in `width` cells, `more` are past them, and the count
+ * takes `countWidth` cells with its gap. A first entry wider than the line is
+ * the one entry cut, in what the count leaves. Null when the line holds them all.
+ */
+export function fitLegendLine(
+  widths: readonly number[],
+  available: number,
+): { shown: number; width: number; more: number; countWidth: number } | null {
+  const widthOf = (count: number) => widths.slice(0, count).reduce((total, width, index) => total + width + (index > 0 ? 1 : 0), 0);
+  if (widths.length < 2 || widthOf(widths.length) <= available) return null;
+  for (let shown = widths.length - 1; shown >= 1; shown -= 1) {
+    const countWidth = `+${widths.length - shown}`.length + 1;
+    if (widthOf(shown) + countWidth <= available) return { shown, width: widthOf(shown), more: widths.length - shown, countWidth };
+  }
+  const countWidth = Math.min(Math.max(0, available), `+${widths.length - 1}`.length + 1);
+  return { shown: 0, width: Math.max(0, available - countWidth), more: widths.length - 1, countWidth };
+}

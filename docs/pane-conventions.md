@@ -971,7 +971,12 @@ legend keeps the full names. Compact company names use the available row
 width together: keep every company name when they all fit; otherwise use
 clean tickers for all of them, never a mix of names and ticker ellipses.
 If even the wrapped legend cannot fit every series, its last scrolling line
-keeps the total series count visible; no drawn series disappears silently.
+ends on a whole entry and counts the ones past it (`+3`), which the wheel and
+the series keys bring into view; no drawn series disappears silently and no
+value is cut through. Each line of a chart that draws several has its own
+dash and weight on a bitmap plot, its own mark in cells, and that sample in
+the legend, for as many series as a chart holds: no two are told apart by
+colour alone.
 Static captures give the legend the space of its hidden add-series control.
 Values, units and the shared metric stay visible. When the
 legend runs short of width, a curve's caption gives way before any series
@@ -989,7 +994,10 @@ for that set of prices, so the axes never trade places on a new high or a
 pan.
 
 An open-ended date window ends at its latest observation, not the viewer's
-clock. An explicit end date or a panned viewport keeps its requested bounds.
+clock. A comparison ends at the last close its legs share, where its lines
+stop, not on a day only some venues have traded (Hong Kong's Thursday before
+New York opens). An explicit end date or a panned viewport keeps its
+requested bounds.
 
 **The chart earns its rows.** It shows what the table cannot: a trend, a
 curve's shape, how a level moved (look-back curves, trails). The table adds

@@ -99,3 +99,22 @@ export function bottomEdgeCuts(root: Element): BottomEdgeCut[] {
   }
   return cuts;
 }
+
+/** The fewest rows a chart reads in: its legend, four plot rows and its time axis. */
+export const MIN_CAPTURE_CHART_ROWS = 6;
+
+/**
+ * The rows a chart the bottom edge cuts is drawn in instead, in a capture that
+ * cannot grow to show it whole (a set `--height`): the whole rows of it above
+ * the edge. `shot DES MSFT --width 900 --height 540 --scale 1.5` lays out 20
+ * rows, the overview's 10-row chart ran 13px past them, and the capture left
+ * it out with everything under it; in 9 rows it shows. Null when fewer rows
+ * are left than a chart reads in (`minRows`), and it stays out as before.
+ * Self-contained so the screenshot runner can evaluate it in the browser.
+ */
+export function chartRowsAboveEdge(heightPx: number, overPx: number, rowPx: number, minRows: number): number | null {
+  if (!(rowPx > 0) || !(overPx > 1) || !(heightPx > 0)) return null;
+  // One pixel either way is subpixel layout, not a row.
+  const rows = Math.floor((heightPx - overPx + 1) / rowPx);
+  return rows >= minRows && rows * rowPx < heightPx - 1 ? rows : null;
+}

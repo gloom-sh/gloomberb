@@ -470,12 +470,23 @@ describe("normalized market price comparison", () => {
       const endDay = intraday ? "2026-10-20" : "2026-10-19";
       const older = rows(data.OLDER);
       if (state === "mixed") older.at(-1)!.partial = true;
-      const result = await resolveChartSpecData(chart, {
-        ...sources({ OLDER: older, NEWER: rows(state === "missing" ? data.NEWER : data.OLDER) }),
-        now: date(state === "mixed" ? "2026-10-20T21:00:00Z" : "2026-10-20T18:00:00Z"),
-      });
+      const legs = { OLDER: older, NEWER: rows(state === "missing" ? data.NEWER : data.OLDER) };
+      const now = date(state === "mixed" ? "2026-10-20T21:00:00Z" : "2026-10-20T18:00:00Z");
+      const result = await resolveChartSpecData(chart, { ...sources(legs), now });
       const expected = { baseDay: "2026-09-18", endDay, intraday };
       expect(result.priceComparison?.legs).toEqual({ OLDER: expected, NEWER: expected });
+      // The window ends where the lines do, in a preset and in dates left open, never on the day one leg alone has,
+      // and from the bars kept from the last load as from a fresh one; a set end date keeps the day asked for.
+      const windowEnd = async (dateWindow: NonNullable<ChartSpec["viewport"]["dateWindow"]>) => (await resolveChartSpecData(
+        { ...chart, viewport: { ...chart.viewport, range: "1Y", dateWindow } }, { ...sources(legs), now },
+      )).viewport?.end.toISOString().slice(0, 10);
+      expect(result.viewport?.end.toISOString()).toBe(`${endDay}T00:00:00.000Z`);
+      expect(seedChartResolutionResult(chart, new Map(chart.series.map((entry) =>
+        [chartQuoteOverrideKeyForSource(entry.source), legs[entry.id as keyof typeof legs]])), now)?.viewport).toEqual(result.viewport);
+      if (state === "missing") {
+        expect(await windowEnd({ start: "2026-07-01", end: "2026-10-20", endAtLatestObservation: true })).toBe("2026-10-19");
+        expect(await windowEnd({ start: "2026-07-01", end: "2026-10-20" })).toBe("2026-10-20");
+      }
       expect(result.priceComparison?.notice).toContain(intraday
         ? "From Fri 18 Sep close to Tue 20 Oct, latest, intraday;"
         : "From Fri 18 Sep close to Mon 19 Oct close;");

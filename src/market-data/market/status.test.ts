@@ -26,6 +26,7 @@ import { colors } from "../../theme/colors";
 import { renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
 import { worldIndicesHeadless } from "../../plugins/builtin/world-indices/headless";
 import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/market-halts/model";
+import { flattenMoverQuote, moverRegularSession } from "../../plugins/builtin/market-movers/model";
 import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
 import { resolveHeaderPromptGeometry } from "../../components/layout/shell/chrome";
 
@@ -420,7 +421,8 @@ describe("a pre-market nothing has traded in yet", () => {
       // Its headline is still Thursday's close and its move, dated at that close; a pre-market print beside it has its own time.
       expect(getRegularSessionDisplay(quote)?.price, name).toBe(200.5);
       expect(quoteHeadlineTime(quote), name).toBe(thursdayClose);
-      if (getExtendedSessionDisplay(quote)) expect(extendedPrintTime(quote), name).toBe(quote.lastUpdated);
+      // An update from the pre-market dates its print; Thursday's 23:59 UTC, from before it opened, is no pre-market print's time.
+      if (getExtendedSessionDisplay(quote)) expect(extendedPrintTime(quote), name).toBe(quote.lastUpdated === sinceOpen ? sinceOpen : null);
     }
     expect(getExtendedSessionDisplay(cases.find(([name]) => name === "mixed sources")![1])).toMatchObject({ session: "PRE", price: 201.29 });
     // A pre-market price of 0 is no print: no $0 pre-market figure, and no $0 position.
@@ -461,6 +463,35 @@ describe("a pre-market nothing has traded in yet", () => {
       expect(quoteHeadlineTime(quote), name).toBe(fridayClose);
       expect(extendedPrintTime(quote), name).toBe(quote.lastUpdated);
     }
+  });
+
+  test("an extended print is dated by its own time only: never a day's midnight or an update from before its session", () => {
+    // A most-active row at Thu 3 Dec 2026 11:22 UTC, read from Wednesday's stored figures: stamped with that day alone,
+    // which `movers` printed as `$148.10 -2.39% Wed 00:00 UTC` beside `quote`'s 09:07 UTC for the same print.
+    const row = {
+      symbol: "NVDA", name: "Nvidia Corp.", price: 151.72, change: null, changePercent: -3.16, volume: 207_623_069, avgVolume: null,
+      volumeRatio: null, marketCap: undefined, currency: "USD", fiftyTwoWeekHigh: undefined, fiftyTwoWeekLow: undefined, dayHigh: undefined,
+      dayLow: undefined, exchange: "NASDAQ", lastUpdated: Date.parse("2026-12-02T00:00:00Z"),
+      sessions: { marketState: "PRE" as const, changeSessionDate: "2026-12-03", regularClose: 151.72, regularCloseSessionDate: "2026-12-02",
+        regularChange: -4.95, regularChangePercent: -3.16, preMarketPrice: 148.1, preMarketChange: -3.62, preMarketChangePercent: -2.39 },
+    };
+    expect(flattenMoverQuote(moverRegularSession(row))).toMatchObject({ extendedSession: "PRE", extendedPrice: 148.1, extendedUpdatedAt: null });
+    // The pre-market opened at 09:00 UTC: a row updated in it dates its print by that update.
+    const printed = Date.parse("2026-12-03T09:07:00Z");
+    expect(flattenMoverQuote(moverRegularSession({ ...row, lastUpdated: printed })).extendedUpdatedAt).toBe(printed);
+    // Wednesday evening's update is not Thursday's pre-market print either.
+    expect(flattenMoverQuote(moverRegularSession({ ...row, lastUpdated: Date.parse("2026-12-02T23:35:45Z") })).extendedUpdatedAt).toBeNull();
+    // After hours and overnight: an update from before the close the print is measured from is not the print's.
+    const { afterHours, overnight } = sessionQuotes();
+    for (const quote of [afterHours, overnight]) {
+      expect(getExtendedSessionDisplay(quote)).not.toBeNull();
+      expect(extendedPrintTime({ ...quote, lastUpdated: Date.parse("2026-10-09T00:00:00Z") })).toBeNull();
+    }
+    // A close the quote cannot date leaves no session to hold the time against: only a date with no time is refused.
+    const undated: Quote = { symbol: "XYZ", currency: "USD", price: 70.6, change: 0.94, changePercent: 1.35, marketState: "POST",
+      postMarketPrice: 70.6, postMarketChange: 0.94, postMarketChangePercent: 1.35, lastUpdated: Date.parse("2026-10-10T00:34:00Z") };
+    expect(extendedPrintTime(undated)).toBe(undated.lastUpdated);
+    expect(extendedPrintTime({ ...undated, lastUpdated: Date.parse("2026-10-10T00:00:00Z") })).toBeNull();
   });
 
   test("after a weekend or a holiday the close is the last session's: Friday's, and its early close", () => {

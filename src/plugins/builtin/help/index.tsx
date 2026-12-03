@@ -430,8 +430,9 @@ function HelpPane({ focused, width, height }: PaneProps) {
                 : t("Not sure of a code? Click the search bar at the top and type what you want in plain words, like \"top news\". The Functions tab lists everything.")}
             </Text>
 
+            {/* Function codes too, typed in the same bar as Try These: one pair of headings for both tables. */}
             <Box marginTop={1}>
-              <ShortcutTable sections={[...startSections, ...aboutSections]} width={bodyWidth} keyWidth={keyColumnWidth} />
+              <ShortcutTable sections={[...startSections, ...aboutSections]} width={bodyWidth} keyWidth={keyColumnWidth} keyLabel="TYPE" descriptionLabel="OPENS" />
             </Box>
           </>
         );

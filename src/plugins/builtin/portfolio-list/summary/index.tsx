@@ -543,26 +543,44 @@ export function buildPortfolioSummaryNotices({
   return notices;
 }
 
+/** One run of cells in the summary row: a part's text, or the blank before it. */
+export type PortfolioSummaryCell =
+  | { kind: "gap"; key: string; width: number }
+  | { kind: "text"; key: string; part: PortfolioSummarySegment["parts"][number]; gives: boolean };
+
+/**
+ * The row as the cells it lays out, left to right. A row too narrow for its
+ * segment cuts the muted basis ("vs Thu 5 Nov close"), never the label or the
+ * figure: "Avg +1." read as a different number than +1.02%. The blanks between
+ * parts and segments are cells of their own that never give way: inside the
+ * part that does, a row one cell short lost the blank first and read
+ * "-0.51%vs Tue 1 Dec close".
+ */
+export function summaryRowCells(segments: PortfolioSummarySegment[]): PortfolioSummaryCell[] {
+  return segments.flatMap((segment, segmentIndex) => segment.parts.flatMap((part, partIndex): PortfolioSummaryCell[] => {
+    const gap = partIndex > 0 ? 1 : segmentIndex > 0 ? 2 : 0;
+    const key = `${segment.id}:${partIndex}`;
+    return [
+      ...(gap > 0 ? [{ kind: "gap" as const, key: `${key}:gap`, width: gap }] : []),
+      { kind: "text", key, part, gives: part.tone === "muted" },
+    ];
+  }));
+}
+
 export function renderSummarySegments(segments: PortfolioSummarySegment[], width: number) {
   if (segments.length === 0) return null;
   return (
     <Box flexDirection="row" width={width} justifyContent="flex-start" overflow="hidden">
-      {segments.map((segment, segmentIndex) => (
-        <Box key={segment.id} flexDirection="row">
-          {segmentIndex > 0 && <Text fg={colors.textDim}>{"  "}</Text>}
-          {segment.parts.map((part, partIndex) => (
-            // A row too narrow for its segment cuts the muted basis ("vs Thu 5 Nov close"), never the
-            // label or the figure: "Avg +1." read as a different number than +1.02%.
-            <Box key={`${segment.id}:${partIndex}`} flexDirection="row" flexShrink={part.tone === "muted" ? 1 : 0}>
-              {partIndex > 0 && <Text fg={colors.textDim}>{" "}</Text>}
-              <Text
-                fg={part.color ?? (part.tone === "label" || part.tone === "muted" ? colors.textDim : colors.text)}
-                attributes={part.bold ? TextAttributes.BOLD : 0}
-              >
-                {t(part.text)}
-              </Text>
-            </Box>
-          ))}
+      {summaryRowCells(segments).map((cell) => cell.kind === "gap" ? (
+        <Box key={cell.key} width={cell.width} flexShrink={0} />
+      ) : (
+        <Box key={cell.key} flexDirection="row" flexShrink={cell.gives ? 1 : 0} overflow="hidden">
+          <Text
+            fg={cell.part.color ?? (cell.part.tone === "label" || cell.part.tone === "muted" ? colors.textDim : colors.text)}
+            attributes={cell.part.bold ? TextAttributes.BOLD : 0}
+          >
+            {t(cell.part.text)}
+          </Text>
         </Box>
       ))}
     </Box>

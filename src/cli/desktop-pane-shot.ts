@@ -23,7 +23,7 @@ import { retrievedAtOf, savedCopyAt, savedCopyShownAt } from "../data/saved-copi
 import { readVisibleKeyValues } from "./visible-key-values";
 import { readReaderLines } from "./reader-lines";
 import { readRenderedTableRows, semanticTableFor } from "./rendered-table-rows";
-import { bottomEdgeCuts, rowViewportVisibility, scrollTruncationReasons } from "./scroll-truncation";
+import { bottomEdgeCuts, chartRowsAboveEdge, MIN_CAPTURE_CHART_ROWS, rowViewportVisibility, scrollTruncationReasons } from "./scroll-truncation";
 import {
   SHOT_API_PROXY_PREFIX,
   SHOT_API_SOCKET_PATH,
@@ -407,6 +407,7 @@ export async function renderDesktopPaneScreenshot(
           url: server.url,
           widthPx: payload.widthPx,
           heightPx: payload.heightPx,
+          heightCells: payload.heightCells,
           deviceScaleFactor: payload.deviceScaleFactor ?? DEFAULT_DEVICE_SCALE_FACTOR,
           captureImage,
           readTickerReport: payload.readTickerReport,
@@ -874,12 +875,15 @@ async function capturePageScreenshot(browser: ShotBrowser, {
   captureImage,
   readTickerReport = false,
   statusLine,
+  heightCells,
   fitRows,
   fitCharts,
 }: {
   url: string;
   widthPx: number;
   heightPx: number;
+  /** The rows `heightPx` lays out. */
+  heightCells: number;
   deviceScaleFactor: number;
   captureImage: boolean;
   readTickerReport?: boolean;
@@ -909,7 +913,10 @@ async function capturePageScreenshot(browser: ShotBrowser, {
         heightCells: grownCells ?? fitCharts.heightCells, maxHeightCells: fitCharts.maxHeightCells,
       });
     }
-    if (captureImage) await hideCutRows(session);
+    if (captureImage) {
+      await fitCutCharts(session, heightPx / heightCells);
+      await hideCutRows(session);
+    }
     let rendered = await readRenderedPaneState(session);
     if (captureImage && statusLine) {
       const line = await statusLine(rendered);
@@ -995,6 +1002,38 @@ async function growToShowCutCharts(session: CdpPage, size: {
   // Short of the rows it needs the chart stays cut, so the capture keeps its height.
   if (heightCells > size.maxHeightCells) return;
   await resizeCapture(session, size, size.cellPx, heightCells);
+}
+
+/**
+ * Draws a chart that the bottom edge of a scrolling body still cuts in the
+ * rows above the edge, when those are enough for a chart to read in
+ * (chartRowsAboveEdge), then waits for it to settle. A capture of a set
+ * height cannot grow to show the chart whole (growToShowCutCharts) and draws
+ * no top slice of one, so before this DES at `--scale 1.5` ended after its
+ * header: the overview's chart ran 13px past the edge and went, with the
+ * whole body under it.
+ */
+async function fitCutCharts(session: CdpPage, cellPx: number): Promise<void> {
+  const result = await session.send("Runtime.evaluate", {
+    expression: `(() => {
+      const root = document.getElementById("root") || document.body;
+      const fit = window.__GLOOM_CLI_SHOT_FIT_CHARTS__;
+      if (!fit) return 0;
+      const cutsOf = (${bottomEdgeCuts.toString()});
+      const rowsAbove = (${chartRowsAboveEdge.toString()});
+      const rowsByChart = {};
+      for (const { element, over, keep } of cutsOf(root)) {
+        const id = element.getAttribute("data-gloom-capture-chart");
+        const rows = id && keep === 0 ? rowsAbove(element.getBoundingClientRect().height, over, ${cellPx}, ${MIN_CAPTURE_CHART_ROWS}) : null;
+        if (rows !== null) rowsByChart[id] = rows;
+      }
+      const fitted = Object.keys(rowsByChart).length;
+      if (fitted > 0) fit(rowsByChart);
+      return fitted;
+    })()`,
+    returnByValue: true,
+  }) as { result?: { value?: unknown } };
+  if (Number(result.result?.value) > 0) await waitForShotReady(session);
 }
 
 /** Sets the capture's viewport and its pane to `heightCells` rows and waits for the pane to settle. */

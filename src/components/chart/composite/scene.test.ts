@@ -26,6 +26,10 @@ import { renderCompositeAxisText } from "./text-renderer";
 import { COMPOSITE_RIGHT_OFFSET_RATIO } from "./time-scale";
 import { buildCompositeTimeAxisLayout } from "./time-axis";
 import { createTestResolvedSeries as series, createTestSeriesPoint as point } from "../../../test-support/time-series";
+import { MAX_CHART_SERIES } from "../../../time-series/spec";
+import { displayWidth } from "../../../utils/format";
+import { fitLegendLine } from "./chart-layout";
+import { assignSeriesLineCues } from "./series-cues";
 
 test("a constrained percentage axis keeps a nonzero signed value and its unit", () => {
   expect(fitCompositeAxisLabel("0.04000001%", 5)).toBe("0.04%");
@@ -868,6 +872,35 @@ describe("composite chart scene", () => {
     expect(withCursor.cursorValues[0]?.value).toBe(10);
     expect(applyCompositeChartCursor(withCursor, new Date("2025-01-01T00:00:00.000Z"))).toBe(withCursor);
   });
+});
+
+test("every line of a full chart has a dash, a weight, a mark and a legend sample no other line has", () => {
+  // `CMP MSFT,BRK.B,0700:HKEX,MC:EPA,SPY,ACWI`: with five cues the sixth line came back to the first's solid line.
+  const lines = Array.from({ length: MAX_CHART_SERIES }, (_, index) => series({ id: `leg-${index}`, points: [] }));
+  const cues = [...assignSeriesLineCues(lines).values()];
+  expect(cues.slice(0, 5).map((cue) => cue.id)).toEqual(["solid", "dashed", "dotted", "dash-dot", "heavy"]);
+  for (const mark of [
+    (cue: (typeof cues)[number]) => cue.id,
+    (cue: (typeof cues)[number]) => `${cue.dash.join(" ")} at ${cue.thickness}`,
+    (cue: (typeof cues)[number]) => cue.glyph,
+    (cue: (typeof cues)[number]) => cue.sample,
+  ]) expect(new Set(cues.map(mark)).size).toBe(MAX_CHART_SERIES);
+  // One cell for the mark, two for the sample, in every terminal font: the legend's columns are counted in them.
+  expect(cues.filter((cue) => displayWidth(cue.glyph) !== 1 || displayWidth(cue.sample) !== 2)).toEqual([]);
+  // Hiding a line restyles none of the others.
+  expect([...assignSeriesLineCues(lines.map((line, index) => ({ ...line, hidden: index === 2 }))).values()]).toEqual(cues);
+});
+
+test("a legend line with more entries than it holds ends on a whole entry and counts the rest", () => {
+  // CMP's third legend line at 100 columns, 41 cells: 0700, MC, SPY and ACWI. It read `× 0700 -44.08% in HKD o MC -37.84 6 series`.
+  expect(fitLegendLine([21, 19, 19, 20], 41)).toEqual({ shown: 1, width: 21, more: 3, countWidth: 3 });
+  expect(fitLegendLine([21, 19, 19, 20], 44)).toEqual({ shown: 2, width: 41, more: 2, countWidth: 3 });
+  expect(fitLegendLine([21, 19, 19, 20], 82)).toBeNull();
+  expect(fitLegendLine([21], 10)).toBeNull();
+  // Not even the first fits whole: it is the one entry cut, and the rest are counted.
+  expect(fitLegendLine([21, 19], 12)).toEqual({ shown: 0, width: 9, more: 1, countWidth: 3 });
+  // Ten or more past the edge take a wider count out of the line.
+  expect(fitLegendLine(Array(12).fill(10), 24)).toEqual({ shown: 1, width: 10, more: 11, countWidth: 4 });
 });
 
 test("a window to the end of its last day names that day once, under its observation", () => {

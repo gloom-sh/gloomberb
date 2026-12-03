@@ -116,6 +116,7 @@ import {
   comparisonDisplayBounds,
   followLatestMarketObservation,
   capabilityRequestBounds,
+  endAtComparedClose,
   endAtNewestObservation,
   startAtOldestObservation,
   latestSessionView,
@@ -1398,8 +1399,10 @@ async function resolveChartSpecPass(
 
   cache.liveTails = liveTails;
   const exposeViewport = hasExplicitWindow || spec.viewport.maxPoints === undefined;
-  let viewport = exposeViewport && displayBounds.start !== null && displayBounds.end !== null
-    ? { start: new Date(displayBounds.start), end: new Date(displayBounds.end) }
+  const shownBounds = endAtComparedClose(displayBounds, priceComparison ?? null, resolved,
+    hasExplicitWindow ? spec.viewport.dateWindow?.endAtLatestObservation === true && !requestBounds : true);
+  let viewport = exposeViewport && shownBounds.start !== null && shownBounds.end !== null
+    ? { start: new Date(shownBounds.start), end: new Date(shownBounds.end) }
     : undefined;
   // The axis opens at the first retained bar, as a young listing's does, not
   // at an empty stretch the source no longer keeps.

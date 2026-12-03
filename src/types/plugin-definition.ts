@@ -65,6 +65,11 @@ interface CliCommandHelp {
   examples?: string[];
   /** Extra blocks shown only in the command's own help (`gloom help <command>`). */
   sections?: CliCommandHelpSection[];
+  /**
+   * False for a command that prints no rows (`shot` saves a PNG, `launch-ui` opens the app): its help leaves out
+   * `--csv`, `--limit` and `--tail`, which every other command's help lists.
+   */
+  rowOutput?: false;
 }
 
 interface CliLaunchEnvironment {

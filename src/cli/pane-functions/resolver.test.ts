@@ -54,6 +54,7 @@ import { holdersHeadless } from "../../plugins/builtin/holders/headless";
 import { buildoutModule } from "../../plugins/builtin/buildout";
 import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
+import { storyPageExtras } from "../../plugins/builtin/news/wire/news/story-evidence";
 import type { SeriesSource } from "../series-search";
 
 test("FXC converts large amounts at the rate in its text and structured reports", async () => {
@@ -478,6 +479,11 @@ test("the story pane opens on the story id typed, whole or short, never read as 
   // An id from another source is printed and matched whole.
   expect(shortStoryId("rss:abc123")).toBe("rss:abc123");
   expect(storyIdMatches("rss:abc123", "rss:abc")).toBe(false);
+  // Opened by id the pane is titled Story, not with the headline a list titles it with: `fn story 6067684e --plain`
+  // printed neither the headline nor where the story is published, which only the title bar and the footer held.
+  const story = { title: "Google Plans $17 Billion Investment in New Georgia Data Center", url: "https://example.com/google-georgia" };
+  expect(storyPageExtras(story, (await open(id)).title)).toEqual({ headline: true, link: "URL: https://example.com/google-georgia" });
+  expect(storyPageExtras({ ...story, url: " " }, ` ${story.title} `)).toEqual({ headline: false, link: null });
 });
 
 test("an implied-vol word that is no code (IVOL, OVOL, IV) names HIVG and OVDV and runs each on the argument", async () => {

@@ -245,20 +245,35 @@ function domTableTitle(table: DomTable): string {
   return `Rendered table ${table.tableIndex + 1}`;
 }
 
+/**
+ * The rows of a drawn table that head the rows under them, by index: a row that draws its name and nothing beside
+ * it (a statement's Margins over its margin lines). A pane draws a value it lacks as a dash, so a row with every
+ * other cell blank has none to lack, and `--plain`, which writes a dash in each empty cell, printed
+ * `Margins  —  —  —` as if every period's were missing.
+ */
+export function headingRows(columns: ReadonlyArray<{ key: string }>, rows: ReadonlyArray<ReadonlyMap<string, unknown>>): Set<number> {
+  const first = columns[0]?.key;
+  return new Set(rows.flatMap((cells, index) => columns.length > 1 && first !== undefined && cells.size === 1 && cells.has(first) ? [index] : []));
+}
+
 function renderDomTables(tables: DomTable[]): string[] {
-  return tables.flatMap((table, index) => [
-    ...(index > 0 ? [""] : []),
-    ...(tables.length > 1 ? [renderSection(domTableTitle(table))] : []),
-    renderTable(
-      // Headed as the table's own columns are, in capitals where they are.
-      table.columns.map((column) => column.key === GROUP_KEY && table.columns.every((other) => other.key === GROUP_KEY
-        || other.header === other.header.toUpperCase()) ? { ...column, header: column.header.toUpperCase() } : column),
-      table.rows.filter((_, index) => table.selected?.[index] ?? true).map((cells) => table.columns.map((column) => {
-        const cell = cells.get(column.key);
-        return cell ? cellText(cell) : "";
-      })),
-    ),
-  ]);
+  return tables.flatMap((table, index) => {
+    const rows = table.rows.filter((_, index) => table.selected?.[index] ?? true);
+    return [
+      ...(index > 0 ? [""] : []),
+      ...(tables.length > 1 ? [renderSection(domTableTitle(table))] : []),
+      renderTable(
+        // Headed as the table's own columns are, in capitals where they are.
+        table.columns.map((column) => column.key === GROUP_KEY && table.columns.every((other) => other.key === GROUP_KEY
+          || other.header === other.header.toUpperCase()) ? { ...column, header: column.header.toUpperCase() } : column),
+        rows.map((cells) => table.columns.map((column) => {
+          const cell = cells.get(column.key);
+          return cell ? cellText(cell) : "";
+        })),
+        { headings: headingRows(table.columns, rows) },
+      ),
+    ];
+  });
 }
 
 const GROUP_KEY = "__group";

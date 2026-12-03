@@ -176,3 +176,22 @@ export function insiderGroupTotal(group: InsiderFilingGroup): string {
 export function insiderGroupHeading(group: InsiderFilingGroup): string {
   return [group.name, group.title, group.ticker ?? group.issuerName].filter(Boolean).join(" · ");
 }
+
+/**
+ * What a story's own pane says for itself because its chrome does not. The
+ * headline, when the pane's title is not it: a story popped out of a list is
+ * titled with its headline, one opened by id (`fn story 6067684e`, a shared
+ * layout) is titled Story and had no headline anywhere. And where the story
+ * is published, as the line a report of the pane prints: the footer's [o]pen
+ * opens it in the app, and a report leaves the footer out.
+ */
+export function storyPageExtras(
+  story: { title: string; url?: string | null },
+  paneTitle: string | null | undefined,
+): { headline: boolean; link: string | null } {
+  const url = story.url?.trim() ?? "";
+  return {
+    headline: (paneTitle ?? "").trim() !== story.title.trim(),
+    link: /^https?:\/\//i.test(url) ? `URL: ${url}` : null,
+  };
+}

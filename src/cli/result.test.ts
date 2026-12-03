@@ -5,13 +5,15 @@ import { printCliError } from "./errors";
 import { reportFailure } from "./pane-functions";
 import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
-import { cliStyles, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
+import { cliStyles, renderTable, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
 import { withoutControlCharacters } from "../utils/untrusted-text";
+import { headingRows } from "./pane-functions/dom";
 import type { CliGlobalOptions } from "./options";
 import { captureStatusLine, formatFreshnessLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
+import { quarterFallbackFooter } from "../plugins/builtin/thirteenf/signals";
 import { econStatisticsHeadless } from "../plugins/builtin/econ-statistics/headless";
 import { statValueText } from "../plugins/builtin/econ-statistics/defs";
 import { STATS } from "../plugins/builtin/econ-statistics/stats";
@@ -645,6 +647,20 @@ describe("serializeCliResult", () => {
     const hidden = (width: number) => text(fitPaneFooterInfo([{ id: "count", parts: [{ text: "429 names" }] }, { id: "hidden", parts: [{ text: "3 not shown" }] }], width));
     expect(hidden(17)).toBe("429 names");
     expect(hidden(24)).toBe("429 names 3 not shown");
+    // A warning holds its place: it takes its shorter forms, each a whole statement, and one with none ends after a
+    // whole word behind an ellipsis in the terminal, where the row cut it mid-sentence (DES Ownership at 100
+    // columns: `30 Sep holders not`).
+    const quarter = quarterFallbackFooter({ period: "2026-06-30", fallbackFromPeriod: "2026-09-30" });
+    const asOf = { id: "as-of", parts: [{ text: "as of 30 Jun", tone: "muted" as const }] };
+    const ownership = (width: number, info = [...quarter, asOf]) => text(fitPaneFooterInfo(info, width, { terminal: true }));
+    expect(ownership(81)).toBe("30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun as of 30 Jun");
+    expect(ownership(50, quarter)).toBe("30 Sep holders not indexed yet; showing 30 Jun");
+    expect(ownership(40)).toBe("30 Sep not indexed yet as of 30 Jun");
+    expect(ownership(34, quarter)).toBe("30 Sep not indexed; showing 30 Jun");
+    expect(ownership(25)).toBe("30 Sep not indexed yet");
+    const plain = fitPaneFooterInfo([{ ...quarter[0]!, variants: undefined }, asOf], 25, { terminal: true });
+    expect(text(plain)).toBe("30 Sep holders…");
+    expect(plain[0]!.title).toBe("30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun");
     expect(statusLineWithin(["3 not shown"], 4)).toBe("3 not shown");
   });
 
@@ -802,6 +818,37 @@ test("plain text keeps every column with a dash in the empty cells, and JSON, CS
   expect(plainLines.filter((line) => line.includes("Fees 24h USD"))).toHaveLength(2);
   expect(plainLines.filter((line) => line.includes("Chain"))).toHaveLength(2);
   expect(plainLines.join("\n")).not.toContain("Not shown");
+
+  // A drawn row with its name alone heads the rows under it: `fn DES MSFT --tab financials --plain` printed
+  // `Margins  —  —  —`, as if every period's were missing. Its cells stay blank; a line's missing value keeps its dash.
+  const statementColumns = [{ key: "metric", header: "USD bn" }, { key: "fy26", header: "FY2026" }, { key: "fy25", header: "FY2025" }];
+  const statement = [
+    new Map([["metric", "Net Income"], ["fy26", "133.7"], ["fy25", "101.8"]]),
+    new Map([["metric", "Margins"]]),
+    new Map([["metric", "Gross Margin"], ["fy26", "67.9%"]]),
+    new Map([["fy26", "1.0"]]),
+  ];
+  const headings = headingRows(statementColumns, statement);
+  expect([...headings]).toEqual([1]);
+  expect(headingRows([statementColumns[0]!], statement).size).toBe(0);
+  setCliPlainOverride(true);
+  setCliColorEnabledOverride(false);
+  try {
+    const cells = statement.map((row) => statementColumns.map((column) => row.get(column.key) ?? ""));
+    expect(renderTable(statementColumns, cells, { maxWidth: null, headings }).split("\n")).toEqual([
+      "USD bn        FY2026  FY2025",
+      "Net Income    133.7   101.8",
+      "Margins",
+      "Gross Margin  67.9%   —",
+      "—             1.0     —",
+    ]);
+    // Moved under their rows at a narrow width, a heading's periods are still not listed.
+    const narrowLines = renderTable(statementColumns, cells, { maxWidth: 16, headings }).split("\n");
+    expect(narrowLines[narrowLines.indexOf("Margins") + 1]).toStartWith("Gross Margin");
+  } finally {
+    setCliPlainOverride(null);
+    setCliColorEnabledOverride(null);
+  }
 });
 
 test("a CSV or NDJSON export a --limit cut says so: CSV in a closing note line, NDJSON on stderr, rows alone on stdout", async () => {

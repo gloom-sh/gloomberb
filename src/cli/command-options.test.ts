@@ -104,6 +104,13 @@ test("every built-in command's own examples pass its option check", async () => 
       expect(() => check(command, args)).not.toThrow();
     }
   }
+  // `shot --help` listed --csv, --limit and --tail as every command's help does: shot saves a PNG and refuses the row
+  // options. A command that prints rows keeps them.
+  const helpOf = async (name: string) => (await captureConsole(() => dispatchCli(["help", name]))).stdout;
+  const shot = await helpOf("shot");
+  expect(shot).toContain("--strict");
+  for (const flag of ["--csv", "--limit <n>", "--tail <n>"]) expect(shot).not.toContain(flag);
+  for (const flag of ["--csv", "--limit <n>", "--tail <n>"]) expect(await helpOf("history")).toContain(flag);
 });
 
 test("dispatch rejects a built-in command's unknown option in the structured error form, and leaves plugin commands alone", async () => {

@@ -4,6 +4,7 @@ import {
   overlayScreenerQuoteEntries,
 } from "../../../market-data/quotes/screener-live-quotes";
 import {
+  extendedPrintTime,
   getExtendedSessionDisplay,
   getRegularSessionDisplay,
   type ExtendedSession,
@@ -63,6 +64,13 @@ type MarketMoverColumnId =
   | "floatShares";
 export type MarketMoverColumn = DataTableColumn & { id: MarketMoverColumnId };
 /**
+ * A row's pre-market or after-hours print with when it was observed
+ * (extendedPrintTime); null when the row's time is not that print's, as a row
+ * stamped with its day alone is.
+ */
+type MoverExtendedPrint = ExtendedSessionDisplay & { printedAt?: number | null };
+
+/**
  * A list row. Price and change are the regular session's, as `ticker` reads
  * them; a row whose quote has a pre-market or after-hours print carries it in
  * `extended`, measured from that session's close. `closedSession` is set
@@ -71,7 +79,7 @@ export type MarketMoverColumn = DataTableColumn & { id: MarketMoverColumnId };
  * is known to be that session's too.
  */
 export type MoverQuote = ScreenerQuote & {
-  extended?: ExtendedSessionDisplay | null;
+  extended?: MoverExtendedPrint | null;
   closedSession?: string | null;
 };
 export type MarketMoverRow = MoverQuote & { rank: number };
@@ -167,17 +175,19 @@ export function moverExtendedMove(row: MoverQuote, session: ExtendedSession): nu
 
 /**
  * Flatten a mover quote's extended print fields for CLI and headless tabular rows, with when the print was
- * observed (`extendedUpdatedAt`, epoch ms): the row's last price time, as `quote` dates an extended print.
+ * observed (`extendedUpdatedAt`, epoch ms), as `quote` dates an extended print: the print's own time
+ * (MoverExtendedPrint.printedAt), never the row's, which a list read from a day's stored figures dates at
+ * that day's midnight. Null when the print has no time of its own, so its cell shows the figures alone.
  */
 export function flattenMoverQuote<T extends MoverQuote>({ extended, closedSession: _closedSession, ...row }: T) {
-  const printedAt = extended && isFiniteNumber(row.lastUpdated) && row.lastUpdated > 0 ? row.lastUpdated : null;
+  const printedAt = extended?.printedAt;
   return {
     ...row,
     extendedSession: extended?.session ?? null,
     extendedPrice: extended?.price ?? null,
     extendedChange: extended?.change ?? null,
     extendedChangePercent: extended?.changePercent ?? null,
-    extendedUpdatedAt: printedAt,
+    extendedUpdatedAt: isFiniteNumber(printedAt) && printedAt > 0 ? printedAt : null,
   };
 }
 
@@ -274,10 +284,10 @@ export function summaryQuoteFromQuote(symbol: string, quote: Quote): MarketSumma
   };
 }
 
-/** The extended print beside a quote's regular session, or null; a non-finite price is none. */
-function moverExtended(quote: Quote): ExtendedSessionDisplay | null {
+/** The extended print beside a quote's regular session, with its own time, or null; a non-finite price is none. */
+function moverExtended(quote: Quote): MoverExtendedPrint | null {
   const extended = getExtendedSessionDisplay(quote);
-  return extended && isFiniteNumber(extended.price) ? extended : null;
+  return extended && isFiniteNumber(extended.price) ? { ...extended, printedAt: extendedPrintTime(quote) } : null;
 }
 
 /** The completed regular session a quote's headline is, as the live overlay reads it; undefined while it is the live session's. */

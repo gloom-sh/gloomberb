@@ -529,7 +529,23 @@ export function fitPaneFooterInfo(
     const trimmed = trimTrailing(info, width, lastWithVariants + 1, terminal);
     if (infoTextWidth(trimmed) <= width) return trimmed;
   }
-  return shortenKeptStatus(trimTrailing(stepDownTogether(info, width), width, 1, terminal), width);
+  const fitted = shortenKeptStatus(trimTrailing(stepDownTogether(info, width), width, 1, terminal), width);
+  return terminal ? endOnWholeWord(fitted, width) : fitted;
+}
+
+/**
+ * A terminal row still narrower than what holds its place in it ends the text that gives way (the last, as the row
+ * draws it) after a whole word behind an ellipsis, its full text kept as its title. The row's own clip ended a
+ * warning mid-sentence with nothing to say more followed: `30 Sep holders not` of "30 Sep holders not indexed yet
+ * (13Fs due 16 Nov); showing 30 Jun". Left whole when not even its first word fits; the desktop's row draws its own.
+ */
+function endOnWholeWord(info: PaneFooterSegment[], width: number): PaneFooterSegment[] {
+  if (infoTextWidth(info) <= width) return info;
+  const index = info.findLastIndex((segment) => !segment.icon);
+  if (index < 0) return info;
+  const segment = info[index]!;
+  const cut = clipSegment(segment, width - (infoTextWidth(info) - infoTextWidth([segment])));
+  return cut ? [...info.slice(0, index), cut, ...info.slice(index + 1)] : info;
 }
 
 /**

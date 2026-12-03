@@ -100,6 +100,7 @@ function createCoreCliCommands(
       help: {
         group: CLI_COMMAND_GROUPS.app,
         usage: ["launch-ui"],
+        rowOutput: false,
       },
       execute: () => ({ kind: "launch-ui", request: launchUiRequest }),
     },
@@ -240,6 +241,8 @@ function createCoreCliCommands(
           "shot QQ AAPL,MSFT --no-status",
           "shot OVDV SPY --tab term --strict --output term.png",
         ],
+        // It saves a PNG: no rows to export or keep.
+        rowOutput: false,
       },
       execute: async (args, ctx) => {
         requirePaneFunctionTarget(args, "shot", ctx);

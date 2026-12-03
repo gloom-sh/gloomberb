@@ -8,8 +8,10 @@ import type { PaneProps, PaneTemplateCreateOptions, PaneTemplateDef } from "../.
 import { usePluginAppActions } from "../../../../runtime";
 import { usePersistedStory } from "../persisted-articles";
 import { storyIdMatches } from "../../../../../news/story-id";
+import { useRemoteUiNode } from "../../../../../remote/semantic-tree";
 import { NewsDetailView } from "./detail-view";
 import { useNewsArticleFooter } from "./footer";
+import { storyPageExtras } from "./story-evidence";
 
 export const NEWS_STORY_PANE_ID = "news-story";
 const NEWS_STORY_TEMPLATE_ID = "news-story-pane";
@@ -82,7 +84,8 @@ export function createNewsStoryPaneTemplate(): PaneTemplateDef {
 }
 
 export function NewsStoryPane({ focused, width }: PaneProps) {
-  const articleId = usePaneInstance()?.params?.articleId ?? "";
+  const instance = usePaneInstance();
+  const articleId = instance?.params?.articleId ?? "";
   const loadNewsStory = useLoadNewsStory();
   const [loaded, setLoaded] = useState<NewsArticle | null>(() => handedOffStory(articleId));
   // The pane keeps a copy of its story, so a relaunch or a shared layout shows
@@ -131,6 +134,14 @@ export function NewsStoryPane({ focused, width }: PaneProps) {
     error: article ? null : error,
   });
 
+  // A pane opened by id is titled Story: its page prints the headline, and a report of it the link the footer opens.
+  const extras = article ? storyPageExtras(article, instance?.title) : null;
+  useRemoteUiNode(extras?.link ? {
+    role: "report-notice",
+    label: "Story link",
+    getMetadata: () => ({ text: extras.link, key: "url", value: article?.url }),
+  } : null);
+
   if (!articleId) {
     return (
       <PaneStatusBody
@@ -158,7 +169,7 @@ export function NewsStoryPane({ focused, width }: PaneProps) {
       item={article}
       focused={focused}
       width={width}
-      showTitle={false}
+      showTitle={extras?.headline === true}
     />
   );
 }

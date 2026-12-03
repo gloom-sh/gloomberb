@@ -17,7 +17,7 @@ import { canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
 import { currencyUnitLabel, resolveCurrencyUnit } from "../utils/currency-units";
 import { dailyBarDate, getPricePointTimestamp } from "../utils/price-history";
 import {
-  CLOSE_COPIED_FLAG, CLOSE_REBUILT_FLAG, isWickFlag, missingVolumeNotice, OPEN_WITHHELD_FLAG, priceHistoryIntegrityNotice, priceOnlyPoint,
+  CLOSE_COPIED_FLAG, CLOSE_REBUILT_FLAG, closeOnlyCount, isWickFlag, missingVolumeNotice, OPEN_WITHHELD_FLAG, priceHistoryIntegrityNotice, priceOnlyPoint,
   pricePointIntegrityFlags, pricePointOpenWithheld, pricePointValues, pricePointWickFlags,
 } from "../utils/price-history-integrity";
 import { formatUtcTime } from "../utils/utc-time";
@@ -812,13 +812,14 @@ export function historyReportsVolume(rows: readonly Pick<HistoryRow, "volume">[]
  * are said by their own notes and not counted.
  */
 export function historyMissingVolumeNote(
-  rows: readonly Pick<HistoryRow, "date" | "open" | "high" | "low" | "close" | "volume" | "venueVolume" | "partial" | "filled" | "flag">[],
+  rows: readonly Pick<HistoryRow, "date" | "open" | "high" | "low" | "close" | "volume" | "venueVolume" | "partial" | "filled" | "flag" | "settleOnly">[],
 ): string | null {
   if (!historyReportsVolume(rows)) return null;
   const latestTrade = priceOnlyPoint(rows)?.index;
   const missing = rows.filter((row, index) => row.volume == null && row.venueVolume == null && !row.partial && !row.filled
-    && blankingCodes(row).length === 0 && index !== latestTrade).length;
-  return missingVolumeNotice(missing, rows.length) ?? null;
+    && blankingCodes(row).length === 0 && index !== latestTrade);
+  // A bar with its close alone says so: its open, high and low are blank too. A contract's settlement has its own flag.
+  return missingVolumeNotice(missing.length, rows.length, closeOnlyCount(missing.filter((row) => !row.settleOnly))) ?? null;
 }
 
 /**

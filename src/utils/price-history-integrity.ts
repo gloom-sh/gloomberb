@@ -195,11 +195,21 @@ export const MISSING_VOLUME_TEXT = "\u2014";
  * "2 of 178 bars have no reported volume (\u2014)": the bars of a history that reports volume whose own is missing,
  * such as a coin's hours its trading venues did not report, which are never read as 0. `missing` counts only bars
  * without a reason of their own (still forming, rebuilt, prices left blank as contradictory, the latest trade).
- * Undefined when there are none.
+ * `closeOnly` counts those of them with a close and no open, high or low either (closeOnlyCount), the day after the
+ * bell a source has only the close of: "1 of 251 bars has a close only: no reported open, high, low or volume
+ * (\u2014)", where naming the volume alone left three more blank columns unexplained. Undefined when there are none.
  */
-export function missingVolumeNotice(missing: number, total: number): string | undefined {
+export function missingVolumeNotice(missing: number, total: number, closeOnly = 0): string | undefined {
   if (missing <= 0) return undefined;
-  return `${missing} of ${total} ${missing === 1 && total === 1 ? "bar" : "bars"} ${missing === 1 ? "has" : "have"} no reported volume (${MISSING_VOLUME_TEXT})`;
+  const bars = `${missing} of ${total} ${missing === 1 && total === 1 ? "bar" : "bars"} ${missing === 1 ? "has" : "have"}`;
+  if (closeOnly >= missing) return `${bars} a close only: no reported open, high, low or volume (${MISSING_VOLUME_TEXT})`;
+  const volume = `${bars} no reported volume (${MISSING_VOLUME_TEXT})`;
+  return closeOnly > 0 ? `${volume}; ${closeOnly} of them ${closeOnly === 1 ? "has" : "have"} no reported open, high or low either` : volume;
+}
+
+/** The bars with a close and no open, high or low: of a history's bars without reported volume, the ones that are a close alone. */
+export function closeOnlyCount(bars: readonly PriceOnlyCandidate[]): number {
+  return bars.filter((bar) => bar.close != null && bar.open == null && bar.high == null && bar.low == null).length;
 }
 
 /** Bars spaced less than this apart are intraday; daily bars can be stamped at a session open, hours from midnight. */
@@ -281,13 +291,13 @@ export function withoutPriceOnlyVolume<T extends PriceOnlyCandidate>(bars: T[]):
 /**
  * The bars of a history that reports volume left without it for no reason of their own: not still forming, not
  * rebuilt from hourly bars, not blank for contradictory prices and not a price on its own (priceOnlyPoint), as
- * `history` counts them. 0 for a history that reports no volume at all, such as an index or a currency pair.
+ * `history` counts them. None for a history that reports no volume at all, such as an index or a currency pair.
  */
-export function missingVolumeCount(bars: readonly (PriceOnlyCandidate & {
+export function missingVolumeBars<T extends PriceOnlyCandidate & {
   volume: number | null; integrity?: unknown; partial?: boolean; filled?: boolean;
-})[]): number {
-  if (!bars.some((bar) => bar.volume != null)) return 0;
+}>(bars: readonly T[]): T[] {
+  if (!bars.some((bar) => bar.volume != null)) return [];
   const priceOnly = priceOnlyPoint(bars)?.index;
   return bars.filter((bar, index) => bar.volume == null && !bar.integrity && !bar.partial && !bar.filled
-    && index !== priceOnly).length;
+    && index !== priceOnly);
 }
