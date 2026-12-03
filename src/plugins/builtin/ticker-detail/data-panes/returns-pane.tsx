@@ -188,12 +188,14 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
   const { data, loading, error, reload } = useTickerRequest(loader, symbol, exchange, ["returns", range, resolution]);
   usePaneRefreshKey(reload, { focused: focused && !searchActive });
 
-  const returnRows = useMemo(
-    () => data ? buildReturnRows(data.points, data.visibleFrom, data.visibleTo, continuous) : [],
-    [continuous, data],
-  );
   const barSize = data?.resolution ?? shownResolution;
   const venue = data?.venue || undefined;
+  const returnListing = useMemo(() => continuous && symbol ? { symbol, venue, resolution: barSize } : undefined,
+    [barSize, continuous, symbol, venue]);
+  const returnRows = useMemo(
+    () => data ? buildReturnRows(data.points, data.visibleFrom, data.visibleTo, returnListing) : [],
+    [data, returnListing],
+  );
   // The times are dated on the venue's own clock, which the column's header names.
   const timeHeader = returnTimeHeader(barSize, venue);
   const { financials } = usePaneTicker();
@@ -242,7 +244,7 @@ export function ReturnsPane({ focused, width, height }: PaneProps) {
   const dayToDate = !!data && isTodayReturnRow(returnRows[0], data.resolution, data.venue || undefined, Date.now());
   const formingKey = forming || dayToDate ? returnRows[0]?.key : undefined;
   const bars = useMemo(() => buildReturnBars(returnRows, barSize, venue, formingKey), [barSize, formingKey, returnRows, venue]);
-  const rollNotice = useMemo(() => continuous && symbol ? returnRollNotice(symbol, returnRows, barSize) : null, [barSize, continuous, returnRows, symbol]);
+  const rollNotice = useMemo(() => returnListing ? returnRollNotice(returnListing, returnRows) : null, [returnListing, returnRows]);
   // The close every total is measured from: `from Mon 21 Sep close`.
   const baseText = useMemo(() => {
     return data && returnRows.length && !rollNotice ? returnTotalsBasis(data.points, data.visibleFrom, data.resolution, data.venue || undefined, Date.now()) : null;

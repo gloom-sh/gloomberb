@@ -71,7 +71,6 @@ import { formatUtcTime } from "../../../utils/utc-time";
 import { closeMoves, maxDrawdownText, measuredUntil } from "../../../utils/max-drawdown";
 import { isFuturesInstrument, loadFuturesContractTerms } from "../../../market-data/futures-contract";
 import { isContinuousFuture } from "../../../market-data/futures-roll-returns";
-import { priceBasisBreaks, priceBasisDrawdownNotice } from "../../../market-data/market/split-price-basis";
 import { settleWithin } from "../../../utils/async-deadline";
 import { isYieldIndexSymbol } from "../../../tickers/index-roots";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
@@ -1020,10 +1019,11 @@ export const returnsHeadless: HeadlessPaneDefinition<"rows"> = {
     const series = await loadReturnSeries(ctx.marketData, {
       symbol, exchange: exchange ?? "", range, resolution: requested, support, now, forceRefresh: ctx.refresh, window,
     });
-    const returns = buildReturnRows(series.points, series.visibleFrom, series.visibleTo, continuous).reverse();
-    const terms = continuous && returns.some((row) => row.roll) ? await settleWithin(loadFuturesContractTerms(symbol, ctx.apiClient), 1_500) : null;
-    const rollNotice = continuous ? returnRollNotice(symbol, returns, series.resolution, terms?.roll ? terms.roll.mostTraded === true : null) : null;
     const venue = series.venue || undefined;
+    const listing = continuous ? { symbol, venue, resolution: series.resolution } : undefined;
+    const returns = buildReturnRows(series.points, series.visibleFrom, series.visibleTo, listing).reverse();
+    const terms = continuous && returns.some((row) => row.roll) ? await settleWithin(loadFuturesContractTerms(symbol, ctx.apiClient), 1_500) : null;
+    const rollNotice = listing ? returnRollNotice(listing, returns, terms?.roll ? terms.roll.mostTraded === true : null) : null;
     // The close every total is measured from, which the report names: `Totals from Mon 21 Sep close.`
     const base = returns.length && !rollNotice ? returnTotalsBasis(series.points, series.visibleFrom, series.resolution, venue, now) : null;
     const baseDay = returns.length && !rollNotice ? returnBaseCloseDay(series.points, series.visibleFrom, series.resolution, venue, now) : null;
@@ -1157,11 +1157,6 @@ function buildCloseMoveNotices(
   otherNotices: readonly string[],
   { futures = false, continuous = false, attributedOnly = false }: { futures?: boolean; continuous?: boolean; attributedOnly?: boolean } = {},
 ) {
-  const issue = !futures && priceBasisBreaks(closes, [], { includeUnrecorded: true })[0];
-  if (issue) {
-    const notices = [priceBasisDrawdownNotice(symbol, issue), ...otherNotices];
-    return { drawdown: null, runUp: null, notices, textNotices: notices };
-  }
   const contractMove = futures ? historyContractDrawdown(closes, "return", attributedOnly) : null;
   const moves = (day: (value: string) => string) => {
     const text = { basis, price, date: (value: string) => intraday ? formatUtcTime(value) : day(value.slice(0, 10)) };

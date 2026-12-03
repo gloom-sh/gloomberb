@@ -2450,7 +2450,7 @@ async function loadListingHistory(
   const flaggedSplits = withSplitFlags(demerged.rows, splits, demergers);
   const data = flaggedSplits.rows;
   const interval = data[0]?.interval ?? null;
-  const basisBreak = priceBasisBreaks(data, splits, { interval, venue, includeUnrecorded: !futures })[0];
+  const basisBreak = priceBasisBreaks(data, splits, { interval, venue })[0];
   const splitNote = historySplitNote(listing.symbol, flaggedSplits.splits, !basisBreak);
   // Intraday bars print in UTC, as the charts and time and sales label them, not the host zone.
   const intraday = data.some((row) => row.date.length > 10);

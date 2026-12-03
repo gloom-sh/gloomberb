@@ -1,7 +1,6 @@
 import type { PricePoint, Quote } from "../types/financials";
-import { CONTRADICTORY_PRICES, pricePointCloseCopied, pricePointIntegrity } from "../utils/price-history-integrity";
+import { pricePointCloseCopied } from "../utils/price-history-integrity";
 import { calendarMonthsBefore } from "../utils/calendar-date";
-import { formatShortDate } from "../utils/datetime-format";
 import { barCloseDay, barSessionDay, isReturnPeriod, periodBaseDay, periodBaseIndex } from "./market/period-return";
 import { getRegularSessionDisplay, headlineCloseDate } from "./market/status";
 
@@ -16,9 +15,6 @@ export interface PriceReturnField {
   id: string;
   label: string;
   value: number | null;
-  unavailableReason?: "inconsistent-ohlc";
-  /** With `inconsistent-ohlc`: the session day of the end bar (the base or the latest) whose prices contradict each other. */
-  inconsistentDay?: string;
   /** The day of the close the return is measured from, `YYYY-MM-DD`: the last close on or before the period's start date. */
   baseDay?: string;
 }
@@ -81,7 +77,7 @@ function normalizePriceReturnHistory(points: readonly PricePoint[]): readonly Pr
   const byTimestamp = new Map<number, PricePoint>();
   for (const point of points) {
     const date = coercePointDate(point.date as Date | string | number);
-    if (!date || (!Number.isFinite(point.close) && !pricePointIntegrity(point))) continue;
+    if (!date || !Number.isFinite(point.close)) continue;
     // A pair's close its source copied from the open, which nothing rebuilt, is no day's close: a horizon's base or end
     // falls on the close before it, as across a holiday.
     if (pricePointCloseCopied(point)) continue;
@@ -97,8 +93,6 @@ function normalizePriceReturnHistory(points: readonly PricePoint[]): readonly Pr
 
 /** Each normalized bar's session day by venue (barSessionDay), kept with the bar: the zone lookup is the slow part. */
 const sessionDaysByVenue = new Map<string, WeakMap<PricePoint, string>>();
-/** Whether each normalized bar's OHLC contradicts itself (pricePointIntegrity). */
-const inconsistentPoints = new WeakMap<PricePoint, boolean>();
 
 function sessionDays(history: readonly PricePoint[], venue: string | undefined): string[] {
   const venueKey = venue ?? "";
@@ -115,15 +109,6 @@ function sessionDays(history: readonly PricePoint[], venue: string | undefined):
     }
     return day;
   });
-}
-
-function isInconsistent(point: PricePoint): boolean {
-  let inconsistent = inconsistentPoints.get(point);
-  if (inconsistent === undefined) {
-    inconsistent = !!pricePointIntegrity(point);
-    inconsistentPoints.set(point, inconsistent);
-  }
-  return inconsistent;
 }
 
 /**
@@ -206,14 +191,10 @@ function priceReturnFromHistory(
   days: readonly string[],
   horizon: PriceReturnHorizon,
   end: PriceReturnEnd | null,
-): Pick<PriceReturnField, "value" | "unavailableReason" | "inconsistentDay" | "baseDay"> {
-  const inconsistentAt = (index: number) => ({ value: null, unavailableReason: "inconsistent-ohlc" as const, inconsistentDay: days[index]! });
+): Pick<PriceReturnField, "value" | "baseDay"> {
   const last = history.at(-1);
   const final = end ?? (last ? { day: days.at(-1)!, close: last.close } : null);
-  if (!final || history.length < (end ? 1 : 2)) {
-    const index = history.findIndex(isInconsistent);
-    return index < 0 ? { value: null } : inconsistentAt(index);
-  }
+  if (!final || history.length < (end ? 1 : 2)) return { value: null };
   // The close on or before the same date a horizon earlier, as every period return is measured. No gap
   // limit: the overview's history can be sparse, and its base is whatever close it holds on or before then.
   // Each bar and the quote by its session day: a JPX bar stamped 00:00 JST, or a quote after a New York close, is not the UTC date's.
@@ -223,33 +204,9 @@ function priceReturnFromHistory(
   const baseIndex = periodBaseIndex(days.slice(0, before), baseDay, Number.POSITIVE_INFINITY);
   const baseline = baseIndex < 0 ? null : history[baseIndex]!;
 
-  // A price return reads two closes, the base's and the end's. A bar between them whose prices contradict each
-  // other changes neither, so only an end bar's contradiction leaves the return blank (as the sector board reads its
-  // returns): 3698:HKEX's 3Y and 5Y read blank for one bad bar inside the five years before. A headline price given
-  // as the end is no bar.
-  if (!end && isInconsistent(last!)) return inconsistentAt(history.length - 1);
-  if (baseline && isInconsistent(baseline)) return inconsistentAt(baseIndex);
   if (!baseline || !Number.isFinite(baseline.close) || baseline.close === 0) return { value: null };
   if (!Number.isFinite(final.close)) return { value: null };
   return { value: (final.close - baseline.close) / baseline.close, baseDay: days[baseIndex]! };
-}
-
-/** "1M", "1M and 3M", "1M, 3M and 1Y". */
-function listed(items: readonly string[]): string {
-  return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-}
-
-/**
- * "3Y and 5Y returns left blank: contradictory prices on 16 Jan 2025.": the returns shown blank because the bar one is
- * measured from or to has contradictory prices, with those bars' days; undefined when none is. A bad bar no shown
- * return reads is not mentioned: it changes no figure the overview shows.
- */
-export function priceReturnIntegrityNotice(fields: readonly PriceReturnField[]): string | undefined {
-  const blank = fields.filter((field) => field.unavailableReason === "inconsistent-ohlc");
-  if (blank.length === 0) return undefined;
-  const days = [...new Set(blank.flatMap((field) => field.inconsistentDay ? [field.inconsistentDay] : []))].sort();
-  const on = days.length > 0 ? ` on ${listed(days.map((day) => formatShortDate(`${day}T00:00:00Z`, { utc: true })))}` : "";
-  return `${listed(blank.map((field) => field.label))} ${blank.length === 1 ? "return" : "returns"} left blank: ${CONTRADICTORY_PRICES}${on}.`;
 }
 
 /**

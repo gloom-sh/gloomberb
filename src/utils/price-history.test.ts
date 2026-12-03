@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import type { PricePoint } from "../types/financials";
 import { calendarHistoryFetchState, calendarHistoryLastBarDate, dropLeadingPlaceholderBars, isPriceHistoryStaleForCurrentWindow, normalizePriceHistory, priceHistoryIntervalMs, reachesLatestSettledSession } from "./price-history";
 import { backAdjustedDrawdown, backAdjustHistory } from "../cli/history-back-adjust";
-import { priceBasisBreaks } from "../market-data/market/split-price-basis";
 
 test("back adjustment rounds to the tick and measures drawdown across only stitched rolls", () => {
   const bar = (day: number, close: number, contract?: string, roll?: true) => ({ date: `2026-12-0${day}`, close, open: close, high: close, low: close, contract, roll });
@@ -94,10 +93,6 @@ describe("normalizePriceHistory", () => {
       expect(normalizePriceHistory(points)).toEqual(points.slice(1));
       const distinct = [{ ...points[0]!, volume: 290000 }, ...points.slice(1)];
       expect(normalizePriceHistory(distinct)).toEqual(distinct);
-      const bars = distinct.map((point) => ({ ...point, date: point.date.toISOString().slice(0, 10) }));
-      expect(priceBasisBreaks(bars, [], { includeUnrecorded: true })).toEqual([
-        { day: next, ratio: 8.0722 / 72.65, kind: "close", split: undefined },
-      ]);
     },
   );
   test("drops poisoned cached history when every timestamp collapses to the same value", () => {

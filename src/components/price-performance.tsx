@@ -15,7 +15,7 @@ function returnValueColor(value: number | null): string {
 }
 
 function hasAnyReturn(fields: readonly PriceReturnField[]): boolean {
-  return fields.some((field) => field.value != null || field.unavailableReason);
+  return fields.some((field) => field.value != null);
 }
 
 interface ReturnPair {

@@ -14,6 +14,7 @@ import type { PricePoint } from "../../../../types/financials";
 import { priceWindowInterval, type PriceWindow } from "../../../../utils/price-window";
 import { isAlwaysOpenExchange, isRegularSessionTime, latestRegularSessionClose, sessionCalendarTimeZone } from "../../../../market-data/market/freshness";
 import { barLastSession } from "../../../../market-data/market/bar-period";
+import { futuresSessionOpenMinute, latestTradingSessionOpen } from "../../../../market-data/market/trading-sessions";
 import {
   barCloseDay, barSessionDay, isIntradayDailyBar, isReturnPeriod, periodBaseDay, periodBaseIndex, periodBaseText,
 } from "../../../../market-data/market/period-return";
@@ -285,6 +286,16 @@ interface Bar {
   contract?: string;
 }
 
+interface ContinuousReturnListing {
+  symbol: string;
+  venue: string | undefined;
+  resolution: ManualChartResolution;
+}
+
+function hasSessionBasis({ symbol, venue, resolution }: ContinuousReturnListing): boolean {
+  return isIntradayResolution(resolution) && futuresSessionOpenMinute(symbol, venue) !== null;
+}
+
 function pointTime(point: PricePoint): number | null {
   const value = point.date instanceof Date ? point.date.getTime() : new Date(point.date).getTime();
   return Number.isFinite(value) ? value : null;
@@ -322,31 +333,37 @@ function returnBaseBar(bars: readonly Bar[], first: number): Bar | undefined {
  * it, so compounding the interval returns gives the cumulative one. Without
  * it (or when its prices are unusable), the first priced bar in the window is
  * the base and the window's first bar has no interval return. A continuous
- * future starts a new base at each contract boundary and does not compare
- * unattributed closes or a pair of closes on different contracts.
+ * future starts a new base at each contract boundary. Unattributed intraday
+ * closes are comparable only within one trading session.
  */
 export function buildReturnRows(
   points: readonly PricePoint[],
   visibleFrom = Number.NEGATIVE_INFINITY,
   visibleTo = Number.POSITIVE_INFINITY,
-  continuous = false,
+  listing?: ContinuousReturnListing,
 ): ReturnRow[] {
   const bars = toBars(points);
   const first = bars.findIndex((bar) => bar.timestamp > visibleFrom);
   if (first < 0) return [];
   const prior = bars[first - 1];
-  let base = continuous ? prior?.close ?? null : returnBaseBar(bars, first)?.close ?? null;
-  let lastContract = continuous ? bars.slice(0, first).findLast((bar) => bar.contract)?.contract : undefined;
+  const sessionBasis = !!listing && hasSessionBasis(listing);
+  const session = (bar: Bar | undefined) => listing && sessionBasis && bar && !bar.contract
+    ? latestTradingSessionOpen(listing.symbol, listing.venue, bar.timestamp) : null;
+  let previousSession = session(prior);
+  let base = listing ? prior?.close ?? null : returnBaseBar(bars, first)?.close ?? null;
+  let lastContract = listing ? bars.slice(0, first).findLast((bar) => bar.contract)?.contract : undefined;
   const rows: ReturnRow[] = [];
   for (let index = first; index < bars.length; index += 1) {
     const bar = bars[index]!;
     if (bar.timestamp > visibleTo) break;
     const previous = bars[index - 1];
     const rollFrom = bar.contract && lastContract && bar.contract !== lastContract ? lastContract : undefined;
-    const sameContract = !!bar.contract && bar.contract === previous?.contract;
-    if (continuous && (!sameContract || base == null)) base = bar.contract ? bar.close : null;
-    const interval = change(bar.close, !continuous || sameContract ? previous?.close ?? null : null);
-    const cumulative = change(bar.close, !continuous || (bar.contract && !rollFrom) ? base : null);
+    const currentSession = session(bar);
+    const comparable = !listing || (bar.contract ? bar.contract === previous?.contract
+      : currentSession !== null && currentSession === previousSession);
+    const interval = change(bar.close, comparable ? previous?.close ?? null : null);
+    const cumulative = change(bar.close, comparable ? base : null);
+    if (listing && (!comparable || base === null)) base = bar.close;
     rows.push({
       key: String(bar.timestamp),
       timestamp: bar.timestamp,
@@ -359,16 +376,22 @@ export function buildReturnRows(
       ...(bar.contract ? { contract: bar.contract } : {}),
       ...(rollFrom ? { roll: true, rollFrom } : {}),
     });
-    if (continuous && bar.contract) lastContract = bar.contract;
+    if (listing && bar.contract) lastContract = bar.contract;
+    previousSession = currentSession;
   }
   return rows.reverse();
 }
 
-export function returnRollNotice(symbol: string, rows: readonly ReturnRow[], interval: ManualChartResolution, mostTraded: boolean | null = null): string | null {
+export function returnRollNotice(listing: ContinuousReturnListing, rows: readonly ReturnRow[], mostTraded: boolean | null = null): string | null {
+  const { symbol, resolution } = listing;
   const marks = [...rows].sort((left, right) => left.timestamp - right.timestamp)
-    .map((row) => ({ ...row, date: new Date(row.timestamp).toISOString().slice(0, isIntradayResolution(interval) ? undefined : 10) }));
-  const note = historyRollNote(symbol, marks, { interval, continuous: true, mostTraded });
-  return note ? `${note} ${rows.some((row) => row.contract) ? "Returns stay within each identified contract; totals restart at a contract boundary." : "Returns are unavailable without contract attribution."}` : null;
+    .map((row) => ({ ...row, date: new Date(row.timestamp).toISOString().slice(0, isIntradayResolution(resolution) ? undefined : 10) }));
+  const note = historyRollNote(symbol, marks, { interval: resolution, continuous: true, mostTraded });
+  if (!note) return null;
+  const contracts = rows.some((row) => row.contract) ? "Returns stay within each identified contract; totals restart at a contract boundary." : null;
+  const sessions = rows.some((row) => !row.contract) && hasSessionBasis(listing)
+    ? "Without contract attribution, intraday returns stay within one trading session and totals restart each session." : null;
+  return [note, contracts, sessions ?? (!contracts ? "Returns are unavailable without contract attribution." : null)].filter(Boolean).join(" ");
 }
 
 /**
