@@ -58,6 +58,7 @@ import { noArgumentMessage } from "./capabilities";
 import { lockedHeadlessReport } from "./lock-note";
 import { resumeStateKey } from "../../plugins/registry/plugin-state";
 import { logFailure } from "../../utils/log-failure";
+import { CONTRADICTORY_PRICES } from "../../utils/price-history-integrity";
 import { rowWindowCutNote, windowRows, type RowWindowOptions } from "../row-window";
 
 interface SerializableHeadlessColumn {
@@ -787,7 +788,9 @@ function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
   const periods = series.points.some((point) => typeof point.fiscalPeriod === "string" && point.fiscalPeriod)
     ? series.points.map((point) => typeof point.fiscalPeriod === "string" ? point.fiscalPeriod
       : point.periodLabel === "Current" ? "Current" : "") : null;
-  const appended = [...periods ? ["Period"] : [], ...contracts.columns];
+  const flags = series.points.map(({ provenance }) => isRecord(provenance) && provenance.priceHistoryIntegrity ? CONTRADICTORY_PRICES : "");
+  const flagged = flags.some(Boolean);
+  const appended = [...periods ? ["Period"] : [], ...contracts.columns, ...flagged ? ["Flag"] : []];
   return {
     title: series.label,
     identity: {
@@ -809,6 +812,7 @@ function seriesTable(series: HeadlessSeries, text = false): CliReportTable {
       }),
       ...periods ? [periods[index]!] : [],
       ...contracts.cells(point, index),
+      ...flagged ? [flags[index]!] : [],
     ]),
   };
 }
