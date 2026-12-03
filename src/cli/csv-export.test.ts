@@ -8,8 +8,21 @@ import { exportTextTable } from "./report-tables";
 import { createTestQuote } from "../test-support/data-provider";
 import { futuresContractByCode } from "../market-data/futures-board";
 import { renderFuturesCell, type FuturesColumn } from "../plugins/builtin/futures/table";
+import { quoteBoardStatus } from "../plugins/builtin/shared/use-quote-board";
 
 afterEach(() => setCsvDecimal("dot"));
+
+test("the futures session column and its report distinguish stale open-session quotes", () => {
+  const contract = futuresContractByCode("ES")!;
+  const quote = createTestQuote({ symbol: contract.symbol, marketState: "REGULAR" });
+  const quotes = new Map([[contract.symbol, { quote, loading: false, error: null, stale: true }]]);
+  const column: FuturesColumn = { id: "status", label: "SESSION", width: 9, align: "left" };
+  expect(quoteBoardStatus(quotes).staleSymbol).toBe(contract.symbol);
+  for (const [sessionText, text] of [[true, "STALE"], [false, "!"]] as const) {
+    expect(renderFuturesCell({ type: "row", contract }, column, quotes, { sessionText }))
+      .toMatchObject({ text, value: "stale" });
+  }
+});
 
 test("rendered futures prices export figures, flags and units independently of the display", () => {
   const columns = [{ id: "price", label: "PRICE" }, { id: "priceKind", label: "PRICE FLAG" }, { id: "change", label: "CHG" }]

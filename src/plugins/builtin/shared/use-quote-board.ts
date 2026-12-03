@@ -783,7 +783,7 @@ export function renderQuoteBoardCell(
 
   switch (kind) {
     case "status": {
-      if (state?.stale && !format.sessionText) return { text: "!", value: "stale", color: colors.warning };
+      if (state?.stale && !state.loading) return { text: format.sessionText ? "STALE" : "!", value: "stale", color: colors.warning };
       if (format.sessionText) {
         return { text: quoteSessionLabel(quote, format.now) ?? MISSING_VALUE, color: quoteSessionColor(quote, colors, format.now) };
       }
