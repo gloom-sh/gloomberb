@@ -3,6 +3,7 @@
 
 import type { Quote } from "../types/financials";
 import { quoteFeedDelayMinutes } from "../market-data/market/freshness";
+import { PERPETUAL_TYPE } from "../tickers/perpetual-listing";
 
 /**
  * Minimum shape the plan helpers need. Both `AuthUser` (from `/auth/get-session`)
@@ -104,14 +105,14 @@ export function hasLiveAccess(user: PlanAccessUser | null | undefined, now = Dat
 
 /** What of a price decides whether a free account sees it late, and by how much. */
 export type QuoteDelayFacts = Pick<Quote, "dataSource" | "delisting" | "priceObservation" | "providerId" | "listingExchangeName" | "exchangeName">
-  & Partial<Pick<Quote, "symbol">>;
+  & Partial<Pick<Quote, "symbol" | "instrumentType">>;
 
 /**
  * The delay in minutes an account sees on a price, null when it sees none.
  * Whether it sees one: an account without real-time access (signed out, free,
  * a trial that ended) does, on a price that is not live. A live price (a
  * coin, a broker's own feed) has none, and neither does a price with no delay
- * to speak of (a delisted line's last trade, a fund's NAV). Plus, Pro and trial
+ * to speak of (a delisted line's last trade, a fund's NAV, a polled perpetual quote). Plus, Pro and trial
  * accounts never see one. How long: the quote's own feed delay when it states
  * one (`quoteFeedDelayMinutes`: 20 for SGX), as the quote's footer says it,
  * else the free tier's quote delay.
@@ -121,7 +122,7 @@ export function freeQuoteDelayMinutes(
   quote: QuoteDelayFacts | null | undefined,
 ): number | null {
   if (access.hasLiveAccess || !quote) return null;
-  if (quote.dataSource === "live" || quote.delisting || quote.priceObservation === "nav") return null;
+  if (quote.dataSource === "live" || quote.delisting || quote.priceObservation === "nav" || quote.instrumentType === PERPETUAL_TYPE) return null;
   return quoteFeedDelayMinutes(quote) ?? CLOUD_QUOTE_DELAY_MINUTES;
 }
 

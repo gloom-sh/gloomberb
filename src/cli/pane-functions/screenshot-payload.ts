@@ -60,6 +60,7 @@ import {
 } from "./data";
 import { loadShotValuationFx, shotRatioTab } from "./financial-ratio-shot";
 import { stripDesktopShotCredentials } from "./screenshot-bridge";
+import { isPriceHistoryLocked } from "../../sources/provider-errors";
 
 const DEFAULT_SHOT_DEVICE_SCALE_FACTOR = 2;
 
@@ -334,6 +335,7 @@ export async function buildDesktopShotPayload(
       ?? data.quote?.exchangeName
       ?? "";
     const overview = resolved.pane.id === TICKER_RESEARCH_PANE_ID && resolved.template?.id !== "adr-pair-pane" && !isFinancialAnalysisFunction(resolved);
+    const researchChart = overview && resolved.options.tab === "chart";
     const overviewTicker = overview ? entry.tickerFile ?? await createFallbackTicker(symbol, data, context) : null;
     const returnHistory = overviewTicker ? shotDailyHistory(context, overviewTicker, exchange, priceReturnDailyWindow()) : null;
     // OVDV's Term tab reads MDAY's moves off five years of daily closes, as MDAY does.
@@ -372,15 +374,16 @@ export async function buildDesktopShotPayload(
       try {
         const priceHistory = await context.dataProvider.getPriceHistory(entry.instrument.symbol, exchange, requestedRange);
         data = { ...data, priceHistory: clipPriceHistoryToRange(priceHistory, requestedRange) };
-      } catch {
-        data = await withShotPriceHistory(context, symbol, entry.tickerFile, data);
+      } catch (error) {
+        if (researchChart && isPriceHistoryLocked(error)) throw error;
+        data = await withShotPriceHistory(context, symbol, entry.tickerFile, data, researchChart);
       }
     } else {
       // The cloud's financials carry no price history. The snapshot provider
       // treats a captured dataset as authoritative, so an empty history here
       // left the overview chart and quote monitor sparklines blank instead of
       // letting the pane fetch them.
-      data = await withShotPriceHistory(context, symbol, entry.tickerFile, data);
+      data = await withShotPriceHistory(context, symbol, entry.tickerFile, data, researchChart);
     }
     const capture: ShotSymbolCapture = {
       ticker: overviewTicker ?? entry.tickerFile ?? await createFallbackTicker(symbol, data, context),

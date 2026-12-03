@@ -95,6 +95,12 @@ export function providerMissReason(error: unknown): string | undefined {
   return isProviderMiss(error) ? error.reason : undefined;
 }
 
+export const PERPETUAL_HISTORY_LOCKED = "Full history requires Gloom Pro.";
+
+export function isPriceHistoryLocked(error: unknown): boolean {
+  return error instanceof Error && (error.message === PERPETUAL_HISTORY_LOCKED || providerMissReason(error) === PERPETUAL_HISTORY_LOCKED);
+}
+
 /** Collects the latest reason across the providers of one request. */
 export interface ProviderMissNote {
   reason?: string;

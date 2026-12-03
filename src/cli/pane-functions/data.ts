@@ -1,4 +1,5 @@
 import { logFailure } from "../../utils/log-failure";
+import { isPriceHistoryLocked } from "../../sources/provider-errors";
 import type { PricePoint, TickerFinancials } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
 export { clipPriceHistoryToRange } from "../../time-series/history-window";
@@ -83,6 +84,7 @@ export async function withShotPriceHistory(
   symbol: string,
   tickerFile: TickerRecord | null,
   financials: TickerFinancials,
+  preserveAccessGate = false,
 ): Promise<TickerFinancials> {
   if (financials.priceHistory?.length) return financials;
   const instrument = parsePublicTickerKey(symbol);
@@ -99,7 +101,8 @@ export async function withShotPriceHistory(
         toMarketDataContext({ symbol: instrument.symbol, exchange }))
       : await context.dataProvider.getPriceHistory(instrument.symbol, exchange, SHOT_PRICE_HISTORY_RANGE);
     return priceHistory.length > 0 ? { ...financials, priceHistory } : financials;
-  } catch {
+  } catch (error) {
+    if (preserveAccessGate && isPriceHistoryLocked(error)) throw error;
     return financials;
   }
 }

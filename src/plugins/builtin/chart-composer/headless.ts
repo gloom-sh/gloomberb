@@ -1076,6 +1076,7 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
       // GIP keeps each intraday print as traded (a sub-penny 86.3775); a chart's bars read at the series' precision.
       if (template !== "graph-intraday-price-pane") model.series = model.series.map(barsAtSeriesPrecision);
       if (template === "graph-intraday-price-pane") {
+        model.exportSeriesLatest = true;
         model.series = model.series.map(tradedBars);
         const windows = intradayHistories.map((window) => ({ ...window, exchange: listingExchange(window.symbol, window.exchange) }));
         // What the bars count, and the minutes of the session with no print that sets a price.

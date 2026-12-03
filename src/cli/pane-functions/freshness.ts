@@ -112,7 +112,7 @@ export interface ReportFreshness {
   /** Where the venues of a quote report stand now, from their session calendars. */
   market?: ReportMarket;
   /**
-   * With a declared `datesEachVenue`, when the rows trade on two or three
+   * With a declared `datesEachVenue`, when the rows trade on multiple
    * markets that do not all stand alike: where each stands and when it opens,
    * which the status line gives in place of `market` (`LSE opens 08:00 UTC ·
    * US 13:30 UTC`).
@@ -1178,6 +1178,7 @@ function reopenText(market: ReportMarket, now: number, local: boolean, short: bo
  */
 function marketText(market: ReportMarket, now: number, short: boolean, local: boolean): string {
   const reopen = reopenText(market, now, local, short);
+  const owner = market.reopeningMarket ? `${market.reopeningMarket} ` : "";
   switch (market.state) {
     case "open":
       return short ? "open" : "markets open";
@@ -1185,9 +1186,11 @@ function marketText(market: ReportMarket, now: number, short: boolean, local: bo
       return "after hours";
     case "pre-market":
       if (!reopen) return "pre-market open";
+      if (owner) return `pre-market · ${owner}opens ${reopen}`;
       return short ? `pre-market · regular opens ${reopen}` : `pre-market open · regular session opens ${reopen}`;
     case "closed":
       if (!reopen) return short ? "closed" : "markets closed";
+      if (owner) return `${short ? "" : "markets closed · "}${owner}${market.firstTrade ? "reopens" : "opens"} ${reopen}`;
       // A futures venue's Sunday open is its first trade of the week, which no regular session is.
       if (market.firstTrade) return short ? `reopens ${reopen}` : `markets closed · reopens ${reopen}`;
       return short ? `regular opens ${reopen}` : `markets closed · regular session opens ${reopen}`;
@@ -1229,6 +1232,11 @@ function marketsText(markets: readonly VenueMarket[], now: number, short: boolea
   const opensAt = (market: VenueMarket) => market.reopensAt ? Date.parse(market.reopensAt) : Number.POSITIVE_INFINITY;
   const rank = (market: VenueMarket) => market.state === "open" ? 0 : market.state === "closed" ? 2 : 1;
   const ordered = [...markets].sort((left, right) => rank(left) - rank(right) || opensAt(left) - opensAt(right));
+  if (short && ordered.length > 3 && ordered.every((market) => market.state === "closed")) {
+    const earliest = ordered[0]!;
+    const reopen = reopenText(earliest, now, local, short);
+    if (reopen) return `${earliest.market} ${earliest.firstTrade ? "reopens" : "opens"} ${reopen}`;
+  }
   // `LSE opens 08:00 UTC, 08:00 GMT · US 13:30 UTC, 09:30 ET`: a verb is said once for the opens that follow
   // each other with it; a week's first trade after a session's open says its own (`reopens 22:00 UTC`).
   let previousVerb: string | null = null;

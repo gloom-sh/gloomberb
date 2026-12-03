@@ -6,6 +6,7 @@ import { isUsListingExchange, publicTickerKey } from "../../../utils/exchanges";
 import { formatUtcTime } from "../../../utils/utc-time";
 import { pricePointWicks } from "../../../utils/price-history-integrity";
 import { futuresSessionOpenMinute } from "../../../market-data/market/trading-sessions";
+import { futuresListingVenue } from "../../../utils/futures-generic";
 import { getPublishedUsEquitySession } from "../../../market-data/published-us-sessions";
 import { zonedDateKey, zonedDateTimeParts } from "../../../utils/zoned-date-time";
 
@@ -129,7 +130,8 @@ export interface SessionRangeReport {
   /** For the Statistics section: `USDT-USD:CCC session low  0.99833 at 2026-10-17 11:30 UTC`. */
   entries: HeadlessPaneEntry[];
   /** For JSON: each listing's extremes with their instants. */
-  ranges: Array<{ symbol: string; exchange: string | null; low: number; lowAt: string | null; high: number; highAt: string | null }>;
+  ranges: Array<{ symbol: string; exchange: string | null; low: number; lowAt: string | null; high: number; highAt: string | null;
+    basis?: "observed-bars"; firstBarAt?: string; lastBarAt?: string }>;
 }
 
 /**
@@ -141,15 +143,18 @@ export function sessionRangeReport(windows: readonly SessionRangeWindow[]): Sess
   for (const window of windows) {
     // A US line's range is its regular session's, the rule `quote` reads the day's low and high by.
     const regular = usStockLine(window.symbol, window.exchange);
-    const range = sessionRange(regular ? regularSessionBars(window.points, window.exchange) : window.points);
+    const observed = (futuresListingVenue(window.symbol, window.exchange) ?? futuresListingVenue(window.symbol)) != null;
+    const bars = regular ? regularSessionBars(window.points, window.exchange)
+      : observed ? window.points.filter((point) => !point.quoteDerived && Number.isFinite(+point.date)) : window.points;
+    const range = sessionRange(bars);
     if (!range) continue;
     const listing = publicTickerKey(window.symbol, window.exchange);
     const several = (window.sessionDates?.length ?? 1) > 1;
-    const span = regular ? (several ? "regular-hours " : "regular-session ") : several ? "" : "session ";
+    const span = observed ? "observed " : regular ? (several ? "regular-hours " : "regular-session ") : several ? "" : "session ";
     const currency = window.quote?.currency?.trim();
     const quote = window.quote;
     const rangeDate = quote?.dayRangeSessionDate === undefined ? quote?.changeSessionDate : quote.dayRangeSessionDate;
-    const dailyRangeMatches = quote?.dayRangeBasis === "daily-bar" && window.sessionDates?.length === 1 && window.sessionDates[0] === rangeDate;
+    const dailyRangeMatches = !observed && quote?.dayRangeBasis === "daily-bar" && window.sessionDates?.length === 1 && window.sessionDates[0] === rangeDate;
     const clean = (price: number) => cleanFloat32Price(exportNumber(price));
     const low = clean((dailyRangeMatches ? finitePositive(quote.low) : null) ?? range.low.price);
     const high = clean((dailyRangeMatches ? finitePositive(quote.high) : null) ?? range.high.price);
@@ -157,11 +162,15 @@ export function sessionRangeReport(windows: readonly SessionRangeWindow[]): Sess
     const highAt = high === clean(range.high.price) ? range.high.at : null;
     const entry = (side: "low" | "high", price: number, at: Date | null): HeadlessPaneEntry => ({
       key: side === "low" ? "sessionLow" : "sessionHigh",
-      label: `${listing} ${span}${side}`,
+      label: `${listing} ${span}${side}${observed && at ? ` (bar ${formatUtcTime(at)})` : ""}`,
       value: price,
-      formatted: at ? `${price} at ${formatUtcTime(at)}` : `${price} (settled daily range; no matching intraday bar)`,
+      formatted: observed ? String(price) : at ? `${price} at ${formatUtcTime(at)}` : `${price} (settled daily range; no matching intraday bar)`,
       ...currency ? { unit: currency } : {},
     });
+    const bounds = observed ? bars.reduce(({ first, last }, { date }) => ({ first: date < first ? date : first, last: date > last ? date : last }),
+      { first: range.low.at, last: range.low.at }) : null;
+    if (bounds) report.entries.push({ key: "observedBars", label: `${listing} observed bar window`,
+      value: `${formatUtcTime(bounds.first)} to ${formatUtcTime(bounds.last)} (bar starts; not a full-session range)` });
     report.entries.push(entry("low", low, lowAt), entry("high", high, highAt));
     report.ranges.push({
       symbol: window.symbol,
@@ -170,6 +179,7 @@ export function sessionRangeReport(windows: readonly SessionRangeWindow[]): Sess
       lowAt: lowAt?.toISOString() ?? null,
       high,
       highAt: highAt?.toISOString() ?? null,
+      ...(bounds ? { basis: "observed-bars" as const, firstBarAt: bounds.first.toISOString(), lastBarAt: bounds.last.toISOString() } : {}),
     });
   }
   return report;

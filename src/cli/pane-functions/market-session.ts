@@ -23,6 +23,7 @@ type ReportMarketState = "open" | "pre-market" | "after-hours" | "closed";
 
 export interface ReportMarket {
   state: ReportMarketState;
+  reopeningMarket?: string;
   /** While no venue is in its regular session: the next regular open of the first to open, when its calendar is known. */
   reopensAt?: string;
   /** That open's date at its venue, so a Monday open in Sydney reads Monday. */
@@ -282,14 +283,12 @@ export interface VenueMarket extends ReportMarket {
   market: string;
 }
 
-/** The fewest and most markets a report names one by one; past that a line of them would not be read. */
 const MIN_NAMED_MARKETS = 2;
-const MAX_NAMED_MARKETS = 3;
 
 /**
- * Where each market behind a report that mixes two or three stands now, each
+ * Where each market behind a mixed report stands now, each
  * with its own next open (`LSE` opens 08:00 UTC, `US` 13:30 UTC), in the
- * order the markets first appear. Empty for one market, more than three, or
+ * order the markets first appear. Empty for one market or
  * any that cannot be placed or named (one trading around the clock among them,
  * an index publisher with no calendar).
  */
@@ -303,7 +302,7 @@ export function reportVenueMarkets(observations: readonly SessionObservation[], 
     if (!session || !market) return [];
     if (!markets.has(market)) markets.set(market, session);
   }
-  if (markets.size < MIN_NAMED_MARKETS || markets.size > MAX_NAMED_MARKETS) return [];
+  if (markets.size < MIN_NAMED_MARKETS) return [];
   return [...markets].map(([market, session]) => ({
     market,
     state: session.state as ReportMarketState,
@@ -327,13 +326,14 @@ export function reportMarketSession(
   observations: readonly SessionObservation[],
   now: number,
 ): { market: ReportMarket | null; closeDate: string | null; closeMarket: string | null; lastPrint?: true; tradeDate?: { date: string; time: number } } {
-  const sessions = new Map<string, VenueSession>();
+  const sessions = new Map<string, VenueSession & { exchange: string }>();
   let newest: { observation: SessionObservation; session: VenueSession; exchange: string } | null = null;
   for (const observation of observations) {
     const exchange = canonicalExchange(observation.exchange);
     if (!exchange) continue;
     const key = `${exchange}:${observation.marketState ?? ""}`;
-    const session = sessions.get(key) ?? venueSession(exchange, observation.marketState, now, observation.calendar);
+    const known = sessions.get(key) ?? venueSession(exchange, observation.marketState, now, observation.calendar);
+    const session = known ? { ...known, exchange } : null;
     if (!session) continue;
     sessions.set(key, session);
     if (observation.time && (!newest || observation.time.time > (newest.observation.time?.time ?? -Infinity))) {
@@ -344,11 +344,15 @@ export function reportMarketSession(
   if (states.size !== 1 || states.has("always")) return { market: null, closeDate: null, closeMarket: null };
   const state = [...states][0] as ReportMarketState;
   const reopening = state === "closed" || state === "pre-market"
-    ? [...sessions.values()].reduce<VenueSession | null>((first, session) => (
+    ? [...sessions.values()].reduce<(VenueSession & { exchange: string }) | null>((first, session) => (
       session.next && (!first?.next || session.next.open < first.next.open) ? session : first
     ), null)
     : null;
   const reopen = reopening?.next ?? null;
+  const differentReopens = reopen && [...sessions.values()].some((session) => session.next?.open !== reopen.open
+    || session.next?.firstTrade !== reopen.firstTrade);
+  const reopeningMarket = reopening && differentReopens
+    ? sessionMarketOf(reopening.exchange, reopening) ?? reopening.exchange : null;
   const closeDate = (state === "closed" || state === "pre-market") && newest ? closeDateOf(newest.observation, newest.session, now) : null;
   const futuresTime = newest && !newest.observation.settlement && !newest.observation.time?.dateOnly
     && futuresListingVenue("", newest.exchange) ? newest.observation.time : null;
@@ -366,6 +370,7 @@ export function reportMarketSession(
         reopensOn: reopen.date,
         ...(reopening?.timeZone ? { reopensTimeZone: reopening.timeZone } : {}),
         ...(reopen.firstTrade ? { firstTrade: true as const } : {}),
+        ...(reopeningMarket ? { reopeningMarket } : {}),
       } : {}),
     },
     closeDate,
