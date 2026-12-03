@@ -231,7 +231,7 @@ test("a rendered table keeps the figures, notices and source beside it, and an e
   });
   try {
     const held = await runFrankfurtDesPrinted(config);
-    const text = held.options?.text?.(held.result.data) ?? "";
+    const text = serializeCliResult(held.result, DEFAULT_CLI_OPTIONS, held.options);
     expect(text).toContain("30 Sep holders not indexed yet (13Fs due 16 Nov); showing 30 Jun\n\nPeriod: 30 Jun 2026\nNet funds: -31 · 63 new, 94 exited");
     expect(held.result.data.freshness).toMatchObject({ source: "SEC EDGAR", asOf: "2026-06-30", status: "not-a-feed" });
     expect(held.result.failure).toBeUndefined();
