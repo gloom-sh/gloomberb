@@ -29,6 +29,7 @@ import { pluginCommandAvailable } from "../../../ui/context-menu";
 import { useAssetData, usePluginAppActions, usePluginTickerActions } from "../../runtime";
 import { earningsResultsAlertValues } from "../alerts/research-builder";
 import { eventAlertWriter } from "../alerts/event-alert-writer";
+import { ADD_TO_CALENDAR, useAddToCalendar } from "../account-management/calendar-link-dialog";
 import { cachedMembers, loadMembers } from "../members/client";
 import { isBoardRowLoading, useQuoteBoard } from "../shared/use-quote-board";
 import { usePlanAccess } from "../../../api-client/plan-access";
@@ -428,6 +429,11 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
     });
     if (!opened) notify({ body: "Open this from the main window.", type: "info" });
   }, [listNames, notify, registry]);
+  // The person's own names (Mine, a portfolio, a watchlist), once setup is done: their dates as a calendar link, the
+  // account's, which ACM's Calendar tab also has. Never on the market, a fund, named tickers or a list with no names.
+  const ownNames = !scoped && named.length > 0 && (scope.kind === "mine" || !!list)
+    && config.onboardingComplete === true && !config.onboardingProgress;
+  const addToCalendar = useAddToCalendar();
   usePaneFooter("earnings-actions", () => ({
     order: 10,
     hints: [
@@ -447,10 +453,11 @@ export function EarningsBoard({ focused, width, height, scopedSymbols, highlight
       // The list's, on the board rather than in a company's history.
       ...(listAlerts && !open ? [{ id: "list-alerts", key: "s", label: "et alerts", title: "Earnings alerts for the list",
         disabled: listNames.length === 0, onPress: setListAlerts }] : []),
+      ...(ownNames && !open ? [{ id: "add-to-calendar", key: "i", label: " add to calendar", title: ADD_TO_CALENDAR, onPress: addToCalendar }] : []),
     ],
-  }), [alerts, createPaneFromTemplate, listAlerts, listNames.length, navigateTicker, notify, open, setListAlerts, symbol]);
+  }), [addToCalendar, alerts, createPaneFromTemplate, listAlerts, listNames.length, navigateTicker, notify, open, ownNames, setListAlerts, symbol]);
 
-  // t, e, c, a, n and s are footer hints, which bind their own keys.
+  // t, e, c, a, n, s and i are footer hints, which bind their own keys.
   const refresh = useCallback(() => { highlightedReport.reload(); resource.reload(); }, [highlightedReport.reload, resource.reload]);
   const handleKeyDown = useCallback((event: DataTableKeyEvent) => handleRefreshKey(event, refresh), [refresh]);
   usePaneRefreshKey(refresh, { focused, enabled: calendar && !open });
