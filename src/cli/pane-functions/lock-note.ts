@@ -1,6 +1,7 @@
 import { refusedLock } from "../../plugins/builtin/shared/cloud-denied";
 import { lockNoteReason } from "../../plugins/builtin/shared/pro-lock-note";
 import { cliTerminalWidth, wrapText } from "../../utils/cli-output";
+import { withoutControlCharacters } from "../../utils/untrusted-text";
 import { reportFooterLines } from "../report-tables";
 import type { HeadlessPaneContext } from "../../types/headless";
 import type { PaneFunctionReport } from "./report";
@@ -53,7 +54,7 @@ export async function lockedHeadlessReport(
       reason,
       locked: gate,
     },
-    text: [resolved.label, "", ...lockNoteLines(note), "", LOCKED_VIEW_NOTE].join("\n"),
+    text: withoutControlCharacters([resolved.label, "", ...lockNoteLines(note), "", LOCKED_VIEW_NOTE].join("\n")),
     tables: { tables: [], footer: reportFooterLines({ incomplete: reason, notes: [LOCKED_VIEW_NOTE] }) },
   };
 }

@@ -3,7 +3,7 @@ import { extname, isAbsolute, relative, resolve } from "path";
 import type { CliCommandContext, GloomPlugin, HeadlessArgumentExpansion } from "../../types/plugin";
 import type { MarketContext } from "../types";
 import { withConfigData, withMarketData } from "../context";
-import { buildForFile, cliPlainEnabled, cliStyles, renderForFile, renderStats, type CliStatEntry } from "../../utils/cli-output";
+import { buildForFile, cliPlainEnabled, cliStyles, renderCliText, renderForFile, renderStats, type CliStatEntry } from "../../utils/cli-output";
 import {
   correctCatalogQuery,
   filterPaneCatalogEntries,
@@ -570,8 +570,10 @@ async function reportPaneFunction(args: string[], ctx: CliCommandContext) {
         failsWithoutData: resolved.headless?.failsWithoutData, tables: report.tables });
       // The report states its own freshness in its data and text; JSON cites it as `source` too.
       const result = { data, exportFreshness: report.data.freshness, ...(warnings.length > 0 ? { warnings } : {}), ...(failure ? { failure } : {}) };
+      const renderText = () => glossary
+        ? `${report.text}\n\n${renderCliText(() => renderReportGlossary(resolved.token, glossary))}` : report.text;
       const render = {
-        text: () => glossary ? `${report.text}\n\n${renderReportGlossary(resolved.token, glossary)}` : report.text,
+        renderedText: ctx.cliOptions.format === "text" ? (outputPath ? renderForFile(renderText) : renderText()) : undefined,
         csvTrailingColumns: resolved.headless?.csvTrailingColumns,
         // A symbol of the list left out still has its row, with why.
         ...(tabular ? { tables: selectReportTables(withRefusedRows(report.tables, parsed.refusedListings), resolved.tableSection) } : {}),

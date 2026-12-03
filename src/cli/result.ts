@@ -98,6 +98,8 @@ export interface CliResultColumn<Row = Record<string, unknown>> extends CliTable
 
 export interface CliResultRenderOptions<T = unknown, Row = Record<string, unknown>> {
   text?: (data: T) => string;
+  /** Finished CLI text, with data already cleaned before it was styled. */
+  renderedText?: string;
   columns?: CliResultColumn<Row>[];
   /** Columns for text mode only. CSV and the JSON envelope keep `columns`, or the data keys without them. */
   textColumns?: CliResultColumn<Row>[];
@@ -582,12 +584,10 @@ export function serializeCliResult<T, Row extends Record<string, unknown> = Reco
     return JSON.stringify(envelope, exportJsonValue, 2);
   }
   if (options.format !== "text") return serializeCliRows(rest, options, renderOptions, cited);
-  return renderCliText(() => {
-    const body = serializeCliRows(rest, options, renderOptions, cited);
-    if (!freshness) return body;
-    const footer = cliFreshnessFooter(freshness);
-    return body ? `${body}\n\n${footer}` : footer;
-  });
+  const body = renderCliText(renderOptions.renderedText ?? (() => serializeCliRows(rest, options, renderOptions, cited)));
+  if (!freshness) return body;
+  const footer = renderCliText(() => cliFreshnessFooter(freshness));
+  return body ? `${body}\n\n${footer}` : footer;
 }
 
 function serializeCliRows<T, Row extends Record<string, unknown>>(

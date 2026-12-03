@@ -6,6 +6,7 @@ import { reportFailure } from "./pane-functions";
 import { portableCsv } from "./csv-export";
 import { captureConsole } from "../test-support/console";
 import { cliStyles, setCliColorEnabledOverride, setCliPlainOverride, setCliWidthOverride } from "../utils/cli-output";
+import { withoutControlCharacters } from "../utils/untrusted-text";
 import type { CliGlobalOptions } from "./options";
 import { captureStatusLine, paneFooterDelay, paneFooterLineVariants, type ReportFreshness } from "./pane-functions/freshness";
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
@@ -853,17 +854,18 @@ test("plain output words the arrows of its tables and nothing else: a note, an a
   }
 });
 
-test("human output retains renderer colours but drops controls from content", async () => {
+test("command-owned text keeps its colours while warnings and export notes drop controls", async () => {
   const content = "Late\u0007 data\u0084.";
   const clean = "Late data.";
   setCliColorEnabledOverride(true);
   try {
+    const ownText = `${withoutControlCharacters(content)} \u001b[31mSample\u001b[0m ${cliStyles.danger("Review")}`;
     const text = await captureConsole(() => printCliResult(
-      { data: { text: `${content} \u001b[31mSample\u001b[0m` }, warnings: [content] },
+      { data: { text: content }, warnings: [content] },
       baseOptions,
-      { text: (data) => `${data.text} ${cliStyles.danger("Review")}` },
+      { renderedText: ownText },
     ));
-    expect(text.stdout).toBe(`${clean} [31mSample[0m \u001b[31mReview\u001b[0m`);
+    expect(text.stdout).toBe(`${clean} \u001b[31mSample\u001b[0m \u001b[31mReview\u001b[0m`);
     expect(text.stderr).toBe(`\u001b[33mwarning:\u001b[0m ${clean}`);
 
     const csv = await captureConsole(() => printCliResult(

@@ -237,8 +237,9 @@ function sgr(code: string): string {
   return `\x1b[${code}${renderStyleTag ? `;${renderStyleTag}` : ""}m`;
 }
 
-/** Keep styles added by this render, not control bytes furnished as content. */
-export function renderCliText(render: () => string): string {
+/** A string is finished CLI text; a callback renders raw values together with the CLI's styles. */
+export function renderCliText(render: string | (() => string)): string {
+  if (typeof render === "string") return cliText(colorEnabled() ? render : stripAnsi(render));
   if (renderStyleTag) return render();
   if (!colorEnabled()) return withoutControlCharacters(render());
   const tag = Array.from(crypto.getRandomValues(new Uint32Array(4))).join(";");
