@@ -74,10 +74,8 @@ function QuickAddPreview({
   }
 
   if (validation.status === "missing" || validation.status === "error") {
-    if (validation.message === QUICK_ADD_REFUSAL) {
-      return cleared ? <Text fg={colors.textMuted}>{validation.query}</Text> : null;
-    }
-    return <Text fg={colors.textMuted}>{cleared ? `${validation.query}  ${t(validation.message)}` : t(validation.message)}</Text>;
+    const message = t(validation.message);
+    return <Text fg={colors.textMuted}>{cleared && validation.message !== QUICK_ADD_REFUSAL ? `${validation.query}  ${message}` : message}</Text>;
   }
 
   if (validation.status === "choose") {
@@ -498,7 +496,7 @@ export function QuickAddTickerInput({
           : currentValidation.status === "checking"
             ? "Ticker lookup is still in progress."
             : currentValidation.message;
-        if (body !== QUICK_ADD_REFUSAL) notify({ type: "error", body });
+        if (body !== QUICK_ADD_REFUSAL || width < 48) notify({ type: "error", body });
         // Only a symbol nothing lists leaves the field. A lookup that failed (offline) keeps what was typed, to try again.
         if (currentValidation.status === "missing") clearFailedInput(currentValidation);
         return;
@@ -555,6 +553,7 @@ export function QuickAddTickerInput({
     validateInput,
     validateQuery,
     validation,
+    width,
   ]);
 
   useShortcut((event) => {
@@ -585,39 +584,35 @@ export function QuickAddTickerInput({
     hints: inputFocused ? [] : [{ id: "add", key: QUICK_ADD_KEY, label: "dd", onPress: focusInput }],
   }), [focusInput, inputFocused]);
 
-  const refusal = (validation.status === "missing" || validation.status === "error") && validation.message === QUICK_ADD_REFUSAL;
   return (
-    <Box flexDirection="column" flexShrink={0}>
-      <InlineQuickAddRow
-        value={inputValue}
-        active={inputFocused}
-        paneFocused={focused}
-        width={width}
-        placeholder={t("ticker")}
-        inputRef={inputRef}
-        // A pasted column or sheet row is one line of its entries, each line and cell one (Apple Inc, VOD LN).
-        joinPastedLines="list"
-        onFocusRequest={focusInput}
-        // As typed: a list is read in its case (Apple Inc is a name, AAPL MSFT symbols); a query is normalized.
-        onChange={setInputValue}
-        onSubmit={(value) => { void submitInput(value); }}
-        onFocus={() => setInputFocused(true)}
-        onBlur={blurInput}
-        onCancel={() => {
-          inputRef.current?.blur?.();
-          resetInput();
-          blurInput();
-        }}
-        preview={(
-          <QuickAddPreview
-            validation={validation}
-            collectionKind={collectionKind}
-            submitting={submitting}
-            cleared={!inputValue}
-          />
-        )}
-      />
-      {refusal && <Text fg={colors.textMuted} wrapMode="word">{t(QUICK_ADD_REFUSAL)}</Text>}
-    </Box>
+    <InlineQuickAddRow
+      value={inputValue}
+      active={inputFocused}
+      paneFocused={focused}
+      width={width}
+      placeholder={t("ticker")}
+      inputRef={inputRef}
+      // A pasted column or sheet row is one line of its entries, each line and cell one (Apple Inc, VOD LN).
+      joinPastedLines="list"
+      onFocusRequest={focusInput}
+      // As typed: a list is read in its case (Apple Inc is a name, AAPL MSFT symbols); a query is normalized.
+      onChange={setInputValue}
+      onSubmit={(value) => { void submitInput(value); }}
+      onFocus={() => setInputFocused(true)}
+      onBlur={blurInput}
+      onCancel={() => {
+        inputRef.current?.blur?.();
+        resetInput();
+        blurInput();
+      }}
+      preview={(
+        <QuickAddPreview
+          validation={validation}
+          collectionKind={collectionKind}
+          submitting={submitting}
+          cleared={!inputValue}
+        />
+      )}
+    />
   );
 }
