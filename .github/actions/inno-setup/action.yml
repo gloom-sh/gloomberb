@@ -1,29 +1,41 @@
 name: Install Inno Setup
 description: >-
-  Install the Inno Setup the Windows installer is built with, check that its
-  compiler is that version, and point scripts/build-windows-installer.ps1 at
-  that compiler through ISCC_EXE. Every workflow that builds the installer
-  uses this, so no check passes on a compiler the release does not ship with.
-  The runner image comes with an Inno Setup of its own, which moves when the
-  image does; a newer one is taken back to this one.
+  Install the Inno Setup the Windows installer is built with, from the
+  official installer checked against its SHA-256, check that its compiler is
+  that version, and point scripts/build-windows-installer.ps1 at that compiler
+  through ISCC_EXE. Every workflow that builds the installer uses this, so no
+  check passes on a compiler the release does not ship with. The runner image
+  comes with an Inno Setup of its own, which moves when the image does; this
+  one goes to a folder of its own beside it, so that one is never used.
 
 runs:
   using: composite
   steps:
+    # The installer comes from the Inno Setup release on GitHub, where
+    # jrsoftware.org links its downloads, and runs only when its SHA-256 is
+    # the one pinned here. It installs for the current user into a folder of
+    # its own, apart from the runner image's copy.
+    #
     # ISCC.exe's file properties carry no version (they read 0.0.0.0), so the
     # check reads the one the compiler prints for its engine, here on a script
-    # it writes no installer for. The folders are the ones
-    # build-windows-installer.ps1 looks in, in its order.
+    # it writes no installer for.
     - name: Install Inno Setup
       shell: pwsh
       env:
         INNO_SETUP_VERSION: "6.7.1"
+        INNO_SETUP_SHA256: "4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0"
       run: |
-        choco install innosetup --version $env:INNO_SETUP_VERSION --allow-downgrade -y --no-progress
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $Candidates = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "${env:ProgramFiles}\Inno Setup 6\ISCC.exe")
-        $Iscc = $Candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-        if (-not $Iscc) { throw "ISCC.exe is not at $($Candidates -join ' or ')." }
+        $Name = "innosetup-$env:INNO_SETUP_VERSION.exe"
+        $Tag = "is-" + $env:INNO_SETUP_VERSION.Replace(".", "_")
+        $Installer = Join-Path $env:RUNNER_TEMP $Name
+        Invoke-WebRequest -Uri "https://github.com/jrsoftware/issrc/releases/download/$Tag/$Name" -OutFile $Installer -MaximumRetryCount 5 -RetryIntervalSec 5
+        $Hash = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($Hash -cne $env:INNO_SETUP_SHA256) { throw "$Name has SHA-256 $Hash, not $env:INNO_SETUP_SHA256." }
+        $Dir = Join-Path $env:RUNNER_TEMP "inno-setup-$env:INNO_SETUP_VERSION"
+        $Setup = Start-Process -FilePath $Installer -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CURRENTUSER", "/DIR=`"$Dir`"", "/LOG=`"$Dir.log`"") -Wait -PassThru
+        if ($Setup.ExitCode -ne 0) { Get-Content -LiteralPath "$Dir.log" -ErrorAction SilentlyContinue; throw "$Name exited $($Setup.ExitCode)." }
+        $Iscc = Join-Path $Dir "ISCC.exe"
+        if (-not (Test-Path -LiteralPath $Iscc)) { Get-Content -LiteralPath "$Dir.log" -ErrorAction SilentlyContinue; throw "ISCC.exe is not at $Iscc." }
         $Script = Join-Path $env:RUNNER_TEMP "inno-setup-version.iss"
         Set-Content -LiteralPath $Script -Value "[Setup]`nAppName=Version check`nAppVersion=1`nDefaultDirName={autopf}\Version check"
         $Output = & $Iscc /O- $Script

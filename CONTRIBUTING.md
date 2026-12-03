@@ -188,7 +188,7 @@ To retry publishing `@gloom-sh/terminal` for an existing stable release, dispatc
 gh workflow run release.yml --repo gloom-sh/gloomberb --ref v0.19.0 -f tag=v0.19.0
 ```
 
-Use the actual release tag in both places. The tag must contain the workflow revision with this recovery path. The recovery job checks that the dispatch ref and requested tag match, then checks the package version. It does not build release assets, update Homebrew, or refresh screenshots. Publishing uses Node 22 and npm 11.21.2 for trusted publishing.
+Use the actual release tag in both places. The tag must contain the workflow revision with this recovery path. The recovery job checks that the dispatch ref and requested tag match, then checks the package version. It does not build release assets or update Homebrew. Publishing uses Node 22 and npm 11.21.2 for trusted publishing.
 
 Both npm publishing jobs use the `release` environment. Check the package's existing [trusted publisher configuration](https://docs.npmjs.com/trusted-publishers/): repository `gloom-sh/gloomberb`, workflow filename `release.yml`, and `release` if its optional environment field is constrained. These fields are case-sensitive. The jobs retain `id-token: write`; npm requires CLI 11.5.1+ and Node 22.14.0+. No test publication is needed to review this configuration.
 

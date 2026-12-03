@@ -179,9 +179,12 @@ test("the nightly rechecks main's workflows right before the draft, and only the
 // release does not ship with.
 test("every job that builds the Windows installer installs the pinned Inno Setup first, and nothing installs another", () => {
   const action = Bun.YAML.parse(readFileSync(resolve(import.meta.dir, "../.github/actions/inno-setup/action.yml"), "utf8")) as { runs: { steps: Step[] } };
-  const install = action.runs.steps.find((step) => step.run?.includes("choco install innosetup"))!;
+  const install = action.runs.steps.find((step) => step.name === "Install Inno Setup")!;
   expect(install.env?.INNO_SETUP_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
-  expect(install.run).toContain("choco install innosetup --version $env:INNO_SETUP_VERSION ");
+  expect(install.env?.INNO_SETUP_SHA256).toMatch(/^[0-9a-f]{64}$/);
+  expect(install.run).toContain("https://github.com/jrsoftware/issrc/releases/download/$Tag/$Name");
+  expect(install.run).toContain("if ($Hash -cne $env:INNO_SETUP_SHA256) { throw");
+  expect(install.run).not.toMatch(/\bchoco\b/);
 
   const builders: string[] = [];
   for (const file of readdirSync(resolve(import.meta.dir, "../.github/workflows")).filter((name) => name.endsWith(".yml"))) {
