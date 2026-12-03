@@ -71,6 +71,15 @@ const MAX_MOVE_MISSED_FRAMES = 6;
 const MAX_OFF_POINTER_RATIO = 1.5;
 const MIN_OFF_POINTER_DELTA = 4;
 /**
+ * The 3 s hand-speed drag glides across five docked edges right near the 2 px
+ * boundary, so identical code swings between 1 and 13 off-pointer frames across
+ * runs (main vs PR medians differed by -9 to +8 across 30 CI runs, while stuck
+ * frames stayed 0 and largest jump stayed 3.6 to 4.5 px). Its floor sits above
+ * that noise while still catching a magnet regression (~25 to 30 frames); stuck
+ * frames, largest jump and frame times keep their tighter limits.
+ */
+const HAND_SPEED_MIN_OFF_POINTER_DELTA = 14;
+/**
  * Nor does it jump: in no frame of a move clear of the area's edges does it
  * move more than this (px) differently from the pointer, where the base draws
  * at 60 Hz. A magnet that caught or let
@@ -167,6 +176,8 @@ interface Scenario {
    * pointer's motion is its magnets': judged against MAX_MOVE_JUMP_PX.
    */
   clearOfEdges?: boolean;
+  /** Moves: minimum growth in offPointerFrames over base before failing; defaults to MIN_OFF_POINTER_DELTA. */
+  minOffPointerDelta?: number;
   /** A page expression that holds once the scenario's content has loaded, for panes that load data. */
   ready?: string;
   /** Puts the page in the state the drag starts from, once it is ready. */
@@ -270,6 +281,7 @@ const SCENARIOS: Scenario[] = [
     grab: (cdp) => evaluate(cdp, partCenter(`${pane("table:float")} [data-gloom-role=pane-title]`)),
     follower: pane("table:float"),
     clearOfEdges: true,
+    minOffPointerDelta: HAND_SPEED_MIN_OFF_POINTER_DELTA,
     path: (start, t) => {
       const ease = (u: number) => { const k = Math.max(0, Math.min(1, u)); return k * k * k * (10 - 15 * k + 6 * k * k); };
       const out = ease(t / 0.45);
@@ -590,7 +602,7 @@ function judge(scenarios: Scenario[], samples: Record<"base" | "head", Array<Rec
   ];
   const problems: string[] = [];
   const notes: string[] = [];
-  for (const { name, track, canvas, follower, clearOfEdges } of scenarios) {
+  for (const { name, track, canvas, follower, clearOfEdges, minOffPointerDelta } of scenarios) {
     const pick = (side: "base" | "head", key: keyof DragSample) => median(samples[side].map((sample) => sample[name]![key] ?? 0));
     const row = (label: string, key: keyof DragSample, unit = "") => {
       lines.push(`| ${name}: ${label} | ${round(pick("base", key))}${unit} | ${round(pick("head", key))}${unit} |`);
@@ -613,10 +625,13 @@ function judge(scenarios: Scenario[], samples: Record<"base" | "head", Array<Rec
       row("frames the pane stood still while the pointer moved", "stuckFrames");
       row("frames the pane moved off the pointer's motion", "offPointerFrames");
       if (clearOfEdges) row("largest jump off the pointer's motion", "largestJumpPx", " px");
-      for (const [what, key] of [["stood still while the pointer moved", "stuckFrames"], ["moved off the pointer's motion", "offPointerFrames"]] as const) {
+      for (const [what, key, minDelta] of [
+        ["stood still while the pointer moved", "stuckFrames", MIN_OFF_POINTER_DELTA],
+        ["moved off the pointer's motion", "offPointerFrames", minOffPointerDelta ?? MIN_OFF_POINTER_DELTA],
+      ] as const) {
         const value = { base: pick("base", key), head: pick("head", key) };
-        if (value.head > value.base * MAX_OFF_POINTER_RATIO && value.head - value.base >= MIN_OFF_POINTER_DELTA) {
-          problems.push(`${name}: the pane ${what} on ${value.head} frames, against ${value.base} on main (limit: +${Math.round((MAX_OFF_POINTER_RATIO - 1) * 100)}% and +${MIN_OFF_POINTER_DELTA}).`);
+        if (value.head > value.base * MAX_OFF_POINTER_RATIO && value.head - value.base >= minDelta) {
+          problems.push(`${name}: the pane ${what} on ${value.head} frames, against ${value.base} on main (limit: +${Math.round((MAX_OFF_POINTER_RATIO - 1) * 100)}% and +${minDelta}).`);
         }
       }
       // Only where the base draws at the display's rate: a host that paints a
