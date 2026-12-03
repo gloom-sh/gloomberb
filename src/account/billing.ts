@@ -1,10 +1,10 @@
 import { formatShortDate } from "../utils/datetime-format";
-import type { CloudPricing, PaidCloudPlan } from "../api-client";
-import { t, tf } from "../i18n";
+import type { CloudAccountPlan, CloudPricing, PaidCloudPlan } from "../api-client";
+import { tf } from "../i18n";
 
 const DEFAULT_TRIAL_DAYS = 7;
 
-/** Whole dollars when exact, else cents: $70, $56.50. */
+/** Whole dollars when exact, else cents: $99, $56.50. */
 export function formatUsdCents(cents: number): string {
   const dollars = cents / 100;
   return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
@@ -12,30 +12,57 @@ export function formatUsdCents(cents: number): string {
 
 export type CloudBillingInterval = "month" | "year";
 
+/**
+ * What a new subscriber pays, in cents, for while `/pricing` has not answered
+ * (still loading, or unreachable), so the table never renders a blank cell.
+ * `/pricing` takes its place as soon as it answers.
+ */
+const LIST_PRICES: Record<PaidCloudPlan, { monthly: { amount: number }; yearly: { amount: number } }> = {
+  plus: { monthly: { amount: 2_900 }, yearly: { amount: 24_900 } },
+  pro: { monthly: { amount: 9_900 }, yearly: { amount: 89_900 } },
+};
+
 /** The two prices of a plan, in cents; null when `/pricing` did not give them. */
 function planPrices(pricing: CloudPricing | null | undefined, plan: PaidCloudPlan) {
   if (!pricing) return null;
   return plan === "plus" ? pricing.plus ?? null : pricing;
 }
 
+/** An amount in cents with its period: "$99/mo", "$899/yr". */
+function formatPeriodPrice(cents: number, interval: CloudBillingInterval): string {
+  const amount = formatUsdCents(cents);
+  return interval === "year" ? tf("{amount}/yr", { amount }) : tf("{amount}/mo", { amount });
+}
+
 /**
- * A plan's price for one billing interval, suffixed with the period; Pro's
- * when no plan is named. Falls back to the current price when `/pricing` is
- * unreachable so the table never renders a blank cell.
+ * A plan's price for one billing interval as `/pricing` lists it for a new
+ * subscriber, suffixed with the period; Pro's when no plan is named.
  */
 export function formatCloudPrice(
   pricing: CloudPricing | null | undefined,
   interval: CloudBillingInterval = "month",
   plan: PaidCloudPlan = "pro",
 ): string {
-  const yearly = interval === "year";
-  const prices = planPrices(pricing, plan);
-  if (!prices) {
-    if (plan === "plus") return yearly ? t("$249/yr") : t("$29/mo");
-    return yearly ? t("$630/yr") : t("$70/mo");
-  }
-  const amount = formatUsdCents((yearly ? prices.yearly : prices.monthly).amount);
-  return yearly ? tf("{amount}/yr", { amount }) : tf("{amount}/mo", { amount });
+  const prices = planPrices(pricing, plan) ?? LIST_PRICES[plan];
+  return formatPeriodPrice((interval === "year" ? prices.yearly : prices.monthly).amount, interval);
+}
+
+/**
+ * What the account's own subscription to `plan` bills, with its period, as
+ * `/account/cloud` reports it: a subscriber keeps the price they signed up at
+ * when the list price moves. Null when the account has no subscription to
+ * that plan or the server does not report its price; show the list price
+ * then. A server from before Plus names no plan, and its only plan was Pro.
+ */
+export function formatSubscriptionPrice(
+  subscription: CloudAccountPlan["subscription"] | null | undefined,
+  plan: PaidCloudPlan,
+): string | null {
+  if (!subscription || (subscription.plan ?? "pro") !== plan) return null;
+  const { amountUsd, billingInterval } = subscription;
+  if (typeof amountUsd !== "number" || !Number.isFinite(amountUsd) || amountUsd <= 0) return null;
+  if (billingInterval !== "month" && billingInterval !== "year") return null;
+  return formatPeriodPrice(Math.round(amountUsd * 100), billingInterval);
 }
 
 export function formatCloudMonthlyPrice(pricing: CloudPricing | null | undefined): string {

@@ -718,7 +718,6 @@ export const es: Record<string, string> = {
   "Soon": "Próximamente",
   "AI Screener": "Screener de IA",
   "Capability": "Función",
-  "$70/mo": "$70/mes",
   "Public Profile": "Perfil público",
   "Incoming DMs": "DM entrantes",
   "Username": "Nombre de usuario",
@@ -1678,7 +1677,6 @@ export const es: Record<string, string> = {
   "Yearly, {months} months free": "Anual, {months} meses gratis",
   "{months} months free": "{months} meses gratis",
   "{amount}/yr": "{amount}/año",
-  "$630/yr": "$630/año",
 
   // ── Feedback ─────────────────────────────────────────────────
   "Feedback": "Comentarios",
@@ -2013,8 +2011,6 @@ export const es: Record<string, string> = {
   "Plus until {date}": "Plus hasta el {date}",
   "{delay} delayed · try Plus live": "{delay} de retraso · prueba Plus en directo",
   "Upgrade to Plus": "Mejorar a Plus",
-  "$29/mo": "$29/mes",
-  "$249/yr": "$249/año",
   "Plus trial · ends {date}": "Prueba Plus · termina el {date}",
   "The price now, not 15 minutes ago": "El precio de ahora, no el de hace 15 minutos",
   "US stocks, ETFs and options as they trade": "Acciones, ETF y opciones de EE. UU. según se negocian",

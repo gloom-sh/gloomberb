@@ -65,6 +65,7 @@ import {
 import {
   formatCloudMonthlyPrice,
   formatCloudPrice,
+  formatSubscriptionPrice,
   formatTrialEnd,
   formatTrialOffer,
 } from "../../../account/billing";
@@ -331,14 +332,20 @@ export function AccountManagementPane({ focused, width, height }: PaneProps) {
   }), [activeTab, canCancelPro, canManageBilling, chatCardSupported, draft.showDesks, invite, planAccess.isTrialActive, yearlyPlan.primary, yearlyPlan.reviewing]);
   const accountTabs = ACCOUNT_TAB_DEFS.map((tab) => ({ ...tab, label: t(tab.label) }));
 
-  // The price of the plan the account is on; what each plan costs for a free account, which the trial line sits under.
+  // The price of the plan the account is on: its own subscription's, which stays what it signed up at when the
+  // list price moves, else the list price (Pro through a team, or a server that does not report it). What each
+  // plan costs for a free account, which the trial line sits under.
   const planPrice = useMemo(() => {
+    const own = planAccess.tier === "plus" || planAccess.tier === "pro"
+      ? formatSubscriptionPrice(ownSubscription, planAccess.tier)
+      : null;
+    if (own) return own;
     if (planAccess.tier === "plus") return formatCloudPrice(pricing, "month", "plus");
     const pro = formatCloudMonthlyPrice(pricing);
     // A server from before Plus answers `/pricing` without it.
     if (planAccess.tier === "pro" || (pricing && !pricing.plus)) return pro;
     return `Plus ${formatCloudPrice(pricing, "month", "plus")} · Pro ${pro}`;
-  }, [language, planAccess.tier, pricing]);
+  }, [language, ownSubscription, planAccess.tier, pricing]);
   const trialOffer = useMemo(() => formatTrialOffer(pricing), [language, pricing]);
   const cancelsOn = ownSubscription?.cancelAtPeriodEnd === true && ownSubscription.currentPeriodEnd
     ? formatShortDate(ownSubscription.currentPeriodEnd, { fallback: "" })

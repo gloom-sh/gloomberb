@@ -733,7 +733,6 @@ export const zhTW: Record<string, string> = {
   "Soon": "即將推出",
   "AI Screener": "AI 選股器",
   "Capability": "功能",
-  "$70/mo": "$70/月",
   "Public Profile": "公開個人檔案",
   "Incoming DMs": "接收私訊",
   "Username": "使用者名稱",
@@ -1676,7 +1675,6 @@ export const zhTW: Record<string, string> = {
   "Yearly, {months} months free": "按年，免費 {months} 個月",
   "{months} months free": "免費 {months} 個月",
   "{amount}/yr": "{amount}/年",
-  "$630/yr": "$630/年",
 
   // ── Feedback ─────────────────────────────────────────────────
   "Feedback": "意見回饋",
@@ -2011,8 +2009,6 @@ export const zhTW: Record<string, string> = {
   "Plus until {date}": "Plus 至 {date}",
   "{delay} delayed · try Plus live": "延遲 {delay} · 試用 Plus 即時資料",
   "Upgrade to Plus": "升級到 Plus",
-  "$29/mo": "$29/月",
-  "$249/yr": "$249/年",
   "Plus trial · ends {date}": "Plus 試用 · {date} 結束",
   "The price now, not 15 minutes ago": "現在的價格，而不是 15 分鐘前的",
   "US stocks, ETFs and options as they trade": "美股、ETF 和選擇權，成交即顯示",
