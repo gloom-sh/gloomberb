@@ -780,7 +780,7 @@ export const myPlugin: GloomPlugin = {
 };
 ```
 
-`gloom help` lists every command under its `help.group`: one of Research, Company data, Markets, Functions, Portfolios, Plugins, or App, or a heading of your own. Commands without a group appear under Plugin commands. `gloom help <command>` and `gloom <command> --help` print the description, `usage` lines, aliases, `options`, any `sections` (`{ title, lines?, columns?, rows? }`), and `examples`. Write usage and examples without the leading `gloom`. The host handles `--help` and `-h` before `execute` runs, so a command never receives them as arguments.
+`gloom help` lists every command under its `help.group`: one of Research, Company data, Markets, Functions, Portfolios, Plugins, or App, or a heading of your own. Commands without a group appear under Plugin commands. `gloom help <command>` and `gloom <command> --help` print the description, `usage` lines, aliases, `options`, any `sections` (`{ title, lines?, columns?, rows? }`), and `examples`. Write usage and examples without the leading `gloom`. Every command's help also lists `--csv`, `--limit` and `--tail`; a command that prints no rows (it saves a file, or opens the app) sets `help.rowOutput: false` to leave them out. The host handles `--help` and `-h` before `execute` runs, so a command never receives them as arguments.
 
 Each CLI command owns one root namespace and parses its own subactions internally. Commands should call shared service/model code or capabilities, not pane React components. Only explicit visual commands such as screenshots should route through pane rendering.
 
