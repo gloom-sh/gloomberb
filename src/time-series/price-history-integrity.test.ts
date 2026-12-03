@@ -281,6 +281,19 @@ test("a study retains integrity attribution while warming up after a gap outside
   expect(model.chart.priceHistoryIntegrity?.map((entry) => [entry.seriesId, entry.scope])).toEqual([["sma", "visible-calculation"]]);
 });
 
+test("a chart of set dates names each company from its quote and takes no price from it", async () => {
+  // CMP --range-preset YTD and --from: a listing whose history carries no quote (0700:HKEX, MC:EPA) printed `—` for its name.
+  const model = await loadChartPaneModel(spec(), {
+    marketData: createTestDataProvider({
+      getPriceHistory: async () => history, getPriceHistoryForResolution: async () => history,
+      getQuote: async (symbol) => createTestQuote({ symbol, name: " SPDR S&P 500 ETF Trust ", price: 999, lastUpdated: Date.parse("2026-09-15T15:00:00Z") }),
+    }),
+  } as HeadlessPaneContext);
+  expect(model.series[0]!.name).toBe("SPDR S&P 500 ETF Trust");
+  // The window ends at its last bar: the quote's 999 is no bar of it.
+  expect(model.series[0]!.points.at(-1)).toMatchObject({ date: history[3]!.date, value: 761 });
+});
+
 test("pair studies keep the corrupt observation as a gap and retain valid peer levels on recovery", () => {
   const input = resolved();
   const peer = { ...resolved([{ date: history[0]!.date, close: 10 }]), id: "peer", label: "Peer" };

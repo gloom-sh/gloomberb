@@ -28,7 +28,7 @@ import type { DataProvider } from "../../../types/data-provider";
 import type { InstrumentRef } from "../../../market-data/request-types";
 import type { HistorySession } from "../../../types/price-history";
 import type { TickerFinancials, PricePoint, Quote } from "../../../types/financials";
-import { chartQuoteOverrideKeyForTarget, getLiveChartQuoteTargets } from "../../../time-series/live-quotes";
+import { chartQuoteOverrideKeyForSource, chartQuoteOverrideKeyForTarget, getLiveChartQuoteTargets } from "../../../time-series/live-quotes";
 import { createChartSeriesResolver } from "../../../capabilities";
 import { uncoveredCapabilityMessage } from "../../../capabilities/chart-series";
 import { loadFuturesContractTerms, loadFuturesPriceUnit } from "../../../market-data/futures-contract";
@@ -112,14 +112,24 @@ export async function loadChartPaneModel(
   // stream, so a current window takes the latest quote once instead, read
   // beside the histories: a listing named with its venue does not wait for it.
   const quoteOverrides = new Map<string, Quote>();
+  // A window of set dates (YTD, --from) ends where its dates do, so no quote extends its bars. The quote still
+  // names each company: a listing whose history carries no quote (0700:HKEX, MC:EPA) printed `—` for a name.
+  const quoteNames = new Map<string, string>();
+  const dated = !!spec.viewport.dateWindow;
   const getQuote = context.marketData.getQuote?.bind(context.marketData);
   let quoteOverridesReady: Promise<unknown> | undefined;
-  if (getQuote && !spec.viewport.dateWindow) {
-    quoteOverridesReady = Promise.all(getLiveChartQuoteTargets(spec).map(async (target) => {
+  let quoteNamesReady: Promise<unknown> | undefined;
+  if (getQuote) {
+    const quotesRead = Promise.all(getLiveChartQuoteTargets(spec).map(async (target) => {
       const quote = await Promise.resolve().then(() => getQuote(target.symbol, target.exchange ?? "",
         context.refresh ? { ...target.context, cacheMode: "refresh" } : target.context)).catch(logFailure("chart-composer.headless", "Load chart live quote failed", null));
-      if (quote) quoteOverrides.set(chartQuoteOverrideKeyForTarget(target), quote);
+      if (!quote) return;
+      const key = chartQuoteOverrideKeyForTarget(target);
+      if (!dated) quoteOverrides.set(key, quote);
+      else if (quote.name?.trim()) quoteNames.set(key, quote.name.trim());
     }));
+    if (dated) quoteNamesReady = quotesRead;
+    else quoteOverridesReady = quotesRead;
   }
   const chart = await resolveChartSpecData(spec, {
     dataProvider: context.marketData,
@@ -182,6 +192,7 @@ export async function loadChartPaneModel(
   }, undefined, { awaitResolutionSupport: true });
   // Settled whether or not a series waited for them, as the report was before.
   await quoteOverridesReady;
+  await quoteNamesReady;
   spec = { ...spec, series: spec.series.map((series) => resolvedSeries.get(series.id) ?? series) };
   const ids = new Set(spec.series.map((series) => series.id));
   const periodCoverage = financialPeriodCoverage(spec, chart.series);
@@ -202,7 +213,8 @@ export async function loadChartPaneModel(
     const entry = spec.series.find((candidate) => candidate.id === id);
     if (entry) {
       return entry.source.kind === "security" && !entry.label?.trim()
-        ? financials.get(snapshotInstrumentKey(entry.source.instrument))?.quote?.name?.trim() || undefined
+        ? financials.get(snapshotInstrumentKey(entry.source.instrument))?.quote?.name?.trim()
+          || quoteNames.get(chartQuoteOverrideKeyForSource(entry.source)) || undefined
         : undefined;
     }
     const study = spec.studies.find((candidate) => id === candidate.id || id.startsWith(`${candidate.id}:`));
