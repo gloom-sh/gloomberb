@@ -33,6 +33,8 @@ export const ADD_TO_CALENDAR = "Add to Calendar…";
 const CONTENT_WIDTH = 60;
 /** Border plus padding the terminal dialog host draws around the content. */
 const TERMINAL_DIALOG_CHROME = 6;
+/** Where a failed step is recorded, as fixed text: never the link. */
+const LOG = "account-management.calendar-link";
 
 /** The signed-in account, by id; empty once signed out. */
 function accountId(): string {
@@ -55,6 +57,9 @@ function CalendarLinkDialog({ dialogId, dismiss }: PromptContext<void>) {
 
   const failed = !!loadError && !feed;
   const waiting = loading && !feed;
+  const copy = useCallback(() => {
+    copyLink().catch(logFailure(LOG, "Copying the calendar link failed"));
+  }, [copyLink]);
   useDialogKeyboard((event) => {
     if (event.name === "escape") {
       event.stopPropagation?.();
@@ -66,8 +71,8 @@ function CalendarLinkDialog({ dialogId, dismiss }: PromptContext<void>) {
     event.stopPropagation?.();
     // A held key copies once.
     if (event.repeat || waiting) return;
-    if (failed) void retry();
-    else void copyLink();
+    if (failed) retry().catch(logFailure(LOG, "Loading the calendar link failed"));
+    else copy();
   }, { scope: dialogId });
 
   return (
@@ -95,7 +100,7 @@ function CalendarLinkDialog({ dialogId, dismiss }: PromptContext<void>) {
                 variant="primary"
                 shortcut="c"
                 disabled={busy}
-                onPress={() => { void copyLink(); }}
+                onPress={copy}
               />
             </DialogActions>
             {message || shownUrl ? (
@@ -118,21 +123,21 @@ function CalendarLinkDialog({ dialogId, dismiss }: PromptContext<void>) {
 /** One at a time: a second press while it is up does nothing. */
 let open = false;
 
-/** Opens the dialog for the signed-in account and settles once it closes. */
-function openCalendarLinkDialog(dialog: DialogApi): Promise<void> {
-  if (open) return Promise.resolve();
+/** Opens the dialog for the signed-in account. */
+function openCalendarLinkDialog(dialog: DialogApi): void {
+  if (open) return;
   open = true;
-  return dialog
+  dialog
     .prompt<void>({
       closeOnClickOutside: true,
       // The terminal host defaults to 60 columns; the desktop sizes to the content.
       style: { width: CONTENT_WIDTH + TERMINAL_DIALOG_CHROME },
       content: (context) => <CalendarLinkDialog {...context} />,
     })
-    .then(() => {}, logFailure("account-management.calendar-link", "The calendar link dialog failed"))
     .finally(() => {
       open = false;
-    });
+    })
+    .catch(logFailure(LOG, "The calendar link dialog failed"));
 }
 
 /**
@@ -145,7 +150,7 @@ export function useAddToCalendar(): () => void {
   const { openCommandBar } = usePluginAppActions();
   return useCallback(() => {
     if (!dialog) return;
-    const show = () => { void openCalendarLinkDialog(dialog); };
+    const show = () => openCalendarLinkDialog(dialog);
     if (apiClient.isSignedIn()) {
       show();
       return;
