@@ -54,10 +54,9 @@ import { remoteLoopbackHost, setBrokerLoopbackHost } from "../../../brokers/sign
 import { loadOfficialPluginIds } from "../../../plugins/marketplace/feed";
 import { publishPluginSeedProgress } from "../../../plugins/seed-progress";
 import { crashReportsEnabled, installCrashReporter, reportCrash } from "../../../telemetry/crash-reports";
-import { browserDoNotTrack, installWindowCrashListeners } from "../../../telemetry/crash-reports-dom";
+import { installWindowCrashListeners } from "../../../telemetry/crash-reports-dom";
 import { forwardAttendedStalls } from "../../../telemetry/stall-reports-dom";
 import { currentTelemetryConfig } from "../../../telemetry/live-config";
-import { installAttentionCounter } from "../../../telemetry/attention-counts";
 import { installUsageCounter, usageCountsEnabled } from "../../../telemetry/usage-counts";
 import { installWindowUsageFlush } from "../../../telemetry/usage-counts-dom";
 import { cloudSyncController } from "../../../sync/controller";
@@ -176,12 +175,6 @@ async function boot() {
     isEnabled: () => !init.telemetry.optedOut && usageCountsEnabled(currentTelemetryConfig(init.config)),
     getInstallId: () => init.telemetry.installId,
     officialPluginIds: loadOfficialPluginIds,
-  });
-  installAttentionCounter({
-    allowed: () => !init.telemetry.optedOut && !browserDoNotTrack(),
-    launchConfig: () => init.config,
-    // Only the main window syncs, and sends the other windows the settings it pulled.
-    ...(!primaryWindow ? { accountSettingsPulled: () => true } : {}),
   });
   // Desktop has no Debug Log: this window's freezes go to the Bun process, which keeps the stall log.
   setStallSink(forwardAttendedStalls(sendElectrobunStall).sink);

@@ -40,7 +40,6 @@ import { useCloudAccessFooter } from "../shared/cloud-upgrade";
 import { CLOUD_QUOTE_DELAY_MINUTES, freeQuoteDelayMinutes, usePlanAccess } from "../../../api-client/plan-access";
 import { shownPaneChoice } from "../../../core/state/app/pane-choices";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
-import { captureAttentionAction } from "../../../telemetry/attention-counts";
 import { tickerHasListingSuffix } from "../../../sources/listing-symbols";
 import { PERPETUAL_TYPE } from "../../../tickers/perpetual-listing";
 import { tickerQuoteFooterInfo } from "./quote-footer";
@@ -404,10 +403,6 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   const researchTabKeys = useResearchTabKeysHost();
   const stripFocused = focused && !pluginCaptured && !researchTabKeys.claimed;
   const selectResearchTab = useCallback((tabId: string) => {
-    if (ticker && tabId !== resolvedTabId) {
-      const action = tabId === "chart" ? "chart" : tabId === "options" ? "option_chain" : null;
-      if (action) captureAttentionAction()(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), action);
-    }
     // Picking the tab the pane has saved changes no value, so say it was picked.
     if (!tabChosen) chooseTab();
     setActiveTabId(tabId);

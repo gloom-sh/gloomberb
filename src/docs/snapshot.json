@@ -2839,10 +2839,6 @@
     {
      "type": "paragraph",
      "text": "**Crash Reports** and **Usage Counts** in the command bar turn them off."
-    },
-    {
-     "type": "paragraph",
-     "text": "**Attention Counts** counts the tickers you open toward published totals, never per person. It is on after a one-time notice, and the command of the same name turns it off."
     }
    ]
   },
@@ -4658,7 +4654,7 @@
     {
      "type": "list",
      "items": [
-      "`telemetry.crashReports`, `telemetry.usage` and `telemetry.attention` set to `false` turn each off. `DO_NOT_TRACK=1` turns off the first two.",
+      "`telemetry.crashReports` and `telemetry.usage` set to `false` turn each off. `DO_NOT_TRACK=1` turns off both.",
       "`GLOOMBERB_HOME` moves the data folder, which `gloom version` prints."
      ]
     },

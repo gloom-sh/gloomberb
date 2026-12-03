@@ -62,7 +62,6 @@
     "@types/three",
     // Loaded by package name through WEB_BUNDLED_PLUGIN_PACKAGES in src/plugins/web-bundled.ts.
     "gloom-polls",
-    "gloom-prediction-markets",
-    "happy-dom"
+    "gloom-prediction-markets"
   ]
 }

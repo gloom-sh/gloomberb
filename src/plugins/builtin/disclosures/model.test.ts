@@ -43,9 +43,9 @@ const sampleItem = (overrides: Partial<CloudDisclosureItem> = {}): CloudDisclosu
   summaryStatus: "ready",
   summaryEn: "Toyota raised FY26 operating profit guidance by 12%.",
   summaryPoints: ["Operating profit guidance lifted 12%", "FX tailwinds and hybrid mix"],
-  summaryModel: "codex:gpt-6-luna",
+  summaryModel: "summary-v1",
   summarizedAt: "2026-11-27T06:31:05.000Z",
-  translationModel: "codex:gpt-6-luna",
+  translationModel: "summary-v1",
   translatedAt: "2026-11-27T06:31:05.000Z",
   ...overrides,
 });
@@ -134,7 +134,7 @@ describe("disclosures pane model", () => {
         summaryEn: "Toyota raised FY26 operating profit guidance by 12%.",
         summaryPoints: ["Operating profit guidance lifted 12%"],
         translatedBodyEn: "Toyota Motor Corporation hereby notifies that it has revised its full-year forecast.",
-        model: "codex:gpt-6-luna",
+        model: "summary-v1",
       },
       {
         loading: false,

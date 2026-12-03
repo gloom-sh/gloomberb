@@ -46,8 +46,8 @@ interface CloudUpgradeOptions {
   /**
    * The plan the press is about: the one the upgrade sheet opens on, and the
    * one a checkout without the sheet buys. Plus from a delay, which Plus
-   * ends, and from an upgrade that names no function (the UPGRADE command,
-   * setup, the trial offer); Pro, the default, from anything only Pro has.
+   * ends, and from an upgrade that names no function (the UPGRADE command or
+   * setup); Pro, the default, from anything only Pro has.
    */
   plan?: PaidCloudPlan;
   /**

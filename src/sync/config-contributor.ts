@@ -90,7 +90,6 @@ export const coreConfigSyncContributor: SyncContributor = {
           activeLayoutIndex: nextConfig.activeLayoutIndex,
         });
       }
-      // An Attention Counts off from another device drops unsent counts before React commits.
       if (nextConfig.telemetry !== getState().config.telemetry) reportTelemetryConfig(nextConfig.telemetry);
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       if (!removed) scheduleConfigSave(nextConfig);

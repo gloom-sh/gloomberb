@@ -13,7 +13,6 @@ let sessionRead = 0;
 const SESSION_MUTATIONS = new Set([
   "POST /api/auth/sign-in/email",
   "POST /api/auth/sign-up/email",
-  "POST /api/auth/one-tap/callback",
   "POST /api/auth/sign-out",
   "POST /api/auth/change-password",
   "DELETE /api/account",

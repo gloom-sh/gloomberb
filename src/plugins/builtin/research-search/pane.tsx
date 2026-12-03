@@ -37,7 +37,6 @@ import type {
 import { SignInWall } from "../cloud/auth-actions";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
-import { WallTeaser } from "../shared/wall-teaser";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import {
   createSavedSearch,
@@ -552,21 +551,14 @@ function ResearchSearchContent({ focused, paneId, width, height, privateSearch }
     return (
       <Box flexDirection="column" width={width} height={height}>
         {tabs}
-        <WallTeaser
-          placement="srch-wall"
-          width={width}
-          height={Math.max(1, height - tabRows)}
-          title="This search needs Gloom Cloud Pro."
-        >
-          <PaneStatusBody
-            empty
-            emptyTitle="This search needs Gloom Cloud Pro."
-            actions={<>
-              <Button label="Upgrade to Pro" compact onPress={openUpgrade} />
-              <Button label="Manage account" variant="secondary" compact onPress={openPlan} />
-            </>}
-          />
-        </WallTeaser>
+        <PaneStatusBody
+          empty
+          emptyTitle="This search needs Gloom Cloud Pro."
+          actions={<>
+            <Button label="Upgrade to Pro" compact onPress={openUpgrade} />
+            <Button label="Manage account" variant="secondary" compact onPress={openPlan} />
+          </>}
+        />
       </Box>
     );
   }

@@ -33,7 +33,7 @@ const CLAUSES: Readonly<Record<string, string>> = {
 
 // Capitals joined by underscores, the shape of every code the service sends but TIMEOUT.
 const CODE_SHAPE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/;
-// A known code, or a source's failure (YAHOO_RATE_LIMIT, ..._ERROR), inside a longer text.
+// A known code, or a source's failure (UPSTREAM_RATE_LIMIT, ..._ERROR), inside a longer text.
 const EMBEDDED_CODE = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g;
 
 /** Whether `text` is a reason code on its own (UPSTREAM_ERROR), not words. */

@@ -28,7 +28,6 @@ import type { AccountMode } from "../../../account/auth-model";
 import { recordWallCtaClicked } from "../../../api-client/research-activity";
 import { useLockWall } from "../shared/lock-wall";
 import type { ProLock } from "../shared/pro-lock-note";
-import { WallTeaser } from "../shared/wall-teaser";
 
 function openAuth(
   openCommandBar: (query?: string) => void,
@@ -154,7 +153,7 @@ export interface SignInWallProps {
 }
 
 /** The account wall for a pane body that cannot render until the account is right. */
-export function SignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, width = 0, height = 0, symbol, exchange }: SignInWallProps) {
+export function SignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, symbol, exchange }: SignInWallProps) {
   const { openCommandBar } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
   const offer = useLockWall(lock, "sign-in", symbol, exchange);
@@ -170,24 +169,21 @@ export function SignInWall({ placement, action, needsVerification = false, pro =
   };
 
   return (
-    <WallTeaser experiment="wall_teaser_signin" placement={placement} title={title} message={hint}
-      width={width} height={height} symbol={symbol} exchange={exchange}>
-      <Box flexDirection="column" paddingX={1} paddingY={1} data-gloom-ui="sign-in-wall"
-        data-gloom-sign-in={needsVerification ? "verify-email" : pro ? "pro" : "free"} style={nativePaneChrome ? NATIVE_STATE_INSET : undefined}>
-        <EmptyState
-          title={title}
-          hint={hint}
-          actions={(
-            <AuthButtons
-              showSignup
-              needsVerification={needsVerification}
-              onAuth={authenticate}
-              onResend={() => resendVerification(openCommandBar)}
-            />
-          )}
-        />
-      </Box>
-    </WallTeaser>
+    <Box flexDirection="column" paddingX={1} paddingY={1} data-gloom-ui="sign-in-wall"
+      data-gloom-sign-in={needsVerification ? "verify-email" : pro ? "pro" : "free"} style={nativePaneChrome ? NATIVE_STATE_INSET : undefined}>
+      <EmptyState
+        title={title}
+        hint={hint}
+        actions={(
+          <AuthButtons
+            showSignup
+            needsVerification={needsVerification}
+            onAuth={authenticate}
+            onResend={() => resendVerification(openCommandBar)}
+          />
+        )}
+      />
+    </Box>
   );
 }
 
@@ -207,24 +203,22 @@ export interface ProWallProps {
 }
 
 /** The upgrade wall for a pane body that needs Pro; Manage account covers a plan the account already has. */
-export function ProWall({ placement, title, message, lock, width, height, symbol, exchange }: ProWallProps) {
+export function ProWall({ placement, title, message, lock, symbol, exchange }: ProWallProps) {
   const openUpgrade = useCloudUpgradeAction(placement);
   const openPlan = useCloudPlanAction();
   const offer = useLockWall(lock, "pro", symbol, exchange);
   if (offer.pending || offer.none) return <LockState none={offer.none} />;
   // The status body carries the pane inset that a bare EmptyState lacks.
   return (
-    <WallTeaser placement={placement} title={title} message={message} hint={offer.free} width={width} height={height} symbol={symbol} exchange={exchange}>
-      <PaneStatusBody
-        empty
-        emptyTitle={title}
-        emptyMessage={message}
-        emptyHint={offer.free}
-        actions={<>
-          <Button label={t("Upgrade to Pro")} onPress={openUpgrade} />
-          <Button label={t("Manage account")} variant="secondary" onPress={openPlan} />
-        </>}
-      />
-    </WallTeaser>
+    <PaneStatusBody
+      empty
+      emptyTitle={title}
+      emptyMessage={message}
+      emptyHint={offer.free}
+      actions={<>
+        <Button label={t("Upgrade to Pro")} onPress={openUpgrade} />
+        <Button label={t("Manage account")} variant="secondary" onPress={openPlan} />
+      </>}
+    />
   );
 }

@@ -47,7 +47,7 @@ function History({ row, width, height, focused, preview }: { row: DetailRow; wid
         { id: "z", label: "Latest-hour Z", value: signed(row.zScore), ...(row.zScore != null && row.zScore >= 2 ? { tone: "warning" as const } : {}) },
         ...(row.priceChangePct != null ? [{ id: "price", label: "Price move", value: signed(row.priceChangePct, "%"), color: signedColor(row.priceChangePct, colors), detail: row.marketAsOf ? `${row.marketAsOf.slice(11, 16)} UTC` : undefined }] : [])]}
       chart={{ series: points.length >= 3 ? series : [], viewport: points.length >= 3 ? { start: new Date(points.at(-1)!.bucketStart), end: new Date(Date.parse(points[0]!.bucketStart) + 3_600_000) } : undefined, formatValue: (value) => number(value), remoteKind: "attention-history", ...link,
-        empty: preview ? "Pro unlocks published history." : "Collecting privacy-qualified hourly history." }} />}
+        empty: preview ? "Pro unlocks published history." : "No hourly history published yet." }} />}
     renderCell={(point, column) => column.id === "bucketStart" ? { text: hour(point.bucketStart), value: point.bucketStart }
       : column.id === "researchUnits" ? { text: number(point.researchUnits), value: point.researchUnits, color: colors.textBright }
       : point.change == null ? { text: "", value: null } : { text: point.change ? `${point.change > 0 ? "+" : ""}${number(point.change)}` : "0", value: point.change, color: signedColor(point.change, colors) }}
@@ -67,7 +67,7 @@ function Evidence({ row, data, width, height }: { row: DetailRow; data: Attentio
     <KeyValueRow label="Research hours" value={number(row.researchUnits)} detail={`rounded to ${data.privacy.rounding}`} labelWidth={20} />
     <KeyValueRow label="Hour" value={period} labelWidth={20} />
     <KeyValueRow label="Published" value={date(row.evidence.asOf)} detail={`after ${data.privacy.lagHours}h minimum`} labelWidth={20} />
-    <KeyValueRow label="Privacy threshold" value={`${data.privacy.minimumContributors} contributors per hour`} detail={`passed · methodology ${row.evidence.methodologyVersion}`} labelWidth={20} />
+    <KeyValueRow label="Threshold" value={`${data.privacy.minimumContributors} minimum per hour`} detail={`passed · methodology ${row.evidence.methodologyVersion}`} labelWidth={20} />
     <KeyValueRow label="Baseline" value={row.baselinePeriods === null ? MISSING_VALUE : `${row.baselinePeriods} qualified periods`} detail={row.zScore === null ? "Z-score unavailable" : `Z ${signed(row.zScore)}`} labelWidth={20} />
     {row.marketAsOf || row.relativeVolumeAsOf ? <>
       <SectionHeading title="Market Context" />
@@ -78,7 +78,7 @@ function Evidence({ row, data, width, height }: { row: DetailRow; data: Attentio
       <SectionHeading title="Selected Hour" />
       <KeyValueRow label="Hour" value={date(point.bucketStart)} labelWidth={20} />
       <KeyValueRow label="Research hours" value={number(point.researchUnits)} detail={`rounded to ${point.rounding ?? MISSING_VALUE}`} labelWidth={20} />
-      <KeyValueRow label="Published" value={date(point.publishedAt)} detail={`${point.minimumContributors ?? MISSING_VALUE} contributors · ${point.lagHours ?? MISSING_VALUE}h lag · version ${point.methodologyVersion ?? MISSING_VALUE}`} labelWidth={20} />
+      <KeyValueRow label="Published" value={date(point.publishedAt)} detail={`${point.minimumContributors ?? MISSING_VALUE} min · ${point.lagHours ?? MISSING_VALUE}h lag · version ${point.methodologyVersion ?? MISSING_VALUE}`} labelWidth={20} />
     </> : null}
     <SectionHeading title="Related News" />
     {row.news.length ? row.news.map((article) => <ActionRow key={article.url} label={`${hour(article.publishedAt)}  ${article.title}`} onPress={() => void host.openExternal(article.url)} />)
@@ -202,7 +202,7 @@ export function AttentionPane({ width, height, focused }: PaneProps) {
       <PaneStatusBody loading={!data ? resource.loading : !detailData && detail.loading} error={!data ? resource.error : !detailData ? detail.error : null}
         empty={!!data && !!detailData && !selected} subject={!data ? "research attention" : "ticker attention"}
         emptyTitle={data && data.status !== "ready" ? emptyAttention(data, selectedSymbol || undefined)
-          : data?.entitlement === "preview" ? "This ticker is outside the current preview." : "No privacy-qualified hours for this ticker."}>
+          : data?.entitlement === "preview" ? "This ticker is outside the current preview." : "No published hours for this ticker."}>
         {data && selected ? tab === "history" ? <History row={selected} width={width} height={bodyHeight - 1} focused={focused} preview={data.entitlement === "preview"} />
           : <Evidence row={selected} data={detailData ?? data} width={width} height={bodyHeight - 1} /> : null}
       </PaneStatusBody>

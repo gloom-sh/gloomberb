@@ -190,7 +190,7 @@ const NOTES_METHOD_MAP = {
  * reads the session (a sign-in goes through withSessionTransition) or the
  * user it holds. The type below and the forwarder skip the same names.
  */
-const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signInWithGoogle", "signOut", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
+const AUTH_OWN_METHODS = ["restoreCachedUser", "signUp", "signIn", "signOut", "getSession"] as const satisfies readonly (keyof CloudAuthApi)[];
 /** Sent only with a signed-in session, which the client checks first. */
 const TELEMETRY_OWN_METHODS = ["reportCommandSearch"] as const satisfies readonly (keyof CloudTelemetryApi)[];
 
@@ -592,9 +592,6 @@ class GloomApiClient {
   signIn(email: string, password: string) {
     return this.withSessionTransition((isCurrent) => this.auth.signIn(email, password, isCurrent));
   }
-  signInWithGoogle(idToken: string) {
-    return this.withSessionTransition((isCurrent) => this.auth.signInWithGoogle(idToken, isCurrent));
-  }
   signOut() {
     return this.withSessionTransition((isCurrent) => this.auth.signOut(isCurrent), false);
   }
@@ -948,21 +945,6 @@ class GloomApiClient {
       body: JSON.stringify(cancelFeedbackBody(feedback)),
     });
     return parseRetentionOfferBase(body);
-  }
-
-  /**
-   * Asks which arm of an app experiment this account or web visitor is in, at the
-   * moment it would show. The API counts the answer as the exposure.
-   */
-  async recordExperimentExposure(payload: {
-    eventId: string; surface: "web" | "desktop" | "tui" | "cli"; anonymousId?: string;
-    attribution?: Record<string, string>; experiment: string; variant?: string;
-  }, signal?: AbortSignal): Promise<import("./web-experiments").ExperimentAnswer> {
-    return this.request("/activity/research", {
-      method: "POST",
-      body: JSON.stringify({ event: "experiment_exposed", ...payload }),
-      ...(signal ? { signal } : {}),
-    });
   }
 
   async getSyncSnapshot(): Promise<CloudSyncSnapshotResponse> {

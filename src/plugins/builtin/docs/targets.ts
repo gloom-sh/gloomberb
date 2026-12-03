@@ -26,8 +26,7 @@ const PANE_DOCS: Readonly<Record<string, DocsTopic>> = {
   "twitter-feed": { kind: "function", code: "TWIT" },
   // One article opened from a news list.
   "news-story": { kind: "function", code: "N" },
-  // The ATTN page while it is listed. Until then the docs have none, so both
-  // panes open the page on Attention Counts, where their numbers come from.
+  // The ATTN page while it is listed; otherwise fall back to cloud-and-data.
   "attention-trending": ATTENTION_LISTED ? { kind: "page", slug: "attention" } : { kind: "page", slug: "cloud-and-data" },
   ...(ATTENTION_LISTED ? {} : { attention: { kind: "page", slug: "cloud-and-data" } as const }),
   // The reader itself: its ? goes back to the index.

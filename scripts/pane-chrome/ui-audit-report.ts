@@ -94,7 +94,7 @@ function textRole(run: AuditTextRun): string {
   if (/(Badge|Chip|Pill)\b/.test(chain.split("<").slice(0, 4).join("<")) || /badge|chip/.test(roles)) return "chip";
   if (/\ba\b|role=link/.test(tags) || /ExternalLink/.test(component)) return "link";
   if (component === "FieldLabel") return "form-label";
-  if (/empty-state|notice|pane-status|sign-in|pro-lock|wall-teaser|trial-offer/.test(roles)) return "state";
+  if (/empty-state|notice|pane-status|sign-in|pro-lock/.test(roles)) return "state";
   if (/page-stack-header/.test(roles)) return "back-row";
   if (/axis|legend|composite-chart|chart|surface|heat|geo|treemap/.test(roles) || /Chart|Axis|Legend|Treemap|Heat/.test(component)) return "chart";
   if (/key-value-row|field-grid|stat-grid|pane-setting-row/.test(roles)) return /label/.test(roles) ? "label" : "label-value";

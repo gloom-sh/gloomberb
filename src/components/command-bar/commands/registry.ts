@@ -320,13 +320,6 @@ export const commands: Command[] = [
     description: "Turn usage counts and the command bar search log on or off",
     category: "Config",
   },
-  {
-    id: "toggle-attention-counts",
-    prefix: "",
-    label: "Attention Counts",
-    description: "Turn ticker research counts on or off (on by default)",
-    category: "Config",
-  },
 
   // Theme
   {

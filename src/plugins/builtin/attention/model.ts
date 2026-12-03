@@ -50,8 +50,8 @@ export function rowCell(row: AttentionRow, column: string) {
  * ticker, so no plan changes the answer.
  */
 export const emptyAttention = (data: AttentionPayload | null | undefined, ticker?: string) => data?.status === "disabled"
-  ? "Research attention collection is not enabled yet."
-  : ticker ? `No privacy-qualified research activity is published yet, for ${ticker} or any ticker.` : "Waiting for privacy-qualified research activity.";
+  ? "Research attention feed is not available yet."
+  : ticker ? `No research attention data is published yet for ${ticker}.` : "No research attention data published yet.";
 
 /** How many tickers the free preview lists: the top of the board by research hours. */
 const PREVIEW_ROWS = 3;
