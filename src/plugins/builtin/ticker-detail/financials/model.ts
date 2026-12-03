@@ -716,21 +716,22 @@ export function buildFinancialRows(
     const children = distinctChildren(def, statements);
     const toggleable = children.length > 0;
     const expanded = toggleable && !collapsedGroups.has(def.id);
-    const metricUnit = def.summaryKey
-      ? resolveMetricUnit(statements, { key: def.summaryKey, format: def.format ?? "compact" }, def.label)
+    const summaryLine = def.summaryKey
+      ? children.find((child) => !isFinancialGroup(child) && child.key === def.summaryKey) : undefined;
+    const summaryKey = expanded && summaryLine ? undefined : def.summaryKey;
+    const metricUnit = summaryKey
+      ? resolveMetricUnit(statements, { key: summaryKey, format: def.format ?? "compact" }, def.label)
       : { unitLabel: def.label, moneyUnit: null, divisor: 1, format: def.format ?? "compact" };
 
-    if (def.summaryKey) shown.push({ key: def.summaryKey, format: def.format ?? "compact" });
-    const summaryLine = def.summaryKey && !expanded
-      ? def.children.find((child) => !isFinancialGroup(child) && child.key === def.summaryKey) : undefined;
+    if (summaryKey) shown.push({ key: summaryKey, format: def.format ?? "compact" });
     rows.push({
       kind: "group",
       id: def.id,
       label: def.label,
-      ...(summaryLine && summaryLine.label !== def.label ? { summaryLabel: summaryLine.label } : {}),
+      ...(!expanded && summaryLine && summaryLine.label !== def.label ? { summaryLabel: summaryLine.label } : {}),
       unitLabel: metricUnit.unitLabel,
       moneyUnit: metricUnit.moneyUnit,
-      summaryKey: def.summaryKey,
+      summaryKey,
       divisor: metricUnit.divisor,
       format: metricUnit.format,
       growthDirection: def.growthDirection ?? "higher",
