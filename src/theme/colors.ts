@@ -333,3 +333,5 @@ const TONE_TINT = 0.18;
 export function toneTintBg(tone: string, strength = 1, palette: ThemeColors = colors): string {
   return blendHex(palette.bg, tone, TONE_TINT * strength);
 }
+
+export { SERIES_COLORS, currentThemeColorSet } from "./series-colors";

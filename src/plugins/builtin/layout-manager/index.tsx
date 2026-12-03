@@ -10,7 +10,6 @@ import {
   deskFunctions,
   DESKS,
   isDeskStock,
-  MORE_DESKS,
   pickDeskCompany,
   type Desk,
 } from "../../../layout/desks";
@@ -62,7 +61,7 @@ function getFocusedPane(layout: LayoutConfig, focusedPaneId: string | null) {
 /** Desks whose key, name or one of whose functions matches what follows DESK. */
 function matchDesks(query: string): Desk<string>[] {
   const needle = query.trim().toLowerCase();
-  const desks: Desk<string>[] = [...DESKS, ...MORE_DESKS];
+  const desks: Desk<string>[] = [...DESKS];
   if (!needle) return desks;
   return desks.filter((desk) => (
     desk.key.startsWith(needle)
@@ -129,7 +128,7 @@ export const layoutManagerModule: PluginModule = {
       label: "Add a Desk",
       description: "Add a ready-made desk for one kind of trading as a new layout tab",
       keywords: ["desk", "desks", "workspace", "starter", "equities", "stocks", "options", "volatility", "futures",
-        "commodities", "rates", "credit", "fx", "macro", "active trading", "day trading", "buildout", "ai buildout", "data centers"],
+        "commodities", "rates", "credit", "fx", "macro", "active trading", "day trading"],
       category: "config",
       shortcut: "DESK",
       shortcutArg: { placeholder: "desk", kind: "text", parse: (arg) => ({ query: arg.trim() }) },

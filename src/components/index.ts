@@ -59,7 +59,7 @@ export { TickerBadgeText } from "./ticker/badge/text";
 // rather than the document around it.
 export { InlineTickerBadge } from "./ticker/badge";
 export type { InlineTickerBadgeProps } from "./ticker/badge";
-export { InputSearchBar } from "./input-search-bar";
+export { InputSearchBar, useSearchFocusUp } from "./input-search-bar";
 export { isTableScrollNearEnd, useTableLoadMore } from "./table-view-shared";
 // An offset-paged list behind that scroll trigger: first page, appended pages,
 // dedupe, aborts and a failed page that keeps what is loaded.
@@ -104,8 +104,14 @@ export type { PaneTabs, PaneTabsOptions } from "./layout/pane/pane-tabs";
 // The common footer shapes on top of `usePaneFooter`: a status segment that
 // changes with loading/error state, and one that also carries a link.
 export { usePaneStatusFooter, usePaneStatusLinkFooter } from "./layout/pane/status-footer";
+export { useSavedCopyFooter } from "./layout/pane/footer/registration";
 export { usePaneNoticeFooter, type UsePaneNoticeFooterOptions } from "./use-pane-notice-footer";
-export { loadingErrorFooterInfo } from "./data-table/table-pane";
+export { handleRefreshKey, loadingErrorFooterInfo } from "./data-table/table-pane";
+export { usePinnedList } from "./use-pinned-moment";
+export { ClippedText, NATIVE_CLIP_STYLE } from "./ui/display";
+export { cardSurfaceStyle } from "./ui/card";
+export { statGridWithin } from "./ui/stat-grid";
+export { dropColumnsToFit } from "./ui/table-layout";
 export type { PaneFooterPressEvent, PaneFooterSegment, PaneHint } from "./layout/pane/footer";
 // Data a source delivers late: the footer's yellow clock, its detail on hover.
 export { DELAYED_SEGMENT, delayedFooterSegment, splitDelayedStatus } from "./layout/pane/footer";
@@ -133,7 +139,7 @@ export { MarkdownText } from "./markdown-text";
 // this file is the public `gloomberb/components` surface: a kit component
 // reaches plugins only once it is added here.
 export {
-  ActionRow, Badge, BulletList, Button, ButtonActionScope, Card, Checkbox, ChoiceDialog, ColumnGrid, ColumnGridPair, ConfirmDialog, confirmDialog,
+  ActionRow, Badge, BulletList, Button, ButtonActionScope, Card, Checkbox, ChoiceDialog, choiceDialog, ColumnGrid, ColumnGridPair, ConfirmDialog, confirmDialog,
   COUNTRY_FLAG_CELLS, CountryFlag, CountryFlagLead, DataTable, dayCell,
   DetailScrollBody, DialogFrame, DisclosureMarker, Divider, EmptyState, ExternalLink, ExternalLinkText, FieldGrid, FieldLabel,
   fieldFrameStyle, fieldGridColumns, FRAMED_TEXTAREA_DESKTOP_STYLE, fieldGridRows, FigureList, formatDay, formatDayTime, getMessageComposerBlockHeight, GridFieldView, Icon, ICON_GLYPHS,

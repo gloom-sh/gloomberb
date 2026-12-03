@@ -2,14 +2,12 @@ import type { GloomPlugin } from "../../../types/plugin";
 import { apiClient } from "../../../api-client";
 import { createGloomberbCloudCapabilities, createGloomberbCloudProvider } from "../../../sources/gloomberb-cloud";
 import { accountManagementModule } from "../account-management";
-import { buildoutModule } from "../buildout";
 import { chatModule } from "../chat";
 import {
   CONGRESS_TRADES_PANE_ID,
   CongressPane,
 } from "../congress-trades/pane";
 import { congressHeadless } from "../congress-trades/headless";
-import { cloudTweetsModule } from "../cloud-tweets";
 import { composeBuiltinPlugin, type PluginModule } from "../plugin-module";
 import { askgConversationListStore } from "./askg/conversation-store";
 import { ASKG_PANE_ID, ASKGPane } from "./askg/pane";
@@ -189,8 +187,6 @@ export function createGloomberbCloudPlugin(): GloomPlugin {
     description: "Free market, macro, and chat services. Chat requires signup.",
     toggleable: true,
     order: 10,
-    // TheBuildout's panes read its API directly.
-    hosts: ["api.thebuildout.ai"],
     modules: [
       createCloudDataModule(),
       chatModule,
@@ -200,9 +196,7 @@ export function createGloomberbCloudPlugin(): GloomPlugin {
       cloudAccountModule,
       askgModule,
       terminalRelayModule,
-      buildoutModule,
       congressTradesModule,
-      cloudTweetsModule,
     ],
   });
 }

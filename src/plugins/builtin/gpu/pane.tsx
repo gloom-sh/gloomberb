@@ -10,6 +10,7 @@ import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginAppActi
 import { usePaneInstance } from "../../../state/app/context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
+import { getSharedRegistry } from "../../registry";
 import { GpuBoard } from "./board";
 import { getCachedGpuBoard, getCachedGpuModelPreviews, GPU_NOT_AVAILABLE, gpuPreviewModels, loadGpuBoard, loadGpuModelPreviews } from "./client";
 import { GpuChanges } from "./changes";
@@ -62,8 +63,12 @@ function GpuView({ width, height, focused, accessReady }: PaneProps & { accessRe
   usePaneNoticeFooter({ registrationId: "gpu:notices", focused,
     notices: [...(data?.gaps ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   usePaneFooter("gpu:actions", () => ({ info: data?.access?.preview ? [{ id: "preview", parts: [{ text: "Free preview", tone: "muted" }] }] : [],
-    hints: [...(data?.access?.locked ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Unlock full GPU history with Pro", onPress: upgrade }] : []), { id: "buildout", key: "t", label: "BO", title: "Open TheBuildout",
-    onPress: () => createPaneFromTemplate("buildout-pane") }] }), [createPaneFromTemplate, data?.access, upgrade]);
+    hints: [
+      ...(data?.access?.locked ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Unlock full GPU history with Pro", onPress: upgrade }] : []),
+      ...(getSharedRegistry()?.paneTemplates.has("buildout-pane")
+        ? [{ id: "buildout", key: "t", label: "BO", title: "Open TheBuildout", onPress: () => createPaneFromTemplate("buildout-pane") }]
+        : []),
+    ] }), [createPaneFromTemplate, data?.access, upgrade]);
   const { strip, rows: tabRows } = usePaneTabs(!signIn ? { tabs: [...GPU_TABS], activeValue: tab, onSelect: setTab, focused, dense: true } : null);
   // Another GPU's free preview waits in the table under the GPU filter, so picking a model never takes the filter away.
   const pending = !!previewKey && preview.loading && !preview.data;

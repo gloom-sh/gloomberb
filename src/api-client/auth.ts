@@ -4,8 +4,6 @@ import type {
   AccountProfile,
   AccountProfileUpdate,
   AuthUser,
-  BuildoutAccountResponse,
-  BuildoutTokenResponse,
   CalendarFeed,
   CloudAccountPlan,
   CloudBrowserHandoffResponse,
@@ -243,22 +241,6 @@ export class CloudAuthApi {
   /** The signed-in account's plan, trial eligibility and billing state. */
   async getCloudAccountPlan(): Promise<CloudAccountPlan> {
     return this.options.request<CloudAccountPlan>("/account/cloud", { method: "GET" });
-  }
-
-  async getBuildoutAccount(): Promise<BuildoutAccountResponse> {
-    return this.options.request<BuildoutAccountResponse>("/account/buildout", {
-      method: "GET",
-    });
-  }
-
-  async getBuildoutToken(): Promise<BuildoutTokenResponse> {
-    return this.options.request<BuildoutTokenResponse>(
-      "/account/buildout/token",
-      {
-        method: "POST",
-        body: JSON.stringify({}),
-      },
-    );
   }
 
   /** The account's invite link and the free months it has earned. */

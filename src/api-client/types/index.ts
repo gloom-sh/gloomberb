@@ -21,5 +21,4 @@ export type * from "./team-collections";
 export type * from "./team-views";
 export type * from "./teams";
 export type * from "./ticker-data";
-export type * from "./tweets";
 export type * from "./world-venues";

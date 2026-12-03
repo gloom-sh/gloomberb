@@ -32,7 +32,9 @@
     "./i18n": "./src/public/i18n.ts",
     "./remote": "./src/public/remote.ts",
     "./dialog": "./src/ui/dialog.tsx",
-    "./broker": "./src/public/broker.ts"
+    "./broker": "./src/public/broker.ts",
+    "./cloud": "./src/public/cloud.ts",
+    "./map": "./src/public/map.ts"
   },
   "bin": {
     "gloom": "bin/gloom",

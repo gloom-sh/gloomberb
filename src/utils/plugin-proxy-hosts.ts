@@ -33,7 +33,6 @@ export const PROXY_ALLOWED_HOSTS: readonly string[] = allowed.hosts;
  */
 export const WEB_DIRECT_HOSTS: readonly string[] = [
   "api.fiscaldata.treasury.gov",
-  "api.thebuildout.ai",
   // Polymarket's read APIs and Pascal's market feed send CORS headers and can pass the proxy's 5 MB cap.
   "clob.polymarket.com",
   "data-api.polymarket.com",

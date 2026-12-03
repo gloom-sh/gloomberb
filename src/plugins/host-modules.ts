@@ -85,6 +85,8 @@ const HOST_MODULES: Readonly<Record<string, HostModule>> = {
   // plugin carrying its own copy reads an empty one and reports that the
   // broker host is unavailable.
   "gloomberb/broker": { load: () => import("../public/broker") },
+  "gloomberb/cloud": { load: () => import("../public/cloud") },
+  "gloomberb/map": { load: () => import("../public/map") },
   "gloomberb/dialog": { load: () => import("../ui/dialog") },
   "gloomberb/market-data": { load: () => import("../public/market-data") },
   "gloomberb/time-series": { load: () => import("../public/time-series") },
