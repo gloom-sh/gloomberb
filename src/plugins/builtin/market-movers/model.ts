@@ -68,7 +68,7 @@ export type MarketMoverColumn = DataTableColumn & { id: MarketMoverColumnId };
  * (extendedPrintTime); null when the row's time is not that print's, as a row
  * stamped with its day alone is.
  */
-export type MoverExtendedPrint = ExtendedSessionDisplay & { printedAt?: number | null };
+type MoverExtendedPrint = ExtendedSessionDisplay & { printedAt?: number | null };
 
 /**
  * A list row. Price and change are the regular session's, as `ticker` reads

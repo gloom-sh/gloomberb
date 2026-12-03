@@ -62,9 +62,6 @@ const LINE_CUES: readonly SeriesLineCue[] = [
   { id: "heavy-dash-dash-dot", dash: [8, 7, 8, 7, 1, 7], thickness: HEAVY_LINE_THICKNESS, glyph: ">", sample: "╍·" },
 ];
 
-/** How many lines of one chart each get a cue of their own. */
-export const SERIES_LINE_CUE_COUNT = LINE_CUES.length;
-
 const LINE_STYLES = new Set<SeriesStyle>(["line", "step", "area", "band"]);
 
 function isLineCueStyle(style: SeriesStyle): boolean {
@@ -76,7 +73,7 @@ function isLineCueStyle(style: SeriesStyle): boolean {
  * (candles, OHLC): its legend entry then shows a line, not the dot the bars'
  * entry has. Lines are counted in legend order, hidden ones included, so
  * hiding one does not restyle the others; the first keeps the plain solid
- * line, and each of the first SERIES_LINE_CUE_COUNT has a cue no other has.
+ * line, and each of a full chart's (MAX_CHART_SERIES, as many as LINE_CUES) has a cue no other has.
  * A chart with one line and no bars gets none and looks as it always has.
  */
 export function assignSeriesLineCues(series: readonly ResolvedSeries[]): ReadonlyMap<string, SeriesLineCue> {
