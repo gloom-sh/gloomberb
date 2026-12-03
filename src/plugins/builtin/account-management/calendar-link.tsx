@@ -9,7 +9,7 @@ import { useDialog } from "../../../ui/dialog";
 import { formatTimeAgo } from "../../../utils/datetime-format";
 import { logFailure } from "../../../utils/log-failure";
 
-export type CalendarLinkMessage = { tone: "info" | "success" | "error"; text: string };
+type CalendarLinkMessage ={ tone: "info" | "success" | "error"; text: string };
 
 function errorText(error: unknown, fallback: string): string {
   // A server without the endpoint yet answers 404 for the route itself.
