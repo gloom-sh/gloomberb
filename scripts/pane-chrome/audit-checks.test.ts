@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { normalizePaneLayout } from "../../src/types/config";
 import { testAppEnv } from "../test-app-env";
 import { needsAuditRegistry } from "./audit-scope";
+import { assessCapture } from "./data-sweep";
 import { researchTabOwner } from "./research-tab-owner";
 import { terminalFallbackInstance, terminalRenderFailure } from "./terminal-reach-policy";
 import { checkTokens, type ResultLine, viewKey } from "./ui-tokens";
@@ -94,4 +95,30 @@ test("registry research tabs are warn-only without exempting their built-in pane
   expect(checked.failing.map((violation) => violation.view)).toEqual([root.id, standalone.id]);
   expect(checked.warned.map((violation) => violation.plugin)).toEqual(["addon"]);
   expect(checkTokens([tab], {}, { plugins: new Set(), known }).failing).toHaveLength(1);
+});
+
+test("pane data sweep passes a lock on a partner's own plan only where reviewed and where every lock names that plan", () => {
+  // A Gloom Pro session's TheBuildout board: themes drawn, companies behind TheBuildout's own plan.
+  const capture = (lock: string, plan?: string) => ({
+    stdout: JSON.stringify({ ok: true, data: {
+      kind: "pane-screenshot", usable: true, complete: true, empty: false, rowCount: 5, symbols: [],
+      render: {
+        visibleText: `TheBuildout Themes Companies Sites Intel Companies 97 TICKER COMPANY ROLE TIER MKT CAP ${lock}`,
+        errorStateDetected: false, emptyStateDetected: false, loadingStateDetected: false,
+        truncationReasons: [], errorStateMarkers: [], emptyStateMarkers: [],
+        accessGate: "pro", ...(plan ? { partnerLock: { plan, text: [lock] } } : {}),
+      },
+    } }),
+    stderr: "", exitCode: 0, timedOut: false,
+  });
+  const named = "Unlock companies with TheBuildout Pro";
+  const partner = assessCapture(capture(named, "TheBuildout Pro"), "TBO");
+  expect(partner.status).toBe("partner-lock");
+  expect(partner.states).toEqual(["partner-lock:TheBuildout"]);
+  expect(partner.reason).toBe("TheBuildout Pro locks part of TBO: TheBuildout's own plan, which the Gloom Pro session does not include");
+  // A lock that reads as Gloom's own Pro, an unmarked lock and a pane nobody reviewed stay failures.
+  expect(assessCapture(capture("Unlock companies with Pro", "TheBuildout Pro"), "TBO").status).toBe("failure");
+  const gloom = assessCapture(capture(named), "TBO");
+  expect([gloom.status, gloom.states]).toEqual(["failure", ["access:pro"]]);
+  expect(assessCapture(capture(named, "TheBuildout Pro"), "GPU").status).toBe("failure");
 });

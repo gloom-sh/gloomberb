@@ -37,14 +37,19 @@ export function reportGateText(locks: readonly string[], lockedTables: readonly 
   return sentences.length ? `${sentences.join(". ")} · ${PRO_UPGRADE_POINTER}` : null;
 }
 
-/** Why the output cannot be used as it is, as a clause: "some values need Gloom Cloud Pro (locked)". */
-function accessGateReason(gate: PaneAccessGate): string {
+/**
+ * Why the output cannot be used as it is, as a clause: "some values need
+ * Gloom Cloud Pro (locked)". `plan` is a partner's own plan the locks name
+ * (TheBuildout Pro), which Gloom Cloud Pro does not include.
+ */
+function accessGateReason(gate: PaneAccessGate, plan?: string | null): string {
+  if (gate === "pro" && plan) return `some values need ${plan}, a plan Gloom Cloud Pro does not include (locked)`;
   return gate === "pro" ? "some values need Gloom Cloud Pro (locked)" : "it needs a Gloom Cloud sign-in";
 }
 
 /** The reason as a sentence, for a screenshot's "Reason" row. */
-export function accessGateSentence(gate: PaneAccessGate): string {
-  const reason = accessGateReason(gate);
+export function accessGateSentence(gate: PaneAccessGate, plan?: string | null): string {
+  const reason = accessGateReason(gate, plan);
   return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.`;
 }
 

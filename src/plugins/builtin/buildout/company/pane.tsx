@@ -35,7 +35,7 @@ import { BuildoutDetail } from "../detail";
 import { BUILDOUT_COMPANY_PANE_ID } from "./id";
 import { metricNumber, moneyText, text, tickerSearchText, tickerSymbol } from "../format";
 import type { BuildoutColumn, BuildoutRow, BuildoutUpdate } from "../model/types";
-import { NOT_IN_SCREENSHOTS } from "../model";
+import { BUILDOUT_PLAN, NOT_IN_SCREENSHOTS } from "../model";
 import { rowKey } from "../table-model";
 import { CompanyFlow, CompanyFlowList, FLOW_MIN_WIDTH } from "./flow";
 import {
@@ -191,7 +191,7 @@ export function BuildoutCompanyPane({ focused, width, height }: PaneProps) {
   const free = company?.access === "free";
   const footerHints = useMemo<PaneHint[]>(() => {
     const hints: PaneHint[] = [];
-    if (free) hints.push({ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade", onPress: upgrade });
+    if (free) hints.push({ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: `Upgrade to ${BUILDOUT_PLAN}`, onPress: upgrade });
     return hints;
   }, [free, upgrade]);
   usePaneFooter(BUILDOUT_COMPANY_PANE_ID, () => {
@@ -274,8 +274,8 @@ export function BuildoutCompanyPane({ focused, width, height }: PaneProps) {
       />
     ) : (
       <EmptyState
-        title={company.hiring.hasData && free ? "Hiring by site is in Pro." : `No hiring by site for ${company.name} yet.`}
-        message={company.hiring.hasData && free ? "Pro shows the roles a company is hiring for, place by place, and the site they match." : company.ticker ? "HIRE shows the company's open roles from its own postings." : undefined}
+        title={company.hiring.hasData && free ? `Hiring by site is in ${BUILDOUT_PLAN}.` : `No hiring by site for ${company.name} yet.`}
+        message={company.hiring.hasData && free ? `${BUILDOUT_PLAN} shows the roles a company is hiring for, place by place, and the site they match.` : company.ticker ? "HIRE shows the company's open roles from its own postings." : undefined}
         actions={company.hiring.hasData && free
           ? <Button label="Upgrade" onPress={upgrade} />
           : company.ticker ? <Button label={`HIRE ${company.ticker}`} onPress={() => createPaneFromTemplate("hiring-pane", { symbol: company.ticker })} /> : undefined}

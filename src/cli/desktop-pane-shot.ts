@@ -306,6 +306,12 @@ export interface DesktopPaneShotRenderResult {
   cutColumns?: string[];
   /** A wall that needs an account, or a Pro lock on part of the pane. */
   accessGate?: PaneAccessGate | null;
+  /**
+   * A Pro lock that is a partner's own plan (TheBuildout Pro), one Gloom Pro
+   * does not include: the plan every visible lock names, and what each says.
+   * Absent when any lock, wall or wording is Gloom's own.
+   */
+  partnerLock?: { plan: string; text: string[] };
   signInGate?: "verify-email" | "pro" | "free";
   /** What the sign-in wall itself says, its buttons included, without the title and tabs drawn above it. */
   signInWallText?: string;
@@ -1385,6 +1391,12 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         // The shared sign-in wall and the Pro lock prompt every gated pane draws.
         accessGate: [...root.querySelectorAll('[data-gloom-ui="sign-in-wall"]')].some(isVisible) ? "sign-in"
           : [...root.querySelectorAll('[data-gloom-ui="pro-lock"]')].some(isVisible) ? "pro" : "",
+        // The partner's plan the locks name (data-gloom-lock-plan), when every visible one names the same.
+        partnerLock: (() => {
+          const locks = [...root.querySelectorAll('[data-gloom-ui="pro-lock"]')].filter(isVisible);
+          const plans = [...new Set(locks.map((lock) => lock.getAttribute("data-gloom-lock-plan") || ""))];
+          return locks.length > 0 && plans.length === 1 && plans[0] ? { plan: plans[0], text: locks.map((lock) => normalize(lock.innerText)) } : null;
+        })(),
         signInGate: [...root.querySelectorAll('[data-gloom-sign-in]')].find(isVisible)?.getAttribute("data-gloom-sign-in"),
         signInWallText: normalize([...root.querySelectorAll('[data-gloom-ui="sign-in-wall"]')].find(isVisible)?.innerText ?? ""),
         rows,
@@ -1419,6 +1431,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
         contentFigures?: number;
         cutColumns?: unknown;
         accessGate?: string;
+        partnerLock?: { plan?: unknown; text?: unknown } | null;
         signInGate?: string;
         signInWallText?: string;
         rows?: DesktopPaneShotRenderedRow[];
@@ -1441,6 +1454,10 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
   const emptyStateMarkers = markers.empty;
   const accessGate: PaneAccessGate | null = value?.accessGate === "sign-in" || value?.accessGate === "pro" ? value.accessGate
     : markers.signIn ? "sign-in" : markers.pro ? "pro" : null;
+  // Only the drawn locks, with no Gloom Pro wording beside them, are the partner's.
+  const lockedPlan = accessGate === "pro" && value?.accessGate === "pro" && !markers.pro && !markers.signIn ? value.partnerLock : null;
+  const partnerLock = typeof lockedPlan?.plan === "string" && lockedPlan.plan && Array.isArray(lockedPlan.text)
+    ? { plan: lockedPlan.plan, text: lockedPlan.text.filter((line): line is string => typeof line === "string" && line.length > 0) } : null;
   const signInGate = value?.signInGate;
   const rows = Array.isArray(value?.rows) ? value.rows : [];
   const textShowsEllipsis = rows.some((row) => row.cells.some((cell) => /\u2026|\.\.\./.test(cell.text)));
@@ -1480,6 +1497,7 @@ export async function readRenderedPaneState(session: CdpPage, captureStatus?: st
     ...(Array.isArray(value?.emptyStateText) && value.emptyStateText.length > 0
       ? { emptyStateText: value.emptyStateText.filter((line): line is string => typeof line === "string" && line.length > 0) } : {}),
     accessGate,
+    ...(partnerLock ? { partnerLock } : {}),
     ...(signInGate === "verify-email" || signInGate === "pro" || signInGate === "free" ? { signInGate } : {}),
     ...(typeof value?.signInWallText === "string" && value.signInWallText.trim() ? { signInWallText: value.signInWallText.replace(/\s+/g, " ").trim() } : {}),
     ...shotStateText(value?.stateText),

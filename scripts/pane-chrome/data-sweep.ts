@@ -196,7 +196,7 @@ export function planSweep(entries: readonly PaneCatalogEntry[], cards: readonly 
 }
 
 export interface Assessment {
-  status: "pass" | "partial" | "pending" | "expected-empty" | "no-coverage" | "market-closed" | "unsupported" | "failure" | "timeout" | "invalid-output" | "command-error";
+  status: "pass" | "partial" | "pending" | "expected-empty" | "no-coverage" | "market-closed" | "partner-lock" | "unsupported" | "failure" | "timeout" | "invalid-output" | "command-error";
   reason: string | null;
   states: string[];
   stateText: { error?: string[]; empty?: string[] };
@@ -252,6 +252,17 @@ export const REVIEWED_EMPTY: Record<string, ["no-coverage" | "expected-empty" | 
   SIW: ["expected-empty", /^No US-listed names in your portfolios or watchlists\.$/],
 };
 
+/**
+ * Panes whose locks are a partner's own plan, which the Gloom Pro session the
+ * sweep runs in does not include: TheBuildout sells TheBuildout Pro itself.
+ * Such a capture is a partner lock, not a failure, only while every lock it
+ * shows is marked with that plan and says its name, so a lock that reads as
+ * Gloom's own Pro ("Unlock companies with Pro") still fails.
+ */
+export const REVIEWED_PARTNER_LOCKS: Record<string, { partner: string; plan: string }> = {
+  TBO: { partner: "TheBuildout", plan: "TheBuildout Pro" },
+};
+
 // Empty states of event lists and first reads, matched on the start of the pane's wording.
 export const EXPECTED_EMPTY: Record<string, RegExp> = {
   ANR: /^No upgrades, downgrades or target changes on record for /m,
@@ -305,7 +316,9 @@ export function assessCapture(result: CommandResult, token: string): Assessment 
     || (data.symbols !== undefined && !strings(data.symbols))
     || ["emptyStateText", "errorStateMarkers", "emptyStateMarkers", "truncationReasons"].some((key) => rendered[key] !== undefined && !strings(rendered[key]))
     || (rendered.stateText !== undefined && (!isRecord(rendered.stateText)
-      || Object.values(rendered.stateText).some((value) => !strings(value))))) {
+      || Object.values(rendered.stateText).some((value) => !strings(value))))
+    || (rendered.partnerLock !== undefined && (!isRecord(rendered.partnerLock)
+      || typeof rendered.partnerLock.plan !== "string" || !strings(rendered.partnerLock.text)))) {
     return { ...base, status: "invalid-output", reason: "Missing strict screenshot assessment fields" };
   }
   const shot = data as unknown as PaneScreenshotResult;
@@ -326,8 +339,11 @@ export function assessCapture(result: CommandResult, token: string): Assessment 
   const clippedCells = render.truncationReasons?.includes("one or more cells are visibly clipped") ?? false;
   const hasError = render.errorStateDetected || !!stateText.error?.length || !!render.errorStateMarkers?.length;
   const hasEmpty = render.emptyStateDetected || shot.empty || !!stateText.empty?.length || !!render.emptyStateText?.length || !!render.emptyStateMarkers?.length;
-  const states = [hasError ? "error" : "", hasEmpty ? "empty" : "",
-    render.loadingStateDetected ? "loading" : "", render.accessGate ? `access:${render.accessGate}` : ""].filter(Boolean);
+  const reviewedLock = Object.hasOwn(REVIEWED_PARTNER_LOCKS, token) ? REVIEWED_PARTNER_LOCKS[token]! : null;
+  const partnerLock = reviewedLock && render.accessGate === "pro" && render.partnerLock?.plan === reviewedLock.plan
+    && render.partnerLock.text.length > 0 && render.partnerLock.text.every((text) => text.includes(reviewedLock.plan)) ? reviewedLock : null;
+  const states = [hasError ? "error" : "", hasEmpty ? "empty" : "", render.loadingStateDetected ? "loading" : "",
+    partnerLock ? `partner-lock:${partnerLock.partner}` : render.accessGate ? `access:${render.accessGate}` : ""].filter(Boolean);
   const evidence = { reason, states, stateText, visibleText: render.visibleText, reasonCodes, blankColumns, cutColumns, clippedCells };
   const negativeFcfText = "reverse DCF unavailable. Free cash flow over the last twelve months is negative, so no growth rate prices it.";
   const negativeFcf = token === "RDCF" && !shot.usable && shot.empty && shot.rowCount === 0
@@ -344,7 +360,7 @@ export function assessCapture(result: CommandResult, token: string): Assessment 
     && [details.errors, details.ivErrors].every((errors) => Array.isArray(errors) && strings(errors) && errors.length === 2 && ivErrors.every((error) => errors.includes(error)))
     && shot.unavailableSymbols?.length === 1 && [details.symbol, `${details.symbol} current ATM IV`].includes(shot.unavailableSymbols[0]!)
     && reason === `Data is unavailable for ${shot.unavailableSymbols[0]}.`;
-  if (blankColumns.length || (hasError && !negativeFcf) || render.accessGate || render.loadingStateDetected || shot.semanticMismatch || shot.refused || shot.unreadRows?.length
+  if (blankColumns.length || (hasError && !negativeFcf) || (render.accessGate && !partnerLock) || render.loadingStateDetected || shot.semanticMismatch || shot.refused || shot.unreadRows?.length
     || ![0, 2].includes(result.exitCode)
     || diagnostics.some((text) => !((negativeFcf || missingIv) && text === reason) && /\b(?:error|failed|failure|unavailable|timeout|timed out|denied|forbidden|unauthorized)\b/i.test(text))) {
     return { ...evidence, status: "failure" };
@@ -382,6 +398,10 @@ export function assessCapture(result: CommandResult, token: string): Assessment 
   const allowedCodes = expected === "no-coverage" ? ["no_coverage", "symbol_not_covered"]
     : expected === "market-closed" ? ["market_closed", "outside_market_hours", "outside_session"] : [];
   if (reasonCodes.some((code) => !allowedCodes.includes(code.toLowerCase()))) return { ...evidence, status: "failure" };
+  if (partnerLock) {
+    const locked = `${partnerLock.plan} locks part of ${token}: ${partnerLock.partner}'s own plan, which the Gloom Pro session does not include`;
+    return { ...evidence, status: "partner-lock", reason: reason && !reason.includes(partnerLock.plan) ? `${locked}; ${reason}` : locked };
+  }
   if (expected) return { ...evidence, status: expected };
   return { ...evidence, status: shot.usable && !states.length && result.exitCode === 0 ? shot.complete && !truncation ? "pass" : "partial" : "failure" };
 }

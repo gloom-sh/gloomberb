@@ -20,6 +20,12 @@ import {
 
 const BUILDOUT_API_URL = "https://api.thebuildout.ai";
 export const BUILDOUT_NAME = "TheBuildout";
+/**
+ * TheBuildout's own paid plan, which Gloom Pro does not include. Every prompt
+ * to upgrade in its panes names it, so a Gloom Pro account is not told to get
+ * the Pro it already has.
+ */
+export const BUILDOUT_PLAN = `${BUILDOUT_NAME} Pro`;
 export const PAGE_SIZE = 80;
 export const LOAD_MORE_THRESHOLD = 10;
 

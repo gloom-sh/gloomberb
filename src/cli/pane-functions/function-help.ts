@@ -1186,15 +1186,15 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
     usage: ["FOCUS personal", "FOCUS all"],
   },
   TBO: {
-    summary: "Data center and semiconductor supply chain intelligence: a board of AI buildout themes sized by market cap and coloured by median 1Y return, each theme's companies, sites and intel, with limited free data and full access with Buildout.",
+    summary: "Data center and semiconductor supply chain intelligence: a board of AI buildout themes sized by market cap and coloured by median 1Y return, each theme's companies, sites and intel, with limited free data and full access with TheBuildout Pro.",
     keys: [TABS, key("←/→", " theme"), OPEN, key("s", "tar")],
-    data: same("Intel 72 hours delayed without Buildout"),
+    data: same("Intel 72 hours delayed without TheBuildout Pro"),
   },
   TBOC: {
     summary: "One company in TheBuildout: its power and hosting deals, suppliers and customers as a flow, its sites, hiring by site and the signals that name it. Linked to TBO, it follows the company under the cursor.",
     usage: ["TBOC MSFT", "TBOC MSFT --tab signals"],
     keys: [TABS, OPEN],
-    data: same("Signals 72 hours delayed and no hiring by site without Buildout"),
+    data: same("Signals 72 hours delayed and no hiring by site without TheBuildout Pro"),
   },
   ACM: {
     summary: "Profile, emails, Pro plan, teams and password settings for your Gloom Cloud account.",

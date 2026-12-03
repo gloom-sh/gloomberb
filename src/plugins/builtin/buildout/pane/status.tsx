@@ -1,5 +1,6 @@
 import { delayedFooterSegment, splitDelayedStatus, PaneStatusBody, type PaneFooterSegment } from "../../../../components";
 import { UpgradeLabel } from "../../shared/locked-rows";
+import { BUILDOUT_PLAN } from "../model";
 import type {
   BuildoutList,
   BuildoutLoadState,
@@ -97,7 +98,7 @@ export function renderBuildoutPageStatus(
   }
   if (page.error) return <PaneStatusBody error={page.error} errorTitle="Could not load rows." />;
   if (state.status === "ready" && page === state.companies && !page.items.length && state.companies.blurredCompanyCount > 0) {
-    return <UpgradeLabel text="Unlock companies with Pro" onPress={onUpgrade} />;
+    return <UpgradeLabel text={`Unlock companies with ${BUILDOUT_PLAN}`} plan={BUILDOUT_PLAN} onPress={onUpgrade} />;
   }
   return null;
 }

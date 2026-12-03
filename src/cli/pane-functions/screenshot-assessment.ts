@@ -519,7 +519,7 @@ const SURFACE_GRID_STAND_IN = "the 3D surface was replaced by a 2D grid";
 function shotUnusableReasonFor(
   resolved: ResolvedPaneFunction,
   payload: DesktopPaneShotPayload,
-  render: Pick<DesktopPaneShotRenderResult, "loadingStateDetected" | "errorStateDetected" | "emptyStateDetected" | "accessGate" | "surfaces" | "stateText" | "errorStateMarkers" | "emptyStateMarkers">,
+  render: Pick<DesktopPaneShotRenderResult, "loadingStateDetected" | "errorStateDetected" | "emptyStateDetected" | "accessGate" | "partnerLock" | "surfaces" | "stateText" | "errorStateMarkers" | "emptyStateMarkers">,
   unavailableSymbols: string[],
   semanticMismatch: boolean,
   blankColumns: readonly string[] = [],
@@ -536,7 +536,7 @@ function shotUnusableReasonFor(
     return `No intraday price history is available for ${symbol} for the requested session window.`;
   }
   if (render.loadingStateDetected) return "The pane was still loading when the screenshot was captured.";
-  if (render.accessGate) return accessGateSentence(render.accessGate);
+  if (render.accessGate) return accessGateSentence(render.accessGate, render.partnerLock?.plan);
   // The first sentence stays as scripts match it; the state's own words follow it.
   if (render.errorStateDetected) return `The pane rendered an error state.${stateSaid(render.stateText?.error ?? render.errorStateMarkers)}`;
   if (render.emptyStateDetected) return `The pane rendered an empty state.${stateSaid(render.stateText?.empty ?? render.emptyStateMarkers)}`;
