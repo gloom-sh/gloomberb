@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import {
   apiClient,
   type ChatChannel,
+  type TeamActivityItem,
   type TeamInviteLink,
   type TeamMember,
+  type TeamPluginStateEvent,
   type TeamReceivedInvitation,
   type TeamSentInvitation,
   type TeamSummary,
@@ -34,6 +36,7 @@ import {
   canInviteToTeam,
   canManageTeam,
   describeExpiry,
+  describeInvitationSource,
   normalizeTeamChannelName,
   sortTeamChannels,
   teamAccentHex,
@@ -54,6 +57,8 @@ import {
   nextNonTextFieldId,
   restingFieldId,
   sectionFieldIds,
+  teamActivityTarget,
+  type TeamActivityTarget,
   type TeamDraft,
 } from "./pane-model";
 import {
@@ -65,15 +70,33 @@ import {
 import {
   ChannelsSection,
   CreateTeamForm,
+  FeedSection,
   InvitesSection,
   MembersSection,
+  NamesSection,
   SettingsSection,
+  type TeamBriefSetting,
 } from "./pane-sections";
 import { Muted, PaneButton, RowReason, RowStatus, TeamPaneFocusContext, type TeamPaneFocus, type TeamRowState } from "./pane-ui";
 import { teamStore } from "../../../../team/store";
 import { logFailure } from "../../../../utils/log-failure";
 import { useRowNotes } from "../../../../components/ui/row-notes";
 import { wrapTextLines } from "../../../../utils/text-wrap";
+import {
+  TEAM_NAMES_PLUGIN_ID,
+  draftFromTeamName,
+  emptyTeamNameDraft,
+  parseTeamPrivateName,
+  sortTeamNames,
+  teamNameKey,
+  teamNameProblem,
+  teamNameValue,
+  type TeamNameDraft,
+  type TeamPrivateName,
+} from "../../../../team/names";
+import { formatTickerListInput } from "../../../../tickers/list";
+import { RESEARCH_SEARCH_TEMPLATE_ID } from "../../research-search/model";
+import { openThesisPane } from "../thesis/pane-request";
 
 type Message = { tone: "info" | "success" | "error"; text: string } | null;
 
@@ -97,7 +120,7 @@ interface RowAction {
   failure: string;
 }
 
-type TeamForm = "invite" | "link" | "channel";
+type TeamForm = "invite" | "link" | "channel" | "name" | "brief";
 
 const NO_ROWS: readonly string[] = [];
 const rowKey = (row: string) => row;
@@ -113,6 +136,10 @@ const FIELD_ROWS: Readonly<Record<string, string>> = {
   "delete-channel": "channel",
   accept: "received",
   decline: "received",
+  "search-name": "name",
+  "comps-name": "name",
+  "edit-name": "name",
+  "remove-name": "name",
 };
 function fieldRow(field: string | null): string | null {
   const split = field?.indexOf(":") ?? -1;
@@ -214,6 +241,159 @@ function useTeamDetails(team: TeamSummary | null) {
   return { details, setDetails, reload };
 }
 
+interface TeamFeed {
+  teamId: string | null;
+  items: TeamActivityItem[];
+  loading: boolean;
+  error: string | null;
+}
+
+const EMPTY_FEED: TeamFeed = { teamId: null, items: [], loading: false, error: null };
+
+/** What a teammate shares reaches an open feed: these frames each mean a line was added or changed. */
+const FEED_EVENTS = ["collection.updated", "note.updated", "thesis.updated", "view.updated", "plugin-state.updated"] as const;
+
+/**
+ * The team's feed while its section is on screen. A change a teammate makes
+ * reloads it shortly after, several changes in a row as one.
+ */
+function useTeamFeed(teamId: string | null, active: boolean): TeamFeed {
+  const [feed, setFeed] = useState<TeamFeed>(EMPTY_FEED);
+  const generation = useRef(0);
+  const reload = useCallback(() => {
+    if (!teamId) {
+      setFeed(EMPTY_FEED);
+      return;
+    }
+    const current = ++generation.current;
+    // Another team's lines never show under this one's name while its own load.
+    setFeed((previous) => (previous.teamId === teamId
+      ? { ...previous, loading: true, error: null }
+      : { teamId, items: [], loading: true, error: null }));
+    apiClient.listTeamActivity(teamId).then((items) => {
+      if (generation.current === current) setFeed({ teamId, items, loading: false, error: null });
+    }).catch((error: unknown) => {
+      if (generation.current !== current) return;
+      setFeed((previous) => ({ ...previous, loading: false, error: errorText(error, unavailableText("The team's feed")) }));
+    });
+  }, [teamId]);
+
+  useEffect(() => {
+    if (active) reload();
+  }, [active, reload]);
+
+  useEffect(() => {
+    if (!active || !teamId) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const soon = () => {
+      timer ??= setTimeout(() => {
+        timer = null;
+        reload();
+      }, 1_500);
+    };
+    const stops = [
+      ...FEED_EVENTS.map((type) => apiClient.subscribeCloudEvent(type, soon)),
+      teamStore.onTeamUpdated((event) => {
+        if (event.teamId === teamId && event.change === "members") soon();
+      }),
+    ];
+    return () => {
+      if (timer) clearTimeout(timer);
+      for (const stop of stops) stop();
+    };
+  }, [active, reload, teamId]);
+
+  return feed.teamId === teamId ? feed : EMPTY_FEED;
+}
+
+interface TeamNames {
+  teamId: string | null;
+  names: TeamPrivateName[];
+  loading: boolean;
+  error: string | null;
+}
+
+const EMPTY_NAMES: TeamNames = { teamId: null, names: [], loading: false, error: null };
+
+/** The team's private names while their section is on screen, kept in step with what teammates save. */
+function useTeamNames(teamId: string | null, active: boolean) {
+  const [state, setState] = useState<TeamNames>(EMPTY_NAMES);
+  const generation = useRef(0);
+  const reload = useCallback(() => {
+    if (!teamId) {
+      setState(EMPTY_NAMES);
+      return;
+    }
+    const current = ++generation.current;
+    setState((previous) => (previous.teamId === teamId
+      ? { ...previous, loading: true, error: null }
+      : { teamId, names: [], loading: true, error: null }));
+    apiClient.listTeamPluginState(teamId, TEAM_NAMES_PLUGIN_ID).then((entries) => {
+      if (generation.current !== current) return;
+      const names = entries
+        .map((entry) => parseTeamPrivateName(entry.key, entry.value))
+        .filter((name): name is TeamPrivateName => name !== null);
+      setState({ teamId, names: sortTeamNames(names), loading: false, error: null });
+    }).catch((error: unknown) => {
+      if (generation.current !== current) return;
+      setState((previous) => ({ ...previous, loading: false, error: errorText(error, unavailableText("Private names")) }));
+    });
+  }, [teamId]);
+
+  useEffect(() => {
+    if (active) reload();
+  }, [active, reload]);
+
+  useEffect(() => {
+    if (!active || !teamId) return;
+    return apiClient.subscribeCloudEvent("plugin-state.updated", (data) => {
+      const event = data as TeamPluginStateEvent | null;
+      if (!event || event.teamId !== teamId) return;
+      if (("state" in event ? event.state.pluginId : event.pluginId) === TEAM_NAMES_PLUGIN_ID) reload();
+    });
+  }, [active, reload, teamId]);
+
+  const setNames = useCallback((update: (names: TeamPrivateName[]) => TeamPrivateName[]) => {
+    setState((previous) => ({ ...previous, names: sortTeamNames(update(previous.names)) }));
+  }, []);
+
+  return { names: state.teamId === teamId ? state : EMPTY_NAMES, setNames };
+}
+
+const TEAM_BRIEF_PLUGIN_ID = "team-brief";
+const TEAM_BRIEF_SETTINGS_KEY = "settings";
+/** The hour a brief is first set to, in the time zone of whoever turns it on. */
+const TEAM_BRIEF_HOUR = 8;
+
+function parseBriefSetting(value: unknown): TeamBriefSetting | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const hour = Number(record.hour);
+  if (!Number.isInteger(hour) || hour < 0 || hour > 23 || typeof record.timeZone !== "string" || !record.timeZone) return null;
+  return { enabled: record.enabled === true, hour, timeZone: record.timeZone };
+}
+
+function defaultBriefSetting(): TeamBriefSetting {
+  return { enabled: false, hour: TEAM_BRIEF_HOUR, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" };
+}
+
+/** The morning brief's setting for the team whose settings an owner or admin has open; null until it loads. */
+function useTeamBrief(teamId: string | null, active: boolean) {
+  const [state, setState] = useState<{ teamId: string | null; brief: TeamBriefSetting | null }>({ teamId: null, brief: null });
+  useEffect(() => {
+    if (!active || !teamId) return;
+    let stale = false;
+    apiClient.getTeamPluginState(teamId, TEAM_BRIEF_PLUGIN_ID, TEAM_BRIEF_SETTINGS_KEY).then((entry) => {
+      if (!stale) setState({ teamId, brief: parseBriefSetting(entry?.value) ?? defaultBriefSetting() });
+    }).catch(logFailure("cloud.team.pane", "Morning brief setting request failed"));
+    return () => {
+      stale = true;
+    };
+  }, [active, teamId]);
+  const setBrief = useCallback((brief: TeamBriefSetting) => setState((previous) => ({ ...previous, brief })), []);
+  return { brief: state.teamId === teamId ? state.brief : null, setBrief };
+}
+
 function InvitationBanner({
   invitation,
   width,
@@ -242,9 +422,10 @@ function InvitationBanner({
         backgroundColor={colors.panel}
         paddingX={1}
       >
-        <Text fg={accent} attributes={TextAttributes.BOLD}>{`${teamPrefix(invitation.team)} ${invitation.team.name}`}</Text>
-        <Text fg={colors.text}>
-          {`${userHandle(invitation.inviter)} invited you · ${describeMemberCount(invitation.team.memberCount)} · ${describeExpiry(invitation.expiresAt)}`}
+        <Text fg={accent} attributes={TextAttributes.BOLD} flexShrink={0}>{`${teamPrefix(invitation.team)} ${invitation.team.name}`}</Text>
+        {/* One line whatever the names are long: the text gives way, the answers stay. */}
+        <Text fg={colors.text} truncate wrapMode="none" flexShrink={1} minWidth={0}>
+          {`${describeInvitationSource(invitation)} · ${describeMemberCount(invitation.team.memberCount)} · ${describeExpiry(invitation.expiresAt)}`}
         </Text>
         <Box flexGrow={1} />
         <RowStatus state={state} />
@@ -279,12 +460,13 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   const selfUserId = apiClient.getCurrentUser()?.id ?? null;
 
   const [teamId, setTeamId] = useState<string | null>(null);
-  const [section, setSection] = usePluginPaneState<TeamPaneSection>("section", "members");
+  const [section, setSection] = usePluginPaneState<TeamPaneSection>("section", "feed");
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<TeamDraft>(() => emptyTeamDraft());
   const [createDraft, setCreateDraft] = useState<TeamDraft>(() => emptyTeamDraft());
   const [inviteUsername, setInviteUsername] = useState("");
   const [channelName, setChannelName] = useState("");
+  const [nameDraft, setNameDraft] = useState<TeamNameDraft>(() => emptyTeamNameDraft());
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<Message>(null);
   // What an action on one row is doing, and what the last one came to (RowNote): said on that row.
@@ -334,6 +516,18 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   }, [dirty, team]);
 
   const { details, setDetails } = useTeamDetails(team);
+  const onTeam = !showCreate && !!team;
+  const feed = useTeamFeed(team?.id ?? null, onTeam && section === "feed");
+  const { names: teamNames, setNames } = useTeamNames(team?.id ?? null, onTeam && section === "names");
+  const { brief, setBrief } = useTeamBrief(team?.id ?? null, onTeam && section === "settings" && canManageTeam(team?.role));
+  // A name half typed for one team is not another's.
+  useEffect(() => {
+    setNameDraft(emptyTeamNameDraft());
+  }, [team?.id]);
+  const feedTargets = useMemo(
+    () => (team ? feed.items.flatMap((item, index) => (teamActivityTarget(team.id, item) ? [index] : [])) : []),
+    [feed.items, team],
+  );
 
   // The chat controller builds a fresh snapshot per call, so it is read
   // through a subscription and copied into state only when something changed.
@@ -374,6 +568,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     ...details.links.map((link) => `link:${link.token}`),
     ...channels.map((channel) => `channel:${channel.id}`),
     ...snapshot.invitations.map((invitation) => `received:${invitation.id}`),
+    ...teamNames.names.map((name) => `name:${name.key}`),
   ]);
   // Another team's rows are others; what was said on this one's goes with it.
   useEffect(() => {
@@ -391,7 +586,10 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     channelIds: channels.map((entry) => entry.id),
     selfUserId,
     receivedInvitationIds: snapshot.invitations.map((entry) => entry.id),
-  }), [channels, details.invitations, details.links, details.members, section, selfUserId, showCreate, snapshot.invitations, team]);
+    feedTargets,
+    names: teamNames.names.map((entry) => ({ key: entry.key, comps: entry.comps.length > 0 })),
+    editingName: nameDraft.key !== null,
+  }), [channels, details.invitations, details.links, details.members, feedTargets, nameDraft.key, section, selfUserId, showCreate, snapshot.invitations, team, teamNames.names]);
   useEffect(() => {
     if (activeField && fieldIds.includes(activeField)) return;
     const resting = restingFieldId(fieldIds, showCreate);
@@ -570,6 +768,37 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     });
   }, [channelName, runForm, team]);
 
+  const openActivity = useCallback((target: TeamActivityTarget) => {
+    if (target.kind === "section") {
+      setSection(target.section);
+      resetMessages();
+    } else if (target.kind === "thesis") {
+      openThesisPane(createPaneFromTemplate, { thesisId: target.thesisId });
+    } else {
+      createPaneFromTemplate(target.templateId, target.arg ? { arg: target.arg } : undefined);
+    }
+  }, [createPaneFromTemplate, resetMessages, setSection]);
+
+  const saveName = useCallback(() => {
+    if (!team || teamNameProblem(nameDraft, teamNames.names)) return;
+    const value = teamNameValue(nameDraft);
+    const key = nameDraft.key ?? teamNameKey(value.name, teamNames.names.map((entry) => entry.key));
+    runForm("name", async () => {
+      await apiClient.putTeamPluginState(team.id, TEAM_NAMES_PLUGIN_ID, key, value);
+      setNames((names) => [...names.filter((entry) => entry.key !== key), { key, ...value }]);
+      setNameDraft(emptyTeamNameDraft());
+    }).catch(logFailure("cloud.team.pane", "Save a private name failed"));
+  }, [nameDraft, runForm, setNames, team, teamNames.names]);
+
+  const changeBrief = useCallback((enabled: boolean) => {
+    if (!team || !brief) return;
+    const next = { ...brief, enabled };
+    runForm("brief", async () => {
+      await apiClient.putTeamPluginState(team.id, TEAM_BRIEF_PLUGIN_ID, TEAM_BRIEF_SETTINGS_KEY, next);
+      setBrief(next);
+    }).catch(logFailure("cloud.team.pane", "Change the morning brief failed"));
+  }, [brief, runForm, setBrief, team]);
+
   // The banner is the invitation's row: its button says it is joining, and a failure stays on it.
   const acceptInvitation = useCallback((invitation: TeamReceivedInvitation) => runRow(`accept:${invitation.id}`, { row: `received:${invitation.id}`, failure: "Join failed" }, async () => {
     const joined = await apiClient.acceptTeamInvitation(invitation.id);
@@ -580,7 +809,8 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
       .catch(logFailure("cloud.team.pane", "Refresh chat channels after joining a team failed"));
     setCreating(false);
     setTeamId(joined.id);
-    setSection("members");
+    // What the team has been doing is the first thing a new member reads.
+    setSection("feed");
     return { tone: "success", text: `You joined ${joined.name}.` };
   }), [runRow]);
 
@@ -590,7 +820,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
     return { tone: "info", text: `Declined ${invitation.team.name}.` };
   }), [runRow]);
 
-  // The team strip is a row of tabs no key reaches (1-4 pick the section), so
+  // The team strip is a row of tabs no key reaches (1-6 pick the section), so
   // [ and ] step through teams, from the create form too.
   const cycleTeam = useCallback((delta: number) => {
     const teams = snapshot.teams;
@@ -649,7 +879,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
       cycleTeam(event.name === "[" ? -1 : 1);
       return;
     }
-    if (!event.targetEditable && !showCreate && isPlainKey(event, "1", "2", "3", "4")) {
+    if (!event.targetEditable && !showCreate && isPlainKey(event, "1", "2", "3", "4", "5", "6")) {
       const target = TEAM_PANE_SECTIONS[Number(event.name) - 1];
       if (target) {
         consume();
@@ -685,11 +915,12 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
   }, [dirty, draft, openChannel, saveSettings, section, showCreate, signedIn, snapshot.teams.length, team]);
   const result = message ?? (details.error ? { tone: "error" as const, text: details.error } : null);
   // A row's action, or a form's, shows on its row or button; the footer has the team's own.
-  const teamBusy = !!busy && !busyRow && !["invite", "link", "channel"].includes(busy);
+  const teamBusy = !!busy && !busyRow && !["invite", "link", "channel", "name", "brief"].includes(busy);
+  const syncing = details.loading || feed.loading || teamNames.loading;
   usePaneFooter(TEAM_PANE_ID, () => ({
     info: [
       ...(teamBusy ? [{ id: "busy", parts: [{ text: "working", tone: "muted" as const }] }] : []),
-      ...(details.loading && !busy ? [{ id: "loading", progress: true, parts: [{ text: "syncing", tone: "muted" as const }] }] : []),
+      ...(syncing && !busy ? [{ id: "loading", progress: true, parts: [{ text: "syncing", tone: "muted" as const }] }] : []),
       ...(result && !busy ? [{
         id: "result",
         parts: [{
@@ -699,7 +930,7 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
       } satisfies PaneFooterSegment] : []),
     ],
     hints,
-  }), [busy, details.loading, hints, result, teamBusy]);
+  }), [busy, hints, result, syncing, teamBusy]);
 
   // While one of a row's controls holds the ring, the row's reason shows in full under it.
   const selectedRow = fieldRow(activeField);
@@ -813,6 +1044,47 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
                 onCancel={snapshot.teams.length > 0 ? () => setCreating(false) : null}
                 onUpgrade={openUpgrade}
               />
+            ) : team && section === "feed" ? (
+              <FeedSection
+                team={team}
+                items={feed.items}
+                loading={feed.loading}
+                error={feed.error}
+                width={contentWidth}
+                onOpen={openActivity}
+              />
+            ) : team && section === "names" ? (
+              <NamesSection
+                names={teamNames.names}
+                loading={teamNames.loading}
+                error={teamNames.error}
+                draft={nameDraft}
+                width={contentWidth}
+                busy={busy}
+                rowState={rowState}
+                formError={formErrorFor("name")}
+                onDraftChange={(patch) => {
+                  // Applied to the draft as it is now: a field also reports the value a draft was just set to.
+                  setNameDraft((current) => ({ ...current, ...patch }));
+                  if (formError?.form === "name") setFormError(null);
+                }}
+                onSave={saveName}
+                onCancelEdit={() => setNameDraft(emptyTeamNameDraft())}
+                onSearch={(name) => createPaneFromTemplate(RESEARCH_SEARCH_TEMPLATE_ID, { arg: name.name })}
+                onComps={(name) => createPaneFromTemplate("relative-valuation-pane", { symbols: name.comps, arg: formatTickerListInput(name.comps) })}
+                onEdit={(name) => {
+                  setNameDraft(draftFromTeamName(name));
+                  setActiveFieldState("name-name");
+                }}
+                onRemove={(name) => {
+                  runRow(`name:${name.key}`, { row: `name:${name.key}`, verb: "Removing…", failure: "Remove failed" }, async () => {
+                    await apiClient.deleteTeamPluginState(team.id, TEAM_NAMES_PLUGIN_ID, name.key);
+                    setNames((names) => names.filter((entry) => entry.key !== name.key));
+                    if (nameDraft.key === name.key) setNameDraft(emptyTeamNameDraft());
+                    return { tone: "info", text: `Removed ${name.name}.` };
+                  }).catch(logFailure("cloud.team.pane", "Remove a private name failed"));
+                }}
+              />
             ) : team && section === "members" ? (
               <MembersSection
                 team={team}
@@ -917,14 +1189,17 @@ export function TeamPane({ focused, width, height, close }: PaneProps) {
                   width={contentWidth}
                   busy={busy}
                   dirty={dirty}
+                  brief={brief}
+                  briefError={formErrorFor("brief")}
                   onChange={setDraft}
                   onSave={saveSettings}
+                  onBriefChange={changeBrief}
                   onLeave={() => exitTeam("leave")}
                   onDelete={() => exitTeam("delete")}
                 />
               );
             })() : null}
-            {!showCreate && team && details.loading && details.members.length === 0 ? (
+            {!showCreate && team && section !== "feed" && section !== "names" && details.loading && details.members.length === 0 ? (
               <Muted>{loadingText()}</Muted>
             ) : null}
             {!showCreate && !team && !snapshot.loading && snapshot.loaded ? (

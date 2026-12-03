@@ -14,6 +14,7 @@ import {
   teamChannelId,
   teamIdFromChannelId,
 } from "./model";
+import { parseTeamPrivateName, teamNameKey, teamNameProblem, teamNameValue } from "./names";
 import { createTestTeam, createTestTeamCard } from "./test-fixture";
 
 
@@ -131,6 +132,24 @@ describe("team channels and names", () => {
     expect(deriveTeamShortName("a b c d e")).toBe("ABCD");
     expect(deriveTeamShortName("!!!")).toBe("TM");
     expect(normalizeTeamShortName("m-d x1")).toBe("MDX1");
+  });
+
+  test("a private name saves as the server reads it: one key a name, comps as tickers", () => {
+    const draft = { key: null, name: "  Acme   Robotics ", aliases: "Acme, Project Falcon; Acme Robotics", comps: "rok, $abb 6954:tse, ROK" };
+    expect(teamNameProblem(draft, [])).toBeNull();
+    const value = teamNameValue(draft);
+    expect(value).toEqual({ name: "Acme Robotics", aliases: ["Acme", "Project Falcon"], comps: ["ROK", "ABB", "6954:TSE"] });
+    expect(parseTeamPrivateName("acme-robotics", value)).toEqual({ key: "acme-robotics", ...value });
+    // The key is what the plugin state route takes, and a second name of the same spelling gets its own.
+    expect(teamNameKey("Société Générale PE (Fund IV)", [])).toBe("societe-generale-pe-fund-iv");
+    expect(teamNameKey("Acme Robotics", ["acme-robotics"])).toBe("acme-robotics-2");
+    expect(teamNameKey("基金", [])).toBe("name");
+    expect(teamNameProblem({ ...draft, comps: "ROK, 12$" }, [])).toBe("Not a ticker: 12$.");
+    expect(teamNameProblem(draft, [{ key: "acme", name: "acme robotics", aliases: [], comps: [] }])).toBe("Acme Robotics is already on the list.");
+    // What another client wrote is read as far as it holds, never trusted.
+    expect(parseTeamPrivateName("x", { name: "X", aliases: ["X", 4, " Y "], comps: ["nvda", "bad ticker", "NVDA"] }))
+      .toEqual({ key: "x", name: "X", aliases: ["Y"], comps: ["NVDA"] });
+    expect(parseTeamPrivateName("x", { aliases: [] })).toBeNull();
   });
 
   test("expiry reads as a short relative time", () => {

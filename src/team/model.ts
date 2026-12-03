@@ -1,11 +1,14 @@
 import type {
   TeamAccentColor,
+  TeamActivityItem,
   TeamNotification,
+  TeamReceivedInvitation,
   TeamRole,
   TeamSummary,
   TeamUser,
 } from "../api-client";
 import { blendHex, colors } from "../theme/colors";
+import { formatShortDate } from "../utils/datetime-format";
 
 const TEAM_CHANNEL_PREFIX = "team:";
 
@@ -168,6 +171,53 @@ export function describeTeam(team: TeamSummary): string {
   return `${roleLabel(team.role)} · ${members}`;
 }
 
+/**
+ * What a team's plan is, where it is worth a line: "Pro until 1 Mar 2027" for
+ * one given for a time, "Pro" or "Free" otherwise. Null from a server that
+ * does not say.
+ */
+export function describeTeamPlan(team: Pick<TeamSummary, "plan" | "planEndsAt">): string | null {
+  if (!team.plan) return null;
+  if (team.plan !== "pro") return "Free";
+  // The day is the server's, in UTC, so every member reads the same one.
+  return team.planEndsAt ? `Pro until ${formatShortDate(team.planEndsAt, { utc: true })}` : "Pro";
+}
+
+/** Who an invitation is from, as its banner says it: a person, or the team's email domain. */
+export function describeInvitationSource(invitation: Pick<TeamReceivedInvitation, "inviter" | "via">): string {
+  return invitation.via === "email-domain"
+    ? "open to your work email"
+    : `${userHandle(invitation.inviter)} invited you`;
+}
+
+/** What a line of the team's feed says its person did; `symbols` is how many of a list's additions it names. */
+export function describeTeamActivity(item: TeamActivityItem, symbols = 6): string {
+  const title = item.title ?? "";
+  switch (item.kind) {
+    case "member.joined":
+      return item.detail === "owner" ? "started the team" : "joined";
+    case "list.created":
+      return `started the ${item.detail === "portfolio" ? "portfolio" : "watchlist"} ${title}`;
+    case "list.added": {
+      const named = item.symbols.slice(0, symbols);
+      const more = item.count - named.length;
+      return `added ${named.join(", ")}${more > 0 ? ` +${more}` : ""} to ${title}`;
+    }
+    case "note.written":
+      return `wrote the note ${title}`;
+    case "thesis.written":
+      return `wrote the thesis ${title}`;
+    case "layout.published":
+      return `published the layout ${title}${item.detail ? ` r${item.detail}` : ""}`;
+    case "view.saved":
+      return `saved the view ${title}`;
+    case "name.saved":
+      return `saved the private name ${title}`;
+    default:
+      return title;
+  }
+}
+
 /** Toast text for the team frames the server sends. */
 export function describeTeamNotification(notification: TeamNotification): {
   title: string;
@@ -180,7 +230,9 @@ export function describeTeamNotification(notification: TeamNotification): {
     case "team-invite":
       return {
         title: teamLabel(data.team),
-        body: `${who(data.inviter)} invited you to ${data.team.name}. Run TEAM to accept.`,
+        body: data.via === "email-domain"
+          ? `Your work email is on ${data.team.name}'s domain. Run TEAM to join.`
+          : `${who(data.inviter)} invited you to ${data.team.name}. Run TEAM to accept.`,
       };
     case "team-joined":
       return {

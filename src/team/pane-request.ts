@@ -1,6 +1,6 @@
 import { createPaneRequestChannel } from "../plugins/builtin/shared/pane-request";
 
-export type TeamPaneSection = "members" | "invites" | "channels" | "settings";
+export type TeamPaneSection = "feed" | "members" | "invites" | "channels" | "names" | "settings";
 
 /**
  * What the pane should show when it opens or is brought back: a team and a

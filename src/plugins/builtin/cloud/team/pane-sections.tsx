@@ -1,19 +1,22 @@
 import type {
   ChatChannel,
+  TeamActivityItem,
   TeamInviteLink,
   TeamMember,
   TeamSentInvitation,
   TeamSummary,
 } from "../../../../api-client";
-import { Button, Notice } from "../../../../components";
+import { Button, Notice, loadingText } from "../../../../components";
 import { colors } from "../../../../theme/colors";
-import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
+import { Box, Span, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
 import { WallTeaser } from "../../shared/wall-teaser";
 import {
   canInviteToTeam,
   canManageTeam,
   describeExpiry,
+  describeTeamActivity,
+  describeTeamPlan,
   normalizeTeamChannelName,
   roleLabel,
   teamAccentHex,
@@ -21,11 +24,17 @@ import {
   teamPrefix,
   userHandle,
 } from "../../../../team/model";
+import { teamNameProblem, type TeamNameDraft, type TeamPrivateName } from "../../../../team/names";
+import { formatTimeAgo } from "../../../../utils/datetime-format";
 import {
+  describeBriefTime,
   draftProblem,
+  feedFieldId,
   setDraftName,
   setDraftShortName,
   shortenInviteUrl,
+  teamActivityTarget,
+  type TeamActivityTarget,
   type TeamDraft,
 } from "./pane-model";
 import {
@@ -42,6 +51,14 @@ import {
 } from "./pane-ui";
 
 const LABEL_WIDTH = 12;
+/** The comps a private name's row has room for, before "+3". */
+const COMPS_ON_ROW = 3;
+/** The cells a ghost button takes with the gap before it: its label and a cell each side. */
+const buttonRoom = (label: string) => label.length + 3;
+/** The gap a row's spacer costs though it has no cells of its own. */
+const SPACER_ROOM = 1;
+/** Fewer cells than this and a private name's other names say too little to show. */
+const MIN_ALIASES_ROOM = 12;
 
 /** What the pane's work on one row shows, by the row's key (`member:<id>`, `invitation:<id>`, `link:<token>`, `channel:<id>`). */
 export type TeamRowStates = (row: string) => TeamRowState | undefined;
@@ -75,6 +92,229 @@ function truncate(value: string, width: number): string {
   return width <= 1 ? value.slice(0, width) : `${value.slice(0, width - 1)}…`;
 }
 
+/**
+ * The team's feed, newest first: who joined and what was shared. A line that
+ * has a pane of its own (a list, the notes, a thesis) or a section here opens
+ * it; the rest only say what happened.
+ */
+export function FeedSection({
+  team,
+  items,
+  loading,
+  error,
+  width,
+  onOpen,
+}: {
+  team: TeamSummary;
+  items: readonly TeamActivityItem[];
+  loading: boolean;
+  error: string | null;
+  width: number;
+  onOpen: (target: TeamActivityTarget) => void;
+}) {
+  const { nativePaneChrome } = useUiCapabilities();
+  const clip = nativePaneChrome ? CELL_CLIP_STYLE : undefined;
+  const accent = teamAccentHex(team.accentColor);
+  if (items.length === 0) {
+    if (error) return <Notice tone="negative">{error}</Notice>;
+    return (
+      <Muted width={width}>
+        {loading
+          ? loadingText()
+          : "Nothing shared yet. Lists, notes, theses, layouts, views and private names show here as the team adds them."}
+      </Muted>
+    );
+  }
+  const lines = items.map((item) => ({
+    item,
+    when: formatTimeAgo(item.at, { short: true }),
+    who: item.actor ? userHandle(item.actor) : "Someone",
+    target: teamActivityTarget(team.id, item),
+  }));
+  // Each column as wide as its longest on screen: "3h" in a busy week, "5 Nov" after one.
+  const whenWidth = lines.reduce((room, line) => Math.max(room, line.when.length), 2);
+  const whoWidth = Math.min(width < 64 ? 12 : 16, lines.reduce((room, line) => Math.max(room, line.who.length), 4));
+  // What is left once the dot, the columns and an Open button have their cells.
+  const textWidth = Math.max(8, width - 2 - whenWidth - 1 - whoWidth - 1 - SPACER_ROOM - (lines.some((line) => line.target) ? buttonRoom("Open") : 0));
+  const symbols = width < 90 ? 4 : 6;
+  return (
+    <Box flexDirection="column" width={width}>
+      {error ? <Notice tone="negative">{error}</Notice> : null}
+      {lines.map(({ item, when, who, target }, index) => {
+        const text = describeTeamActivity(item, symbols);
+        return (
+          <AccentRow key={`${item.kind}:${item.ref ?? ""}:${item.at}:${index}`} accent={item.kind === "member.joined" ? accent : colors.textMuted} width={width}>
+            <Text width={whenWidth} flexShrink={0} fg={colors.textDim}>{when}</Text>
+            <Text width={whoWidth} flexShrink={0} fg={colors.textBright} style={clip}>
+              {nativePaneChrome ? who : truncate(who, whoWidth)}
+            </Text>
+            <Text fg={colors.text} wrapMode="none" flexShrink={1} minWidth={0} style={clip}>
+              {nativePaneChrome ? text : truncate(text, textWidth)}
+            </Text>
+            <Box flexGrow={1} />
+            {target ? <PaneButton id={feedFieldId(index)} label="Open" variant="ghost" onPress={() => onOpen(target)} /> : null}
+          </AccentRow>
+        );
+      })}
+    </Box>
+  );
+}
+
+/**
+ * The team's private names: companies and funds with no ticker. Each opens a
+ * search on what is written about it and a comparison of the listed companies
+ * it is set against; every member adds, changes and removes them.
+ */
+export function NamesSection({
+  names,
+  loading,
+  error,
+  draft,
+  width,
+  busy,
+  rowState,
+  formError,
+  onDraftChange,
+  onSave,
+  onCancelEdit,
+  onSearch,
+  onComps,
+  onEdit,
+  onRemove,
+}: {
+  names: readonly TeamPrivateName[];
+  loading: boolean;
+  /** Set when the list did not load: it shows the error, not an empty list. */
+  error: string | null;
+  draft: TeamNameDraft;
+  width: number;
+  busy: string | null;
+  rowState: TeamRowStates;
+  /** What stopped the save. */
+  formError: string | null;
+  /** One field's new text. A patch, never the whole draft: a field reports its text when the draft is set from outside too. */
+  onDraftChange: (patch: Partial<TeamNameDraft>) => void;
+  onSave: () => void;
+  onCancelEdit: () => void;
+  onSearch: (name: TeamPrivateName) => void;
+  onComps: (name: TeamPrivateName) => void;
+  onEdit: (name: TeamPrivateName) => void;
+  onRemove: (name: TeamPrivateName) => void;
+}) {
+  const { nativePaneChrome } = useUiCapabilities();
+  const clip = nativePaneChrome ? CELL_CLIP_STYLE : undefined;
+  const editing = names.find((entry) => entry.key === draft.key) ?? null;
+  const typed = !!(draft.name.trim() || draft.aliases.trim() || draft.comps.trim());
+  const problem = teamNameProblem(draft, names);
+  const saving = busy === "name";
+  const compact = width < 80;
+  const nameWidth = compact ? 16 : 22;
+  // The other names give up their cells to a row's status first, for every row alike.
+  const room = statusRoom(rowState, names.map((name) => `name:${name.key}`));
+  const fieldWidth = Math.min(width, 64);
+  return (
+    <Box flexDirection="column" gap={1} width={width}>
+      <SectionTitle detail={names.length === 0 && !error ? (loading ? loadingText() : "none yet") : undefined}>Private names</SectionTitle>
+      {error ? <Notice tone="negative">{error}</Notice> : null}
+      {names.length === 0 && !error && !loading ? (
+        <Muted width={width}>
+          Companies and funds with no ticker: a portfolio company, a fund, a target. Search opens what is written about one, Comps the listed companies it is set against.
+        </Muted>
+      ) : null}
+      {names.length > 0 ? (
+        <Box flexDirection="column">
+          {names.map((name) => {
+            const state = rowState(`name:${name.key}`);
+            // The first comps beside the button that opens them all; the other names give way to them.
+            const more = name.comps.length - COMPS_ON_ROW;
+            const comps = compact ? "" : `${name.comps.slice(0, COMPS_ON_ROW).join(" ")}${more > 0 ? ` +${more}` : ""}`;
+            const aliases = name.aliases.join(", ");
+            const buttons = buttonRoom("Search") + (name.comps.length > 0 ? buttonRoom("Comps") : 0) + buttonRoom("Edit") + buttonRoom("Remove");
+            const aliasesRoom = width - 2 - nameWidth - 1 - SPACER_ROOM - (comps ? comps.length + 1 : 0) - buttons - room;
+            return (
+              <AccentRow key={name.key} accent={colors.textMuted} width={width} state={state}>
+                <Text width={nameWidth} flexShrink={0} fg={colors.textBright} style={clip}>
+                  {nativePaneChrome ? name.name : truncate(name.name, nameWidth)}
+                </Text>
+                {aliases && aliasesRoom >= MIN_ALIASES_ROOM ? (
+                  <Text fg={colors.textDim} wrapMode="none" flexShrink={1} minWidth={0} style={clip}>
+                    {nativePaneChrome ? aliases : truncate(aliases, aliasesRoom)}
+                  </Text>
+                ) : null}
+                <Box flexGrow={1} />
+                {comps ? <Text fg={colors.textDim} flexShrink={0}>{comps}</Text> : null}
+                <RowStatus state={state} />
+                <PaneButton id={`search-name:${name.key}`} label="Search" variant="ghost" onPress={() => onSearch(name)} />
+                {name.comps.length > 0 ? (
+                  <PaneButton id={`comps-name:${name.key}`} label="Comps" variant="ghost" onPress={() => onComps(name)} />
+                ) : null}
+                <PaneButton id={`edit-name:${name.key}`} label="Edit" variant="ghost" onPress={() => onEdit(name)} />
+                <ConfirmAction
+                  id={`remove-name:${name.key}`}
+                  label="Remove"
+                  question="Remove?"
+                  confirmLabel="Remove"
+                  busy={busy === `name:${name.key}`}
+                  onConfirm={() => onRemove(name)}
+                />
+              </AccentRow>
+            );
+          })}
+        </Box>
+      ) : null}
+      <Box flexDirection="column" gap={1}>
+        <SectionTitle>{editing ? `Change ${editing.name}` : "Add a name"}</SectionTitle>
+        <Box flexDirection="column">
+          <PaneField
+            id="name-name"
+            label="Name"
+            value={draft.name}
+            placeholder="Acme Robotics"
+            width={fieldWidth}
+            labelWidth={LABEL_WIDTH}
+            onChange={(name) => onDraftChange({ name })}
+            onSubmit={onSave}
+          />
+          <PaneField
+            id="name-aliases"
+            label="Aliases"
+            value={draft.aliases}
+            placeholder="Acme, Project Falcon"
+            width={fieldWidth}
+            labelWidth={LABEL_WIDTH}
+            onChange={(aliases) => onDraftChange({ aliases })}
+            onSubmit={onSave}
+          />
+          <PaneField
+            id="name-comps"
+            label="Comps"
+            value={draft.comps}
+            placeholder="ROK, ABB, 6954:TSE"
+            width={fieldWidth}
+            labelWidth={LABEL_WIDTH}
+            onChange={(comps) => onDraftChange({ comps })}
+            onSubmit={onSave}
+          />
+        </Box>
+        <Box flexDirection="column">
+          <Box flexDirection="row" gap={1} alignItems="center">
+            <PaneButton
+              id="name-save"
+              label={saving ? "Saving…" : editing ? "Save name" : "Add name"}
+              variant="primary"
+              disabled={saving || !typed || !!problem}
+              onPress={onSave}
+            />
+            {editing ? <PaneButton id="name-cancel" label="Cancel" variant="ghost" onPress={onCancelEdit} /> : null}
+            {problem && typed ? <Text fg={colors.negative}>{problem}</Text> : null}
+          </Box>
+          <FormError text={formError} width={width} indent={0} />
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
 export function MembersSection({
   team,
   members,
@@ -105,7 +345,7 @@ export function MembersSection({
   const nameWidth = compact ? 0 : Math.max(0, Math.min(22, width - handleWidth - 40 - room));
   return (
     <Box flexDirection="column" gap={1} width={width}>
-      <SectionTitle detail={`${members.length} of ${team.memberLimit ?? 25}`}>Members</SectionTitle>
+      <SectionTitle detail={[`${members.length} of ${team.memberLimit ?? 25}`, ...(team.plan === "pro" && team.planEndsAt ? [describeTeamPlan(team)] : [])].join(" · ")}>Members</SectionTitle>
       <Box flexDirection="column">
         {members.map((member) => {
           const self = member.user.id === selfUserId;
@@ -290,6 +530,13 @@ export function InvitesSection({
           </Muted>
         )}
       </Box>
+
+      {team.emailDomains?.length ? (
+        <Box flexDirection="column" gap={1}>
+          <SectionTitle detail={team.emailDomains.map((domain) => `@${domain}`).join(", ")}>Work email</SectionTitle>
+          <Muted width={width}>Anyone who signs in with a verified address there is offered a seat, with no invitation.</Muted>
+        </Box>
+      ) : null}
     </Box>
   );
 }
@@ -450,14 +697,24 @@ function TeamDraftFields({
   );
 }
 
+/** The team's morning brief as its setting holds it; `enabled` false while it is off or was never set. */
+export interface TeamBriefSetting {
+  enabled: boolean;
+  hour: number;
+  timeZone: string;
+}
+
 export function SettingsSection({
   team,
   draft,
   width,
   busy,
   dirty,
+  brief,
+  briefError,
   onChange,
   onSave,
+  onBriefChange,
   onLeave,
   onDelete,
 }: {
@@ -466,8 +723,12 @@ export function SettingsSection({
   width: number;
   busy: string | null;
   dirty: boolean;
+  /** Null until it has loaded. */
+  brief: TeamBriefSetting | null;
+  briefError: string | null;
   onChange: (draft: TeamDraft) => void;
   onSave: () => void;
+  onBriefChange: (enabled: boolean) => void;
   onLeave: () => void;
   onDelete: () => void;
 }) {
@@ -475,6 +736,14 @@ export function SettingsSection({
   const problem = draftProblem(draft);
   return (
     <Box flexDirection="column" gap={1} width={width}>
+      {team.plan === "pro" && team.planEndsAt ? (
+        <>
+          <SectionTitle detail={describeTeamPlan(team) ?? undefined}>Plan</SectionTitle>
+          <Muted width={width}>
+            Every member has Pro until that day. It does not renew and has no bill; afterwards the team is on Free and keeps what it shared.
+          </Muted>
+        </>
+      ) : null}
       {manage ? (
         <>
           <SectionTitle>Team</SectionTitle>
@@ -496,12 +765,33 @@ export function SettingsSection({
           <Box flexDirection="column">
             <Text fg={colors.textDim}>{`  Name          ${team.name}`}</Text>
             <Text fg={colors.textDim}>{`  Short name    ${team.shortName}`}</Text>
-            <Text fg={colors.textDim}>{`  Accent        `}<Text fg={teamAccentHex(team.accentColor)}>{team.accentColor}</Text></Text>
+            {/* A span, not a text in a text: the terminal draws no text inside another and showed an error for the whole section. */}
+            <Text fg={colors.textDim}>{`  Accent        `}<Span fg={teamAccentHex(team.accentColor)}>{team.accentColor}</Span></Text>
             <Text fg={colors.textDim}>{`  Invite links  ${team.allowMemberInvites ? "every member" : "owners and admins"}`}</Text>
           </Box>
           <Muted width={width}>Owners and admins change these.</Muted>
         </>
       )}
+      {manage && brief ? (
+        <>
+          <SectionTitle>Morning brief</SectionTitle>
+          <Box flexDirection="column">
+            <PaneCheckbox
+              id="brief"
+              label={`Post it in #general on weekdays at ${describeBriefTime(brief.hour, brief.timeZone)}`}
+              checked={brief.enabled}
+              width={width}
+              onChange={onBriefChange}
+            />
+            <Box paddingLeft={LABEL_WIDTH + 1}>
+              <Muted width={Math.max(8, width - LABEL_WIDTH - 1)}>
+                Deals, IPOs, 13F filings and earnings calls since the last one, with the news on the team's lists and private names. Nothing is posted on a quiet day.
+              </Muted>
+            </Box>
+            <FormError text={briefError} width={width} />
+          </Box>
+        </>
+      ) : null}
       <Box height={1} />
       {(() => {
         const isOwner = team.role === "owner";

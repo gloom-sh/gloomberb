@@ -14,7 +14,7 @@ import { openTeamPane, type TeamPaneSection } from "../../../../team/pane-reques
 import { teamStore } from "../../../../team/store";
 import { errorMessage } from "../../../../utils/errors";
 
-const TEAM_SUBCOMMAND = /^(invite|new|settings|members|channels|leave|focus|chat)\b\s*(.*)$/i;
+const TEAM_SUBCOMMAND = /^(invite|new|feed|names|settings|members|channels|leave|focus|chat)\b\s*(.*)$/i;
 
 function requireSignIn(ctx: GloomPluginContext): boolean {
   if (apiClient.isVerified()) return true;
@@ -119,7 +119,7 @@ function buildTeamCommandResults(ctx: GloomPluginContext, arg: string): CommandR
         execute: () => inviteFromCommand(ctx, team.id, linkOnly ? "link" : username),
       }));
     }
-    if (verb === "settings" || verb === "members" || verb === "channels" || verb === "leave" || verb === "chat") {
+    if (verb === "feed" || verb === "names" || verb === "settings" || verb === "members" || verb === "channels" || verb === "leave" || verb === "chat") {
       const section: TeamPaneSection = verb === "leave" ? "settings" : verb === "chat" ? "channels" : verb;
       const teams = verb === "settings"
         ? snapshot.teams.filter((team) => canManageTeam(team.role))
@@ -169,7 +169,7 @@ function buildTeamCommandResults(ctx: GloomPluginContext, arg: string): CommandR
     results.push({
       id: `team:${team.id}`,
       label: teamLabel(team),
-      detail: `${describeTeam(team)} · members, invites, channels, settings`,
+      detail: `${describeTeam(team)} · feed, members, invites, channels, names, settings`,
       category,
       right: team.shortName,
       keywords: [team.name, team.shortName, team.slug],
@@ -260,12 +260,12 @@ export function registerTeamCommands(ctx: GloomPluginContext): void {
   ctx.registerCommand({
     id: "team",
     label: "Team",
-    description: "Your teams: members, invites, channels, settings",
-    keywords: ["team", "teams", "invite", "members", "channels", "collaborate", "share"],
+    description: "Your teams: feed, members, invites, channels, private names, settings",
+    keywords: ["team", "teams", "invite", "members", "channels", "feed", "activity", "private names", "collaborate", "share"],
     category: "navigation",
     shortcut: "TEAM",
     shortcutArg: {
-      placeholder: "[team | new | invite [@user|link] | members | channels | settings | leave | focus]",
+      placeholder: "[team | new | invite [@user|link] | feed | members | channels | names | settings | leave | focus]",
       kind: "text",
       parse: (arg) => ({ query: arg.trim() }),
     },

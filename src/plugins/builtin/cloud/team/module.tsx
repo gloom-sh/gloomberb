@@ -41,8 +41,8 @@ export const teamModule: PluginModule = {
     id: TEAM_PANE_TEMPLATE_ID,
     paneId: TEAM_PANE_ID,
     label: "Team",
-    description: "Members, invites, channels, and settings for your teams",
-    keywords: ["team", "teams", "members", "invite", "collaborate"],
+    description: "The feed, members, invites, channels, private names, and settings of your teams",
+    keywords: ["team", "teams", "members", "invite", "feed", "private names", "collaborate"],
     createInstance: () => ({ placement: "floating", instanceId: "team" }),
   }],
   slots: {

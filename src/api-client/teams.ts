@@ -3,6 +3,7 @@ import type { CloudApiSocket } from "./socket";
 import type {
   ChatChannel,
   TeamAccentColor,
+  TeamActivityItem,
   TeamInviteLink,
   TeamMember,
   TeamNotification,
@@ -47,6 +48,14 @@ export class CloudTeamsApi {
     return this.options.request<{ team: TeamSummary; members: TeamMember[] }>(
       `/teams/${encodeURIComponent(teamId)}/members`,
     );
+  }
+
+  /** The team's feed, newest first: joins and what was shared. */
+  async listTeamActivity(teamId: string): Promise<TeamActivityItem[]> {
+    const body = await this.options.request<{ items: TeamActivityItem[] }>(
+      `/teams/${encodeURIComponent(teamId)}/activity`,
+    );
+    return body.items;
   }
 
   async inviteTeamMemberByUsername(

@@ -1,8 +1,10 @@
 import type {
   TeamAccentColor,
+  TeamActivityItem,
   TeamMember,
   TeamSummary,
 } from "../../../../api-client";
+import { teamCollectionLocalId } from "../../../../team/collections";
 import {
   TEAM_ACCENT_COLORS,
   canInviteToTeam,
@@ -13,12 +15,52 @@ import {
 } from "../../../../team/model";
 import type { TeamPaneSection } from "../../../../team/pane-request";
 
+/** In the order the number keys pick them: 1 is the feed, where the pane opens. */
 export const TEAM_PANE_SECTIONS: readonly { value: TeamPaneSection; label: string }[] = [
+  { value: "feed", label: "Feed" },
   { value: "members", label: "Members" },
   { value: "invites", label: "Invites" },
   { value: "channels", label: "Channels" },
+  { value: "names", label: "Names" },
   { value: "settings", label: "Settings" },
 ];
+
+/**
+ * Where a line of the feed leads: another section of this pane, a pane on the
+ * thing itself, or nowhere for what has no pane of its own (a ticker note
+ * lives on its ticker, a layout and a view in their own menus) and for a
+ * join, which says all there is.
+ */
+export type TeamActivityTarget =
+  | { kind: "section"; section: TeamPaneSection }
+  | { kind: "pane"; templateId: string; arg?: string }
+  | { kind: "thesis"; thesisId: string };
+
+export function teamActivityTarget(teamId: string, item: TeamActivityItem): TeamActivityTarget | null {
+  switch (item.kind) {
+    case "name.saved":
+      return { kind: "section", section: "names" };
+    case "list.created":
+    case "list.added":
+      return item.ref ? { kind: "pane", templateId: "new-collection-pane", arg: teamCollectionLocalId(teamId, item.ref) } : null;
+    case "note.written":
+      return item.detail === "quick" ? { kind: "pane", templateId: "new-quick-notes-pane" } : null;
+    case "thesis.written":
+      return item.ref ? { kind: "thesis", thesisId: item.ref } : null;
+    default:
+      return null;
+  }
+}
+
+/** The feed line a control of the ring belongs to: one id per line, by its place. */
+export function feedFieldId(index: number): string {
+  return `open-feed:${index}`;
+}
+
+/** When the team's morning brief is posted, as its setting says it: "08:00 Asia/Hong_Kong". */
+export function describeBriefTime(hour: number, timeZone: string): string {
+  return `${String(hour).padStart(2, "0")}:00 ${timeZone.replace(/_/g, " ")}`;
+}
 
 /** The create form and the settings form share one draft shape. */
 export interface TeamDraft {
@@ -102,6 +144,12 @@ export function sectionFieldIds(input: {
   channelIds: readonly string[];
   selfUserId: string | null;
   receivedInvitationIds?: readonly string[];
+  /** The feed lines that lead somewhere, by their place in the feed. */
+  feedTargets?: readonly number[];
+  /** The private names listed, by key, each with whether it has comps. */
+  names?: readonly { key: string; comps: boolean }[];
+  /** True while the names form is changing a name rather than adding one. */
+  editingName?: boolean;
 }): string[] {
   const banners = (input.receivedInvitationIds ?? []).flatMap((id) => [`accept:${id}`, `decline:${id}`]);
   return [...banners, ...sectionControlIds(input)];
@@ -114,6 +162,20 @@ function sectionControlIds(input: Parameters<typeof sectionFieldIds>[0]): string
   }
   if (!team) return [];
   const manage = canManageTeam(team.role);
+  if (section === "feed") {
+    return (input.feedTargets ?? []).map(feedFieldId);
+  }
+  if (section === "names") {
+    const ids: string[] = [];
+    for (const name of input.names ?? []) {
+      ids.push(`search-name:${name.key}`);
+      if (name.comps) ids.push(`comps-name:${name.key}`);
+      ids.push(`edit-name:${name.key}`, `remove-name:${name.key}`);
+    }
+    ids.push("name-name", "name-aliases", "name-comps", "name-save");
+    if (input.editingName) ids.push("name-cancel");
+    return ids;
+  }
   if (section === "members") {
     if (!manage) return [];
     return input.members.flatMap((member) =>
@@ -143,12 +205,12 @@ function sectionControlIds(input: Parameters<typeof sectionFieldIds>[0]): string
   }
   // settings
   const ids: string[] = [];
-  if (manage) ids.push("name", "shortName", "accent", "allowMemberInvites", "save");
+  if (manage) ids.push("name", "shortName", "accent", "allowMemberInvites", "save", "brief");
   ids.push(team.role === "owner" ? "delete" : "leave");
   return ids;
 }
 
-const TEXT_FIELD_IDS = new Set(["name", "shortName", "invite-username", "channel-name"]);
+const TEXT_FIELD_IDS = new Set(["name", "shortName", "invite-username", "channel-name", "name-name", "name-aliases", "name-comps"]);
 
 /** A text input takes every typed letter while it holds the ring. */
 export function isTextFieldId(id: string | null): boolean {
