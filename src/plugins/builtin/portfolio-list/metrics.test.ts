@@ -4,7 +4,7 @@ import { createDefaultConfig, type ColumnConfig } from "../../../types/config";
 import type { Quote, TickerFinancials } from "../../../types/financials";
 import type { TickerRecord } from "../../../types/ticker";
 import { blendHex, colors } from "../../../theme/colors";
-import { buildPortfolioSummaryNotices, buildPortfolioSummarySegments } from "./summary";
+import { buildPortfolioSummaryNotices, buildPortfolioSummarySegments, summaryRowCells } from "./summary";
 import { adoptHeldPortfolioCurrencies } from "../../../portfolio/mutations";
 import {
   calculatePortfolioSummaryTotals,
@@ -812,6 +812,16 @@ describe("watchlist and portfolio LAST, CHG and CHG% around the close", () => {
     expect(watchlist.watchlistCount).toBe(3);
     expect(watchlist.avgWatchlistChange).toBeCloseTo(column.reduce((sum, value) => sum + value, 0) / column.length, 8);
     expect(watchlist.avgWatchlistChange).toBeCloseTo((-4.1945 + 2 + 0.43) / 3, 3);
+
+    // One cell too narrow, the row read "Avg Day -0.51%vs Tue 1 Dec close": the blank before the basis sat inside the
+    // part that gives way and went first. Every blank is a cell of its own that keeps its width; only the basis gives.
+    const cells = summaryRowCells(buildPortfolioSummarySegments({ totals: watchlist, accountState: null, isPortfolioTab: false }));
+    const texts = cells.flatMap((cell) => cell.kind === "text" ? [cell] : []);
+    expect(texts.map((cell) => cell.part.text).join("|")).toMatch(/^Avg Day\|-0\.59%\|vs /);
+    expect(texts.map((cell) => cell.gives)).toEqual(texts.map((cell) => cell.part.tone === "muted"));
+    expect(texts.some((cell) => cell.gives)).toBe(true);
+    expect(texts.filter((cell) => cell.part.text !== cell.part.text.trim())).toEqual([]);
+    expect(cells.map((cell) => cell.kind === "gap" ? cell.width : "text")).toEqual(["text", 1, "text", 1, "text"]);
 
     // Portfolio DAY keeps the live print against the previous close.
     const held = createTicker({ positions: [{ portfolio: "main", shares: 10, avgCost: 100, broker: "manual" }] });
