@@ -26,6 +26,12 @@ export interface TeamSummary {
   createdAt: string;
   role: TeamRole;
   memberCount: number;
+  /** `pro` while the team's plan covers every member. */
+  plan?: "free" | "pro";
+  /** When a plan given for a time ends; null or absent for one that runs on. */
+  planEndsAt?: string | null;
+  /** Email domains whose verified accounts are offered the team. */
+  emailDomains?: string[];
 }
 
 export interface TeamMember {
@@ -68,6 +74,8 @@ export interface TeamReceivedInvitation {
     memberCount: number;
   };
   inviter: TeamUser;
+  /** Set when nobody sent it: the person's work email is on the team's domain. */
+  via?: "email-domain";
 }
 
 /** An invitation a team sent; the invitee is null for addresses without an account. */
@@ -79,6 +87,32 @@ export interface TeamSentInvitation {
   createdAt: string;
   inviter: TeamUser;
   invitee: TeamUser | null;
+}
+
+export type TeamActivityKind =
+  | "member.joined"
+  | "list.created"
+  | "list.added"
+  | "note.written"
+  | "thesis.written"
+  | "layout.published"
+  | "view.saved"
+  | "name.saved";
+
+/** One line of a team's feed: who did what to which shared thing, and when. */
+export interface TeamActivityItem {
+  kind: TeamActivityKind;
+  at: string;
+  actor: TeamUser | null;
+  /** The list, note, thesis, layout, view or name; null for a join. */
+  title: string | null;
+  /** The id to open it by. */
+  ref: string | null;
+  /** `watchlist` or `portfolio` for a list, `ticker` or `quick` for a note, the revision of a layout. */
+  detail: string | null;
+  /** For `list.added`: the first symbols added, and how many in all. */
+  symbols: string[];
+  count: number;
 }
 
 export interface TeamUpdatedEvent {
@@ -113,6 +147,8 @@ type TeamNotificationData =
       invitationId: string;
       expiresAt: string;
       inviter: TeamActor;
+      /** Set when nobody sent it: the person's work email is on the team's domain. */
+      via?: "email-domain";
     }
   | { kind: "team-joined"; team: TeamNotificationTeam; member: TeamActor }
   | {
