@@ -42,6 +42,7 @@ import {
 } from "../../../remote/semantic-tree";
 import type { RemoteUiNodeSnapshot } from "../../../remote/types";
 import { PaneShotFrame } from "./cli-pane-shot-frame";
+import { CaptureChartRowsContext } from "../../../components/layout/pane/capture-status";
 import { PaneContent } from "../../../components/layout/pane/content";
 import { getPaneDisplayTitle } from "../../../components/layout/pane/title";
 import { findPaneInstance } from "../../../types/config";
@@ -89,6 +90,8 @@ declare global {
     __GLOOM_CLI_SHOT_SEMANTIC_UI__?: RemoteUiNodeSnapshot[];
     /** Redraws the pane this many cells tall and waits for it to settle again: a capture growing to fit its rows. */
     __GLOOM_CLI_SHOT_RESIZE__?: (heightCells: number) => void;
+    /** Draws each named chart in that many rows: the ones a capture of a set height would cut. */
+    __GLOOM_CLI_SHOT_FIT_CHARTS__?: (rowsByChart: Record<string, number>) => void;
   }
 }
 
@@ -540,6 +543,8 @@ function CaptureShotSemanticUi() {
   return null;
 }
 
+const NO_CHART_ROWS: ReadonlyMap<string, number> = new Map();
+
 function ShotPane({ payload, registry }: { payload: DesktopPaneShotPayload; registry: PluginRegistry }) {
   const instance = payload.config.layout.instances.find((entry) => entry.instanceId === payload.paneId);
   if (!instance) throw new Error(`Pane instance ${payload.paneId} is missing from the screenshot layout.`);
@@ -560,31 +565,44 @@ function ShotPane({ payload, registry }: { payload: DesktopPaneShotPayload; regi
   const title = liveTitle ?? getPaneDisplayTitle(titleState, instance, pane, registry.panes);
   const width = payload.widthCells;
   const [height, setHeight] = useState(payload.heightCells);
+  const [chartRows, setChartRows] = useState<ReadonlyMap<string, number>>(NO_CHART_ROWS);
   useEffect(() => {
     let cancelReadiness: (() => void) | null = null;
-    window.__GLOOM_CLI_SHOT_RESIZE__ = (heightCells) => {
+    const settleAgain = () => {
       window.__GLOOM_CLI_SHOT_READY__ = false;
-      setHeight(heightCells);
       cancelReadiness?.();
       cancelReadiness = waitForShotReadiness();
+    };
+    window.__GLOOM_CLI_SHOT_RESIZE__ = (heightCells) => {
+      settleAgain();
+      setHeight(heightCells);
+    };
+    window.__GLOOM_CLI_SHOT_FIT_CHARTS__ = (rowsByChart) => {
+      settleAgain();
+      setChartRows(new Map(Object.entries(rowsByChart)));
     };
     return () => {
       cancelReadiness?.();
       delete window.__GLOOM_CLI_SHOT_RESIZE__;
+      delete window.__GLOOM_CLI_SHOT_FIT_CHARTS__;
     };
   }, []);
   // PORT keeps what its basket covers, so a capture never reads as the whole account.
   return (
     <PaneShotFrame paneId={instance.instanceId} title={title} width={width} height={height} statusLine={payload.statusLine === true} preserveStatus={["time-sales", "gpu", "hiring", "apps", "catalysts", "litigation", "perps", "members", "analytics"].includes(pane.id)}>
-      {(bodyFrame) => <PaneContent
-        component={pane.component}
-        paneId={instance.instanceId}
-        paneType={instance.paneId}
-        title={title}
-        focused
-        width={bodyFrame.width ?? 1}
-        height={bodyFrame.height ?? 1}
-      />}
+      {(bodyFrame) => (
+        <CaptureChartRowsContext.Provider value={chartRows}>
+          <PaneContent
+            component={pane.component}
+            paneId={instance.instanceId}
+            paneType={instance.paneId}
+            title={title}
+            focused
+            width={bodyFrame.width ?? 1}
+            height={bodyFrame.height ?? 1}
+          />
+        </CaptureChartRowsContext.Provider>
+      )}
     </PaneShotFrame>
   );
 }

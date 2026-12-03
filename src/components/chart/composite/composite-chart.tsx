@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useMemo,
@@ -10,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { useCompositeChartKeyboard } from "./use-composite-chart-keyboard";
+import { CaptureChartRowsContext } from "../../layout/pane/capture-status";
 import { useCompositeViewport } from "./use-composite-viewport";
 import { CompositePanelSurface } from "./panel-surface";
 import { MINIMUM_AXIS_LABEL_WIDTH, compositeAxisLabelWidth } from "./panel-labels";
@@ -299,7 +301,11 @@ function ThemedCompositeChart({
   const ownsCursor = cursorDate === undefined || restingCursor;
   const ownerCursorTimestamp = finiteTimestampOrNull(cursorDate);
   const totalWidth = Math.max(1, Math.floor(width));
-  const totalHeight = Math.max(1, Math.floor(height));
+  // A capture that cannot grow draws a chart its body's bottom edge cuts in the rows above the edge.
+  const captureChartRows = useContext(CaptureChartRowsContext);
+  const captureChartId = useId();
+  const captureRows = captureChartRows?.get(captureChartId);
+  const totalHeight = Math.max(1, Math.floor(captureRows === undefined ? height : Math.min(height, captureRows)));
   const seriesIdentityRef = useRef<ResolvedSeries[]>([]);
   const stableSeries = reuseResolvedSeriesList(seriesIdentityRef.current, series);
   seriesIdentityRef.current = stableSeries;
@@ -1011,6 +1017,7 @@ function ThemedCompositeChart({
         height={totalHeight}
         overflow="hidden"
         data-gloom-role="composite-chart"
+        data-gloom-capture-chart={captureChartRows ? captureChartId : undefined}
       >
         {legendRows > 0 && legendAccessory ? (
           <CompositeLegend
@@ -1127,6 +1134,7 @@ function ThemedCompositeChart({
       // The tool overlay anchors here; without it the desktop pins it to the page.
       position="relative"
       data-gloom-role="composite-chart"
+      data-gloom-capture-chart={captureChartRows ? captureChartId : undefined}
       // Where the view and the loaded bars start and end, in epoch ms, for checks that move it.
       data-gloom-view={effectiveViewport ? `${effectiveViewport.start.getTime()}:${effectiveViewport.end.getTime()}` : undefined}
       data-gloom-data={navigationFrame ? `${navigationFrame.dataStart}:${navigationFrame.dataEnd}` : undefined}

@@ -7,6 +7,7 @@ import {
   parsePaneFunctionArgs,
 } from "./options";
 import { shotSizeWarnings } from "./screenshot-payload";
+import { chartRowsAboveEdge, MIN_CAPTURE_CHART_ROWS } from "../scroll-truncation";
 
 describe("pane function CLI args", () => {
   test("inline options do not consume the next positional instrument", () => {
@@ -55,6 +56,19 @@ describe("pane function CLI args", () => {
     ]);
     expect(shotSizeWarnings(parsePaneFunctionArgs(["GC", "--width", "1280"]).clamped, { width: 1280, height: 720 })).toEqual([]);
     expect(() => parsePaneFunctionArgs(["GC", "--width", "wide"])).toThrow('--width takes a size in pixels from 720 to 2400, got "wide".');
+  });
+
+  test("a chart the bottom edge of a set-height capture cuts is drawn in the whole rows above the edge, or left out", () => {
+    // `shot DES MSFT --width 900 --height 540 --scale 1.5` lays out 20 rows of 18px: the overview's 10-row chart ran
+    // 13px past them, and the capture left it out with the whole body under it.
+    expect(chartRowsAboveEdge(180, 13, 18, MIN_CAPTURE_CHART_ROWS)).toBe(9);
+    // Six rows are a legend, four plot rows and a time axis; with fewer above the edge the chart stays out.
+    expect(chartRowsAboveEdge(180, 72, 18, MIN_CAPTURE_CHART_ROWS)).toBe(6);
+    expect(chartRowsAboveEdge(180, 74, 18, MIN_CAPTURE_CHART_ROWS)).toBeNull();
+    expect(chartRowsAboveEdge(180, 130, 18, MIN_CAPTURE_CHART_ROWS)).toBeNull();
+    // A pixel past the edge is subpixel layout, and a chart that fits is not drawn again.
+    expect(chartRowsAboveEdge(180, 0.6, 18, MIN_CAPTURE_CHART_ROWS)).toBeNull();
+    expect(chartRowsAboveEdge(180, 0, 18, MIN_CAPTURE_CHART_ROWS)).toBeNull();
   });
 
   test("a comma where --scale reads a number is refused, with the dotted number to type", () => {
