@@ -65,7 +65,7 @@ export const gpuHeadless: HeadlessPaneDefinition<"bundle"> = {
     const model = argument.trim() ? gpuFamily(argument, families) : "";
     if (model === null) throw new Error(gpuNoMatch(argument, families));
     const metadata = { asOf: board.asOf, stale: board.stale, complete: board.status === "available" && !board.access?.locked, unit: "USD/GPU-hour", access: board.access,
-      methodology: "docs/gpu-rental-prices.md#list-indexes" };
+      methodology: "https://gloom.sh/docs/gpu-rental-prices" };
     // Prices observed on providers' pages, not a feed; each board row says whether its source has gone quiet.
     const freshness = { source: "GPU cloud providers", status: "not-a-feed" as const, basis: "observed prices" };
     if (tab === "history") {

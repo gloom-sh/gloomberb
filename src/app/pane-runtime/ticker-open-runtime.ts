@@ -35,8 +35,7 @@ import {
   upsertTickerFromSearchResult,
 } from "../../tickers/search";
 import { offerTickerListings, publishTickerOpenTarget as publishOpenTarget } from "./ticker-open-target";
-import { parsePublicTickerKey, publicTickerKey } from "../../utils/exchanges";
-import { attentionActionForPane, captureAttentionAction } from "../../telemetry/attention-counts";
+import { parsePublicTickerKey } from "../../utils/exchanges";
 import { tickerHasListingSuffix } from "../../sources/listing-symbols";
 import { instrumentFromTicker } from "../../market-data/request-types";
 import { tickerInstrumentLabel } from "../../tickers/instrument-label";
@@ -409,7 +408,6 @@ export function useAppTickerOpenRuntime({
   const openPinnedTicker = useCallback(async (rawSymbol: string, options?: PinTickerOptions) => {
     // Before resolving, so a refused open adds no ticker either.
     if (refuseWhileOwnerOff(rawSymbol, options, () => { void openPinnedTicker(rawSymbol, options); })) return;
-    const recordAttention = captureAttentionAction();
     let selected = options?.instrument !== undefined && (options.instrument || options.listing)
       ? { ticker: await tickerRepository.loadTicker(rawSymbol), created: false } : null;
     // A listing the caller chose, such as one contract of an options chain,
@@ -447,10 +445,6 @@ export function useAppTickerOpenRuntime({
       }
     }
     if (!target || !placed) return;
-    const action = attentionActionForPane(options?.paneType ?? TICKER_RESEARCH_PANE_ID);
-    if (action && pluginRegistry.panes.has(options?.paneType ?? TICKER_RESEARCH_PANE_ID)) {
-      recordAttention(publicTickerKey(target.symbol, target.listing?.exchange ?? target.ticker.metadata.exchange), action);
-    }
   }, [openPaneAhead, placePinnedTickerTarget, pluginRegistry, refuseWhileOwnerOff, resolveOpenTickerTarget, settlePaneAhead, stateRef, tickerRepository]);
 
   return {

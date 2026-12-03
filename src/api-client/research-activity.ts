@@ -2,11 +2,6 @@ import { logFailure } from "../utils/log-failure";
 import { apiClient, type PaidCloudPlan } from "./index";
 import { getCurrentPluginTarget } from "../plugins/current-target";
 import type { DesktopDeepLinkBridge } from "../types/desktop-deeplink";
-import { exposeExperiment, storedExperimentAssignments } from "./web-experiments";
-import { isOneTapReason } from "./one-tap-reasons";
-import { createWallExperimentSession, type WallExperiment, type WallExperimentContext, type WallTeaserVariant } from "./wall-experiments";
-import { hasProAccess } from "./plan-rules";
-import { withDeadline } from "../utils/async-deadline";
 import { browserDoNotTrack } from "../telemetry/crash-reports-dom";
 import { currentTelemetryConfig } from "../telemetry/live-config";
 import { usageTelemetryAllowed } from "../telemetry/usage-counts";
@@ -29,15 +24,7 @@ export type ResearchActivity =
   | "onboarding_signed_in"
   | "onboarding_pro_viewed"
   | "onboarding_completed"
-  | "onboarding_skipped"
-  // Google One Tap on the hosted terminal: asked for, what Google reported, how it ended.
-  | "one_tap_prompted"
-  | "one_tap_shown"
-  | "one_tap_not_shown"
-  | "one_tap_skipped"
-  | "one_tap_dismissed"
-  | "one_tap_signed_in"
-  | "one_tap_failed";
+  | "onboarding_skipped";
 export type ResearchFeature =
   | "overview"
   | "chart"
@@ -49,9 +36,7 @@ export type ResearchFeature =
 const sent = new Set<string>();
 let anonymousId: string | undefined;
 let attribution: Record<string, string> = {};
-const wallExperiment = createWallExperimentSession();
-const signinWallExperiment = createWallExperimentSession("wall_teaser_signin");
-const WALL_VIEWS_SESSION_KEY = "gloomberb.wall-teaser.views";
+const WALL_EVENTS_SESSION_KEY = "gloomberb.wall.views";
 
 // The desktop app also keeps a copy of these two on disk (electrobun/view/view-ids.ts).
 export const ATTRIBUTION_STORAGE_KEY = "gloomberb.web.attribution";
@@ -333,27 +318,9 @@ export function observeDesktopDeepLinks(
 /** What the server stores against the account: stored touches plus the product marker. */
 function attributionPayload(): Record<string, string> | undefined {
   const target = getCurrentPluginTarget();
-  const context = wallExperimentContext();
-  const wallVariant = wallExperiment.variant(context);
-  // Keep an already-exposed visitor attributable after signup without enrolling
-  // the account or accepting a stored arm from an earlier session.
-  const signinVariant = signinWallExperiment.variant({ ...context, accountId: undefined, pro: false });
-  const base = target === "web"
-    ? { product: "gloomberb", ...attribution, ...webExperimentAttribution() }
-    : target === "desktop" && Object.keys(attribution).length > 0
-      ? { product: "gloomberb", ...attribution }
-      : undefined;
-  // A remembered browser arm is sent with the exposure request, but joins
-  // milestones only after this session has an accepted answer. Other live
-  // experiments keep their existing attribution unchanged.
-  const experiments = (base?.experiments ?? "").split(",").filter((part) => part && !part.startsWith("wall_teaser:") && !part.startsWith("wall_teaser_signin:"));
-  if (wallVariant) experiments.push(`wall_teaser:${wallVariant}`);
-  if (signinVariant) experiments.push(`wall_teaser_signin:${signinVariant}`);
-  if (!base && experiments.length === 0) return undefined;
-  const next: Record<string, string> = { ...base };
-  delete next.experiments;
-  if (experiments.length > 0) next.experiments = experiments.join(",");
-  return next;
+  if (target === "web") return { product: "gloomberb", ...attribution };
+  if (target === "desktop" && Object.keys(attribution).length > 0) return { product: "gloomberb", ...attribution };
+  return undefined;
 }
 
 export interface ResearchActivityDetails {
@@ -364,12 +331,8 @@ export interface ResearchActivityDetails {
    * command bar), as a short id like a tab id. Never the prompt's text.
    */
   placement?: string;
-  /** Only ids describing what a teaser-arm wall rendered, never its content. */
-  teaser_kind?: "summary" | "sample" | "none";
   /** The sign-in wall action, never the button copy. */
   cta?: "login" | "signup";
-  /** A One Tap event's reason, from the fixed list in one-tap-reasons.ts; any other is dropped. */
-  reason?: string;
 }
 
 /**
@@ -381,7 +344,7 @@ export function recordResearchActivity(
   event: ResearchActivity,
   feature?: ResearchFeature,
   tab?: string,
-  { desks, placement: rawPlacement, teaser_kind, cta, reason: rawReason }: ResearchActivityDetails = {},
+  { desks, placement: rawPlacement, cta }: ResearchActivityDetails = {},
 ): void {
   if (!researchTelemetryAllowed()) return;
   const target = getCurrentPluginTarget();
@@ -392,11 +355,10 @@ export function recordResearchActivity(
   if (!user && target !== "web" && target !== "desktop") return;
   // The server refuses the whole event over a malformed id, so one is dropped instead.
   const placement = rawPlacement && ACTIVITY_ID.test(rawPlacement) ? rawPlacement : undefined;
-  const reason = event.startsWith("one_tap_") && isOneTapReason(rawReason) ? rawReason : undefined;
   if (wallEvent && !placement) return;
   if (event === "wall_cta_clicked" && cta !== "login" && cta !== "signup") return;
   const identity = user?.id ?? (wallEvent ? anonymousId : "guest");
-  const key = `${identity}:${event}:${feature ?? ""}:${tab ?? ""}:${placement ?? ""}${event === "wall_cta_clicked" ? `:${cta}` : ""}${reason ? `:${reason}` : ""}`;
+  const key = `${identity}:${event}:${feature ?? ""}:${tab ?? ""}:${placement ?? ""}${event === "wall_cta_clicked" ? `:${cta}` : ""}`;
   if (sent.has(key) || (wallEvent && wallSessionViews().has(key))) return;
   sent.add(key);
   if (event !== "workspace_opened") recordResearchActivity("workspace_opened");
@@ -411,15 +373,13 @@ export function recordResearchActivity(
       tab,
       desks,
       placement,
-      ...(event === "wall_viewed" && teaser_kind ? { teaser_kind } : {}),
       ...(event === "wall_cta_clicked" ? { cta } : {}),
-      ...(reason ? { reason } : {}),
     })
     .then(() => {
       if (!wallEvent) return;
       const views = wallSessionViews();
       views.add(key);
-      try { sessionStorage.setItem(WALL_VIEWS_SESSION_KEY, JSON.stringify([...views])); } catch { /* Intentional ignore: Native sessions retain wall views in the in-memory set. */ }
+      try { sessionStorage.setItem(WALL_EVENTS_SESSION_KEY, JSON.stringify([...views])); } catch { /* Intentional ignore: Native sessions retain wall views in the in-memory set. */ }
     })
     .catch((error) => {
       logFailure("cloud-telemetry", "Research activity request failed")(error);
@@ -452,48 +412,6 @@ export function identifyResearchUser(): void {
   }
 }
 
-/** The arms this browser was given, so each milestone carries them as `exp_<key>`. */
-function webExperimentAttribution(): { experiments?: string } {
-  if (!anonymousId) return {};
-  try {
-    const experiments = storedExperimentAssignments(localStorage);
-    return experiments ? { experiments } : {};
-  } catch {
-    // Intentional ignore: Unavailable optional storage contributes no experiment attribution.
-    return {};
-  }
-}
-
-/**
- * The arm of a web terminal experiment to show, asked for at the moment it
- * would show and counted then, in every arm; null shows nothing. Only signed-out
- * visitors on term.gloom.sh with an analytics id (no Do Not Track or Global
- * Privacy Control) and not driven by automation are asked. See web-experiments.ts.
- */
-export function exposeWebExperiment(experiment: string): Promise<string | null> {
-  if (!researchTelemetryAllowed()) return Promise.resolve(null);
-  if (getCurrentPluginTarget() !== "web") return Promise.resolve(null);
-  try {
-    return exposeExperiment(experiment, {
-      anonymousId,
-      signedIn: !!apiClient.getCurrentUser(),
-      automated: navigator.webdriver === true,
-      local: localStorage,
-      session: sessionStorage,
-      ask: ({ experiment: key, variant }) => apiClient.recordExperimentExposure({
-        eventId: crypto.randomUUID(),
-        surface: "web",
-        anonymousId,
-        attribution: attributionPayload(),
-        experiment: key,
-        variant,
-      }),
-    });
-  } catch {
-    return Promise.resolve(null);
-  }
-}
-
 /** Research milestones, attribution and exposures share the Usage off switch. */
 function researchTelemetryAllowed(): boolean {
   return usageTelemetryAllowed(currentTelemetryConfig(undefined)) && !browserDoNotTrack();
@@ -503,55 +421,12 @@ function wallPrivacyBlocked(): boolean {
   return !researchTelemetryAllowed() || (typeof navigator !== "undefined" && navigator.webdriver === true);
 }
 
-function wallExperimentContext(): WallExperimentContext {
-  const user = apiClient.getCurrentUser();
-  const surface = getCurrentPluginTarget();
-  let local: StorageLike | undefined;
-  let session: StorageLike | undefined;
-  try {
-    if (surface === "web") local = localStorage;
-    if (surface === "web" || surface === "desktop") session = sessionStorage;
-  } catch { /* Intentional ignore: Native and private sessions keep experiment answers in memory. */ }
-  return {
-    surface,
-    accountId: user?.id,
-    pro: hasProAccess(user),
-    anonymousId,
-    optedOut: wallPrivacyBlocked(),
-    automated: typeof navigator !== "undefined" && navigator.webdriver === true,
-    local,
-    session,
-  };
-}
-
 function wallSessionViews(): Set<string> {
   try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(WALL_VIEWS_SESSION_KEY) ?? "[]");
+    const saved: unknown = JSON.parse(sessionStorage.getItem(WALL_EVENTS_SESSION_KEY) ?? "[]");
     if (Array.isArray(saved)) return new Set(saved.filter((value): value is string => typeof value === "string"));
   } catch { /* Intentional ignore: Native sessions retain wall views in the in-memory set. */ }
   return new Set();
-}
-
-/** A wall's first render asks once per eligible account or web visitor per session. */
-export function exposeWallTeaser(experiment: WallExperiment = "wall_teaser"): Promise<WallTeaserVariant | null> {
-  const context = wallExperimentContext();
-  const session = experiment === "wall_teaser_signin" ? signinWallExperiment : wallExperiment;
-  return session.expose(context, (variant) => {
-    const controller = new AbortController();
-    return withDeadline(apiClient.recordExperimentExposure({
-      eventId: crypto.randomUUID(),
-      surface: context.surface,
-      anonymousId: context.surface === "web" ? anonymousId : undefined,
-      attribution: attributionPayload(),
-      experiment,
-      variant,
-    }, controller.signal), 3_000, "Wall experiment request timed out", (error) => controller.abort(error));
-  });
-}
-
-/** Records the visible wall once per placement, including visitors outside the experiment. */
-export function recordWallViewed(placement: string, teaserKind?: "summary" | "sample" | "none"): void {
-  recordResearchActivity("wall_viewed", undefined, undefined, { placement, teaser_kind: teaserKind });
 }
 
 /** Counts each sign-in action once per eligible placement and session. */

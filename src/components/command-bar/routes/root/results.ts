@@ -208,7 +208,7 @@ const CONFIG_QUERY_WORDS = new Set(["config", "configuration", "preferences", "p
 const APP_SETTING_COMMAND_IDS = [
   "theme", "language", "header-market", "release-channel", "cycle-chart-renderer", "toggle-value-flashing", "toggle-since-last-visit",
   "toggle-status-bar", "toggle-presentation-mode", "font-size-increase", "font-size-decrease", "toggle-crash-reports",
-  "toggle-usage-counts", "toggle-attention-counts", "check-for-updates",
+  "toggle-usage-counts", "check-for-updates",
 ];
 
 /**

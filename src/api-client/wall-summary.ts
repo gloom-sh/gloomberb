@@ -1,4 +1,3 @@
-import { logFailure } from "../utils/log-failure";
 import { withDeadline } from "../utils/async-deadline";
 import { canonicalExchange } from "../utils/exchanges";
 import { CloudApiRequestTransport } from "./request";
@@ -47,14 +46,4 @@ export async function readWallSummary(wall: string, symbol: string, exchange?: s
     signal: controller.signal,
   }), 3_000, "Wall summary request timed out", (error) => controller.abort(error));
   return parseWallSummary(result);
-}
-
-/** The same for a wall's preview, which a failed request costs nothing: missing routes and empty summaries fall back to the frozen sample. */
-export async function getWallSummary(wall: string, symbol: string, exchange?: string): Promise<WallSummary | null> {
-  try {
-    return await readWallSummary(wall, symbol, exchange);
-  } catch (error) {
-    logFailure("cloud-wall-summary", "Wall summary request failed")(error);
-    return null;
-  }
 }

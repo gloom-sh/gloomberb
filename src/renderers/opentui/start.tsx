@@ -31,7 +31,7 @@ import { startRemoteControlServer, type RemoteControlServer } from "../../remote
 import { createAppServices } from "../../core/app-services";
 import { flushPendingPersistence } from "../../state/persist-scheduler";
 import { loadOfficialPluginIds } from "../../plugins/marketplace/feed";
-import { flushCrashReports, installCrashReporter, telemetryOptedOut } from "../../telemetry/crash-reports";
+import { flushCrashReports, installCrashReporter } from "../../telemetry/crash-reports";
 import {
   CRASH_REPORT_EXIT_FLUSH_MS,
   createNodeCrashReporterHost,
@@ -48,7 +48,6 @@ import { setStallClocks, setStallSink } from "../../utils/main-thread-stall";
 import { createNodeUpdateFailureHost } from "../../telemetry/update-failures-node";
 import { terminalInstallKind } from "../../updater";
 import { flushUsageCounts, installUsageCounter, usageCountsEnabled } from "../../telemetry/usage-counts";
-import { installAttentionCounter } from "../../telemetry/attention-counts";
 import { starPromptEnvironmentAllows } from "../../app/star-prompt/model";
 import { allowStarPrompt } from "../../app/star-prompt/runtime";
 import { logFailure } from "../../utils/log-failure";
@@ -146,10 +145,6 @@ export async function startOpenTuiApp({ externalPlugins, cliLaunchRequest }: Sta
       getInstallId: () => readOrCreateInstallId(config.dataDir),
       officialPluginIds: loadOfficialPluginIds,
     });
-    const stopAttention = installAttentionCounter({
-      allowed: () => !telemetryOptedOut(process.env),
-      launchConfig: () => config,
-    });
     allowStarPrompt(starPromptEnvironmentAllows({
       env: process.env,
       stdinIsTTY: process.stdin.isTTY,
@@ -157,7 +152,6 @@ export async function startOpenTuiApp({ externalPlugins, cliLaunchRequest }: Sta
     }));
     host = await measurePerfAsync("startup.opentui.create-host", () => createOpenTuiHost());
     const renderer = host.renderer;
-    renderer.once("destroy", stopAttention);
     // The renderer already listens for uncaught errors and keeps the process
     // running; these listeners live exactly as long as it does, so nothing
     // changes about when the process exits.

@@ -15,8 +15,6 @@ import {
 } from "../../../cli/symbol-rows";
 import type { DataProvider } from "../../../types/data-provider";
 import { AmbiguousContractError, AmbiguousTickerError } from "../../../tickers/search";
-import { captureAttentionAction } from "../../../telemetry/attention-counts";
-import { publicTickerKey } from "../../../utils/exchanges";
 import {
   getCollectionTargetOptions,
   resolvePreferredCollectionTarget,
@@ -454,7 +452,6 @@ export async function addPastedListToWatchlist(options: {
   const watchlistName = state.config.watchlists.find((entry) => entry.id === targetId)?.name ?? targetId;
   if (symbols.length > SLOW_LIST) notify(`Adding ${symbols.length} tickers to "${watchlistName}"...`, { type: "info" });
 
-  const recordAttention = captureAttentionAction();
   const before = new Map(deps.getState().tickers);
   const { rows } = await addSymbolList({
     list: read,
@@ -471,9 +468,6 @@ export async function addPastedListToWatchlist(options: {
       for (const ticker of saved) {
         const previous = before.get(ticker.metadata.ticker);
         if (!previous) deps.pluginRegistry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
-        if (ticker.metadata.watchlists.includes(targetId) && !previous?.metadata.watchlists.includes(targetId)) {
-          recordAttention(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), "watchlist_add");
-        }
       }
     },
   });

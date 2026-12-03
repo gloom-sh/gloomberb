@@ -10,7 +10,6 @@ import { Button, Notice, loadingText } from "../../../../components";
 import { colors } from "../../../../theme/colors";
 import { Box, Span, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { NATIVE_CLIP_STYLE } from "../../../../components/ui/clip-style";
-import { WallTeaser } from "../../shared/wall-teaser";
 import {
   canInviteToTeam,
   canManageTeam,
@@ -890,10 +889,5 @@ export function CreateTeamForm({
       </Box>
     </Box>
   );
-  // Preserve room for the editable name, short name, accent and Upgrade action.
-  return hasPro ? form : (
-    <WallTeaser placement="team" width={width} height={Math.max(0, height - 10)}>
-      {form}
-    </WallTeaser>
-  );
+  return form;
 }

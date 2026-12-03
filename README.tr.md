@@ -65,7 +65,7 @@ Terminalde `gloom quote AAPL` komutu AAPL fiyatını gösterir; betiklerde kulla
 
 ## Veri ve gizlilik
 
-Ücretsiz piyasa verileri gecikmelidir: fiyatlar 15 dakika, haberler 12 saat. Pro sürümü gerçek zamanlı veri ekler. Piyasa verileri ve Ask Gloom, açık kaynak olmayan barındırılan bir hizmet olan [Gloom Cloud](https://gloom.sh/cloud) üzerinden sağlanır; uygulamanın kendisi MIT lisanslıdır. Bkz. [neler açık kaynak, neler değil](docs/open-source.md).
+Ücretsiz piyasa verileri gecikmelidir: fiyatlar 15 dakika, haberler 12 saat. Plus ve Pro gerçek zamanlı veri ekler. Piyasa verileri ve Ask Gloom, açık kaynak olmayan barındırılan bir hizmet olan [Gloom Cloud](https://gloom.sh/cloud) üzerinden sağlanır; uygulamanın kendisi MIT lisanslıdır. Bkz. [neler açık kaynak, neler değil](docs/open-source.md).
 
 Çökme raporları ve kullanım sayımları kapatılabilir: [neler gönderilir](docs/telemetry.md).
 

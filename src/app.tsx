@@ -79,7 +79,6 @@ import { AppLocaleConfigObserver } from "./app/language-observer";
 import { isPaneShareHandoff } from "./shares/location";
 import { apiClient } from "./api-client";
 import { reportTelemetryConfig } from "./telemetry/live-config";
-import { AttentionCountsNotice } from "./app/attention-notice";
 import { useSinceLastVisit } from "./app/since-last-visit/use-since-last-visit";
 import { SinceLastVisitStrip } from "./app/since-last-visit/strip";
 import { useProWelcome } from "./app/pro-welcome/use-pro-welcome";
@@ -609,7 +608,6 @@ function AppInner({
             <StatusBar />
           </TransientLayoutProvider>
           {!onboardingActive ? <CompanyPickerHost pluginRegistry={pluginRegistry} /> : null}
-          {initialized && !onboardingActive && !signInGateActive ? <AttentionCountsNotice notify={notifyRequest} /> : null}
           {initialized && !onboardingActive && !signInGateActive ? <HeardFromQuestionHost /> : null}
           <TerminalRelayHost device={remoteControlAdapter?.terminalDevice} />
           {onboardingActive && onOnboardingComplete ? (

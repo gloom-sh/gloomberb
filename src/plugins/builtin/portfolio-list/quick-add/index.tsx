@@ -17,8 +17,7 @@ import { formatMarketPrice, quoteFormatOptions } from "../../../../market-data/m
 import { listingChoiceQuery, upsertTickerFromSearchResult } from "../../../../tickers/search";
 import type { TickerRecord } from "../../../../types/ticker";
 import { addTickerToPortfolio, addTickerToWatchlist } from "../../../../portfolio/mutations";
-import { captureAttentionAction } from "../../../../telemetry/attention-counts";
-import { displayTickerKey, publicTickerKey } from "../../../../utils/exchanges";
+import { displayTickerKey } from "../../../../utils/exchanges";
 import { tickerChangeLine } from "../../../../tickers/ticker-changes";
 import { logFailure } from "../../../../utils/log-failure";
 import { addSymbolList, describeListAdd, refuseTypedChoice, withSavedTickers } from "../../../../components/command-bar/commands/collection-list";
@@ -363,7 +362,6 @@ export function QuickAddTickerInput({
   /** Adds one checked symbol; null when the collection already had it. */
   const addReady = useCallback(async (
     ready: Extract<QuickAddValidation, { status: "ready" | "duplicate" }>,
-    recordAttention: ReturnType<typeof captureAttentionAction>,
   ): Promise<{ symbol: string; note: string | null } | null> => {
     const registry = getSharedRegistry();
     if (!registry) throw new Error("Ticker lookup unavailable.");
@@ -384,9 +382,6 @@ export function QuickAddTickerInput({
 
     await registry.tickerRepository.saveTicker(result.ticker);
     dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
-    if (collectionKind === "watchlist") {
-      recordAttention(publicTickerKey(result.ticker.metadata.ticker, result.ticker.metadata.exchange), "watchlist_add");
-    }
     if (created) {
       registry.events.emit("ticker:added", {
         symbol: result.ticker.metadata.ticker,
@@ -404,7 +399,6 @@ export function QuickAddTickerInput({
    */
   const submitList = useCallback(async (
     list: Extract<QuickAddValidation, { status: "list" }>,
-    recordAttention: ReturnType<typeof captureAttentionAction>,
   ) => {
     const registry = getSharedRegistry();
     const lookups = listLookups();
@@ -421,9 +415,6 @@ export function QuickAddTickerInput({
         for (const ticker of saved) {
           const previous = before.get(ticker.metadata.ticker);
           if (!previous) registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
-          if (collectionKind === "watchlist" && ticker.metadata.watchlists.includes(collectionId) && !previous?.metadata.watchlists.includes(collectionId)) {
-            recordAttention(publicTickerKey(ticker.metadata.ticker, ticker.metadata.exchange), "watchlist_add");
-          }
         }
       },
     });
@@ -442,8 +433,6 @@ export function QuickAddTickerInput({
 
   const dialog = useDialog();
   const submitInput = useCallback(async (submittedValue?: string) => {
-    // Before any lookup: consent to count the add cannot be given after it.
-    const recordAttention = captureAttentionAction();
     const value = submittedValue ?? inputValue;
     const query = normalizeQuickAddQuery(value);
     if (!query || submitting) return;
@@ -461,7 +450,7 @@ export function QuickAddTickerInput({
         ? validation
         : await validateInput(value);
       if (currentValidation.status === "list") {
-        await submitList(currentValidation, recordAttention);
+        await submitList(currentValidation);
         return;
       }
       if (currentValidation.status === "choose") {
@@ -512,7 +501,7 @@ export function QuickAddTickerInput({
       const choice = await refuseTypedChoice(currentValidation.query, { tickerRepository: registry.tickerRepository, dataProvider: registry.marketData },
         (body, options) => notify({ body, ...options }));
       if (choice.refused) return;
-      const added = await addReady(currentValidation, recordAttention);
+      const added = await addReady(currentValidation);
       if (!added) {
         notify({
           type: "info",

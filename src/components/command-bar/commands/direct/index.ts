@@ -31,7 +31,6 @@ import { parseWindowModeCommandArg } from "../../layout-items";
 import type { CommandBarRoute } from "../../workflow/types";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
 import { reportTelemetryConfig } from "../../../../telemetry/live-config";
-import { ATTENTION_OFF_MESSAGE } from "../../../../telemetry/attention-setting";
 import { NIGHTLY_CHANNEL_SUMMARY, withUpdateChannel } from "../../../../updater/channel";
 import { isPrereleaseVersion } from "../../../../utils/semver";
 import { VERSION } from "../../../../version";
@@ -392,19 +391,15 @@ export function runDirectCommandAction(options: {
       return;
     }
     case "toggle-crash-reports":
-    case "toggle-usage-counts":
-    case "toggle-attention-counts": {
-      const key = command.id === "toggle-crash-reports" ? "crashReports" : command.id === "toggle-usage-counts" ? "usage" : "attention";
-      // All three are on by default: only an explicit false is off.
+    case "toggle-usage-counts": {
+      const key = command.id === "toggle-crash-reports" ? "crashReports" : "usage";
+      // Both are on by default: only an explicit false is off.
       const enabled = state.config.telemetry?.[key] === false;
       const nextConfig = { ...state.config, telemetry: { ...state.config.telemetry, [key]: enabled } };
-      // Reported before React commits, so turning Attention Counts off drops unsent counts at once.
       reportTelemetryConfig(nextConfig.telemetry);
       dispatch({ type: "SET_CONFIG", config: nextConfig });
       persistConfig(nextConfig);
-      notify(key === "attention" && !enabled
-        ? t(ATTENTION_OFF_MESSAGE)
-        : `${t(command.label)}: ${t(enabled ? "on" : "off")}`, { type: "success" });
+      notify(`${t(command.label)}: ${t(enabled ? "on" : "off")}`, { type: "success" });
       closeAll({ revertThemePreview: false });
       return;
     }

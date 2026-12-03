@@ -8,8 +8,7 @@
 
 - Many functions open signed out, including Market Movers (`MOST`), 13F funds (`13F`), earnings (`ERN`, `EVTS`), institutional holders (`HDS`), Treasury auctions (`AUCT`), the bond tape (`TRACE`), trading halts (`HALT`), Fear & Greed (`FNG`), comment letters (`CLTR`), prediction markets (`PM`) and polls (`POLL`). Free access has rate limits, higher when signed in. The Gaps tab in Market Movers requires Pro.
 - Some panes, such as filings and insider transactions, need a free, verified Gloom Cloud account; others need Pro. Chat needs a free account and is read-only until its email is verified.
-- Free data is delayed: equity and options quotes by 15 minutes, news by 12 hours. Pro adds real-time data and more datasets.
-- Signed out, after a minute in the workspace, Chrome and Edge may offer to sign you in with Google. Picking an account signs you in, or creates a free account, and closing the prompt keeps it away for a week.
+- Free data is delayed: equity and options quotes by 15 minutes, news by 12 hours. Plus adds real-time data and Pro adds additional datasets.
 
 ## Links
 

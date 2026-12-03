@@ -555,7 +555,6 @@ describe("apiClient auth cookies", () => {
     const calls: Array<[string, unknown[]]> = [
       ["signUp", ["new@example.com", "newbie", "Newbie", "password"]],
       ["signIn", ["test@example.com", "password"]],
-      ["signInWithGoogle", ["id-token"]],
     ];
     for (const [name, args] of calls) {
       answer = Promise.withResolvers<Response>();
