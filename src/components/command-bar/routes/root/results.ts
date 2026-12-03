@@ -20,7 +20,7 @@ import { isCollectionCommand, SECURITY_DESCRIPTION_SEARCH } from "../../helpers"
 const TICKER_SHAPED_CODE = /^[A-Z]{1,5}$/;
 import { recentPaneTemplateArg } from "../../pane-templates/items";
 import { dedupeById, PASTED_LIST_CATEGORY } from "../../view-model";
-import type { ResultItem } from "../../list/model";
+import { isDefaultSelectable, type ResultItem } from "../../list/model";
 import { commandShortcutQuery, shortcutArgument, type parseRootShortcutIntent } from "./shortcuts";
 import type { CommandBarRoute } from "../../workflow/types";
 import { createRootCommandItemBuilder } from "./command-items";
@@ -502,6 +502,13 @@ export function buildRootResultModel(options: RootResultModelOptions): RootResul
   }
 
   const shortcutClaimedQuery = rootShortcutIntent.kind !== "none";
+  if (shortcutClaimedQuery && shortcutRuns && rootShortcutIntent.prefix === rootQuery.trim().toUpperCase()) {
+    const index = items.findIndex((item) => isDefaultSelectable(item) && (item.kind === "command" || item.kind === "action"));
+    const item = items[index];
+    if (item && item.shortcutQuery !== rootShortcutIntent.prefix) {
+      items[index] = { ...item, shortcutQuery: rootShortcutIntent.prefix };
+    }
+  }
   // Counted before the provider rows: they arrive whenever the network answers,
   // and an assist offer must not appear and vanish as they land.
   const matchCount = items.length;

@@ -20,15 +20,15 @@ function resultItem(id: string, label: string, right: string, kind: ResultItem["
   };
 }
 
-test.each([["FXC", "FX Cross Rates"], ["CAT", "Series Catalog"], ["GE", "P/E Across Tickers"], ["HP", "Price History"], ["BR", "Brokers"], ["G", "Chart"], ["CMP", "Compare"]])(
-  "%s runs the literal listing before its colliding function",
+test.each([["MAP", "World Map"], ["FXC", "FX Cross Rates"], ["CAT", "Series Catalog"], ["GE", "P/E Across Tickers"], ["HP", "Price History"], ["BR", "Brokers"], ["G", "Chart"], ["CMP", "Compare"]])(
+  "%s runs its exact function while keeping its colliding listings selectable",
   (symbol, label) => {
     const shortcut = { ...resultItem("function", label, "", "command"), category: "Functions", shortcutQuery: symbol };
-    const ticker = resultItem("listing", symbol, "NASDAQ", "search");
+    const ticker = symbol === "MAP" ? resultItem("listing", "MAP:MCE", "MCE", "search") : resultItem("listing", symbol, "NASDAQ", "search");
     const alias = { ...resultItem("alias", "CL=F", "NYMEX", "search"), category: "Exact Match" };
     const otherVenue = resultItem("other-venue", `${symbol}:TSX`, "TSX", "search");
     expect(orderListResults(mergeShortcutTickerResults(symbol, [alias, ticker, otherVenue], [shortcut]), { sectionOrder: "ranked" })
-      .map((row) => row.id)).toEqual(["listing", "function", "other-venue"]);
+      .map((row) => row.id)).toEqual(["function", "listing", "other-venue"]);
     expect(mergeShortcutTickerResults(symbol, [ticker], [{ ...shortcut, disabled: true }])[0]?.id).toBe("listing");
     expect(mergeShortcutTickerResults(symbol, [alias], [shortcut])).toEqual([shortcut]);
     expect(wordNamesCommand(symbol, [shortcut])).toBe(false);
