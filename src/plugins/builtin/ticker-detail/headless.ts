@@ -48,6 +48,7 @@ import {
   formatRatioValue,
   latestRunwayPeriodEnd,
   ratioCellEstimated,
+  ratioCellText,
   oldestRatioPeriodEnd,
   ratioGapText,
   ratioPeriodEnd,
@@ -676,9 +677,7 @@ async function loadRatioReport(
         date: dates[index]!.date,
         value: reportAmount(amount),
         gap: typeof amount === "number" ? null : ratioGapText(amount, row.def.format),
-        formatted: withEstimateMark(row.kind === "ratio"
-          ? formatRatioValue(row.def.format, amount)
-          : formatRatioInput(row.def.inputs[row.index]!.format, amount, row.divisor, row.def.format), estimated),
+        formatted: ratioCellText(row, cell),
         ...(estimated ? { estimated: true } : {}),
       };
     });

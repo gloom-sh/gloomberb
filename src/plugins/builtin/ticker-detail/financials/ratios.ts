@@ -9,7 +9,7 @@ import { listingEnterpriseValue } from "../../../../market-data/quotes/listing-e
 import { formatPerShareNumber } from "../../../../utils/reported-money";
 import { normalizeLookupToken } from "../../../../utils/lookup-token";
 import { hasStatementGap } from "../../../../utils/statement-gaps";
-import { isEstimatedPerShare } from "../../../../utils/estimated-per-share";
+import { isEstimatedPerShare, withEstimateMark } from "../../../../utils/estimated-per-share";
 import { statementNopat } from "./nopat";
 import { debtAndLeases, leaseBasis, leasesOutsideDebt, type LeaseBasis } from "../../../../utils/lease-liabilities";
 import { cashAndShortTermInvestments, cashFlowAfterCapex, excludesCashRunway, formatRunwayMonths, SHORT_RUNWAY_HISTORY, monthlyOperatingBurn, netProceedsAfter, QUARTER_MONTHS, reportsShortTermTotal, runwayMonths, YEAR_MONTHS, type OfferingFiling } from "../../../../utils/cash-runway";
@@ -710,6 +710,14 @@ export function evaluateRatio(def: RatioDef, period: RatioPeriod): RatioCell {
 /** Whether a ratio table cell shows an estimate: the ratio (`input` undefined) or one of its inputs. */
 export function ratioCellEstimated(cell: RatioCell | undefined, input?: number): boolean {
   return input === undefined ? cell?.estimated?.value === true : cell?.estimated?.inputs[input] === true;
+}
+
+/** A ratio table cell's text, the ratio or one of its inputs, led by ≈ when it is an estimate: the pane, its report and its capture check read this. */
+export function ratioCellText(row: RatioTableRow, cell: RatioCell): string {
+  return row.kind === "ratio"
+    ? withEstimateMark(formatRatioValue(row.def.format, cell.value), ratioCellEstimated(cell))
+    : withEstimateMark(formatRatioInput(row.def.inputs[row.index]!.format, cell.inputs[row.index]!, row.divisor, row.def.format),
+      ratioCellEstimated(cell, row.index));
 }
 
 /** The label an input row shows: the operator that joins it and a quarterly column's basis, ×4 or TTM. */

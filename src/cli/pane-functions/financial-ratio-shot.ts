@@ -11,9 +11,8 @@ import {
 import { PERIOD_END_HISTORY_RESOLUTION } from "../../plugins/builtin/ticker-detail/financials/period-end-history";
 import {
   findRatioTab,
-  formatRatioInput,
-  formatRatioValue,
   oldestRatioPeriodEnd,
+  ratioCellText,
   ratioPeriodEnd,
   ratioStatements,
   ratioTableForFinancials,
@@ -166,10 +165,7 @@ export function financialRatioRenderMismatches(
         mismatches.push(`${tab.name} column ${header} is not a captured period`);
         continue;
       }
-      const amounts = model.cells.get(row.def.id)![index]!;
-      const expected = row.kind === "ratio"
-        ? formatRatioValue(row.def.format, amounts.value)
-        : formatRatioInput(row.def.inputs[row.index]!.format, amounts.inputs[row.index]!, row.divisor, row.def.format);
+      const expected = ratioCellText(row, model.cells.get(row.def.id)![index]!);
       compared += 1;
       if (cell.text.trim() !== expected.trim()) {
         mismatches.push(`${tab.name} ${row.label} ${header} reads "${cell.text.trim()}", the captured data gives "${expected.trim()}"`);
