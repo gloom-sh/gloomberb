@@ -44,8 +44,8 @@ function paymentColumns(converted: boolean, digits: DividendAmountDigits, subUni
     ? formatConvertedAmount(value, currency, subUnit, digits) : formatDistributionAmount(value, currency, digits.get(currency));
   return [
     { key: "exDate", header: "Ex-date" },
-    { key: "amount", header: "Amount", align: "right" as const,
-      format: (value: unknown, row: Record<string, unknown>) => typeof value === "number" && typeof row.currency === "string" && row.currency
+    { key: "amount", header: "Amount", align: "right" as const, unitKey: "currency",
+      textFormat: (value: unknown, row: Record<string, unknown>) => typeof value === "number" && typeof row.currency === "string" && row.currency
         ? `${row.cashEstimate ? "estimated " : ""}${amount(value, row.currency)}` : value == null ? MISSING_VALUE : String(value) },
     // As the pane: a currency or type every row shares is no column (the amounts carry the currency).
     { key: "currency", header: "CCY", omitWhenSame: true },
@@ -60,8 +60,8 @@ const SOURCE_COLUMN = { key: "source", header: "Source",
   format: (value: unknown) => typeof value === "string" ? value : "" };
 
 /** After the amount, for a company declaring in another currency than the listing pays: what it declared, one precision down the column. */
-const declaredColumn = (digits: DividendAmountDigits) => ({ key: "declared", header: "Declared", align: "right" as const,
-  format: (value: unknown, row: Record<string, unknown>) => typeof value === "number" && typeof row.declaredCurrency === "string"
+const declaredColumn = (digits: DividendAmountDigits) => ({ key: "declared", header: "Declared", align: "right" as const, unitKey: "declaredCurrency",
+  textFormat: (value: unknown, row: Record<string, unknown>) => typeof value === "number" && typeof row.declaredCurrency === "string"
     ? formatDistributionAmount(value, row.declaredCurrency, digits.get(row.declaredCurrency)) : MISSING_VALUE });
 
 /** What a ticker's read needs: the market data, Gloom Cloud, and the listing a typed key stands for. */
@@ -187,7 +187,7 @@ function matchesType(payment: DividendPayment, type: string): boolean {
  * with `--tax-rate`, a section gives the tax-equivalent yield and the
  * muni/Treasury ratio, each saying what it was computed from.
  */
-function projectDividendYieldHeadless(
+export function projectDividendYieldHeadless(
   data: DividendData,
   args: HeadlessPaneLoadArgs,
   { bond = null, tax = null }: { bond?: FundBondFacts | null; tax?: TaxEquivalentAnalysis | null } = {},
@@ -318,7 +318,7 @@ function projectDividendYieldHeadless(
           { label: `Forward rate${trailingForwardLabel}`, value: metrics.forwardRate, ...(metrics.forwardRate != null && currency && !convertedFrom ? { unit: currency } : { formatted: cashRate(metrics.forwardRate) }),
             asOf: metrics.forwardRate == null ? null : metrics.forwardRateAsOf },
           { label: PAYOUT_LABEL, value: roundedRatio(metrics.payoutRatio), formatted: metrics.payoutNotMeaningful ? PAYOUT_NOT_MEANINGFUL : formatDividendYield(metrics.payoutRatio),
-            exportUnit: "pct", asOf: null },
+            exportUnit: "pct", asOf: metrics.payoutPeriodEnd ?? null, period: metrics.payoutPeriodEnd ?? null },
           { ...growthEntry("1Y Cash Growth", metrics.growth1Y, metrics.growth1YPayments, metrics.growth1YNotMeaningful), exportUnit: "pct", asOf: metrics.growth1Y == null ? null : lastEx },
           { ...growthEntry("3Y Cash CAGR", metrics.growth3Y, metrics.growth3YPayments, metrics.growth3YNotMeaningful), exportUnit: "pct", asOf: metrics.growth3Y == null ? null : lastEx },
           { label: "Frequency", value: metrics.paymentFrequency, asOf: null },
@@ -332,6 +332,7 @@ function projectDividendYieldHeadless(
         rows,
         // Each amount is in its own row's currency.
         rowUnitKey: "currency",
+        rowAsOfKey: "exDate",
       },
     ],
     metadata: {

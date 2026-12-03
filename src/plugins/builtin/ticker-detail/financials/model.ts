@@ -455,11 +455,11 @@ export function latestFinancialPeriodEnd(statements: readonly FinancialTableStat
     .reduce<string | undefined>((max, end) => (end && (!max || end > max) ? end : max), undefined);
 }
 
-export function financialGrowthNotice(period: FinancialPeriod, statements: readonly FinancialStatement[]): string {
-  if (period === "annual") return "Growth: YoY.";
-  return statements.some((statement) => statement.date !== "TTM" && (statementPeriodMonths(statement) ?? 3) > 3)
-    ? "Growth: QoQ; half-year growth is YoY."
-    : "Growth: QoQ.";
+export function financialGrowthBasis(statement: FinancialTableStatement, previous: FinancialStatement | undefined): "YoY" | "QoQ" | null {
+  if (!previous) return null;
+  if (statement.date === "TTM") return "YoY";
+  const days = (Date.parse(statement.date) - Date.parse(previous.date)) / 86_400_000;
+  return days >= 300 ? "YoY" : "QoQ";
 }
 
 export function financialStatementDateNotice(statements: readonly FinancialStatement[]): string {
@@ -790,6 +790,7 @@ export interface FinancialTableModel {
   period: FinancialPeriod;
   subTab: FinancialSubTab;
   statements: FinancialTableStatement[];
+  growthBases: ReturnType<typeof financialGrowthBasis>[];
   rows: FinancialTableModelRow[];
   /** Money unit word the rows share (`bn`), stated once beside the currency. */
   unit: string | undefined;
@@ -999,7 +1000,8 @@ export function buildFinancialTableModel(
     };
   });
 
-  return { period, subTab, statements, rows, unit, notInYet, trailingNotInYet };
+  const growthBases = statements.map((statement) => financialGrowthBasis(statement, previousStatementMap.get(statement.date)));
+  return { period, subTab, statements, growthBases, rows, unit, notInYet, trailingNotInYet };
 }
 
 /**

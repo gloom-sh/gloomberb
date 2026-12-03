@@ -390,6 +390,23 @@ function regularPayments(payments: readonly CashDistribution[], asOf: Date): Cas
   });
 }
 
+/** A stated rate still annualizing the prior payment, although the next regular payment has already gone ex. */
+export function updatePaidForwardRate(payments: readonly CashDistribution[], asOf: Date, perYear: number,
+  stated: { rate: number; exDate: string }): { rate: number; exDate: string } | null {
+  if (perYear !== 12 && perYear !== 4) return null;
+  const [previous, latest] = regularPayments(payments, asOf).slice(-2);
+  if (!previous || !latest) return null;
+  const ambiguous = (day: CashDistribution) => payments.some((payment) => payment.exDate.getTime() === day.exDate.getTime()
+    && !typedSpecial(payment) && Math.abs(payment.amount - day.amount) > SAME_AMOUNT_SHARE * day.amount);
+  if (ambiguous(previous) || ambiguous(latest)) return null;
+  const previousDate = previous.exDate.toISOString().slice(0, 10);
+  const exDate = latest.exDate.toISOString().slice(0, 10);
+  if (stated.exDate !== previousDate && stated.exDate !== exDate) return null;
+  if (atSourcePrecision(stated.rate) !== atSourcePrecision(previous.amount * perYear)) return null;
+  const rate = atSourcePrecision(latest.amount * perYear);
+  return rate !== atSourcePrecision(stated.rate) ? { rate, exDate } : null;
+}
+
 /** No payment of `amounts` over 1.5 times another: one level. */
 function evenAmounts(amounts: readonly number[]): boolean {
   return Math.max(...amounts) <= UNEVEN_PAYMENT_RATIO * Math.min(...amounts);

@@ -54,10 +54,10 @@ export const PERIOD_END_NAME_CELL: DataTableCell = { text: "Period end", color: 
  * edge on the desktop and the web and in the last column (`flush`), and a
  * cell short of it elsewhere, so the day is drawn the same way.
  */
-export function periodEndCell(end: string | undefined, width: number, flush: boolean, filingUrl?: string): DataTableCell {
+export function periodEndCell(end: string | undefined, width: number, flush: boolean, filingUrl?: string, growthBasis?: string | null): DataTableCell {
   if (!end) return { text: "" };
   const shown = formatDay(end);
-  const day = financialPeriodHeaderLabel(shown, width);
+  const day = financialPeriodHeaderLabel(growthBasis ? `${shown} · ${growthBasis}` : shown, width);
   const padded = flush ? day : `${day} `;
   const start = day.indexOf(shown);
   return {

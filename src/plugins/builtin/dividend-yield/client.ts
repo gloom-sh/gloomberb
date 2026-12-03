@@ -4,7 +4,7 @@ import type { ConnectionHealthRegistry } from "../../../core/connection-health";
 import type { DividendMetrics, DividendPayment, GrowthPayments } from "./types";
 import { resolveCurrencyUnit } from "../../../utils/currency-units";
 import { calendarMonthsBefore } from "../../../utils/calendar-date";
-import { cashDistribution, combinedPaymentTimes, dividendReferencePrice, dividendYieldAt, inferCadence, statedCadence, trailingCashAt, trailingDividendRate, trailingPayments as countedTrailingPayments, trailingPaymentShortfall, trailingSpecialCash, unevenRegularPayments, type DistributionCadence } from "../../../utils/trailing-dividend";
+import { cashDistribution, combinedPaymentTimes, dividendReferencePrice, dividendYieldAt, inferCadence, statedCadence, trailingCashAt, trailingDividendRate, trailingPayments as countedTrailingPayments, trailingPaymentShortfall, trailingSpecialCash, unevenRegularPayments, updatePaidForwardRate, type DistributionCadence } from "../../../utils/trailing-dividend";
 import { dividendQuotePriceMetadata } from "./reference-price";
 import { mapQuote } from "../../../sources/gloomberb-cloud/normalizers";
 import { regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
@@ -457,6 +457,10 @@ export function buildDividendMetrics(
   // A young history's two ex-dates show one gap: the stated rate says its cadence where it reads one (statedCadence).
   const stated = options.historyAvailable !== false && statedRate != null
     ? statedCadence(eligible, now, { annualRate: statedRate, exDate: statedAsOf ? new Date(`${statedAsOf}T00:00:00Z`) : null }) : null;
+  const paymentFrequency = options.historyAvailable !== false ? inferFrequency(eligible, now, stated) : null;
+  const perYear = { monthly: 12, quarterly: 4, "semi-annual": 2, annual: 1, irregular: 0 }[paymentFrequency ?? "irregular"];
+  const updated = !lapse && !uneven && statedRate != null && statedAsOf && perYear
+    ? updatePaidForwardRate(eligible, now, perYear, { rate: statedRate, exDate: statedAsOf }) : null;
   // A trailing yield over a hole in a regular payer's history says how many payments it counts; a stopped dividend has said so.
   const trailingPayments = options.historyAvailable !== false && !lapse ? trailingPaymentShortfall(eligible, now, stated) : null;
 
@@ -466,11 +470,12 @@ export function buildDividendMetrics(
     trailingRate,
     ...(trailingEstimates.length ? { trailingEstimates } : {}),
     ...(trailingSpecial > 0 ? { trailingSpecial } : {}),
-    forwardRate,
-    forwardRateAsOf,
+    forwardRate: updated?.rate ?? forwardRate,
+    forwardRateAsOf: updated?.exDate ?? forwardRateAsOf,
     ...(uneven ? { forwardBasis: "uneven" as const } : {}),
     lapse,
     payoutRatio: payoutNotMeaningful ? null : quoteFields?.payoutRatio ?? null,
+    ...(quoteFields?.payoutPeriodEnd ? { payoutPeriodEnd: quoteFields.payoutPeriodEnd } : {}),
     payoutNotMeaningful,
     trailingPayments,
     growth1Y: growth1Y?.growth ?? null,
@@ -479,7 +484,7 @@ export function buildDividendMetrics(
     ...(growth3Y?.shortfall ? { growth3YPayments: growth3Y.shortfall } : {}),
     ...(growth1Y?.notMeaningful ? { growth1YNotMeaningful: true } : {}),
     ...(growth3Y?.notMeaningful ? { growth3YNotMeaningful: true } : {}),
-    paymentFrequency: options.historyAvailable !== false ? inferFrequency(eligible, now, stated) : null,
+    paymentFrequency,
     lastExDividendDate,
     nextExDividendDate,
     nextPayDate,

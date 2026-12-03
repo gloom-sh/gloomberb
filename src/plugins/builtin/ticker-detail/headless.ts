@@ -22,7 +22,7 @@ import {
 } from "../../../utils/price-history-integrity";
 import { indexBarVolume } from "../../../market-data/market/index-level";
 import {
-  FILED_STATEMENTS_PENDING_NOTE, buildFinancialTableModel, financialColumnLabel, financialColumnMonths, financialColumnPeriod, financialGrowthNotice, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
+  FILED_STATEMENTS_PENDING_NOTE, buildFinancialTableModel, financialColumnLabel, financialColumnMonths, financialColumnPeriod, financialPeriodFiling, financialStatementCurrency, financialStatementDateNotice, financialStatementLimitations,
   financialReportHeader, financialStatementPeriods, financialSubTabFields, formatFinancialAmount, isPerShareFinancialRow, notInYetNote, receiptShareCountLabel, trailingNotInYetNote,
 } from "./financials/model";
 import { FINANCIAL_SUB_TABS } from "./financials/schema";
@@ -417,12 +417,13 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   // EPS and share counts moved across a split no filing reflects yet, or withheld (statement-split-basis).
   const tradingBasisNotice = table?.rows.some(isPerShareFinancialRow) ? statementTradingBasisNote(table.statements) : null;
   const annualDates = new Set(financials.annualStatements.map(({ date }) => date));
-  const dates = table?.statements.map((statement) => {
+  const dates = table?.statements.map((statement, index) => {
     const { date, dateSource, providerDate, dateEvidence, availableAt, fieldAvailability, fieldSources, unavailableFields, epsBasis, unavailableEarnings, aggregation, shareBasis, filledFrom, perShareDerived } = statement;
     const filled = date === "TTM" || filledFrom?.source !== "results" ? null : fillDate(statement, listRows);
     const issuerFiling = financialPeriodFiling(financials.periodFilings, statement, financialColumnPeriod(statement, requestedPeriod, annualDates));
     return {
       ...financialPeriodBase(statement, statementCurrency, requestedPeriod, yearEndMonth, listRows, table.unit),
+      growthBasis: table.growthBases[index] ?? null,
       shareBasis: shareBasis ?? null,
       availableAt: availableAt ?? null,
       fieldAvailability: fieldAvailability ? { ...fieldAvailability } : null,
@@ -476,12 +477,17 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
         };
       }),
       ...Object.fromEntries(row.cells.map((cell, index) => [dates[index]!.date, cell.value ?? null])),
+      ...Object.fromEntries(row.cells.flatMap((cell, index) => dates[index]?.growthBasis
+        ? [[`growth:${dates[index].date}`, typeof cell.growth === "number" ? cell.growth * 100 : cell.growthText.trim() || null]] : [])),
     };
   }) ?? [];
   const columns: HeadlessPaneColumn[] = [
     { key: "metric", header: "Metric" },
     ...dates.map(({ date, label }, index) => financialPeriodColumn(date, label, index, true)),
   ];
+  const growthColumns: HeadlessPaneColumn[] = dates.flatMap(({ date, label, growthBasis }) => growthBasis
+    ? [{ key: `growth:${date}`, header: `${label} ${growthBasis} (%)`, literalHeader: true as const, align: "right" as const }] : []);
+  const growthBasis = [...new Set(dates.flatMap((column) => column.growthBasis ? [column.growthBasis] : []))].join(" / ") || null;
   // The balance sheet's cash, when an offering since is not in it yet.
   const offering = table?.subTab.key === "balance" ? await reportOfferingNote(ctx, symbol, latestBalanceSheetDate(financials)) : null;
   // A newest period with only some figures (an EPS alone) is left out, as in the pane, and a line says so.
@@ -502,11 +508,11 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   const missing = rows.length ? null : await missingPeriodsError(ctx, symbol, financials, requestedPeriod, hasRequestedStatements, options.statement);
   const basis = financialReportBasis(financials, rows.length);
   const basisNote = financialReportNote(basis);
-  const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, financialGrowthNotice(requestedPeriod, table?.statements ?? []),
+  const notices = rows.length ? [FINANCIAL_VINTAGE_NOTICE, ...(growthBasis ? [`Growth: ${growthBasis}.`] : []),
     ...(shareBasisNotice ? [shareBasisNotice] : []), ...(tradingBasisNotice ? [tradingBasisNotice] : []),
     ...(financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [])] : [];
   return {
-    rows, columns, unavailableSymbols: rows.length ? [] : [symbol],
+    rows, columns: [...columns, ...growthColumns], textColumns: columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
     // Another source's rows stood in for the filed ones: a repeat can differ, so the report is not the whole answer.
     ...(rows.length && financials.filedStatementsPending ? { complete: false, incompleteDetail: "filed statements not read yet" } : {}),
@@ -522,7 +528,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     metadata: {
       symbol, name: financials.quote?.name ?? symbol, currency: statementCurrency ?? null, unit: table?.unit ?? null, quoteCurrency: financials.quote?.currency ?? null,
       statement: table?.subTab.key ?? options.statement, statementLabel: table?.subTab.name ?? null,
-      period: requestedPeriod, growthBasis: requestedPeriod === "quarterly" ? "QoQ" : "YoY", columns: dates,
+      period: requestedPeriod, growthBasis, columns: dates,
       shareBasis: shareBases.size === 1 ? [...shareBases][0] ?? null : null,
       ...(receiptPeriods.length > 0 ? { adrRatio: financials.fundamentals?.adrRatio ?? financials.quote?.adrRatio ?? null } : {}),
       ...basis,

@@ -77,6 +77,23 @@ test("growth needs established monetary units but preserves counts across curren
   expect(table.rows.find(({ summaryKey }) => summaryKey === "totalRevenue")!.cells.map(({ value }) => value)).toEqual([300, 200, 100]);
 });
 
+test("growth labels follow the comparison when quarterly data contains half years", () => {
+  const half: FinancialStatement["filledFrom"] = { source: "results", periodMonths: 6, fields: [], documents: [], lines: {} };
+  const quarterlyStatements: FinancialStatement[] = [
+    { date: "2025-03-31", filledFrom: half, currency: "HKD", totalRevenue: 80 },
+    { date: "2025-12-31", currency: "HKD", totalRevenue: 40 },
+    { date: "2026-03-31", filledFrom: half, currency: "HKD", totalRevenue: 100 },
+    { date: "2026-06-30", currency: "HKD", totalRevenue: 40 },
+    { date: "2026-09-30", currency: "HKD", totalRevenue: 44 },
+  ];
+  const table = buildFinancialTableModel({ annualStatements: [], quarterlyStatements, financialCurrency: "HKD" }, { period: "quarterly" })!;
+  const growth = table.rows.find(({ summaryKey }) => summaryKey === "totalRevenue")!.cells;
+  expect(table.statements.map(({ date }, index) => [date, table.growthBases[index], growth[index]!.growth])).toEqual([
+    ["2026-09-30", "QoQ", 0.1], ["2026-06-30", null, undefined], ["2026-03-31", "YoY", 0.25],
+    ["2025-12-31", null, undefined], ["2025-03-31", null, undefined],
+  ]);
+});
+
 test("an uncontradicted reporting currency supports known zero and loss comparisons without quote currency", () => {
   const table = buildFinancialTableModel({ financialCurrency: "GBP", annualStatements: [
     { date: "2024-12-31", totalRevenue: 100, netIncome: -10, basicEps: 1, eps: 0.8 },
