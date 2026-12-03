@@ -32,6 +32,7 @@ import type {
 } from "../model/types";
 import {
   BUILDOUT_NAME,
+  BUILDOUT_PLAN,
   LOAD_MORE_THRESHOLD,
   NOT_IN_SCREENSHOTS,
   buildoutApi,
@@ -347,7 +348,7 @@ export function BuildoutPane({ focused, width, height }: PaneProps) {
     const hints: PaneHint[] = [];
     // The key every Pro prompt uses; `u` is the app's install-update key.
     if (state.status === "ready" && state.access !== "pro") {
-      hints.push({ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade", onPress: startUpgrade });
+      hints.push({ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: `Upgrade to ${BUILDOUT_PLAN}`, onPress: startUpgrade });
     }
     if (favoriteTarget && favoriteTargetKey) {
       const starred = rowStarred(favoriteTarget);

@@ -89,7 +89,13 @@ with a data gap or unannounced missing rows is **partial**, not a pass or a
 broken-pane assertion. A table's own scroll indicator or row count is not a
 missing-row finding. Cut columns and visibly clipped cells are reported separately
 under **Clipping warnings** and do not change the data verdict. Blank columns, loading,
-access gates and mismatches still fail. A capture's state is read from the pane
+access gates and mismatches still fail. The one gate that does not is a lock on a
+partner's own plan, which the Gloom Pro session cannot have: TBO's companies need
+TheBuildout Pro, sold by TheBuildout. A capture of a pane reviewed for it
+(`REVIEWED_PARTNER_LOCKS`) whose every visible lock is marked with that plan
+(`data-gloom-lock-plan`) and says its name is a **partner-lock** with that reason,
+a non-pass finding that does not fail the run. A lock that reads as Gloom's own Pro
+still fails. A capture's state is read from the pane
 less its footer's note line: a note that says what the data leaves out
 ("Grossing and genre ranks are unavailable.") is no error state. A column is
 blank when every row owed a value shows none: a row the pane marks as still
