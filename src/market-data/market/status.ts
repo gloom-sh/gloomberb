@@ -554,14 +554,40 @@ export function headlineCloseDate(quote: Quote | null | undefined): string | nul
 }
 
 /**
+ * When the session an extended print belongs to began: the regular close the
+ * print is measured from, and in the pre-market that day's pre-market open.
+ * Null when the quote does not date that close or its venue's hours are not known.
+ */
+function extendedSessionStart(quote: Quote, session: ExtendedSession): number | null {
+  const exchange = quote.listingExchangeName || quote.exchangeName;
+  const closeDay = completedRegularSession(quote)?.date;
+  const closedAt = closeDay ? regularSessionCloseOn(exchange, closeDay) : null;
+  const today = session === "PRE" && quote.marketState === "PRE" ? quoteTradingDay(quote) : null;
+  const opened = today ? preMarketOpenOn(exchange, today) : null;
+  return closedAt != null && opened != null ? Math.max(closedAt, opened) : closedAt ?? opened;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
  * When the pre-market, after-hours or overnight print getExtendedSessionDisplay
  * shows was observed: the quote's last update, which that print is (the close
  * beside it holds at its own day, headlineCloseDate). Null without an extended
- * print or a time.
+ * print or a time, and when the last update cannot be that print's: a time
+ * from before the print's session began (extendedSessionStart), as a list row
+ * read from a day's stored figures is stamped with that day alone (NVDA's
+ * pre-market print on Thu 3 Dec read `Wed 00:00 UTC`), or, where the session
+ * cannot be dated, a UTC midnight, which is how a date with no time arrives.
+ * A report then prints the figures with no time, never one the print did not have.
  */
 export function extendedPrintTime(quote: Quote | null | undefined): number | null {
-  if (!quote || !getExtendedSessionDisplay(quote)) return null;
-  return Number.isFinite(quote.lastUpdated) && quote.lastUpdated > 0 ? quote.lastUpdated : null;
+  const extended = quote ? getExtendedSessionDisplay(quote) : null;
+  if (!quote || !extended) return null;
+  const time = quote.lastUpdated;
+  if (!Number.isFinite(time) || time <= 0) return null;
+  const began = extendedSessionStart(quote, extended.session);
+  if (began != null) return time >= began ? time : null;
+  return time % DAY_MS === 0 ? null : time;
 }
 
 /**
