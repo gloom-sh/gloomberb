@@ -326,4 +326,76 @@ describe("signedInBrokerAdapter, direct orders (SnapTrade)", () => {
     await expect(adapter.cancelOrder!(profile, 99)).rejects.toMatchObject({ refused: true });
     expect(calls.filter((call) => call.method === "DELETE")).toHaveLength(1);
   });
+
+  test("carries extendedHours and extendedHoursTif from server capabilities, sends outsideRth, and surfaces modify refusals", async () => {
+    const serverMessage = "SnapTrade cannot change an extended-hours order in place. Cancel it and place a new one.";
+    const preview = { status: "preview", previewId: "sealed-ext", expiresAt: new Date(240_000).toISOString(), impact: { source: "broker", sourceLabel: "Sandbox via SnapTrade", disclosure: "Estimated results." } };
+    const { adapter, calls } = snaptrade((method, path, body) => {
+      if (path === "") return connection(true);
+      if (method === "GET" && path === "/orders") return [placed];
+      if (method === "POST" && !(body as { previewId?: string }).previewId) return preview;
+      if (method === "POST") return { status: "placed", order: placed };
+      if (method === "PUT") {
+        return new ApiRequestError(`${serverMessage} unsupported`, 422, undefined, "unsupported", { error: "unsupported", message: serverMessage });
+      }
+      return undefined;
+    });
+    await adapter.connect!(profile);
+
+    // A server that omits extendedHours/extendedHoursTif leaves both absent.
+    const withoutExt = adapter.getTradingCapabilities!(profile);
+    expect(withoutExt.extendedHours).toBeUndefined();
+    expect(withoutExt.extendedHoursTif).toBeUndefined();
+
+    const originalOrders = SNAPTRADE.capabilities.orders;
+    try {
+      // Server sends extendedHours and extendedHoursTif.
+      SNAPTRADE.capabilities = {
+        ...SNAPTRADE.capabilities,
+        orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"], extendedHours: true, extendedHoursTif: ["DAY", "GTC"] },
+      };
+      const withExt = adapter.getTradingCapabilities!(profile);
+      expect(withExt.extendedHours).toBe(true);
+      expect(withExt.extendedHoursTif).toEqual(["DAY", "GTC"]);
+
+      // extendedHours without extendedHoursTif leaves extendedHoursTif omitted; extendedHours: false drops both.
+      SNAPTRADE.capabilities = {
+        ...SNAPTRADE.capabilities,
+        orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"], extendedHours: true },
+      };
+      expect(adapter.getTradingCapabilities!(profile)).toMatchObject({ extendedHours: true });
+      expect(adapter.getTradingCapabilities!(profile).extendedHoursTif).toBeUndefined();
+
+      SNAPTRADE.capabilities = {
+        ...SNAPTRADE.capabilities,
+        orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"], extendedHours: false, extendedHoursTif: ["DAY"] },
+      };
+      expect(adapter.getTradingCapabilities!(profile).extendedHours).toBeUndefined();
+      expect(adapter.getTradingCapabilities!(profile).extendedHoursTif).toBeUndefined();
+
+      // An extended-hours limit order sends outsideRth on preview and confirm; flipping it requires a fresh review.
+      SNAPTRADE.capabilities = {
+        ...SNAPTRADE.capabilities,
+        orders: { mode: "direct", types: ["MKT", "LMT"], tif: ["DAY", "GTC"], extendedHours: true, extendedHoursTif: ["DAY", "GTC"] },
+      };
+      const extended = { ...order, outsideRth: true };
+      await adapter.previewOrder!(profile, extended);
+      await expect(adapter.placeOrder!(profile, { ...order, outsideRth: false }))
+        .rejects.toMatchObject({ refused: true, message: "Review this order again before placing it." });
+      await adapter.placeOrder!(profile, extended);
+      const orderPosts = calls.filter((call) => call.method === "POST" && call.path === "/orders");
+      expect(orderPosts).toHaveLength(2);
+      expect(orderPosts[0]!.body).toMatchObject({ orderType: "LMT", tif: "DAY", outsideRth: true });
+      expect(orderPosts[1]!.body).toMatchObject({ orderType: "LMT", tif: "DAY", outsideRth: true, previewId: "sealed-ext" });
+
+      // Modifying an extended-hours order surfaces the server's clear refusal without an error code and keeps the profile connected.
+      await adapter.listOpenOrders!(profile);
+      await expect(adapter.modifyOrder!(profile, 7, { ...extended, limitPrice: 230 }))
+        .rejects.toMatchObject({ refused: true, message: serverMessage });
+      expect(calls.at(-1)).toMatchObject({ method: "PUT", path: "/orders/66844501", body: { accountId: "acct-1", limitPrice: 230, outsideRth: true } });
+      expect(adapter.getStatus!(profile).state).toBe("connected");
+    } finally {
+      SNAPTRADE.capabilities = { ...SNAPTRADE.capabilities, orders: originalOrders };
+    }
+  });
 });

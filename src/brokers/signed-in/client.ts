@@ -12,6 +12,10 @@ interface SignedInBrokerCapabilities {
    */
   orders: false | {
     mode: "review" | "direct"; types: BrokerOrderType[]; tif?: string[];
+    /** Whether the broker takes orders outside regular trading hours (`outsideRth`). */
+    extendedHours?: boolean;
+    /** Time in force values allowed with `outsideRth`, when narrower than `tif`. */
+    extendedHoursTif?: string[];
     /** Brackets and OCO pairs the broker places and runs itself on every account; absent from a server that sends none. */
     orderClasses?: BrokerOrderClass[];
     /** How a trailing stop (`TRAIL` in `types`) is set. */

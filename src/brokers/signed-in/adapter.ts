@@ -507,6 +507,8 @@ export function createSignedInBrokerAdapter(overrides: Partial<SignedInBrokerAda
         enabled: granted && switchedOn,
         orderTypes: [...orders.types],
         tif: orders.tif?.length ? [...orders.tif] : DIRECT_TIF,
+        ...(orders.extendedHours === true ? { extendedHours: true } : {}),
+        ...(orders.extendedHours === true && orders.extendedHoursTif?.length ? { extendedHoursTif: [...orders.extendedHoursTif] } : {}),
         ...(orders.orderClasses?.length ? { orderClasses: [...orders.orderClasses] } : {}),
         ...(orders.trailing?.length ? { trailing: [...orders.trailing] } : {}),
         ...(orders.linkedOrders ? { linkedOrders: orders.linkedOrders } : {}),
