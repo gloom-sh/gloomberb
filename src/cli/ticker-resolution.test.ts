@@ -11,10 +11,11 @@ import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connec
 import { ApiRequestError, markAskedTwice } from "../api-client/errors";
 import { createProviderMiss, ProviderBusyError, SEARCH_BUSY_MESSAGE } from "../sources/provider-errors";
 import { ListingChoiceError, resolveCliTicker, resolveTickerForCli, resolveTickersForCli } from "./ticker-resolution";
-import { addSymbols, failedReason, failedRow, summarizeSymbolRows, type SymbolRow } from "./symbol-rows";
+import { addSymbol, addSymbols, failedReason, failedRow, summarizeSymbolRows, type SymbolRow } from "./symbol-rows";
 import { resetBoardCoins } from "./board-coins";
 import { listLookups, RequestAllowance } from "../tickers/batched-lookups";
 import { resolveCompanyLogoSrc } from "../components/company-logo";
+import { parsePublicTickerKey } from "../utils/exchanges";
 
 const persistences: AppPersistence[] = [];
 
@@ -576,6 +577,26 @@ test("a list's one-word company name no listing trades as is read as quote reads
   expect(results.map((result) => result.ticker ? `${result.ticker.metadata.ticker}:${result.ticker.metadata.exchange}` : result.error?.message))
     .toEqual(["7751:JPX", 'No ticker match found for "ZORBLAXX".']);
   expect(results[0]?.readAs).toBe('Read "Canon" as 7751:JPX (Canon Inc.).');
+});
+
+test("watchlist adds keep one resolved share class across spellings without merging venues", async () => {
+  const store = tickerStore();
+  const dataProvider = createTestDataProvider({
+    getQuote: async (key, exchange) => createTestQuote({ symbol: parsePublicTickerKey(key).symbol, exchangeName: exchange, listingExchangeName: exchange, name: "Company plc" }),
+    search: async (key) => {
+      const { symbol, exchange } = parsePublicTickerKey(key);
+      return exchange ? [{ symbol, exchange, name: "Company plc", type: "Common Stock", providerId: "test" }] : [];
+    },
+  });
+  const member = (ticker: ReturnType<typeof createTestTicker>) => ticker.metadata.watchlists.includes("mine");
+  const add = (ticker: ReturnType<typeof createTestTicker>) => ({
+    changed: !member(ticker), ticker: { ...ticker, metadata: { ...ticker.metadata, watchlists: ["mine"] } },
+  });
+  const results = await addSymbols({ symbols: ["BT-A:LSE", "BT.A:LSE", "BT.A:NYSE"], store, dataProvider, add, member });
+  expect(results.map(({ status }) => status)).toEqual(["added", "already_listed", "added"]);
+  const later = await addSymbol("BT.A:LSE", { exchange: undefined, store, dataProvider, add, member });
+  expect(later.row.status).toBe("already_listed");
+  expect((await store.loadAllTickers()).filter(member)).toHaveLength(2);
 });
 
 test("a list's word written as a name that went to another company's ticker is the company of that name, as quote reads it", async () => {

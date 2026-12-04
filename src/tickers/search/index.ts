@@ -11,6 +11,7 @@ import { exactCoinNameListing, typedCoinPairListing } from "../../utils/crypto-p
 import { assetClassMarketSymbol, parseAssetClassQuery } from "./asset-classes";
 import { bareFuturesCode, futuresContractByCode } from "../../market-data/futures-board";
 import { searchContractKey, searchInstrumentKey } from "./identity";
+import { readMajorJapaneseName } from "./japanese-names";
 import { tickerInstrumentLabel } from "../instrument-label";
 import {
   answersOnlyByKeyword,
@@ -527,9 +528,11 @@ export function savedTickerForQuery(query: string, tickers: ReadonlyMap<string, 
   return pickListing ? null : savedTickerFor(symbol, tickers);
 }
 
-export function resolveTickerSearch(options: ResolveTickerSearchOptions): Promise<ResolvedTickerSearch | null> {
+export async function resolveTickerSearch(options: ResolveTickerSearchOptions): Promise<ResolvedTickerSearch | null> {
   const requested = normalizeTickerInput(options.activeTicker, options.query);
-  if (!requested) return Promise.resolve(null);
+  if (!requested) return null;
+  const home = options.savedRow || options.dataProvider.knownUsStock?.(requested) ? null : await readMajorJapaneseName(requested);
+  if (home) return resolveTickerSymbol(home.listings[0]!.key, options, null);
   const { pickListing, typed, pair, coin, symbol } = lookupSpelling(requested, options.tickers);
   const literal = resolveTickerSymbol(symbol, options, pickListing ? requested : null);
   const alternatives = pickListing ? [] : [...dottedVenueQueries(symbol), ...pair?.ambiguous ? [pair.symbol] : [], ...coin ? [typed] : []];

@@ -2,7 +2,7 @@ import { readFile } from "fs/promises";
 import { fstatSync } from "fs";
 import { splitSymbolArgLines, splitSymbolWords, stripStrayEdges, symbolInputKey, uniqueSymbols } from "./symbol-args";
 import { foldTypedText } from "../utils/typed-text";
-import { hasDecimalCommas, isFigure, isJunkCell, isNumberCell, isSheetErrorCell, protectFigureCommas, restoreFigureCommas } from "./symbol-cells";
+import { hasDecimalCommas, isDateCell, isFigure, isJunkCell, isNumberCell, isSheetErrorCell, protectFigureCommas, restoreFigureCommas } from "./symbol-cells";
 import { endsInLegalForm, readNearMissListing, readTerminalListingCode, unknownBloombergMarket, unreadBloombergCode } from "../tickers/terminal-codes";
 import { errorMessage } from "../utils/errors";
 
@@ -326,9 +326,10 @@ function ignoredCellsNote(ignored: readonly string[]): string | null {
 
 function ignoredNumbersNote(numbers: readonly string[]): string | null {
   if (numbers.length === 0) return null;
+  const dates = numbers.filter(isDateCell).length;
   return numbers.length === 1
-    ? `Ignored ${numbers[0]}, a number, not a symbol.`
-    : `Ignored ${numbers.length} numbers, not symbols: ${listCells(numbers)}.`;
+    ? `Ignored ${numbers[0]}, a ${dates ? "date" : "number"}, not a symbol.`
+    : `Ignored ${numbers.length} ${dates === numbers.length ? "dates" : dates ? "numbers and dates" : "numbers"}, not symbols: ${listCells(numbers)}.`;
 }
 
 /** Moves trailing numeric figures beside a symbol into `beside` (keeps numeric codes like `2222` among symbols). */

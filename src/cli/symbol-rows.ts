@@ -20,7 +20,7 @@ import { isUsSymbolVenue, LOOKUP_TIMEOUT_MS, movedAwayChange, tickerChangeLine, 
 import { isVenueAbroad } from "../tickers/listing-fate";
 import { serviceMarkedOtherListing } from "../tickers/company-name-listing";
 import { companyNameCase, sameCompany, shortCompanyName } from "../tickers/company-name";
-import { listingSuffixCandidate, tickerHasListingSuffix } from "../sources/listing-symbols";
+import { listingSuffixCandidate, resolvedListingKey, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { canonicalExchange, exchangeLabel, isUsListingExchange, parsePublicTickerKey, resolveExchangeTimeZone, storedKeyListing } from "../utils/exchanges";
 import { resolveTickerInstrumentKind } from "../tickers/instrument-kind";
 import { futuresGenericListing, parseFuturesGeneric } from "../utils/futures-generic";
@@ -547,10 +547,15 @@ async function keepListVenue(
 
 type AddTicker = (ticker: TickerRecord) => { changed: boolean; ticker: TickerRecord };
 
+function memberListingKey({ metadata }: TickerRecord): string {
+  return resolvedListingKey(metadata.ticker, metadata.exchange);
+}
+
 /** One symbol of an add, decided: its row, and the error it failed with, if it did. */
 interface AddOutcome {
   row: SymbolRow;
   error: Error | null;
+  ticker?: TickerRecord;
 }
 
 /**
@@ -564,6 +569,7 @@ async function settleAdd(
   dataProvider: DataProvider,
   add: AddTicker,
   added: Set<string>,
+  members = new Map<string, TickerRecord>(),
 ): Promise<AddOutcome> {
   if (lookup.error) {
     const { error } = lookup;
@@ -582,7 +588,11 @@ async function settleAdd(
     }), error: null };
   }
   // Read back: an earlier symbol may have added this listing already.
-  const current = await staged.loadTicker(lookup.ticker.metadata.ticker) ?? lookup.ticker;
+  const key = memberListingKey(lookup.ticker);
+  const member = members.get(key);
+  const lookedUpKey = lookup.ticker.metadata.ticker;
+  const memberKey = member?.metadata.ticker;
+  const current = await staged.loadTicker(memberKey ?? lookedUpKey) ?? member ?? lookup.ticker;
   let result: ReturnType<AddTicker>;
   try {
     result = add(current);
@@ -591,14 +601,16 @@ async function settleAdd(
     return { row: failedRow(input, error), error };
   }
   if (result.changed) await staged.saveTicker(result.ticker);
+  if (memberKey && memberKey !== lookedUpKey && !added.has(lookedUpKey)) staged.discard(lookedUpKey);
   added.add(result.ticker.metadata.ticker);
+  members.set(key, result.ticker);
   // Another company had the symbol: the row says which, and what it trades as now.
   const history = successorOf(lookup);
   const quoteless = quotelessNote(lookup);
   return { row: listingRow(input, result.changed ? "added" : "already_listed", result.ticker, {
     notes: quoteless ? [...lookup.notes, quoteless] : lookup.notes, ended: lookup.ended ?? quoteless, hint: lookup.coinNote, readAs: lookup.readAs,
     extra: { ...history ? { changeNote: history.note, tradesAs: history.successor } : {}, ...abroad.abroad ? { abroad: abroad.abroad } : {} },
-  }), error: null };
+  }), error: null, ticker: result.ticker };
 }
 
 /** Resolves the symbols several at a time and adds each that resolves. */
@@ -650,6 +662,7 @@ export async function addSymbols({
   const rows: SymbolRow[] = [];
   // Listings a symbol of this list was added to, which a later symbol's choice must not drop.
   const added = new Set<string>();
+  const byListing = new Map(members.map((ticker) => [memberListingKey(ticker), ticker]));
   for (const input of symbols) {
     const refusal = rejected.get(input);
     const resolution = resolved.get(input);
@@ -657,7 +670,7 @@ export async function addSymbols({
       rows.push(failedRow(input, refusal ?? new Error("Not looked up.")));
       continue;
     }
-    const { row } = await settleAdd(input, resolution, staged, dataProvider, add, added);
+    const { row } = await settleAdd(input, resolution, staged, dataProvider, add, added, byListing);
     rows.push(resolution.error && row.status !== "needs_choice" && failure ? failedRow(input, failure(resolution.error)) : row);
   }
   if (!dryRun) await staged.commit();
@@ -708,10 +721,11 @@ export async function addSymbol(
   } catch (caught) {
     lookup = { input, error: caught instanceof Error ? caught : new Error(String(caught)) };
   }
-  if (member) lookup = await keepListVenue(lookup, listVenues((await store.loadAllTickers()).filter(member)), { exchange, staged, dataProvider, retry });
-  const outcome = await settleAdd(input, lookup, staged, dataProvider, add, new Set());
+  const members = member ? (await store.loadAllTickers()).filter(member) : [];
+  if (member) lookup = await keepListVenue(lookup, listVenues(members), { exchange, staged, dataProvider, retry });
+  const outcome = await settleAdd(input, lookup, staged, dataProvider, add, new Set(), new Map(members.map((ticker) => [memberListingKey(ticker), ticker])));
   if (!dryRun) await staged.commit();
-  return { ...outcome, lookup: lookup.error ? null : lookup };
+  return { ...outcome, lookup: lookup.error ? null : { ...lookup, ticker: outcome.ticker ?? lookup.ticker } };
 }
 
 /**

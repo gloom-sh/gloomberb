@@ -7,6 +7,8 @@
 const SIGN = "[+\\-\u2212]";
 /** The currency marks a sheet writes beside an amount. */
 const CURRENCY = "[$\u20ac\u00a3\u00a5\u20b9\u20a9\u20bd\u20ba\u20aa\u0e3f\u20ab\u00a2]";
+const AMOUNT_SUFFIX = `(?:%|\u2030|${CURRENCY}|[pP](?![\\p{L}\\p{N}:]))`;
+const DATE_CELL = /^(?:\d{4}-\d{2}-\d{2}|\d{1,2}([./-])\d{1,2}\1\d{4})$/;
 /** Thousands written with an apostrophe (1'234.50) or a no-break or thin space (1 234,50). */
 const GROUP_MARK = "['\u2019\u00a0\u202f\u2009]";
 const FIGURE_BODY = [
@@ -22,11 +24,11 @@ const FIGURE_BODY = [
   "\\d+",
 ].join("|");
 const FIGURE = new RegExp(
-  `^(?:${SIGN}?${CURRENCY}?${SIGN}?(?:${FIGURE_BODY})(?:%|\u2030|${CURRENCY})?|\\(${CURRENCY}?(?:${FIGURE_BODY})%?\\))$`,
+  `^(?:${SIGN}?${CURRENCY}?${SIGN}?(?:${FIGURE_BODY})${AMOUNT_SUFFIX}?|\\(${CURRENCY}?(?:${FIGURE_BODY})${AMOUNT_SUFFIX}?\\))$`,
   "u",
 );
 /** A run of digits and the marks between them, where a comma may be a decimal comma rather than a list's separator. */
-const FIGURE_RUN = new RegExp(`(?<![\\p{L}\\p{N}.])(?:${SIGN}|${CURRENCY})*\\d[\\d.,'\u2019\u00a0\u202f\u2009]*(?:%|\u2030|${CURRENCY})?`, "gu");
+const FIGURE_RUN = new RegExp(`(?<![\\p{L}\\p{N}.])(?:${SIGN}|${CURRENCY})*\\d[\\d.,'\u2019\u00a0\u202f\u2009]*${AMOUNT_SUFFIX}?`, "gu");
 /** Placeholders a sheet writes for a missing value, and its error values: N/A, n.a., #N/A, #VALUE!. */
 const PLACEHOLDER = /^(?:#?n\/a|n\.a\.?|#(?:value!|ref!|div\/0!|name\?|num!|null!|spill!|calc!|getting_data))$/i;
 /** Stands in for a comma inside a figure while a line is split on its separators. */
@@ -39,7 +41,12 @@ const PLAIN_COMMA_RUN = /^\d+(?:,\d+)+$/;
  * included: `2.582,52`, `1,899.21`, `-3.2%`, `€1.234,56`, `(1,234.56)`.
  */
 export function isFigure(cell: string): boolean {
-  return FIGURE.test(cell.trim());
+  const text = cell.trim();
+  return FIGURE.test(text) || isDateCell(text);
+}
+
+export function isDateCell(cell: string): boolean {
+  return DATE_CELL.test(cell.trim());
 }
 
 /**
@@ -48,7 +55,7 @@ export function isFigure(cell: string): boolean {
  */
 export function isNumberCell(cell: string): boolean {
   const text = cell.trim();
-  return FIGURE.test(text) && !/^\d+$/.test(text);
+  return isFigure(text) && !/^\d+$/.test(text);
 }
 
 /** A spreadsheet's error value (`#REF!`, `#N/A`, `#DIV/0!`): a cell the sheet could not fill, never a comment. */
@@ -66,6 +73,7 @@ export function isJunkCell(cell: string): boolean {
 /** Why a cell is not a symbol, as a lookup refuses it without asking anything; null for one that may be. */
 function notASymbolReason(cell: string): string | null {
   if (isJunkCell(cell)) return "not a symbol";
+  if (isDateCell(cell)) return "a date, not a symbol";
   if (isNumberCell(cell)) return "a number, not a symbol";
   return null;
 }
