@@ -7,6 +7,7 @@ import { isCurrencyCode } from "../../utils/currency-pair";
 import { normalizeHeldCurrencyCode, resolveCurrencyUnit } from "../../utils/currency-units";
 import { BROKER_LAYOUTS, brokerLayoutFor, brokerListing, qualifiedSaxoSymbol, type BrokerLayoutId } from "./brokers";
 import { readPositionsWorkbook } from "./xlsx";
+import { errorMessage } from "../../utils/errors";
 
 export type PositionsLayoutId =
   | "fidelity" | "schwab" | "vanguard" | "etrade" | "merrill"
@@ -1125,7 +1126,7 @@ export function parsePositionsBytes(bytes: Uint8Array, now = new Date()): Positi
     try {
       rows = readPositionsWorkbook(bytes, (row) => readHeader(row)?.layout === "saxo");
     } catch (error) {
-      throw new PositionsFileError(`Could not read the workbook: ${error instanceof Error ? error.message : String(error)}. Save it as CSV and import that.`, "no-table");
+      throw new PositionsFileError(`Could not read the workbook: ${errorMessage(error)}. Save it as CSV and import that.`, "no-table");
     }
     return parsePositionsRecords(rows.map((cells, index) => ({ line: index + 1, cells: cells.map((cell) => cell.trim()) })), now);
   }

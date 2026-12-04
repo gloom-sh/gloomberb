@@ -142,6 +142,7 @@ import { TurnProgress, TurnQuestion } from "./turn-parts";
 import { logFailure } from "../../../../utils/log-failure";
 import { functionsForQuestion, type FunctionForQuestion } from "../../../../cli/pane-functions/catalog";
 import { ASKG_QUESTION_FUNCTIONS } from "./lock-note";
+import { errorMessage } from "../../../../utils/errors";
 
 export const ASKG_PANE_ID = "askg";
 
@@ -883,7 +884,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       resetTimeline();
       setOpenFailure({
         conversationId,
-        message: error instanceof Error && error.message ? error.message : "Could not load this conversation.",
+        message: errorMessage(error, "Could not load this conversation."),
       });
       return;
     }
@@ -1167,7 +1168,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
       const share = await buildASKGSourceShare(target.command, session.bindings.config);
       openSharedPane(share.data, () => failed("panes cannot open from here."));
     } catch (error) {
-      failed(error instanceof Error ? error.message : String(error));
+      failed(errorMessage(error));
     }
   }, [notify]);
   const openSource = useCallback((source: ASKGAnswerSource) => {
@@ -1365,7 +1366,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
           links.set(key, openLiveShareUrl((await createShare(share)).id));
         } catch (error) {
           limited = error instanceof ApiRequestError && error.status === 429;
-          failure ??= error instanceof Error && error.message ? error.message : "Could not share a source.";
+          failure ??= errorMessage(error, "Could not share a source.");
         }
       }
       const linkOf = (source: ASKGAnswerSource) => (
@@ -1390,7 +1391,7 @@ export function ASKGPane({ paneId, focused, width, height }: PaneProps) {
         });
       }
     } catch (error) {
-      notify({ body: error instanceof Error && error.message ? error.message : "Could not copy this answer.", type: "error" });
+      notify({ body: errorMessage(error, "Could not copy this answer."), type: "error" });
     } finally {
       copyingAnswerRef.current = false;
     }

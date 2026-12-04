@@ -4,6 +4,7 @@ import type { NoBondFigures } from "../../../market-data/tax-equivalent";
 import { createConcurrencyLimiter } from "../../../utils/concurrency";
 import type { DividendData } from "./client";
 import type { DividendRankingEntry } from "./ranking";
+import { errorMessage } from "../../../utils/errors";
 
 /** Tickers one ranking reads at most: `fn DVD`, `shot DVD` and the DVD pane alike. */
 export const MAX_RANKED_SYMBOLS = 25;
@@ -66,11 +67,11 @@ export function readDividendRanking(
   return Promise.all(symbols.slice(0, MAX_RANKED_SYMBOLS).map((symbol) => rankingReads(async (): Promise<DividendRankingEntry> => {
     const bond = Promise.resolve(reads.loadBond?.(symbol) ?? null).then(
       (read) => typeof read === "string" ? { bond: null, noBondFigures: read } : { bond: read },
-      (error: unknown) => ({ bond: null, bondError: error instanceof Error ? error.message : String(error) }));
+      (error: unknown) => ({ bond: null, bondError: errorMessage(error) }));
     try {
       return { symbol, data: await retryRateLimitedOnce(() => reads.loadData(symbol), sleep), ...await bond };
     } catch (error) {
-      return { symbol, error: error instanceof Error ? error.message : String(error) };
+      return { symbol, error: errorMessage(error) };
     }
   })));
 }

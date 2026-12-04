@@ -4,6 +4,7 @@ import {
   GLOOM_CLOUD_SOCKET_CONNECTION_ID,
   type ConnectionHealthRegistry,
 } from "../core/connection-health";
+import { errorMessage } from "../utils/errors";
 
 /** How long a connection may take to open before the attempt is dropped and tried again. */
 export const SOCKET_CONNECT_TIMEOUT_MS = 10_000;
@@ -154,7 +155,7 @@ export class SocketConnection {
     try {
       ws = new WebSocket(url);
     } catch (error) {
-      this.failOpen(error instanceof Error ? error.message : String(error));
+      this.failOpen(errorMessage(error));
       return;
     }
     this.ws = ws;

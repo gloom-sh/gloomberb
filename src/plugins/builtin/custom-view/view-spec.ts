@@ -5,6 +5,7 @@
 
 import { formatCompact, formatCompactAmount } from "../../../utils/format";
 import { isRecord } from "../../../utils/guards";
+import { errorMessage } from "../../../utils/errors";
 
 const VIEW_SPEC_VERSION = 1;
 const MAX_VIEW_COLUMNS = 24;
@@ -286,7 +287,7 @@ export function parseViewSpecOr(value: unknown): { spec: ViewSpec; result: ViewS
     try {
       decoded = JSON.parse(value);
     } catch (error) {
-      return { error: `Spec is not valid JSON: ${error instanceof Error ? error.message : String(error)}` };
+      return { error: `Spec is not valid JSON: ${errorMessage(error)}` };
     }
   }
   const problem = sourceArgumentProblem(decoded);

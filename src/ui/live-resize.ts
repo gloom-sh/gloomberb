@@ -1,21 +1,21 @@
+import { createListenerSet } from "../utils/listeners";
+
 /** Desktop: the pointer is resizing a frame right now (a pane, a split, a sidebar). */
 let active = 0;
-const startListeners = new Set<() => void>();
-const endListeners = new Set<() => void>();
+const startListeners = createListenerSet();
+const endListeners = createListenerSet();
 
 /** Starts a resize; call what it returns once, when the pointer lets go or the resize is put back. */
 export function beginLiveResize(): () => void {
   active += 1;
-  if (active === 1) {
-    for (const listener of [...startListeners]) listener();
-  }
+  if (active === 1) startListeners.notify();
   let open = true;
   return () => {
     if (!open) return;
     open = false;
     active -= 1;
     if (active > 0) return;
-    for (const listener of [...endListeners]) listener();
+    endListeners.notify();
   };
 }
 
@@ -24,28 +24,19 @@ export function isLiveResizing(): boolean {
 }
 
 /** Called when a resize starts while none is under way, before its first move. */
-export function onLiveResizeStart(listener: () => void): () => void {
-  startListeners.add(listener);
-  return () => { startListeners.delete(listener); };
-}
+export const onLiveResizeStart = startListeners.subscribe;
 
 /** Called when the last resize under way ends. */
-export function onLiveResizeEnd(listener: () => void): () => void {
-  endListeners.add(listener);
-  return () => { endListeners.delete(listener); };
-}
+export const onLiveResizeEnd = endListeners.subscribe;
 
-const catchUpListeners = new Set<() => void>();
+const catchUpListeners = createListenerSet();
 
 /**
  * Called with every catch-up of a resize (`createCatchUp`), in the same task,
  * so what the listener renders lands in the catch-up's own commit rather than
  * in one of its own.
  */
-export function onLiveCatchUp(listener: () => void): () => void {
-  catchUpListeners.add(listener);
-  return () => { catchUpListeners.delete(listener); };
-}
+export const onLiveCatchUp = catchUpListeners.subscribe;
 
 /** How long content laid out on the cell grid waits, at most, to render at the size a resize has reached. */
 const LIVE_RESIZE_CATCH_UP_MS = 100;
@@ -68,7 +59,7 @@ export function createCatchUp(catchUp: () => void, intervalMs = LIVE_RESIZE_CATC
       timer = setTimeout(() => {
         timer = null;
         catchUp();
-        for (const listener of [...catchUpListeners]) listener();
+        catchUpListeners.notify();
       }, intervalMs);
     },
     cancel() {

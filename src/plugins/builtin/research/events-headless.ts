@@ -22,6 +22,7 @@ import { loadNoQuoteLastTraded, noQuoteLastTradeNote, otherListingProfile } from
 import { isUsSymbolVenue } from "../../../tickers/ticker-changes";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import type { EventStatus } from "./event-model";
+import { errorMessage } from "../../../utils/errors";
 
 interface EventHeadlessData {
   actions: CorporateActionsData | null;
@@ -111,7 +112,7 @@ function createEventsHeadless(
         try {
           catalyst = nextCatalystOf(await fetchCatalysts(nextCatalystQuery(symbol), ctx.apiClient, ctx.signal), today);
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = errorMessage(error);
           // Signed out, as in the pane, the figure is left out: the Catalysts report says why.
           if (!isCloudSessionRequired(message)) errors.push(`Catalysts unavailable: ${message}`);
         }

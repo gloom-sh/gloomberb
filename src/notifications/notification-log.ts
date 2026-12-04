@@ -1,3 +1,4 @@
+import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
 import type { AppNotificationRequest } from "../types/plugin";
@@ -44,7 +45,7 @@ export function parseNoticeRef(refId: string | undefined): { kind: MissedNoticeK
 
 let entries: NotificationLogEntry[] = [];
 let store: NotificationLogStore | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListenerSet();
 
 function normalizeEntry(value: unknown): NotificationLogEntry | null {
   if (!value || typeof value !== "object") return null;
@@ -78,7 +79,7 @@ function commit(next: NotificationLogEntry[]): void {
   } catch (error) {
     logFailure("notifications.notification-log", "Saving notification history failed")(error);
   }
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 /** Loads the log from a device-local store. */
@@ -113,12 +114,7 @@ export function attachNotificationLog(pluginState: Pick<AppPluginStateStorePort,
   return () => configureNotificationLog(null);
 }
 
-export function subscribeNotificationLog(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeNotificationLog = listeners.subscribe;
 
 export function getNotificationLog(): readonly NotificationLogEntry[] {
   return entries;

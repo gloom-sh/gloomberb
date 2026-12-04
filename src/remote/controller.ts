@@ -76,6 +76,7 @@ import {
   unchangedWatchlistResult,
   watchlistChangePrompt,
 } from "./watchlist";
+import { errorMessage } from "../utils/errors";
 
 interface AppRemoteControllerOptions {
   dispatch: Dispatch<AppAction>;
@@ -434,7 +435,7 @@ export function createAppRemoteController({
     try {
       return await trialLoadViewSource(spec, getState().config, { registry: pluginRegistry, signal });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       if (error instanceof UnknownViewKeysError) {
         throw new Error(`${action === "create" ? "No view was created" : "The view was left as it was"}. ${reason}`);
       }

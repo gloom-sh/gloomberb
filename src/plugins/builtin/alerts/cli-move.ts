@@ -14,6 +14,7 @@ import { moveBasisText, moveCondition, movePercentText, moveReached, moveRuleWor
 import { alertQuoteListingFields, moveQuoteFields } from "./quotes";
 import { acceptsAlertSession } from "./session";
 import type { AlertCondition, AlertRule } from "./types";
+import { errorMessage } from "../../../utils/errors";
 
 /** Listings quoted in one request: as many as a signed-out caller's batch may read. */
 const QUOTE_BATCH_SIZE = 100;
@@ -137,7 +138,7 @@ export function quoteTypedSymbols(
       // Kept as a price alert keeps it: the listing `quote` prints for the symbol.
       return { input, listing: { symbol: listing.key, ...listing.exchange ? { exchange: canonicalExchange(listing.exchange) } : {} }, quote, notes };
     } catch (error) {
-      return { input, error: error instanceof Error ? error.message : String(error) };
+      return { input, error: errorMessage(error) };
     }
   });
 }

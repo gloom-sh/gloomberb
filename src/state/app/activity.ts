@@ -1,6 +1,7 @@
 import { type NativeRendererHost as CliRenderer } from "../../ui";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { debugLog } from "../../utils/debug-log";
+import { createListenerSet } from "../../utils/listeners";
 
 const activityLog = debugLog.createLogger("app-activity");
 
@@ -9,7 +10,7 @@ class AppActivityController {
   private hasSeenFocus = false;
   private boundRenderer: CliRenderer | null = null;
   private teardownRenderer: (() => void) | null = null;
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
 
   bindRenderer(renderer: CliRenderer): () => void {
     if (this.boundRenderer === renderer && this.teardownRenderer) {
@@ -57,10 +58,7 @@ class AppActivityController {
   }
 
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return this.listeners.subscribe(listener);
   }
 
   isActive(): boolean {
@@ -71,9 +69,7 @@ class AppActivityController {
     if (this.active === active) return;
     this.active = active;
     activityLog.info("activity changed", { active });
-    for (const listener of this.listeners) {
-      listener();
-    }
+    this.listeners.notify();
   }
 
   reset(): void {
@@ -97,7 +93,7 @@ export function setAppActive(active: boolean): void {
 class AppVisibilityController {
   private visible = true;
   private watching = false;
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
 
   private watchDocument(): void {
     if (this.watching) return;
@@ -111,10 +107,7 @@ class AppVisibilityController {
 
   subscribe(listener: () => void): () => void {
     this.watchDocument();
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return this.listeners.subscribe(listener);
   }
 
   isVisible(): boolean {
@@ -126,9 +119,7 @@ class AppVisibilityController {
     if (this.visible === visible) return;
     this.visible = visible;
     activityLog.info("visibility changed", { visible });
-    for (const listener of this.listeners) {
-      listener();
-    }
+    this.listeners.notify();
   }
 }
 

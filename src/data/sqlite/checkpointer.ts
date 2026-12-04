@@ -2,6 +2,7 @@ import { resolve } from "path";
 import { debugLog } from "../../utils/debug-log";
 import { logFailure } from "../../utils/log-failure";
 import { recordPerfSample } from "../../utils/perf-marks";
+import { errorMessage } from "../../utils/errors";
 
 /**
  * Pages SQLite lets the WAL grow to before the connection that commits
@@ -205,7 +206,7 @@ export function startWalCheckpointer(
       worker.postMessage(message);
       return true;
     } catch (error) {
-      fail(error instanceof Error ? error.message : String(error));
+      fail(errorMessage(error));
       return false;
     }
   };

@@ -2,6 +2,7 @@ import { logFailure } from "../../utils/log-failure";
 import { isPriceHistoryLocked } from "../../sources/provider-errors";
 import type { PricePoint, TickerFinancials } from "../../types/financials";
 import type { TickerRecord } from "../../types/ticker";
+import { errorMessage } from "../../utils/errors";
 export { clipPriceHistoryToRange } from "../../time-series/history-window";
 import { CHART_COMPOSER_PANE_ID, LEGACY_TICKER_DETAIL_PANE_ID } from "../../types/config";
 import { parseChartSpec } from "../../plugins/builtin/chart-composer/chart-spec";
@@ -170,7 +171,7 @@ export async function withShotPeriodEndHistory(
   const fail = (reason: string) => new Error(`${instrument.symbol}: ${reason}`);
   const priceHistory = await loadPeriodEndHistory(context.dataProvider, instrument.symbol, exchange, oldest,
     { ...toMarketDataContext(instrument), ...(context.refresh ? { cacheMode: "refresh" as const } : {}) })
-    .catch((error: unknown) => { throw fail(error instanceof Error ? error.message : String(error)); });
+    .catch((error: unknown) => { throw fail(errorMessage(error)); });
   const last = priceHistory.reduce((latest, point) => Math.max(latest, new Date(point.date).getTime() || -Infinity), -Infinity);
   if (!Number.isFinite(last)) throw fail("daily price history is unavailable");
   const lastClose = new Date(last).toISOString().slice(0, 10);

@@ -1,4 +1,5 @@
 import type { PluginPersistence } from "../../../../types/plugin";
+import { createListenerSet } from "../../../../utils/listeners";
 
 /** Which remote assistants may control this terminal. */
 export type AssistantDecision = "always" | "session" | "deny";
@@ -34,7 +35,7 @@ export class TerminalRelayGrants {
   private persistence: PluginPersistence | null = null;
   private stored = new Map<string, AssistantGrant>();
   private readonly session = new Map<string, AssistantGrant>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
   private listed: AssistantGrant[] = [];
 
   attach(persistence: PluginPersistence): void {
@@ -105,10 +106,7 @@ export class TerminalRelayGrants {
   }
 
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return this.listeners.subscribe(listener);
   }
 
   private persist(): void {
@@ -124,7 +122,7 @@ export class TerminalRelayGrants {
     this.listed = [...this.session.values(), ...this.stored.values()]
       .map((grant) => ({ ...grant }))
       .sort((left, right) => (right.lastUsedAt ?? right.decidedAt) - (left.lastUsedAt ?? left.decidedAt));
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }
 

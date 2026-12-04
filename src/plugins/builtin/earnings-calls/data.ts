@@ -14,6 +14,7 @@ import { shortDate } from "../earnings/format";
 import { cloudDisplayCacheKey } from "../shared/cloud-resource";
 import { callCountdown, callDay, callTimeKnown, isUpcomingCall } from "./upcoming";
 import { type CompanyFrom, readCompanyFrom } from "../../../types/company-from";
+import { errorMessage } from "../../../utils/errors";
 
 type EarningsCallsApiClient = Pick<
   HeadlessPaneApiClient,
@@ -259,7 +260,7 @@ export async function loadEarningsCallsWithClient(
       };
     })
     .catch((error: unknown) => {
-      const refreshError = error instanceof Error ? error.message : String(error);
+      const refreshError = errorMessage(error);
       const errorStatus = statusOf(error);
       // A refusal (signed out, no Pro, a route the server stopped serving) or a reply that fails
       // validation is said rather than covered by a cached list.
@@ -383,7 +384,7 @@ export async function loadUpcomingCallsWithClient(
         return servedFromSavedCopy({
           ...upcomingFromCache(expired.value, expired.fetchedAt, true),
           savedAt: expired.fetchedAt,
-          refreshError: error instanceof Error ? error.message : String(error),
+          refreshError: errorMessage(error),
           errorStatus,
         }, expired.fetchedAt);
       }

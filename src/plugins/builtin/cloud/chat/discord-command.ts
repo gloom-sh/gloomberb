@@ -2,6 +2,7 @@ import { apiClient, type ChatDiscordLink } from "../../../../api-client";
 import { ApiRequestError } from "../../../../api-client/errors";
 import type { AppNotificationRequest } from "../../../../types/plugin";
 import type { DiscordComposerCommand } from "./composer-commands";
+import { errorMessage } from "../../../../utils/errors";
 
 /** Where /discord sends someone to connect. */
 const DISCORD_LINK_URL = "https://gloom.sh/discord/link";
@@ -81,6 +82,6 @@ export async function runDiscordCommand(
     }
   } catch (error) {
     if (isUnavailable(error)) return UNAVAILABLE_OUTCOME;
-    return { body: error instanceof Error && error.message ? error.message : "Discord request failed.", type: "error" };
+    return { body: errorMessage(error, "Discord request failed."), type: "error" };
   }
 }

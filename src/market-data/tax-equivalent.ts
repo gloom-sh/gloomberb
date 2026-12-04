@@ -4,6 +4,7 @@ import type { FundBondFacts } from "../api-client/fund-facts";
 import type { HeadlessPaneEntry, HeadlessPaneOptionDef } from "../types/headless";
 import { formatFundYield, NOT_SEC_YIELD } from "./bond-funds";
 import { isUsListingExchange } from "../utils/exchanges";
+import { errorMessage } from "../utils/errors";
 
 /** Tax-equivalent yield and the muni/Treasury ratio, for `fundamentals`, `fn DVD`, `fn ETF` and `fn DES` with `--tax-rate`. */
 const TAX_EQUIVALENT_FORMULA = "tax-equivalent yield = yield / (1 - (federal rate + state rate)); the state rate counts only for a single-state muni fund of --state";
@@ -119,7 +120,7 @@ export function taxRatesFromSettings(settings: Record<string, unknown> | undefin
     const rates = parseTaxRates({ taxRate: value("tax-rate"), stateRate: value("state-rate"), state: value("state") });
     return rates ? { rates } : null;
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: errorMessage(error) };
   }
 }
 

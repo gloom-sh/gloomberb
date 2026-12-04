@@ -3,6 +3,7 @@ import { ja } from "./ja";
 import { ko } from "./ko";
 import { zhCN } from "./zh-cn";
 import { zhTW } from "./zh-tw";
+import { createListenerSet } from "../utils/listeners";
 import type { AppLanguage, LanguagePreference } from "./languages";
 
 export type { AppLanguage, LanguagePreference } from "./languages";
@@ -72,13 +73,13 @@ function detectLanguage(): AppLanguage {
 }
 
 let currentLanguage: AppLanguage = detectLanguage();
-const languageListeners = new Set<() => void>();
+const languageListeners = createListenerSet();
 
 let translationRevision = 0;
 
 function notifyLanguageListeners(): void {
   translationRevision += 1;
-  for (const listener of languageListeners) listener();
+  languageListeners.notify();
 }
 
 export function getTranslationRevision(): number {
@@ -99,10 +100,7 @@ export function setLanguage(language: AppLanguage): void {
   updateLanguage(language);
 }
 
-export function subscribeLanguage(listener: () => void): () => void {
-  languageListeners.add(listener);
-  return () => languageListeners.delete(listener);
-}
+export const subscribeLanguage = languageListeners.subscribe;
 
 /** Applies the persisted `language` config field once the app config is available. */
 export function applyLanguageFromConfig(config: { language?: string } | null | undefined): void {

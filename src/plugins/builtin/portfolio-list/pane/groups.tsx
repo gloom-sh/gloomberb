@@ -20,6 +20,7 @@ import type { TickerRecord, Watchlist } from "../../../../types/ticker";
 import { useDialog } from "../../../../ui/dialog";
 import { logFailure } from "../../../../utils/log-failure";
 import { usePluginAppActions } from "../../../runtime";
+import { errorMessage } from "../../../../utils/errors";
 
 /** `g` moves the cursor row to a group: the row menu shows it beside Move to Group…. */
 const MOVE_TO_GROUP_KEY = "g";
@@ -100,7 +101,7 @@ export function useWatchlistGroupActions({
   const currentList = useCallback(() => (listId ? stateRef.current.config.watchlists.find((entry) => entry.id === listId) ?? null : null), [listId, stateRef]);
 
   const fail = useCallback((error: unknown) => {
-    notify({ type: "error", body: error instanceof Error ? error.message : String(error) });
+    notify({ type: "error", body: errorMessage(error) });
   }, [notify]);
 
   const moveTo = useCallback((symbol: string, group: string | null) => {

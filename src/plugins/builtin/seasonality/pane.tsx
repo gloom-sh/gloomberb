@@ -1,5 +1,5 @@
 import { MISSING_VALUE } from "../../../utils/format";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { CompositeChart, DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter,
   usePaneNoticeFooter, usePaneTabs, usePaneTicker, type DataTableCell, type DataTableColumn, type StatItem } from "../../../components";
 import { resolveChartPalette } from "../../../components/chart/core/palette";
@@ -151,12 +151,9 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
   const exchange = instrument?.exchange;
   // Weekdays reads daily closes, the other tabs monthly ones; only the open tab's cadence is fetched.
   const cadence = view === "weekdays" ? "daily" : "monthly";
-  const controller = useRef<AbortController | null>(null);
   const scope = useCloudDisplayScope();
-  const loader = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    controller.current = new AbortController();
-    const snapshot = await loadSeasonalityHistory({ instrument: instrument!, cadence, forceRefresh: force, signal: controller.current.signal });
+  const loader = useCallback(async (force: boolean, signal: AbortSignal) => {
+    const snapshot = await loadSeasonalityHistory({ instrument: instrument!, cadence, forceRefresh: force, signal });
     if (!snapshot.history.length && snapshot.error) throw new Error(snapshot.error);
     return snapshot;
   }, [instrumentKey, cadence, scope]);
@@ -165,7 +162,6 @@ export function SeasonalityPane({ width, height, focused }: PaneProps) {
     initialData: () => instrument ? cachedSeasonalityHistory({ instrument, cadence }) : null,
     savedCopy: scope && !instrument?.instrument ? { key: ["seasonality", scope, instrumentKey, cadence] } : null,
   });
-  useEffect(() => () => controller.current?.abort(), [loader]);
 
   const lookbackYears = Number(lookback) || 10;
   const model = useMemo(() => history.data && cadence === "monthly"

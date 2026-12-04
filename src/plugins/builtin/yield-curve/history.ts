@@ -1,6 +1,7 @@
 import { apiClient, type CloudFredSeriesPayload } from "../../../api-client";
 import { isYieldObservationDate, TREASURY_MATURITIES, type YieldPoint } from "./treasury-data";
 import { dateOptionError, dateOptionFormatsOr, readCalendarDate } from "../../../utils/calendar-date";
+import { errorMessage } from "../../../utils/errors";
 
 const DAY_MS = 86_400_000;
 export type TreasurySeriesLoader = (seriesId: string, options: {
@@ -160,7 +161,7 @@ export async function loadYieldCurveLookbacks(
     try {
       return { ...target, points: curveOnOrBefore(results, target.requestedDate), error: null };
     } catch (error) {
-      return { ...target, points: null, error: error instanceof Error ? error.message : String(error) };
+      return { ...target, points: null, error: errorMessage(error) };
     }
   });
 }

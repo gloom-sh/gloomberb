@@ -38,6 +38,7 @@ import { getDesktopWindows } from "../../../../state/desktop-windows";
 import { fireAndForget } from "../../../../utils/fire-and-forget";
 import { DESKTOP_APP_DOWNLOAD_URL, desktopHandoff } from "../../../../app/desktop-handoff";
 import { openUrl } from "../../../ui/external-link";
+import { errorMessage } from "../../../../utils/errors";
 
 type NotifyFn = (body: string, options?: { type?: "info" | "success" | "error" }) => void;
 
@@ -431,7 +432,7 @@ export function runDirectCommandAction(options: {
     case "run-setup-again":
       closeAll({ revertThemePreview: false });
       void onRunSetupAgain?.().catch((error: unknown) => {
-        notify(error instanceof Error ? error.message : String(error), { type: "error" });
+        notify(errorMessage(error), { type: "error" });
       });
       return;
     case "release-channel": {

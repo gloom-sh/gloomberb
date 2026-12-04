@@ -1,6 +1,7 @@
 import { scenarioControlsFromSettings } from "./client";
 import { buildScenario, optionExpirationClose, parseScenarioNumber, validateScenarioInputs,
   type ScenarioControls, type ScenarioPosition } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 export interface ScenarioInputFields {
   spot: string;
@@ -64,7 +65,7 @@ export function restoreSavedStrategies(input: unknown): { strategies: SavedScena
         position: { ...scenario.position, legs: scenario.position.legs.map((leg) => ({ ...leg })) }, controls: { ...scenario.controls } });
       ids.add(entry.id);
     } catch (error) {
-      warnings.push(`Saved strategy ${index + 1}: ${error instanceof Error ? error.message : String(error)}`);
+      warnings.push(`Saved strategy ${index + 1}: ${errorMessage(error)}`);
     }
   }
   return { strategies, warnings };

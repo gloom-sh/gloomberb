@@ -1,6 +1,7 @@
 import type { CliCommandContext } from "../../types/plugin";
 import { currencyNameStop } from "../currency-name-hint";
 import { tickerShapedWord } from "../symbol-args";
+import { errorMessage } from "../../utils/errors";
 
 export function takeOption(args: string[], name: string): string | undefined {
   const equalsPrefix = `${name}=`;
@@ -36,7 +37,7 @@ export function parseJsonPayload(value: string | undefined, ctx: CliCommandConte
   try {
     return JSON.parse(value);
   } catch (error) {
-    ctx.fail("Payload must be valid JSON.", error instanceof Error ? error.message : String(error));
+    ctx.fail("Payload must be valid JSON.", errorMessage(error));
   }
 }
 

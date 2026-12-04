@@ -48,6 +48,7 @@ import {
   titleCaseSeriesEditorValue,
 } from "./model";
 import { clampIndex } from "../../../../utils/math";
+import { errorMessage } from "../../../../utils/errors";
 
 function seriesFieldId(series: ChartSeriesSpec): string {
   return series.source.kind === "security" ? series.source.fieldId : series.source.seriesId;
@@ -318,7 +319,7 @@ export function useSeriesEditorController({
     try {
       appended = appendCatalogSuggestion(draft, suggestion);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
       return;
     }
     catalogCommitLockRef.current = true;

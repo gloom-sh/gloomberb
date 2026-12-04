@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { DataTableView, EmptyState, Notice, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter, usePaneNoticeFooter,
   usePaneTicker, type DataTableCell, type DataTableColumn, type SelectControl, type StatItem } from "../../../components";
@@ -87,11 +87,8 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
   const scope = useCloudDisplayScope();
-  const controller = useRef<AbortController | null>(null);
-  const loader = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    controller.current = new AbortController();
-    const snapshot = await loadReverseDcfInputs({ instrument: instrument!, forceRefresh: force, signal: controller.current.signal });
+  const loader = useCallback(async (force: boolean, signal: AbortSignal) => {
+    const snapshot = await loadReverseDcfInputs({ instrument: instrument!, forceRefresh: force, signal });
     if (!snapshot.financials && snapshot.error) throw new Error(snapshot.error);
     return snapshot;
   }, [instrumentKey]);
@@ -99,7 +96,6 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
     focused,
     savedCopy: scope && !instrument?.instrument ? { key: ["reverse-dcf", scope, instrumentKey] } : null,
   });
-  useEffect(() => () => controller.current?.abort(), [loader]);
 
   const discountRate = (Number(discount) || 9) / 100;
   const chosenMargin = Number(margin) > 0 ? Number(margin) / 100 : undefined;

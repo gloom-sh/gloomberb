@@ -44,11 +44,12 @@ import {
   hasInstallableOnboardingPlugins,
   installOnboardingPlugins,
 } from "./plugins-step";
+import { errorMessage } from "../../utils/errors";
 
 const onboardingLog = debugLog.createLogger("onboarding");
 
 function saveFailureMessage(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return message || t("Unable to save onboarding progress.");
 }
 
@@ -336,7 +337,7 @@ export function useOnboardingWorkspace({
         if (finishingRef.current) return;
         await commitWorkspaceProgress(nextConfig, { stage: nextPostWorkspaceStage(), desks: [...desks] });
       } catch (error) {
-        setPersistenceError(error instanceof Error ? error.message : String(error));
+        setPersistenceError(errorMessage(error));
       } finally {
         buildingDesksRef.current = false;
         setBuildingDesks(false);
@@ -399,7 +400,7 @@ export function useOnboardingWorkspace({
         if (finishingRef.current) return;
         await commitWorkspaceProgress(nextConfig, { stage: nextPostWorkspaceStage(), desks, tickerSymbol });
       } catch (error) {
-        setPersistenceError(error instanceof Error ? error.message : String(error));
+        setPersistenceError(errorMessage(error));
       } finally {
         buildingDesksRef.current = false;
         setBuildingDesks(false);
@@ -490,7 +491,7 @@ export function useOnboardingCompletion({
       if (!rerun) recordResearchActivity(skipped ? "onboarding_skipped" : "onboarding_completed", undefined, undefined, { desks });
       await Promise.resolve(onComplete(nextConfig));
     } catch (error) {
-      setPersistenceError(error instanceof Error ? error.message : String(error));
+      setPersistenceError(errorMessage(error));
       finishingRef.current = false;
       setIsFinishing(false);
     }

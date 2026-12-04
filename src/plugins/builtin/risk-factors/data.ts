@@ -8,6 +8,7 @@ import { listingAbroad, type IssuerListingParams } from "../../../api-client/pat
 import { markSavedCopy, servedFromSavedCopy } from "../../../data/saved-copies";
 import type { HeadlessPaneApiClient, PluginPersistence } from "../../../types/plugin";
 import { secListingKey } from "../../../utils/sec";
+import { errorMessage } from "../../../utils/errors";
 
 /** What the pane says for a ticker with no 10-K report. */
 export const noRiskFactorsTitle = (ticker: string) => `No 10-K risk factors on file for ${ticker}.`;
@@ -92,7 +93,7 @@ function loadCached<T extends object>(
       fetchedAt: fallback.fetchedAt,
       stale: true,
       savedAt: fallback.fetchedAt,
-      refreshError: (error instanceof Error ? error.message : String(error)).trim() || "Request failed",
+      refreshError: (errorMessage(error)).trim() || "Request failed",
       errorStatus: error instanceof ApiRequestError ? error.status : undefined,
     }, fallback.fetchedAt);
   }).finally(() => { if (active.get(key) === request) active.delete(key); });

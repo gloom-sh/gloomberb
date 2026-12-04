@@ -28,6 +28,7 @@ import { requireCliListing, loadBareVenues, loadForListing, listingIdentity, lis
 import { type TaxRates, parseTaxRates, loadTreasuryTenors, analyzeTaxEquivalent, noBondFigures, distributionBasis, taxEquivalentJson } from "../../../market-data/tax-equivalent";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { comparedSymbols, listingMetadata } from "./shared";
+import { errorMessage } from "../../../utils/errors";
 
 type FinancialsCliData = TickerFinancials & {
   symbol: string;
@@ -121,7 +122,7 @@ export async function runFinancials(rawArgs: string[], ctx: Parameters<CliComman
     try {
       rates = parseTaxRates({ taxRate: taken("--tax-rate"), stateRate: taken("--state-rate"), state: taken("--state") });
     } catch (error) {
-      ctx.fail(error instanceof Error ? error.message : String(error));
+      ctx.fail(errorMessage(error));
     }
   }
   const tabular = ctx.cliOptions.format === "csv" || ctx.cliOptions.format === "ndjson";
@@ -138,7 +139,7 @@ export async function runFinancials(rawArgs: string[], ctx: Parameters<CliComman
     try {
       return selectReportTables(tables, section);
     } catch (error) {
-      return ctx.fail(error instanceof Error ? error.message : String(error));
+      return ctx.fail(errorMessage(error));
     }
   };
   await withMarketData(ctx, async (market) => {

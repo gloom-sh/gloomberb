@@ -38,6 +38,7 @@ import { resolveFredMapping, projectFredHistory, fredHistoryUnits } from "./fred
 import { actualColor, CALENDAR_TIME_ZONE_LABEL, econEventName, figureGap, figureGapText, timeLabel } from "./calendar-model";
 import { figureWithCurrency } from "./figures";
 import { hasNoStatedTime, isAllDayEvent, type EconEvent } from "./types";
+import { errorMessage } from "../../../utils/errors";
 
 interface EconDetailViewProps {
   event: EconEvent;
@@ -195,7 +196,7 @@ export function EconDetailView({ event, calendar, width, height, focused }: Econ
       })
       .catch((err) => {
         if (isPermanentClientError(err)) setData(null);
-        setError(err instanceof Error ? err.message : String(err));
+        setError(errorMessage(err));
       })
       .finally(() => {
         setLoading(false);

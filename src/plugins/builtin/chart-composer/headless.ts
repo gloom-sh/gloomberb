@@ -60,6 +60,7 @@ import { priceComparisonEndsIntraday, type PriceComparison } from "../../../time
 import { LATEST_INTRADAY_TEXT, periodDayText } from "../../../market-data/market/period-return";
 import { CLOSING_PRINT_PENDING_TEXT, newestClosedSession, newestSessionClose, withOfficialCloses } from "../../../time-series/official-close";
 import { isUsCashListing } from "../../../time-series/chart-data";
+import { errorMessage } from "../../../utils/errors";
 
 export interface ChartPaneModel extends HeadlessSeriesResult {
   /** The renderer consumes the full model; generic reports project series and metadata. */
@@ -815,7 +816,7 @@ async function bareCatalogSeries(
   if (!catalog || series.source.kind !== "security" || await readListing()) return null;
   const id = series.source.instrument.symbol.trim().toUpperCase();
   const failure = await Promise.resolve().then(() => context.marketData.getQuote(id, ""))
-    .then((quote) => quote ? null : `Not a ticker: ${id}.`, (error: unknown) => error instanceof Error ? error.message : String(error));
+    .then((quote) => quote ? null : `Not a ticker: ${id}.`, (error: unknown) => errorMessage(error));
   return failure && notATickerSymbol(failure) ? catalog : null;
 }
 

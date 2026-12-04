@@ -23,7 +23,7 @@ export type UsePaneResourceOptions<T> = AsyncResourceOptions<T> & {
 
 /** Standard async pane data hook combining `useAsyncResource`, `useAutoRefresh`, and `usePaneRefreshKey`. */
 export function usePaneResource<T>(
-  loader: ((force: boolean) => Promise<T>) | null,
+  loader: ((force: boolean, signal: AbortSignal) => Promise<T>) | null,
   { focused, autoRefresh = true, refreshKey = true, ...resourceOptions }: UsePaneResourceOptions<T>,
 ) {
   const resource = useAsyncResource(loader, resourceOptions);

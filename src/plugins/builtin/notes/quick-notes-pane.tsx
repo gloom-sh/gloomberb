@@ -31,6 +31,7 @@ import {
 } from "./owner";
 import { type NoteOwner, noteOwnerKey, type NotesStore, type NotesStoreRegistry } from "./store";
 import { useSyncedText } from "./text-state";
+import { errorMessage } from "../../../utils/errors";
 
 const notesLog = debugLog.createLogger("notes");
 
@@ -107,7 +108,7 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
         const store = storeFor(owner);
         if (store.readOnly || unreadableIndexRef.current.has(noteOwnerKey(owner))) continue;
         store.saveQuickNotesIndex(bucket?.entries ?? []).catch((error) => {
-          notesLog.error("Failed to save notes index", { error: error instanceof Error ? error.message : String(error) });
+          notesLog.error("Failed to save notes index", { error: errorMessage(error) });
           notify({ body: error instanceof Error ? error.message : "Failed to save notes index.", type: "error" });
         });
       }
@@ -151,7 +152,7 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
         save: () => store.save(key, text),
         notify,
         onOtherError: (err) => {
-          notesLog.error("Failed to save note", { error: err instanceof Error ? err.message : String(err) });
+          notesLog.error("Failed to save note", { error: errorMessage(err) });
           notify({ body: err instanceof Error ? err.message : "Failed to save note.", type: "error" });
         },
       }));
@@ -173,7 +174,7 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
         try {
           return (await storeFor(owner).loadQuickNotesIndex({ strict: true })).map((entry) => ({ ...entry, owner }));
         } catch (error) {
-          unreadable.set(noteOwnerKey(owner), { owner, message: error instanceof Error ? error.message : String(error) });
+          unreadable.set(noteOwnerKey(owner), { owner, message: errorMessage(error) });
           return logFailure("notes.quick-notes", "Load a quick notes index failed", [] as OwnedQuickNote[])(error);
         }
       })).then((lists) => {
@@ -231,7 +232,7 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
       const store = storeFor(tabOwner(activeTabId, tabsRef.current));
       store.load(store.quickNoteKey(activeTabId)).then(applyLoaded, (error: unknown) => {
         // Leave the tab unloaded so nothing can save over content we failed to read.
-        if (!cancelled) setLoadError(error instanceof Error ? error.message : String(error));
+        if (!cancelled) setLoadError(errorMessage(error));
       });
       return () => {
         cancelled = true;
@@ -307,7 +308,7 @@ export function createQuickNotesPane(registry: NotesStoreRegistry) {
       });
       const store = storeFor(owner);
       store.delete(store.quickNoteKey(id)).catch((error) => {
-        notesLog.error("Failed to delete note", { error: error instanceof Error ? error.message : String(error) });
+        notesLog.error("Failed to delete note", { error: errorMessage(error) });
         notify({ body: error instanceof Error ? error.message : "Failed to delete note.", type: "error" });
       });
       setEditing(false);

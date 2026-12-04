@@ -155,6 +155,7 @@ import {
   applyStudyPresentationTransforms,
   studyAnchors,
 } from "./series-presentation";
+import { errorMessage } from "../utils/errors";
 
 function withQuoteExchange(
   source: Extract<ChartSeriesSpec["source"], { kind: "security" }>,
@@ -966,7 +967,7 @@ async function resolveChartSpecPass(
       }
       if (forwardPE && financials?.epsEstimates && !history) {
         history = await loadHistory(resolvedSource, true).catch((error: unknown) => {
-          warnings.push(`${seriesMessageName(seriesSpec)}: ${error instanceof Error ? error.message : String(error)}`);
+          warnings.push(`${seriesMessageName(seriesSpec)}: ${errorMessage(error)}`);
           return null;
         });
       }
@@ -1132,7 +1133,7 @@ async function resolveChartSpecPass(
       const savedAt = savedCopyAt(history);
       return savedAt == null ? result : asSavedCopy({ ...result, savedAt });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       errors.push(`${seriesMessageName(seriesSpec)}: ${message}`);
       if (error instanceof NoPriceHistoryError) onNoPriceHistory?.();
       const facts = await listingFacts?.catch(() => {

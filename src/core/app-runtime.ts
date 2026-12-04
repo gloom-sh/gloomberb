@@ -16,6 +16,7 @@ import { debugLog } from "../utils/debug-log";
 import { logFailure } from "../utils/log-failure";
 import { measurePerfAsync } from "../utils/perf-marks";
 import type { AppRuntimeServices, AppServicesFactoryOptions } from "./app-service-ports";
+import { errorMessage } from "../utils/errors";
 
 type Dispose = () => void;
 type Runtime = AppRuntimeServices & { newsService: NewsService };
@@ -39,7 +40,7 @@ function recordExternalPluginFailure(
 ): boolean {
   const entry = externalPlugins?.find((candidate) => candidate.plugin === plugin);
   if (!entry) return false;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   entry.error = `Registration failed: ${message}`;
   runtimeLog.error("external plugin failed to register", { pluginId: plugin.id, path: entry.path, error: message });
   reportCrash(error, { kind: "plugin", plugin: plugin.id });

@@ -10,6 +10,7 @@ import {
   type CreditConditionRow,
   type CreditSeriesDefinition,
 } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 export interface CreditConditionsLoadResult {
   rows: CreditConditionRow[];
@@ -34,7 +35,7 @@ function trimHistory(data: CloudFredSeriesPayload): CloudFredSeriesPayload {
 }
 
 function seriesError(seriesId: string, error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return message.startsWith(`${seriesId}:`) ? message : `${seriesId}: ${message}`;
 }
 
@@ -50,7 +51,7 @@ export function getCachedCreditConditions(
       // The pane revalidates this copy on mount; only the source or a failed refresh makes it stale.
       rows.push(normalizeCreditSeries(definition, cached.data, cached.data.stale === true));
     } catch (error) {
-      errors.push(error instanceof Error ? error.message : String(error));
+      errors.push(errorMessage(error));
     }
   }
   return rows.length === 0 ? null : {
@@ -86,7 +87,7 @@ async function loadSeries(
     // error, beside the dated prior value already read, which stays as stale rather than vanish.
     const kept = getCachedFredSeries(request, { allowExpired: true });
     if (!kept) throw error;
-    return { row: normalizeCreditSeries(definition, kept.data, true), refreshError: error instanceof Error ? error.message : String(error) };
+    return { row: normalizeCreditSeries(definition, kept.data, true), refreshError: errorMessage(error) };
   }
   return {
     row: normalizeCreditSeries(definition, result.data, result.stale),

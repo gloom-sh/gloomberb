@@ -28,6 +28,7 @@ import { newsFallbackNotice } from "../../../sources/gloomberb-cloud/news";
 import { loadDividendDistributions, loadReportFundFacts } from "./fundamentals";
 import { buildTickerReport, buildTickerStructuredData, quoteUnavailableNote, withoutResearch } from "./report";
 import { NEWS_ITEM_LIMIT, NOTHING_HIDDEN, type TickerCommandDependencies, atReportTtmRate, cliFuturesContract, loadRecentSecFilings, selectRecentTickerNews, shouldFetchSecFilings, withFilingSummaries } from "./sections";
+import { errorMessage } from "../../../utils/errors";
 
 export { selectRecentTickerNews, cliFuturesContract, futuresContractMetrics, atReportTtmRate, writesCurrencyCodes } from "./sections";
 export { loadDividendDistributions, exportedDividendFundamentals, loadReportFundFacts, renderFundamentalsReport, fundamentalsReportTables } from "./fundamentals";
@@ -72,7 +73,7 @@ export async function ticker(symbol: string, dependencies: TickerCommandDependen
       await failIfMovedAway();
       // A bare code several companies list (3988 is Bank of China in Hong Kong and Sys Holdings in Tokyo) asks which, as `quote` does.
       await failUnchosenListing(listing, { store, dataProvider }, { fail: failCommand }, request, error);
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       // A symbol no listing carries is not a failed fetch, and the message already names it.
       if (isNotATickerMessage(reason)) failCommand(reason);
       failCommand(`Failed to fetch data for ${normalized}.`, reason);

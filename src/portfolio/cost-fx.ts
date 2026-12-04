@@ -8,6 +8,7 @@ import { logFailure } from "../utils/log-failure";
 import { mapWithConcurrency } from "../utils/concurrency";
 import type { TickerPosition, TickerRecord } from "../types/ticker";
 import { lotCostFxRate, sameCurrency } from "./position-metrics";
+import { errorMessage } from "../utils/errors";
 
 /** Reads a pair's daily bars; `apiClient` in the app, a fake in tests. */
 export type CostFxHistoryClient = FxHistoryClient;
@@ -297,7 +298,7 @@ export async function resolvePositionCostFx({ date, costFx, history, currency, p
       throw new PositionCostFxError(`${error.message}, so the ${currency} cost cannot be converted at the rate of ${date}.`, insteadHint);
     }
     // Offline, signed out or a server error: say what was being read, and the way that needs no network.
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorMessage(error);
     throw new PositionCostFxError(`Could not read the ${currency} and ${portfolioCurrency} FX closes of ${date}: ${reason}.`, insteadHint);
   }
 }

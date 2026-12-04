@@ -84,6 +84,7 @@ import type {
   LoadStatus,
   ThirteenFDetailTab,
 } from "./types";
+import { errorMessage } from "../../../utils/errors";
 
 interface FundSeed {
   cik: string;
@@ -408,7 +409,7 @@ export function FundDetailView({
         update((current) => ({
           ...current,
           data: current.data?.loading ? null : current.data,
-          error: loadError instanceof Error ? loadError.message : String(loadError),
+          error: errorMessage(loadError),
           status: "error",
         }));
       });

@@ -19,6 +19,7 @@ import { SocketFeatures } from "./socket-features";
 import { dispatchSocketFrame, type SocketFrameRoutes, type SocketReadyFrame } from "./socket-frames";
 import { SocketListeners } from "./socket-listeners";
 import { QuoteStreamSubscriptions } from "./socket-quotes";
+import { errorMessage } from "../utils/errors";
 
 export { CHAT_ATTACHMENTS_FEATURE, TERMINAL_RELAY_FEATURE } from "./socket-features";
 export { SOCKET_CONNECT_TIMEOUT_MS, SOCKET_FIRST_RECONNECT_MAX_MS, SOCKET_PING_ANSWER_MS, SOCKET_QUIET_PING_MS } from "./socket-connection";
@@ -158,7 +159,7 @@ export class CloudApiSocket {
           onMessage(message);
           return message;
         } catch (error) {
-          onError?.(error instanceof Error ? error.message : String(error));
+          onError?.(errorMessage(error));
           throw error;
         }
       },

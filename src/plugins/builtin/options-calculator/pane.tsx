@@ -30,6 +30,7 @@ import { OptionQuoteContext, optionQuoteContextHeight } from "../options/quote-c
 import { useCalculatorEvidence, CALCULATOR_IGNORED_DIVIDENDS_NOTICE, type CalculatorScreenshotSnapshot } from "./evidence";
 import { calculatorValuationText, chainIvText } from "./valuation";
 import { timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
+import { errorMessage } from "../../../utils/errors";
 
 const SIDE_OPTIONS = [
   { label: "Call", value: "call" },
@@ -63,7 +64,7 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
     // calculation consumes it, including when first opened from settings.
     const dividendText = dividends == null ? "" : String(dividends);
     try { return { draft: draftFromCalculatorInputs(inputs, draftFromParams(params)), dividendText, error: null }; }
-    catch (error) { return { draft: draftFromParams(params), dividendText, error: error instanceof Error ? error.message : String(error) }; }
+    catch (error) { return { draft: draftFromParams(params), dividendText, error: errorMessage(error) }; }
   }, [paneInstance?.params, paneInstance?.settings, screenshotSnapshot]);
   const seed = seedResult.draft;
   const [seedError, setSeedError] = useState(seedResult.error);
@@ -78,22 +79,18 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
   const [symbolText, setSymbolText] = useState(draft.symbol);
   const dividendInput = useMemo(() => {
     try { return { dividends: parseCashDividends(dividendText, draft.daysToExpiry), error: null }; }
-    catch (error) { return { dividends: [], error: error instanceof Error ? error.message : String(error) }; }
+    catch (error) { return { dividends: [], error: errorMessage(error) }; }
   }, [dividendText, draft.daysToExpiry]);
   useInputCapture(focused && (activeFieldId === "symbol" || activeFieldId === "dividends"));
   const surfaceRequest = { symbol: draft.symbol, spot: draft.spot, strike: draft.strike, daysToExpiry: draft.daysToExpiry };
-  const controller = useRef<AbortController | null>(null);
-  const loadSurface = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    const abort = new AbortController(); controller.current = abort;
-    return loadCalculatorSurfaceVol({ symbol: draft.symbol, spot: draft.spot, strike: draft.strike, daysToExpiry: draft.daysToExpiry,
-      signal: abort.signal, forceRefresh: force });
-  }, [draft.symbol, draft.spot, draft.strike, draft.daysToExpiry]);
+  const loadSurface = useCallback(async (force: boolean, signal: AbortSignal) => (
+    loadCalculatorSurfaceVol({ symbol: draft.symbol, spot: draft.spot, strike: draft.strike, daysToExpiry: draft.daysToExpiry,
+      signal, forceRefresh: force })
+  ), [draft.symbol, draft.spot, draft.strike, draft.daysToExpiry]);
   const surfaceResource = useAsyncResource(surfaceSource && !!draft.symbol && !screenshotSnapshot && displayScope !== null ? loadSurface : null, {
     savedCopy: calculatorSurfaceCopy(displayScope, surfaceRequest),
     shouldSave: (surface) => surface.volatility !== null && surface.error === null,
   });
-  useEffect(() => () => controller.current?.abort(), [loadSurface, surfaceSource]);
   const surface = screenshotSnapshot ? screenshotSnapshot.surface : surfaceResource.data;
   // A calculator opened on a chain contract follows that contract and its
   // underlying until the user edits the price, the contract or the spot:
@@ -215,7 +212,7 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
         implied: american ? solveBinomialImpliedVolatility(effectiveDraft, effectiveDraft.marketPrice, options)
           : solveImpliedVolatility(effectiveDraft, effectiveDraft.marketPrice), problem: describeDraftProblem(effectiveDraft) };
     } catch (error) {
-      return { valuation: null, implied: { volatility: null, note: null }, problem: error instanceof Error ? error.message : String(error) };
+      return { valuation: null, implied: { volatility: null, note: null }, problem: errorMessage(error) };
     }
   }, [effectiveDraft, american, draft.steps, dividendInput, surfaceSource, surface,
     surfaceResource.loading, surfaceResource.error, seedError]);

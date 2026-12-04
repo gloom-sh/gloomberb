@@ -440,10 +440,10 @@ export function PortfolioRiskPane({ focused, width, height }: PaneProps) {
     [localTickers, portfolio],
   );
   const session = useResearchCloudSession();
-  const loadSectors = useCallback((refresh: boolean) => portfolioSectorReport({
+  const loadSectors = useCallback((refresh: boolean, signal: AbortSignal) => portfolioSectorReport({
     rawArgument: portfolio!.id, argument: portfolio!.id, symbols: [], options: {},
   }, {
-    marketData: marketData!, apiClient, config, signal: new AbortController().signal, refresh,
+    marketData: marketData!, apiClient, config, signal, refresh,
     resolvePortfolio: async () => ({ portfolio: portfolio!, tickers: localTickers }),
   }), [config, localTickers, marketData, portfolio, session.displayScope]);
   const sectors = useAsyncResource(sectorsView && portfolio && marketData ? loadSectors : null, { clearOnError: isAccessDenied });

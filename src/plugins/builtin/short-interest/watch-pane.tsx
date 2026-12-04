@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   DataTableView,
   PaneStatusBody,
@@ -73,14 +73,9 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
   const universe = useMemo(() => custom ? customUniverse(symbolsText) : ownNamesUniverse([...tickers.values()]),
     [custom, symbolsText, tickers]);
   const key = universe.symbols.join(",");
-  const controller = useRef<AbortController | null>(null);
-  const loader = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
-    return loadShortWatch(key.split(","), { signal: current.signal, forceRefresh: force });
-  }, [key]);
-  useEffect(() => () => controller.current?.abort(), [loader]);
+  const loader = useCallback(async (force: boolean, signal: AbortSignal) => (
+    loadShortWatch(key.split(","), { signal, forceRefresh: force })
+  ), [key]);
   const access = useCloudDisplayScope();
   const resource = usePaneResource(access && key ? loader : null, {
     focused,

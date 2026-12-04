@@ -17,6 +17,7 @@ import { measurePerf, measurePerfAsync } from "../../utils/perf-marks";
 import { mergeSavedSuffixedListings } from "../../portfolio/suffixed-listings";
 import { withoutStaleWatchlistGroupSymbols } from "../../portfolio/watchlist-groups";
 import { saveConfigImmediately } from "../config-save-scheduler";
+import { errorMessage } from "../../utils/errors";
 
 const DEFAULT_WATCHLIST_TICKERS: Array<Pick<TickerMetadata, "ticker" | "exchange" | "currency" | "name">> = [
   { ticker: "AAPL", exchange: "NASDAQ", currency: "USD", name: "Apple Inc." },
@@ -219,7 +220,7 @@ async function resolveCachedFinancialPrimeEntries(
     } catch (error) {
       startupLog.warn("cached financials read failed", {
         instrumentKey: instrumentIdentityKey(target),
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       });
       return null;
     }
@@ -274,7 +275,7 @@ export async function initializeAppState({
       }
     }
   } catch (error) {
-    startupLog.warn("suffixed listing merge failed", { message: error instanceof Error ? error.message : String(error) });
+    startupLog.warn("suffixed listing merge failed", { message: errorMessage(error) });
   }
 
   // A ticker that left a list some other way than its own remove leaves the list's groups too.
@@ -283,7 +284,7 @@ export async function initializeAppState({
     config = ungrouped;
     dispatch({ type: "SET_CONFIG", config });
     await saveConfigImmediately(config).catch((error: unknown) => {
-      startupLog.warn("stale watchlist group symbols not saved", { message: error instanceof Error ? error.message : String(error) });
+      startupLog.warn("stale watchlist group symbols not saved", { message: errorMessage(error) });
     });
   }
 
@@ -422,7 +423,7 @@ export async function initializeAppState({
     brokerInstanceCount: config.brokerInstances.length,
   }).catch((error) => {
     startupLog.warn("auto import broker positions failed", {
-      message: error instanceof Error ? error.message : String(error),
+      message: errorMessage(error),
     });
   });
   startupLog.info("initialize complete");

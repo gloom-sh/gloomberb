@@ -1,4 +1,5 @@
 import { errorMessage } from "../utils/errors";
+import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
 
 type ConnectionHealthKind = "asset-data" | "news" | "api" | "websocket" | "capability";
@@ -101,7 +102,7 @@ function cloneState(state: ConnectionHealthState): ConnectionHealthState {
 export class ConnectionHealthRegistry {
   private readonly sources = new Map<string, ConnectionHealthState>();
   private readonly registrations = new Map<string, symbol>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
   private readonly recoveryListeners = new Set<(sourceId: string) => void>();
   private readonly external = new Map<string, ConnectionHealthState[]>();
   private readonly now: () => number;
@@ -235,8 +236,7 @@ export class ConnectionHealthRegistry {
   }
 
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    return this.listeners.subscribe(listener);
   }
 
   hasSource(sourceId: string): boolean {
@@ -340,7 +340,7 @@ export class ConnectionHealthRegistry {
 
   private emit(): void {
     this.version++;
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }
 

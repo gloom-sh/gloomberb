@@ -39,6 +39,7 @@ import type { CliCommandContext } from "../../../../types/plugin";
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
 import { progressNotice, retryNotice } from "./bulk-symbols";
 import { failPortfolioCommand, PortfolioCliError } from "./shared";
+import { errorMessage } from "../../../../utils/errors";
 
 export const POSITIONS_IMPORT_USAGE = "Usage: gloom portfolio import <file> [--name <portfolio>] [--merge | --replace] [--listing <ISIN>=<listing>] [--dry-run]";
 
@@ -86,7 +87,7 @@ async function readPositionsBytes(path: string, readStdin: () => Promise<Uint8Ar
   } catch (error) {
     if (error instanceof PortfolioCliError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
-    throw new PortfolioCliError(code === "ENOENT" ? `No file at ${path}.` : `Could not read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    throw new PortfolioCliError(code === "ENOENT" ? `No file at ${path}.` : `Could not read ${path}: ${errorMessage(error)}`);
   }
 }
 

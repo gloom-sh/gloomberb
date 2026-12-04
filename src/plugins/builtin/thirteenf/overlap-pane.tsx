@@ -24,6 +24,7 @@ import { formatWeightMaybe } from "./format";
 import { isCikQuery } from "./model";
 import { buildFundOverlap, buildManagerEtfOverlap, overlapPeriod, type FundOverlapRow, type ManagerEtfOverlap, type ManagerEtfRow } from "./overlap";
 import type { FundDetailData, ThirteenFFund } from "./types";
+import { errorMessage } from "../../../utils/errors";
 
 /** An ETF whose holdings file MEMB serves, as the second holdings of an overlap: the symbol it was asked as, and its file. */
 interface OverlapEtf {
@@ -102,7 +103,7 @@ export function FundOverlapView({ data, focused, width }: { data: FundDetailData
     void loadFundDetail(target.cik, target.name, controller.signal, { forceRefresh, filingGap: false, session: read.session })
       .then(result => { if (!controller.signal.aborted) showPeer(read.key, () => result); })
       // A sign-in change is no failure: the fund is read again under the new one's key.
-      .catch(cause => { if (!controller.signal.aborted && !isSignInChange(cause)) setError(cause instanceof Error ? cause.message : String(cause)); })
+      .catch(cause => { if (!controller.signal.aborted && !isSignInChange(cause)) setError(errorMessage(cause)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => { controller.abort(); };
   }, [target, refresh, scopeKey, showPeer]);

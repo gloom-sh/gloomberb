@@ -2,7 +2,7 @@ import { MISSING_VALUE } from "../../../utils/format";
 import { scenarioQuoteTimesLabel } from "./freshness";
 import { dayCell } from "../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../utils/day-format";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   DataTableView, PaneStatusBody, QueryBar, usePaneFooter, usePaneNoticeFooter, usePaneTabs, type DataTableCell, type DataTableColumn, type DataTableKeyEvent,
   type QueryBarFilter,
@@ -30,6 +30,7 @@ import {
   loadStrategyScreen, readStrategyFamily, readStrategyScreenCriteria, STRATEGY_TABS, strategyFamilyDef, strategyRankedBy,
   strategyScreenCriteriaText, tabFamilies, type ScreenFamily, type StrategyFamily, type StrategyScreenRow, type StrategyTab,
 } from "./strategy-screen";
+import { errorMessage } from "../../../utils/errors";
 
 type ScreenRow = CspScreenReportRow & { source: CspScreenRow };
 type TradeRow = StrategyScreenReportRow & { source: StrategyScreenRow };
@@ -154,25 +155,20 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
       const options = { delta, wingDelta, days, expiration, maxSpread };
       if (strategy === "csp") return { value: readCspScreenCriteria(options), trade: null, error: null };
       return { value: null, trade: readStrategyScreenCriteria(strategy, options), error: null };
-    } catch (error) { return { value: null, trade: null, error: error instanceof Error ? error.message : String(error) }; }
+    } catch (error) { return { value: null, trade: null, error: errorMessage(error) }; }
   }, [strategy, delta, wingDelta, days, expiration, maxSpread]);
   const ready = criteria.value ?? criteria.trade;
-  const controller = useRef<AbortController | null>(null);
   const key = JSON.stringify([symbols, strategy, ready]);
-  const loader = useCallback(async () => {
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
+  const loader = useCallback(async (_force: boolean, signal: AbortSignal) => {
     const instruments = await resolveOptionScreenListings(symbols.map((symbol) => parsePublicTickerKey(symbol)), assetData);
-    current.signal.throwIfAborted();
+    signal.throwIfAborted();
     const dependencies = { scenario: createScenarioDependencies(), earnings: assetData };
-    if (criteria.trade) return { kind: "trade" as const, screen: await loadStrategyScreen(instruments, criteria.trade, dependencies, current.signal) };
-    return { kind: "csp" as const, screen: await loadCspScreen(instruments, criteria.value!, dependencies, current.signal) };
+    if (criteria.trade) return { kind: "trade" as const, screen: await loadStrategyScreen(instruments, criteria.trade, dependencies, signal) };
+    return { kind: "csp" as const, screen: await loadCspScreen(instruments, criteria.value!, dependencies, signal) };
   }, [key, assetData]);
   const resource = useAsyncResource(symbols.length && ready ? loader : null, {
     savedCopy: scope && assetData ? { key: ["options-screen", scope, assetData.id, symbols, strategy, ready] } : null,
   });
-  useEffect(() => () => controller.current?.abort(), [loader]);
   useAutoRefresh(resource.updatedAt, resource.load);
   const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "rank", direction: "asc" });
   // A strategy's answer shows only under its own tab: the last one stays until the next has loaded only for the same strategy.

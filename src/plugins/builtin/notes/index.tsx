@@ -10,6 +10,7 @@ import { migrateLocalNotes, notesMigratedAt } from "./migration";
 import { createQuickNotesPane } from "./quick-notes-pane";
 import { NotesStoreRegistry } from "./store";
 import { createNotesTab } from "./ticker-notes-tab";
+import { errorMessage } from "../../../utils/errors";
 
 let disposeNotes: (() => void) | null = null;
 
@@ -45,7 +46,7 @@ export const notesPlugin: GloomPlugin = {
           });
         }
       } catch (error) {
-        ctx.log.error("Local note import failed", { error: error instanceof Error ? error.message : String(error) });
+        ctx.log.error("Local note import failed", { error: errorMessage(error) });
       } finally {
         migrating = false;
       }
@@ -63,7 +64,7 @@ export const notesPlugin: GloomPlugin = {
 
     ctx.on("ticker:removed", ({ symbol }) => {
       registry.personal().delete(symbol).catch((error) => {
-        ctx.log.error("Failed to delete ticker note", { symbol, error: error instanceof Error ? error.message : String(error) });
+        ctx.log.error("Failed to delete ticker note", { symbol, error: errorMessage(error) });
         ctx.notify({ body: "Failed to delete note.", type: "error" });
       });
     });

@@ -2,6 +2,7 @@ import type { Dispatch } from "react";
 import type { AppAction, AppState } from "../core/state/app/state";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { stableStringify } from "../utils/hash";
+import { createListenerSet } from "../utils/listeners";
 import { VERSION } from "../version";
 import {
   SYNC_SNAPSHOT_SCHEMA_VERSION,
@@ -17,6 +18,7 @@ import {
 } from "./types";
 import type { LocalMarketDataLookup } from "./local-only";
 import { logFailure } from "../utils/log-failure";
+import { errorMessage } from "../utils/errors";
 
 type CloudSyncPhase = "idle" | "disabled" | "syncing" | "synced" | "error";
 
@@ -112,7 +114,7 @@ export class CloudSyncController {
   private runtime: SyncRuntime | null = null;
   private contributors = new Map<string, RegisteredSyncContributor>();
   private transports = new Map<string, RegisteredSyncTransport>();
-  private listeners = new Set<() => void>();
+  private listeners = createListenerSet();
   private pushTimer: ReturnType<typeof setTimeout> | null = null;
   private observeTimer: ReturnType<typeof setTimeout> | null = null;
   private observedSinceStart = false;
@@ -238,8 +240,7 @@ export class CloudSyncController {
   }
 
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    return this.listeners.subscribe(listener);
   }
 
   getStatus(): CloudSyncStatus {
@@ -430,7 +431,7 @@ export class CloudSyncController {
         this.setStatus({
           phase: "error",
           transportId: transport.id,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
         return;
       }
@@ -487,7 +488,7 @@ export class CloudSyncController {
       this.setStatus({
         phase: "error",
         transportId: transport.id,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
       return null;
     } finally {
@@ -781,7 +782,7 @@ export class CloudSyncController {
   }
 
   private emit(): void {
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }
 

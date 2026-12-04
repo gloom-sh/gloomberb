@@ -81,6 +81,7 @@ import { acceptsAlertSession, alertSessionField } from "./session";
 import { MOVE_REARM, moveNowText, planMoveAlerts } from "./cli-move";
 import { alertListing, formatMetricReading, readingSessionWords } from "./format";
 import type { AlertRule } from "./types";
+import { errorMessage } from "../../../utils/errors";
 
 let catalystAlertsStop: (() => void) | null = null;
 let scheduledAlertsStop: (() => void) | null = null;
@@ -331,7 +332,7 @@ export const alertsPlugin: GloomPlugin = {
         } catch (error) {
           // XLK/SPY is a listing first; only one the service says is no ticker is the ratio of the two, as `alerts add` reads it.
           // A timeout stays a timeout, and BTC/USD, BRK/B or EUR/USD, one listing written with a slash, keeps its own answer.
-          const pair = !input.metric && !input.move && /^[^/\s]+\/[^/\s]+$/.test(input.symbol) && notATickerSymbol(error instanceof Error ? error.message : String(error))
+          const pair = !input.metric && !input.move && /^[^/\s]+\/[^/\s]+$/.test(input.symbol) && notATickerSymbol(errorMessage(error))
             && !slashSpellsListing(input.symbol) ? parseMetricAlert(`${input.symbol} ratio ${input.condition} ${input.price}`) : null;
           if (!pair) throw error;
           input = pair;
@@ -513,7 +514,7 @@ export const alertsPlugin: GloomPlugin = {
           try {
             results.push({ rule: (await addEventAlert(values)).rule });
           } catch (error) {
-            results.push({ error: error instanceof Error ? error.message : String(error) });
+            results.push({ error: errorMessage(error) });
           }
         }
         checkNewRules(results.flatMap((result) => "rule" in result ? [result.rule] : []));
@@ -596,7 +597,7 @@ export const alertsPlugin: GloomPlugin = {
       const readings = new Map<string, { armedAt: number; reading: Awaited<ReturnType<typeof readMetric>> | string }>();
       for (const alert of pending.filter(a => a.metric)) {
         try { readings.set(alert.id, { armedAt: alert.armedAt ?? alert.createdAt, reading: await readMetric(alert) }); }
-        catch (error) { readings.set(alert.id, { armedAt: alert.armedAt ?? alert.createdAt, reading: error instanceof Error ? error.message : String(error) }); }
+        catch (error) { readings.set(alert.id, { armedAt: alert.armedAt ?? alert.createdAt, reading: errorMessage(error) }); }
       }
       if (generation !== pollGeneration) return;
       const quotes = new Map<string, Quote | string>([...results, ...moveKeys.map((key, index) => [key, moveQuotes[index]!] as [string, Quote | string])]);

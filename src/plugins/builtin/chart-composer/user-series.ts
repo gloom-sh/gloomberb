@@ -5,6 +5,7 @@ import type { SeriesDefinition } from "../../../series/types";
 import type { GloomPluginContext } from "../../../types/plugin";
 import type { PluginModule } from "../plugin-module";
 import { logFailure } from "../../../utils/log-failure";
+import { errorMessage } from "../../../utils/errors";
 
 interface RegisteredFile {
   mtimeMs: number;
@@ -36,14 +37,14 @@ function watchUserSeriesFolder(ctx: GloomPluginContext): () => void {
       try {
         definitions = seriesFromFile(file.name, await file.readText(), file.readText);
       } catch (error) {
-        ctx.log.warn("Series file skipped", { file: file.name, error: error instanceof Error ? error.message : String(error) });
+        ctx.log.warn("Series file skipped", { file: file.name, error: errorMessage(error) });
         continue;
       }
       const disposers = definitions.flatMap((definition) => {
         try {
           return [ctx.registerSeries(definition)];
         } catch (error) {
-          ctx.log.warn("Series skipped", { file: file.name, error: error instanceof Error ? error.message : String(error) });
+          ctx.log.warn("Series skipped", { file: file.name, error: errorMessage(error) });
           return [];
         }
       });

@@ -225,37 +225,25 @@ export function ChangelogPane({ focused, width, height }: PaneProps) {
   const [sortPreference, setSortPreference] = useState(DEFAULT_CHANGELOG_VERSION_SORT);
   const [updateSort, setUpdateSort] = useState<ChangelogSortPreference>(DEFAULT_CHANGELOG_SORT);
   const detailScrollRef = useRef<ScrollBoxRenderable>(null);
-  const abortRef = useRef<AbortController | null>(null);
   const requestedVersionOpenedRef = useRef(false);
 
-  const loader = useCallback(async (force: boolean) => {
+  const loader = useCallback(async (force: boolean, resourceSignal: AbortSignal) => {
     const fresh = force ? undefined : changelogCache.peek(CHANGELOG);
     if (fresh) return fresh;
 
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, CHANGELOG_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(CHANGELOG_TIMEOUT_MS);
+    const signal = AbortSignal.any([resourceSignal, timeout]);
     try {
       const [releases, summaries] = await Promise.all([
-        fetchChangelogReleases(CHANGELOG_LIMIT, controller.signal),
-        readSummaries(controller.signal),
+        fetchChangelogReleases(CHANGELOG_LIMIT, signal),
+        readSummaries(signal),
       ]);
       const next = { releases, summaries };
       changelogCache.set(CHANGELOG, next);
       return next;
     } catch (loadError) {
-      if (timedOut) throw sourceDidNotAnswer("GitHub did not answer in time");
+      if (timeout.aborted && !resourceSignal.aborted) throw sourceDidNotAnswer("GitHub did not answer in time");
       throw loadError;
-    } finally {
-      clearTimeout(timer);
-      if (abortRef.current === controller) {
-        abortRef.current = null;
-      }
     }
   }, []);
 
@@ -265,7 +253,6 @@ export function ChangelogPane({ focused, width, height }: PaneProps) {
     initialData: () => changelogCache.peek(CHANGELOG, { stale: true }) ?? null,
     savedCopy: { key: [CHANGELOG, CHANGELOG_LIMIT] },
   });
-  useEffect(() => () => abortRef.current?.abort(), []);
 
   const versions = useMemo(
     () => data

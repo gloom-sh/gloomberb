@@ -54,6 +54,7 @@ import {
 import { hitsBesideNearCommand, type UnknownCommandPointers, unknownCommandReply } from "./unknown-command";
 import { catalogFredSeriesIds } from "./series-search";
 import { primeBoardCoins } from "./board-coins";
+import { errorMessage } from "../utils/errors";
 
 const { width: SHOT_WIDTH, height: SHOT_HEIGHT } = SHOT_SIZE_LIMITS;
 
@@ -506,7 +507,7 @@ export async function dispatchCli(args: string[], options: DispatchCliOptions = 
   } catch (error) {
     takeCliFileExport();
     // A coin typed without its quote currency (USDT) is named by its one symbol (USDT-USD) in the hint.
-    if (parsed.options.format !== "json") await primeBoardCoins([error instanceof Error ? error.message : String(error)]);
+    if (parsed.options.format !== "json") await primeBoardCoins([errorMessage(error)]);
     printCliError(error, parsed.options, { command: resolved.command.name, args: commandArgs,
       isFredSeries: (id) => catalogFredSeriesIds(registry.plugins).has(id) });
     process.exitCode = 1;

@@ -86,6 +86,7 @@ import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups,
 import { readNameEntries } from "../../../../cli/name-entries";
 import { DRIP_DEFAULT_YEARS, DRIP_MAX_YEARS, parseDripYears, parseWithholding } from "../income";
 import { readPriceWindow, type PriceWindow } from "../../../../utils/price-window";
+import { errorMessage } from "../../../../utils/errors";
 
 const ADD_USAGE = "Usage: gloom portfolio add <portfolio> <symbols...> [--file <path>]";
 const CREATE_USAGE = "Usage: gloom portfolio create <name> [--currency <code>]";
@@ -529,7 +530,7 @@ function parsePurchaseDate(value: string, ctx: CliCommandContext): string {
   try {
     return readPurchaseDate(value, CLI_COST_FX_WORDING);
   } catch (error) {
-    return ctx.fail(error instanceof Error ? error.message : String(error), POSITION_USAGE);
+    return ctx.fail(errorMessage(error), POSITION_USAGE);
   }
 }
 
@@ -538,7 +539,7 @@ function parseCostFx(value: string, ctx: CliCommandContext): number {
   try {
     return readCostFxRate(value, CLI_COST_FX_WORDING);
   } catch (error) {
-    return ctx.fail(error instanceof Error ? error.message : String(error), POSITION_USAGE);
+    return ctx.fail(errorMessage(error), POSITION_USAGE);
   }
 }
 
@@ -886,7 +887,7 @@ function parseImportOptions(args: string[], ctx: CliCommandContext): ThirteenFIm
     // The notional is in USD, so 250,000 is a quarter million.
     if (notional != null) amount = readCurrencyAmount(notional, "--notional", "USD");
   } catch (error) {
-    ctx.fail(error instanceof Error ? error.message : String(error));
+    ctx.fail(errorMessage(error));
   }
   if (!Number.isFinite(amount) || amount <= 0) ctx.fail("--notional must be an amount above zero, such as --notional 250000.");
   return { query, top: count, name: name || undefined, notional: amount, replace };
@@ -962,7 +963,7 @@ async function importThirteenFCommand(options: ThirteenFImportOptions, ctx: CliC
           if (same) { skipped.push({ label, reason: `same listing as ${same.line.ticker}` }); continue; }
           picked.push({ line, ticker });
         } catch (error) {
-          skipped.push({ label, reason: `ticker did not resolve (${error instanceof Error ? error.message : String(error)})` });
+          skipped.push({ label, reason: `ticker did not resolve (${errorMessage(error)})` });
         }
       }
       if (picked.length === 0) {
@@ -1210,7 +1211,7 @@ export const portfolioCliCommand: CliCommandDef = {
     try {
       period = readPriceWindow(fromText, toText) ?? undefined;
     } catch (error) {
-      ctx.fail(error instanceof Error ? error.message : String(error), periodUsage);
+      ctx.fail(errorMessage(error), periodUsage);
     }
     if (period && (close || dripFlag)) ctx.fail(`--from measures P&L between two closes; it does not take ${close ? "--close" : "--drip"}.`, periodUsage);
     if (explain && !shows) {
@@ -1229,7 +1230,7 @@ export const portfolioCliCommand: CliCommandDef = {
     try {
       drip = dripFlag ? { years: parseDripYears(yearsText), withholding: parseWithholding(withholdingText) } : undefined;
     } catch (error) {
-      ctx.fail(error instanceof Error ? error.message : String(error), dripUsage);
+      ctx.fail(errorMessage(error), dripUsage);
     }
     const basis = close ? "regular-close" as const : "latest-print" as const;
     // A position's purchase date and the rate its cost was bought at, read before anything is looked up.

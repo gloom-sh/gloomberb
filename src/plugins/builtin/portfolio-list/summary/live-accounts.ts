@@ -11,6 +11,7 @@ import { tf } from "../../../../i18n";
 import { isSignedInBrokerProfile, signedInBrokerId } from "../../../../brokers/signed-in/profile";
 import { accountsShownFor } from "../../../../brokers/broker-portfolio-sync";
 import { resolvePortfolioAccountState, type ResolvedPortfolioAccountState } from "./index";
+import { errorMessage } from "../../../../utils/errors";
 
 const EMPTY_ACCOUNTS = { instanceId: null, accounts: [] as BrokerAccount[], error: null };
 
@@ -66,7 +67,7 @@ function useLiveBrokerAccounts(
       })
       .catch((reason: unknown) => {
         if (cancelled) return;
-        setLoaded({ instanceId: brokerInstance.id, accounts: [], error: reason instanceof Error ? reason.message : String(reason) });
+        setLoaded({ instanceId: brokerInstance.id, accounts: [], error: errorMessage(reason) });
       });
     return () => {
       cancelled = true;

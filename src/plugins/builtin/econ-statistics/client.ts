@@ -8,6 +8,7 @@ import { fitTrend, type TrendFit } from "../shared/trend";
 import { statsCache } from "./cache";
 import type { StatDef } from "./defs";
 import { STATS } from "./stats";
+import { errorMessage } from "../../../utils/errors";
 
 export type StatSeriesLoader = (def: StatDef, options?: { force?: boolean }) => Promise<DatedObservation[] | SeriesCacheLoadResult>;
 
@@ -170,7 +171,7 @@ export async function loadStatsBundle(options?: {
     try {
       return { def, result: await loader(def, { force: options?.force ?? false }) };
     } catch (error) {
-      errors.push(`${def.seriesId}: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(`${def.seriesId}: ${errorMessage(error)}`);
       return null;
     }
   }));

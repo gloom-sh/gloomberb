@@ -1,6 +1,6 @@
 import { withBalanceSheetRate } from "../../../market-data/quotes/balance-sheet-rate";
 import { formatPriceEarnings } from "../../../utils/price-earnings";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { TextAttributes } from "../../../ui";
 import {
   DataTableView,
@@ -49,6 +49,7 @@ import {
   AUTO_PEERS_SETTING, findPeers, PEER_SELECTION_SETTING, PeerPickError, peerSelectionOf, relativeValuationTitle,
 } from "./relative-valuation-peers";
 import { MAX_RELATIVE_VALUATION_TICKERS, relativeSymbolsFromPane } from "./relative-valuation-settings";
+import { errorMessage } from "../../../utils/errors";
 
 type ExtendedColumnId = "preMarket" | "afterHours" | "overnight";
 type RelativeColumnId = "symbol" | "name" | "price" | "changePercent" | ExtendedColumnId | "marketCap" | "trailingPE" | "forwardPE" | "evSales" | "fcfYield" | "revenueGrowth" | "operatingMargin";
@@ -225,17 +226,12 @@ export function RelativeValuationPane({ focused, width, height }: PaneProps) {
   const dataProvider = useAssetData();
   const scope = useCloudDisplayScope();
   const updateSettings = useUpdatePaneSettings();
-  const controller = useRef<AbortController | null>(null);
-  const find = useCallback(() => {
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
-    return findPeers(peerSubject!, { marketData: dataProvider!, apiClient, signal: current.signal }).catch((error: unknown) => {
+  const find = useCallback((_force: boolean, signal: AbortSignal) => (
+    findPeers(peerSubject!, { marketData: dataProvider!, apiClient, signal }).catch((error: unknown) => {
       if (error instanceof PeerPickError) throw new Error(error.reason, { cause: error });
       throw error;
-    });
-  }, [dataProvider, peerSubject, scope]);
-  useEffect(() => () => controller.current?.abort(), [find]);
+    })
+  ), [dataProvider, peerSubject, scope]);
   const discovery = useAsyncResource(peerSubject && dataProvider ? find : null, {
     savedCopy: scope && dataProvider ? { key: ["relative-valuation-peer-selection", scope, dataProvider.id, peerSubject] } : null,
   });
@@ -402,7 +398,7 @@ export function RelativeValuationPane({ focused, width, height }: PaneProps) {
     try {
       next = parseTickerListInput([...symbols, typed].join(","), MAX_RELATIVE_VALUATION_TICKERS);
     } catch (error) {
-      notify({ body: error instanceof Error ? error.message : String(error), type: "error" });
+      notify({ body: errorMessage(error), type: "error" });
       return;
     }
     compare(next);

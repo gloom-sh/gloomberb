@@ -10,6 +10,7 @@ import { useSavedCopyFooter } from "../../../components/layout/pane/footer/regis
 import { deleteSavedCopy, readSavedCopy, writeSavedCopy } from "../../../data/pane-saved-copies";
 import { signalWithTimeout } from "../../../utils/async-deadline";
 import { flowHistorySearch, mergeFlowRows } from "./flow-model";
+import { errorMessage } from "../../../utils/errors";
 
 export interface FlowHistoryState {
   /** The query the pages belong to; a filter change starts over. */
@@ -91,7 +92,7 @@ export function useFlowHistory(
         const discard = !!savedKey && isPermanentClientError(error);
         if (discard) deleteSavedCopy(savedKey);
         setState({ ...(discard ? emptyHistory(owner) : current), loading: false,
-          error: error instanceof Error ? error.message : String(error) });
+          error: errorMessage(error) });
       },
     );
   }, [load, oldestLive, owner, query, savedKey]);

@@ -66,6 +66,7 @@ import { instrumentFromTicker } from "../../market-data/request-types";
 import { tickerInstrumentLabel } from "../../tickers/instrument-label";
 import { isDialogOpen } from "../../ui/dialog-stack";
 import { stableStringify } from "../../utils/hash";
+import { errorMessage } from "../../utils/errors";
 
 // Registry callbacks are rebound on renders. Request ownership must survive
 // that rebinding, while separate source panes retain independent navigation.
@@ -386,7 +387,7 @@ export function bindAppPanePluginRegistry({
           }
         } catch (err) {
           if (!canPresentFeedback()) return;
-          const message = err instanceof Error ? err.message : String(err);
+          const message = errorMessage(err);
           pluginRegistry.notify({ body: `Failed to navigate to ${rawSymbol}: ${message}`, type: "error" });
         } finally {
           if (ownsRequest()) requests.delete(sourcePaneId);
@@ -495,7 +496,7 @@ export function bindAppPanePluginRegistry({
       try {
         await pluginRegistry.register(entry.plugin);
       } catch (error) {
-        upsertExternalPlugin({ ...entry, error: error instanceof Error ? error.message : String(error) });
+        upsertExternalPlugin({ ...entry, error: errorMessage(error) });
         reportCrash(error, { kind: "plugin", plugin: pluginId });
         throw error;
       }

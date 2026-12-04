@@ -4,6 +4,7 @@ import type { PluginPersistence } from "../types/plugin";
 import { CachedQuery, type CachedValue } from "./cached-query";
 import { isTransientFailure } from "../api-client/errors";
 import { markSavedCopy, stampRetrievedAt } from "./saved-copies";
+import { errorMessage } from "../utils/errors";
 
 export interface PluginCacheResult<T> {
   data: T;
@@ -138,7 +139,7 @@ export function createPluginCache<T, Stored = T>(options: {
       const answer: PluginCacheResult<T> = {
         data: result.value, fetchedAt: result.fetchedAt, stale: failed || result.staleAt <= Date.now(),
         source: failed ? "stale-fallback" : result === before ? "cache" : "network",
-        ...(failed ? { error, refreshError: error instanceof Error ? error.message : String(error) } : {}),
+        ...(failed ? { error, refreshError: errorMessage(error) } : {}),
       };
       return failed && isTransientFailure(error)
         ? markSavedCopy(answer, answer.fetchedAt, true)

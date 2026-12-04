@@ -1,5 +1,6 @@
 import { errorMessage } from "../../../utils/errors";
 import { isPositiveNumber as positive } from "../../../utils/guards";
+import { createListenerSet } from "../../../utils/listeners";
 import { logFailure } from "../../../utils/log-failure";
 import { matchesNumberStep } from "../../../components/ui/number-step";
 import type { BrokerAdapter, BrokerConnectionStatus } from "../../../types/broker";
@@ -133,7 +134,7 @@ function tradingCapabilities(context: BrokerTradingContext, request?: BrokerOrde
 /** All mutations pass through a consumed review or cancel confirmation. No method retries a mutation. */
 export class BrokerTradingController {
   private snapshot: BrokerTradingSnapshot = freeze({ phase: "editing", confirmOrders: true });
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
   private readonly now: () => number;
   private readonly staleQuoteMs: number;
   private readonly reviewTtlMs: number;
@@ -165,12 +166,12 @@ export class BrokerTradingController {
   }
 
   getSnapshot = (): BrokerTradingSnapshot => this.snapshot;
-  subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  subscribe = (listener: () => void): (() => void) => this.listeners.subscribe(listener);
 
   private publish(update: Partial<BrokerTradingSnapshot>): void {
     if (this.disposed) return;
     this.snapshot = freeze({ ...this.snapshot, ...update });
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 
   private key(ignorePosition = false): string {

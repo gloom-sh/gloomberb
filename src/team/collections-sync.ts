@@ -21,6 +21,7 @@ import {
   teamCollectionLocalId,
 } from "./collections";
 import { teamStore } from "./store";
+import { errorMessage } from "../utils/errors";
 
 export interface TeamCollectionsHost {
   dispatch: (action: AppAction) => void;
@@ -188,7 +189,7 @@ export function useTeamCollectionsSync(host: Omit<TeamCollectionsHost, "dispatch
           });
           items.set(item.symbol, item);
         } catch (error) {
-          teamsLog.error("Could not add to a team collection", { symbol: entry.symbol, error: error instanceof Error ? error.message : String(error) });
+          teamsLog.error("Could not add to a team collection", { symbol: entry.symbol, error: errorMessage(error) });
         }
       }
       for (const symbol of diff.remove) {
@@ -197,7 +198,7 @@ export function useTeamCollectionsSync(host: Omit<TeamCollectionsHost, "dispatch
           await apiClient.removeTeamCollectionItem(collection.teamId, collection.id, symbol, item?.exchange ?? "");
           items.delete(symbol);
         } catch (error) {
-          teamsLog.error("Could not remove from a team collection", { symbol, error: error instanceof Error ? error.message : String(error) });
+          teamsLog.error("Could not remove from a team collection", { symbol, error: errorMessage(error) });
         }
       }
     }

@@ -1,8 +1,9 @@
 import type { JsonValue } from "./protocol";
+import { errorMessage } from "../../../../utils/errors";
 
 /** One-line error text for a tool note, capped at `maxLength` characters. */
 export function shortReason(error: unknown, maxLength: number): string {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = errorMessage(error);
   return text.replace(/\s+/g, " ").trim().slice(0, maxLength) || "Unknown error.";
 }
 

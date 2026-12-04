@@ -21,6 +21,7 @@ import type { PluginRegistry } from "../../../plugins/registry";
 import { desktopRendererCapabilityManifests } from "./desktop/initialization";
 import { reportCrash } from "../../../telemetry/crash-reports";
 import { debugLog } from "../../../utils/debug-log";
+import { errorMessage } from "../../../utils/errors";
 
 const log = debugLog.createLogger("desktop-plugins");
 
@@ -115,7 +116,7 @@ async function bundleLoadedPlugin(
     log.info(`Bundled ${plugin.id} (${Math.round(code.length / 1024)}KB, shared: ${result.shared.join(", ")})`);
     return { ...base, code };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     log.error(`Bundling ${plugin.id} failed: ${message}`);
     reportCrash(error, { kind: "plugin", plugin: plugin.id });
     return { ...base, error: message };
@@ -224,7 +225,7 @@ export async function activateExternalPlugin(
     log.info(`Activated ${pluginId} v${loaded.plugin.version ?? "?"} in the Bun process`);
     return { ok: true, pluginId, capabilityManifests: desktopRendererCapabilityManifests(registry.capabilities) };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     log.error(`Activating ${pluginId} failed: ${message}`);
     reportCrash(error, { kind: "plugin", plugin: pluginId });
     return { ok: false, error: message };

@@ -81,6 +81,7 @@ import {
   releaseSharedRegistry,
 } from "./shared";
 import { RegistrySlots } from "./slots";
+import { errorMessage } from "../../utils/errors";
 
 interface PluginRegistryOptions {
   enableCapabilityHandlers?: boolean;
@@ -258,7 +259,7 @@ export class PluginRegistry implements PluginRuntimeAccess {
       this.registryLog.warn("Series namespace has no capability", {
         namespace,
         pluginId,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
     }
   }
@@ -343,7 +344,7 @@ export class PluginRegistry implements PluginRuntimeAccess {
           pluginId: entry.pluginId,
           providerId: entry.provider.id,
           context: context.kind,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
       },
     });
@@ -729,7 +730,7 @@ export class PluginRegistry implements PluginRuntimeAccess {
           // One bad entry in a long list leaves the plugin's other series and panes working.
           this.registryLog.error("Series skipped", {
             pluginId: plugin.id,
-            error: error instanceof Error ? error.message : String(error),
+            error: errorMessage(error),
           });
         }
       }
@@ -752,7 +753,7 @@ export class PluginRegistry implements PluginRuntimeAccess {
       } catch (cleanupError) {
         this.registryLog.error("Failed to clean up rejected plugin registration", {
           pluginId: plugin.id,
-          error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+          error: errorMessage(cleanupError),
         });
       }
       throw error;
@@ -788,7 +789,7 @@ export class PluginRegistry implements PluginRuntimeAccess {
       } catch (error) {
         this.registryLog.error("Failed to unregister plugin during registry destroy", {
           pluginId,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
       }
     }

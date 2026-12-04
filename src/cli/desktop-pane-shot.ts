@@ -892,7 +892,7 @@ async function capturePageScreenshot(browser: ShotBrowser, {
     }
     return rendered;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     throw new Error(message);
   }
 }

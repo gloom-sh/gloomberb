@@ -39,6 +39,7 @@ import {
   readParsedHistoryResult,
   readSeedListingFacts,
 } from "./parsed-history-cache";
+import { errorMessage } from "../utils/errors";
 
 export interface UseChartResolutionResult extends ChartResolutionResult {
   reload: () => void;
@@ -450,7 +451,7 @@ export function useChartResolution(
           result: {
             ...state.result,
             loading: false,
-            errors: [error instanceof Error ? error.message : String(error)],
+            errors: [errorMessage(error)],
           },
         }));
       } finally {
@@ -598,7 +599,7 @@ export function useChartResolution(
         if (generationRef.current !== generation) return;
         setState((current) => current.key !== specKey || (backgroundRefresh && current.savedAt == null) ? current : {
           ...current,
-          result: { ...current.result, loading: false, errors: [error instanceof Error ? error.message : String(error)] },
+          result: { ...current.result, loading: false, errors: [errorMessage(error)] },
         });
       });
     return () => {

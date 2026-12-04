@@ -5,6 +5,7 @@ import type { RemoteAppKind, RemoteControlRequest, RemoteControlResponse } from 
 import { CLI_COMMAND_GROUPS } from "../help";
 import type { BuiltinCliCommandDef } from "../command-options";
 import { failWithError } from "../errors";
+import { errorMessage } from "../../utils/errors";
 
 interface RemoteArgs {
   args: string[];
@@ -190,7 +191,7 @@ function parseJsonValue<T>(raw: string | undefined, fallback: T): unknown {
   try {
     return JSON.parse(raw);
   } catch (error) {
-    throw new Error(`Invalid JSON payload: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Invalid JSON payload: ${errorMessage(error)}`);
   }
 }
 

@@ -3,6 +3,7 @@ import type { HeadlessPaneDefinition } from "../../../types/plugin";
 import { DATE_OPTION_EXAMPLES, isoDateOption } from "../../../utils/calendar-date";
 import { loadBondBenchmark } from "./client";
 import { bondDraftFromOptions, calculateBond } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 export const bondCalculatorHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle",
@@ -26,7 +27,7 @@ export const bondCalculatorHeadless: HeadlessPaneDefinition<"bundle"> = {
     let benchmark;
     const errors: string[] = [];
     try { benchmark = await loadBondBenchmark(() => context.apiClient.getCloudYieldCurve()); }
-    catch (error) { errors.push(`Treasury curve: ${error instanceof Error ? error.message : String(error)}`); }
+    catch (error) { errors.push(`Treasury curve: ${errorMessage(error)}`); }
     const result = benchmark ? calculateBond(draft, benchmark.points) : calculation;
     errors.push(...benchmark?.notices ?? []);
     if (!result.spread) errors.push("Treasury spread unavailable: matching dated tenors must bracket the remaining maturity.");

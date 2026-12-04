@@ -8,6 +8,7 @@ import { markSavedCopy } from "../../../data/saved-copies";
 import type { IssuerListingParams } from "../../../api-client/paths";
 import type { PluginPersistence } from "../../../types/plugin";
 import { secListingKey } from "../../../utils/sec";
+import { errorMessage } from "../../../utils/errors";
 
 /** Executive compensation comes from Gloom Cloud's open proxy-statement reads. */
 
@@ -107,7 +108,7 @@ function loadCached<T>(
       data: fallback.value,
       fetchedAt: fallback.fetchedAt,
       savedAt: fallback.fetchedAt,
-      refreshError: (error instanceof Error ? error.message : String(error)).trim() || "Request failed",
+      refreshError: (errorMessage(error)).trim() || "Request failed",
     };
   }).finally(() => { if (active.get(activeKey) === request) active.delete(activeKey); });
   active.set(activeKey, request);

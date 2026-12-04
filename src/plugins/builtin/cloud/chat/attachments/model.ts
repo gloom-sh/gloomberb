@@ -2,6 +2,7 @@ import { ApiRequestError } from "../../../../../api-client/errors";
 import type { ChatAttachment, ChatMessage } from "../../../../../api-client";
 import { chatPlainText } from "../markdown";
 import { isNetworkFailure } from "../../../../../utils/network-failure";
+import { errorMessage } from "../../../../../utils/errors";
 
 /** What the server takes: four images a message, each up to 5 MB, as PNG, JPEG, WebP or GIF. */
 export const MAX_CHAT_IMAGES = 4;
@@ -164,5 +165,5 @@ export function describeChatSendError(error: unknown): string {
   if (error instanceof ApiRequestError && error.code && UPLOAD_ERROR_SENTENCES[error.code]) {
     return describeChatImageError(error);
   }
-  return error instanceof Error && error.message ? error.message : "Failed to send message.";
+  return errorMessage(error, "Failed to send message.");
 }

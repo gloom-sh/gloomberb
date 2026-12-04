@@ -6,6 +6,7 @@ import { useDialogState } from "../../../ui/dialog";
 import { isPlainKey } from "../../../utils/keyboard";
 import { parseScenarioInputFields } from "./state";
 import { parseLegs, type ScenarioLeg, type ScenarioPosition, type ScenarioControls } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 export function ScenarioLegEditor({ leg, focused, width, onSave, onCancel }: {
   leg: ScenarioLeg; focused: boolean; width: number;
@@ -32,7 +33,7 @@ export function ScenarioLegEditor({ leg, focused, width, onSave, onCancel }: {
       const parsed = parseLegs([side, fields.strike, fields.expiration,
         `${direction === "sell" ? "-" : ""}${fields.quantity}`, fields.price, fields.volatility, fields.multiplier].join(","))[0]!;
       onSave({ ...parsed, id: leg.id });
-    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { setError(errorMessage(error)); }
   };
   useShortcut((event) => {
     if (event.name === "tab") {
@@ -113,7 +114,7 @@ export function ScenarioInputsForm({ position, controls, focused, width, onSave,
     try {
       const result = parseScenarioInputFields(position, fields, controls);
       onSave(result.position, result.controls);
-    } catch (error) { setError(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { setError(errorMessage(error)); }
   };
   useShortcut((event) => {
     if (event.name === "tab") {

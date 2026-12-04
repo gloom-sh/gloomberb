@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { debugLog } from "../../../../utils/debug-log";
+import { errorMessage } from "../../../../utils/errors";
 
 const threadLog = debugLog.createLogger("native-call-thread");
 
@@ -205,7 +206,7 @@ export function startNativeCallThread(
       try {
         worker.postMessage({ type: "call", id, bytes, pointer });
       } catch (error) {
-        fail("ended", error instanceof Error ? error.message : String(error));
+        fail("ended", errorMessage(error));
         return false;
       }
       owed.set(id, { takenAt: performance.now(), replay, started: false });

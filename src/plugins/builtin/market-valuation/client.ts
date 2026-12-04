@@ -10,6 +10,7 @@ import {
   type ValuationSourceDeps,
 } from "./sources";
 import { fitIndicatorTrend, type IndicatorBuild, type ValuationBundle } from "./view";
+import { errorMessage } from "../../../utils/errors";
 
 export type ValuationSeriesLoader = (def: SeriesDef, options?: { force?: boolean }) => Promise<DatedSeries>;
 
@@ -95,7 +96,7 @@ function buildIndicators(
         trend: fitIndicatorTrend(indicator, series.points),
       });
     } catch (error) {
-      errors.push(`${indicator.label}: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(`${indicator.label}: ${errorMessage(error)}`);
     }
   }
   return builds;
@@ -124,7 +125,7 @@ export async function loadValuationBundle(options?: {
     } catch (error) {
       return {
         def,
-        error: `${def.key}: ${error instanceof Error ? error.message : String(error)}`,
+        error: `${def.key}: ${errorMessage(error)}`,
       };
     }
   }));

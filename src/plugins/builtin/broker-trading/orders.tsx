@@ -28,6 +28,7 @@ import { stepNumber } from "../../../components/ui/number-step";
 import { ticketTypeName } from "./ticket-parts";
 import { wrapTextLines } from "../../../utils/text-wrap";
 import { changesAlone, groupCancelLine, linkedOrderRows, linkRoleName, linkRoleShort, trailingText } from "./linked-orders";
+import { errorMessage } from "../../../utils/errors";
 
 export interface BrokerOrdersViewProps {
   broker: BrokerAdapter;
@@ -278,7 +279,7 @@ export function BrokerOrdersView({
       { type: outcome.type, title: outcome.title, body: orderToastBody(outcome.order) });
   };
   const failed = useCallback((order: BrokerOrder, error: unknown) => {
-    const text = error instanceof Error && error.message ? error.message : "Cancellation could not be confirmed.";
+    const text = errorMessage(error, "Cancellation could not be confirmed.");
     report(order, { text, status: "Cancel failed", tone: "negative" }, { type: "error", body: text });
     // A cancel that never went out leaves its question, so the row and what became of it show again.
     setInlineCancel(false);

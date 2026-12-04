@@ -9,6 +9,7 @@ import {
   resolveBrokerQuoteStreamState,
   type BrokerQuoteStreamState,
 } from "./quote-route";
+import { errorMessage } from "../../utils/errors";
 
 export interface ProviderRouterStreamingDeps {
   providersInPriorityOrder(): DataProvider[];
@@ -157,7 +158,7 @@ export class ProviderRouterStreamingRoutes {
           rerouteFailed = true;
           this.deps.logWarn("Broker quote stream failed to start", {
             broker: key,
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage(error),
           });
         }
       }
@@ -279,7 +280,7 @@ export class ProviderRouterStreamingRoutes {
       .catch((error: unknown) => {
         this.deps.logWarn("Broker connect for quote stream failed", {
           broker: key,
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
         });
       });
   }

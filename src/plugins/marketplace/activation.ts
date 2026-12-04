@@ -1,5 +1,6 @@
 import { logFailure } from "../../utils/log-failure";
 import type { MarketplaceHost, PluginManager } from "./store";
+import { errorMessage } from "../../utils/errors";
 
 export type PluginActivation =
   | { ok: true; pluginId: string; name: string; restart?: boolean }
@@ -22,7 +23,7 @@ export async function activateInstalledPlugin(
       return { ok: true, pluginId: loaded.plugin.id, name, restart: true };
     } catch (error) {
       logFailure("plugin-activation", "Pending-restart plugin activation failed")(error);
-      return { ok: false, error: error instanceof Error ? error.message : String(error), name };
+      return { ok: false, error: errorMessage(error), name };
     }
   }
   if (loaded.error) {
@@ -41,7 +42,7 @@ export async function activateInstalledPlugin(
     await host.activate(loaded);
     return { ok: true, pluginId: loaded.plugin.id, name };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error), name };
+    return { ok: false, error: errorMessage(error), name };
   }
 }
 

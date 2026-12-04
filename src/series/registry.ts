@@ -1,3 +1,4 @@
+import { createListenerSet } from "../utils/listeners";
 import {
   TICKER_PLACEHOLDER,
   hostLabelWords,
@@ -103,7 +104,7 @@ interface SeriesRegistryOptions {
 export class SeriesRegistry {
   private readonly entries = new Map<string, RegisteredSeries>();
   private readonly namespaces = new Map<string, { pluginId: string; loaded: number }>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
   private readonly refreshers = new Set<() => Promise<void> | void>();
   private snapshot: readonly RegisteredSeries[] | null = null;
   private expressions: Map<string, RegisteredSeries> | null = null;
@@ -204,8 +205,7 @@ export class SeriesRegistry {
   }
 
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return this.listeners.subscribe(listener);
   }
 
   /**
@@ -227,6 +227,6 @@ export class SeriesRegistry {
     this.catalogSnapshot = null;
     this.expressions = null;
     this.version += 1;
-    for (const listener of [...this.listeners]) listener();
+    this.listeners.notify();
   }
 }

@@ -19,6 +19,7 @@ import { desktopBootFramePath, saveDesktopBootFrame } from "../window/boot-frame
 import { saveDesktopViewIds } from "./view-ids";
 import type { DesktopBackend, DesktopRpc } from "./backend";
 import { logFailure } from "../../../../utils/log-failure";
+import { errorMessage } from "../../../../utils/errors";
 
 function normalizeText(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
@@ -34,7 +35,7 @@ function playNotificationSound(sound: string | undefined): void {
   } catch (error) {
     console.warn("notification sound failed", {
       command: command.command,
-      message: error instanceof Error ? error.message : String(error),
+      message: errorMessage(error),
     });
   }
 }

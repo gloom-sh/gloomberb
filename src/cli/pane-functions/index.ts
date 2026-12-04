@@ -59,6 +59,7 @@ import {
   renderReportGlossary,
   reportGlossary,
 } from "../glossary";
+import { errorMessage } from "../../utils/errors";
 
 async function withPaneRuntime<T>(
   ctx: CliCommandContext,
@@ -912,7 +913,7 @@ async function runPaneCliCommand(ctx: CliCommandContext, run: () => Promise<void
     // Whatever a pane made of a request that never reached the data service ("News sources unavailable.", "No ticker
     // match found", a bare ECONNREFUSED), nothing answered since: said as every command says it, with what to check.
     if (dataServiceUnreachable()) failUnreachable();
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     // Nothing answered: said as every command says it, with what to check.
     if (message.includes(DATA_SERVICE_UNREACHABLE_MESSAGE)) failUnreachable(message);
     if (isNetworkFailure(error)) failUnreachable();

@@ -1,3 +1,4 @@
+import { createListenerSet } from "./listeners";
 import { zonedDateTimeParts } from "./zoned-date-time";
 
 /**
@@ -92,16 +93,13 @@ export function setReaderClockZone(zone: string | null | undefined): void {
   const next = zone ? canonicalTimeZone(zone) : null;
   if (next === clockZone) return;
   clockZone = next;
-  for (const listener of [...clockZoneListeners]) listener();
+  clockZoneListeners.notify();
 }
 
-const clockZoneListeners = new Set<() => void>();
+const clockZoneListeners = createListenerSet();
 
 /** Calls `listener` whenever the reader's clock (`setReaderClockZone`) changes; returns the unsubscribe. */
-export function subscribeReaderClockZone(listener: () => void): () => void {
-  clockZoneListeners.add(listener);
-  return () => clockZoneListeners.delete(listener);
-}
+export const subscribeReaderClockZone = clockZoneListeners.subscribe;
 
 /**
  * The zone the reader set (`config set timezone`), UTC included, or null when

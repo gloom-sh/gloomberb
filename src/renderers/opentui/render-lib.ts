@@ -5,6 +5,7 @@
 import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "fs";
 import { basename, dirname, join } from "path";
 import { getGloomberbDirs } from "../../data/config/home";
+import { errorMessage } from "../../utils/errors";
 
 /** Where the render library sits inside a standalone binary. */
 interface EmbeddedRenderLib {
@@ -130,7 +131,7 @@ function cachedCopy(embeddedPath: string, size: number, cacheDir: string): strin
  * fails wherever the file sits.
  */
 function isFolderFailure(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return /\$bunfs|~BUN|failed to map segment|operation not permitted|permission denied/i.test(message);
 }
 

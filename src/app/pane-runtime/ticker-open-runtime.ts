@@ -41,6 +41,7 @@ import { instrumentFromTicker } from "../../market-data/request-types";
 import { tickerInstrumentLabel } from "../../tickers/instrument-label";
 import { markTickerPaneOpening } from "../../state/opening-ticker-panes";
 import { stableStringify } from "../../utils/hash";
+import { errorMessage } from "../../utils/errors";
 
 type LayoutHistoryEntry = AppState["layoutHistory"][number];
 
@@ -180,7 +181,7 @@ export function useAppTickerOpenRuntime({
     } catch (err) {
       if (!canPresentFeedback()) return null;
       offerTickerListings(err, rawSymbol, dispatch);
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorMessage(err);
       pluginRegistry.notify({ body: `Failed to open ${rawSymbol}: ${message}`, type: "error" });
       return null;
     }

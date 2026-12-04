@@ -96,6 +96,7 @@ import { MOVE_DELIVERY, moveRuleWords } from "./move";
 import { MOVE_CHECKS_KEY, moveChecksOf, readMoveChecks, withMoveChecks, type MoveCheck } from "./move-checks";
 import { listAddLookups } from "../portfolio-list/cli/bulk-symbols";
 import type { AlertCondition, AlertRule } from "./types";
+import { errorMessage } from "../../../utils/errors";
 
 
 const ADD_USAGE = `Usage: gloom alerts add <symbol> <above|below|crosses> <price>, or another kind. ${ALERT_KINDS_TEXT}`;
@@ -649,7 +650,7 @@ async function cloudRuleStates(rules: readonly EventAlertRule[], session: string
     const history = await fetchAlertHistory(0);
     return { states: new Map(history.states.map((state) => [state.ruleId, state])), failed: false };
   } catch (error) {
-    return { ...empty, failed: true, warning: `Gloom Cloud's readings of event alerts could not be loaded: ${error instanceof Error ? error.message : String(error)}` };
+    return { ...empty, failed: true, warning: `Gloom Cloud's readings of event alerts could not be loaded: ${errorMessage(error)}` };
   }
 }
 
@@ -928,7 +929,7 @@ export const alertsCliCommand: CliCommandDef = {
     if (watchlistFlag && action !== "add") ctx.fail("--watchlist is for alerts add: alerts add --watchlist Book up 3%.");
     const now = Date.now();
     const today = newYorkToday(new Date(now));
-    const failWith = (error: unknown): never => ctx.fail(error instanceof Error ? error.message : String(error));
+    const failWith = (error: unknown): never => ctx.fail(errorMessage(error));
     // A symbol whose company moved names the same add on its new symbol.
     const alertRetry = (symbol: string) => `gloom alerts add ${symbol} ${args.slice(2).join(" ")}${sessionMode ? ` --session ${sessionMode}` : ""}`;
     // The listing an alert follows, read as `quote` reads it and held to one that trades (`resolveAlertListing`).
@@ -1057,7 +1058,7 @@ export const alertsCliCommand: CliCommandDef = {
         const value = await withMarketData(ctx, market => metricReadings(market.dataProvider, now)(preview));
         reading = metricReadingFields(value, now);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         // A valuation the inputs cannot give is refused; a daily close not yet final, or history not there yet, is read once it is.
         if (!isDailyMetric(request.metric)) ctx.fail(message);
         unread = message;
@@ -1128,13 +1129,13 @@ export const alertsCliCommand: CliCommandDef = {
       try {
         newResearchRule = createResearchAlert(kind, values);
       } catch (error) {
-        ctx.fail(error instanceof Error ? error.message : String(error));
+        ctx.fail(errorMessage(error));
       }
     }
     if (formRule?.thirteenFFilerOf && priceListing) {
       // The fund the company files its 13F as: the CIK its SEC filings are listed under.
       const filer = await withMarketData(ctx, (market) => market.dataProvider.getSecFilings?.(priceListing.symbol, 1, priceListing.exchange))
-        .then((filings) => filings?.[0] ?? null, (error: unknown) => ctx.fail(`${priceListing.key}'s SEC filer could not be read for its 13F alert: ${error instanceof Error ? error.message : String(error)}`));
+        .then((filings) => filings?.[0] ?? null, (error: unknown) => ctx.fail(`${priceListing.key}'s SEC filer could not be read for its 13F alert: ${errorMessage(error)}`));
       if (!filer?.cik) ctx.fail(`${priceListing.key} has no SEC filer to follow 13F filings for. A 13F alert follows a fund by its CIK: gloom alerts add 13f 1067983.`);
       const cik = filer!.cik.replace(/^0+/, "");
       Object.assign(formRule, { symbol: null, values: { value: cik } });
@@ -1144,7 +1145,7 @@ export const alertsCliCommand: CliCommandDef = {
       try {
         newResearchRule = createFormRule(formRule, formRule.thirteenFFilerOf ? null : priceListing);
       } catch (error) {
-        ctx.fail(error instanceof Error ? error.message : String(error));
+        ctx.fail(errorMessage(error));
       }
     }
     // A release named from the calendar, with what the words were read as and what else they name.
@@ -1154,7 +1155,7 @@ export const alertsCliCommand: CliCommandDef = {
     let calendar: readonly EconEvent[] | null = null;
     if (request?.kind === "release") {
       const events = await loadAlertCalendar(now).catch((error: unknown) =>
-        ctx.fail(calendarUnavailableMessage(request.query, request.country, error instanceof Error ? error.message : String(error))));
+        ctx.fail(calendarUnavailableMessage(request.query, request.country, errorMessage(error))));
       calendar = events;
       const match = matchCalendarEvent(request.query, request.country, events, now);
       if (match.kind !== "match") {
@@ -1177,7 +1178,7 @@ export const alertsCliCommand: CliCommandDef = {
           const at = choice.next ? releaseInstant(choice.next) : null;
           if (at != null) newEventRule.eventTime = new Date(at).toISOString().replace(/\.000Z$/, "Z");
         } catch (error) {
-          ctx.fail(error instanceof Error ? error.message : String(error));
+          ctx.fail(errorMessage(error));
         }
       }
     }
@@ -1204,7 +1205,7 @@ export const alertsCliCommand: CliCommandDef = {
       try {
         createScheduledAlert(target, lead, null);
       } catch (error) {
-        ctx.fail(error instanceof Error ? error.message : String(error));
+        ctx.fail(errorMessage(error));
       }
       const eventDate = target.kind === "earnings"
         ? await withMarketData(ctx, (market) => requireEventDate(target, scheduledEventSources(market.dataProvider), today, (message) => ctx.fail(message)))

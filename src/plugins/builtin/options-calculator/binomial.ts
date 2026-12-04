@@ -1,6 +1,7 @@
 import type { OptionCalcDraft } from "./model";
 import { valueOption, type ImpliedVolatilityResult, type OptionValuation } from "../shared/volatility";
 import { isFiniteNumber } from "../../../utils/guards";
+import { errorMessage } from "../../../utils/errors";
 
 const DAYS_PER_YEAR = 365;
 export const DEFAULT_BINOMIAL_STEPS = 400;
@@ -327,6 +328,6 @@ export function solveBinomialImpliedVolatility(
     return Math.abs(priceAt(volatility) - marketPrice) <= tolerance ? { volatility, note: null }
       : { volatility: null, note: "Tree mesh cannot resolve IV at this price; increase the number of steps." };
   } catch (error) {
-    return { volatility: null, note: error instanceof Error ? error.message : String(error) };
+    return { volatility: null, note: errorMessage(error) };
   }
 }

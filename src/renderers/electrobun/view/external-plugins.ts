@@ -5,6 +5,7 @@ import { pluginFromModule } from "../../../plugins/plugin-export";
 import type { GloomPlugin } from "../../../types/plugin";
 import { reportCrash } from "../../../telemetry/crash-reports";
 import { debugLog } from "../../../utils/debug-log";
+import { errorMessage } from "../../../utils/errors";
 
 const log = debugLog.createLogger("desktop-plugins");
 
@@ -55,7 +56,7 @@ export async function loadDesktopExternalPlugin(bundle: DesktopExternalPluginBun
     log.info(`Loaded external plugin: ${plugin.id} v${plugin.version ?? "0.0.0"}`);
     return { ...base, plugin };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     log.error(`Evaluating ${bundle.id} failed: ${message}`);
     // A compile failure was already reported by the Bun process; this is the
     // view's own evaluation of a bundle that compiled.

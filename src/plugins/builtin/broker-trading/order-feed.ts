@@ -1,3 +1,4 @@
+import { createListenerSet } from "../../../utils/listeners";
 import { logFailure } from "../../../utils/log-failure";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { BrokerAdapter } from "../../../types/broker";
@@ -293,7 +294,7 @@ class ProfileOrderFeed {
  */
 class BrokerOrderFeed {
   private readonly profiles = new Map<string, ProfileOrderFeed>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
   private readonly seen = new Map<string, Seen>();
   private readonly fills = new Map<string, number>();
   private readonly fillSyncs = new Map<string, { timer?: ReturnType<typeof setTimeout>; firstAt: number; running: boolean; again: boolean }>();
@@ -350,10 +351,10 @@ class BrokerOrderFeed {
     else this.observeChange(instanceId, order, true);
   }
 
-  subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
+  subscribe = (listener: () => void): (() => void) => this.listeners.subscribe(listener);
 
   /** @internal */
-  changed(): void { for (const listener of [...this.listeners]) listener(); }
+  changed(): void { this.listeners.notify(); }
 
   /** @internal */
   fillCount(instanceId: string): number { return this.fills.get(instanceId) ?? 0; }

@@ -138,7 +138,6 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
   const [fixedYears, setFixedYears] = usePluginPaneState<number | null>("fixedYears", null);
   const [historyDate, setHistoryDate] = usePluginPaneState<string | null>("historyDate", null);
   const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "tenor", direction: "asc" });
-  const controller = useRef<AbortController | null>(null);
   const [partial, setPartial] = useState<{ key: string; snapshot: SurfaceSnapshot } | null>(null);
   const quote = (target?.isOptionTicker ? underlyingFinancials : financials)?.quote;
   const spotAvailable = !!quote && quote.price > 0 && Number.isFinite(quote.price) && !quote.stale;
@@ -175,13 +174,10 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     };
   // Stable quote reference prevents every streaming tick from restarting all expiry requests.
   }, [requestKey]);
-  const request = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    const abort = new AbortController();
-    controller.current = abort;
-    return loadVolatilitySurface({ ...surfaceRequest(force, abort.signal),
-      onSnapshot: (snapshot) => { if (!abort.signal.aborted) setPartial({ key: requestKey, snapshot }); } });
-  }, [surfaceRequest]);
+  const request = useCallback(async (force: boolean, signal: AbortSignal) => (
+    loadVolatilitySurface({ ...surfaceRequest(force, signal),
+      onSnapshot: (snapshot) => { if (!signal.aborted) setPartial({ key: requestKey, snapshot }); } })
+  ), [surfaceRequest]);
   const surfaceKey = scope && providerId && symbol ? { key: ["vol-surface", scope, providerId, target?.cacheKey,
     symbol, limit, ivSource, priceSide, spread, age, requestedExpiration, eventDates] } : null;
   const resource = useAsyncResource(symbol && !historyDate && !coverageTitle ? request : null, {
@@ -249,7 +245,6 @@ export function VolSurfacePane({ focused, width, height }: PaneProps) {
     savedCopy: scope ? { key: ["dvol", scope, coin] } : null,
   });
   useAutoRefresh(dvol.updatedAt, dvol.load, { intervalMs: coin ? DVOL_REFRESH_MS : null });
-  useEffect(() => () => controller.current?.abort(), [request]);
   const incremental = partial?.key === requestKey ? partial.snapshot : null;
   const liveSnapshot = liveReload ?? (incremental && (!resource.data || (!resource.refreshing && incremental.loaded > 0)) ? incremental : resource.data);
   // Outside regular hours the delayed chain publishes zero bids, so nothing is two-sided.

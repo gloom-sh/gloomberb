@@ -41,6 +41,7 @@ import { installUsageCounter, recordRestoredFunctions, usageCountsEnabled } from
 import { installWindowUsageFlush } from "../../telemetry/usage-counts-dom";
 import type { AppConfig } from "../../types/config";
 import { logFailure } from "../../utils/log-failure";
+import { errorMessage } from "../../utils/errors";
 
 // Declared here rather than sniffed: the desktop view and the hosted browser
 // app are both browser contexts but differ in what plugins may do.
@@ -116,7 +117,7 @@ async function boot(): Promise<void> {
     <DomErrorBoundary label="Browser renderer crashed" fallback={(error) => (
       <div className="gloom-fatal">
         <h1>Gloom crashed</h1>
-        <pre>{error instanceof Error ? error.message : String(error)}</pre>
+        <pre>{errorMessage(error)}</pre>
         <button onClick={() => window.location.reload()}>Reload</button>
       </div>
     )}>
@@ -151,7 +152,7 @@ async function boot(): Promise<void> {
 
 void boot().catch((error) => {
   reportCrash(error, { kind: "uncaught" });
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   releaseBootFrame();
   root.render(<div className="gloom-fatal"><h1>Gloom failed to start</h1><pre>{message}</pre></div>);
 });

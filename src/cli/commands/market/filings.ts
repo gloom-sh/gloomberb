@@ -17,6 +17,7 @@ import type { MarketContext } from "../../types";
 import { loadShownSecFilings } from "../../../plugins/builtin/sec/forms";
 import { currentReportItemsLabel, form4TradeText, type HiddenFilings, hiddenFilingsNote, hiddenFilingsMetadata } from "../../../utils/sec-filings";
 import { listingMetadata } from "./shared";
+import { errorMessage } from "../../../utils/errors";
 
 function filingRows(filings: SecFilingItem[]) {
   return filings.map((filing) => ({
@@ -216,7 +217,7 @@ async function printExchangeAnnouncements(
     const limit = publisher === "HKEXnews" && !all ? 100 : Math.min(count, 50);
     payload = await apiClient.getCloudExchangeAnnouncements({ symbol: resolved.symbol, exchange: resolved.exchange, limit });
   } catch (error) {
-    failure = `${publisher} announcements unavailable: ${error instanceof Error ? error.message : String(error)}`;
+    failure = `${publisher} announcements unavailable: ${errorMessage(error)}`;
   }
   const listed = payload ? announcementRows(payload, all) : [];
   const rows = listed.slice(0, count);

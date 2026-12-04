@@ -51,6 +51,7 @@ import { flushUsageCounts, installUsageCounter, usageCountsEnabled } from "../..
 import { starPromptEnvironmentAllows } from "../../app/star-prompt/model";
 import { allowStarPrompt } from "../../app/star-prompt/runtime";
 import { logFailure } from "../../utils/log-failure";
+import { errorMessage } from "../../utils/errors";
 
 // Declared here rather than sniffed: the desktop view and the hosted browser
 // app are both browser contexts but differ in what plugins may do.
@@ -88,7 +89,7 @@ export async function startOpenTuiApp({ externalPlugins, cliLaunchRequest }: Sta
         });
       }).catch((error) => {
         appLog.error("Remote control endpoint failed", {
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
       });
 

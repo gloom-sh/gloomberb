@@ -3,6 +3,7 @@ import { dirname, join } from "path";
 import { getGloomberbDirs } from "../../../../data/config/home";
 import { emptyScreenSetup, parseScreenSetup, type ScreenSetup } from "../../../desktop/screen-setup";
 import type { ScreenSetupStore } from "../../../desktop/window-controller";
+import { errorMessage } from "../../../../utils/errors";
 
 /**
  * The windows and where they sit, per monitor arrangement, beside the config
@@ -53,7 +54,7 @@ export function desktopScreenSetupStore(path: string = desktopScreenSetupPath())
         renameSync(temporary, path);
       } catch (error) {
         rmSync(temporary, { force: true });
-        console.error("[desktop] could not save the window setup", error instanceof Error ? error.message : String(error));
+        console.error("[desktop] could not save the window setup", errorMessage(error));
       }
     },
   };

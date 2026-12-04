@@ -98,10 +98,9 @@ export function CustomViewPane({ focused, width, height }: PaneProps) {
   // on the live values the window brings in.
   const [streamOrder, setStreamOrder] = useState<readonly (string | null)[]>(NO_SYMBOLS);
 
-  const loader = useCallback(async () => {
+  const loader = useCallback(async (_force: boolean, signal: AbortSignal) => {
     if (!spec) throw new Error(specError ?? "This view has no spec yet.");
-    const controller = new AbortController();
-    return loadViewSource(spec, config, controller.signal);
+    return loadViewSource(spec, config, signal);
   }, [config, spec, specError]);
   const { data, loading, error, reload, reloadAndWait, updatedAt } = useAsyncResource(spec ? loader : null);
   useAutoRefresh(updatedAt, reload);

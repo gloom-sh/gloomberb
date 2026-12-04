@@ -17,6 +17,7 @@ import type { Portfolio } from "../../../../types/ticker";
 import { useDialog } from "../../../../ui/dialog";
 import { logFailure } from "../../../../utils/log-failure";
 import { usePluginAppActions } from "../../../runtime";
+import { errorMessage } from "../../../../utils/errors";
 
 /** `t` sets the cursor row's target weight, Shift+T clears it: the pane menu shows both beside them. */
 const SET_TARGET_KEY = "t";
@@ -116,7 +117,7 @@ export function useTargetWeightActions({
       try {
         weight = parseTargetWeight(typed);
       } catch (error) {
-        notify({ type: "error", body: error instanceof Error ? error.message : String(error) });
+        notify({ type: "error", body: errorMessage(error) });
         return;
       }
       // The config as it is now, in case a sync changed it while the dialog was open.
@@ -138,7 +139,7 @@ export function useTargetWeightActions({
   // A dialog or save that fails says why, in the notice and the log.
   const promptTarget = useCallback(() => {
     setTarget().catch((error: unknown) => {
-      notify({ type: "error", body: error instanceof Error ? error.message : String(error) });
+      notify({ type: "error", body: errorMessage(error) });
       logFailure("portfolio-list.targets", "Set target weight failed")(error);
     });
   }, [notify, setTarget]);

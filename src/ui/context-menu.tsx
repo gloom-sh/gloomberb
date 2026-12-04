@@ -15,6 +15,7 @@ import type { TickerRecord } from "../types/ticker";
 import { canonicalTickerKey } from "../utils/exchanges";
 import { useRendererHost, useUiCapabilities } from "./host";
 import { menuAcceleratorFor, useKeybindings } from "../app/keybindings";
+import { errorMessage } from "../utils/errors";
 
 interface ContextMenuEventLike {
   preventDefault?: () => void;
@@ -394,7 +395,7 @@ export function ContextMenuProvider({
   const nativeSupported = capabilities.nativeContextMenu === true && typeof renderer.showContextMenu === "function";
 
   const handleActionError = useCallback((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     registry?.notify({ body: message || "Context menu action failed.", type: "error" });
   }, [registry]);
 

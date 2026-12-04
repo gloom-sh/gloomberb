@@ -9,6 +9,7 @@ import type { YieldPoint } from "../yield-curve/treasury-data";
 import { loadOptionsEnrichment } from "./enrichment-client";
 import { projectOptionsEnrichment, type OptionsEnrichmentCache, type OptionsEnrichmentProjection,
   type OptionsEnrichmentSnapshot } from "./enrichment-model";
+import { errorMessage } from "../../../utils/errors";
 
 /** Live quotes refit the selected smile at most this often. */
 const OPTIONS_LIVE_ANALYTICS_INTERVAL_MS = 1_000;
@@ -106,7 +107,7 @@ export function useOptionsEnrichment(input: {
       setResult({ ...identity, loading: false, carried: false, snapshot, projection, error: null });
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setResult({ ...identity, loading: false, carried: false, snapshot: null, projection: null,
-        error: error instanceof Error ? error.message : String(error) });
+        error: errorMessage(error) });
     });
     return () => controller.abort();
   }, [key, eligible, entryKey, catalogueKey]);
