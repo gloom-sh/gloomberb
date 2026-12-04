@@ -13,7 +13,7 @@ import { takeOption, takeFlagOption } from "../command-utils";
 import { CLI_EXIT_CODES } from "../../exit-codes";
 import { formatChangePercentCell, formatCountCell, roundedPercent, formatPriceRange, quoteChangeText } from "../../helpers";
 import { cliStyles, colorBySign, renderSection, renderStats } from "../../../utils/cli-output";
-import { isQuoteStaleForCurrentSession, nominalSessionLabel, dailyCloseSessionLabel, awaitingFirstDelayedPrint, nominalPriceText, dailyCloseText, noPrintsTodayText } from "../../../market-data/quotes/freshness";
+import { isQuoteStaleForDisplay, nominalSessionLabel, dailyCloseSessionLabel, awaitingFirstDelayedPrint, nominalPriceText, dailyCloseText, noPrintsTodayText } from "../../../market-data/quotes/freshness";
 import { cliFuturesContract, futuresContractMetrics } from "../ticker";
 import type { FuturesContractTermsPayload } from "../../../api-client/futures-curve";
 import { futuresTickOption, futuresPricePer, loadUsdPerMmbtu, isFuturesInstrument, futuresPriceUnitLabel, usdPerMmbtuText, futuresRollLines, futuresContractLines } from "../../../market-data/futures-contract";
@@ -337,7 +337,7 @@ function quoteVolumeUnit(quote: QuoteCliRecord["quote"]): string {
 function quoteFeedState(quote: QuoteCliRecord["quote"], now: number): "nominal" | "stale" | "live" | "delayed" | "" {
   if (!quote) return "";
   if (quote.nominalPrice) return "nominal";
-  if (isQuoteStaleForCurrentSession(quote, now)) return "stale";
+  if (isQuoteStaleForDisplay(quote, now)) return "stale";
   return quote.dataSource === "live" || quote.dataSource === "delayed" ? quote.dataSource : "";
 }
 

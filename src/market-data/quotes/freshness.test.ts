@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Quote } from "../../types/financials";
+import { quoteServedFromSavedCopy } from "../../data/saved-copies";
 import { awaitingFirstDelayedPrint, couldQuoteHavePrintedSince, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession,
-  noPrintsTodayText, withVerifiedIndexClose } from "./freshness";
+  isQuoteStaleForDisplay, noPrintsTodayText, withVerifiedIndexClose } from "./freshness";
 import { quoteFeedDelayMinutes } from "../market/freshness";
 import { quoteSessionLabel } from "../market/status";
 import { venueSessionNow } from "../market/venue-session";
@@ -556,6 +557,22 @@ test("a venue open by its calendar before its delayed feed's first print reads o
   expect(awaitingFirstDelayedPrint(vod, Date.parse("2026-11-06T07:55:00Z"))).toBeNull();
   expect(awaitingFirstDelayedPrint(vod, Date.parse("2026-11-06T09:00:00Z"))).toBeNull();
   expect(awaitingFirstDelayedPrint({ ...vod, lastUpdated: Date.parse("2026-11-06T08:01:00Z") }, at)).toBeNull();
+});
+
+test("the delayed NSE open excuses the previous close for display, not for quote resolution", () => {
+  const nifty = quote({ symbol: "^NSEI", currency: "INR", listingExchangeName: "NSE", exchangeName: "NSE",
+    lastUpdated: Date.parse("2026-12-03T10:00:00Z"), marketState: "REGULAR" });
+  const waiting = Date.parse("2026-12-04T03:55:00Z");
+  const overdue = Date.parse("2026-12-04T04:25:00Z");
+  expect(isQuoteStaleForCurrentSession(nifty, waiting)).toBe(true);
+  expect(isQuoteStaleForDisplay(nifty, waiting)).toBe(false);
+  expect(isQuoteStaleForDisplay({ ...nifty, stale: true }, waiting)).toBe(false);
+  expect(isQuoteStaleForDisplay(nifty, overdue)).toBe(true);
+  expect(isQuoteStaleForDisplay({ ...nifty, marketState: "CLOSED" }, overdue)).toBe(true);
+  expect(isQuoteStaleForDisplay({ ...nifty, lastUpdated: Date.parse("2026-12-04T03:46:00Z") }, overdue)).toBe(false);
+  expect(isQuoteStaleForDisplay({ ...nifty, dataSource: "live" }, waiting)).toBe(true);
+  expect(isQuoteStaleForDisplay({ ...nifty, lastUpdated: Date.parse("2026-12-02T10:00:00Z") }, waiting)).toBe(true);
+  expect(isQuoteStaleForDisplay(quoteServedFromSavedCopy(nifty, nifty.lastUpdated), waiting)).toBe(true);
 });
 
 test("a delayed quote states its venue's own lag: CME Group futures ten minutes, ICE Futures U.S. twenty, stocks fifteen", () => {

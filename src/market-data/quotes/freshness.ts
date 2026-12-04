@@ -1,4 +1,5 @@
 import type { Quote, QuoteIndexSession } from "../../types/financials";
+import { savedCopyAt } from "../../data/saved-copies";
 import { canonicalExchange, isUsListingExchange } from "../../utils/exchanges";
 import { zonedDateKey } from "../../utils/zoned-date-time";
 import { formatUtcDayTime } from "../../utils/utc-time";
@@ -313,7 +314,7 @@ const PRINT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
  * hours, and a print from today's session.
  */
 export function noPrintsTodaySince(quote: Quote | null | undefined, now = Date.now()): number | null {
-  if (!quote || quote.delisting || !isQuoteStaleForCurrentSession(quote, now) || !hasValidQuoteObservationTime(quote, now)) return null;
+  if (!quote || quote.delisting || !isQuoteStaleForDisplay(quote, now) || !hasValidQuoteObservationTime(quote, now)) return null;
   const venue = quote.listingExchangeName || quote.exchangeName;
   if (isRegularSessionTime(venue, now) !== true) return null;
   const open = latestRegularSessionOpen(venue, now);
@@ -324,22 +325,34 @@ export function noPrintsTodaySince(quote: Quote | null | undefined, now = Date.n
 /** How long past a venue's open its delayed feed's first print may take, beyond the feed's own lag. */
 const FIRST_DELAYED_PRINT_GRACE_MS = 5 * 60_000;
 
-/**
- * A venue abroad whose regular session has opened by its calendar while its
- * delayed feed has not printed in it yet (LSE at 08:09 on a feed 15 minutes
- * behind): the session is open, and the last price is the previous close
- * until the first delayed print, due about `expected`. Null outside that
- * wait, for a US listing (whose pre-market the service names) and for a
- * quote that printed today.
- */
-export function awaitingFirstDelayedPrint(quote: Quote | null | undefined, now = Date.now()): { open: number; expected: number } | null {
-  if (!quote || quote.delisting || !Number.isFinite(quote.lastUpdated)) return null;
+function delayedSessionWithoutPrint(quote: Quote | null | undefined, now: number) {
+  if (quote?.dataSource !== "delayed" || quote.delisting || quote.nominalPrice || quote.dailyClose
+    || quote.priceObservation != null || savedCopyAt(quote) != null || !hasValidQuoteObservationTime(quote, now)) return null;
   const venue = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
-  if (!venue || isUsListingExchange(venue) || isRegularSessionTime(venue, now) !== true) return null;
+  if (!venue || isUsListingExchange(venue)) return null;
   const open = latestRegularSessionOpen(venue, now);
   if (open == null || quote.lastUpdated >= open) return null;
+  const previous = latestRegularSessionClose(venue, now);
+  if (previous && previous.close >= open) return null;
   const expected = open + delayedFeedLagMs(venue, quote.symbol);
-  return now <= expected + FIRST_DELAYED_PRINT_GRACE_MS ? { open, expected } : null;
+  if (now > expected + FIRST_DELAYED_PRINT_GRACE_MS) return { open, expected, waiting: false };
+  const previousOpen = previous && latestRegularSessionOpen(venue, previous.close);
+  return { open, expected, waiting: previousOpen != null && quote.lastUpdated >= previousOpen };
+}
+
+/**
+ * A delayed quote still at the previous session's price after a non-US
+ * venue opens, before the first delayed print is overdue.
+ */
+export function awaitingFirstDelayedPrint(quote: Quote | null | undefined, now = Date.now()): { open: number; expected: number } | null {
+  const session = delayedSessionWithoutPrint(quote, now);
+  return session?.waiting ? { open: session.open, expected: session.expected } : null;
+}
+
+/** For presentation only: a previous close is expected during the delayed open, even if the source flags it stale. */
+export function isQuoteStaleForDisplay(quote: Quote | null | undefined, now = Date.now()): boolean {
+  const session = delayedSessionWithoutPrint(quote, now);
+  return session ? !session.waiting : isQuoteStaleForCurrentSession(quote, now);
 }
 
 /** `no prints today since Thu 22 Oct 05:30 UTC (20h 50m old)`, or null as noPrintsTodaySince. */

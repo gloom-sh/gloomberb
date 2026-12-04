@@ -116,7 +116,8 @@ function closeLabel(date: string): string {
  * other quote keeps the state its source reported.
  */
 function quoteMarketState(quote: Quote | null | undefined, now = Date.now()): MarketState | undefined {
-  if (!quote?.marketState) return undefined;
+  if (!quote) return undefined;
+  if (!quote.marketState) return awaitingFirstDelayedPrint(quote, now) ? "REGULAR" : undefined;
   if (futuresWeekendClosure(quote.listingExchangeName || quote.exchangeName, now)) return "CLOSED";
   if (isOutsideFuturesProductHours(quote, now)) return "CLOSED";
   // The session follows the venue's calendar: LSE is open at 08:09, though its delayed feed has not printed in it yet.
@@ -136,10 +137,11 @@ export function quoteMarketStateLabel(quote: Quote | null | undefined, now = Dat
   if (quote?.delisting) return delistingLabel(quote.delisting);
   if (quote?.nominalPrice) return NO_TRADES_SESSION_LABEL;
   if (quote?.dailyClose) return DAILY_CLOSE_SESSION_LABEL;
-  if (!quote?.marketState) return null;
+  const state = quoteMarketState(quote, now);
+  if (!quote || !state) return null;
   if (isQuoteBeforeLatestSession(quote, now)) return STALE_SESSION_LABEL;
   const awaiting = preMarketCloseAwaitingPrint(quote);
-  return awaiting ? closeLabel(awaiting.date) : marketStateLabel(quoteMarketState(quote, now)!);
+  return awaiting ? closeLabel(awaiting.date) : marketStateLabel(state);
 }
 
 /** An extended session's column, named as marketStateLabel names its state. */
@@ -222,11 +224,12 @@ function sessionLabel(quote: Quote | null | undefined, now: number, standingClos
   if (quote?.delisting) return standingClose ? delistingLabel(quote.delisting) : delistingStateLabel(quote.delisting);
   if (quote?.nominalPrice) return NO_TRADES_SESSION_LABEL;
   if (quote?.dailyClose) return DAILY_CLOSE_SESSION_LABEL;
-  if (!quote?.marketState) return null;
+  const state = quoteMarketState(quote, now);
+  if (!quote || !state) return null;
   if (isQuoteBeforeLatestSession(quote, now)) return STALE_SESSION_LABEL;
   if (overnightSessionDisplay(quote)) return "OVERNIGHT";
   const awaiting = standingClose ? preMarketCloseAwaitingPrint(quote) : null;
-  return awaiting ? closeLabel(awaiting.date) : marketStateLabel(quoteMarketState(quote, now)!);
+  return awaiting ? closeLabel(awaiting.date) : marketStateLabel(state);
 }
 
 /**
@@ -237,10 +240,11 @@ function sessionLabel(quote: Quote | null | undefined, now: number, standingClos
  */
 export function quoteSessionColor(quote: Quote | null | undefined, palette: ThemeColors = colors, now = Date.now()): string {
   if (quote?.delisting || quote?.nominalPrice || quote?.dailyClose) return palette.warning;
-  if (!quote?.marketState) return palette.textDim;
+  const state = quoteMarketState(quote, now);
+  if (!quote || !state) return palette.textDim;
   if (isQuoteBeforeLatestSession(quote, now)) return palette.warning;
   if (overnightSessionDisplay(quote)) return marketStateColor("POST", palette);
-  return marketStateColor(preMarketCloseAwaitingPrint(quote) ? "CLOSED" : quoteMarketState(quote, now)!, palette);
+  return marketStateColor(preMarketCloseAwaitingPrint(quote) ? "CLOSED" : state, palette);
 }
 
 /**

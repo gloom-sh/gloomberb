@@ -4,7 +4,7 @@ import { savedCopyAt } from "../../../data/saved-copies";
 import { t, tf } from "../../../i18n";
 import type { NoQuoteLastTrade } from "../../../tickers/listing-fate";
 import { formatShortDate } from "../../../utils/datetime-format";
-import { isQuoteStaleForCurrentSession, noPrintsTodaySince } from "../../../market-data/quotes/freshness";
+import { isQuoteStaleForDisplay, noPrintsTodaySince } from "../../../market-data/quotes/freshness";
 import { formatQuoteNavAsOf } from "../../../market-data/quotes/time";
 import { delistingLabel } from "../../../market-data/quotes/delisting";
 import type { Quote } from "../../../types/financials";
@@ -31,7 +31,7 @@ export function tickerQuoteFooterInfo(
   } else if (savedAt != null) {
     // Offline: the quote is the copy saved when it last refreshed, and the footer says when that was.
     info.push(savedCopyFooterSegment("ticker-research-saved", savedAt));
-  } else if (isQuoteStaleForCurrentSession(quote)) {
+  } else if (isQuoteStaleForDisplay(quote)) {
     // In a session the calendar has open with nothing printed in it, the warning says since when.
     const quiet = noPrintsTodaySince(quote) != null;
     const status: PaneFooterSegment = {

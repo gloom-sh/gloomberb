@@ -19,7 +19,7 @@ import {
   type ExtendedSessionDisplay,
 } from "../../../../market-data/market/status";
 import { t } from "../../../../i18n";
-import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
+import { isQuoteStaleForDisplay } from "../../../../market-data/quotes/freshness";
 import { delistingLabel, delistingStateLabel } from "../../../../market-data/quotes/delisting";
 import { formatExtendedPrintAsOf, formatQuoteNavAsOf, formatQuoteSessionAsOf } from "../../../../market-data/quotes/time";
 import { ClippedText } from "../../../../components/ui/display";
@@ -130,7 +130,7 @@ function resolveQuoteStatus(entry: QueryEntry<Quote> | null, symbol: string, quo
       : { failed: true, text: error.message || "Quote unavailable" };
   }
   if (quote?.delisting) return { failed: true, text: delistingLabel(quote.delisting), stale: true, ended: delistingStateLabel(quote.delisting) };
-  if (isQuoteStaleForCurrentSession(quote)) return { failed: true, text: "Stale quote", stale: true };
+  if (isQuoteStaleForDisplay(quote)) return { failed: true, text: "Stale quote", stale: true };
   if (entry?.phase === "ready") return { failed: false, text: "No quote data" };
   return { failed: false, text: "Loading quote..." };
 }
