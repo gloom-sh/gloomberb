@@ -1,7 +1,7 @@
 import { logFailure } from "../../../utils/log-failure";
 import type { HeadlessPaneContext, HeadlessPaneFreshness } from "../../../types/headless";
 import type { Quote, QuoteIndexSession } from "../../../types/financials";
-import { indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForCurrentSession } from "../../../market-data/quotes/freshness";
+import { awaitingFirstDelayedPrint, indexSessionToVerifiedClose, isQuoteBeforeLatestSession, isQuoteStaleForDisplay } from "../../../market-data/quotes/freshness";
 import { quoteFeedDelayMinutes } from "../../../market-data/market/freshness";
 import { quoteHeadlineTime } from "../../../market-data/market/status";
 import { indexLevelMarketState } from "../../../market-data/market/index-level";
@@ -125,14 +125,15 @@ export function quoteFreshnessFields(
     // A quote served from its saved copy, its refresh having failed, marks the row drawn from it.
     ...savedCopyMark(quote),
     ...(quote.dataSource === "live" || quote.dataSource === "delayed" ? { dataSource: quote.dataSource } : {}),
-    stale: isQuoteStaleForCurrentSession(quote, now),
+    stale: isQuoteStaleForDisplay(quote, now),
     ...(quote.nominalPrice ? { nominal: true as const } : {}),
     ...(delayMinutes != null ? { delayMinutes } : {}),
     ...(exchange && session ? { sessionExchange: exchange } : {}),
     // An index's final close reads as a close, not after hours; a grain or a soft outside its own hours, as closed.
-    ...(quote.marketState && session
-      ? { marketState: isOutsideFuturesProductHours(quote, now) ? "CLOSED" as const : indexLevelMarketState(quote) }
-      : {}),
+    ...(awaitingFirstDelayedPrint(quote, now) ? { marketState: "REGULAR" as const }
+      : quote.marketState && session
+        ? { marketState: isOutsideFuturesProductHours(quote, now) ? "CLOSED" as const : indexLevelMarketState(quote) }
+        : {}),
     ...(sessionCalendar && session ? { sessionCalendar } : {}),
   };
 }

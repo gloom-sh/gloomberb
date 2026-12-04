@@ -4,7 +4,7 @@ import { convertCurrency, formatCompactAmount, formatNumber } from "../../../../
 import { currencyMinorDigits, getCurrencySymbol } from "../../../../market-data/market/format";
 import { extendedPrintSession, getActiveQuoteDisplay, type ExtendedSession } from "../../../../market-data/market/status";
 import { dayMoveBasisLabel, futuresQuoteFromSettle, quoteChangeBasis, type QuoteChangeBasis } from "../../../../market-data/market/change-basis";
-import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
+import { isQuoteStaleForDisplay } from "../../../../market-data/quotes/freshness";
 import { headlineQuoteDisplay } from "../../../../portfolio/column-values";
 import type { AllocationHolding } from "../../../../portfolio/allocation";
 import { getPortfolioValuationDisplay, type PortfolioValuationBasis } from "../../../../portfolio/valuation-basis";
@@ -234,7 +234,7 @@ export function calculatePortfolioSummaryTotals(
     if (positionPnl.basis === "broker-snapshot" || positionPnl.basis === "mixed") brokerPnlSymbols.add(ticker.metadata.ticker);
 
     const freshQuote = currentUnitPrice != null && Number.isFinite(currentUnitPrice)
-      && !!quote && !isQuoteStaleForCurrentSession(quote, now);
+      && !!quote && !isQuoteStaleForDisplay(quote, now);
     if (!freshQuote || quote.dataSource === "delayed" || quote.dataSource === "snapshot") livePriced = false;
     for (let index = 0; index < positionMetrics.pnlLots.length; index++) {
       const lot = positionMetrics.pnlLots[index]!;

@@ -5,7 +5,7 @@ import { parsePublicTickerKey } from "../../utils/exchanges";
 import { INDEX_POINTS_EXPORT_UNIT, isIndexLevel, YIELD_INDEX_EXPORT_UNIT } from "../market/index-level";
 import { delayedFeedLagMs } from "../market/freshness";
 import { quoteHeadlineTime, quoteSessionStateLabel } from "../market/status";
-import { isQuoteStaleForCurrentSession } from "./freshness";
+import { isQuoteStaleForDisplay } from "./freshness";
 
 /** The quotes Gloom Cloud serves, which an export cites by that name. */
 const CLOUD_PROVIDER_ID = "gloomberb-cloud";
@@ -103,7 +103,7 @@ export function coinPriceVenueText(
 /** Whether a quote's feed is live, delayed or stale, as the Feed cell of `quote` says it. */
 export function quoteExportFeed(quote: Quote | null | undefined, now = Date.now()): string {
   if (!quote) return "";
-  if (isQuoteStaleForCurrentSession(quote, now)) return "stale";
+  if (isQuoteStaleForDisplay(quote, now)) return "stale";
   return quote.dataSource === "live" || quote.dataSource === "delayed" ? quote.dataSource : "";
 }
 

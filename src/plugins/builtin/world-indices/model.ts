@@ -1,4 +1,5 @@
 import type { MarketState, Quote } from "../../../types/financials";
+import { isQuoteStaleForDisplay } from "../../../market-data/quotes/freshness";
 import { compareSortValues, type SortDirection } from "../../../utils/sort-values";
 import { boardHeadlineQuote, type BoardQuoteMap } from "../shared/use-quote-board";
 import { REGION_ORDER, type IndexEntry } from "./indices";
@@ -26,6 +27,19 @@ export const DEFAULT_SORT_PREFERENCE: WorldIndexSortPreference = {
   columnId: null,
   direction: "asc",
 };
+
+/** The same stale flags drive the rows and footer, without changing the board's refresh state. */
+export function worldIndexDisplayQuotes(quotes: BoardQuoteMap, now = Date.now()): BoardQuoteMap {
+  let marked: BoardQuoteMap | null = null;
+  for (const [symbol, state] of quotes) {
+    if (state.loading || !state.quote) continue;
+    const stale = symbol === DOLLAR_INDEX_SYMBOL
+      ? state.stale || dollarIndexQuoteStatus(symbol, state.quote, now)?.stale === true
+      : (state.stale && (!!state.error || state.quote.stale !== true)) || isQuoteStaleForDisplay(state.quote, now);
+    if (stale !== state.stale) (marked ??= new Map(quotes)).set(symbol, { ...state, stale });
+  }
+  return marked ?? quotes;
+}
 
 /** Whether a row shows its quote's own observation rather than the regular session's headline: the dollar index's. */
 export function worldIndexShowsObservation(symbol: string): boolean {

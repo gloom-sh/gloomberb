@@ -23,8 +23,9 @@ import {
 import { parseListingDelisting } from "../quotes/delisting";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
-import { renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
+import { quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
 import { worldIndicesHeadless } from "../../plugins/builtin/world-indices/headless";
+import { worldIndexDisplayQuotes } from "../../plugins/builtin/world-indices/model";
 import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/market-halts/model";
 import { flattenMoverQuote, moverRegularSession } from "../../plugins/builtin/market-movers/model";
 import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
@@ -563,6 +564,42 @@ test("fn WEI gives a stale index row its venue's session now, not its last print
   // Tue 1 Dec 2026 at 10:00 and 17:00 Tokyo: JPX open, then closed.
   expect(await session("2026-12-01T01:00:00Z")).toEqual([true, "REGULAR", "OPEN · STALE"]);
   expect(await session("2026-12-01T08:00:00Z")).toEqual([true, "CLOSED", "CLOSED · STALE"]);
+});
+
+test("World Indices shows the delayed previous close as open, then warns on the rows and footer when overdue", async () => {
+  const board = new Map<string, BoardQuoteState>();
+  for (const [symbol, venue, stale] of [["^NSEI", "NSE", false], ["^BSESN", "BSE", true]] as const) {
+    const quote: Quote = {
+      symbol, price: 25000, currency: "INR", change: 100, changePercent: 0.4, dataSource: "delayed",
+      exchangeName: venue, marketState: stale ? "CLOSED" : undefined, lastUpdated: Date.parse("2026-12-03T10:00:00Z"), stale,
+    };
+    board.set(symbol, { quote, loading: false, error: null, stale });
+  }
+  const marketData = { getQuotesBatch: async (targets: Array<{ symbol: string }>) => targets.map((target) => ({ target, quote: board.get(target.symbol)?.quote ?? null })) };
+
+  for (const [time, stale] of [["2026-12-04T03:55:00Z", false], ["2026-12-04T04:25:00Z", true]] as const) {
+    const now = Date.parse(time);
+    setSystemTime(now);
+    try {
+      const displayed = worldIndexDisplayQuotes(board, now);
+      const status = quoteBoardStatus(displayed);
+      expect(status.stale).toBe(stale ? 2 : 0);
+      expect(quoteBoardFooterInfo(status).find((segment) => segment.id === "stale")?.parts)
+        .toEqual(stale ? [{ text: "2 stale", tone: "warning" }] : undefined);
+      const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
+      const rows = report.sections!.flatMap((section) => section.rows);
+      for (const [symbol, state] of displayed) {
+        const cell = renderQuoteBoardCell("status", state, { now, formatPrice: String, formatChange: String });
+        expect(cell.text).toBe(stale ? "!" : "●");
+        if (!stale) expect(cell.value).toBe("OPEN");
+        expect(rows.find((row) => row.symbol === symbol)).toMatchObject({ price: state.quote!.price, stale, marketState: "REGULAR" });
+      }
+    } finally {
+      setSystemTime();
+    }
+  }
+  const failed = new Map([["^BSESN", { ...board.get("^BSESN")!, error: "Quote refresh timed out" }]]);
+  expect(quoteBoardStatus(worldIndexDisplayQuotes(failed, Date.parse("2026-12-04T03:55:00Z"))).stale).toBe(1);
 });
 
 // At 80 columns the header showed `Hang Seng 22,902 +0.92%` with HKEX shut, a level that read as live.
