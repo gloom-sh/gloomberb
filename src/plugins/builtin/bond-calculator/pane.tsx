@@ -3,13 +3,11 @@ import { MISSING_VALUE, signedFixed } from "../../../utils/format";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Box, ScrollBox } from "../../../ui";
 import { DataTableView, FieldGrid, KeyValueRow, Notice, QueryBar, Section, usePaneNoticeFooter, usePaneTabs, type GridField, type SelectControl } from "../../../components";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { usePaneSettingValue, usePaneStateValue, useShortcut } from "../../../public/react";
-import { useAsyncResource } from "../../../react/async-resource";
 import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
 import { usePaneStatusFooter } from "../../../components/layout/pane/status-footer";
-import { useAutoRefresh } from "../../../react/auto-refresh";
+import { usePaneResource } from "../shared/pane-resource";
 import { loadBondBenchmark } from "./client";
 import { bondDraftFromOptions, calculateBond, type BondDraft } from "./model";
 
@@ -50,8 +48,7 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
   const [flowRow, setFlowRow] = useState(0);
   const frequencyControl = useRef<SelectControl>(null);
   const conventionControl = useRef<SelectControl>(null);
-  const { data, loading, error, updatedAt, load } = useAsyncResource(loadBenchmark);
-  useAutoRefresh(updatedAt, load);
+  const { data, loading, error } = usePaneResource(loadBenchmark, { focused });
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const update = useCallback((patch: Partial<BondDraft>) => {
@@ -73,7 +70,6 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
   }, [result, draft.quote, update]);
   const selectTab = useCallback((value: string) => { setActiveField(null); setTab(value); }, [setTab]);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: selectTab, focused: focused && !activeField, dense: true });
-  usePaneRefreshKey(() => { load(); }, { focused });
   useShortcut((event) => {
     if (event.defaultPrevented || event.propagationStopped || event.ctrl || event.alt || event.meta || event.super) return;
     const consume = () => { event.preventDefault(); event.stopPropagation(); };

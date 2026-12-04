@@ -5,7 +5,7 @@ import type {
 } from "../../../api-client/market-movers";
 import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope, usePlanAccess } from "../../../api-client/plan-access";
 import { isPermanentClientError, sourceDidNotAnswer } from "../../../api-client/errors";
-import { useListDelayFooter } from "../../cloud-ui";
+import { useListDelayFooter, ProWall, SignInWall } from "../../cloud-ui";
 import { useTickerColumn } from "../shared/column-fit";
 import { DataTableView, EmptyState, QueryBar, usePaneFooter, type DataTableKeyEvent } from "../../../components";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
@@ -22,7 +22,6 @@ import { Box, useUiCapabilities } from "../../../ui";
 import { publicTickerKey } from "../../../utils/exchanges";
 import { nextHeaderSort } from "../../../utils/sort-values";
 import { usePluginPaneState, usePluginTickerActions } from "../../runtime";
-import { ProWall, SignInWall } from "../../cloud-ui";
 import { loadSessionMovers, SessionMoversAccessError } from "./client";
 import { ANY_FLOAT, minFloatEmptyTitle, minFloatFilter, minFloatShares, partialFloatFooter } from "./min-float";
 import { moverFreshnessFooter, SESSION_PART, shownListSession, summaryFooterSegments } from "./footer";

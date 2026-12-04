@@ -34,7 +34,7 @@ import type { SelectControl } from "../../../../components/ui/select-button";
 import { FRAMED_TEXTAREA_DESKTOP_STYLE, fieldFrameStyle } from "../../../../components/ui/fields";
 import { apiClient, type AccountProfile, type CloudPricing, type ReferralInvite } from "../../../../api-client";
 import { chatController } from "../chat/controller";
-import { SignInWall } from "../../../cloud-ui";
+import { SignInWall, useBillingPortalAction, useCloudUpgradeAction } from "../../../cloud-ui";
 import { loadUpgradeOffer } from "../../../../account/upgrade-dialog";
 import { changeAccountPassword } from "../../../../account/auth-model";
 import { openMcpConnectDialog } from "../mcp-connect/dialog";
@@ -89,7 +89,6 @@ import { setSyncedProfileAnalytics } from "../../../../sync/profile-analytics";
 import { t, tf } from "../../../../i18n";
 import { useAppLanguage } from "../../../../i18n/react";
 import { subscribeRequestedAccountManagementTab, type AccountManagementTab } from "./navigation";
-import { useBillingPortalAction, useCloudUpgradeAction } from "../../../cloud-ui";
 import { resolvePlanAccess, type CloudTier } from "../../../../api-client/plan-access";
 import { usePluginPaneState } from "../../../runtime";
 

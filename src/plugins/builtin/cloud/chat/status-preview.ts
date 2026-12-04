@@ -1,3 +1,5 @@
+import { createListenerSet } from "../../../../utils/listeners";
+
 /** How long a message for you shows in the status bar before it folds into the chip. */
 const STATUS_PREVIEW_MS = 9_000;
 
@@ -28,7 +30,7 @@ export class ChatStatusPreview {
   private current: ChatStatusPreviewItem | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly rooms = new Set<PreviewRoom>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
   durationMs = STATUS_PREVIEW_MS;
 
   /** A status bar that can show the preview when `room` says it fits, until the returned release. */
@@ -51,18 +53,13 @@ export class ChatStatusPreview {
     this.current = item;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => this.dismiss(), this.durationMs);
-    this.emit();
+    this.listeners.notify();
     return true;
   }
 
   get = (): ChatStatusPreviewItem | null => this.current;
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
+  subscribe = (listener: () => void): (() => void) => this.listeners.subscribe(listener);
 
   /** Folds the message into the chip now: opened, read, or no status bar left to show it. */
   dismiss(): void {
@@ -70,10 +67,6 @@ export class ChatStatusPreview {
     this.timer = null;
     if (!this.current) return;
     this.current = null;
-    this.emit();
-  }
-
-  private emit(): void {
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 }

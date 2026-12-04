@@ -8,17 +8,15 @@ import { splitDelayedStatus, Button, ChoiceDialog, confirmDialog, DataTableView,
 import { useAsyncResource, useInputCapture, usePaneInstance, usePaneSettingValue, usePaneTicker,
   usePluginAppActions, usePluginPaneState, usePluginState, useShortcut } from "../../../public/react";
 import { usePaneAppConfig } from "../../../state/app/context";
-import { usePluginBrokerActions, usePluginTickerActions } from "../../runtime";
+import { usePluginBrokerActions, usePluginTickerActions, useAssetData } from "../../runtime";
 import { brokerCanTrade, brokerCanTradeStrategy, openTradeTicket } from "../broker-trading/command";
 import { MAX_STRATEGY_LEGS, strategyFromLegs } from "../broker-trading/strategy";
-import { optionContractName } from "../../../utils/options";
+import { optionContractName, resolveOptionsTarget } from "../../../utils/options";
 import { Box } from "../../../ui";
-import { useDialogState } from "../../../ui/dialog";
-import { useDialog, type PromptContext } from "../../../ui/dialog";
+import { useDialogState, useDialog, type PromptContext } from "../../../ui/dialog";
 import type { PaneProps } from "../../../types/plugin";
 import { useThemeColors } from "../../../theme/theme-context";
 import { blendHex } from "../../../theme/color-utils";
-import { resolveOptionsTarget } from "../../../utils/options";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
 import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
 import type { QuoteSubscriptionTarget } from "../../../types/data-provider";
@@ -37,7 +35,6 @@ import { loadScenarioFx, scenarioMoneyTotals, scenarioNeedsFx } from "./base-tot
 import { baseConversionLabel } from "../../../cli/base-conversion-label";
 import { cashSecuredPut, cspStatItems, loadNextEarningsDate } from "./csp";
 import { collarStatItems, scenarioCollar } from "./collar";
-import { useAssetData } from "../../runtime";
 import { extendedSession, formatSpotTime, latestOptionSpot } from "../options/model-spot";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, scenarioCurrency, scenarioDateLabels, scenarioDayText, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,

@@ -156,7 +156,7 @@ export interface BoardCellContext {
 const NO_CONTEXT: BoardCellContext = { statusShown: true, move: () => null };
 
 /** A signed move or surprise, as ERN draws one. */
-function signed(value: Surprise): DataTableCell {
+export function signedSurpriseCell(value: Surprise): DataTableCell {
   // N/M (a surprise against a loss or zero estimate) as every pane draws it; a missing figure dim.
   if (isNotMeaningful(value)) return notMeaningfulCell();
   return { text: signedPercent(value), color: typeof value !== "number" || value === 0 ? colors.textDim : value > 0 ? colors.positive : colors.negative };
@@ -200,14 +200,14 @@ export function renderBoardCell(row: BoardRow, column: BoardColumn, context: Boa
         ? { text: MISSING_VALUE, color: dim }
         : { text: epsBasisShort(report.epsBasis), color: report.epsBasis ? colors.textMuted : dim };
     case "epsSurprise":
-      return signed(report.epsSurprise);
+      return signedSurpriseCell(report.epsSurprise);
     case "revenueEstimate":
       return inReportCurrency({ text: moneyText(report.revenueEstimate), color: dim }, report, report.revenueEstimate);
     case "implied":
       return { text: impliedText(report.impliedMove), color: colors.textBright };
     case "move": {
       const move = context.move(report);
-      return move === "loading" ? { text: "…", color: dim } : signed(move);
+      return move === "loading" ? { text: "…", color: dim } : signedSurpriseCell(move);
     }
     case "average":
       return { text: moveSize(report.averageMove), color: colors.text };

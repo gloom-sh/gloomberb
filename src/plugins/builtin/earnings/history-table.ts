@@ -2,10 +2,9 @@ import { MISSING_VALUE } from "../../../utils/format";
 import type { DataTableCell, DataTableColumn } from "../../../components";
 import { TABLE_COLUMN_GAP, tableColumnWidth } from "../../../components/ui/table-layout";
 import { colors } from "../../../theme/colors";
-import { notMeaningfulCell } from "../../../components/ui/not-meaningful";
-import { isNotMeaningful } from "../../../utils/growth";
 import { TextAttributes } from "../../../ui";
-import { datedYear, epsText, impliedText, moneyText, signedPercent, TIMING_LABEL, type Surprise } from "./format";
+import { datedYear, epsText, impliedText, moneyText, TIMING_LABEL, type Surprise } from "./format";
+import { signedSurpriseCell } from "./board-table";
 import { ACTUAL_PENDING, actualPending, epsBasisShort, lacksConsensus, NO_CONSENSUS_SHORT, showsEpsBasis } from "../shared/earnings-report";
 import { periodText, type HistoryRow } from "./history-model";
 
@@ -97,12 +96,6 @@ export function historyColumns(width: number, rows: readonly HistoryRow[], optio
   return columns;
 }
 
-function signed(value: Surprise): DataTableCell {
-  // N/M (a surprise against a loss or zero estimate) as every pane draws it; a missing figure dim.
-  if (isNotMeaningful(value)) return notMeaningfulCell();
-  return { text: signedPercent(value), color: typeof value !== "number" || value === 0 ? colors.textDim : value > 0 ? colors.positive : colors.negative };
-}
-
 /**
  * The move so far on a report out today (reportMove), as EVTS shows it, until
  * the first close after the report settles the row's own; "loading" while its
@@ -137,19 +130,19 @@ export function renderHistoryCell(row: HistoryRow, column: HistoryColumn, liveMo
           ? { text: "basic", color: colors.textMuted }
           : { text: epsBasisShort(row.epsBasis), color: row.epsBasis ? colors.textMuted : dim };
     case "epsSurprise":
-      return signed(row.epsSurprise);
+      return signedSurpriseCell(row.epsSurprise);
     case "revenueEstimate":
       return { text: inCurrency(moneyText(row.revenueEstimate), row), color: dim };
     case "revenueActual":
       return { text: inCurrency(moneyText(row.revenueActual), row, row.revenueCurrency ?? row.currency), color: row.revenueProvisional ? colors.textMuted : colors.text };
     case "revenueSurprise":
-      return signed(row.revenueSurprise);
+      return signedSurpriseCell(row.revenueSurprise);
     case "implied":
       return { text: impliedText(row.implied), color: row.upcoming ? colors.textBright : colors.text };
     case "move": {
       // The averages, VS IMPL and the chart wait for the settled move; the cell shows the move so far.
       const live = row.move == null ? liveMove?.(row) ?? null : null;
-      return live === "loading" ? { text: "…", color: dim } : signed(row.move ?? live);
+      return live === "loading" ? { text: "…", color: dim } : signedSurpriseCell(row.move ?? live);
     }
     case "ratio":
       return { text: row.moveRatio == null ? MISSING_VALUE : `${row.moveRatio.toFixed(1)}x`, color: row.moveRatio != null && row.moveRatio > 1 ? colors.warning : dim };

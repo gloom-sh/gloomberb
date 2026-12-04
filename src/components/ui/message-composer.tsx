@@ -1,6 +1,5 @@
-import { Box, Text, Textarea, useUiHost } from "../../ui";
+import { Box, Text, Textarea, useUiHost, type TextareaRenderable } from "../../ui";
 import { type ComponentType, type ReactNode, type RefObject } from "react";
-import { type TextareaRenderable } from "../../ui";
 import { colors, placeholderText } from "../../theme/colors";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
 import { remoteStringValue } from "../../remote/semantic-helpers";

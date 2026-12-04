@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
-import { Box, type BoxRenderable, type LiveBoxFrame } from "../../../../ui";
+import { Box, type BoxRenderable, type LiveBoxFrame, useActionShortcut } from "../../../../ui";
 import { resolveOccludedPaneIds, visibleFocusTarget, type OcclusionPane } from "../pane-occlusion";
 import {
   floatingStacks,
@@ -26,7 +26,6 @@ import { hasPaneFooterContent, PaneFooterKeys, PaneFooterProvider } from "../../
 import { resolvePaneBodyFrame, shouldReservePaneFooter } from "../../pane/sizing";
 import { captureStampFooter, usePaneCaptureStamp } from "../../pane/capture-stamp";
 import type { CombinedPaneFooter } from "../../pane/footer";
-import { useActionShortcut } from "../../../../ui";
 import { useAppSelector } from "../../../../state/app/context";
 import { keepsPaneLayer } from "../fullscreen";
 

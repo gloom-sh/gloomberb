@@ -1,4 +1,4 @@
-import { formatShortDate } from "../../../utils/datetime-format";
+import { formatShortDate, formatRelativeAge } from "../../../utils/datetime-format";
 import { resolveChartPalette } from "../../../components/chart/core/palette";
 import type { CompositeAxisDomain } from "../../../components/chart/composite/types";
 import { spanDigits } from "../../../components/chart-table";
@@ -7,7 +7,6 @@ import type { TickerFinancials, PricePoint } from "../../../types/financials";
 import type { BrokerAccount, BrokerPortfolioPerformance } from "../../../types/trading";
 import type { Portfolio, TickerRecord } from "../../../types/ticker";
 import { MISSING_VALUE, formatNumber, formatPercentRaw } from "../../../utils/format";
-import { formatRelativeAge } from "../../../utils/datetime-format";
 import type { PriceHistoryIntegrity } from "../../../utils/price-history-integrity";
 import { instrumentFromTicker, type ChartRequest, type TickerInstrumentOptions } from "../../../market-data/request-types";
 import { buildChartKey } from "../../../market-data/selectors";

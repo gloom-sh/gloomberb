@@ -6,6 +6,7 @@
  * precision, over the regular session price in the cash's currency.
  */
 import { calendarMonthsBefore } from "./calendar-date";
+import { median } from "./math";
 import { resolveCurrencyUnit } from "./currency-units";
 import { atSourcePrecision } from "./dividend-cash";
 
@@ -345,12 +346,6 @@ const RECURRING_BAND = [2 / 3, 1.5] as const;
 /** Rows of one ex-date this close in amount are one row stated twice, not two distributions. */
 const SAME_AMOUNT_SHARE = 1e-6;
 
-const median = (values: readonly number[]) => {
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
-};
-
 /**
  * The regular distributions paid by `asOf`, one per ex-date (its rows summed,
  * one stated twice counted once), oldest first, without one-offs: a day three
@@ -386,7 +381,7 @@ function regularPayments(payments: readonly CashDistribution[], asOf: Date): Cas
   return days.filter((payment, index) => {
     if (typedDays.has(payment.exDate.getTime())) return true;
     const before = days.slice(0, index).filter((other) => dayOf(payment) - dayOf(other) <= REGULAR_LOOKBACK_DAYS);
-    return !(before.length >= 1 && payment.amount >= SPECIAL_MULTIPLE * median(before.map((other) => other.amount)) && !recurs(payment));
+    return !(before.length >= 1 && payment.amount >= SPECIAL_MULTIPLE * median(before.map((other) => other.amount))! && !recurs(payment));
   });
 }
 

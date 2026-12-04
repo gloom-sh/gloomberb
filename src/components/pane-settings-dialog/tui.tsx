@@ -1,6 +1,5 @@
-import { Box, Text } from "../../ui";
+import { Box, Text, TextAttributes } from "../../ui";
 import { t } from "../../i18n";
-import { TextAttributes } from "../../ui";
 import type { PaneSettingField, PaneSettingRowNote } from "../../types/plugin";
 import { colors } from "../../theme/colors";
 import { useViewport } from "../../react/input";

@@ -2,8 +2,7 @@
 import { matchesNavigationKey, useKeybindings } from "../../../app/keybindings";
 import { toKeyEventLike } from "../input-host";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { Box, ScrollBox, Text, type ScrollBoxRenderable } from "../../../ui";
-import { TextAttributes } from "../../../ui";
+import { Box, ScrollBox, Text, type ScrollBoxRenderable, TextAttributes } from "../../../ui";
 import type { ListRowState, ListViewItem, ListViewProps } from "../../../components/ui/list-view";
 import { ListRowLines } from "../../../components/ui/list-row-lines";
 import { NATIVE_CLIP_STYLE } from "../../../components/ui/clip-style";

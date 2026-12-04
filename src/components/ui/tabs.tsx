@@ -3,8 +3,7 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type Re
 import { usePaneMenuItems, usePaneTabStripKeys } from "../layout/pane/footer/registration";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { useShortcut } from "../../react/input";
-import { Box, ScrollBox, Text, useNativeRenderer, useUiHost } from "../../ui";
-import { TextAttributes, type BoxRenderable, type ScrollBoxRenderable } from "../../ui";
+import { Box, ScrollBox, Text, useNativeRenderer, useUiHost, TextAttributes, type BoxRenderable, type ScrollBoxRenderable } from "../../ui";
 import { hoverBg } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
 import { t } from "../../i18n";

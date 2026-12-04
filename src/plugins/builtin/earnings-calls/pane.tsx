@@ -16,7 +16,7 @@ import {
   type QueryBarView,
   type StatItem,
 } from "../../../components";
-import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
+import { useCompanyDataFooter, STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { handleRefreshKey } from "../../../components/data-table/table-pane";
 import { AudioPlayer, useCanPlayAudio } from "../../../components/ui";
 import { useShortcut } from "../../../react/input";
@@ -53,7 +53,6 @@ import {
 } from "./data";
 import { isPermanentClientError } from "../../../api-client/errors";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
-import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { callLengthMayBeBlank, callPeriod, callPeriodMayBeBlank, callTitle, eventLabelOf, formatCallDate, formatDuration, formatSentiment, noCallsText, searchingCallsTitle } from "./format";
 import { CALLS_LOCK } from "./lock-note";
 import { findCallForQuarter, findInLines, MIN_FIND_LENGTH, originalIsMachineTranscript, translatedFrom, turnParagraphs } from "./model";

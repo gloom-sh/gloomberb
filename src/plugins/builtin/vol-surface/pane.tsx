@@ -51,14 +51,13 @@ import { VolatilitySurface } from "./surface";
 import { SmileChart, TermChart } from "./charts";
 import { loadSurfaceEvents, releaseSearchDay, surfaceEventReadings } from "./events";
 import { surfaceCoordinateLabel } from "./headless";
-import { expiryLabel, expiryStamp, formatIv, formatPrice, selectSurfaceExpiry, surfaceExpiryTable, surfaceSpotBasisLabel, surfaceTenorCell } from "./tables";
+import { expiryLabel, expiryStamp, formatIv, formatPrice, selectSurfaceExpiry, surfaceExpiryTable, surfaceSpotBasisLabel, surfaceTenorCell, surfaceThirtyDayAtm } from "./tables";
 import { findListedExpiry, unlistedExpiryText } from "../../../utils/option-expiry";
 import { dvolCurrency, dvolGap, loadDvol, type DvolPayload } from "../volatility/dvol";
 import {
   COIN_OPTIONS_HINT, fxVolatilityNote, isCoinWithoutOptions, optionsListingCoverageTitle, optionsUnavailableHint, optionsUnavailableTitle,
 } from "../../../market-data/options-alternatives";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
-import { surfaceThirtyDayAtm } from "./tables";
 
 /** DVOL moves with the book; Gloom Cloud reads it once a minute. */
 const DVOL_REFRESH_MS = 5 * 60_000;

@@ -1,3 +1,4 @@
+import { median, clamp } from "../../../utils/math";
 import type { NativeChartBitmap } from "../native/chart-rasterizer";
 import {
   blendAt,
@@ -27,7 +28,6 @@ import type {
   CompositeProjectedPoint,
   CompositeProjectedSeries,
 } from "./types";
-import { clamp } from "../../../utils/math";
 import { clipSegmentToBand } from "./value-scale";
 
 interface RenderCompositePanelBitmapOptions {
@@ -323,15 +323,6 @@ function drawConnectedSeries(
       drawCircle(data, width, height, point.x, point.y, 2.2, color);
     }
   }
-}
-
-function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[middle - 1]! + sorted[middle]!) / 2
-    : sorted[middle]!;
 }
 
 function ratioGaps(ratios: readonly number[], pixelWidth: number): number[] {

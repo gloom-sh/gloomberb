@@ -21,7 +21,7 @@ import { Box, Text, useRendererHost, useUiCapabilities, type ScrollBoxRenderable
 import { FILL_REST } from "../../../components/ui/fill";
 import { t, tf } from "../../../i18n";
 import { EmptyState, ExternalLinkText, FeedDataTableStackView, PaneLinkMenu, QueryBar, Spinner, TickerBadgeList, usePaneNoticeFooter, useTableLoadMore, type FeedDataTableItem, type FeedDataTableTimeColumn, type PaneHint, type QueryBarFilter } from "../../../components";
-import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
+import { useCompanyDataFooter, usePaneStatusLinkFooter } from "../../../components/layout/pane/status-footer";
 import { displayWidth } from "../../../utils/format";
 import { formatFilingDate } from "../../../utils/datetime-format";
 import { formatDaysInText, isoDaysInText } from "../../../utils/day-format";
@@ -61,7 +61,6 @@ import {
   buildInlineFilingContentTargets,
   useSecFilingContentCache,
 } from "./filing-content";
-import { usePaneStatusLinkFooter } from "../../../components/layout/pane/status-footer";
 import { CLOUD_SESSION_REQUIRED, isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { SignInWall } from "../../cloud-ui";
 import { ETF_FORMS_SETTING, filterFilingsByForms, fundSeriesFilings, parseFormsSetting, SEC_FILING_FETCH_LIMIT } from "./forms";

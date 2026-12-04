@@ -12,19 +12,8 @@ import {
   getSharedMarketDataCoordinator,
   resolveEntryValue,
 } from "./coordinator";
-import { resolveEntryData } from "./selectors";
+import { resolveEntryData, buildArticleSummaryKey, buildChartKey, buildFxKey, buildOptionsKey, buildQuoteKey, buildSecContentKey, buildSecDocumentsKey, buildSecFilingsKey, buildSnapshotKey } from "./selectors";
 import type { QueryEntry } from "./result-types";
-import {
-  buildArticleSummaryKey,
-  buildChartKey,
-  buildFxKey,
-  buildOptionsKey,
-  buildQuoteKey,
-  buildSecContentKey,
-  buildSecDocumentsKey,
-  buildSecFilingsKey,
-  buildSnapshotKey,
-} from "./selectors";
 import { instrumentIdentityKey } from "../utils/instrument-identity";
 import { createBaselineChartRequest } from "./coordinator/chart";
 import { optionsChainAnswer } from "./options-alternatives";

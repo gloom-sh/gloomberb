@@ -1,5 +1,4 @@
-import { Box, Text, useUiHost } from "../../ui";
-import { TextAttributes } from "../../ui";
+import { Box, Text, useUiHost, TextAttributes } from "../../ui";
 import { type ComponentType, type ReactNode } from "react";
 import { t } from "../../i18n";
 import type { ThemeColors } from "../../theme/colors";

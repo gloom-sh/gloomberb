@@ -1,7 +1,6 @@
-import { AsciiText, Box, useContextMenu, useUiHost, type BoxRenderable } from "../../../ui";
+import { AsciiText, Box, useContextMenu, useUiHost, type BoxRenderable, useNativeRenderer, useRendererHost, useUiCapabilities } from "../../../ui";
 import { withPluginContextMenuItems } from "../../../ui/context-menu";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNativeRenderer, useRendererHost, useUiCapabilities } from "../../../ui";
 import { useShortcut, useViewport } from "../../../react/input";
 import { useDialogState } from "../../../ui/dialog";
 import { scheduleConfigSave } from "../../../state/config-save-scheduler";

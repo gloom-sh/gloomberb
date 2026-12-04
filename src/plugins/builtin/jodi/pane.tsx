@@ -9,9 +9,8 @@ import {
   type DataTableCell,
   type DataTableKeyEvent,
 } from "../../../components";
-import { handleRefreshKey, usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useAsyncResource } from "../../../react/async-resource";
-import { useAutoRefresh } from "../../../react/auto-refresh";
+import { handleRefreshKey } from "../../../components/data-table/table-pane";
+import { usePaneResource } from "../shared/pane-resource";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, TextAttributes, useUiCapabilities } from "../../../ui";
@@ -39,8 +38,7 @@ const TABS = [
 export function JodiPane({ focused, width, height }: PaneProps) {
   const colors = useThemeColors();
   const loader = useCallback(() => fetchBalances(), []);
-  const resource = useAsyncResource(loader);
-  useAutoRefresh(resource.updatedAt, resource.load);
+  const resource = usePaneResource(loader, { focused });
   const balances = resource.data;
   const gas = balances?.gas ?? null;
   const [storedTab, setTab] = usePluginPaneState<string>("commodity", "oil");
@@ -60,7 +58,6 @@ export function JodiPane({ focused, width, height }: PaneProps) {
   const onRootKeyDown = useCallback((event: DataTableKeyEvent) => {
     return handleRefreshKey(event, refresh, { stopPropagation: true });
   }, [refresh]);
-  usePaneRefreshKey(refresh, { focused });
   const selectTab = useCallback((value: string) => {
     setTab(value === "gas" ? "gas" : "oil");
   }, [setTab]);

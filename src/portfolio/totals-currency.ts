@@ -3,7 +3,7 @@ import { isManualPortfolio } from "./mutations";
 
 const CURRENCY_CODE = /^[A-Z]{3}$/;
 
-function currencyCode(value: string | undefined): string | null {
+export function currencyCode(value: string | undefined): string | null {
   const code = value?.trim().toUpperCase() ?? "";
   return CURRENCY_CODE.test(code) ? code : null;
 }

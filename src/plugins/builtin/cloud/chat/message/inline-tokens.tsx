@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Box, Span, Text, useUiCapabilities, type BoxRenderable } from "../../../../../ui";
-import { TextAttributes } from "../../../../../ui";
+import { Box, Span, Text, useUiCapabilities, type BoxRenderable, TextAttributes } from "../../../../../ui";
 import { Divider, ExternalLinkText } from "../../../../../components/ui";
 import { InlineTickerBadge } from "../../../../../components/ticker/badge";
 import type { InlineTickerCatalogEntry } from "../../../../../state/hooks/inline-tickers";

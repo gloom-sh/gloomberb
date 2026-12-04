@@ -45,7 +45,7 @@ import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { INITIAL_STREAM_RANGE, streamWindowRows } from "../shared/use-quote-board";
 import { cachedCryptoMarkets, cachedDefiTvl, cachedStablecoinSupply, loadCryptoMarkets, loadDefiTvl, loadStablecoinSupply } from "./client";
 import { defiFailure } from "./defi";
-import { DefiTvlView } from "./defi-view";
+import { DefiTvlView, signedAmount } from "./defi-view";
 import {
   buildCryptoColumns,
   buildCryptoRows,
@@ -180,13 +180,6 @@ function renderCryptoCell(row: CryptoRow, column: CryptoColumn, logos: boolean):
     case "supplyShare":
       return { text: row.supplyShare == null ? MISSING_VALUE : `${row.supplyShare.toFixed(2)}%`, color: colors.textDim };
   }
-}
-
-function signedAmount(value: number | null): DataTableCell {
-  return {
-    text: value == null ? MISSING_VALUE : formatCompactAmount(value, { signed: true }),
-    color: value == null ? colors.textDim : priceColor(value),
-  };
 }
 
 const formatSupply = (value: number) => formatCompact(value, { fixedDecimals: true });

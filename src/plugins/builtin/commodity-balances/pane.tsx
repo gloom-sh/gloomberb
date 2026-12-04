@@ -8,10 +8,9 @@ import {
   type DataTableCell,
   type DataTableColumn,
 } from "../../../components";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { type PaneFooterSegment } from "../../../components/layout/pane/footer";
-import { useAsyncResource } from "../../../react/async-resource";
-import { useAutoRefresh, useUtcDay } from "../../../react/auto-refresh";
+import { useUtcDay } from "../../../react/auto-refresh";
+import { usePaneResource } from "../shared/pane-resource";
 import { usePaneInstance } from "../../../state/app/context";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
@@ -66,7 +65,7 @@ const TABS = [
 export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
   const colors = useThemeColors();
   const request = useCallback(() => fetchCommodityBalances(), []);
-  const { data, loading, error, updatedAt, load } = useAsyncResource(request);
+  const { data, loading, error } = usePaneResource(request, { focused });
   const [tab, setTab] = usePluginPaneState("tab", "balances");
   const [balanceSort, setBalanceSort] = usePluginPaneState("balanceSort", BALANCE_SORT);
   const [priceSort, setPriceSort] = usePluginPaneState("priceSort", PRICE_SORT);
@@ -106,8 +105,6 @@ export function CommodityBalancesPane({ width, height, focused }: PaneProps) {
     ];
   }, [data, utcDay]);
 
-  useAutoRefresh(updatedAt, load);
-  usePaneRefreshKey(load, { focused });
   usePaneStatusFooter({
     registrationId: PANE_ID,
     loading,

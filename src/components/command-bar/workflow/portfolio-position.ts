@@ -1,13 +1,12 @@
 import type { CommandBarFieldValue, CommandBarWorkflowField } from "./types";
 import type { AppConfig } from "../../../types/config";
-import type { TickerRecord } from "../../../types/ticker";
+import type { TickerRecord, TickerPosition } from "../../../types/ticker";
 import { t, tf } from "../../../i18n";
 import { getManualPortfolioPositionPrefill, type ManualPortfolioPositionPrefill } from "../../../portfolio/manual-lots";
 import { isManualPortfolio, positionQuantityLabel, resolveManualPositionCurrency } from "../../../portfolio/mutations";
 import { futuresLotCurrency, isFuturesTicker } from "../../../portfolio/futures-positions";
 import { sameCurrency } from "../../../portfolio/position-metrics";
 import { resolvePortfolioTotalsCurrency } from "../../../portfolio/totals-currency";
-import type { TickerPosition } from "../../../types/ticker";
 import { DATE_FIELD_EXAMPLES } from "../../../utils/calendar-date";
 import { US_CENTS } from "../../../utils/currency-units";
 

@@ -1,5 +1,4 @@
-import { Box, Text, useTickerContextMenu, useUiCapabilities } from "../../../ui";
-import { TextAttributes } from "../../../ui";
+import { Box, Text, useTickerContextMenu, useUiCapabilities, TextAttributes } from "../../../ui";
 import { colors, priceColor } from "../../../theme/colors";
 import { getSharedRegistry } from "../../../plugins/registry";
 import type { Quote } from "../../../types/financials";

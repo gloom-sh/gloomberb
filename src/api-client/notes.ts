@@ -1,4 +1,4 @@
-import { ApiRequestError, RevisionConflictError } from "./errors";
+import { nullOnNotFound, RevisionConflictError } from "./errors";
 import { putWithRevision, type CloudApiRequest } from "./request";
 import type { CloudNote, CloudNoteScope, CloudNoteSummary, NoteKind } from "./types";
 
@@ -22,13 +22,8 @@ export class CloudNotesApi {
     return body.items;
   }
 
-  async getNote(id: string): Promise<CloudNote | null> {
-    try {
-      return await this.request<CloudNote>(`/notes/${encodeURIComponent(id)}`);
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return null;
-      throw error;
-    }
+  getNote(id: string): Promise<CloudNote | null> {
+    return nullOnNotFound(this.request<CloudNote>(`/notes/${encodeURIComponent(id)}`));
   }
 
   /**
@@ -60,12 +55,7 @@ export class CloudNotesApi {
   }
 
   async deleteNote(id: string): Promise<void> {
-    try {
-      await this.request<unknown>(`/notes/${encodeURIComponent(id)}`, { method: "DELETE" });
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return;
-      throw error;
-    }
+    await nullOnNotFound(this.request<unknown>(`/notes/${encodeURIComponent(id)}`, { method: "DELETE" }));
   }
 
   private async findNote(scope: CloudNoteScope, kind: NoteKind, key: string): Promise<CloudNote | null> {

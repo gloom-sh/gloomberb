@@ -30,7 +30,7 @@ import type { AppConfig } from "../../../../types/config";
 import { linkDesktopCommands } from "../../../../updater/command-names";
 import { debugLog } from "../../../../utils/debug-log";
 import { setStallClocks, setStallSink, startMainThreadStallMonitor } from "../../../../utils/main-thread-stall";
-import type { DesktopSharedStateSnapshot } from "../../../../types/desktop-window";
+import type { DesktopSharedStateSnapshot, DesktopWindowInfo, OtherWindowTab } from "../../../../types/desktop-window";
 import type {
   ContextMenuSelectMessage,
   DesktopBackendRequest,
@@ -63,7 +63,6 @@ import { DesktopWindowController } from "../../../desktop/window-controller";
 import { SequentialWindowHost } from "../../../desktop/sequential-window-host";
 import { createExtraWindowId, MAIN_WINDOW_ID } from "../../../desktop/screen-setup";
 import type { OpenWindowSpec } from "../../../desktop/window-host";
-import type { DesktopWindowInfo, OtherWindowTab } from "../../../../types/desktop-window";
 import { desktopScreenSetupStore } from "./screen-setup-file";
 import { handleDesktopBackendRequest } from "./backend-requests";
 import { detectDesktopInstallKind, removeUpdateAsides } from "./update";

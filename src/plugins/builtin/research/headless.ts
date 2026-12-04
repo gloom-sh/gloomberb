@@ -1,15 +1,10 @@
-import type {
-  AnalystResearchData,
-  CorporateActionsData,
-  TickerFinancials,
-} from "../../../types/financials";
+import type { AnalystResearchData, CorporateActionsData, TickerFinancials, AnalystEstimateRecord } from "../../../types/financials";
 import type {
   HeadlessPaneContext,
   HeadlessPaneDefinition,
   HeadlessPaneLoadArgs,
   HeadlessRowsResult,
 } from "../../../types/plugin";
-import type { AnalystEstimateRecord } from "../../../types/financials";
 import type { HeadlessBundleSection, HeadlessPaneColumn } from "../../../types/headless";
 import { MISSING_VALUE, formatPercent } from "../../../utils/format";
 import { isNotMeaningful, NOT_MEANINGFUL_TEXT } from "../../../utils/growth";

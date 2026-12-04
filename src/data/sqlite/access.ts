@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { debugLog } from "../../utils/debug-log";
 import { logFailure } from "../../utils/log-failure";
+import { monotonicNow as now } from "../../utils/perf-marks";
 import { isSqliteBusyError, reportIfBlocking, trySqliteBusyOperation, withSqliteBusyRetry, withSqliteLockWait } from "./retry";
 
 /**
@@ -152,12 +153,6 @@ function settle(write: { settled?: () => void }): void {
   } catch (error) {
     logFailure("data.sqlite", "Settling a queued write failed")(error);
   }
-}
-
-function now(): number {
-  return typeof performance !== "undefined" && typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
 }
 
 export function createSqliteAccess(db: Database, options: SqliteAccessOptions = {}): SqliteAccess {

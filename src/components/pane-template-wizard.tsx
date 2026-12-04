@@ -1,6 +1,5 @@
-import { Box, Text } from "../ui";
+import { Box, Text, type InputRenderable } from "../ui";
 import { useEffect, useRef, useState } from "react";
-import { type InputRenderable } from "../ui";
 import { type PromptContext } from "../ui/dialog";
 import type { WizardStep } from "../types/plugin";
 import { colors } from "../theme/colors";

@@ -13,9 +13,8 @@ import {
   type StatItem,
 } from "../../../components";
 import { staticSeries } from "../../../components/chart/static/series";
-import { loadingErrorFooterInfo, usePaneRefreshKey } from "../../../components/data-table/table-pane";
+import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
 import { StatChartDetail } from "../../../components/market-board";
-import { useAsyncResource } from "../../../react/async-resource";
 import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank } from "../../../utils/format";
@@ -23,8 +22,8 @@ import { usePaneSettingValue } from "../../../state/app/context";
 import { usePluginPaneState } from "../../runtime";
 import type { PluginModule } from "../plugin-module";
 import { fixedIncomeShortcut } from "../fixed-income/shortcut";
+import { usePaneResource } from "../shared/pane-resource";
 import { CREDIT_SPREAD_SERIES } from "./series";
-import { useAutoRefresh } from "../../../react/auto-refresh";
 import { getCachedCreditConditions, loadCreditConditions } from "./client";
 import { creditConditionsHeadless } from "./headless";
 import { creditRegion, creditSeriesIn, type CreditConditionRow } from "./model";
@@ -92,21 +91,19 @@ export function CreditConditionsPane({ paneId, focused, width, height }: PanePro
   const [regionSetting] = usePaneSettingValue<unknown>("region", "all");
   const series = useMemo(() => creditSeriesIn(creditRegion(regionSetting)), [regionSetting]);
   const load = useCallback((force: boolean) => loadCreditConditions(force, undefined, series), [series]);
-  const resource = useAsyncResource(load, { initialData: () => getCachedCreditConditions(series) });
-  const { loading, load: refresh, reload } = resource;
+  const resource = usePaneResource(load, {
+    focused,
+    initialData: () => getCachedCreditConditions(series),
+    refreshKey: { skipWhileLoading: true },
+  });
+  const { loading } = resource;
   const stale = resource.data?.stale ?? false;
   const error = resource.error ?? resource.data?.errors[0] ?? null;
-  const lastUpdated = stale ? null : resource.updatedAt;
   const rows = resource.data?.rows ?? EMPTY_ROWS;
   const boardRows = useMemo(() => rows.map(boardRow), [rows]);
   const mixedDates = new Set(rows.map((row) => row.date)).size > 1;
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selected", null);
   const [openId, setOpenId] = usePluginPaneState<string | null>("open", null);
-  // The shared FRED cache decides whether a tick actually hits the network, so
-  // the pane can follow the global cadence without refetching daily data.
-  useAutoRefresh(lastUpdated, refresh);
-
-  usePaneRefreshKey(reload, { focused, enabled: !loading });
   const partial = rows.length > 0 && rows.length < series.length;
   // Each row carries its own date in the AS OF column; a spread between
   // indexes from different sessions is a limitation behind the warning.

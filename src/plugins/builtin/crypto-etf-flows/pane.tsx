@@ -16,8 +16,9 @@ import {
 import { formatCompactAxis } from "../../../components/chart-table";
 import { useChartViewReset } from "../../../components/chart/core/view-reset";
 import { scalarPoint, staticSeries } from "../../../components/chart/static/series";
-import { handleRefreshKey, usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginPaneState } from "../../../public/react";
+import { handleRefreshKey } from "../../../components/data-table/table-pane";
+import { usePaneSettingValue, usePluginPaneState } from "../../../public/react";
+import { usePaneResource } from "../shared/pane-resource";
 import { useUtcDay } from "../../../react/auto-refresh";
 import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
@@ -70,7 +71,7 @@ export function CryptoEtfFlowsPane({ focused, width, height }: PaneProps) {
   const resetChartView = useChartViewReset();
 
   const loader = useCallback((force: boolean) => loadCryptoEtfFlows(asset, force), [asset]);
-  const resource = useAsyncResource(loader, { initialData: () => cachedCryptoEtfFlows(asset), clearOnError: isAccessDenied });
+  const resource = usePaneResource(loader, { focused, initialData: () => cachedCryptoEtfFlows(asset), clearOnError: isAccessDenied });
   // Reuse this asset's cached view immediately when switching back to it.
   const current = resource.data ?? (resource.loading ? cachedCryptoEtfFlows(asset) : null);
   // A copy of the other asset's flows is never drawn under this one's name.
@@ -117,9 +118,7 @@ export function CryptoEtfFlowsPane({ focused, width, height }: PaneProps) {
       variants: [[{ text: "Price %: close median · coverage/time unknown", tone: "muted" as const }]],
     }] : []),
   ] : [], [data, utcDay]);
-  useAutoRefresh(resource.updatedAt, resource.load);
   const refresh = useCallback(() => resource.reload(), [resource.reload]);
-  usePaneRefreshKey(refresh, { focused });
   usePaneStatusLinkFooter({
     registrationId: CRYPTO_ETF_FLOWS_PANE_ID, focused, loading: resource.loading, error: data ? null : resource.error,
     url: data?.source.url ?? null, showOpenHint: true,

@@ -7,7 +7,7 @@ import {
 } from "../../../utils/financial-statements";
 import { hasEarlierGfRevenue } from "../../../time-series/fundamentals/history-link";
 import { filedFigureSource, filedFigureSourceText } from "../../../utils/filed-figure-source";
-import { canonicalExchange, isUsEquityExchange } from "../../../utils/exchanges";
+import { canonicalExchange, isUsEquityExchange, parsePublicTickerKey } from "../../../utils/exchanges";
 import { hasValidQuoteObservationTime } from "../../../market-data/quotes/freshness";
 import { quotesSourceName } from "../../../market-data/quotes/export-identity";
 import { quoteMonitorColumns, quoteMonitorRow, QUOTE_MONITOR_BASE_COLUMNS, QUOTE_MONITOR_ROW_KEYS } from "./quote-monitor/rows";
@@ -74,7 +74,6 @@ import { isFuturesInstrument, loadFuturesContractTerms } from "../../../market-d
 import { isContinuousFuture } from "../../../market-data/futures-roll-returns";
 import { settleWithin } from "../../../utils/async-deadline";
 import { isYieldIndexSymbol } from "../../../tickers/index-roots";
-import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { isPastPriceWindow, loadPriceWindowHistory, priceWindowInterval, priceWindowText, readPriceWindow, type PriceWindow } from "../../../utils/price-window";
 import { historyCoverageNotice } from "../../../sources/history-coverage";
 import { getChartResolutionLabel, isIntradayResolution, RANGE_HISTORY_RESOLUTION, type ManualChartResolution } from "../../../time-series/resolution";

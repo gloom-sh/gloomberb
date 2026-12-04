@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { type PixelResolution } from "../../../ui";
-import { type NativeRendererHost as CliRenderer } from "../../../ui";
+import { type PixelResolution, type NativeRendererHost as CliRenderer } from "../../../ui";
 import type { ChartRendererPreference, ResolvedChartRenderer } from "../core/types";
 
 export interface ResolvedChartRendererState {

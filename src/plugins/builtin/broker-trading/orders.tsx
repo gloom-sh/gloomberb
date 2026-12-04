@@ -18,9 +18,8 @@ import { Box, ScrollBox, Text, TextAttributes, useUiCapabilities } from "../../.
 import { useDialog, useDialogState } from "../../../ui/dialog";
 import { BrokerTradingController, type BrokerOrderOutcome, type BrokerTradingContext } from "./controller";
 import { usePluginAppActions } from "../../runtime";
-import { BrokerAccountPicker } from "./account-picker";
+import { BrokerAccountPicker, accountModeLabel } from "./account-picker";
 import { brokerOrderDone, brokerOrderKey, brokerOrderStatus, canChangeBrokerOrder, ticketEditingPriceStep, withLatestOrder, formatOrderPrice as price, formatOrderQuantity as quantity, isBuySide, loadBrokerOrdersSnapshot, type BrokerOrdersSnapshot } from "./orders-data";
-import { accountModeLabel } from "./account-picker";
 import type { BrokerContractRef } from "../../../types/instrument";
 import { ticketOrderMatches } from "./chart-levels";
 import { brokerOrderFeed, orderToastBody, useBrokerOrderFeed, useFeedOrderResult } from "./order-feed";

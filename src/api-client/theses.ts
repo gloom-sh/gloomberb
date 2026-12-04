@@ -1,4 +1,4 @@
-import { ApiRequestError, RevisionConflictError } from "./errors";
+import { ApiRequestError, nullOnNotFound, RevisionConflictError } from "./errors";
 import { scopeQuery } from "./notes";
 import { putWithRevision, type CloudApiRequest } from "./request";
 import type {
@@ -41,13 +41,8 @@ export class CloudThesesApi {
     return body.items;
   }
 
-  async getThesis(id: string): Promise<(CloudThesis & { signals: ThesisSignal[] }) | null> {
-    try {
-      return await this.request<CloudThesis & { signals: ThesisSignal[] }>(`/theses/${encode(id)}`);
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return null;
-      throw error;
-    }
+  getThesis(id: string): Promise<(CloudThesis & { signals: ThesisSignal[] }) | null> {
+    return nullOnNotFound(this.request<CloudThesis & { signals: ThesisSignal[] }>(`/theses/${encode(id)}`));
   }
 
   createThesis(input: {
@@ -95,12 +90,7 @@ export class CloudThesesApi {
   }
 
   async deleteThesis(id: string): Promise<void> {
-    try {
-      await this.request<unknown>(`/theses/${encode(id)}`, { method: "DELETE" });
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return;
-      throw error;
-    }
+    await nullOnNotFound(this.request<unknown>(`/theses/${encode(id)}`, { method: "DELETE" }));
   }
 
   createThesisSignal(id: string, input: {

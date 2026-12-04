@@ -28,9 +28,8 @@ import {
 import { isPlainKey } from "../../../../utils/keyboard";
 import { usePluginAppActions, usePluginPaneState } from "../../../runtime";
 import { chatController } from "../chat/controller";
-import { SignInWall } from "../../../cloud-ui";
+import { SignInWall, useCloudUpgradeAction } from "../../../cloud-ui";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
-import { useCloudUpgradeAction } from "../../../cloud-ui";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import {
   canInviteToTeam,

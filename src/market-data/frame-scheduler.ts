@@ -1,4 +1,5 @@
 import { debugLog } from "../utils/debug-log";
+import { monotonicNow } from "../utils/perf-marks";
 
 /**
  * One clock for streamed market data. Stream ticks, store writes and listener
@@ -75,12 +76,6 @@ interface QueuedTask {
 interface FrameTally {
   riders: number;
   others: number;
-}
-
-function monotonicNow(): number {
-  return typeof performance !== "undefined" && typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
 }
 
 export function createTimerFrameDriver(minIntervalMs: number): DataFrameDriver {

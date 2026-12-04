@@ -1,6 +1,5 @@
-import { Box, Input, Span, Text, TextAttributes, useUiCapabilities, useUiHost } from "../../ui";
+import { Box, Input, Span, Text, TextAttributes, useUiCapabilities, useUiHost, type InputRenderable } from "../../ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type RefObject } from "react";
-import { type InputRenderable } from "../../ui";
 import { placeInputCaret } from "../../ui/host";
 import { useThemeColors } from "../../theme/theme-context";
 import { placeholderText } from "../../theme/colors";

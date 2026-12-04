@@ -9,8 +9,7 @@ import {
   PaneSidebarRow,
 } from "../../../../components";
 import { usePaneSidebarReveal } from "../../../../components/layout/pane/sidebar";
-import { Box, Span, Text, useUiCapabilities, type BoxRenderable } from "../../../../ui";
-import { TextAttributes } from "../../../../ui";
+import { Box, Span, Text, useUiCapabilities, type BoxRenderable, TextAttributes } from "../../../../ui";
 import { colors } from "../../../../theme/colors";
 import { t } from "../../../../i18n";
 import type { ChatChannel } from "../../../../api-client";

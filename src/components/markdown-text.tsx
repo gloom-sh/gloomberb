@@ -1,6 +1,5 @@
-import { Box, Span, Text } from "../ui";
+import { Box, Span, Text, TextAttributes, useUiCapabilities } from "../ui";
 import { useState } from "react";
-import { TextAttributes } from "../ui";
 import { InlineTickerBadge } from "./ticker/badge";
 import { PaneLinkMarker } from "./ui/pane-link-chip";
 import { tokenizeTickerText } from "../tickers/tokenizer";
@@ -8,7 +7,6 @@ import type { InlineTickerCatalogEntry } from "../state/hooks/inline-tickers";
 import { colors } from "../theme/colors";
 import { displayWidth } from "../utils/format";
 import { wrapSegmentLines } from "../utils/text-wrap";
-import { useUiCapabilities } from "../ui";
 import { MARKDOWN_HEADING_RE, markdownListItem, parseInlineMarkdown, type MarkdownSegment } from "../utils/markdown";
 
 export interface MarkdownTextProps {

@@ -1,8 +1,7 @@
 import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Box, Text } from "../../../../../ui";
+import { Box, Text, useRendererHost } from "../../../../../ui";
 import { Button, IconButton } from "../../../../../components/ui";
 import { useDialogKeyboard, useOptionalDialog, type AlertContext, type DialogApi } from "../../../../../ui/dialog";
-import { useRendererHost } from "../../../../../ui";
 import { blendHex } from "../../../../../theme/colors";
 import { useThemeColors } from "../../../../../theme/theme-context";
 import { t, tf } from "../../../../../i18n";

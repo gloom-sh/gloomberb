@@ -1,7 +1,5 @@
-import { Box, Text, useUiHost } from "../ui";
+import { Box, Text, useUiHost, TextAttributes, type InputRenderable } from "../ui";
 import { useState, useRef, useEffect } from "react";
-import { TextAttributes } from "../ui";
-import { type InputRenderable } from "../ui";
 import { type PromptContext, useDialogKeyboard } from "../ui/dialog";
 import type { Quote } from "../types/financials";
 import { colors } from "../theme/colors";

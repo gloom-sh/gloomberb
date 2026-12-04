@@ -5,7 +5,7 @@ import type { PaneReportOptionDef } from "../../../types/plugin";
 import { holdsActiveTicker } from "../../../shares/pane-image";
 import { TICKER_RESEARCH_PANE_ID } from "../../../types/config";
 import { normalizeTickerInput } from "../../../tickers/search";
-import { createTickerSurfacePaneTemplate } from "../shared/ticker-surface";
+import { createTickerSurfacePaneTemplate, buildTickerSurfaceInstanceId } from "../shared/ticker-surface";
 import { futuresContractCache } from "./overview/futures-contract";
 import { offeringFilingsCache } from "./financials/offerings";
 import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
@@ -23,7 +23,6 @@ import {
 } from "./settings";
 import { formatTickerListInput } from "../../../tickers/list";
 import { withCommandTab } from "../shared/command-tab";
-import { buildTickerSurfaceInstanceId } from "../shared/ticker-surface";
 import { adrPairHeadless, ADR_PAIR_KEYWORDS } from "./adr-pair/headless";
 import { ADR_PAIR_TAB_ID, ADR_PAIR_TEMPLATE_ID } from "./adr-pair/model";
 import {

@@ -1,6 +1,9 @@
+import type { SetStateAction } from "react";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
+import { usePluginPaneState } from "../../runtime/state";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useAutoRefresh, type AutoRefreshOptions } from "../../../react/auto-refresh";
+import { usePaneSettingValue } from "../../../state/app/context";
 
 type AsyncResourceOptions<T> = NonNullable<Parameters<typeof useAsyncResource<T>>[1]>;
 
@@ -47,4 +50,15 @@ export function usePaneResource<T>(
   const keyEnabled = refreshKey !== false && (keyOpts?.enabled ?? true) && (!keyOpts?.skipWhileLoading || !resource.loading);
   usePaneRefreshKey(keyOpts?.onReload ?? resource.reload, { focused, enabled: keyEnabled });
   return resource;
+}
+
+/** Persisted pane state seeded from a pane setting's opening value. */
+export function useSeededPaneState<T>(
+  settingKey: string,
+  stateKey: string,
+  defaultValue: T,
+  paneId?: string,
+): [T, (value: SetStateAction<T>) => void] {
+  const [openingValue] = usePaneSettingValue<T>(settingKey, defaultValue);
+  return usePluginPaneState<T>(stateKey, openingValue, paneId);
 }

@@ -1,3 +1,4 @@
+import { median } from "../../../utils/math";
 import { auctionTenorKey, type AfterMove, type AuctionAfter, type AuctionPercentiles } from "./after";
 import { auctionBenchmark, isPendingAuction } from "./model";
 import type { TreasuryAuction } from "./types";
@@ -109,12 +110,6 @@ export interface AnalogMoveSummary {
   count: number;
 }
 
-const median = (values: readonly number[]) => {
-  const sorted = values.toSorted((left, right) => left - right);
-  const middle = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
-};
-
 /**
  * The median of each move after the analogs, and the share of them whose
  * yield rose. A move left blank (not in yet, or after the asked date) is not
@@ -129,7 +124,7 @@ export function summarizeAnalogMoves(analogs: readonly AuctionAnalog[], after: R
     return {
       move: key,
       label,
-      medianBp: moves.length ? Math.round(median(moves) * 10) / 10 : null,
+      medianBp: moves.length ? Math.round(median(moves)! * 10) / 10 : null,
       rosePct: moves.length ? Math.round((moves.filter((value) => value > 0).length / moves.length) * 100) : null,
       count: moves.length,
     };

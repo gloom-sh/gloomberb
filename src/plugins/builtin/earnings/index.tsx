@@ -1,16 +1,12 @@
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { useCallback, useMemo } from "react";
 import { PaneStatusBody, usePaneFooter } from "../../../components";
-import type { PaneProps } from "../../../types/plugin";
+import type { PaneProps, PaneSettingsContext, PaneSettingsDef } from "../../../types/plugin";
 import type { PluginModule } from "../plugin-module";
 import { usePaneInstance } from "../../../state/app/context";
 import { formatTickerListInput } from "../../../tickers/list";
 import { usePluginAppActions, usePluginTickerActions } from "../../runtime";
 import { useUiCapabilities } from "../../../ui";
-import type {
-  PaneSettingsContext,
-  PaneSettingsDef,
-} from "../../../types/plugin";
 import { attachEarningsCalendarPersistence, resetEarningsCalendarPersistence } from "./data/cache";
 import { attachEarningsCloudCaches, resetEarningsCloudCaches } from "./client";
 import { EarningsBoard } from "./board";
