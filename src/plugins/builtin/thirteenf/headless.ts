@@ -96,6 +96,7 @@ import type {
 import { finiteOrNull } from "../../../utils/guards";
 import { formatDaysInText } from "../../../utils/day-format";
 import { SEC_FILINGS } from "../shared/report-freshness";
+import { errorMessage } from "../../../utils/errors";
 
 const money = (value: unknown) => formatMoneyCompact(finiteOrNull(value));
 const weight = (value: unknown) => formatWeightMaybe(finiteOrNull(value));
@@ -414,7 +415,7 @@ async function resolveComparison(
     funds = await dependencies.loadEtfFunds(ctx);
   } catch (error) {
     if (ctx.signal.aborted) throw error;
-    failure = error instanceof Error ? error.message : String(error);
+    failure = errorMessage(error);
   }
   const etf = funds ? coveredFund(funds, symbol) : undefined;
   if (etf) return { kind: "etf", symbol, ticker: etf.ticker, name: etf.name };
@@ -689,7 +690,7 @@ function createThirteenFHeadless(
           // Only a ticker without a mapped CUSIP falls back to the holders listing; an outage is said, not read as no match.
           if (requestedView !== "auto" || ctx.signal?.aborted) throw error;
           if (!isTickerMiss(error))
-            throw new Error(`13F holders of ${ticker} could not be loaded: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
+            throw new Error(`13F holders of ${ticker} could not be loaded: ${errorMessage(error)}`, { cause: error });
         }
       }
       if (holdings) {

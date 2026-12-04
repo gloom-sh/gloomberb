@@ -47,15 +47,11 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   const hvWindow: HvWindow = Number(hvValue) === 30 ? 30 : 20;
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
-  const controller = useRef<AbortController | null>(null);
   const [statSelectionValue, setStatSelection] = useState<string | null>(null);
-  const loader = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
+  const loader = useCallback(async (force: boolean, signal: AbortSignal) => {
     const [payload, prices] = await Promise.all([
-      loadIvHistory(listingIdentity(instrument!.symbol)!.symbol, { signal: current.signal }),
-      loadRealizedVolatilityHistory({ instrument: instrument!, forceRefresh: force, signal: current.signal }),
+      loadIvHistory(listingIdentity(instrument!.symbol)!.symbol, { signal }),
+      loadRealizedVolatilityHistory({ instrument: instrument!, forceRefresh: force, signal }),
     ]);
     return { payload, prices };
   }, [instrumentKey]);
@@ -68,7 +64,6 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
     focused,
     savedCopy: scope && !instrument?.instrument ? { key: ["iv-history", scope, instrumentKey] } : null,
   });
-  useEffect(() => () => controller.current?.abort(), [loader, coverageNote]);
   // The quote can verify a US cash close at the bell for HV; only what decides that is a dependency, not every tick.
   const quoteRef = useRef(quote);
   quoteRef.current = quote;

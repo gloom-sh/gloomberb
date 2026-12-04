@@ -7,6 +7,7 @@ import { claimCaptureFlow } from "./capture-flow";
 import { personalDataNotice } from "./pane-image";
 import type { SharePayload } from "./payload";
 import { readyToShare } from "./ready";
+import { errorMessage } from "../utils/errors";
 
 /** What Share reads from a pane: the view its public link opens, and whether it shows the person's own data. */
 export interface PaneShareView {
@@ -80,7 +81,7 @@ export async function sharePaneLink(host: PaneShareHost, paneId: string): Promis
     }
     host.notify({ body: "Link copied", type: "success" });
   } catch (error) {
-    host.notify({ body: error instanceof Error && error.message ? error.message : "Could not share this pane.", type: "error" });
+    host.notify({ body: errorMessage(error, "Could not share this pane."), type: "error" });
   } finally {
     release();
   }

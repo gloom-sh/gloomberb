@@ -7,6 +7,7 @@ import { startElectrobunWindowDrag } from "./host/window-move";
 import { createDomUiHost } from "../../dom/dom-ui-host";
 import { detectPlatform } from "../../../utils/platform";
 import { logFailure } from "../../../utils/log-failure";
+import { errorMessage } from "../../../utils/errors";
 
 export function createWebUiHost(desktopPlatform?: string): UiHost {
   return createDomUiHost(desktopPlatform, {
@@ -32,12 +33,12 @@ export const webRendererHost: RendererHost = {
     if (detectPlatform() === "win32") {
       if (press?.detail === 2) {
         void backendRequest("host.windowControl", { action: "toggle-maximize" }).catch((error: unknown) => {
-          console.error("[desktop] could not maximize the window", error instanceof Error ? error.message : String(error));
+          console.error("[desktop] could not maximize the window", errorMessage(error));
         });
         return;
       }
       void backendRequest("host.startWindowDrag").catch((error: unknown) => {
-        console.error("[desktop] could not start moving the window", error instanceof Error ? error.message : String(error));
+        console.error("[desktop] could not start moving the window", errorMessage(error));
       });
       return;
     }
@@ -52,7 +53,7 @@ export const webRendererHost: RendererHost = {
     // Windows resizes the window itself, as it does from a native frame's edge.
     if (detectPlatform() !== "win32") return;
     void backendRequest("host.startWindowResize", { edge }).catch((error: unknown) => {
-      console.error("[desktop] could not start resizing the window", error instanceof Error ? error.message : String(error));
+      console.error("[desktop] could not start resizing the window", errorMessage(error));
     });
   },
   async openExternal(url) {

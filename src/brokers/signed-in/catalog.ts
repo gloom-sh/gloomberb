@@ -1,4 +1,5 @@
 /** The signed-in brokers Gloom Cloud offers, as last seen. */
+import { createListenerSet } from "../../utils/listeners";
 import { logFailure } from "../../utils/log-failure";
 import type { PluginPersistence } from "../../types/plugin";
 import { listSignedInBrokers, type SignedInBroker } from "./client";
@@ -46,11 +47,7 @@ function createSignedInBrokerCatalog(
   let fetchedAt = 0;
   let checkedAt = 0;
   let inFlight: Promise<void> | null = null;
-  const listeners = new Set<() => void>();
-
-  const notify = () => {
-    for (const listener of listeners) listener();
-  };
+  const listeners = createListenerSet();
 
   // Another process on the same store (the desktop view, for its Bun half)
   // may have saved a newer list, so a known list looks again once a minute.
@@ -98,7 +95,7 @@ function createSignedInBrokerCatalog(
           if (!next) return;
           brokers = next;
           fetchedAt = now();
-          notify();
+          listeners.notify();
           persistence?.setState(STATE_KEY, { brokers: next, fetchedAt }, { schemaVersion: SCHEMA_VERSION });
         })
         // Offline or Cloud down: the last list stays, and the next open retries.
@@ -108,12 +105,7 @@ function createSignedInBrokerCatalog(
         });
       return inFlight;
     },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
   };
   return api;
 }

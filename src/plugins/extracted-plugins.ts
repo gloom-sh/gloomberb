@@ -8,6 +8,7 @@ import { getPluginsDir } from "./loader";
 import { encodeBuiltinDisabledPluginIds } from "./ownership";
 import { pluginDirectoryNames } from "./plugin-names";
 import { samePluginSeedFailure, type PluginSeedNotice } from "./seed-progress";
+import { errorMessage } from "../utils/errors";
 
 export { EXTRACTED_PLUGINS };
 
@@ -83,7 +84,7 @@ export async function seedExtractedPlugins(
     try {
       onSettled?.(id, installed);
     } catch (error) {
-      log.error(`Could not report ${id}: ${error instanceof Error ? error.message : String(error)}`);
+      log.error(`Could not report ${id}: ${errorMessage(error)}`);
     }
   };
 
@@ -99,7 +100,7 @@ export async function seedExtractedPlugins(
       } catch (error) {
         const raced = installedDirectory(entry.directory, pluginsDir);
         if (raced) installed = { directory: raced };
-        else log.error(`Could not restore ${entry.id}: ${error instanceof Error ? error.message : String(error)}`);
+        else log.error(`Could not restore ${entry.id}: ${errorMessage(error)}`);
       }
     }
     if (installed) {

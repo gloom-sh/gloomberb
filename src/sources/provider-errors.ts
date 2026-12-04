@@ -2,6 +2,7 @@ import { DataServiceUnreachableError, isNetworkFailure } from "../utils/network-
 import { OperationTimeoutError } from "../utils/async-deadline";
 import { ApiRequestError, isTransientFailure, wasAskedTwice } from "../api-client/errors";
 import type { PriceHistoryResult } from "../types/price-history";
+import { errorMessage } from "../utils/errors";
 
 // Registered, so a miss raised by another copy of this module (a plugin that
 // resolved `gloomberb/market-data` from the source tree) is still recognized.
@@ -252,7 +253,7 @@ export function isNoDataAnswer(error: unknown): boolean {
 
 export function shouldLogProviderError(error: unknown): boolean {
   if (isProviderMiss(error)) return false;
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return !EXPECTED_PROVIDER_MISS.test(message);
 }
 
@@ -278,7 +279,7 @@ function rateLimitRefusal(error: unknown, depth = 0): ApiRequestError | null {
 export function isRateLimited(error: unknown): boolean {
   if (error == null) return false;
   if (rateLimitRefusal(error)) return true;
-  const message = (error instanceof Error ? error.message : String(error)).trim();
+  const message = (errorMessage(error)).trim();
   return message.startsWith(rateLimitedMessage().split(".")[0]!);
 }
 
@@ -302,6 +303,6 @@ export function rateLimitedError(error: unknown, symbol: string): unknown {
 export function isTransientServiceFailure(error: unknown): boolean {
   if (error == null || isRateLimited(error)) return false;
   if (isNetworkFailure(error) || isProviderBusy(error)) return true;
-  const message = (error instanceof Error ? error.message : String(error)).trim();
+  const message = (errorMessage(error)).trim();
   return message.startsWith(serviceDidNotAnswerMessage().split(".")[0]!);
 }

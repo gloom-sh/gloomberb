@@ -6,6 +6,7 @@ import type { WebBundledPluginDescriptor } from "../../plugins/web-bundled";
 import type { GloomPlugin } from "../../types/plugin";
 import { reportCrash } from "../../telemetry/crash-reports";
 import { debugLog } from "../../utils/debug-log";
+import { errorMessage } from "../../utils/errors";
 
 const log = debugLog.createLogger("web-plugins");
 
@@ -33,7 +34,7 @@ async function importWithRetry(url: string, load: ModuleImporter, delayMs: numbe
   try {
     return await load(url);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     if (!MODULE_FETCH_FAILURE.test(message)) throw error;
     await new Promise((resolve) => setTimeout(resolve, delayMs));
     return load(`${url}${url.includes("?") ? "&" : "?"}retry=${Date.now()}`);
@@ -64,7 +65,7 @@ export async function loadWebBundledPlugins(
       log.info(`Loaded bundled plugin: ${plugin.id} v${plugin.version ?? "0.0.0"}`);
       return { plugin, path: descriptor.url };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       log.error(`Loading ${descriptor.id} failed: ${message}`);
       reportCrash(error, { kind: "plugin", plugin: descriptor.id });
       return { ...fallback, error: message };

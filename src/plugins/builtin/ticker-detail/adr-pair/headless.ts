@@ -17,6 +17,7 @@ import {
   type AhComparison, type AhPair, type AhSpot, type DShareComparison,
 } from "../../../../market-data/ah-pair";
 import { mayBeAhLine } from "./ah";
+import { errorMessage } from "../../../../utils/errors";
 
 /** Words that ask for this report's figures without being its code: `fn CCL` answers with ADR. */
 export const ADR_PAIR_KEYWORDS = [
@@ -259,7 +260,7 @@ export const adrPairHeadless: HeadlessPaneDefinition<"bundle"> = {
     const legs = adrPairLegs(financials, null, key, issuerDepositaryPair(directory));
     const errors: string[] = [];
     const failed = (label: string) => (error: unknown) => {
-      errors.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(`${label}: ${errorMessage(error)}`);
       return null;
     };
     if (!legs) {

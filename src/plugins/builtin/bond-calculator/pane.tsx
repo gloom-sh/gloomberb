@@ -10,6 +10,7 @@ import { usePaneStatusFooter } from "../../../components/layout/pane/status-foot
 import { usePaneResource } from "../shared/pane-resource";
 import { loadBondBenchmark } from "./client";
 import { bondDraftFromOptions, calculateBond, type BondDraft } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 const TABS = [{ label: "Valuation", value: "valuation" }, { label: "Cash flows", value: "cashflows" }, { label: "Sensitivity", value: "sensitivity" }];
 const MODES = [{ label: "Yield", value: "yield" }, { label: "Price", value: "price" }];
@@ -61,7 +62,7 @@ export function BondCalculatorPane({ focused, width, height }: PaneProps) {
   }, [setDraft]);
   const evaluation = useMemo(() => {
     try { return { result: calculateBond(draft, data?.points), error: null }; }
-    catch (failure) { return { result: null, error: failure instanceof Error ? failure.message : String(failure) }; }
+    catch (failure) { return { result: null, error: errorMessage(failure) }; }
   }, [draft, data]);
   const result = evaluation.result;
   const setMode = useCallback((mode: string) => {

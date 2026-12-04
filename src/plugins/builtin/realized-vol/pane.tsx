@@ -67,13 +67,9 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const instrumentKey = JSON.stringify(instrument);
   // An FX pair or currency future has no chain: a currency fund's IV30 stands in for its ATM IV, labelled as a thin proxy.
   const fxPair = !!symbol && fxVolatilityPair(symbol, instrument?.exchange) != null;
-  const historyController = useRef<AbortController | null>(null);
   const ivController = useRef<AbortController | null>(null);
-  const historyLoader = useCallback(async (force: boolean) => {
-    historyController.current?.abort();
-    const controller = new AbortController();
-    historyController.current = controller;
-    const snapshot = await loadRealizedVolatilityHistory({ instrument: instrument!, forceRefresh: force, signal: controller.signal });
+  const historyLoader = useCallback(async (force: boolean, signal: AbortSignal) => {
+    const snapshot = await loadRealizedVolatilityHistory({ instrument: instrument!, forceRefresh: force, signal });
     if (!snapshot.history.length && snapshot.error) throw new Error(snapshot.error);
     return snapshot;
   }, [instrumentKey]);
@@ -83,30 +79,22 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const quoteRef = useRef(quote);
   quoteRef.current = quote;
   const spotAvailable = !!quote && Number.isFinite(quote.price) && quote.price > 0 && !quote.stale;
-  const ivLoader = useCallback(async (force: boolean) => {
+  const ivLoader = useCallback(async (force: boolean, signal: AbortSignal) => {
     ivController.current?.abort();
-    const controller = new AbortController();
-    ivController.current = controller;
     const currentQuote = quoteRef.current!;
     return loadCurrentAtmIv({ instrument: instrument!, spot: currentQuote.price, spotAsOf: currentQuote.lastUpdated,
-      forceRefresh: force, signal: controller.signal });
+      forceRefresh: force, signal });
   }, [instrumentKey, spotAvailable]);
-  const proxyController = useRef<AbortController | null>(null);
-  const proxyLoader = useCallback(async () => {
-    proxyController.current?.abort();
-    const controller = new AbortController();
-    proxyController.current = controller;
-    return loadFxVolProxy({ symbol: instrument!.symbol, exchange: instrument!.exchange, signal: controller.signal });
-  }, [instrumentKey]);
+  const proxyLoader = useCallback(async (_force: boolean, signal: AbortSignal) => (
+    loadFxVolProxy({ symbol: instrument!.symbol, exchange: instrument!.exchange, signal })
+  ), [instrumentKey]);
   const scope = useCloudDisplayScope();
   const history = useAsyncResource(scope && instrument ? historyLoader : null, {
     savedCopy: scope && !instrument?.instrument ? { key: ["realized-volatility-history", scope, instrumentKey] } : null,
   });
   const loadedIv = useAsyncResource(instrument && showIv && spotAvailable && !fxPair && !ivCoverage ? ivLoader : null);
   const proxy = useAsyncResource(instrument && showIv && fxPair ? proxyLoader : null);
-  useEffect(() => () => historyController.current?.abort(), [historyLoader]);
   useEffect(() => () => ivController.current?.abort(), [ivLoader, showIv, ivCoverage]);
-  useEffect(() => () => proxyController.current?.abort(), [proxyLoader, showIv]);
   useAutoRefresh(history.updatedAt, history.load);
   useAutoRefresh(loadedIv.updatedAt, loadedIv.load);
   useAutoRefresh(proxy.updatedAt, proxy.load);

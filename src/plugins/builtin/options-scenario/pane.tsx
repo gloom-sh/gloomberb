@@ -45,6 +45,7 @@ import { hedgeStatItems, scenarioHedgeBudget, seededLegQuotes, type HedgeQuote }
 import { isLiveOptionExpiry, readOptionExpiration } from "../../../utils/option-expiry";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { logFailure } from "../../../utils/log-failure";
+import { errorMessage } from "../../../utils/errors";
 
 const EMPTY_ERRORS: string[] = [];
 const TABS = [{ value: "payoff", label: "Payoff" }, { value: "grid", label: "P&L grid" }, { value: "legs", label: "Legs" }];
@@ -85,30 +86,26 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const saved = restored.strategies;
   const [consumedSeed, setConsumedSeed] = usePluginPaneState<string | null>("consumedSeed", null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const controller = useRef<AbortController | null>(null);
   const brokerInstrument = target?.instrument ?? null;
   const coverageNote = !brokerInstrument ? optionsListingCoverageTitle(underlying, exchange) : null;
   const explicitSpot = Number(settings.spot);
-  const loadMarket = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    const abort = new AbortController(); controller.current = abort;
+  const loadMarket = useCallback(async (force: boolean, signal: AbortSignal) => (
     // The chain OMON reads for this ticker, from its broker when it is linked to one: one chain, one source, one cache entry.
-    return loadScenarioMarket({ instrument: { symbol: underlying, exchange, brokerId: brokerInstrument?.brokerId,
+    loadScenarioMarket({ instrument: { symbol: underlying, exchange, brokerId: brokerInstrument?.brokerId,
       brokerInstanceId: brokerInstrument?.brokerInstanceId, instrument: brokerInstrument },
-    expiration: expiration ?? undefined, forceRefresh: force, signal: abort.signal });
-  }, [underlying, exchange, expiration, brokerInstrument]);
+    expiration: expiration ?? undefined, forceRefresh: force, signal })
+  ), [underlying, exchange, expiration, brokerInstrument]);
   // Fully specified calculations and screenshot snapshots never need a quote refresh.
   const needsMarket = !frozen && (!["spot", "rate", "dividendYield"].every((key) => settings[key] != null && settings[key] !== "") || detail === "chain");
   const resource = useAsyncResource(underlying && needsMarket && displayScope !== null ? loadMarket : null, {
     savedCopy: displayScope === null || brokerInstrument ? null : { key: ["scenario-market", displayScope, underlying, exchange, expiration] },
     shouldSave: (market) => market.spot !== null || market.chain !== null,
   });
-  useEffect(() => () => controller.current?.abort(), [loadMarket]);
   const rawMarket = frozenMarket ?? resource.data;
   const market = rawMarket?.symbol === underlying ? rawMarket : null;
   const seeded = useMemo(() => {
     try { return { value: scenarioPositionFromSettings({ ...settings, symbol: underlying, exchange }, market ?? undefined), error: null }; }
-    catch (error) { return { value: null, error: error instanceof Error ? error.message : String(error) }; }
+    catch (error) { return { value: null, error: errorMessage(error) }; }
   }, [settings, underlying, exchange, market]);
   const [stored, setPosition] = usePluginPaneState<ScenarioPosition | null>("position", seeded.value);
   const storedPosition = stored?.symbol === underlying && (!exchange || stored.exchange === exchange) ? stored : seeded.value;
@@ -152,7 +149,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
   const [controlState, setControls] = usePluginPaneState<ScenarioControls | null>("controls", null);
   const baseControls = useMemo(() => {
     try { return { value: position ? scenarioControlsFromSettings(settings, position) : null, error: null }; }
-    catch (error) { return { value: null, error: error instanceof Error ? error.message : String(error) }; }
+    catch (error) { return { value: null, error: errorMessage(error) }; }
   }, [settings, position]);
   const chosenControls = controlState ?? baseControls.value;
   // A scenario date the live origin has passed is now, not an error.
@@ -164,7 +161,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     if (!controlState && baseControls.error) return { scenario: null, error: baseControls.error };
     if (!position?.legs.length) return { scenario: null, error: seeded.error };
     try { return { scenario: buildScenario(position, controls ?? {}), error: null }; }
-    catch (error) { return { scenario: null, error: error instanceof Error ? error.message : String(error) }; }
+    catch (error) { return { scenario: null, error: errorMessage(error) }; }
   }, [frozen, position, controls, seeded.error, controlState, baseControls.error]);
   const scenario = result.scenario;
   const error = localError ?? result.error;
@@ -215,7 +212,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
     try {
       return { value: scenarioHedgeBudget(settings, scenario.position,
         live ? { chain: market?.chain, liveQuotes: live.quotes } : market), error: null };
-    } catch (error) { return { value: null, error: error instanceof Error ? error.message : String(error) }; }
+    } catch (error) { return { value: null, error: errorMessage(error) }; }
   }, [settings, scenario, market, live]);
   const baseline = (): ScenarioPosition => position ?? { symbol: underlying, exchange,
     currency: scenarioCurrency(settings.currency, market?.currency || ticker?.metadata.currency, exchange ?? market?.exchange),
@@ -240,7 +237,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       const quotesAt = typeof settings.optionQuotesAt === "string" ? Date.parse(settings.optionQuotesAt) : NaN;
       // Validate the complete candidate before displaying a persisted handoff.
       edit(leg, Number.isFinite(quotesAt) ? quotesAt : undefined); setConsumedSeed(raw);
-    } catch (error) { setLocalError(error instanceof Error ? error.message : String(error)); setConsumedSeed(raw); }
+    } catch (error) { setLocalError(errorMessage(error)); setConsumedSeed(raw); }
   }, [settings.seedLeg, settings.optionQuotesAt, consumedSeed, resource.loading]);
   const selected = position?.legs.find((leg) => leg.id === selectedId) ?? position?.legs[0];
   const remove = async () => {

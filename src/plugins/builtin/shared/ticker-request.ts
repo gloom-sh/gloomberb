@@ -7,10 +7,11 @@ import { useAsyncResource } from "../../../react/async-resource";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { isCloudSessionRequired } from "./research-cloud-session";
+import { errorMessage } from "../../../utils/errors";
 
 function discardDeniedResearch(error: unknown): boolean {
   return (error instanceof ApiRequestError && [401, 402, 403].includes(error.status ?? 0))
-    || isCloudSessionRequired(error instanceof Error ? error.message : String(error));
+    || isCloudSessionRequired(errorMessage(error));
 }
 
 /** The bare symbol and exchange behind a ticker key. */

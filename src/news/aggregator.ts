@@ -1,4 +1,5 @@
 import type { CompanyFrom } from "../types/company-from";
+import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
 import type { NewsCapability } from "../capabilities";
 import { recoversDataRequests, type ConnectionHealthRegistry } from "../core/connection-health";
@@ -20,6 +21,7 @@ import {
 import { storyIdMatches } from "./story-id";
 import { deleteSavedCopy, readSavedCopy, writeSavedCopy } from "../data/pane-saved-copies";
 import { isPermanentClientError } from "../api-client/errors";
+import { errorMessage } from "../utils/errors";
 
 export { buildNewsQueryKey } from "./news-model";
 
@@ -100,7 +102,7 @@ const PUBLIC_NEWS_SOURCES = new Set(["gloomberb-cloud", "asset-data-router", "de
 
 export class NewsService {
   private readonly sources = new Map<string, NewsCapability>();
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
   private readonly queries = new Map<string, NewsQueryEntry>();
   private articles: NewsArticle[] = [];
   private version = 0;
@@ -272,8 +274,7 @@ export class NewsService {
   }
 
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    return this.listeners.subscribe(listener);
   }
 
   watchQuery(query: NewsQuery, listener: NewsQueryListener): () => void {
@@ -312,9 +313,7 @@ export class NewsService {
 
   private notify(): void {
     this.version++;
-    for (const listener of this.listeners) {
-      listener();
-    }
+    this.listeners.notify();
   }
 
   getQueryState(query: NewsQuery): NewsQueryState {
@@ -527,7 +526,7 @@ export class NewsService {
           ...(denied ? createIdleNewsQueryState() : current),
           ...(!denied && current.articles.length > 0 && current.updatedAt != null ? { savedAt: current.savedAt ?? current.updatedAt } : {}),
           phase: "error",
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         };
         entry.state = state;
         entry.lastAccessedAt = this.now();

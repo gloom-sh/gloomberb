@@ -19,6 +19,7 @@ import {
 import type { NoteOwner, NotesStoreRegistry } from "./store";
 import { useSyncedText } from "./text-state";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
+import { errorMessage } from "../../../utils/errors";
 
 const notesLog = debugLog.createLogger("notes");
 
@@ -93,7 +94,7 @@ export function createNotesTab(registry: NotesStoreRegistry) {
         save: () => notesFiles.save(symbol, text),
         notify,
         onOtherError: (err) => {
-          notesLog.error("Failed to save ticker note", { symbol, error: err instanceof Error ? err.message : String(err) });
+          notesLog.error("Failed to save ticker note", { symbol, error: errorMessage(err) });
           notify({ body: err instanceof Error ? err.message : "Failed to save note.", type: "error" });
         },
       }));
@@ -138,7 +139,7 @@ export function createNotesTab(registry: NotesStoreRegistry) {
       };
       notesFiles.load(tickerSymbol).then(applyLoaded, (error: unknown) => {
         // Leave the symbol unloaded so the unmount save below cannot overwrite it.
-        if (!cancelled) setLoadError(error instanceof Error ? error.message : String(error));
+        if (!cancelled) setLoadError(errorMessage(error));
       });
 
       return () => {

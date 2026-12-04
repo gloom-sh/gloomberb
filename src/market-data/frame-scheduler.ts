@@ -1,5 +1,6 @@
 import { debugLog } from "../utils/debug-log";
 import { monotonicNow } from "../utils/perf-marks";
+import { errorMessage } from "../utils/errors";
 
 /**
  * One clock for streamed market data. Stream ticks, store writes and listener
@@ -343,7 +344,7 @@ function runTasks(tasks: DataFrameTask[]): void {
       // One failing listener must not starve the rest of the frame; the error
       // still surfaces as uncaught, as it did when each ran in its own task.
       frameLog.error("market data frame task failed", {
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
       queueMicrotask(() => {
         throw error;

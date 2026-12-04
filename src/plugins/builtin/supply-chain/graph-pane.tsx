@@ -26,6 +26,7 @@ import { MISSING_VALUE, displayWidth } from "../../../utils/format";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { logFailure } from "../../../utils/log-failure";
 import { footerDate, timestampFooterSegment } from "../../../components/layout/pane/footer/freshness";
+import { errorMessage } from "../../../utils/errors";
 
 const PATH_COLUMNS: DataTableColumn[] = [{ id: "route", label: "Route", width: 40, align: "left" }, { id: "relationships", label: "Relationships", width: 22, align: "left" }, { id: "hops", label: "Hops", width: 6, align: "right" }, { id: "score", label: "Score", width: 9, align: "right" }, { id: "confidence", label: "Confidence", width: 12, align: "right" }, { id: "exposure", label: "Exposure", width: 35, align: "left" }];
 const SOURCE_LABELS = { xbrl: "Structured filing", filing_text: "Filing text", press_release: "Company release", call: "Earnings call", news: "News", web: "Website", import: "Imported record" };
@@ -38,7 +39,7 @@ function GraphInputs({ options, focused, width, onSave, onCancel }: { options: G
   useInputCapture(focused);
   const submit = () => {
     try { onSave(graphOptions({ ...options, roles: options.roles.join(","), sources: options.sources.join(","), tiers: options.tiers.join(","), ...fields })); }
-    catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    catch (err) { setError(errorMessage(err)); }
   };
   useShortcut(event => {
     if (event.name === "tab") { event.preventDefault(); event.stopPropagation(); setActive(old => keys[(keys.indexOf(old) + (event.shift ? -1 : 1) + keys.length) % keys.length]!); }

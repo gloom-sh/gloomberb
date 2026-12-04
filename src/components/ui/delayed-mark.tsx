@@ -3,6 +3,7 @@ import { Box, Text, useUiCapabilities } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
 import { tf } from "../../i18n";
 import { displayWidth } from "../../utils/format";
+import { createListenerSet } from "../../utils/listeners";
 import { useFreeQuoteDelay, type QuoteDelayFacts } from "../../api-client/plan-access";
 import { ICON_GLYPHS, Icon } from "./icon";
 
@@ -30,14 +31,7 @@ export function delayedMarkWidth(minutes: number, nativePaneChrome: boolean): nu
  * arrives never clears it.
  */
 let statedCount = 0;
-const statedListeners = new Set<() => void>();
-
-function subscribeStated(listener: () => void): () => void {
-  statedListeners.add(listener);
-  return () => {
-    statedListeners.delete(listener);
-  };
-}
+const statedListeners = createListenerSet();
 
 function quoteDelayStated(): boolean {
   return statedCount > 0;
@@ -52,10 +46,10 @@ export function useStateQuoteDelay(stating: boolean): void {
   useEffect(() => {
     if (!stating) return;
     statedCount += 1;
-    for (const listener of statedListeners) listener();
+    statedListeners.notify();
     return () => {
       statedCount -= 1;
-      for (const listener of statedListeners) listener();
+      statedListeners.notify();
     };
   }, [stating]);
 }
@@ -71,7 +65,7 @@ export function useStateQuoteDelay(stating: boolean): void {
  */
 export function useDelayedMarkMinutes(quote: QuoteDelayFacts | null | undefined): number | null {
   const minutes = useFreeQuoteDelay(quote);
-  const stated = useSyncExternalStore(subscribeStated, quoteDelayStated, quoteDelayStated);
+  const stated = useSyncExternalStore(statedListeners.subscribe, quoteDelayStated, quoteDelayStated);
   return stated ? null : minutes;
 }
 

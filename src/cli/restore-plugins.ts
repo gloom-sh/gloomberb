@@ -13,6 +13,7 @@ import { INSTALL_TIMED_OUT } from "../plugins/running-installs";
 import { debugLog } from "../utils/debug-log";
 import type { AppConfig } from "../types/config";
 import { withDeadline } from "../utils/async-deadline";
+import { errorMessage } from "../utils/errors";
 
 const log = debugLog.createLogger("plugin-seed");
 
@@ -105,7 +106,7 @@ export async function prepareExtractedPluginSeed(deps?: PluginSeedDeps): Promise
     // what gets reported, including a plugin another Gloom installs meanwhile.
     return { record, start: () => installPending(config, { pending, settled }, plugins, publish, resolved) };
   } catch (error) {
-    log.error(`Plugin restore skipped: ${error instanceof Error ? error.message : String(error)}`);
+    log.error(`Plugin restore skipped: ${errorMessage(error)}`);
     return null;
   }
 }

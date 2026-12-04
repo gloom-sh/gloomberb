@@ -4,6 +4,7 @@ import { basename, dirname } from "path";
 import type { ProfileJson } from "../../profile-merge";
 import { diffSharedConfig } from "./shared-layout";
 import { debugLog } from "../../../utils/debug-log";
+import { errorMessage } from "../../../utils/errors";
 
 /**
  * config.json is shared: the app keeps it in memory and saves it as it goes, while a `gloom` command
@@ -116,7 +117,7 @@ function noteContents(path: string, state: SharedFileState, contents: string | n
     try {
       listener(change);
     } catch (error) {
-      log.warn("config.change.listener.failed", { error: error instanceof Error ? error.message : String(error) });
+      log.warn("config.change.listener.failed", { error: errorMessage(error) });
     }
   }
 }
@@ -186,7 +187,7 @@ function startWatching(path: string): () => void {
   const check = () => {
     timer = null;
     checkSharedFile(path).catch((error: unknown) => {
-      log.warn("config.check.failed", { error: error instanceof Error ? error.message : String(error) });
+      log.warn("config.check.failed", { error: errorMessage(error) });
     });
   };
   const soon = () => {

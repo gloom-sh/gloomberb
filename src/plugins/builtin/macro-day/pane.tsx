@@ -1,5 +1,5 @@
 import { dayCell, formatDay } from "../../../components/ui/day-cell";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { DataTableView, EmptyState, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter, usePaneNoticeFooter,
   usePaneTicker, type DataTableCell, type DataTableColumn, type StatItem } from "../../../components";
 import { usePaneResource } from "../shared/pane-resource";
@@ -146,11 +146,7 @@ function MacroDayComparisonPane({ width, height, focused, list }: PaneProps & { 
   const { lookback, release, surprise } = filters;
   const [selectedRow, setSelectedRow] = usePluginPaneState<string | null>("selectedRow", null);
   const scope = useCloudDisplayScope();
-  const controller = useRef<AbortController | null>(null);
-  const loader = useCallback(async (forceRefresh: boolean) => {
-    controller.current?.abort();
-    controller.current = new AbortController();
-    const { signal } = controller.current;
+  const loader = useCallback(async (forceRefresh: boolean, signal: AbortSignal) => {
     const [releases, targets] = await Promise.all([loadMacroReleases({ force: forceRefresh }), Promise.all(list.split(",").map((symbol) =>
       loadMacroDayTarget(symbol, () => parsePublicTickerKey(symbol), { signal, forceRefresh })))]);
     if (targets.every((target) => !target.history.length && target.error)) throw new Error(targets[0]!.error!);
@@ -158,7 +154,6 @@ function MacroDayComparisonPane({ width, height, focused, list }: PaneProps & { 
   }, [list]);
   const history = usePaneResource(scope ? loader : null, { focused, savedCopy: scope ? { key: ["macro-day-compare", scope, list] } : null,
     shouldSave: (answer) => answer.targets.every((target) => !target.stale && !target.error) });
-  useEffect(() => () => controller.current?.abort(), [loader]);
 
   const models = useMemo(() => history.data ? projectMacroDayTargets(history.data.targets, history.data.releases, Number(lookback) || 5) : [], [history.data, lookback]);
   const scoped = useMemo(() => compareMacroDays(models).filter((event) => release === "all" || event.kind === release), [models, release]);
@@ -214,11 +209,8 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
   const [selectedRow, setSelectedRow] = usePluginPaneState<string | null>("selectedRow", null);
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
-  const controller = useRef<AbortController | null>(null);
-  const loader = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    controller.current = new AbortController();
-    const request = { instrument: instrument!, forceRefresh: force, signal: controller.current.signal };
+  const loader = useCallback(async (force: boolean, signal: AbortSignal) => {
+    const request = { instrument: instrument!, forceRefresh: force, signal };
     const [snapshot, releases, earnings] = await Promise.all([loadMacroDayHistory(request), loadMacroReleases({ force }), loadMacroDayEarnings(request)]);
     if (!snapshot.history.length && snapshot.error) throw new Error(snapshot.error);
     return { ...snapshot, releases, earnings };
@@ -228,7 +220,6 @@ function SingleMacroDayPane({ width, height, focused }: PaneProps) {
     focused,
     savedCopy: scope && !instrument?.instrument ? { key: ["macro-day", scope, instrumentKey] } : null,
   });
-  useEffect(() => () => controller.current?.abort(), [loader]);
 
   const model = useMemo(() => history.data ? projectMacroDays(history.data.history, { symbol: symbol ?? "", lookbackYears: Number(lookback) || 5,
     releases: history.data.releases.releases, coveredThrough: history.data.releases.coveredThrough, earnings: history.data.earnings.reports }) : null,

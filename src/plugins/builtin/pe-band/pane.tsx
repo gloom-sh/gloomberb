@@ -1,5 +1,5 @@
 import { dayCell } from "../../../components/ui/day-cell";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { ChartTableHeader, DataTableView, EmptyState, PaneStatusBody, QueryBar, scalarPoint, spanAxisFormatter, staticSeries,
   useChartTableSelection, usePaneFooter, usePaneNoticeFooter, usePaneTicker, type DataTableCell, type DataTableColumn,
   type StatItem } from "../../../components";
@@ -89,11 +89,8 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedRow", null);
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
-  const controller = useRef<AbortController | null>(null);
-  const loader = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    controller.current = new AbortController();
-    const inputs = await loadPeBandInputs({ instrument: instrument!, forceRefresh: force, signal: controller.current.signal }, marketData!);
+  const loader = useCallback(async (force: boolean, signal: AbortSignal) => {
+    const inputs = await loadPeBandInputs({ instrument: instrument!, forceRefresh: force, signal }, marketData!);
     if (!inputs.financials && inputs.error) throw new Error(inputs.error);
     return inputs;
   }, [instrumentKey, marketData]);
@@ -102,7 +99,6 @@ export function PeBandPane({ width, height, focused }: PaneProps) {
     focused,
     savedCopy: scope && marketData && !instrument?.instrument ? { key: ["pe-band", scope, marketData.id, instrumentKey] } : null,
   });
-  useEffect(() => () => controller.current?.abort(), [loader]);
 
   const lookbackYears = Number(lookback);
   const model = useMemo(() => inputs.data

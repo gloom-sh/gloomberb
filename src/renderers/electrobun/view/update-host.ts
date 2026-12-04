@@ -5,6 +5,7 @@ import {
   type UpdateProgress,
 } from "../../../updater";
 import { backendRequest, onBackendMessage } from "./backend-rpc";
+import { errorMessage } from "../../../utils/errors";
 
 /**
  * Starts a backend update request and follows its `update.progress` messages
@@ -32,7 +33,7 @@ function followUpdateFlow(
       unsubscribe();
       onProgress({
         phase: "error",
-        error: error instanceof Error ? error.message : String(error),
+        error: errorMessage(error),
       });
       resolve();
     });

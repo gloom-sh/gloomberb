@@ -22,6 +22,7 @@ import { useQuoteBoard } from "../shared/use-quote-board";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { getCachedFuturesCurve, loadCurveSpotBars, loadCurveSpotCloses, loadFuturesCurve, loadFuturesCurveAsOf } from "./client";
 import { curveFreshnessObservations, curveReportFreshness, BASIS_CONVENTION, basisSpotSymbol, blankBasisNote, curveAsOfDate, curveAxisGrid, curveAxisPrice, curveBasisPercent, curveBasisRows, curveCache, curveChangeText, curveContractChanges, curveInterestDate, curveContractCode, curvePrice, curveRank, curveSessionNote, curveSettleBehind, curveSettleShown, curveSpot, curveSpotBars, curveSpotLabel, curveSpotPremium, curveSpotSource, curveSpreadBasis, curveSpreadLabel, curveStampText, curveTimestamp, curveStandIn, curveTitle, curveUnitLabel, DEFAULT_CURVE_HORIZON, futuresCurveSeries, newestQuote, noTradeChangeNote, normalizeCurveRoot, paneCurveRoot, settleBehindNote, shortDatedBasis, shortDatedBasisNote, skippedSpreadNotice, sortCurveContracts, spotIndexSymbol, thinSpreadNotice, unsupportedCurveRootMessage, type CurveContractChanges, type CurveSpot } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 const TABS = [{ value: "curve", label: "Curve" }, { value: "contracts", label: "Contracts" }];
 // One column order for every root. SETTLE is the exchange settlement for the
@@ -263,7 +264,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
       dateInput.current?.blur?.();
       if (nextDate === requestedDate) resource.reload();
     } catch (error) {
-      setDateError(error instanceof Error ? error.message : String(error));
+      setDateError(errorMessage(error));
     }
   };
   // A past date with no archived curve says why in the body, not behind the warning.

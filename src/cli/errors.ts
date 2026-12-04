@@ -9,6 +9,7 @@ import { withSearchHints, type FredSeriesCheck } from "./not-a-ticker";
 import { isProviderBusy, isSourceFailure, SEARCH_BUSY_CODE, SEARCH_BUSY_MESSAGE, serviceDidNotAnswerMessage } from "../sources/provider-errors";
 import { DATA_SERVICE_UNREACHABLE_MESSAGE, isNetworkFailure } from "../utils/network-failure";
 import { isReasonCode, readableError } from "../utils/reason-codes";
+import { errorMessage } from "../utils/errors";
 
 const USAGE_PREFIX = "Usage: ";
 /** The code of every error a command fails with: bad input, nothing found, an option it does not take. */
@@ -104,7 +105,7 @@ export function isCliFailure(error: unknown): error is CliFailure {
 
 /** A global option that does not parse is a usage error like any other, not an unexpected one. */
 export function asUsageError(error: unknown): Error {
-  return isCliFailure(error) ? error : new CliFailure(error instanceof Error ? error.message : String(error));
+  return isCliFailure(error) ? error : new CliFailure(errorMessage(error));
 }
 
 function cliErrorObject(error: unknown): CliErrorObject {
@@ -127,7 +128,7 @@ function cliErrorObject(error: unknown): CliErrorObject {
   }
   // A source failed (a timeout, a rate limit) where none had the data to answer: asked again it may.
   if (isSourceFailure(error) || isSourceUnavailableAnswer(error)) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     // It failed, it is not missing: says to ask again unless the message already says when.
     return { code: SOURCE_UNAVAILABLE_CODE, message, ...(/\btry again\b/i.test(message) ? {} : { details: "Try again in a moment." }), retryable: true };
   }
@@ -139,7 +140,7 @@ function cliErrorObject(error: unknown): CliErrorObject {
   if (error instanceof ApiRequestError && error.status === 400) {
     return { code: CLI_ERROR_CODE, message: error.message };
   }
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   // A read that ended in the data service's bare reason code: it had nothing, or its source failed and may answer later.
   if (isReasonCode(message)) {
     return NOTHING_CODES.has(message.trim())

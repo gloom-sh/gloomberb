@@ -48,6 +48,8 @@ function previousScoreItems(data: FearGreedData, palette: ThemeColors): StatItem
   }));
 }
 
+const loadFearGreedResource = (force: boolean) => loadFearGreed(force);
+
 export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
   const isDesktopWeb = useUiHost().kind === "desktop-web";
   const theme = useThemeColors();
@@ -59,7 +61,7 @@ export function FearGreedPane({ paneId, focused, width, height }: PaneProps) {
       neutral: readable(theme.neutral), warning: readable(theme.warning) };
   }, [surface, theme]);
   const segments = useMemo(() => fearGreedGaugeSegments(palette), [palette]);
-  const resource = useAsyncResource<FearGreedLoadResult>(loadFearGreed, { initialData: getCachedFearGreedData });
+  const resource = useAsyncResource<FearGreedLoadResult>(loadFearGreedResource, { initialData: getCachedFearGreedData });
   const { loading, reload: refresh } = resource;
   const data = resource.data?.data ?? null;
   const stale = resource.data?.stale ?? false;

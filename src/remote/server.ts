@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "http";
 import type { RemoteAppKind, RemoteControlRequest, RemoteControlResponse, RemoteEndpoint } from "./types";
 import { REMOTE_CONTROL_PROTOCOL_VERSION } from "./types";
 import { currentPidNamespace, removeRemoteEndpointFiles, removeRemoteEndpointFilesSync, writeRemoteEndpointFiles } from "./endpoint";
+import { errorMessage } from "../utils/errors";
 
 export interface RemoteControlServerOptions {
   dataDir: string;
@@ -115,7 +116,7 @@ async function handleHttpRequest(
       ok: false,
       error: {
         code: "remote_transport_error",
-        message: error instanceof Error ? error.message : String(error),
+        message: errorMessage(error),
       },
     });
   }

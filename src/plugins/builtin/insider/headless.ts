@@ -66,6 +66,7 @@ import { describeCollections, findNamedCollection, readWatchlistArgument, watchl
 import type { FxHistoryClient } from "../../../market-data/fx-closes";
 import { logFailure } from "../../../utils/log-failure";
 import { filingStoryNote, loadFilingStories, type FilingStory } from "./filing-stories";
+import { errorMessage } from "../../../utils/errors";
 
 const INSIDER_COLUMNS: HeadlessPaneColumn[] = [
   { key: "form", header: "Form" },
@@ -540,7 +541,7 @@ async function severalTickers(
       return { symbol, read: insiders ? await readTickerInsiders(symbol, args, ctx, dependencies) : await readTickerTrades(symbol, args, ctx, dependencies) };
     } catch (error) {
       ctx.signal.throwIfAborted();
-      return { symbol, failure: error instanceof Error ? error.message : String(error) };
+      return { symbol, failure: errorMessage(error) };
     }
   });
   const read = reads.flatMap((entry) => "read" in entry && entry.read ? [{ symbol: entry.symbol, ...entry.read }] : []);

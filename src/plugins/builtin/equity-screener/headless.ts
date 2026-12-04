@@ -53,6 +53,7 @@ import {
   withheldMetricNote,
 } from "./model";
 import type { ScreenDefinition } from "../../../api-client/equity-screener";
+import { errorMessage } from "../../../utils/errors";
 
 /** JSON with a space after each comma and colon, so a wrapped command line breaks between tokens and still pastes. */
 const spacedJson = (definition: ScreenDefinition) =>
@@ -279,12 +280,12 @@ function readDefinition(text: string): ScreenDefinition {
   try {
     value = JSON.parse(text);
   } catch (error) {
-    throw new Error(`--definition is not valid JSON (${error instanceof Error ? error.message : String(error)}). ${pointer}`);
+    throw new Error(`--definition is not valid JSON (${errorMessage(error)}). ${pointer}`);
   }
   try {
     return parseScreenDefinition(value);
   } catch (error) {
-    throw new Error(`${error instanceof Error ? error.message : String(error)} ${pointer}`);
+    throw new Error(`${errorMessage(error)} ${pointer}`);
   }
 }
 

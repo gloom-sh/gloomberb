@@ -3,6 +3,7 @@ import type { AppState } from "../state/app/context";
 import type { LayoutConfig, PaneInstanceConfig } from "../types/config";
 import { revisionFor } from "./revision";
 import type { RemoteControlResponse, RemoteIncludedState, RemoteStateInclude } from "./types";
+import { errorMessage } from "../utils/errors";
 
 export interface PatchTarget<T> {
   value: T;
@@ -30,7 +31,7 @@ export function fail(code: string, error: unknown): RemoteControlResponse {
     ok: false,
     error: {
       code: error instanceof RemoteOperationError ? error.code : code,
-      message: error instanceof Error ? error.message : String(error),
+      message: errorMessage(error),
     },
   };
 }

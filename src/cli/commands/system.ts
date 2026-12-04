@@ -27,6 +27,7 @@ import {
   describeKeybindingsForCli,
   KEYBINDINGS_CONFIG_KEY,
 } from "./keybindings";
+import { errorMessage } from "../../utils/errors";
 
 const DOCTOR_COUNT_UNITS: Record<string, string> = { plugins: "loaded", capabilities: "registered" };
 
@@ -240,7 +241,7 @@ export function createSystemCliCommands(): CliCommandDef[] {
           });
         });
       } catch (error) {
-        checks.push({ check: "runtime", status: "error", detail: error instanceof Error ? error.message : String(error) });
+        checks.push({ check: "runtime", status: "error", detail: errorMessage(error) });
       }
       ctx.printResult({ data: checks }, {
         columns: [

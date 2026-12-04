@@ -2,6 +2,7 @@ import { currencyMinorDigits } from "../market-data/market/format";
 import { parseTypedNumber, readConvertedAmount } from "../utils/decimal-comma";
 import { currenciesNamed } from "../utils/currency-names";
 import { currencyPairSpelling, fxFigureText, fxRateDigits, quotedFxPair } from "../utils/currency-pair";
+import { errorMessage } from "../utils/errors";
 
 /** What `gloom fx` is asked for. */
 export interface FxRequest {
@@ -215,7 +216,7 @@ export function parseFxArgs(typedWords: readonly string[], baseCurrency: string)
   try {
     amount = readConvertedAmount(first, "The amount", request.currency);
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: errorMessage(error) };
   }
   if (scaled) amount = Number((amount * scaled.factor).toPrecision(15));
   return { request, amount, ...(toUsdByDefault ? { toUsdByDefault } : {}) };

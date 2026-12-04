@@ -38,6 +38,7 @@ import { readAlertStores } from "./storage";
 import { MOVE_CHECKS_KEY, readMoveChecks, withMoveChecks } from "./move-checks";
 import type { AlertRule } from "./types";
 import { alertSessionLabel } from "./session";
+import { errorMessage } from "../../../utils/errors";
 
 type AlertsTab = "prices" | "events" | "history";
 
@@ -253,7 +254,7 @@ async function historyResult(ctx: HeadlessPaneContext): Promise<HeadlessRowsResu
     // Signed out, the app's own log is the history; any other failure is said beside it.
     const lock = refusedLock(error);
     if (lock?.gate === "sign-in") refused = alertHistoryLockNote({ ...lock, symbol: null, token: "ALRT" });
-    else failed = error instanceof Error ? error.message : String(error);
+    else failed = errorMessage(error);
   }
   const unavailable = first?.status === "unavailable";
   const rows = mergeAlertHistory(fired, items).map(historyRow);

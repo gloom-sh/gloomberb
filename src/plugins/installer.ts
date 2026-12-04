@@ -26,6 +26,7 @@ import { cliStyles } from "../utils/cli-output";
 import { compareSemver, requiredGloomberb } from "../utils/semver";
 import { VERSION } from "../version";
 import { fail } from "../cli/errors";
+import { errorMessage } from "../utils/errors";
 
 /** Installs, updates, links and removes plugins in the plugins folder. */
 
@@ -488,7 +489,7 @@ export async function installPlugin(ref: string, options: PluginInstallOptions =
   } catch (error) {
     removeStaging(stagingDir);
     const timedOut = (error as { timedOut?: unknown } | null)?.timedOut === true;
-    fail(error instanceof Error ? error.message : String(error), undefined, timedOut ? INSTALL_TIMED_OUT : undefined);
+    fail(errorMessage(error), undefined, timedOut ? INSTALL_TIMED_OUT : undefined);
   }
 
   let moved = false;
@@ -496,7 +497,7 @@ export async function installPlugin(ref: string, options: PluginInstallOptions =
     moved = await moveIntoPlace(stagingDir, targetDir);
   } catch (error) {
     removeStaging(stagingDir);
-    fail(error instanceof Error ? error.message : String(error));
+    fail(errorMessage(error));
   }
   if (!moved) {
     removeStaging(stagingDir);
@@ -829,7 +830,7 @@ export async function installListedPlugin(
       const added = await installListedPlugin(peerRepo, shared, known);
       peers.push(...(added.peers ?? []), added.directory);
     } catch (error) {
-      if (!shared.quiet) console.error(cliStyles.warning(`Could not install ${peer}: ${error instanceof Error ? error.message : String(error)}`));
+      if (!shared.quiet) console.error(cliStyles.warning(`Could not install ${peer}: ${errorMessage(error)}`));
     }
   }
   const withPeers = peers.length > 0 ? { peers } : {};

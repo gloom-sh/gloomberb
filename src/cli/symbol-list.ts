@@ -4,6 +4,7 @@ import { splitSymbolArgLines, splitSymbolWords, stripStrayEdges, symbolInputKey,
 import { foldTypedText } from "../utils/typed-text";
 import { hasDecimalCommas, isFigure, isJunkCell, isNumberCell, isSheetErrorCell, protectFigureCommas, restoreFigureCommas } from "./symbol-cells";
 import { endsInLegalForm, readTerminalListingCode, unknownBloombergMarket, unreadBloombergCode } from "../tickers/terminal-codes";
+import { errorMessage } from "../utils/errors";
 
 /** Header cells that name a spreadsheet's symbol column, compared without case, spaces or punctuation. */
 const SYMBOL_HEADERS = new Set(["symbol", "symbols", "ticker", "tickers", "code", "stockcode", "securitycode", "instrument"]);
@@ -444,7 +445,7 @@ export async function readSymbolList(source: SymbolListSource): Promise<{ symbol
       text = await readFile(source.file, "utf-8");
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      throw new SymbolListError(code === "ENOENT" ? `No file at ${source.file}.` : `Could not read ${source.file}: ${error instanceof Error ? error.message : String(error)}`);
+      throw new SymbolListError(code === "ENOENT" ? `No file at ${source.file}.` : `Could not read ${source.file}: ${errorMessage(error)}`);
     }
     await addText(text);
   }

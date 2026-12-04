@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { AppPluginStateStorePort } from "../core/app-service-ports";
 import { fnv1aHex } from "../utils/hash";
+import { createListenerSet } from "../utils/listeners";
 import { logFailure } from "../utils/log-failure";
 
 /**
@@ -23,7 +24,7 @@ interface SeenNoticeStore {
 // Oldest first, so the newest are the ones kept when the list is cut.
 let seen: string[] = [];
 let store: SeenNoticeStore | null = null;
-const listeners = new Set<() => void>();
+const listeners = createListenerSet();
 
 /** A warning's id: two hashes of its trimmed text, 16 hex digits, so the stored set stays small and holds no text. */
 function noticeId(notice: string): string {
@@ -53,7 +54,7 @@ function commit(next: string[], persist = true): void {
       logFailure("pane-notice-seen", "Saving seen data warnings failed")(error);
     }
   }
-  if (changed) for (const listener of listeners) listener();
+  if (changed) listeners.notify();
 }
 
 /** Loads the set from a store. Warnings opened before it was attached are kept. */
@@ -103,16 +104,9 @@ export function markPaneNoticesSeen(notices: readonly string[]): void {
   commit(next);
 }
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
 /** Whether the user has opened every one of these warnings; follows the set as it changes. */
 export function usePaneNoticesSeen(notices: readonly string[]): boolean {
-  return useSyncExternalStore(subscribe, () => arePaneNoticesSeen(notices), () => false);
+  return useSyncExternalStore(listeners.subscribe, () => arePaneNoticesSeen(notices), () => false);
 }
 
 export function resetSeenPaneNoticesForTest(): void {

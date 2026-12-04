@@ -25,6 +25,7 @@ import {
 } from "./policy";
 import { REDACTED, redactConfig, redactRelayResult, redactResource } from "./redact";
 import { keyArgumentLines, shortValue, type CallSummary } from "./summary";
+import { errorMessage } from "../../../../utils/errors";
 
 /**
  * Runs the tool calls Gloom Cloud relays from a remote assistant, in this app, and decides on its own
@@ -335,7 +336,7 @@ export class TerminalRelayEngine {
       if (!this.isLive(call)) return;
       const refusal = error instanceof RelayRefusal
         ? error
-        : new RelayRefusal("app_error", error instanceof Error ? error.message : String(error));
+        : new RelayRefusal("app_error", errorMessage(error));
       this.reply(call, { ok: false, error: { code: refusal.code, message: refusal.message } });
     } finally {
       finish();

@@ -34,6 +34,7 @@ import { listingTimeZone } from "../market-data/market/trading-sessions";
 import type { ChartSeriesSpec } from "./types";
 import { type LoadedPriceHistory, requestContext, instrumentLabel } from "./resolve-context";
 import { type DateBounds, DAY_MS, exclusiveEnd } from "./chart-bounds";
+import { errorMessage } from "../utils/errors";
 
 export interface PriceHistoryRequest {
   bounds: DateBounds;
@@ -507,7 +508,7 @@ export async function loadPriceHistory(
   } catch (error) {
     // The router's "No history provider available" when its source answered that it has no bars: say that.
     if (!coverageNotice && unservedOnly && isUnservedHistory(error)) throw new NoPriceHistoryError(instrumentLabel(source));
-    return fail(coverageNotice ?? notATickerText(error) ?? (error instanceof Error ? error.message : String(error)));
+    return fail(coverageNotice ?? notATickerText(error) ?? (errorMessage(error)));
   }
   const { points } = result;
   observeCoverage(result);

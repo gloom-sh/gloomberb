@@ -1,5 +1,5 @@
 import { MISSING_VALUE } from "../../../utils/format";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { DataTableView, PaneStatusBody, Prose, QueryBar, usePaneFooter, usePaneNoticeFooter, type DataTableColumn, type DataTableKeyEvent } from "../../../components";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
@@ -91,16 +91,12 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const { createPaneFromTemplate } = usePluginAppActions();
   const universe = useMemo(() => vcaUniverse(scope, symbolsText, collectionId, [...tickers.values()]), [scope, symbolsText, collectionId, tickers]);
   const key = universe.instruments.map(({ symbol, exchange }) => exchange ? `${symbol}:${exchange}` : symbol).join(",");
-  const controller = useRef<AbortController | null>(null);
   const [hv, setHv] = useState<Map<string, ScreenHv | null>>(new Map());
   // Symbols whose company moved: their rows have no HV and the footer says where each company went.
   const [moved, setMoved] = useState<Array<{ symbol: string; change: MovedTickerChange }>>([]);
-  const loader = useCallback(async () => {
-    controller.current?.abort();
-    const current = new AbortController();
-    controller.current = current;
+  const loader = useCallback(async (_force: boolean, signal: AbortSignal) => {
     const listings = scope === "custom" ? await resolveOptionScreenListings(universe.instruments, assetData) : universe.instruments;
-    current.signal.throwIfAborted();
+    signal.throwIfAborted();
     const refused: string[] = [];
     const covered = new Map(listings.flatMap((instrument) => {
       const { symbol, exchange } = instrument;
@@ -109,13 +105,13 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
       return note ? [] : [[symbol, instrument] as const];
     }));
     const instruments = [...covered.values()];
-    const payload = instruments.length ? await loadIvScreen(instruments.map(({ symbol }) => symbol), { signal: current.signal })
+    const payload = instruments.length ? await loadIvScreen(instruments.map(({ symbol }) => symbol), { signal })
       : { version: 1 as const, asOf: "", rows: [] };
-    current.signal.throwIfAborted();
+    signal.throwIfAborted();
     setHv(new Map());
     setMoved([]);
-    if (instruments.length) void loadScreenVolatilities(instruments, Promise.resolve(payload.rows), HV_WINDOW, { signal: current.signal,
-      onValue: (symbol, value) => { if (!current.signal.aborted) setHv((previous) => new Map(previous).set(symbol, value)); },
+    if (instruments.length) void loadScreenVolatilities(instruments, Promise.resolve(payload.rows), HV_WINDOW, { signal,
+      onValue: (symbol, value) => { if (!signal.aborted) setHv((previous) => new Map(previous).set(symbol, value)); },
       onFates: (fates) => {
         const changes = [...fates].flatMap(([symbol, fate]) => fate.moved ? [{ symbol, change: fate.moved }] : []);
         if (changes.length === 0) return;
@@ -132,7 +128,6 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
   const resource = useAsyncResource(access && universe.instruments.length ? loader : null, {
     savedCopy: access ? { key: ["iv-screen", access, key] } : null,
   });
-  useEffect(() => () => controller.current?.abort(), [loader]);
   useAutoRefresh(resource.updatedAt, resource.load);
   const [sort, setSort] = useState<{ columnId: SortId; direction: SortDirection }>({ columnId: "percentile", direction: "desc" });
   const rows = useMemo(() => {

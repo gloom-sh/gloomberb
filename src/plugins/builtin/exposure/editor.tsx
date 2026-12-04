@@ -5,6 +5,7 @@ import { Box, ScrollBox, type ScrollBoxRenderable } from "../../../ui";
 import { useDialogState } from "../../../ui/dialog";
 import type { ExposureScenario } from "../../../api-client/exposure";
 import { parseCustomScenario } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 export interface ExposureInputs { input: string; source: string; nav: string; cash: string; depth: number; scenario: ExposureScenario; }
 export function ExposureEditor({ initial, initialCustom, sources, focused, width, onSave, onCancel }: {
@@ -32,7 +33,7 @@ export function ExposureEditor({ initial, initialCustom, sources, focused, width
       if (!size.trim() && !custom.trim()) throw new Error("Enter a shock size.");
       if (draft.cash.trim() && (!Number.isFinite(Number(draft.cash)) || Math.abs(Number(draft.cash)) > 10)) throw new Error("Cash must be a NAV fraction between -10 and 10, for example 0.1.");
       onSave({ ...draft, scenario });
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setError(errorMessage(e)); }
   };
   const ring = useFieldRing({ ids, activeId: active, onActivate: setActive, enabled: focused && !dialogOpen, scope: "exposure-editor", scrollRef,
     actions: { source: () => sourceControl.current?.open(), kind: () => kindControl.current?.open(), depth: () => depthControl.current?.open(), save: submit, cancel: onCancel } });

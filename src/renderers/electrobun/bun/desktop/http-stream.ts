@@ -5,6 +5,7 @@ import type {
 } from "../../shared/protocol";
 import { encodeBase64, readRequestInit, toResponseHead } from "../../../../utils/http-proxy-response";
 import { reportCloudRequest, requireProxyableUrl } from "./http-fetch";
+import { errorMessage } from "../../../../utils/errors";
 
 interface DesktopHttpStreamRpc {
   send: {
@@ -161,7 +162,7 @@ export class DesktopHttpStreamBridge<Rpc extends DesktopHttpStreamRpc> {
       send({ done: true });
     } catch (error) {
       if (controller.signal.aborted) return;
-      send({ error: error instanceof Error ? error.message : String(error) });
+      send({ error: errorMessage(error) });
     } finally {
       if (this.streams.get(scopedId) === controller) this.streams.delete(scopedId);
       try {

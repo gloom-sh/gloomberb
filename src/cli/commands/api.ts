@@ -4,6 +4,7 @@ import { withCliServices } from "../context";
 import { parseJsonPayload, requireArg, takeOption } from "./command-utils";
 import { CLI_COMMAND_GROUPS } from "../help";
 import { renderSection, renderStats, renderTable } from "../../utils/cli-output";
+import { errorMessage } from "../../utils/errors";
 
 function splitOperationTarget(target: string): { capabilityId: string; operationId: string } {
   const separator = target.lastIndexOf(".");
@@ -20,7 +21,7 @@ function parseOperationTarget(target: string, ctx: Parameters<CliCommandDef["exe
   try {
     return splitOperationTarget(target);
   } catch (error) {
-    ctx.fail("Invalid capability operation target.", error instanceof Error ? error.message : String(error));
+    ctx.fail("Invalid capability operation target.", errorMessage(error));
   }
 }
 

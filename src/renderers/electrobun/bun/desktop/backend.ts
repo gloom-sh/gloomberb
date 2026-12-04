@@ -90,6 +90,7 @@ import {
 } from "./snapshot-commit";
 import { createDesktopWorkspace, type DesktopWorkspace } from "./workspace";
 import { handleDesktopWorkspaceRequest } from "./workspace/requests";
+import { errorMessage } from "../../../../utils/errors";
 
 export type DesktopRpc = ReturnType<typeof BrowserView.defineRPC<ElectrobunDesktopRpcSchema>>;
 
@@ -788,7 +789,7 @@ export class DesktopBackend {
     } catch (error) {
       return remoteFailure(
         "remote_forward_error",
-        error instanceof Error ? error.message : String(error),
+        errorMessage(error),
       );
     }
   }

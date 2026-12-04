@@ -7,6 +7,7 @@ import type { DesktopWindowBridge } from "../../types/desktop-window";
 import { isDialogOpen } from "../../ui/dialog-stack";
 import type { RendererHost } from "../../ui/host";
 import { recordFunctionOpen } from "../../telemetry/usage-counts";
+import { errorMessage } from "../../utils/errors";
 
 const OPENS_OVER_DIALOGS = new Set<string>(["open-command-bar", "open-plugin-workflow", "open-builtin-workflow"]);
 
@@ -44,7 +45,7 @@ export function useDesktopApplicationMenuRuntime({
           break;
         case "open-url":
           void rendererHost.openExternal(command.url).catch((error) => {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorMessage(error);
             pluginRegistry.notify({ body: `Failed to open link: ${message}`, type: "error" });
           });
           break;

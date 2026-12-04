@@ -6,6 +6,7 @@ import {
   CONFIG_SAVE_DEBOUNCE_MS,
   createPersistScheduler,
 } from "./persist-scheduler";
+import { errorMessage } from "../utils/errors";
 
 const log = debugLog.createLogger("persist");
 
@@ -19,7 +20,7 @@ const configSaveScheduler = createPersistScheduler<ConfigSource>({
   delayMs: CONFIG_SAVE_DEBOUNCE_MS,
   save: (source) => measurePerfAsync("persist.config.save", () => saveConfig(resolveConfig(source))),
   onError: (error) => {
-    log.warn("config.save.failed", { error: error instanceof Error ? error.message : String(error) });
+    log.warn("config.save.failed", { error: errorMessage(error) });
   },
 });
 

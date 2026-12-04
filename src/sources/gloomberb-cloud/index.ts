@@ -101,6 +101,7 @@ import { settleWithin } from "../../utils/async-deadline";
 import { cloudSearchBatch, cloudSplitHistoryBatch, cloudTickerChangesBatch } from "./batched-lookups";
 import { cappedAnswerStart, firstBarDate, reachesWindowStart, withOlderBars } from "./dated-chunks";
 import { chunked, mapWithConcurrency } from "../../utils/concurrency";
+import { errorMessage } from "../../utils/errors";
 
 const providerId = GLOOMBERB_CLOUD_PROVIDER_ID;
 /** Listings in one quote batch request: the most the service reads in a signed-out batch. */
@@ -216,7 +217,7 @@ function withCleanNames<T extends { name: string }>(rows: T[]): T[] {
 }
 
 function isCloudProviderMiss(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   return CLOUD_PROVIDER_MISS_PATTERNS.some((pattern) => pattern.test(message));
 }
 

@@ -22,6 +22,7 @@ import { appendCatalogSuggestion } from "./presets";
 import type { SeriesCatalogInstrument, SeriesCatalogSuggestion } from "./series-catalog";
 import { useSeriesCatalogSuggestions } from "./use-series-catalog";
 import { clampIndex } from "../../../utils/math";
+import { errorMessage } from "../../../utils/errors";
 
 const RETRY_SEARCH_ID = "\u0000retry-search";
 const MAX_VISIBLE_SUGGESTIONS = 4;
@@ -270,7 +271,7 @@ export function ChartSeriesQuickAdd({
     try {
       next = appendCatalogSuggestion(spec, suggestion).spec;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
       return;
     }
     commitLockRef.current = true;

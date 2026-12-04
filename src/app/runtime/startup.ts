@@ -38,6 +38,7 @@ import {
 import { debugLog } from "../../utils/debug-log";
 import { markStartupComplete, startMainThreadStallMonitor } from "../../utils/main-thread-stall";
 import { measurePerfAsync } from "../../utils/perf-marks";
+import { errorMessage } from "../../utils/errors";
 
 const appLog = debugLog.createLogger("app");
 
@@ -136,7 +137,7 @@ export function useAppStartupRuntime({
             pluginRegistry.brokers,
           );
         } catch (error) {
-          appLog.error("Failed to load persisted broker accounts", { error: error instanceof Error ? error.message : String(error) });
+          appLog.error("Failed to load persisted broker accounts", { error: errorMessage(error) });
           pluginRegistry.notify({
             body: "Failed to load saved broker account data. Check local storage permissions.",
             type: "error",

@@ -10,6 +10,7 @@ import {
 import { isPendingAuction, mergeAuctionSources } from "./model";
 import { DIRECT_LOOKBACK_DAYS, fetchDirectAuctions } from "./treasury-direct";
 import type { TreasuryAuction } from "./types";
+import { errorMessage } from "../../../utils/errors";
 
 const CACHE_KIND = "treasury-auctions";
 const CACHE_SOURCE = "treasury-fiscal-data";
@@ -116,7 +117,7 @@ async function answer(read: Promise<PluginCacheResult<TreasuryAuction[]>>): Prom
   }
 }
 
-const failureMessage = (failed: unknown) => failed instanceof Error ? failed.message : String(failed);
+const failureMessage = (failed: unknown) => errorMessage(failed);
 
 function directCoversHistory(direct: PluginCacheResult<TreasuryAuction[]> | null, lookup: DirectLookup | null, from: string): boolean {
   if (!direct || !lookup?.coversWindow || direct.stale || auctionWindowQuery(lookup.days, direct.fetchedAt).from > from) return false;

@@ -1,5 +1,6 @@
 import { createPluginCache, type PluginCacheResult } from "../../../data/plugin-cache";
 import type { PluginPersistence } from "../../../types/plugin";
+import { errorMessage } from "../../../utils/errors";
 
 export interface DatedObservation {
   date: string;
@@ -94,7 +95,7 @@ export function createSeriesCache(kind: string, staleMs: number): SeriesCache {
         // A fresh-cache read after a failed forced refresh is not a recovery.
         if (owner === generation && requests.get(key) === request) {
           const previous = cache.get(key, { allowExpired: true });
-          if (previous) failures.set(key, error instanceof Error ? error.message : String(error));
+          if (previous) failures.set(key, errorMessage(error));
         }
         throw error;
       } finally {

@@ -4,6 +4,7 @@ import { readCalendarDate } from "../../../utils/calendar-date";
 import { httpFetch } from "../../../utils/http-transport";
 import { numericOrNull, scalarTextOrNull } from "../../../utils/guards";
 import { cashLineLabel, type CashAccount, type DebtDay, type OperatingCash, type TgaClose } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 const CASH_URL = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/dts/operating_cash_balance?sort=-record_date&page[size]=40";
 // One line of the statement, every day since it took its present form in 2022: about a thousand closes.
@@ -161,7 +162,7 @@ export async function fetchTreasuryDaily(
     readDebt(signal, timeoutMs),
     history ? readTga(signal, timeoutMs).then(
       (closes) => ({ closes }),
-      (error: unknown) => ({ closes: [] as TgaClose[], error: error instanceof Error ? error.message : String(error) }),
+      (error: unknown) => ({ closes: [] as TgaClose[], error: errorMessage(error) }),
     ) : { closes: [] as TgaClose[] },
   ]).catch((error: unknown) => {
     if (error === signal?.reason && signal?.aborted) throw error;

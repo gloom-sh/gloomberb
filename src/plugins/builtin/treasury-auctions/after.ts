@@ -7,6 +7,7 @@ import {
   AUCTION_HISTORY_WINDOWS, auctionBenchmark, dealerPct, indirectPct, isPendingAuction, nextAuctionHistoryWindow, publishesMedian, stopOutVsAvgBp,
 } from "./model";
 import type { TreasuryAuction } from "./types";
+import { errorMessage } from "../../../utils/errors";
 
 /**
  * The after view (docs/research-data.md, Treasury auctions): how an auction ranked against its tenor's
@@ -260,7 +261,7 @@ export async function loadAuctionCurves(
       const history = await readCurve(curve, tenor, from, read);
       curves.set(key, history.points);
     } catch (error) {
-      errors.push(`${cmtLabel({ curve, tenor })} Treasury yields unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(`${cmtLabel({ curve, tenor })} Treasury yields unavailable: ${errorMessage(error)}`);
     }
   }));
   return { curves, errors };

@@ -6,6 +6,7 @@ import { useAppSelector } from "../../../../state/app/context";
 import { useAssetData } from "../../../runtime";
 import type { RelationshipRange } from "./model";
 import { loadCorrelationHistory } from "../history";
+import { errorMessage } from "../../../../utils/errors";
 
 function discardUnavailableHistory(error: unknown) {
   return error instanceof ApiRequestError && [401, 402, 403, 404, 410].includes(error.status ?? 0);
@@ -36,7 +37,7 @@ export function useRelationshipHistories(pair: [string, string] | null, range: R
     if (failure?.status === "rejected") {
       const symbol = index === 0 ? leftSymbol : rightSymbol;
       const error = failure.reason;
-      const message = `${symbol}: ${error instanceof Error ? error.message : String(error)}`;
+      const message = `${symbol}: ${errorMessage(error)}`;
       throw error instanceof ApiRequestError ? new ApiRequestError(message, error.status, error.retryAfterMs) : new Error(message);
     }
     return results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);

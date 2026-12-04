@@ -23,6 +23,7 @@ import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import { isRecord } from "../../utils/guards";
 import { labelWithUnit, rowAndColumnUnits } from "../../utils/display-number";
 import { isPriceHistoryLocked, PERPETUAL_HISTORY_LOCKED } from "../../sources/provider-errors";
+import { errorMessage } from "../../utils/errors";
 
 const DOM_REPORT_WIDTH = 1280;
 const DOM_REPORT_HEIGHT = 720;
@@ -644,7 +645,7 @@ function failedDomReport(
     return emptyDomReport(resolved, { symbols: collectShotSymbols(resolved, rawArg), unavailableSymbols: [],
       reason: PERPETUAL_HISTORY_LOCKED, textLines: [PERPETUAL_HISTORY_LOCKED], locked: "pro" });
   }
-  const message = (error instanceof Error ? error.message : String(error))
+  const message = (errorMessage(error))
     .split("\n")[0]!
     .replace(/^Error:\s*/, "")
     .trim();

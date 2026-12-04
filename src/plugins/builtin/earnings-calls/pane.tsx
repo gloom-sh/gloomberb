@@ -59,6 +59,7 @@ import { findCallForQuarter, findInLines, MIN_FIND_LENGTH, originalIsMachineTran
 import { READER_TABS, TranscriptView, type ReaderTab, type TranscriptPlayback } from "./transcript-view";
 import { PLAYBACK_RATES, SEEK_STEP_SECONDS, useCallPlayback } from "./use-call-playback";
 import { callAway, callCountdown, callStartText, isUpcomingCall, nextCall } from "./upcoming";
+import { errorMessage } from "../../../utils/errors";
 
 export const EARNINGS_CALLS_PANE_ID = "earnings-calls";
 
@@ -367,7 +368,7 @@ function CallsListView({
           setNextOffset(0);
           setListSavedAt(null);
           setListError({
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage(error),
             status: statusOf(error),
           });
           setListStatus("error");
@@ -397,7 +398,7 @@ function CallsListView({
         setHasMore(false);
         setLoadingMore(false);
         setListError({
-          message: error instanceof Error ? error.message : String(error),
+          message: errorMessage(error),
           status: statusOf(error),
         });
       });
@@ -509,7 +510,7 @@ function CallsListView({
             fetchedAt: retainRows && current?.ticker === lookupTicker ? current.fetchedAt : undefined,
             stale: retainRows && current?.ticker === lookupTicker && current.calls.length > 0,
             savedAt: retainRows && current?.ticker === lookupTicker ? current.savedAt : undefined,
-            refreshError: error instanceof Error ? error.message : String(error),
+            refreshError: errorMessage(error),
             refreshRequest,
           }));
         });
@@ -690,7 +691,7 @@ function CallsListView({
           setTranscript(null);
           setProducing(false);
           setTranscriptError({
-            message: error instanceof Error ? error.message : String(error),
+            message: errorMessage(error),
             status: statusOf(error),
           });
         })

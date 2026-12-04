@@ -34,6 +34,7 @@ import { listingFields, misplacedSymbolList, refuseDryRun, takeCollectionName } 
 import { addOneSymbol, addSymbols, allowanceNotice, FILE_OPTION, listAddLookups, lookupsStillWaiting, printSymbolRows, progressNotice, removeSymbols, requireSymbolList, retryNotice, shellWord, SYMBOL_LIST_HELP } from "./bulk-symbols";
 import { readNameEntries } from "../../../../cli/name-entries";
 import { CLI_COMMAND_GROUPS } from "../../../../cli/help";
+import { errorMessage } from "../../../../utils/errors";
 
 const ADD_USAGE = "Usage: gloom watchlist add <watchlist> <symbols...> [--file <path>] [--group <name>]";
 const REMOVE_USAGE = "Usage: gloom watchlist remove <watchlist> <symbols...> [--file <path>]";
@@ -127,7 +128,7 @@ function requireGroupName(watchlist: Watchlist, group: string | undefined, usage
   try {
     return parseWatchlistGroupName(group);
   } catch (error) {
-    return ctx.fail(error instanceof Error ? error.message : String(error), usage);
+    return ctx.fail(errorMessage(error), usage);
   }
 }
 
@@ -219,7 +220,7 @@ async function requireListedKeys(
     try {
       listings = savedListingCandidates(input, exchange, { ownExchangeWins: true });
     } catch (error) {
-      return ctx.fail(error instanceof Error ? error.message : String(error), usage);
+      return ctx.fail(errorMessage(error), usage);
     }
     const saved = listings[0]!.symbol ? await loadSavedListingOf(store, listings, held) : null;
     if (saved && held(saved.ticker)) keys.push(saved.ticker.metadata.ticker);

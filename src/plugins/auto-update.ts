@@ -5,6 +5,7 @@ import { findAbsorbedPlugin } from "./absorbed";
 import { applicationPluginMeta } from "./builtin/builtin-plugin-meta";
 import { hasUpdate, type RegistryPlugin } from "./marketplace/model";
 import type { PluginOperationResult, PluginPin } from "./marketplace/store";
+import { errorMessage } from "../utils/errors";
 
 /** Keeps official plugins current without their users having to. */
 
@@ -231,7 +232,7 @@ function createPluginAutoUpdateScheduler(schedule: PluginAutoUpdateSchedule): { 
         if (due && result.checked) schedule.writeState({ checkedAt: now, hostVersion });
         if (result.updated.length > 0) await schedule.onUpdated(result.updated);
       } catch (error) {
-        schedule.log(`The plugin update check failed: ${error instanceof Error ? error.message : String(error)}`);
+        schedule.log(`The plugin update check failed: ${errorMessage(error)}`);
       } finally {
         running = false;
       }

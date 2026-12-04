@@ -15,6 +15,7 @@ import { scheduleDesktopRelaunch } from "./desktop/relaunch";
 import { settleInstallerFolder } from "./desktop/installer-folder";
 import { ensureInstallRecords } from "./desktop/install-records";
 import { runWebviewScriptsOffThread } from "./window/webview-script-thread";
+import { errorMessage } from "../../../utils/errors";
 
 console.log = (...args) => console.error(...args);
 console.info = (...args) => console.error(...args);
@@ -39,7 +40,7 @@ void settleInstallerFolder({
   homeDir: homedir(),
   localAppData: process.env.LOCALAPPDATA,
 }).catch((error: unknown) => {
-  console.error("[desktop] could not retire the installer's folder", error instanceof Error ? error.message : String(error));
+  console.error("[desktop] could not retire the installer's folder", errorMessage(error));
 });
 
 // An install from before the rename runs from Gloomberb.app, where its updater put this build.
@@ -49,7 +50,7 @@ const appRename = await renameLegacyMacApp({
   homeDir: homedir(),
   pathEnv: process.env.PATH ?? "",
 }).catch((error: unknown) => {
-  console.error("[desktop] could not give the app its new name", error instanceof Error ? error.message : String(error));
+  console.error("[desktop] could not give the app its new name", errorMessage(error));
   return null;
 });
 if (appRename?.kind === "renamed") {

@@ -2,6 +2,7 @@ import { httpFetch } from "../../utils/http-transport";
 import { createThrottledFetch } from "../../utils/throttled-fetch";
 import { isOfficialPluginRepo } from "../auto-update";
 import type { RegistryFeed, RegistryPlugin } from "./model";
+import { errorMessage } from "../../utils/errors";
 
 /** Exported so the hosted build's CSP can be checked against it. */
 export const REGISTRY_ORIGIN = "https://plugins.gloom.sh";
@@ -64,7 +65,7 @@ export async function loadRegistry(options: { force?: boolean } = {}): Promise<F
     cache = { plugins, fetchedAt: Date.now() };
     return { plugins, fetchedAt: cache.fetchedAt, stale: false, error: null };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorMessage(error);
     // A stale catalog is far more useful than an empty pane, and the footer
     // says which one the user is looking at.
     if (cache) return { plugins: cache.plugins, fetchedAt: cache.fetchedAt, stale: true, error: message };

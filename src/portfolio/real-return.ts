@@ -1,5 +1,6 @@
 import type { CloudFredObservationPayload, CloudFredSeriesPayload } from "../api-client/types/econ";
 import type { PriceWindow } from "../utils/price-window";
+import { errorMessage } from "../utils/errors";
 
 /**
  * A book's return after its currency's consumer prices (`portfolio show
@@ -167,6 +168,6 @@ export async function loadPeriodInflation(
     return periodInflation(source, payload.observations, window, yearly?.observations)
       ?? { error: `${source.label} does not cover ${window.from} to ${window.to}.` };
   } catch (error) {
-    return { error: `${source.label} could not be read: ${error instanceof Error ? error.message : String(error)}` };
+    return { error: `${source.label} could not be read: ${errorMessage(error)}` };
   }
 }

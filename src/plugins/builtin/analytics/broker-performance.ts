@@ -5,6 +5,7 @@ import type { AppConfig, BrokerInstanceConfig } from "../../../types/config";
 import type { BrokerPortfolioPerformance } from "../../../types/trading";
 import type { Portfolio } from "../../../types/ticker";
 import { usePluginBrokerActions } from "../../runtime";
+import { errorMessage } from "../../../utils/errors";
 
 export interface BrokerPerformanceState {
   loading: boolean;
@@ -121,7 +122,7 @@ export function useBrokerPortfolioPerformance(
         }
         if (performance && performance.points.length > 0) return performance;
       } catch (error) {
-        lastError = error instanceof Error ? error.message : String(error);
+        lastError = errorMessage(error);
       }
     }
     throw new Error(lastError ?? "No account history returned");

@@ -114,6 +114,7 @@ import {
 import { fredProvenance, fredUpdateTime, notOnFredSource } from "../../sources/gloomberb-cloud/fred-attribution";
 import { followsUsBondMarket, usBondMarketClosedNote } from "../../market-data/us-bond-market";
 import { commandWord } from "../../utils/shell-word";
+import { errorMessage } from "../../utils/errors";
 
 /** The Actual of a release its publisher could not compute; the notes say why. */
 const NOT_PUBLISHED_TEXT = "not published";
@@ -195,7 +196,7 @@ function moverMinFloat(value: string | undefined, ctx: Parameters<CliCommandDef[
   try {
     return minFloatShares(normalizeMinFloat(value));
   } catch (error) {
-    ctx.fail(error instanceof Error ? error.message : String(error));
+    ctx.fail(errorMessage(error));
   }
 }
 

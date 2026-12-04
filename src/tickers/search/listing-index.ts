@@ -1,6 +1,7 @@
 import type { AppPluginStateStorePort } from "../../core/app-service-ports";
 import type { InstrumentSearchResult } from "../../types/instrument";
 import { parsePublicTickerKey } from "../../utils/exchanges";
+import { createListenerSet } from "../../utils/listeners";
 import { logFailure } from "../../utils/log-failure";
 import { buildTickerSearchCandidates } from "./index";
 import { classifyInstrumentKind, getIssuerGroupKey, normalizeTickerSymbol } from "./ranking";
@@ -96,7 +97,7 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let version = 0;
 /** Bumped by a reset, so a load still on its way from before it installs nothing. */
 let generation = 0;
-const listeners = new Set<() => void>();
+const listeners = createListenerSet();
 
 /** The key a symbol and every spelling of it is kept under: BRK.B, BRK-B and BRK B, NOVO.B and NOVO-B, SAP:XETR and SAP. */
 export function listingIndexKey(symbol: string): string {
@@ -234,7 +235,7 @@ export function directoryRows(symbol: string, answer: readonly InstrumentSearchR
 
 function changed(): void {
   version += 1;
-  for (const listener of listeners) listener();
+  listeners.notify();
 }
 
 /** Installs the shipped listings, grouped by symbol in the order given. */
@@ -511,12 +512,7 @@ export function attachListingIndex(options: {
   };
 }
 
-export function subscribeListingIndex(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
+export const subscribeListingIndex = listeners.subscribe;
 
 /** Changes when listings arrive that the bar may already be waiting on: the shipped ones, and those kept on this device. */
 export function getListingIndexVersion(): number {

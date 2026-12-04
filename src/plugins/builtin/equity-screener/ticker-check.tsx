@@ -1,5 +1,5 @@
 import { MISSING_VALUE } from "../../../utils/format";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Box } from "../../../ui";
 import {
   DataTableView,
@@ -44,14 +44,9 @@ export function ScreenTickerCheck({
   const [draft, setDraft] = useState("");
   const [ticker, setTicker] = useState<string | null>(null);
   const search = useQueryBarSearch();
-  const controller = useRef<AbortController | null>(null);
-  const loader = useCallback(async () => {
-    controller.current?.abort();
-    const request = new AbortController();
-    controller.current = request;
-    return fetcher(definition, ticker!, snapshotId, request.signal);
-  }, [definition, fetcher, snapshotId, ticker]);
-  useEffect(() => () => controller.current?.abort(), [loader]);
+  const loader = useCallback((_force: boolean, signal: AbortSignal) => (
+    fetcher(definition, ticker!, snapshotId, signal)
+  ), [definition, fetcher, snapshotId, ticker]);
   useEffect(() => { search.focus(); }, [search.focus]);
   const resource = usePaneResource(ticker ? loader : null, {
     focused,

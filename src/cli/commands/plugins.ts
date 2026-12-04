@@ -43,6 +43,7 @@ import type { CliCommandContext } from "../../types/plugin";
 import { fail } from "../errors";
 import { windowTextRows } from "../row-window";
 import { VERSION } from "../../version";
+import { errorMessage } from "../../utils/errors";
 
 /** The `plugins`, `update` and `plugin doctor` commands. */
 
@@ -116,7 +117,7 @@ export async function updatePlugins(name?: string) {
     try {
       await updatePlugin(dir, { pin: listing?.pin ?? undefined });
     } catch (error) {
-      console.error(cliStyles.danger(`Failed to update ${dir}: ${error instanceof Error ? error.message : String(error)}`));
+      console.error(cliStyles.danger(`Failed to update ${dir}: ${errorMessage(error)}`));
     }
   }
 }
@@ -289,7 +290,7 @@ async function doctorPlugin(nameOrPath: string): Promise<PluginDoctorReport> {
     report.version = plugin.version ?? null;
     add("export", "ok", `${plugin.name} v${plugin.version ?? "0.0.0"}`);
   } catch (error) {
-    add("export", "fail", `Import failed: ${explainPluginLoadError(error instanceof Error ? error.message : String(error))}`);
+    add("export", "fail", `Import failed: ${explainPluginLoadError(errorMessage(error))}`);
     return report;
   }
 
@@ -323,7 +324,7 @@ async function doctorPlugin(nameOrPath: string): Promise<PluginDoctorReport> {
       add("browser-build", "ok", `${basename(browserEntry ?? entryFile)} compiles for the desktop view (${size}KB)`);
       await removeFolder(outDir);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       add("browser-build", "fail", `Desktop build failed: ${message.split("\n")[0]}. Ship an index.browser.ts without node:* imports, or set targets to ["cli", "tui"].`);
     }
   } else {

@@ -14,6 +14,7 @@ import { checkPluginCompatibility, readPluginManifest } from "./compat";
 import { installedPeerPlugins } from "./host-link";
 import { getPluginCacheDir, getPluginsDir, pluginsMissingHostExports, readPluginCommit } from "./loader";
 import { bunCommand } from "./dependencies";
+import { errorMessage } from "../utils/errors";
 
 /** Automatic plugin updates for a process that can run git and bun: the terminal, and the desktop's Bun side. */
 
@@ -87,7 +88,7 @@ function writeState(state: PluginAutoUpdateState): void {
     mkdirSync(getPluginCacheDir(), { recursive: true });
     writeFileSync(stateFile(), JSON.stringify(state));
   } catch (error) {
-    log.warn(`Could not record the plugin update check: ${error instanceof Error ? error.message : String(error)}`);
+    log.warn(`Could not record the plugin update check: ${errorMessage(error)}`);
   }
 }
 

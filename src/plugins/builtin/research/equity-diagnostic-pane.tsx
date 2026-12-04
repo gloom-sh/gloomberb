@@ -22,6 +22,7 @@ import { ProWall, SignInWall, useCloudPlanAction, useCloudUpgradeAction } from "
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { useBoundTicker } from "../shared/ticker-request";
+import { errorMessage } from "../../../utils/errors";
 
 const FOOTER_ID = "equity-diagnostic";
 /** Width of the "Observed"/"Reading" label column before the layout stacks. */
@@ -44,7 +45,7 @@ interface DiagnosticFailure {
 function toFailure(error: unknown): DiagnosticFailure {
   return {
     status: error instanceof ApiRequestError ? error.status : undefined,
-    message: error instanceof Error ? error.message : String(error),
+    message: errorMessage(error),
   };
 }
 

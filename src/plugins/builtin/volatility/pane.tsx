@@ -1,5 +1,5 @@
 import { formatDay } from "../../../components/ui/day-cell";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ChartTableHeader, CurveSurface, curveGhostColors, DataTableView, formatPercentAxis, PaneStatusBody, useChartTableSelection,
   usePaneFooter, usePaneNoticeFooter, usePaneTabs, type DataTableColumn, type StatItem } from "../../../components";
 import { curveStrip, curveSurfaceMinRows } from "../../../components/chart/curve";
@@ -75,17 +75,12 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedIndexId", "vix");
   const [sort, setSort] = useState<SortPreference<string>>({ columnId: null, direction: "asc" });
   const [partial, setPartial] = useState<VolatilityLoadResult | null>(null);
-  const controller = useRef<AbortController | null>(null);
-  const request = useCallback(async (force: boolean) => {
-    controller.current?.abort();
-    const abort = new AbortController();
-    controller.current = abort;
-    return loadVolatilityData(force, undefined, { signal: abort.signal, onSnapshot: (snapshot) => {
-      if (!abort.signal.aborted) setPartial(snapshot);
-    } });
-  }, []);
+  const request = useCallback(async (force: boolean, signal: AbortSignal) => (
+    loadVolatilityData(force, undefined, { signal, onSnapshot: (snapshot) => {
+      if (!signal.aborted) setPartial(snapshot);
+    } })
+  ), []);
   const resource = usePaneResource(request, { focused, initialData: getCachedVolatilityData, refreshKey: { skipWhileLoading: true } });
-  useEffect(() => () => controller.current?.abort(), []);
   const loaded = partial ?? resource.data;
   // Index levels stream through the shared quote layer for the tab on screen;
   // the history tab ends on the same VIX and VIX 3M levels as the curve.

@@ -4,6 +4,7 @@ import type { AudioPlaybackState, AudioPlayerHandle } from "../../../ui/host";
 import { usePluginPaneState } from "../../runtime";
 import { callAudioExpired, loadCallAudio } from "./data";
 import { lineAt, transcriptLineStarts, type TranscriptLine } from "./model";
+import { errorMessage } from "../../../utils/errors";
 
 export const PLAYBACK_RATES = [1, 1.5, 2] as const;
 /** The arrows move playback this far. */
@@ -98,7 +99,7 @@ export function useCallPlayback({
       .catch((cause: unknown) => {
         if (cancelled) return;
         setStatus("error");
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(errorMessage(cause));
       })
       .finally(() => {
         if (!cancelled) renewing.current = false;

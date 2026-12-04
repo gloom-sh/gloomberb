@@ -44,6 +44,7 @@ import {
 } from "./client";
 import { usBondMarketClosedNote } from "../../../market-data/us-bond-market";
 import { RemoteUiShownScope } from "../../../remote/semantic-tree";
+import { errorMessage } from "../../../utils/errors";
 
 type GcTab = "curve" | "world" | "swaps";
 const TABS = [{ label: "Curve", value: "curve" }, { label: "World", value: "world" }, { label: "Swaps", value: "swaps" }];
@@ -245,7 +246,7 @@ function CurveTab({ curve, onCurveChange, focused, width, height }: {
       dateField.leave();
       if (nextDate === requestedDate) load();
     } catch (failure) {
-      setFieldError(failure instanceof Error ? failure.message : String(failure));
+      setFieldError(errorMessage(failure));
     }
   };
   const selectCompare = (value: string) => {
@@ -257,7 +258,7 @@ function CurveTab({ curve, onCurveChange, focused, width, height }: {
       compareField.leave();
       if (next && next === compareInput) compareResource.load();
     } catch (failure) {
-      setFieldError(failure instanceof Error ? failure.message : String(failure));
+      setFieldError(errorMessage(failure));
     }
   };
 
@@ -470,7 +471,7 @@ function WorldTab({ onOpen, focused, width, height }: {
       dateField.leave();
       if (nextDate === requestedDate) load();
     } catch (failure) {
-      setFieldError(failure instanceof Error ? failure.message : String(failure));
+      setFieldError(errorMessage(failure));
     }
   };
   const missing = data ? worldMissingNote(data, requestedDate) : null;

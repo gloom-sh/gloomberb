@@ -1,3 +1,4 @@
+import { createListenerSet } from "../../../../utils/listeners";
 import {
   ASKGTransportError,
   type ASKGConversationDetail,
@@ -152,7 +153,7 @@ function errorState(error: unknown): ASKGErrorState {
  */
 export class ASKGSessionController {
   private state: ASKGConversationState = EMPTY_ASKG_CONVERSATION;
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = createListenerSet();
   private session: ASKGSessionStartResponse | null = null;
   private sessionRequest: Promise<ASKGSessionStartResponse> | null = null;
   private manifest: ASKGControllerManifest | null = null;
@@ -184,17 +185,14 @@ export class ASKGSessionController {
   }
 
   subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return this.listeners.subscribe(listener);
   }
 
   private dispatch(action: ASKGAction): void {
     const next = askgReducer(this.state, action);
     if (next === this.state) return;
     this.state = next;
-    for (const listener of this.listeners) listener();
+    this.listeners.notify();
   }
 
   private async ensureSession(signal: AbortSignal): Promise<ASKGSessionStartResponse> {

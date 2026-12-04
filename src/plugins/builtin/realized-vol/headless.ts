@@ -15,6 +15,7 @@ import type { HeadlessBundleSection } from "../../../types/headless";
 import type { Quote } from "../../../types/financials";
 import { logFailure } from "../../../utils/log-failure";
 import { isFormingBar } from "../shared/forming-bars";
+import { errorMessage } from "../../../utils/errors";
 
 const percent = (value: number | null | undefined) => value == null ? MISSING_VALUE : `${(value * 100).toFixed(2)}%`;
 
@@ -101,7 +102,7 @@ export function realizedVolHeadless(initialView: "graph" | "cone"): HeadlessPane
             createSurfaceDependencies(ctx.marketData, ctx.apiClient));
         } catch (error) {
           ctx.signal.throwIfAborted();
-          return { reference: null, warnings: [], error: `Current ATM IV: ${error instanceof Error ? error.message : String(error)}` };
+          return { reference: null, warnings: [], error: `Current ATM IV: ${errorMessage(error)}` };
         }
       };
       const fxProxy = async (): Promise<FxVolProxy | null> => !args.options.showIv || !fx ? null

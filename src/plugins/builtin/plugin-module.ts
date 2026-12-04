@@ -7,6 +7,7 @@ import type {
 } from "../../types/plugin";
 import { pluginContextInNamespace } from "../registry/plugin-state";
 import { withPluginStateNamespace } from "../runtime/context";
+import { errorMessage } from "../../utils/errors";
 
 /** Any disk-backed plugin cache that attaches in `setup` and clears in `dispose`. */
 interface AttachableCache {
@@ -190,7 +191,7 @@ export function composeBuiltinPlugin(options: CompositePluginOptions): GloomPlug
           if (pending) await pending;
         } catch (error) {
           // Logged as the plugin, so the failure counts toward its health.
-          ctx.log.error("Module setup failed", { error: error instanceof Error ? error.message : String(error) });
+          ctx.log.error("Module setup failed", { error: errorMessage(error) });
         }
       }
     },
