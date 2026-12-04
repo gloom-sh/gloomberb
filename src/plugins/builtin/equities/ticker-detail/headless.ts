@@ -458,13 +458,15 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     if (!field || !statement) return null;
     return filedFigureSource(statement, field, financialColumnMonths(statement, financialColumnPeriod(statement, requestedPeriod, annualDates)));
   };
-  const rows = table?.rows.map((row) => {
-    const figure = statementFigure(row);
+  const isSectionHeading = (row: { kind: string; summaryKey?: unknown }) => row.kind === "group" && !row.summaryKey;
+  const allRows = table?.rows.map((row) => {
+    const heading = isSectionHeading(row);
+    const figure = heading ? undefined : statementFigure(row);
     const field = row.key ?? row.summaryKey;
     return {
       id: row.id, kind: row.kind, metric: allReceipts ? receiptShareCountLabel(row) : row.unitLabel, label: row.label,
       // What the figures are in, which exports name in `currency_or_unit`, and the newest period they run to.
-      figure, divisor: row.divisor, unit: figureUnit(figure, statementCurrency ?? null, row.divisor, allReceipts ? "ADRs" : "shares"), periodEnd: asOf,
+      figure, divisor: row.divisor, unit: figure ? figureUnit(figure, statementCurrency ?? null, row.divisor, allReceipts ? "ADRs" : "shares") : null, periodEnd: asOf,
       cells: row.cells.map((cell, index) => {
         const source = sourceOf(field, index);
         if (source && dates[index]) {
@@ -483,6 +485,8 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
         ? [[`growth:${dates[index].date}`, typeof cell.growth === "number" ? cell.growth * 100 : cell.growthText.trim() || null]] : [])),
     };
   }) ?? [];
+  // Section dividers (`Margins`, `Per Share`) organize the text table but carry no figures, so exports omit them.
+  const rows = allRows.filter((_, index) => !isSectionHeading(table!.rows[index]!));
   const columns: HeadlessPaneColumn[] = [
     { key: "metric", header: "Metric" },
     ...dates.map(({ date, label }, index) => financialPeriodColumn(date, label, index, true)),
@@ -516,7 +520,7 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
     ...(shareBasisNotice ? [shareBasisNotice] : []), ...(tradingBasisNotice ? [tradingBasisNotice] : []),
     ...(financials.filedStatementsPending ? [FILED_STATEMENTS_PENDING_NOTE] : [])] : [];
   return {
-    rows, columns: [...columns, ...growthColumns], textColumns: columns, unavailableSymbols: rows.length ? [] : [symbol],
+    rows, textRows: allRows, columns: [...columns, ...growthColumns], textColumns: columns, unavailableSymbols: rows.length ? [] : [symbol],
     ...(missing ? { errors: [missing] } : {}),
     // Another source's rows stood in for the filed ones: a repeat can differ, so the report is not the whole answer.
     ...(rows.length && financials.filedStatementsPending ? { complete: false, incompleteDetail: "filed statements not read yet" } : {}),

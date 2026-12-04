@@ -301,7 +301,10 @@ export function mergePlainRootTickerResults(
   const live = instruments.filter((item) => isExact(item) && !item.stoppedTrading);
   const exact = live.length > 0 || commandNamed ? live : instruments.filter(isExact);
   // `AAPL GY` names a listing search does not have, `700.HK` nearly names one: the row it was read from is offered.
-  const meant = reading && exact.length === 0 ? instruments.find((item) => reading.meant(item) && !item.stoppedTrading) : undefined;
+  const meant = reading && exact.length === 0
+    ? instruments.find((item) => reading.meant(item) && !item.stoppedTrading)
+      ?? candidates.find((item) => reading.meant(item) && !item.stoppedTrading)
+    : undefined;
   const rest = instruments.filter((item) => !exact.includes(item) && item !== meant);
   return [
     ...exact.map((item) => ({ ...item, category: "Exact Match" })),

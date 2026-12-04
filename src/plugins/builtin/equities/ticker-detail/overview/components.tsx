@@ -293,9 +293,9 @@ export function QuoteBook({ quote, assetCategory, width, desktopWidth }: {
  * capped at FUNDAMENTALS_MAX_COLUMN_WIDTH so a wide pane gets more of them
  * instead of pushing each value half a pane away from its label.
  */
-function fundamentalsGridColumns(width: number): number {
+function fundamentalsGridColumns(width: number, columnGap = STAT_COLUMN_GAP): number {
   if (width < 58) return 1;
-  return Math.max(2, Math.min(4, Math.ceil((width + STAT_COLUMN_GAP) / (FUNDAMENTALS_MAX_COLUMN_WIDTH + STAT_COLUMN_GAP))));
+  return Math.max(2, Math.min(4, Math.ceil((width + columnGap) / (FUNDAMENTALS_MAX_COLUMN_WIDTH + columnGap))));
 }
 
 function gridLabelWidth(colWidth: number): number {
@@ -381,9 +381,9 @@ export function FunctionLinkRow({ link, onOpen }: { link: OverviewFunctionLink; 
   return <ActionRow label={label} onPress={() => onOpen(link)} />;
 }
 
-function fundamentalsGridWidths(width: number, columns?: number): number[] {
-  const columnCount = columns ?? fundamentalsGridColumns(width);
-  const availableWidth = width - STAT_COLUMN_GAP * (columnCount - 1);
+function fundamentalsGridWidths(width: number, columns?: number, columnGap = STAT_COLUMN_GAP): number[] {
+  const columnCount = columns ?? fundamentalsGridColumns(width, columnGap);
+  const availableWidth = width - columnGap * (columnCount - 1);
   const baseColWidth = Math.floor(availableWidth / columnCount);
   const extraWidth = availableWidth - baseColWidth * columnCount;
   return Array.from({ length: columnCount }, (_, index) => baseColWidth + (index === columnCount - 1 ? extraWidth : 0));
@@ -416,6 +416,7 @@ export function FundamentalsGrid({
   fields,
   width,
   columns,
+  columnGap = STAT_COLUMN_GAP,
   onOpenLink,
   onOpenListing,
 }: {
@@ -423,13 +424,15 @@ export function FundamentalsGrid({
   width: number;
   /** Fixed column count; by default as many as keep each value near its label. */
   columns?: number;
+  /** Gap between columns in cells/characters (defaults to STAT_COLUMN_GAP). */
+  columnGap?: number;
   /** Opens a figure's research function; without it figures are plain. */
   onOpenLink?: (link: OverviewFunctionLink) => void;
   /** Opens the DES of the listing a figure names (`opens`); without it that figure is plain. */
   onOpenListing?: (ticker: string) => void;
 }) {
   const { nativePaneChrome } = useUiCapabilities();
-  const colWidths = fundamentalsGridWidths(width, columns);
+  const colWidths = fundamentalsGridWidths(width, columns, columnGap);
   const columnCount = colWidths.length;
   const baseColWidth = colWidths[0]!;
   // Equal columns on the desktop too, sharing the pane's width there.
@@ -437,7 +440,7 @@ export function FundamentalsGrid({
   const gridColumns: ColumnGridColumn[] = colWidths.map((colWidth, index) => ({
     width: colWidth,
     growFrom: gridLabelWidth(colWidth),
-    gapBefore: index > 0 ? STAT_COLUMN_GAP : 0,
+    gapBefore: index > 0 ? columnGap : 0,
   }));
   const rows: ColumnGridCell[][] = [];
   for (let i = 0; i < fields.length; i += columnCount) {

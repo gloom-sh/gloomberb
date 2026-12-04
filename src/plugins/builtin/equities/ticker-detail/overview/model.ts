@@ -52,9 +52,7 @@ import type { FundBondFacts } from "../../../../../api-client/fund-facts";
 import { bondFigures } from "../../../../../market-data/bond-funds";
 import { quoteStatsBasisText } from "../../../../../market-data/quotes/export-identity";
 import { burnsCash, formatRunwayMonths, type CashRunway, type RunwayEstimate } from "../../../../../utils/cash-runway";
-import { listingOwnsRow, listingOwnsSeries } from "../../../../../utils/statement-scope";
-import { hasStatementGap } from "../../../../../utils/statement-gaps";
-import { financialStatementCurrency, selectFinancialStatements } from "../financials/model";
+import { listingOwnsSeries } from "../../../../../utils/statement-scope";
 import { filedTrailingFreeCashFlow } from "../../../../../time-series/filed-trailing-free-cash-flow";
 
 type CurrencyConverter = (value: number, fromCurrency: string) => number;
@@ -223,31 +221,6 @@ function runwayStat(runway: CashRunway | null | undefined): StatField | null {
 }
 
 type OverviewStatements = Pick<TickerFinancials, "annualStatements" | "quarterlyStatements" | "financialCurrency" | "statementScope" | "trailingStatement">;
-
-function overviewTrailingIncome(statements: OverviewStatements, fundamentals: TickerFinancials["fundamentals"], currency: string | undefined) {
-  const { statements: [trailing] } = selectFinancialStatements("annual", "income", statements.annualStatements,
-    statements.quarterlyStatements, 1, statements.trailingStatement);
-  const end = trailing?.aggregation?.periodEnd;
-  if (!end || !trailing) return {};
-  if (!listingOwnsSeries(statements) || trailing.aggregation?.kind === "annual-plus-interim" && !listingOwnsRow(statements.statementScope, trailing)) {
-    return { difference: ["Different scope from Financials", "Different scope"] };
-  }
-  // An undated summary is Financials' TTM, dated, even with a newer quarter on file that is not in yet: NVDA's
-  // undated 361.81B revenue sat beside Financials' 303.0B TTM to Q2 FY27, Q3 FY27 then only its EPS.
-  const reportingCurrency = financialStatementCurrency(statements, [trailing])?.trim();
-  const conversion = fundamentals?.ttmConversion;
-  const rate = currency && currency === reportingCurrency ? 1
-    : currency && reportingCurrency && conversion?.from === reportingCurrency && finite(conversion.rate) && conversion.rate > 0 ? conversion.rate : null;
-  if (rate === null) {
-    return { difference: ["Different currency basis from Financials", "Currency basis differs"] };
-  }
-  const { totalRevenue, netIncome, operatingIncome } = trailing;
-  if (!finite(totalRevenue) || !finite(netIncome) || hasStatementGap(trailing, "totalRevenue") || hasStatementGap(trailing, "netIncome")) {
-    return { difference: ["Financials TTM income incomplete", "Incomplete TTM"] };
-  }
-  return { income: { end, revenue: totalRevenue * rate, netIncome: netIncome * rate, profitMargin: revenueMargin(netIncome, totalRevenue),
-    operatingMargin: hasStatementGap(trailing, "operatingIncome") ? undefined : revenueMargin(operatingIncome, totalRevenue) } };
-}
 
 export function buildOverviewStats({
   quote,
@@ -481,23 +454,19 @@ export function buildOverviewStats({
       link: DIVIDENDS,
     });
   }
-  const { income, difference } = statementFinancials ? overviewTrailingIncome(statementFinancials, fundamentals, incomeCurrency) : {};
-  const revenueValue = income?.revenue ?? fundamentals?.revenue;
-  const netIncome = income?.netIncome ?? fundamentals?.netIncome;
+  const revenueValue = fundamentals?.revenue;
+  const netIncome = fundamentals?.netIncome;
+  const end = fundamentals?.trailingPeriodEnd;
   if (revenueValue != null) {
-    // Which twelve months the revenue, net income and margin are, as Financials' TTM column names them.
-    const end = income?.end ?? fundamentals?.trailingPeriodEnd;
     const revenue = money(revenueValue);
     const through = end && ISO_DATE.test(end) && !revenue.detail ? [formatDay(end), formatDay(end, "no-year")] : null;
     stats.push({ label: "Revenue", ...revenue, ...(through ? { detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] }
-      : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] }
-        // A figure Financials' TTM does not back says why, as the net income under it does.
-        : !revenue.detail && difference ? { detail: difference } : {}) });
+      : !incomeCurrency && !end ? { detail: ["currency and period unsourced", "basis unsourced"] } : {}) });
   }
   if (netIncome != null) {
     const net = money(netIncome);
-    stats.push({ label: "Net Income", ...net, ...(!incomeCurrency && !(income?.end ?? fundamentals?.trailingPeriodEnd)
-      ? { detail: ["currency and period unsourced", "basis unsourced"] } : !net.detail && difference ? { detail: difference } : {}) });
+    stats.push({ label: fundamentals?.netIncomeBasis === "common" ? "Income to Common Shareholders" : "Net Income", ...net, ...(!incomeCurrency && !end
+      ? { detail: ["currency and period unsourced", "basis unsourced"] } : {}) });
   }
   if (fundamentals?.freeCashFlow != null) {
     const currency = (fundamentals.freeCashFlowCurrency === undefined ? fundamentals.financialCurrency : fundamentals.freeCashFlowCurrency)?.trim();
@@ -517,13 +486,14 @@ export function buildOverviewStats({
   if (runwayField) stats.push(runwayField);
   // A margin over revenue at or below zero, and growth off it, read N/M in N/M's own colour, never a sign's.
   const notMeaningfulStat = (label: string): StatField => ({ label, value: NOT_MEANINGFUL_TEXT, valueColor: notMeaningfulColor() });
-  const margin = (label: string, value: number | typeof NOT_MEANINGFUL | undefined, key: "operatingMargin" | "profitMargin") => {
+  const margin = (label: string, value: number | typeof NOT_MEANINGFUL | undefined) => {
     if (value == null) return;
-    stats.push(value === NOT_MEANINGFUL || (!income && notMeaningful[key]) ? notMeaningfulStat(label)
+    stats.push(value === NOT_MEANINGFUL ? notMeaningfulStat(label)
       : { label, value: formatLevelPercent(value) });
   };
-  margin("Op Margin", income ? income.operatingMargin : fundamentals?.operatingMargin, "operatingMargin");
-  margin("Profit Marg", income ? income.profitMargin : fundamentals?.profitMargin, "profitMargin");
+  const operatingMargin = fundamentals?.operatingMargin;
+  margin("Op Margin", operatingMargin != null && notMeaningful.operatingMargin ? NOT_MEANINGFUL : operatingMargin);
+  margin("Profit Marg", revenueMargin(netIncome, revenueValue));
   if (fundamentals?.revenueGrowth != null) {
     stats.push(notMeaningful.revenueGrowth ? notMeaningfulStat("Rev Growth") : {
       label: "Rev Growth",

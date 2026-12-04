@@ -1,5 +1,6 @@
 import { errorMessage } from "../../../utils/errors";
 import { logFailure } from "../../../utils/log-failure";
+import { quoteTradingDay } from "../../../market-data/quotes/day-range";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DataTableCell, DataTableVisibleRange, PaneFooterSegment } from "../../../components";
 import { footerTimeText, savedCopyFooterSegment } from "../../../components/layout/pane/footer/model";
@@ -139,16 +140,41 @@ export function isStreamCarryingQuote(
 }
 
 /** The newer of the board's snapshot and the shared feed's quote, per symbol. */
-function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null): BoardQuoteState {
+export function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null): BoardQuoteState {
   if (!finitePrice(streamed)) return base;
   const baseTime = base.quote?.lastUpdated ?? 0;
-  if (base.quote && (streamed.lastUpdated ?? 0) < baseTime) return base;
-  if (streamed.stale === true && base.quote && !base.stale && base.answeredAt != null
-    && base.answeredAt >= (streamed.receivedAt ?? 0)) {
-    return (streamed.lastUpdated ?? 0) > baseTime ? { ...base, quote: { ...streamed, stale: false }, error: null } : base;
+  const streamedTime = streamed.lastUpdated ?? 0;
+  if (base.quote && streamedTime < baseTime) return base;
+  const baseDay = base.quote ? quoteTradingDay(base.quote) : null;
+  const streamedDay = quoteTradingDay(streamed);
+  if (streamedTime === baseTime && baseDay != null && streamedDay != null && streamedDay < baseDay) return base;
+  const laterSession = baseDay != null && streamedDay != null && streamedDay > baseDay;
+  const sessionChanged =
+    (base.quote?.changeSessionDate != null && streamed.changeSessionDate != null && streamed.changeSessionDate !== base.quote.changeSessionDate)
+    || (baseDay != null && streamedDay != null && streamedDay !== baseDay);
+  const preserveHistoryBaseline =
+    base.quote != null
+    && !sessionChanged
+    && streamedTime === baseTime
+    && streamed.price === base.quote.price
+    && base.quote.previousCloseSource === "history"
+    && streamed.previousCloseSource !== "history";
+  const effectiveStreamed = preserveHistoryBaseline
+    ? {
+      ...streamed,
+      previousClose: base.quote!.previousClose,
+      previousCloseDate: base.quote!.previousCloseDate,
+      previousCloseSource: base.quote!.previousCloseSource,
+      change: base.quote!.change,
+      changePercent: base.quote!.changePercent,
+    }
+    : streamed;
+  if (effectiveStreamed.stale === true && base.quote && !base.stale && base.answeredAt != null
+    && base.answeredAt >= (effectiveStreamed.receivedAt ?? 0)) {
+    return streamedTime > baseTime || laterSession ? { ...base, quote: { ...effectiveStreamed, stale: false }, error: null } : base;
   }
-  if (base.quote === streamed && !base.stale && base.error === null) return base;
-  return { quote: streamed, loading: base.loading, error: null, stale: streamed.stale === true };
+  if (base.quote === effectiveStreamed && !base.stale && base.error === null) return base;
+  return { quote: effectiveStreamed, loading: base.loading, error: null, stale: effectiveStreamed.stale === true };
 }
 
 /** `promise`, or a timeout error once `timeoutMs` has passed (never, without one). */

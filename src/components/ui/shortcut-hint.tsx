@@ -3,6 +3,7 @@ import { colors } from "../../theme/colors";
 import { useRef } from "react";
 import { KeyHint } from "./key-hints";
 import { keyHintWords } from "./key-hint-words";
+import { useFocusOwningPane } from "../../state/app/context";
 
 type ShortcutHintMouseEvent = {
   pixelX?: number;
@@ -45,6 +46,7 @@ export function ShortcutHint({
   onPress,
 }: ShortcutHintProps) {
   const desktop = !!useUiHost().KeyHint;
+  const focusOwningPane = useFocusOwningPane();
   const interactive = !!onPress && !disabled;
   const keyColor = disabled ? colors.textMuted : colors.textBright;
   const labelColor = disabled ? colors.textMuted : colors.textDim;
@@ -65,6 +67,7 @@ export function ShortcutHint({
   const startPress = (event?: ShortcutHintMouseEvent) => {
     triggerMouseDownRef.current = true;
     stopMouseEvent(event);
+    focusOwningPane();
   };
   const finishPress = (event?: ShortcutHintMouseEvent) => {
     const startedOnTrigger = triggerMouseDownRef.current;

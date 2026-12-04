@@ -137,6 +137,7 @@ export function mapQuote(
     change,
     changePercent,
     previousClose: impossibleClose ? undefined : normalizePriceValueByDivisor(quote.previousClose, divisor),
+    previousCloseSource: !impossibleClose && quote.previousCloseSource === "history" ? "history" : undefined,
     // A split in the quote's session: its previous close is on the new basis already.
     sessionSplit: impossibleClose ? undefined : readSessionSplit(quote.sessionSplit, divisor),
     regularClose: normalizePriceValueByDivisor(quote.regularClose, divisor),

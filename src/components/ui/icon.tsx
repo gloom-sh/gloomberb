@@ -2,6 +2,7 @@ import { type ComponentType } from "react";
 import { Box, Text, useUiHost } from "../../ui";
 import { useThemeColors } from "../../theme/theme-context";
 import { useRemoteUiNode, useRemoteUiScope } from "../../remote/semantic-tree";
+import { useFocusOwningPane } from "../../state/app/context";
 import { t } from "../../i18n";
 
 export type IconName =
@@ -174,6 +175,7 @@ export function IconButton({
   focusLabel,
 }: IconButtonProps) {
   const colors = useThemeColors();
+  const focusOwningPane = useFocusOwningPane();
   const label = t(rawLabel);
   // Of the surface it is drawn in, as a kit Button is: a prompt's dialog's close is that prompt's.
   const remoteScope = useRemoteUiScope();
@@ -215,6 +217,7 @@ export function IconButton({
         if (stopPropagation) {
           event.preventDefault?.();
           event.stopPropagation?.();
+          focusOwningPane();
         }
         if (!disabled) onPress?.(event);
       }}

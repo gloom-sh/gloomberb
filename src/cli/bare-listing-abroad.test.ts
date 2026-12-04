@@ -71,6 +71,75 @@ function frankfurtOnly(overrides: Partial<DataProvider> = {}) {
 
 const store = { loadTicker: async () => null, loadAllTickers: async () => [] };
 
+test("quote, history stdin and CMP keep exchange suffixes attached to their listing", async () => {
+  const inputs = ["vow3 de", "BMW.de ", "mbg-de"];
+  const keys = ["VOW3:XETRA", "BMW:XETRA", "MBG:XETRA"];
+  const lookups: string[] = [];
+  const histories: string[] = [];
+  const listingQuote = (symbol: string, exchange = "") => {
+    const root = symbol.split(":")[0]!.replace(/\.DE$/, "");
+    const venue = exchange || (symbol.endsWith(".DE") ? "XETRA" : "NYSE");
+    if (keys.includes(`${root}:${venue}`) || root === "USB-PA" || root === "NESN" && venue === "SWX") {
+      return createTestQuote({ symbol: root, exchangeName: venue, listingExchangeName: venue });
+    }
+    throw notATicker(symbol);
+  };
+  const history = async (symbol: string, exchange: string) => {
+    const { symbol: root, exchangeName } = listingQuote(symbol, exchange);
+    histories.push(`${root}:${exchangeName}`);
+    return ["2026-09-01", "2026-09-02"].map((date, offset) => ({ date, open: 100, close: 100 + offset, high: 102, low: 98, volume: 1000 }));
+  };
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      lookups.push(query.toLowerCase());
+      return /^nestl[eé]/i.test(query) ? [{ providerId: "test", symbol: "NESN", name: "Nestle SW", exchange: "SWX", type: "Common Stock", currency: "CHF" }] : [];
+    },
+    getQuote: async (symbol, exchange) => listingQuote(symbol, exchange),
+    getQuotesBatch: async (targets) => targets.map((target) => {
+      try { return { target, quote: listingQuote(target.symbol, target.exchange) }; }
+      catch { return { target, quote: null, error: notATicker(target.symbol) }; }
+    }),
+    getPriceHistory: history,
+    getPriceHistoryForResolution: history,
+  });
+  const run = async (name: string, args: string[]) => {
+    const cli = createTestCliContext({ dataProvider }, { format: "json" });
+    await marketDataCliCommands.find((command) => command.name === name)!.execute(args, cli.context);
+    expect(cli.printed[0]!.result.failure).toBeUndefined();
+    return cli.printed[0]!.result;
+  };
+  for (const [index, input] of inputs.entries()) {
+    const quoted = await run("quote", [input]);
+    expect(quoted.data[0].quote).toMatchObject({ symbol: keys[index]!.split(":")[0], listingExchangeName: "XETRA" });
+  }
+  expect((await run("quote", ["USB-PA"])).data[0].quote.symbol).toBe("USB-PA");
+  expect((await run("quote", ["nestle sw"])).data[0].quote.symbol).toBe("NESN");
+  expect(lookups).toContain("nestle sw");
+
+  const stdin = spyOn(Bun.stdin, "text").mockResolvedValue([...inputs, "USB-PA", "nestle sw"].join("\n"));
+  try {
+    await run("history", ["--file", "-", "--from", "2026-09-01", "--to", "2026-09-02"]);
+    expect([...new Set(histories)].sort()).toEqual([...keys, "USB-PA:NYSE", "NESN:SWX"].sort());
+  } finally {
+    stdin.mockRestore();
+  }
+
+  histories.length = 0;
+  lookups.length = 0;
+  const persistence = new AppPersistence(":memory:");
+  const config = createDefaultConfig("/tmp/gloom-listing-suffix-test");
+  const cli = createTestCliContext({ config, dataProvider, persistence, store: new TickerRepository(persistence.tickers) }, { format: "json" });
+  cli.context.plugins = getLoadablePlugins();
+  try {
+    await captureConsole(() => runPaneFunction(["CMP", ...inputs, "USB-PA", "nestle sw", "--from", "2026-09-01", "--to", "2026-09-02"], cli.context));
+    expect(cli.printed[0]!.result.failure).toBeUndefined();
+    expect([...new Set(histories)].sort()).toEqual([...keys, "USB-PA:NYSE", "NESN:SWX"].sort());
+    expect(lookups).toContain("nestle sw");
+  } finally {
+    persistence.close();
+  }
+});
+
 afterEach(() => {
   process.exitCode = 0;
 });

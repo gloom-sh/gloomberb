@@ -42,7 +42,7 @@ export function OtherListingsSection({
     <Box flexDirection="column">
       <SectionHeading title={t("Other Listings")} />
       <PaneLinkMenu>
-        <FundamentalsGrid fields={fields} width={width} onOpenListing={onOpenListing} />
+        <FundamentalsGrid fields={fields} width={width} columnGap={4} onOpenListing={onOpenListing} />
         {foldable && (
           <ActionRow
             label={expanded

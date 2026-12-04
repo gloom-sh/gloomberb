@@ -21,9 +21,13 @@ import {
   regularSessionMove,
 } from "./status";
 import { parseListingDelisting } from "../quotes/delisting";
+import { indexLevelMarketState } from "./index-level";
+import { mergeQuoteContribution, normalizeQuoteContribution } from "../quotes/contributions";
+import { resolveCanonicalQuote, upsertQuoteContributionMap } from "../quotes/resolution";
+import { PreviousCloseDates } from "./dated-previous-close";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
-import { quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
+import { overlayStreamQuote, quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
 import { worldIndicesHeadless } from "../../plugins/builtin/markets/world-indices/headless";
 import { worldIndexDisplayQuotes } from "../../plugins/builtin/markets/world-indices/model";
 import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/markets/market-halts/model";
@@ -614,4 +618,97 @@ test("a closed market's header keeps its bare state beside the level before the 
   expect(resolveHeaderPromptGeometry({ termWidth: 80 }).marketColumns).toBe(24);
   expect(resolveHeaderPromptGeometry({ termWidth: 80, nativePaneChrome: true }).marketColumns).toBe(21);
   expect(resolveHeaderPromptGeometry({ termWidth: 80, nativePaneChrome: true, allowMarketExpansion: false }).marketColumns).toBe(21);
+});
+
+test("only cash indices without pre-market prints read as CLOSED during pre-market", async () => {
+  const spx: Quote = {
+    symbol: "^GSPC", price: 7405.98, currency: "USD", change: 4.72, changePercent: 0.06, previousClose: 7401.26,
+    instrumentType: "INDEX", marketState: "PRE", exchangeName: "SNP", listingExchangeName: "SNP",
+    lastUpdated: Date.parse("2026-12-03T21:39:21Z"),
+  };
+  const now = Date.parse("2026-12-04T11:30:00Z");
+  expect(quoteSessionLabel(spx, now)).toBe("CLOSED");
+  expect(quoteMarketStateLabel(spx, now)).toBe("CLOSED");
+  for (const marketState of ["PRE", "PREPRE"] as const) {
+    expect(indexLevelMarketState({ ...spx, marketState })).toBe("CLOSED");
+    expect(indexLevelMarketState({ ...spx, marketState, preMarketPrice: 7406 })).toBe(marketState);
+    for (const instrumentType of ["EQUITY", "ETF", "FUTURE"]) {
+      expect(indexLevelMarketState({ ...spx, marketState, instrumentType })).toBe(marketState);
+    }
+  }
+  const marketData = { getQuotesBatch: async (targets: Array<{ symbol: string }>) => targets.map((target) => ({ target, quote: target.symbol === spx.symbol ? spx : null })) };
+  const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
+  const spxRow = report.sections!.flatMap((section) => section.rows).find((row) => row.symbol === "^GSPC")!;
+  expect(spxRow.marketState).toBe("CLOSED");
+});
+
+test("history-repaired closed index moves stay stable over stream", async () => {
+  // Real history-repaired closed index quote produced by PreviousCloseDates from daily history bars (never hand-seeded),
+  // flowing through normalization, canonical resolution, contribution merge, and quote-board overlay:
+  const closedAt = Date.parse("2026-12-04T05:15:00Z");
+  const rawUnrepairedAxjo: Quote = {
+    symbol: "^AXJO", providerId: "gloomberb-cloud", listingExchangeName: "ASX", exchangeName: "ASX",
+    price: 9161.9, currency: "AUD", change: 95.8, changePercent: 1.06,
+    previousClose: 9066.1, changeSessionDate: "2026-12-04", instrumentType: "INDEX", marketState: "CLOSED",
+    lastUpdated: closedAt,
+  };
+  const listing = { symbol: "^AXJO", exchange: "ASX" };
+  const closeDates = new PreviousCloseDates(async () => [
+    { date: new Date("2026-12-03T00:00:00Z"), close: 9121.6 },
+    { date: new Date("2026-12-04T00:00:00Z"), close: 9161.9 },
+  ]);
+  await closeDates.settle([{ quote: rawUnrepairedAxjo, listing }], { waitMs: 1_000 });
+  const repaired = closeDates.known(rawUnrepairedAxjo, listing);
+  expect(repaired).toMatchObject({ previousClose: 9121.6, previousCloseDate: "2026-12-03", previousCloseSource: "history" });
+  expect(repaired.change).toBeCloseTo(40.3, 2);
+
+  const repairedInput = normalizeQuoteContribution(repaired)!;
+  const resolved = resolveCanonicalQuote(upsertQuoteContributionMap(undefined, repairedInput), Date.parse("2026-12-04T11:30:00Z")).quote!;
+  expect(resolved).toMatchObject({ previousClose: 9121.6, previousCloseDate: "2026-12-03", previousCloseSource: "history" });
+
+  // Same-session, same-print unrepaired stream snapshot must keep the repaired baseline (while preserving stream metadata).
+  const sameSessionUnrepaired: Quote = {
+    ...rawUnrepairedAxjo,
+    receivedAt: Date.parse("2026-12-04T11:34:00Z"),
+  };
+  const mergedSameSession = mergeQuoteContribution(repairedInput, sameSessionUnrepaired);
+  expect(mergedSameSession).toMatchObject({ previousClose: 9121.6, previousCloseDate: "2026-12-03", previousCloseSource: "history" });
+  const base: BoardQuoteState = { quote: resolved, loading: false, error: null, stale: false };
+  const overlaidSameSession = overlayStreamQuote(base, sameSessionUnrepaired).quote!;
+  expect(overlaidSameSession).toMatchObject({
+    previousClose: 9121.6, previousCloseDate: "2026-12-03", previousCloseSource: "history",
+    receivedAt: Date.parse("2026-12-04T11:34:00Z"),
+  });
+  expect(overlaidSameSession.change).toBeCloseTo(40.3, 2);
+
+  // Flat session roll: changeSessionDate advances with unchanged price/time and a new previousClose omitting previousCloseSource.
+  // Both mergeQuoteContribution and overlayStreamQuote must take the new session's close and clear stale history provenance.
+  const flatSessionRoll: Quote = {
+    ...rawUnrepairedAxjo, changeSessionDate: "2026-12-05",
+    previousClose: 9161.9, change: 0, changePercent: 0,
+  };
+  const mergedRoll = mergeQuoteContribution(repairedInput, flatSessionRoll);
+  expect(mergedRoll).toMatchObject({ changeSessionDate: "2026-12-05", previousClose: 9161.9, change: 0 });
+  expect(mergedRoll.previousCloseSource).toBeUndefined();
+  expect(mergedRoll.previousCloseDate).toBeUndefined();
+  const overlaidRoll = overlayStreamQuote(base, flatSessionRoll).quote!;
+  expect(overlaidRoll).toMatchObject({ changeSessionDate: "2026-12-05", previousClose: 9161.9, change: 0 });
+  expect(overlaidRoll.previousCloseSource).toBeUndefined();
+  const rolledBase = { ...base, quote: { ...flatSessionRoll, previousCloseSource: "history" as const } };
+  expect(overlayStreamQuote(rolledBase, sameSessionUnrepaired)).toBe(rolledBase);
+  const answeredAt = closedAt + 60_000;
+  const staleStream = (quote: Quote): Quote => ({ ...quote, stale: true, receivedAt: closedAt });
+  expect(overlayStreamQuote({ ...base, answeredAt }, staleStream(flatSessionRoll)).quote).toMatchObject({
+    changeSessionDate: "2026-12-05", previousClose: 9161.9, stale: false,
+  });
+  const answeredRoll = { ...rolledBase, answeredAt };
+  expect(overlayStreamQuote(answeredRoll, staleStream(sameSessionUnrepaired))).toBe(answeredRoll);
+
+  // Same-session newer print whose incoming close changed without the history marker must also clear previousCloseSource.
+  const newerChangedClose = mergeQuoteContribution(repairedInput, {
+    ...rawUnrepairedAxjo, lastUpdated: closedAt + 60_000, price: 9165.0,
+    previousClose: 9125.0,
+  });
+  expect(newerChangedClose.previousClose).toBe(9125.0);
+  expect(newerChangedClose.previousCloseSource).toBeUndefined();
 });

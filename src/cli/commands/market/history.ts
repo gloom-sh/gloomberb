@@ -535,12 +535,28 @@ async function runHistoryList(
     // The closing lines date the list by its newest bar; each row's as_of is its own symbol's.
     const lastBars = served.flatMap((history) => history.data.at(-1) ?? []);
     const pastWindow = ask.window && isPastPriceWindow(ask.window);
+    const newestBarDate = lastBars.map((bar) => bar.date).sort().at(-1) ?? "";
+    const newestHistories = newestBarDate
+      ? served.filter((history) => history.data.at(-1)?.date === newestBarDate)
+      : served;
+    const periodToDate = newestHistories
+      .flatMap((history) => history.freshness?.periodToDate ? [history.freshness.periodToDate] : [])
+      .sort((left, right) => (left.through ?? "").localeCompare(right.through ?? ""))
+      .at(-1);
+    const closedAsOf = !periodToDate && !served.some((history) => history.intraday)
+      ? newestHistories
+        .map((history) => history.freshness?.asOf)
+        .filter((day): day is string => typeof day === "string" && day.length > 0)
+        .sort()
+        .at(-1)
+      : undefined;
     const listFreshness = served.length === 0 ? undefined : rowsFreshness(lastBars, pastWindow && ask.window ? {
       status: "not-a-feed", basis: `price bars, ${priceWindowText(ask.window)}`, observedKey: "date", oldest: null,
     } : {
       ...barHistoryFreshness(served.some((history) => history.intraday) ? null : served[0]!.interval ?? "1d"),
       observedKey: "date",
       oldest: null,
+      ...(periodToDate ? { periodToDate } : closedAsOf ? { asOf: closedAsOf } : {}),
     });
     // A saved copy is marked on the bars a symbol loaded, not on the rows drawn from them (loadListingHistory
     // reads it there): the list ends "couldn't refresh; saved copy from <time>" for the oldest copy among its symbols.

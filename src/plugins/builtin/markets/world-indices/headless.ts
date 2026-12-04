@@ -9,6 +9,7 @@ import { getQuoteSessionFields, marketStateLabel, type ExtendedSession } from ".
 import { extendedPriceColumn } from "../../shared/extended-print";
 import type { MarketState, Quote } from "../../../../types/financials";
 import { calendarVenue } from "../../../../market-data/market/change-basis";
+import { indexLevelMarketState } from "../../../../market-data/market/index-level";
 import { venueSessionNow, type VenueSessionPhase } from "../../../../market-data/market/venue-session";
 import { loadWorldIndexQuotes, NOT_IN_FEED, type WorldIndexQuoteResult } from "./client";
 import {
@@ -79,7 +80,13 @@ const PHASE_STATES: Record<VenueSessionPhase, MarketState> = {
 function staleRowSession(quote: Quote | null | undefined, now = Date.now()): MarketState | null {
   if (!quote) return null;
   const session = venueSessionNow(calendarVenue(quote), now);
-  return session ? PHASE_STATES[session.phase] : null;
+  if (!session) return null;
+  return indexLevelMarketState({
+    marketState: PHASE_STATES[session.phase],
+    instrumentType: quote.instrumentType ?? "INDEX",
+    preMarketPrice: quote.preMarketPrice,
+    postMarketPrice: quote.postMarketPrice,
+  }) ?? PHASE_STATES[session.phase];
 }
 
 function projectWorldIndicesHeadless(

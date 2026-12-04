@@ -1,5 +1,5 @@
 import { isFigure, isNumberCell, protectFigureCommas, restoreFigureCommas } from "./symbol-cells";
-import { readTerminalListingCode, unknownBloombergMarket } from "../tickers/terminal-codes";
+import { readNearMissListing, readTerminalListingCode, unknownBloombergMarket } from "../tickers/terminal-codes";
 import { canonicalExchange, isKnownExchangeCode, parsePublicTickerKey } from "../utils/exchanges";
 import { listingSuffixExchange, listingSuffixVenue } from "../sources/listing-symbols";
 
@@ -47,7 +47,7 @@ export function splitSymbolArgLines(arg: string, { phrases = false }: { phrases?
 
 function isTerminalCodeLine(line: string): boolean {
   const text = line.trim().replace(QUOTE_EDGES, "").trim();
-  return /\s/.test(text) && (readTerminalListingCode(text) != null || unknownBloombergMarket(text) != null);
+  return /\s/.test(text) && (readTerminalListingCode(text) != null || unknownBloombergMarket(text) != null || readNearMissListing(text) != null);
 }
 
 /**

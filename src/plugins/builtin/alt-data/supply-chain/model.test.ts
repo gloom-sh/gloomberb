@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import type { SupplyEntity, SupplyEvidenceItem, SupplyRow } from "../../../../api-client/supply-chain";
 import { DEFAULT_GRAPH_OPTIONS, type GraphEvidence, type GraphPath, type GraphPayload } from "../../../../api-client/supply-chain-graph";
 import { validateGraph } from "./graph-client";
-import { flowBands, mergeCompanyRows, shownSupplyRows, supplyRoleCounts } from "./model";
+import { flowBands, mergeCompanyRows, periodDate, shownSupplyRows, supplyRoleCounts } from "./model";
+import { periodText } from "../exposure/model";
+import { exposureHeadless } from "../exposure/headless";
+import type { ExposurePayload } from "../../../../api-client/exposure";
 import { supplyOptions } from "./trust";
 
 const ZERO = { customer: 0, supplier: 0, partner: 0, competitor: 0, investee: 0 };
@@ -256,5 +259,32 @@ describe("one node per company in the graph", () => {
     };
     expect(evidenceOf(["global technology vendors, such as Cisco, Dell, Hewlett-Packard Enterprise", passage])).toEqual(["l1:1", ["l1:1"]]);
     expect(evidenceOf(["such as Cisco, Dell", passage])).toEqual(["l1:0", ["l1:0", "l1:1"]]);
+  });
+
+  test("formats 14-digit Korean filing receipt IDs as dates and gives EXPO a disclosure freshness footer", async () => {
+    expect(periodDate("20251222900787")).toBe("22 Dec 2025");
+    expect(periodText("20251222900787")).toBe("22 Dec 2025");
+    expect(periodText("0001045810-26-000052")).toBe("—");
+    const scenario = { id: "test", label: "Test", shocks: [{ id: "s1", kind: "country" as const, target: "CN", changePct: -10 }] };
+    const payload: ExposurePayload = {
+      version: 1, access: "full", depth: 2, evaluatedAt: "2026-12-04T00:00:00Z",
+      requestedHoldings: 1, lockedHoldings: 0, scenario,
+      holdings: [], unknowns: [], methodology: [],
+      portfolio: {
+        netWeight: 1, grossWeight: 1, cashWeight: null, residualWeight: 0, unknownGrossWeight: 1, measures: [],
+        concentrations: [{
+          kind: "country", key: "KR", label: "KR", basis: null, period: "20251222900787",
+          grossExposurePct: null, signedExposurePct: null, grossHoldingWeight: 1, symbols: ["VOW3:XETRA"], evidence: [], incomplete: true,
+        }],
+      },
+    };
+    const report = await exposureHeadless.load(
+      { rawArgument: "VOW3.DE=100%", symbols: ["VOW3.DE=100%"], options: { custom: JSON.stringify(scenario) } } as never,
+      { apiClient: { analyzeCloudExposure: async () => payload }, marketData: {}, signal: new AbortController().signal } as never,
+    );
+    expect(report.freshness).toEqual({ status: "not-a-feed", basis: "company disclosures", asOf: "2025-12-22" });
+    const concentrations = report.sections.find((section) => section.title === "Concentrations")!;
+    const periodCol = concentrations.textColumns!.find((col) => col.key === "period")!;
+    expect(periodCol.format!(null, concentrations.textRows![0]!)).toBe("22 Dec 2025");
   });
 });

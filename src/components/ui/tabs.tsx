@@ -10,6 +10,7 @@ import { t } from "../../i18n";
 import { useAppLanguage } from "../../i18n/react";
 import { displayWidth } from "../../utils/format";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
+import { useFocusOwningPane } from "../../state/app/context";
 import { capturePointerDrag } from "../../ui/pointer-drag";
 import { observeScrollBoxContentSize, observeScrollBoxViewportSize } from "../../renderers/opentui/scrollbox-layout";
 
@@ -348,6 +349,7 @@ function OpenTuiTabs({
   const [hoveredValue, setHoveredValue] = useState<string | null>(null);
   const [dragTargetValue, setDragTargetValue] = useState<string | null>(null);
   const nativeRenderer = useNativeRenderer();
+  const focusOwningPane = useFocusOwningPane();
   const scrollRef = useRef<ScrollBoxRenderable>(null);
   const tabRowRef = useRef<BoxRenderable>(null);
   const tabRefs = useRef(new Map<string, BoxRenderable>());
@@ -600,11 +602,13 @@ function OpenTuiTabs({
               if (event.button === 2 && tab.onContextMenu) {
                 event.preventDefault?.();
                 event.stopPropagation?.();
+                focusOwningPane();
                 tab.onContextMenu(tab.value, event);
                 return;
               }
               event.preventDefault();
               event.stopPropagation?.();
+              focusOwningPane();
               if (onReorder && tab.reorderable !== false) {
                 dragSourceValueRef.current = tab.value;
                 capturePointerDrag(nativeRenderer, tabRowRef.current);
@@ -642,6 +646,7 @@ function OpenTuiTabs({
                 onMouseDown={(event: any) => {
                   event.preventDefault?.();
                   event.stopPropagation?.();
+                  focusOwningPane();
                   tab.onClose?.(tab.value);
                 }}
               >
@@ -687,6 +692,7 @@ function OpenTuiTabs({
       onMouseDown={(event: TabPointerEvent) => {
         event.preventDefault();
         event.stopPropagation?.();
+        focusOwningPane();
         scrollToward(direction);
       }}
     >

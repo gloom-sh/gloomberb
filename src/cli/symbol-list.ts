@@ -3,7 +3,7 @@ import { fstatSync } from "fs";
 import { splitSymbolArgLines, splitSymbolWords, stripStrayEdges, symbolInputKey, uniqueSymbols } from "./symbol-args";
 import { foldTypedText } from "../utils/typed-text";
 import { hasDecimalCommas, isFigure, isJunkCell, isNumberCell, isSheetErrorCell, protectFigureCommas, restoreFigureCommas } from "./symbol-cells";
-import { endsInLegalForm, readTerminalListingCode, unknownBloombergMarket, unreadBloombergCode } from "../tickers/terminal-codes";
+import { endsInLegalForm, readNearMissListing, readTerminalListingCode, unknownBloombergMarket, unreadBloombergCode } from "../tickers/terminal-codes";
 import { errorMessage } from "../utils/errors";
 
 /** Header cells that name a spreadsheet's symbol column, compared without case, spaces or punctuation. */
@@ -106,7 +106,9 @@ function readRecords(text: string): { records: string[][]; delimited: boolean } 
     const delimiter = lineDelimiter(record, decimalCommas);
     return delimiter
       ? { cells: splitCells(record, delimiter, decimalCommas), delimited: true }
-      : { cells: record.trim().split(/\s+/), delimited: false };
+      : isTerminalCodeCell(record.trim())
+        ? { cells: [record.trim()], delimited: false }
+        : { cells: record.trim().split(/\s+/), delimited: false };
   });
   const delimited = lines.some((line) => line.delimited);
   const records = lines.map(({ cells, delimited: own }) => (
@@ -128,10 +130,10 @@ function looksLikeSymbol(cell: string): boolean {
   return SYMBOL_TOKEN.test(cell) && !isNumberCell(cell);
 }
 
-/** True for multi-word terminal codes (`CZR US Equity`, `VOD LN`), excluding legal-form names (`SAP SE`). */
+/** True for multi-word terminal codes (`CZR US Equity`, `VOD LN`, `vow3 de`), excluding legal-form names (`SAP SE`). */
 function isTerminalCodeCell(cell: string): boolean {
   return /\s/.test(cell.trim()) && !endsInLegalForm(cell)
-    && (readTerminalListingCode(cell) != null || unknownBloombergMarket(cell) != null || unreadBloombergCode(cell) != null);
+    && (readTerminalListingCode(cell) != null || unknownBloombergMarket(cell) != null || unreadBloombergCode(cell) != null || readNearMissListing(cell) != null);
 }
 
 const NUMERIC_CODE = /^\d{4,6}$/;

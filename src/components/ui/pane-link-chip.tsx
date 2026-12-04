@@ -7,6 +7,7 @@ import { RADIUS } from "../../theme/ui-tokens";
 import { displayWidth, truncateToDisplayWidth } from "../../utils/format";
 import { wrapTextLines } from "../../utils/text-wrap";
 import { plainUntrustedLine } from "../../utils/untrusted-text";
+import { useFocusOwningPane } from "../../state/app/context";
 import { IconButton } from "./icon";
 
 /**
@@ -363,6 +364,7 @@ export function TerminalPaneLinkChip({
   /** Unset: the chip says what it is, in muted text, and opens nothing. */
   onOpen?: () => void;
 }) {
+  const focusOwningPane = useFocusOwningPane();
   const icon = content.icon ? ` ${plainUntrustedLine(content.icon)} ` : " ";
   const text = truncateToDisplayWidth(
     plainUntrustedLine([content.title, content.detail].filter(Boolean).join(" · ")),
@@ -377,6 +379,7 @@ export function TerminalPaneLinkChip({
       onMouseDown={onOpen ? (event: { preventDefault?: () => void; stopPropagation?: () => void }) => {
         event.preventDefault?.();
         event.stopPropagation?.();
+        focusOwningPane();
         onOpen();
       } : undefined}
     >
@@ -454,6 +457,7 @@ export function TerminalPaneLinkItemCard({
   /** Unset: the card says what it is, in muted text, and opens nothing. */
   onOpen?: () => void;
 }) {
+  const focusOwningPane = useFocusOwningPane();
   const { cardWidth, pane, titleRows, excerptRows } = terminalItemCardLayout(content, width);
   const fill = leadSurface(colors.panel, colors.text);
   const titleColor = selected ? selectedTextColor : onOpen && !content.pending ? colors.textBright : colors.textMuted;
@@ -471,6 +475,7 @@ export function TerminalPaneLinkItemCard({
       onMouseDown={onOpen ? (event: { preventDefault?: () => void; stopPropagation?: () => void }) => {
         event.preventDefault?.();
         event.stopPropagation?.();
+        focusOwningPane();
         onOpen();
       } : undefined}
     >

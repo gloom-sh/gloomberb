@@ -5,6 +5,7 @@ import { useThemeColors } from "../../theme/theme-context";
 import { t } from "../../i18n";
 import { displayWidth } from "../../utils/format";
 import { useRemoteUiNode, useRemoteUiScope } from "../../remote/semantic-tree";
+import { useFocusOwningPane } from "../../state/app/context";
 import { useScopedButtonAction } from "./action-scope";
 
 /**
@@ -157,6 +158,7 @@ export function Button({
   title,
 }: ButtonProps) {
   const colors = useThemeColors();
+  const focusOwningPane = useFocusOwningPane();
   const label = t(pending && pendingLabel ? pendingLabel : rawLabel);
   if (pending && pendingLabel) displayLabel = undefined;
   // A pending press is ignored, but the button stays its scope's primary action.
@@ -216,6 +218,7 @@ export function Button({
         if (stopPropagation) {
           event.preventDefault?.();
           event.stopPropagation?.();
+          focusOwningPane();
         }
         if (!inert) onPress?.();
       }}

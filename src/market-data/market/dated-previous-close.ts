@@ -420,6 +420,7 @@ function withDatedReading<T extends Quote | null | undefined>(quote: T, reading:
     ...quote,
     previousClose: close,
     previousCloseDate: reading.date,
+    previousCloseSource: "history",
     change,
     changePercent: (change / close) * 100,
     ...(sameSession ? { regularChange: undefined, regularChangePercent: undefined } : {}),

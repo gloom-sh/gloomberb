@@ -119,6 +119,8 @@ export interface Quote extends DepositaryReceiptFacts {
   sessionSplit?: QuoteSessionSplit;
   /** Exchange-local date of `previousClose`, resolved from daily closes when calendar dating is unavailable. */
   previousCloseDate?: string;
+  /** Present when `previousClose` was repaired from settled daily history rather than the raw quote snapshot. */
+  previousCloseSource?: "history";
   /** True for thin listings whose `previousClose` session date cannot be established (`PreviousCloseDates`). */
   previousCloseUndated?: boolean;
   /** Nominal venue price for an untraded session (`session` date and latest traded bar date `lastTraded`, while `lastUpdated` stays last print). */
@@ -301,10 +303,10 @@ export interface Fundamentals extends DepositaryReceiptFacts {
   trailingPEConversion?: TrailingPEConversion;
   /** Derivation source when Gloom Cloud replaced provider trailing EPS (`statements`, `home`, or `cpo`). */
   trailingEpsBasis?: "statements" | "home" | "cpo";
-  /** Period end (`YYYY-MM-DD`) of the 12-month statements window for `revenue`, `netIncome`, and `profitMargin`. */
+  /** Period end (`YYYY-MM-DD`) of the trailing figures, when supplied. */
   trailingPeriodEnd?: string;
-  /** `"statements"` when trailing revenue/netIncome/margin come from the statements TTM window. */
-  trailingIncomeBasis?: "statements";
+  /** Set when the trailing net income is the amount available to common shareholders. */
+  netIncomeBasis?: "common";
   /** Provider-reported issuer market cap; `marketCapCurrency` identifies its units when known. */
   marketCap?: number;
   marketCapCurrency?: string;
