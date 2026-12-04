@@ -12,7 +12,7 @@ import { withCountryFlag } from "../../../components/ui/country-flag";
 import { daysInTextCell, formatDay } from "../../../components/ui/day-cell";
 import { logFailure } from "../../../utils/log-failure";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useTickerColumn } from "../shared/column-fit";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
@@ -187,7 +187,7 @@ export function ExposurePane({ width, height, focused }: PaneProps) {
       { id: "supply", key: "c", label: "hain", title: "Supply chain", onPress: () => createPaneFromTemplate("supply-chain-pane", { symbol }) },
       ...jumpHints(symbol, { ids: { des: "des", fa: "fa", graph: "chart" } }),
     ] : []),
-    ...(data?.access === "preview" ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade }] : []),
+    ...proUpgradeHints(data?.access === "preview", upgrade),
   ];
   usePaneStatusFooter({ registrationId: "exposure", loading: resource.loading, error: inputError ?? (data ? resource.error : null), hints,
     info: [timestampFooterSegment("asof", "analyzed", data?.evaluatedAt.slice(0, 10))].filter((segment) => segment !== null) });

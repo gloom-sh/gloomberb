@@ -1,6 +1,6 @@
 import type { CatalystResponse } from "../../../api-client/catalysts";
 import type { PaneScreenshotEvidenceHook } from "../../../cli/pane-functions/screenshot-evidence";
-import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { capturedPaneSettings, capturedSymbols, emptyTickerFinancials, readRowEvidenceEnvelope, tryEvidence, useChartDataEvidence } from "../../../cli/pane-functions/screenshot-evidence-helpers";
 import { isRecord } from "../../../utils/guards";
 import { fetchCatalystDetail, fetchCatalysts, validateCatalysts } from "./client";
 import { catalystOpeningKind, catalystKindTypes, createCatalystKindLoader, isCatalystKind } from "./kinds";
@@ -11,8 +11,7 @@ interface CatalystEvidence {
   payload: CatalystResponse; tab: string; openId: string | null; rowIds: string[];
 }
 export function useCatalystEvidence(payload: CatalystResponse | null, tab: string, openId: string | null, rowIds: string[]) {
-  useRemoteUiNode({ role: "chart-data", label: "Rendered catalyst events", getMetadata: () => ({ kind: "catalysts", version: 1, ready: !!payload,
-    complete: !!payload, plottedValueCount: rowIds.length, payload, tab, openId, rowIds }) });
+  useChartDataEvidence("catalysts", "Rendered catalyst events", () => ({ complete: !!payload, plottedValueCount: rowIds.length, payload, tab, openId, rowIds }));
 }
 function screenshotEvidence(paneId: string): PaneScreenshotEvidenceHook<CatalystEvidence> {
   return {
@@ -32,23 +31,23 @@ function screenshotEvidence(paneId: string): PaneScreenshotEvidenceHook<Catalyst
       const detail = openId ? await fetchCatalystDetail(openId) : null;
       if (detail && !payload.events.some((event) => event.id === openId)) payload.events = [detail.event, ...payload.events];
       return { settings: { catalystSnapshot: payload, filters: resolved.options, ...(kind ? { kind } : {}), ...(openId && detail ? { open: openId, catalystDetails: { [openId]: detail } } : {}) },
-        financials: symbol ? [[symbol, { annualStatements: [], quarterlyStatements: [], priceHistory: [] }]] : [] };
+        financials: emptyTickerFinancials([symbol]) };
     },
     read(value) {
-      if (!isRecord(value) || value.kind !== "catalysts" || value.version !== 1 || !isRecord(value.payload) || value.complete !== true || !Array.isArray(value.rowIds)) return null;
-      try {
-        const payload = validateCatalysts(value.payload as unknown as CatalystResponse);
-        if (value.rowIds.some((id) => !payload.events.some((event) => event.id === id)) || value.plottedValueCount !== value.rowIds.length) return null;
-        return value as unknown as CatalystEvidence;
-      } catch { /* Intentional ignore: invalid captured observations are rejected as evidence by returning null. */ return null; }
+      const env = readRowEvidenceEnvelope(value, "catalysts");
+      if (!env || !isRecord(env.payload)) return null;
+      return tryEvidence(() => {
+        const payload = validateCatalysts(env.payload as unknown as CatalystResponse);
+        return env.rowIds.every((id) => payload.events.some((event) => event.id === id)) ? env as unknown as CatalystEvidence : null;
+      });
     },
     mismatches(evidence, { resolved, payload }) {
-      const snapshot = payload.config.layout.instances.find((pane) => pane.instanceId === payload.paneId)?.settings?.catalystSnapshot;
+      const snapshot = capturedPaneSettings(payload)?.catalystSnapshot;
       return [JSON.stringify(evidence.payload) !== JSON.stringify(snapshot) ? "Catalyst rows differ from captured source records" : null,
         evidence.tab !== (resolved.options.tab ?? "calendar") ? "Catalyst tab does not match" : null].filter((message): message is string => !!message);
     },
-    unavailable(evidence) { return evidence?.complete ? [] : ["catalyst events"]; },
-    symbols({ payload }) { return payload.financials.map(([symbol]) => symbol); },
+    unavailable: (evidence) => (evidence?.complete ? [] : ["catalyst events"]),
+    symbols: capturedSymbols,
   };
 }
 export const catalystsScreenshotEvidence = screenshotEvidence("catalysts");

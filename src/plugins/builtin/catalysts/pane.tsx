@@ -15,7 +15,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { Box, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { listingCell, toneColor } from "../shared/research-cells";
@@ -149,7 +149,7 @@ export function CatalystView({ width, height, focused, symbol, litigation = fals
       ...jumpHints(selectedSymbol),
       { id: "related", key: "t", label: litigation ? "o calendar" : "o litigation", onPress: () => createPaneFromTemplate(litigation ? "catalysts-pane" : "litigation-pane", { symbol: selectedSymbol }) }] : []),
     ...(!openId ? [{ id: "alert", key: "a", label: "lert", onPress: () => openPluginCommandWorkflow("set-event-alert") }] : []),
-    ...(data?.access && data.access.lockedRows > 0 ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }] : []),
+    ...proUpgradeHints(Boolean(data?.access && data.access.lockedRows > 0), openUpgrade),
   ];
   usePaneStatusFooter({ registrationId: "catalysts", enabled: !openId, loading: resource.loading || resource.loadingMore || probe.loading, error: data ? error?.message ?? page?.refreshError : null, stale: page?.stale,
     info: [observationFooterSegment(data?.asOf)].filter((segment) => segment !== null), hints });

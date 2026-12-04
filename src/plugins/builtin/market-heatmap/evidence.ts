@@ -5,8 +5,9 @@
  * no table rows or labeled values, so this is how a capture counts as data.
  */
 import type { PaneScreenshotEvidenceHook } from "../../../cli/pane-functions/screenshot-evidence";
+import { capturedPaneSettings } from "../../../cli/pane-functions/screenshot-evidence-helpers";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
-import { isRecord } from "../../../utils/guards";
+import { isNonNegativeInt, isRecord } from "../../../utils/guards";
 import { heatmapMove } from "./model";
 import { heatmapTabId, type HeatmapBoardAsset, type HeatmapSizeBy, type HeatmapTabId } from "./portfolio";
 
@@ -69,25 +70,22 @@ export function useMarketHeatmapEvidence(input: HeatmapEvidenceInput) {
   });
 }
 
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
-
 export const marketHeatmapScreenshotEvidence: PaneScreenshotEvidenceHook<MarketHeatmapEvidence> = {
   paneId: "market-heatmap",
   kind: "market-heatmap",
   label: "market heatmap",
   read(value) {
     if (!isRecord(value) || value.kind !== "market-heatmap" || value.version !== 1 || typeof value.complete !== "boolean"
-      || !isCount(value.plottedValueCount) || value.tiles !== value.plottedValueCount
+      || !isNonNegativeInt(value.plottedValueCount) || value.tiles !== value.plottedValueCount
       || value.tab !== heatmapTabId(typeof value.tab === "string" ? value.tab : null)
       || !SIZED_BY.includes(value.sizedBy as HeatmapSizedBy)
-      || !isCount(value.sectors) || value.sectors > value.tiles
-      || !isCount(value.moved) || value.moved > value.tiles
+      || !isNonNegativeInt(value.sectors) || value.sectors > value.tiles
+      || !isNonNegativeInt(value.moved) || value.moved > value.tiles
       || (value.complete && value.moved === 0)) return null;
     return value as unknown as MarketHeatmapEvidence;
   },
   mismatches(evidence, { resolved, payload }) {
-    const settings = payload.config.layout.instances.find((entry) => entry.instanceId === payload.paneId)?.settings;
-    const asked = settings?.universe ?? resolved.options.universe;
+    const asked = capturedPaneSettings(payload)?.universe ?? resolved.options.universe;
     return evidence.tab === heatmapTabId(typeof asked === "string" ? asked : null) ? [] : ["Heat map tab differs from the request"];
   },
   unavailable(evidence) {

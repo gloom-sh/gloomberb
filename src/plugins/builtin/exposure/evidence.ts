@@ -1,6 +1,6 @@
 import type { ExposurePayload } from "../../../api-client/exposure";
 import type { PaneScreenshotEvidenceHook } from "../../../cli/pane-functions/screenshot-evidence";
-import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { capturedPaneSettings, capturedSymbols, emptyTickerFinancials, readRowEvidenceEnvelope, tryEvidence, useChartDataEvidence } from "../../../cli/pane-functions/screenshot-evidence-helpers";
 import { isRecord } from "../../../utils/guards";
 import { validateExposure } from "./client";
 import { pathRows, portfolioRows, tableRows } from "./model";
@@ -8,35 +8,31 @@ import { driverRows } from "./drivers";
 
 interface ExposureCapture { kind: "exposure"; version: 1; complete: boolean; plottedValueCount: number; payload: ExposurePayload; tab: string; view: string; rowIds: string[]; }
 export function useExposureEvidence(payload: ExposurePayload | null, tab: string, view: string, rowIds: string[]) {
-  useRemoteUiNode({ role: "chart-data", label: "Rendered exposure analysis", getMetadata: () => ({ kind: "exposure", version: 1, complete: !!payload, ready: !!payload, payload, tab, view, rowIds, plottedValueCount: rowIds.length }) });
+  useChartDataEvidence("exposure", "Rendered exposure analysis", () => ({ complete: !!payload, payload, tab, view, rowIds, plottedValueCount: rowIds.length }));
 }
 export const exposureScreenshotEvidence: PaneScreenshotEvidenceHook<ExposureCapture> = {
   paneId: "exposure", kind: "exposure", label: "exposure",
   async prepare({ loadModel }) {
-    const model = await loadModel();
-    const result = model.result;
+    const result = (await loadModel()).result;
     if (!("metadata" in result) || !isRecord(result.metadata)) throw new Error("Exposure screenshot needs its analyzed payload.");
     const payload = validateExposure(result.metadata.payload as ExposurePayload);
-    return { settings: { exposureSnapshot: payload }, financials: payload.holdings.map(h => [h.symbol, { annualStatements: [], quarterlyStatements: [], priceHistory: [] }]) };
+    return { settings: { exposureSnapshot: payload }, financials: emptyTickerFinancials(payload.holdings.map((h) => h.symbol)) };
   },
   read(metadata) {
-    if (!isRecord(metadata) || metadata.kind !== "exposure" || metadata.version !== 1 || metadata.complete !== true || !["table", "drivers", "paths", "portfolio"].includes(String(metadata.tab)) || !Array.isArray(metadata.rowIds)) return null;
-    try {
-      const payload = validateExposure(metadata.payload as ExposurePayload);
-      const rows = metadata.tab === "drivers" ? driverRows(payload) : metadata.tab === "paths" ? pathRows(payload) : metadata.tab === "portfolio" ? portfolioRows(payload, String(metadata.view)) : tableRows(payload);
-      if (metadata.plottedValueCount !== rows.length || metadata.rowIds.length !== rows.length || metadata.rowIds.some(id => !rows.some(r => r.id === id))) return null;
-      return metadata as unknown as ExposureCapture;
-    } catch {
-      // Intentional ignore: malformed capture metadata cannot prove the screenshot's exposure data.
-      return null;
-    }
+    const env = readRowEvidenceEnvelope(metadata, "exposure");
+    if (!env || !["table", "drivers", "paths", "portfolio"].includes(String(env.tab))) return null;
+    return tryEvidence(() => {
+      const payload = validateExposure(env.payload as ExposurePayload);
+      const rows = env.tab === "drivers" ? driverRows(payload) : env.tab === "paths" ? pathRows(payload) : env.tab === "portfolio" ? portfolioRows(payload, String(env.view)) : tableRows(payload);
+      return env.rowIds.length === rows.length && env.rowIds.every((id) => rows.some((r) => r.id === id)) ? env as unknown as ExposureCapture : null;
+    });
   },
   mismatches(evidence, { resolved, payload }) {
-    const snapshot = payload.config.layout.instances.find(i => i.instanceId === payload.paneId)?.settings?.exposureSnapshot;
+    const snapshot = capturedPaneSettings(payload)?.exposureSnapshot;
     return [...(JSON.stringify(evidence.payload) !== JSON.stringify(snapshot) ? ["Exposure output differs from the captured analysis"] : []),
       ...(evidence.tab !== (resolved.options.tab ?? "table") ? ["Exposure tab does not match"] : []),
       ...(evidence.view !== (resolved.options.view ?? "stress") ? ["Exposure concentration view does not match"] : [])];
   },
-  unavailable: evidence => evidence?.complete ? [] : ["exposure analysis"],
-  symbols: ({ payload }) => payload.financials.map(([symbol]) => symbol),
+  unavailable: (evidence) => (evidence?.complete ? [] : ["exposure analysis"]),
+  symbols: capturedSymbols,
 };

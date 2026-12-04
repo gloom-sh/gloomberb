@@ -81,6 +81,11 @@ export function isFraction(value: unknown): value is number {
   return isFiniteNumber(value) && value >= 0 && value <= 1;
 }
 
+/** A string (including empty string). */
+export function isText(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 /** A string containing at least one non-whitespace character. */
 export function isNonEmptyText(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
@@ -91,6 +96,11 @@ export function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+/** Undefined, null, or a string. */
+export function isOptionalString(value: unknown): value is string | null | undefined {
+  return value === undefined || isNullableString(value);
+}
+
 /** Either null or a non-empty string. */
 export function isNullableText(value: unknown): value is string | null {
   return value === null || isNonEmptyText(value);
@@ -99,6 +109,21 @@ export function isNullableText(value: unknown): value is string | null {
 /** Either null or a finite number. */
 export function isNullableFinite(value: unknown): value is number | null {
   return value === null || isFiniteNumber(value);
+}
+
+/** Either null or a finite number >= 0. */
+export function isNullableNonNegative(value: unknown): value is number | null {
+  return value === null || isNonNegative(value);
+}
+
+/** Either null or a non-negative integer. */
+export function isNullableNonNegativeInt(value: unknown): value is number | null {
+  return value === null || isNonNegativeInt(value);
+}
+
+/** Either null or a boolean. */
+export function isNullableBoolean(value: unknown): value is boolean | null {
+  return value === null || typeof value === "boolean";
 }
 
 const CALENDAR_DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -153,6 +178,11 @@ export function isHttpUrl(value: unknown): value is string {
   return isUrlWithProtocols(value, ["http:", "https:"]);
 }
 
+/** Either null or an `http:`/`https:` URL string. */
+export function isNullableHttpUrl(value: unknown): value is string | null {
+  return value === null || isHttpUrl(value);
+}
+
 /** An `https:` URL string. */
 export function isHttpsUrl(value: unknown): value is string {
   return isUrlWithProtocols(value, ["https:"]);
@@ -166,4 +196,9 @@ export function isCurrencyCode(value: unknown): value is string {
 /** True when every row has a distinct `id` value. */
 export function hasUniqueIds(rows: ReadonlyArray<{ id: string }>): boolean {
   return new Set(rows.map((row) => row.id)).size === rows.length;
+}
+
+/** Returns a shallow copy containing only the listed own keys present on `value`. */
+export function pickKeys<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Pick<T, K> {
+  return Object.fromEntries(keys.flatMap((key) => Object.hasOwn(value, key) ? [[key, value[key]]] : [])) as Pick<T, K>;
 }

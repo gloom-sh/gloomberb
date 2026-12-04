@@ -42,7 +42,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, Text, TextAttributes, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { formatGeoSeriesExpression } from "../chart-composer/series-expression";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useOpenDescription } from "../shared/open-description";
 import { ENTITY_PAGE_SIZE, loadEntityDetail, loadEntityPage, loadWorldVenues, scopedGeoRequest } from "./client";
 import { isLocalGeoLayer } from "./local-layers";
@@ -382,7 +382,7 @@ export function LayeredMapView({ focused, width, height, layers, tokens, plain =
     ...(tableReadable && !detailOpen ? [{ id: "search", key: "/", label: "search", onPress: focusSearch }] : []),
     ...(primaryLink ? [{ id: "des", key: "d", label: "es", title: `Description of ${primaryLink.symbol}`, onPress: () => openTicker(primaryLink) }] : []),
     ...(detailSeries[0] ? [{ id: "graph", key: "g", label: "raph", title: `Chart ${detailSeries[0].name}`, onPress: () => openSeries(detailSeries[0]!) }] : []),
-    ...(lockedLayer ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: () => void upgrade() }] : []),
+    ...proUpgradeHints(Boolean(lockedLayer), () => void upgrade()),
   ];
   const loadingLayers = states.filter((state) => state.loading);
   // The terminal map does not zoom, so there it only lists such a layer.

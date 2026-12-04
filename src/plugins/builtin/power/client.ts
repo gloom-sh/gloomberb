@@ -1,7 +1,7 @@
 import { apiClient } from "../../../api-client";
 import type { PowerBoard, PowerDetail, PowerFilter, PowerHistory, PowerProject } from "../../../api-client/power";
 import { createPluginCache } from "../../../data/plugin-cache";
-import { hasUniqueIds, isFraction, isHttpsUrl, isIsoInstant, isNonNegative, isNonNegativeInt, isNullableString, isRecord, isStringArray } from "../../../utils/guards";
+import { hasUniqueIds, isFraction, isHttpsUrl, isIsoInstant, isNonNegative, isNonNegativeInt, isNullableString, isRecord, isStringArray, isText } from "../../../utils/guards";
 import { loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
 import { powerTickerScopes, type PowerTab, type PowerTickerScope } from "./model";
 import { powerQuery } from "./query";
@@ -11,32 +11,31 @@ export const powerBoardCache = createPluginCache<PowerBoard>({ ...cacheOptions, 
 export const powerHistoryCache = createPluginCache<PowerHistory>({ ...cacheOptions, kind: "power-history" });
 export const powerDetailCache = createPluginCache<PowerDetail>({ ...cacheOptions, kind: "power-detail" });
 const record = isRecord as (v: unknown) => v is Record<string, any>;
-const text = (v: unknown): v is string => typeof v === "string";
 const access = (v: unknown) => v === "full" || v === "preview";
-const entities = (v: unknown) => Array.isArray(v) && v.every((e) => record(e) && text(e.name) && text(e.entityId)
+const entities = (v: unknown) => Array.isArray(v) && v.every((e) => record(e) && isText(e.name) && isText(e.entityId)
   && ["utility", "developer"].includes(e.role) && isFraction(e.confidence)
-  && Array.isArray(e.tickers) && e.tickers.every((t: unknown) => record(t) && text(t.ticker) && (t.exchange === undefined || text(t.exchange))));
+  && Array.isArray(e.tickers) && e.tickers.every((t: unknown) => record(t) && isText(t.ticker) && (t.exchange === undefined || isText(t.exchange))));
 function project(v: unknown): v is PowerProject {
-  return record(v) && [v.id, v.name, v.sourceId, v.sourceProjectId, v.country, v.region, v.sourceLocator, v.snapshotId].every(text)
+  return record(v) && [v.id, v.name, v.sourceId, v.sourceProjectId, v.country, v.region, v.sourceLocator, v.snapshotId].every(isText)
     && ["queue", "load", "capacity", "utility"].includes(v.kind) && ["active", "completed", "withdrawn", "approved", "operating", "unknown"].includes(v.status)
     && ["solar", "wind", "storage", "gas", "nuclear", "hydro", "coal", "hybrid", "other", "load", "unknown"].includes(v.fuel)
     && [v.state, v.county, v.zone, v.developer, v.utility, v.technology, v.statusRaw, v.requestedDate, v.proposedDate, v.completedDate, v.withdrawnDate, v.period, v.asOf].every(isNullableString)
     && (v.capacityMw === null || isNonNegative(v.capacityMw)) && isIsoInstant(v.observedAt) && isHttpsUrl(v.sourceUrl) && isFraction(v.confidence)
     && isNonNegativeInt(v.revision) && record(v.evidence) && record(v.metrics) && typeof v.historical === "boolean" && entities(v.entities);
 }
-const aggregate = (v: unknown) => record(v) && [v.sourceId, v.country, v.region, v.fuel, v.status, v.kind].every(text)
+const aggregate = (v: unknown) => record(v) && [v.sourceId, v.country, v.region, v.fuel, v.status, v.kind].every(isText)
   && isNonNegativeInt(v.projects) && isNonNegative(v.capacityMw) && isNonNegativeInt(v.unknownCapacity);
 export function validatePowerBoard(data: PowerBoard): PowerBoard {
   if (!record(data) || !isIsoInstant(data.generatedAt) || !access(data.access) || !Array.isArray(data.projects) || !data.projects.every(project)
     || !hasUniqueIds(data.projects) || !isNonNegativeInt(data.total) || data.total < data.projects.length
     || typeof data.hasMore !== "boolean" || !(data.nextOffset === null || isNonNegativeInt(data.nextOffset))
     || !Array.isArray(data.aggregates) || !data.aggregates.every(aggregate)
-    || !Array.isArray(data.rates) || !data.rates.every((v) => record(v) && [v.sourceId, v.region, v.country, v.cohort].every(text)
+    || !Array.isArray(data.rates) || !data.rates.every((v) => record(v) && [v.sourceId, v.region, v.country, v.cohort].every(isText)
       && [v.projects, v.completed, v.withdrawn, v.active, v.unknown].every(isNonNegativeInt)
       && [v.completionRate, v.withdrawalRate].every((n) => n === null || isFraction(n)))
-    || !Array.isArray(data.exposure) || !data.exposure.every((v) => record(v) && [v.sourceId, v.utility, v.country, v.region].every(text) && Array.isArray(v.sourceUrls) && v.sourceUrls.every(isHttpsUrl) && isNullableString(v.asOf) && isIsoInstant(v.observedAt)
+    || !Array.isArray(data.exposure) || !data.exposure.every((v) => record(v) && [v.sourceId, v.utility, v.country, v.region].every(isText) && Array.isArray(v.sourceUrls) && v.sourceUrls.every(isHttpsUrl) && isNullableString(v.asOf) && isIsoInstant(v.observedAt)
       && [v.requestedMw, v.approvedMw, v.operatingMw].every(isNonNegative) && isNonNegativeInt(v.requests) && isNonNegativeInt(v.unknownCapacity) && entities(v.entities))
-    || !Array.isArray(data.coverage) || !data.coverage.every((v) => record(v) && [v.id, v.country, v.region].every(text)
+    || !Array.isArray(data.coverage) || !data.coverage.every((v) => record(v) && [v.id, v.country, v.region].every(isText)
       && ["current", "stale", "pending", "failed", "disabled"].includes(v.status) && isNullableString(v.reason) && isHttpsUrl(v.sourceUrl)
       && isNullableString(v.asOf) && (v.observedAt === null || isIsoInstant(v.observedAt)) && isNonNegativeInt(v.records))
     || !record(data.filters) || ![data.filters.countries, data.filters.regions, data.filters.fuels, data.filters.statuses].every(isStringArray)
@@ -49,7 +48,7 @@ export function validatePowerHistory(data: PowerHistory): PowerHistory {
   if (!record(data) || !isIsoInstant(data.generatedAt) || !access(data.access) || !isNonNegativeInt(data.locked) || !Array.isArray(data.points)
     || typeof data.hasMore !== "boolean" || !(data.nextOffset === null || isNonNegativeInt(data.nextOffset))
     || data.hasMore && (data.nextOffset === null || !data.points.length)
-    || !data.points.every((p) => aggregate(p) && ["published", "observed"].includes(p.basis) && Array.isArray(p.sourceUrls) && p.sourceUrls.every(isHttpsUrl) && text(p.sourceId) && isIsoInstant(p.observedAt) && isNullableString(p.asOf) && isNullableString(p.period) && typeof p.historical === "boolean"))
+    || !data.points.every((p) => aggregate(p) && ["published", "observed"].includes(p.basis) && Array.isArray(p.sourceUrls) && p.sourceUrls.every(isHttpsUrl) && isText(p.sourceId) && isIsoInstant(p.observedAt) && isNullableString(p.asOf) && isNullableString(p.period) && typeof p.historical === "boolean"))
     throw new Error("The server returned unreadable power history.");
   return data;
 }

@@ -9,7 +9,7 @@ import type {
 } from "../../../api-client/crypto-markets";
 import { createPluginCache } from "../../../data/plugin-cache";
 import { cachedCloudResource, loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
-import { isCalendarDay, isCurrencyCode, isFiniteNumber, isIsoInstant, isNonNegative, isNullableCalendarDay, isNullableFinite, isNullableIsoInstant, isNullableString, isPositiveNumber, isStringArray } from "../../../utils/guards";
+import { isCalendarDay, isCurrencyCode, isFiniteNumber, isIsoInstant, isNonNegative, isNullableCalendarDay, isNullableFinite, isNullableIsoInstant, isNullableNonNegative, isNullableString, isPositiveNumber, isStringArray } from "../../../utils/guards";
 
 export const cryptoMarketsCache = createPluginCache<CryptoMarketsPayload>({
   kind: "crypto-markets",
@@ -186,8 +186,7 @@ const stablecoinSupplyHistoryCache = makeDailyCache<StablecoinSupplyHistoryPaylo
 export const STABLECOIN_SUPPLY_CACHES = [stablecoinSupplyCache, stablecoinSupplyHistoryCache] as const;
 
 const MAX_SUPPLY_DAYS = 20_000;
-const nonNegativeOrNull = (value: unknown) => value === null || isNonNegative(value);
-const supplyValues = (values: unknown) => Array.isArray(values) && values.length <= MAX_SUPPLY_DAYS && values.every(nonNegativeOrNull);
+const supplyValues = (values: unknown) => Array.isArray(values) && values.length <= MAX_SUPPLY_DAYS && values.every(isNullableNonNegative);
 const supplyStatus = (value: unknown) => value === "available" || value === "stale" || value === "unavailable";
 
 function validateStablecoinSupply(data: StablecoinSupplyPayload): StablecoinSupplyPayload {
@@ -321,7 +320,7 @@ function validateDefiTvl(data: DefiTvlPayload): DefiTvlPayload {
       && isNullableFinite(protocol.change1dPercent)
       && changes(protocol)
       // Fees and revenue: absent from servers before them, otherwise USD or null.
-      && INCOME_FIELDS.every((field) => protocol[field] === undefined || nonNegativeOrNull(protocol[field])))
+      && INCOME_FIELDS.every((field) => protocol[field] === undefined || isNullableNonNegative(protocol[field])))
     || !isNullableIsoInstant(data.protocolsAsOf)
     || !(data.incomeAsOf === undefined || isNullableIsoInstant(data.incomeAsOf))
     || !Array.isArray(data.chains)

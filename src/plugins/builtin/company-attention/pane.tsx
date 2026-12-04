@@ -17,7 +17,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { Box, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useTickerColumn } from "../shared/column-fit";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
@@ -191,7 +191,7 @@ function AttentionView({ kind, symbol, width, height, focused, initialTab }: Siz
     ...(selectedSymbol ? [
       { id: "related", key: "a", label: kind === "hiring" ? "pps" : " hiring", title: kind === "hiring" ? "App attention" : "Hiring momentum", onPress: () => createPaneFromTemplate(kind === "hiring" ? "apps-pane" : "hiring-pane", { symbol: selectedSymbol }) },
     ] : []),
-    ...(model?.preview ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade }] : []),
+    ...proUpgradeHints(model?.preview, upgrade),
   ];
   usePaneStatusFooter({ registrationId: `${kind}:status`, enabled: !openCompany && !app && !moves, loading: resource.loading || paged.loadingMore || (!!evidence && postingResource.loading), error: data ? resource.error ?? paged.moreError?.message ?? paged.error?.message : null, stale: resource.data?.stale,
     info: [...[timestampFooterSegment("observed", "as of", model?.asOf?.slice(0, 10))].flatMap((segment) => segment ? [{ ...segment, asOf: true }] : []), ...(model?.preview ? [{ id: "preview", parts: [{ text: "Pro preview", tone: "warning" as const }] }] : [])], hints });

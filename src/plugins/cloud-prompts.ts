@@ -151,6 +151,22 @@ export function useOnboardingUpgradeEnabled(): boolean {
   return isOnboardingUpgradeEnabled(disabledPlugins);
 }
 
+/** Returns the standard Pro upgrade footer hint when `active` is truthy and Cloud prompts are enabled. */
+export function proUpgradeHints(
+  active: unknown,
+  onPress: () => void,
+  options?: { id?: string; title?: string; key?: string },
+): Array<{ id: string; key: string; label: string; title: string; onPress: () => void }> {
+  if (!active || !isCloudPromptsActive()) return [];
+  return [{
+    id: options?.id ?? "upgrade",
+    key: options?.key ?? CLOUD_PLAN_KEY,
+    label: "upgrade",
+    title: options?.title ?? "Upgrade to Pro",
+    onPress,
+  }];
+}
+
 export function resetCloudPromptsForTests(): void {
   providers.clear();
   registeredOnce = false;

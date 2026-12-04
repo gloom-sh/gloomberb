@@ -1,4 +1,5 @@
 import type { PaneScreenshotEvidenceHook } from "../../../cli/pane-functions/screenshot-evidence";
+import { capturedPaneSettings } from "../../../cli/pane-functions/screenshot-evidence-helpers";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import type { TickerFinancials } from "../../../types/financials";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
@@ -111,8 +112,7 @@ export const scenarioScreenshotEvidence: PaneScreenshotEvidenceHook<ScenarioEvid
   /** Validate the active scenario against the immutable inputs consumed by the pane. */
   mismatches(evidence, { resolved, payload }) {
     const mismatches: string[] = [];
-    const settings = payload.config?.layout?.instances.find((entry) => entry.instanceId === payload.paneId)?.settings
-      ?? resolved.instance?.settings ?? {};
+    const settings = capturedPaneSettings(payload) ?? resolved.instance?.settings ?? {};
     const symbol = resolved.createOptions?.symbol ?? payload.financials[0]?.[0];
     if (symbol && parsePublicTickerKey(evidence.symbol).symbol !== parsePublicTickerKey(symbol).symbol) {
       mismatches.push("rendered option scenario symbol does not match");

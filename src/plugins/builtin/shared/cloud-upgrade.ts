@@ -18,9 +18,9 @@ import { promptCloudUpgrade } from "../../../account/upgrade-dialog";
 import { isAuthDialogOpen, requestAuthDialog } from "../../../account/auth-dialog";
 import { type CheckoutHandoffTarget, promptCheckoutHandoff } from "../../../account/checkout-handoff";
 import { promptMoveToPro } from "../../../account/plan-move-dialog";
-import { CLOUD_PLAN_KEY, isCloudPromptsActive, useCloudPromptsActive } from "../../cloud-prompts";
+import { CLOUD_PLAN_KEY, isCloudPromptsActive, proUpgradeHints, useCloudPromptsActive } from "../../cloud-prompts";
 
-export { CLOUD_PLAN_KEY };
+export { CLOUD_PLAN_KEY, proUpgradeHints };
 
 /** The public Cloud page on `plan`, for when neither checkout nor a session handoff can be made. */
 function cloudUpgradeUrl(plan: PaidCloudPlan): string {

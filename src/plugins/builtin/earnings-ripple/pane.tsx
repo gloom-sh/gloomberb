@@ -9,7 +9,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
 import { resolveTickerInstrumentKind } from "../../../tickers/instrument-kind";
 import { MISSING_VALUE, displayWidth } from "../../../utils/format";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { fitTickerColumn, tickerCells, useTickerColumn } from "../shared/column-fit";
 import { UpgradeLabel } from "../shared/locked-rows";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
@@ -193,7 +193,7 @@ export function EarningsRipplePane({ width, height, focused }: PaneProps) {
         onPress: () => openRoute(selectedSecond) }]
         : !secondHop && selected ? [{ id: "supply", key: "s", label: "upply chain", onPress: () => openSupply(selected) }] : []),
       ...(current ? [{ id: "earnings", key: "e", label: "arnings", onPress: () => createPaneFromTemplate("earnings-calendar-pane", { arg: current.company }) }] : []),
-      ...((secondHop ? locked : truncated.length) ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }] : []),
+      ...proUpgradeHints(Boolean(secondHop ? locked : truncated.length), openUpgrade),
     ];
     return { info: [
       ...(ripple.loading ? [{ id: "loading", progress: true, parts: [{ text: secondHop && graphHop ? "loading supply chain graph" : "loading disclosures", tone: "muted" as const }] }] : []),

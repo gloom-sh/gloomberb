@@ -15,7 +15,7 @@ import type {
 } from "../../../../api-client/distress";
 import { createPluginCache } from "../../../../data/plugin-cache";
 import type { HeadlessPaneApiClient } from "../../../../types/plugin";
-import { isCalendarDay, isHttpUrl, isIsoInstant, isNonEmptyText, isNonNegativeInt, isNullableCalendarDay, isNullableIsoInstant, isNullableString, isRecord, isStringArray } from "../../../../utils/guards";
+import { isCalendarDay, isHttpUrl, isIsoInstant, isNonEmptyText, isNonNegativeInt, isNullableBoolean, isNullableCalendarDay, isNullableHttpUrl, isNullableIsoInstant, isNullableString, isRecord, isStringArray, isText, pickKeys } from "../../../../utils/guards";
 import { unavailableOnServer } from "../../shared/cloud-resource";
 
 /**
@@ -32,11 +32,11 @@ class UnreadableRecords extends Error {
 
 type Json = Record<string, unknown>;
 
-const isText = (value: unknown): value is string => typeof value === "string";
-const isBooleanOrNull = (value: unknown) => value === null || typeof value === "boolean";
-const isWebUrlOrNull = (value: unknown) => value === null || isHttpUrl(value);
 const VERDICTS = new Set(["doubt_raised", "doubt_alleviated", "policy_only", "unclear"]);
 const DATE_BASES = new Set(["designation", "effective", "first_observed"]);
+const DISCLOSURE_KEYS = ["id", "cik", "ticker", "accession", "form", "period_end", "filed_at", "fact_date", "tag", "verdict", "within_one_year", "source_within_one_year", "summary", "quote", "text", "text_truncated", "dataset_month", "filing_url"] as const;
+const DESIGNATION_KEYS = ["id", "source", "region", "exchange", "symbol", "local_code", "entity_name", "entity_name_en", "market_segment", "kind", "designated_at", "effective_at", "first_seen_at", "last_seen_at", "ended_at", "remarks", "source_url", "notice_url", "date_basis"] as const;
+const NOTICE_KEYS = ["source", "country", "registry_id", "entity_name", "kind", "raw_code", "notice_date", "published_date", "court", "notice_id", "notice_url", "notice_type", "original_notice_id", "status"] as const;
 
 function validEvent(value: unknown): value is CloudFilingEventPayload {
   if (!isRecord(value) || !isRecord(value.company)) return false;
@@ -68,7 +68,7 @@ function validDisclosure(value: unknown): value is GoingConcernDisclosure {
     && isText(value.accession) && isNonEmptyText(value.form)
     && isNullableCalendarDay(value.period_end) && isCalendarDay(value.filed_at) && isNullableCalendarDay(value.fact_date)
     && isText(value.tag) && VERDICTS.has(value.verdict as string)
-    && isBooleanOrNull(value.within_one_year) && isBooleanOrNull(value.source_within_one_year)
+    && isNullableBoolean(value.within_one_year) && isNullableBoolean(value.source_within_one_year)
     && isText(value.summary) && isText(value.quote) && isText(value.text)
     && typeof value.text_truncated === "boolean" && isText(value.dataset_month)
     && isNonEmptyText(company.name) && isText(company.ticker) && isNullableString(company.cik ?? null)
@@ -80,28 +80,25 @@ function validPage(value: Json): boolean {
   return typeof value.hasMore === "boolean" && isNonNegativeInt(value.offset) && isNonNegativeInt(value.limit);
 }
 
+function pageFields(value: Json) {
+  return { hasMore: value.hasMore as boolean, limit: value.limit as number, offset: value.offset as number };
+}
+
 function parseGoingConcern(value: unknown): GoingConcernPayload {
   if (!isRecord(value) || !validPage(value) || !Array.isArray(value.disclosures) || !value.disclosures.every(validDisclosure)) {
     throw new UnreadableRecords("going-concern disclosures");
   }
   return {
     disclosures: value.disclosures.map((row) => ({
-      id: row.id, cik: row.cik, ticker: row.ticker, accession: row.accession, form: row.form,
-      period_end: row.period_end, filed_at: row.filed_at, fact_date: row.fact_date, tag: row.tag,
-      verdict: row.verdict, within_one_year: row.within_one_year, source_within_one_year: row.source_within_one_year,
-      summary: row.summary, quote: row.quote, text: row.text, text_truncated: row.text_truncated,
-      dataset_month: row.dataset_month,
+      ...pickKeys(row, DISCLOSURE_KEYS),
       company: {
         ticker: row.company.ticker,
         cik: row.company.cik ?? null,
         name: row.company.name,
         shortName: row.company.shortName ?? row.company.name,
       },
-      filing_url: row.filing_url,
     })),
-    hasMore: value.hasMore as boolean,
-    limit: value.limit as number,
-    offset: value.offset as number,
+    ...pageFields(value),
   };
 }
 
@@ -149,7 +146,7 @@ function validDesignation(value: unknown): value is DistressDesignation {
     && isNonEmptyText(value.kind)
     && isNullableCalendarDay(value.designated_at) && isNullableCalendarDay(value.effective_at)
     && isIsoInstant(value.first_seen_at) && isIsoInstant(value.last_seen_at) && isNullableIsoInstant(value.ended_at)
-    && isText(value.remarks) && isHttpUrl(value.source_url) && isWebUrlOrNull(value.notice_url)
+    && isText(value.remarks) && isHttpUrl(value.source_url) && isNullableHttpUrl(value.notice_url)
     && DATE_BASES.has(value.date_basis as string)
     // The date the row sorts by must be there.
     && (value.date_basis !== "designation" || value.designated_at !== null)
@@ -162,17 +159,8 @@ function parseDesignations(value: unknown): DistressDesignationsPayload {
     throw new UnreadableRecords(subject);
   }
   return {
-    designations: value.designations.map((row) => ({
-      id: row.id, source: row.source, region: row.region, exchange: row.exchange, symbol: row.symbol,
-      local_code: row.local_code, entity_name: row.entity_name, entity_name_en: row.entity_name_en,
-      market_segment: row.market_segment, kind: row.kind, designated_at: row.designated_at,
-      effective_at: row.effective_at, first_seen_at: row.first_seen_at, last_seen_at: row.last_seen_at,
-      ended_at: row.ended_at, remarks: row.remarks, source_url: row.source_url, notice_url: row.notice_url,
-      date_basis: row.date_basis,
-    })),
-    hasMore: value.hasMore as boolean,
-    limit: value.limit as number,
-    offset: value.offset as number,
+    designations: value.designations.map((row) => pickKeys(row, DESIGNATION_KEYS)),
+    ...pageFields(value),
     attributions: parseAttributions(value.attributions, subject),
   };
 }
@@ -194,16 +182,11 @@ function parseInsolvencyNotices(value: unknown): InsolvencyNoticesPayload {
   }
   return {
     notices: value.notices.map((row) => ({
-      source: row.source, country: row.country, registry_id: row.registry_id, entity_name: row.entity_name,
+      ...pickKeys(row, NOTICE_KEYS),
       // No listed-company mapping exists for these notices yet; a symbol is never taken on trust here.
       symbol: null,
-      kind: row.kind, raw_code: row.raw_code, notice_date: row.notice_date, published_date: row.published_date,
-      court: row.court, notice_id: row.notice_id, notice_url: row.notice_url, notice_type: row.notice_type,
-      original_notice_id: row.original_notice_id, status: row.status,
     })),
-    hasMore: value.hasMore as boolean,
-    limit: value.limit as number,
-    offset: value.offset as number,
+    ...pageFields(value),
     attributions: parseAttributions(value.attributions, subject),
   };
 }
@@ -254,10 +237,11 @@ export function fetchInsolvencyNotices(params: InsolvencyNoticesParams, client: 
  * for all four. Later pages are always read from the server.
  */
 const POLICY = { staleMs: 10 * 60_000, expireMs: 7 * 86_400_000 };
-const distressFilingsCache = createPluginCache<DistressFilingsPayload>({ kind: "distress-filings", source: "gloom-cloud", schemaVersion: 1, policy: POLICY });
-const goingConcernCache = createPluginCache<GoingConcernPayload>({ kind: "distress-going-concern", source: "gloom-cloud", schemaVersion: 1, policy: POLICY });
-const designationsCache = createPluginCache<DistressDesignationsPayload>({ kind: "distress-designations", source: "gloom-cloud", schemaVersion: 1, policy: POLICY });
-const insolvencyCache = createPluginCache<InsolvencyNoticesPayload>({ kind: "distress-insolvency", source: "gloom-cloud", schemaVersion: 1, policy: POLICY });
+const makeCache = <T>(kind: string) => createPluginCache<T>({ kind, source: "gloom-cloud", schemaVersion: 1, policy: POLICY });
+const distressFilingsCache = makeCache<DistressFilingsPayload>("distress-filings");
+const goingConcernCache = makeCache<GoingConcernPayload>("distress-going-concern");
+const designationsCache = makeCache<DistressDesignationsPayload>("distress-designations");
+const insolvencyCache = makeCache<InsolvencyNoticesPayload>("distress-insolvency");
 
 export const DISTRESS_CACHES = [distressFilingsCache, goingConcernCache, designationsCache, insolvencyCache] as const;
 
@@ -284,23 +268,23 @@ async function loadFirstPage<T>(cache: Cache<T>, key: string, fetch: () => Promi
   return { payload: parse(result.data), stale: result.stale, refreshError: result.refreshError ?? null, fetchedAt: result.fetchedAt };
 }
 
-const fresh = <T,>(payload: T): LoadedPage<T> => ({ payload, stale: false, refreshError: null, fetchedAt: Date.now() });
-
-export function loadDistressFilings(kind: DistressFilingKind, force: boolean, signal?: AbortSignal): Promise<LoadedPage<DistressFilingsPayload>> {
-  return loadFirstPage(distressFilingsCache, kind, () => fetchDistressFilings(kind, apiClient, signal), parseDistressFilings, force);
+function loadPaged<T, P extends { offset?: number }>(
+  cache: Cache<T>,
+  params: P,
+  fetch: (params: P, client: DistressApi, signal?: AbortSignal) => Promise<T>,
+  parse: (value: unknown) => T,
+  force: boolean,
+  signal?: AbortSignal,
+): Promise<LoadedPage<T>> {
+  if (params.offset) return fetch(params, apiClient, signal).then((payload) => ({ payload, stale: false, refreshError: null, fetchedAt: Date.now() }));
+  return loadFirstPage(cache, JSON.stringify(params), () => fetch(params, apiClient, signal), parse, force);
 }
 
-export function loadGoingConcern(params: GoingConcernParams, force: boolean, signal?: AbortSignal): Promise<LoadedPage<GoingConcernPayload>> {
-  if (params.offset) return fetchGoingConcern(params, apiClient, signal).then(fresh);
-  return loadFirstPage(goingConcernCache, JSON.stringify(params), () => fetchGoingConcern(params, apiClient, signal), parseGoingConcern, force);
-}
-
-export function loadDesignations(params: DistressDesignationsParams, force: boolean, signal?: AbortSignal): Promise<LoadedPage<DistressDesignationsPayload>> {
-  if (params.offset) return fetchDesignations(params, apiClient, signal).then(fresh);
-  return loadFirstPage(designationsCache, JSON.stringify(params), () => fetchDesignations(params, apiClient, signal), parseDesignations, force);
-}
-
-export function loadInsolvencyNotices(params: InsolvencyNoticesParams, force: boolean, signal?: AbortSignal): Promise<LoadedPage<InsolvencyNoticesPayload>> {
-  if (params.offset) return fetchInsolvencyNotices(params, apiClient, signal).then(fresh);
-  return loadFirstPage(insolvencyCache, JSON.stringify(params), () => fetchInsolvencyNotices(params, apiClient, signal), parseInsolvencyNotices, force);
-}
+export const loadDistressFilings = (kind: DistressFilingKind, force: boolean, signal?: AbortSignal) =>
+  loadFirstPage(distressFilingsCache, kind, () => fetchDistressFilings(kind, apiClient, signal), parseDistressFilings, force);
+export const loadGoingConcern = (params: GoingConcernParams, force: boolean, signal?: AbortSignal) =>
+  loadPaged(goingConcernCache, params, fetchGoingConcern, parseGoingConcern, force, signal);
+export const loadDesignations = (params: DistressDesignationsParams, force: boolean, signal?: AbortSignal) =>
+  loadPaged(designationsCache, params, fetchDesignations, parseDesignations, force, signal);
+export const loadInsolvencyNotices = (params: InsolvencyNoticesParams, force: boolean, signal?: AbortSignal) =>
+  loadPaged(insolvencyCache, params, fetchInsolvencyNotices, parseInsolvencyNotices, force, signal);

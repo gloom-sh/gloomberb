@@ -138,26 +138,7 @@ const query = (symbol: string, expiry: string | null) =>
  * asks the service first: open interest and gamma move through the session.
  */
 const cacheOptions = { source: "gloom-cloud", schemaVersion: 1, policy: { staleMs: 0, expireMs: 2 * 86_400_000 } };
-export const openInterestCache = createPluginCache<OpenInterestPayload>({ ...cacheOptions, kind: "options-positioning-open-interest" });
-export const gammaCache = createPluginCache<GammaPayload>({ ...cacheOptions, kind: "options-positioning-gamma" });
-
 const cacheKey = (scope: string, symbol: string, request: string) => JSON.stringify([scope, symbol, request]);
-
-export function readOpenInterest(scope: string, symbol: string, expiry: string | null) {
-  try {
-    return cachedCloudResource(openInterestCache, cacheKey(scope, symbol, query(symbol, expiry)));
-  } catch (error) {
-    return logFailure("options-positioning", "Read saved open interest failed", null)(error);
-  }
-}
-
-export function readGamma(scope: string, symbol: string, expiry: string | null) {
-  try {
-    return cachedCloudResource(gammaCache, cacheKey(scope, symbol, query(symbol, expiry)));
-  } catch (error) {
-    return logFailure("options-positioning", "Read saved dealer gamma failed", null)(error);
-  }
-}
 
 interface PositioningLoadOptions {
   signal?: AbortSignal;
@@ -165,36 +146,33 @@ interface PositioningLoadOptions {
   force?: boolean;
 }
 
-/**
- * Every expiry's open interest, and one expiry's strikes (the server's pick
- * when none is asked for); the saved copy, with `savedAt`, when the service
- * cannot be reached.
- */
-export function loadOpenInterest(
-  symbol: string,
-  expiry: string | null,
-  options: PositioningLoadOptions = {},
-  api: OptionsPositioningApi = apiClient,
-): Promise<CloudResource<OpenInterestPayload>> {
-  const key = query(symbol, expiry);
-  const scope = cloudDisplayScope();
-  const fetch = () => api.optionsPositioning<OpenInterestPayload>(`open-interest?${key}`, { signal: options.signal });
-  if (scope === null) return fetch().then((payload) => ({ payload, stale: false, refreshError: null }));
-  return loadCloudResource(openInterestCache, cacheKey(scope, symbol, key), fetch,
-    { force: options.force, signal: options.signal });
+function createPositioningEndpoint<T>(kind: string, route: string, label: string) {
+  const cache = createPluginCache<T>({ ...cacheOptions, kind });
+  const read = (scope: string, symbol: string, expiry: string | null) => {
+    try {
+      return cachedCloudResource(cache, cacheKey(scope, symbol, query(symbol, expiry)));
+    } catch (error) {
+      return logFailure("options-positioning", `Read saved ${label} failed`, null)(error);
+    }
+  };
+  const load = (symbol: string, expiry: string | null, options: PositioningLoadOptions = {}, api: OptionsPositioningApi = apiClient): Promise<CloudResource<T>> => {
+    const key = query(symbol, expiry);
+    const scope = cloudDisplayScope();
+    const fetch = () => api.optionsPositioning<T>(`${route}?${key}`, { signal: options.signal });
+    if (scope === null) return fetch().then((payload) => ({ payload, stale: false, refreshError: null }));
+    return loadCloudResource(cache, cacheKey(scope, symbol, key), fetch, { force: options.force, signal: options.signal });
+  };
+  return { cache, read, load };
 }
 
+const openInterestEndpoint = createPositioningEndpoint<OpenInterestPayload>("options-positioning-open-interest", "open-interest", "open interest");
+const gammaEndpoint = createPositioningEndpoint<GammaPayload>("options-positioning-gamma", "gamma", "dealer gamma");
+
+export const openInterestCache = openInterestEndpoint.cache;
+export const gammaCache = gammaEndpoint.cache;
+export const readOpenInterest = openInterestEndpoint.read;
+export const readGamma = gammaEndpoint.read;
+/** Every expiry's open interest, and one expiry's strikes (the server's pick when none is asked for); the saved copy, with `savedAt`, when the service cannot be reached. */
+export const loadOpenInterest = openInterestEndpoint.load;
 /** Dealer gamma by strike across every expiry, or one; the saved copy, with `savedAt`, when the service cannot be reached. */
-export function loadGamma(
-  symbol: string,
-  expiry: string | null,
-  options: PositioningLoadOptions = {},
-  api: OptionsPositioningApi = apiClient,
-): Promise<CloudResource<GammaPayload>> {
-  const key = query(symbol, expiry);
-  const scope = cloudDisplayScope();
-  const fetch = () => api.optionsPositioning<GammaPayload>(`gamma?${key}`, { signal: options.signal });
-  if (scope === null) return fetch().then((payload) => ({ payload, stale: false, refreshError: null }));
-  return loadCloudResource(gammaCache, cacheKey(scope, symbol, key), fetch,
-    { force: options.force, signal: options.signal });
-}
+export const loadGamma = gammaEndpoint.load;

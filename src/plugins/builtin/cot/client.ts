@@ -9,11 +9,10 @@ import { COT_CLASSES, cotFrontPriceUnit, cotPriceMapping } from "./model";
 import { futuresPriceUnit, loadFuturesContractTerms, loadFuturesPriceUnit } from "../../../market-data/futures-contract";
 import { futuresBoardContract } from "../../../market-data/futures-board";
 import { settleWithin } from "../../../utils/async-deadline";
-import { isCalendarDay, isNullableFinite, isStringArray } from "../../../utils/guards";
+import { isCalendarDay, isNullableFinite, isNullableNonNegativeInt, isStringArray } from "../../../utils/guards";
 
 export const cotBoardCache = createPluginCache<CotBoardPayload>({ kind: "cot-board", source: "gloom-cloud", schemaVersion: 1,
   policy: { staleMs: 15 * 60_000, expireMs: 8 * 24 * 60 * 60_000 } });
-const count = (value: unknown) => value === null || typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 const code = (value: unknown) => typeof value === "string" && /^[0-9A-Z]{5}[0-9A-Z+]$/.test(value);
 function base(data: CotPayloadBase, family: CotFamily, positions: CotPositions) {
   if (!data || !["CFTC", "ICE Futures Europe", "CFTC / ICE Futures Europe"].includes(data.source) || data.scope !== positions || data.reportFamily !== family
@@ -25,7 +24,7 @@ function base(data: CotPayloadBase, family: CotFamily, positions: CotPositions) 
 }
 function summary(row: CotClassSummary, family: CotFamily) {
   if (!row || !COT_CLASSES[family].some((option) => option.value === row.id)
-    || ![row.long, row.short, row.spreading].every(count) || ![row.net, row.weeklyChange, row.netPercentOfOpenInterest].every(isNullableFinite)
+    || ![row.long, row.short, row.spreading].every(isNullableNonNegativeInt) || ![row.net, row.weeklyChange, row.netPercentOfOpenInterest].every(isNullableFinite)
     || row.net !== (row.long == null || row.short == null ? null : row.long - row.short)
     || row.previousReportDate !== null && !isCalendarDay(row.previousReportDate)) throw new Error("The server returned invalid COT positions");
   for (const rank of [row.percentile1Y, row.percentile3Y, ...(row.percentileAll === undefined ? [] : [row.percentileAll])]) {
@@ -42,7 +41,7 @@ function validateCotBoard(data: CotBoardPayload, family: CotFamily, traderClass:
   if (!Array.isArray(data.rows) || data.traderClass !== traderClass) throw new Error("The server returned an invalid COT board");
   const seen = new Set<string>();
   for (const row of data.rows) {
-    if (!code(row.contractCode) || seen.has(row.contractCode) || !isCalendarDay(row.reportDate) || !count(row.openInterest)
+    if (!code(row.contractCode) || seen.has(row.contractCode) || !isCalendarDay(row.reportDate) || !isNullableNonNegativeInt(row.openInterest)
       || row.position?.id !== traderClass) throw new Error("The server returned an invalid COT market");
     seen.add(row.contractCode); summary(row.position, family);
   }
@@ -56,9 +55,9 @@ function validateCotContract(data: CotContractPayload, family: CotFamily, contra
   data.positions.forEach((row) => summary(row, family));
   let previous = "";
   for (const row of data.history) {
-    if (!isCalendarDay(row.reportDate) || row.reportDate <= previous || !count(row.openInterest) || !Array.isArray(row.positions)
+    if (!isCalendarDay(row.reportDate) || row.reportDate <= previous || !isNullableNonNegativeInt(row.openInterest) || !Array.isArray(row.positions)
       || row.positions.some((position) => !COT_CLASSES[family].some((option) => option.value === position.id)
-        || ![position.long, position.short, position.spreading].every(count)
+        || ![position.long, position.short, position.spreading].every(isNullableNonNegativeInt)
         || position.net !== (position.long == null || position.short == null ? null : position.long - position.short))) {
       throw new Error("The server returned invalid COT history");
     }

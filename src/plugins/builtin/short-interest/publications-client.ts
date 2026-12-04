@@ -1,6 +1,7 @@
 import { apiClient } from "../../../api-client";
 import type { FailsToDeliverPayload, OtcVolumePayload, ShortSidePublication } from "../../../api-client/short-side-publications";
 import { createPluginCache } from "../../../data/plugin-cache";
+import { isCalendarDay, isHttpUrl, isIsoInstant, isNonEmptyText, isNonNegative, isNonNegativeInt, isNullableCalendarDay, isNullableNonNegative, isNullableNonNegativeInt, isStringArray, isText } from "../../../utils/guards";
 import { cachedCloudResource, loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
 
 export type PublicationKind = "ftd" | "ats";
@@ -9,24 +10,16 @@ export const publicationCache = createPluginCache<PublicationPayload>({
   kind: "short-side-publications", source: "gloom-cloud", schemaVersion: 2,
   policy: { staleMs: 60 * 60_000, expireMs: 30 * 24 * 60 * 60_000 },
 });
-const date = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
-  && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-const dateOrNull = (value: unknown) => value === null || date(value);
-const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-const countOrNull = (value: unknown) => value === null || count(value);
-const sharesOrNull = (value: unknown) => value === null || typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER;
-const numberOrNull = (value: unknown) => value === null || typeof value === "number" && Number.isFinite(value) && value >= 0;
-const url = (value: unknown): value is string => typeof value === "string" && /^https?:\/\//.test(value);
+const sharesOrNull = (value: unknown) => value === null || (isNonNegative(value) && value <= Number.MAX_SAFE_INTEGER);
 
 function validateEnvelope(payload: ShortSidePublication<unknown>, symbol: string): boolean {
   return !!payload && payload.symbol === symbol && ["available", "partial", "unavailable"].includes(payload.status)
-    && dateOrNull(payload.asOf) && dateOrNull(payload.sourceAsOf)
-    && (payload.loadedAt === null || typeof payload.loadedAt === "string" && Number.isFinite(Date.parse(payload.loadedAt)))
-    && typeof payload.fetchedAt === "string" && Number.isFinite(Date.parse(payload.fetchedAt))
-    && !!payload.source && typeof payload.source.name === "string" && url(payload.source.url) && typeof payload.source.cadence === "string"
-    && Array.isArray(payload.warnings) && payload.warnings.every((warning) => typeof warning === "string")
-    && Array.isArray(payload.history) && !!payload.coverage && date(payload.coverage.from) && date(payload.coverage.to)
-    && payload.coverage.from <= payload.coverage.to && count(payload.coverage.publications)
+    && isNullableCalendarDay(payload.asOf) && isNullableCalendarDay(payload.sourceAsOf)
+    && (payload.loadedAt === null || isIsoInstant(payload.loadedAt)) && isIsoInstant(payload.fetchedAt)
+    && !!payload.source && isText(payload.source.name) && isHttpUrl(payload.source.url) && isText(payload.source.cadence)
+    && isStringArray(payload.warnings)
+    && Array.isArray(payload.history) && !!payload.coverage && isCalendarDay(payload.coverage.from) && isCalendarDay(payload.coverage.to)
+    && payload.coverage.from <= payload.coverage.to && isNonNegativeInt(payload.coverage.publications)
     && (payload.history.length > 0 ? payload.status !== "unavailable" && payload.asOf !== null : payload.status === "unavailable" && payload.asOf === null);
 }
 
@@ -37,19 +30,19 @@ function validatePublication(payload: PublicationPayload, symbol: string, kind: 
   let previous = "";
   const identities = new Set<string>();
   for (const row of payload.history) {
-    if (!row || !url(row.sourceUrl)) return invalid();
+    if (!row || !isHttpUrl(row.sourceUrl)) return invalid();
     let observed: string;
     let identity: string;
     if (kind === "ftd") {
-      if (!("date" in row) || !date(row.date) || (typeof row.cusip !== "string" || !row.cusip.trim()) || !count(row.quantity)
-        || !numberOrNull(row.price) || typeof row.description !== "string") return invalid();
+      if (!("date" in row) || !isCalendarDay(row.date) || !isNonEmptyText(row.cusip) || !isNonNegativeInt(row.quantity)
+        || !isNullableNonNegative(row.price) || !isText(row.description)) return invalid();
       observed = row.date;
       identity = `${row.date}:${row.cusip}`;
     } else {
-      if (!("weekStart" in row) || !date(row.weekStart) || new Date(row.weekStart).getUTCDay() !== 1
+      if (!("weekStart" in row) || !isCalendarDay(row.weekStart) || new Date(row.weekStart).getUTCDay() !== 1
         || ![row.atsShares, row.nonAtsShares, row.totalShares].every(sharesOrNull)
-        || ![row.atsTrades, row.nonAtsTrades].every(countOrNull)
-        || !numberOrNull(row.atsSharePercent) || row.atsSharePercent !== null && row.atsSharePercent > 100) return invalid();
+        || ![row.atsTrades, row.nonAtsTrades].every(isNullableNonNegativeInt)
+        || !isNullableNonNegative(row.atsSharePercent) || row.atsSharePercent !== null && row.atsSharePercent > 100) return invalid();
       const complete = row.atsShares !== null && row.nonAtsShares !== null;
       const total = complete ? row.atsShares! + row.nonAtsShares! : null;
       if (row.totalShares !== total || (!total ? row.atsSharePercent !== null

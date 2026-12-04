@@ -9,7 +9,7 @@ import type {
 } from "../../../api-client/insider-signals";
 import { createPluginCache } from "../../../data/plugin-cache";
 import type { HeadlessPaneApiClient } from "../../../types/plugin";
-import { isFiniteNumber, isStringArray } from "../../../utils/guards";
+import { isFiniteNumber, isStringArray, isText } from "../../../utils/guards";
 import { cachedCloudResource, cloudDisplayCacheKey, loadCloudResource, unavailableOnServer, type CloudResource } from "../shared/cloud-resource";
 import { CLOUD_SESSION_REQUIRED } from "../shared/research-cloud-session";
 
@@ -67,13 +67,11 @@ export const insiderSignalsCache = createPluginCache<InsiderSignalsPayload>({
   policy: { staleMs: 5 * 60_000, expireMs: 2 * 86_400_000 },
 });
 
-const text = (value: unknown): value is string => typeof value === "string";
-
 /** A payload the pane can draw; anything else is an error, never a ranking with holes. */
 function validateInsiderSignals(payload: InsiderSignalsPayload): InsiderSignalsPayload {
   const valid = !!payload && isFiniteNumber(payload.window) && Array.isArray(payload.rows)
-    && payload.rows.every((row) => !!row && text(row.ticker) && text(row.company) && isFiniteNumber(row.score)
-      && isStringArray(row.reasons) && isFiniteNumber(row.insiders) && isFiniteNumber(row.value) && text(row.lastBuy) && Array.isArray(row.buyers));
+    && payload.rows.every((row) => !!row && isText(row.ticker) && isText(row.company) && isFiniteNumber(row.score)
+      && isStringArray(row.reasons) && isFiniteNumber(row.insiders) && isFiniteNumber(row.value) && isText(row.lastBuy) && Array.isArray(row.buyers));
   if (!valid) throw new Error("Insider activity could not be read.");
   return payload;
 }

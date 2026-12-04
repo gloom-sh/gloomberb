@@ -16,7 +16,7 @@ import { ClippedText } from "../../../components/ui/display";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useOpenDescription } from "../shared/open-description";
 import { Blurred, LockedOverlay, UpgradeLabel } from "../shared/locked-rows";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
@@ -204,7 +204,7 @@ function CompanyView({ symbol, exchange, name, mode, width, height, focused }: P
       { id: "source", key: "o", label: "pen source", onPress: () => openFilingLink((activeRow.evidence.find((entry) => entry.id === sourceId) ?? activeRow.evidence[0]!).url, { symbol }) }] : []),
     ...(symbol ? [{ id: "related", key: "c", label: mode === "kpis" ? "ompany guidance" : "ompany KPIs", onPress: () => createPaneFromTemplate(mode === "kpis" ? "company-guidance-pane" : "company-kpis-pane", { symbol }) },
     ] : []),
-    ...(preview ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }] : []),
+    ...proUpgradeHints(preview, openUpgrade),
   ];
   usePaneMenuItems("company-disclosures:research", () => symbol ? [
     { id: "description", label: "Description (DES)", onSelect: () => openDescription(symbol) },
