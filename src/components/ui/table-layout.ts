@@ -52,12 +52,7 @@ function hiddenColumnNames(labels: readonly string[]): string {
   return hiddenColumnNameList(labels).join(", ");
 }
 
-/**
- * `2 hidden · OPEN INT, OI DATE`, or null where nothing is hidden. Given the
- * cells it has, it names as many columns as fit whole and ends on `…`
- * (`7 hidden · SETTLE 25 Nov, VS 1W…`), down to the count alone, so a narrow
- * pane never shows a name cut short or a trailing comma.
- */
+/** Formats `2 hidden · OPEN INT, OI DATE` (or null), fitting whole names within `width` cells with `…` fallback. */
 export function hiddenTableColumnText(columns: readonly TableWidthColumn[], width = Number.POSITIVE_INFINITY): string | null {
   const hidden = hiddenTableColumns(columns);
   if (!hidden.length) return null;
@@ -72,16 +67,7 @@ export function hiddenTableColumnText(columns: readonly TableWidthColumn[], widt
   return count;
 }
 
-/**
- * The line a table that offers its left-out columns back writes above its
- * header, in the two parts that come back differently. `restorable` names
- * what the table's own fit left out, which the press on More draws again;
- * `pane` names what the pane itself left out for width, which only a wider
- * pane shows. With both, the pane's part says so ("3 need a wider pane ·
- * AS OF UTC, 1M"), so the words beside More name what More reveals and
- * nothing else. Either alone reads as it always did (`2 hidden · FY2023,
- * FY2022`). Null where nothing is hidden.
- */
+/** Splits hidden-column labels into fit-hidden (`restorable`, revealed by More) and pane-hidden (`pane`, needs wider pane); null if none. */
 export function hiddenTableColumnDisclosure(columns: readonly TableWidthColumn[]): { restorable: string | null; pane: string | null } | null {
   const entries = hiddenColumnEntries(columns);
   if (!entries.length) return null;
@@ -94,12 +80,7 @@ export function hiddenTableColumnDisclosure(columns: readonly TableWidthColumn[]
   };
 }
 
-/**
- * `shown` with the columns of `original` it leaves out named on its first
- * column, after the ones `original` already names. `restorable` marks them as
- * left out by the table's own fit (`fitColumnsToWidth`), which its More draws
- * again; unmarked, they are the pane's own choice for this width.
- */
+/** Attaches omitted `original` columns onto `shown[0]` metadata (`restorable` marks fit-hidden columns). */
 export function markHiddenTableColumns<C extends TableWidthColumn & { id: string }>(
   original: readonly C[],
   shown: C[],
@@ -119,12 +100,7 @@ const HEADER_RESERVED_WIDTH = 2;
 /** Cells the data table puts between two columns. */
 export const TABLE_COLUMN_GAP = 1;
 
-/**
- * Blank cells a column gets on top of the regular gap. A right-aligned value
- * ends on its column edge and a left-aligned one starts on the next, so one
- * blank reads as a word space ("47 60 sessions"); a second keeps them apart.
- * Tables that set no gap pack their columns on purpose and get none.
- */
+/** Extra 1-cell gap between a right-aligned column and a following left-aligned column (when `columnGap > 0`). */
 export function tableColumnLeadGap(
   columns: readonly TableWidthColumn[],
   index: number,
@@ -136,11 +112,7 @@ export function tableColumnLeadGap(
   return previous?.align === "right" && (column?.align ?? "left") === "left" ? 1 : 0;
 }
 
-/**
- * Width a column actually needs: its configured data width, but never less than
- * its own header label plus the sort indicator, so a header is only ever
- * shortened when the pane itself is too narrow for it.
- */
+/** Effective column width: at least its header label plus `HEADER_RESERVED_WIDTH`. */
 export function tableColumnWidth(column: TableWidthColumn): number {
   const width = Math.max(1, Math.floor(column.width));
   if (!column.label) return width;
@@ -164,42 +136,27 @@ function padToWidth(text: string, width: number, align: string | undefined): str
   return text + " ".repeat(padding);
 }
 
-/**
- * Fit cell text to a fixed column width. Overlong text always keeps an ellipsis
- * marker, so a clipped number or date can never be misread as a shorter valid
- * value.
- *
- * `keepEnd`, the end of `text` the cut keeps whole (a cell's `keepEnd`), moves
- * the ellipsis before it while the width holds it and a character of what
- * comes first: "Brent Crude Oil Last Day… Jan 2027".
- */
+/** Fits cell text to `width` with an ellipsis if clipped; `keepEnd` preserves a trailing suffix (e.g., contract month). */
 export function fitTableCellText(text: string, width: number, align?: string, keepEnd?: string): string {
   return padToWidth(clipKeepingEnd(text, width, keepEnd), width, align);
 }
 
-/** `text` cut to `width` cells keeping `keepEnd` whole after the ellipsis, as a table cell's `keepEnd` cuts it. */
+/** Clips `text` to `width` cells while preserving trailing `keepEnd` after the ellipsis. */
 export function clipKeepingEnd(text: string, width: number, keepEnd: string | undefined): string {
   if (!keepEnd || displayWidth(text) <= width || !text.endsWith(keepEnd)) return clipToDisplayWidth(text, width);
   const lead = text.slice(0, -keepEnd.length);
   const room = width - displayWidth(keepEnd);
-  // One character and the ellipsis, or the end is all there is to read.
   if (lead.trim() === "" || room < 2) return clipToDisplayWidth(text, width);
   return `${clipToDisplayWidth(lead, room)}${keepEnd}`;
 }
 
-/**
- * Fit a header label to its column, keeping one cell clear on the side facing
- * the next column. One blank is a word separator, so without this two adjacent
- * headers read as a single label ("OI ENDS").
- */
+/** Fits a header label while reserving 1 trailing cell before the next column when space allows. */
 export function fitTableHeaderText(
   text: string,
   width: number,
   align?: string,
   hasNextColumn = true,
 ): string {
-  // Never bought at the price of shortening the label: a header that already
-  // fills its column keeps every character.
   const reserve = hasNextColumn && displayWidth(text) < width ? 1 : 0;
   const available = width - reserve;
   const inner = padToWidth(clipToDisplayWidth(text, available), available, align);
@@ -217,15 +174,7 @@ export function getTableWidth(
   );
 }
 
-/**
- * The columns that fit in `width` cells: whole columns in `dropOrder` (least
- * needed first) give way until the rest fit, rather than the table's right
- * edge cutting a value, so a narrow pane drops a name that repeats its ticker
- * before it cuts a date. An entry that lists several ids drops them together,
- * for columns that mean little apart (a bid's venue and an ask's). Columns not
- * listed stay at every width. A table that scrolls vertically passes its width
- * less the scrollbar's cell.
- */
+/** Drops columns in `dropOrder` (single ids or atomic groups) until `getTableWidth <= width`, marking omitted ones hidden. */
 export function dropColumnsToFit<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
   width: number,
@@ -240,22 +189,10 @@ export function dropColumnsToFit<C extends TableWidthColumn & { id: string }>(
   return markHiddenTableColumns(columns, shown);
 }
 
-/** A table's own narrow-pane order: the columns that leave first, least needed first (`dropColumnsToFit`). */
+/** Narrow-pane drop order, least needed first (`dropColumnsToFit`). */
 export type TableColumnDropOrder = readonly (string | readonly string[])[];
 
-/**
- * `columns` with the cells only a long value needs given to the name column
- * beside them. A column as wide as the widest value in the whole list holds,
- * on every row, the cells one value weeks out takes (`1.522B AUD`, a rate
- * range): while the name column gets fewer than `need` cells (the longest
- * name listed, say), the widest of `columns` gives up a cell at a time, down
- * to `plain` cells (what an ordinary value takes) and never under its header.
- * That long value is then cut with an ellipsis, whole in the row's detail,
- * and a name is cut only once every column is down to its floor. A column
- * already as narrow is left as it is. `room` is the cells the name column
- * gets beside the columns given. The list's widths, not the rows in view, so
- * no column moves as the reader scrolls.
- */
+/** Trims wide outlier columns 1 cell at a time down to `plain`/header floors until `room(columns) >= need` for the name column. */
 export function narrowColumnsForName<C extends TableWidthColumn>(
   columns: readonly C[],
   room: (columns: readonly C[]) => number,
@@ -275,20 +212,9 @@ export function narrowColumnsForName<C extends TableWidthColumn>(
   return fitted;
 }
 
-/** The fewest cells a column set to grow is narrowed to by a fit: under it a name or a sentence reads as nothing. */
 const FIT_TEXT_FLOOR = 12;
 
-/**
- * The cells a column cannot go under in a table fitted to its width
- * (`fitColumnsToWidth`). A column the pane set to grow (`flexGrow`) is the
- * one that takes up a change in the pane's width, so it gives up length
- * first: down to half its set width, never under `FIT_TEXT_FLOOR` cells or
- * its own header. A pane that knows what the column's text needs says so
- * (`fitFloor`: the longest name a fixed list holds), and the least needed
- * columns then leave before that text is cut. Any other column is drawn at
- * its set width or not at all, since a figure or a date cut short reads as
- * another one.
- */
+/** Minimum width a column can shrink to in `fitColumnsToWidth`: fixed columns stay full width; `flexGrow` shrinks to `fitFloor` or `max(12, width/2)` (never below header). */
 export function tableColumnFitFloor(column: TableWidthColumn): number {
   const width = tableColumnWidth(column);
   if (!((column.flexGrow ?? 0) > 0)) return width;
@@ -296,20 +222,12 @@ export function tableColumnFitFloor(column: TableWidthColumn): number {
   return Math.min(width, Math.max(header, column.fitFloor ?? Math.max(FIT_TEXT_FLOOR, Math.ceil(width / 2))));
 }
 
-/**
- * A column headed "As of": the date the row's figures are good for, which a
- * figure is misread without. A fit gives it up after the table's other
- * columns unless the pane's own order names it.
- */
+/** True for "As of" date columns, which `fitColumnsToWidth` drops after ordinary unlabeled columns. */
 export function isAsOfColumn(column: TableWidthColumn): boolean {
   return /^as of\b/i.test(column.label?.trim() ?? "");
 }
 
-/**
- * `columns` with the ones set to grow narrowed until the table is `width`
- * cells wide or each is at its floor: each gives up its share of what is
- * over, in whole cells, by how much it has to give.
- */
+/** Proportionally narrows `flexGrow` columns toward their fit floors until total width fits `width`. */
 function narrowColumnsToWidth<C extends TableWidthColumn>(columns: readonly C[], width: number, columnGap: number, horizontalPadding: number): C[] {
   const over = getTableWidth(columns, columnGap, horizontalPadding) - width;
   const set = columns.map(tableColumnWidth);
@@ -319,7 +237,6 @@ function narrowColumnsToWidth<C extends TableWidthColumn>(columns: readonly C[],
   const take = Math.min(over, total);
   const cut = slack.map((cells) => Math.floor(cells * take / total));
   let left = take - cut.reduce((sum, cells) => sum + cells, 0);
-  // The cells a rounding left over come off the columns with the most still to give.
   for (const index of slack.map((_, at) => at).sort((a, b) => (slack[b]! - cut[b]!) - (slack[a]! - cut[a]!))) {
     if (left <= 0) break;
     if (slack[index]! > cut[index]!) { cut[index]! += 1; left -= 1; }
@@ -328,36 +245,11 @@ function narrowColumnsToWidth<C extends TableWidthColumn>(columns: readonly C[],
 }
 
 /**
- * The columns a table `width` cells wide draws, where it cuts a column at its
- * edge rather than fit what the column holds (the desktop and the web): none
- * is drawn cut or past the edge. The columns set to grow narrow first, to
- * their floor (`tableColumnFitFloor`); where that is not enough whole columns
- * leave until the rest fit. `dropOrder` goes first, least needed first; then
- * the columns it does not list, from the last one back, so a table that names
- * no order gives up its trailing columns, the date its figures are as of
- * after the others (`asOf`, else the ones headed so: `isAsOfColumn`).
- *
- * What a row means is kept, by column id, wherever the reader moved the
- * columns:
- *
- * - The `identifier` columns, which say what each row is, and the `sorted`
- *   one never leave.
- * - An entry of several ids in `dropOrder` is a set that means little apart
- *   (a call's field and the put's, a figure and the date it is as of): it
- *   leaves whole, and stays whole while one of it is kept. A set is the
- *   columns of it the table has, and sets that share one of those are one
- *   set, whether or not any of it is kept: two figures that each name the
- *   date they share leave with it or stay with it, and neither is left
- *   beside another figure's date. It takes the place of its first entry.
- * - A row is never left with its identifier alone or beside nothing but a
- *   date: the last figure stays.
- *
- * Where what is kept does not fit either, nothing is left out: the same
- * array, and the table scrolls sideways with every column as it did. The same
- * array too when everything fits as set, by the table's own measure of an
- * overflow (`hasMeaningfulTableHorizontalOverflow`). The columns that left
- * are marked hidden as the fit's own, so the table names them and its More
- * draws them again (`hiddenTableColumnDisclosure`).
+ * Fits desktop/web columns into `width` without partial right-edge clipping:
+ * 1. Narrows `flexGrow` columns down to `tableColumnFitFloor`.
+ * 2. Drops whole columns in `dropOrder` (merging overlapping atomic sets), then unlisted columns right-to-left (`asOf` dates last).
+ * 3. Never drops `identifier`, `sorted`, or the final non-date figure column; if the required subset still overflows, returns `columns` unchanged for horizontal scrolling.
+ * Marks dropped columns as `restorable` (`hiddenTableColumnDisclosure`).
  */
 export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
@@ -420,11 +312,7 @@ export function fitColumnsToWidth<C extends TableWidthColumn & { id: string }>(
   return markHiddenTableColumns(columns, narrowColumnsToWidth(shown, width, columnGap, horizontalPadding), { restorable: true });
 }
 
-/**
- * Where each column's content starts, in cells from the first column, counting
- * the gap after every column and any lead gap before it. Takes columns already
- * at their drawn width (after normalizeTableColumns or expandTableColumns).
- */
+/** Start offset (in cells) of each already-normalized column including gaps and lead gaps. */
 export function tableColumnStarts(columns: readonly TableWidthColumn[], columnGap = 1): number[] {
   const starts: number[] = [];
   let offset = 0;
@@ -436,21 +324,9 @@ export function tableColumnStarts(columns: readonly TableWidthColumn[], columnGa
   return starts;
 }
 
-/** The narrowest first column that names its row: a short ticker. A rank (`#`) or a status dot is narrower. */
 const ROW_LABEL_MIN_WIDTH = 4;
 
-/**
- * Whether a table pins its first column while it scrolls sideways. A table
- * that sets `freezeFirstColumn` gets what it set; one that leaves it unset
- * pins its first column while it is too wide for its viewport (`overflows`)
- * and that column leaves the others at least half the viewport, so scrolled
- * right each row still says what it is (a 70-column Relative Valuation read
- * `4.50T 23.6 11.7` with no ticker). A first column the pane draws itself
- * (a name beside its kind, a badge) pins as drawn. A table that fits is drawn
- * as it always was. A first column too narrow to name its row (a rank, a
- * status dot, a star) or wider than half would leave nothing worth pinning or
- * too little to scroll through, so it scrolls.
- */
+/** Pins the first column on horizontal overflow when `freezeFirstColumn` is unset and it is >=4 cells wide while leaving >=50% viewport width. */
 export function tableFreezesFirstColumn({
   freezeFirstColumn,
   columns,
@@ -473,30 +349,18 @@ export function tableFreezesFirstColumn({
   return width >= ROW_LABEL_MIN_WIDTH && (horizontalPadding + width + columnGap) * 2 <= viewportWidth;
 }
 
-/**
- * Where a frozen board can stop: 0, each column's edge (its start just past
- * the frozen column) and its end, the first edge that shows the last column
- * whole, or `maxLeft` when none does.
- */
+/** Column-aligned scroll stops past a frozen first column plus the final edge that reveals the last column whole. */
 function frozenBoardStops(columns: readonly TableWidthColumn[], columnGap: number, horizontalPadding: number, viewportWidth: number) {
   const normalized = normalizeTableColumns(columns);
   const starts = tableColumnStarts(normalized, columnGap);
   const frozenWidth = (normalized[0]?.width ?? 0) + columnGap;
   const edges = starts.slice(1).map((start) => start - frozenWidth).filter((edge) => edge > 0);
   const last = normalized.length - 1;
-  // Scrolled this far the last column shows whole; what follows it is the table's own blank edge.
   const lastShown = Math.max(0, horizontalPadding + (starts[last] ?? 0) + (normalized[last]?.width ?? 0) - viewportWidth);
   return { edges, end: edges.find((edge) => edge >= lastShown) ?? null };
 }
 
-/**
- * Where a sideways step of a table too wide for its pane lands (Shift or
- * Ctrl+Left/Right, "more ⇧→"): half the viewport on. With a frozen first
- * column it stops at a column's edge, so the column beside the frozen one
- * shows whole: half a viewport cut a column under it, and a rate too wide
- * for what showed went blank. A column wider than half the viewport is
- * stepped to whole, and the far end is an edge too (`tableFarEdgePad`).
- */
+/** Computes a half-viewport horizontal scroll step, snapping to column edges when the first column is frozen. */
 export function tableScrollStep({
   columns,
   columnGap = 1,
@@ -529,13 +393,7 @@ export function tableScrollStep({
   return direction > 0 ? Math.min(...onward) : Math.max(...onward);
 }
 
-/**
- * Where a table too wide for its pane scrolls to put one column in the middle
- * of what shows past a frozen first column (OVDV's grid opens on its ATM
- * column, not on the 80% one at its left edge). With a frozen first column it
- * stops at a column's edge, as a step does, so the column beside the frozen
- * one shows whole; within `maxLeft` either way.
- */
+/** Computes horizontal scroll offset to center `columnIndex`, snapping to column edges when the first column is frozen. */
 export function tableRevealLeft({
   columns,
   columnGap = 1,
@@ -570,12 +428,7 @@ export function tableRevealLeft({
     : clamp(Math.round(centred));
 }
 
-/**
- * Blank cells a table with a frozen first column takes past its last column,
- * so scrolled to its far end it starts a column whole beside the frozen one,
- * as each step does (`tableScrollStep`), rather than cutting one under it.
- * None when an edge already shows the last column whole.
- */
+/** Trailing blank cells needed past the last column so scrolling to the far edge aligns cleanly beside a frozen first column. */
 export function tableFarEdgePad({
   columns,
   columnGap = 1,
@@ -603,14 +456,9 @@ export function hasMeaningfulTableHorizontalOverflow(
   return viewportWidth > 0 && tableWidth - viewportWidth > columnGap;
 }
 
-/**
- * The columns a terminal table drew, by its body's scroll box, while
- * `fitTableColumns` has moved them from the widths the pane set: a sideways
- * step and the column a table opens on go by the edges the reader sees.
- */
+/** Actual drawn terminal column widths per body scroll box (after `fitTableColumns`), used by keyboard scroll steps. */
 export const drawnTableColumns = new WeakMap<object, readonly TableWidthColumn[]>();
 
-/** Cells handed out one at a time, left to right, to the columns still short of their target. */
 function growColumns(widths: number[], targets: readonly number[], indexes: readonly number[], extra: number): number {
   let left = extra;
   while (left > 0) {
@@ -626,27 +474,10 @@ function growColumns(widths: number[], targets: readonly number[], indexes: read
 }
 
 /**
- * The terminal table's columns as wide as the room and what they hold allow,
- * before any column is cut or pushed out of view past the right edge.
- * `contentWidths` is the widest text each column holds now, its header aside,
- * or null where it draws something that cannot be measured (it keeps its set
- * width). A table whose set widths fit (to its trailing gap) and cut nothing
- * is left as set. Otherwise every column first gives up the blank past its
- * text, down to its header and sort mark; a column that cuts its text then
- * takes back what it needs while room is left, and the others take back
- * their blank, a cell at a time. A column that grows (`flexGrow`) takes what
- * is left after that, as it always did.
- *
- * When even that leaves columns past the edge, as many leading columns as fit
- * whole beside the shortest form of the hint that says more follow
- * (`edgeHint.least`) keep the room, or beside the table's padding without a
- * hint. Their cut text takes what it needs first; then the hint's whole form
- * (`edgeHint.whole`), unless a last column, a few cells of it then in view,
- * would show them as cut text instead of the hint; then their blank, up to
- * their set widths. The others wait past the edge at their narrowest.
- *
- * A fit that shows no more than the set widths do (no cut text longer, no
- * column more in view) leaves the table as set.
+ * Rebalances terminal column widths against measured `contentWidths` and `viewportWidth`:
+ * reclaims unused whitespace down to header floors, reallocates room to clipped columns (then restores slack),
+ * and when still overflowing keeps as many leading columns whole beside `edgeHint` as possible.
+ * Returns `columns` unchanged if fitting does not reveal more columns or unclip any column.
  */
 export function fitTableColumns<C extends TableWidthColumn>(
   columns: readonly C[],

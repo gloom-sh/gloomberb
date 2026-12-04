@@ -59,21 +59,12 @@ const CURVE_STAND_INS: Readonly<Record<string, { root: string; note: string }>> 
   "B": ICE_BRENT, "ICE BRENT": ICE_BRENT, "ICE BRENT CRUDE": ICE_BRENT, "ICE BRENT CRUDE OIL": ICE_BRENT,
 };
 
-/**
- * A root CTM does not carry that a carried one stands in for (`B`, `ICE
- * Brent`): that root, and the line saying which contract is shown instead.
- * Null for any other value.
- */
+/** Maps uncarried roots (e.g. `B` / `ICE Brent`) to a carried stand-in (`BZ`) with an explanatory note. */
 export function curveStandIn(value: unknown): { root: string; note: string } | null {
   return typeof value === "string" ? CURVE_STAND_INS[curveRootWords(value)] ?? null : null;
 }
 
-/**
- * A root named in words, as a typed argument or a question asks for it
- * ("gold", "Natural Gas futures", "crude oil"): a listed root's name, or a
- * crude benchmark's. Not for the ticker under the cursor, where GOLD is a
- * security, so only CTM's typed argument reads it.
- */
+/** Resolves a typed commodity word ("gold", "crude oil") to a curve root (explicit CTM arguments only, not cursor ticker). */
 export function curveRootNamed(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const words = curveRootWords(value);
@@ -83,15 +74,10 @@ export function curveRootNamed(value: unknown): string | null {
     ?? null;
 }
 
-/**
- * A curve's window title, its root ("Curve · BZ"), so two curves open at once
- * are told apart in their windows and in the layout list.
- */
 export function curveTitle(root: string): string {
   return `Curve · ${root}`;
 }
 
-/** The root a curve pane shows: its setting, else what it was opened with, else ES. */
 export function paneCurveRoot(pane: { settings?: Record<string, unknown>; params?: Record<string, string> } | null | undefined): unknown {
   return pane?.settings?.root ?? pane?.params?.root ?? "ES";
 }
@@ -102,24 +88,10 @@ export function unsupportedCurveRootMessage(value: unknown): string {
   return `No futures curve for ${typed || "that root"}: try a listed root such as ${examples.join(", ")}.`;
 }
 
-/**
- * Board roots whose bare code opens their curve from the ticker under the
- * cursor. Several are also listed securities (ES Eversource, NG NovaGold, PL
- * Planet Labs), but they followed the cursor before the board was checked
- * against listed securities and keep doing so. A root added after that (ZM is
- * Zoom, KE, LE, HE and ALI are tickers too) follows the cursor only as its
- * `=F` symbol or a code no security answers to (`bareCode`: ZL, OJ, LBR), the
- * rule FUT and COT apply, so a new board row defaults to the security.
- */
+/** Legacy board roots that still open their curve from a bare cursor ticker; newer colliding roots require `=F`. */
 const CURSOR_BARE_ROOTS: ReadonlySet<string> = new Set(["ES", "CL", "BZ", "NG", "RB", "HO", "GC", "SI", "HG", "PL", "PA", "ZC", "ZS", "KC", "SB", "CC"]);
 
-/**
- * The root for the ticker under the cursor, when CTM is opened without an
- * argument. The crypto roots are also US ticker symbols (Grayscale's mini
- * trusts are BTC and ETH), so a bare one is the equity's, never the future's:
- * only a futures symbol (BTC=F) or a coin pair (BTC-USD) names the crypto curve.
- * A typed argument is different: `CTM ZM` is soybean meal even though ZM is also Zoom.
- */
+/** Resolves a cursor ticker to a curve root (bare crypto tickers like `BTC` stay equities unless `=F` or `BTC-USD`). */
 export function curveRootForTicker(ticker: unknown): string | null {
   if (typeof ticker !== "string") return null;
   const coin = cryptoPairCoin(ticker);
@@ -131,13 +103,7 @@ export function curveRootForTicker(ticker: unknown): string | null {
   return isBoardRoot && !CURSOR_BARE_ROOTS.has(root) ? futuresBoardContractForTicker(ticker)?.code ?? null : root;
 }
 
-/**
- * Treasury futures trade in fractions of a 32nd (ZT to 1/256, ZF 1/128, ZN
- * 1/64, ZB and UB 1/32), so the catalogue leaves their tick unset. Their
- * prices read in 32nds (106-20\u00bd); a report's numbers keep the decimals the
- * tick needs to stay exact (ZT 8, ZN 6), never float noise.
- */
-/** Whether a root's prices read in 32nds of par (the Treasury futures), not decimals. */
+/** True for Treasury futures quoted in 32nds of par. */
 export function curveReadsThirtySeconds(root: string): boolean {
   return treasuryFuturesTick(root) != null;
 }
@@ -188,25 +154,14 @@ export function curveContractCode(symbol: string): string {
   return futuresContractCode({ contract: null, contractSymbol: symbol });
 }
 
-/**
- * The front spread named by the contracts it subtracts, "GCF27-GCZ26": the
- * next contract less the front one. The front is the first contract the
- * market trades, which can be past a delivery month nobody holds, so a bare
- * "M2-M1" would not say which rows it means.
- */
+/** Front-spread label (`GCF27-GCZ26`), falling back to `M2-M1`. */
 export function curveSpreadLabel(slope: Pick<FuturesCurvePayload["slope"], "frontSymbol" | "nextSymbol">): string {
   return slope.frontSymbol && slope.nextSymbol ? `${curveContractCode(slope.nextSymbol)}-${curveContractCode(slope.frontSymbol)}` : "M2-M1";
 }
 
-/** A leg that traded fewer lots than this in its session is too thin to call a curve's slope from. */
 const THIN_SPREAD_LOTS = 20;
 
-/**
- * What the front spread subtracts, as its figure says it: "settle 22 Oct" for
- * two settlements of a session (the Settle column's date), "last 20:59" for
- * two last trades made together, dated when not the newest quote's day. Null
- * when the server does not say.
- */
+/** Formats spread basis (`settle 22 Oct` or `last 20:59`), or null when unspecified. */
 export function curveSpreadBasis(slope: Pick<FuturesCurvePayload["slope"], "basis" | "asOf">, newest: string | null): string | null {
   if (!slope.basis || !slope.asOf) return null;
   if (slope.basis === "settle" || !slope.asOf.includes("T")) return `${slope.basis} ${formatDay(slope.asOf.slice(0, 10), "no-year")}`;
@@ -215,10 +170,6 @@ export function curveSpreadBasis(slope: Pick<FuturesCurvePayload["slope"], "basi
   return `last ${sameDay ? stamp.slice(11) : `${formatDay(stamp.slice(0, 10), "no-year")} ${stamp.slice(11)}`}`;
 }
 
-/**
- * Why the front spread is thin, from its thin leg's row: "ALIX26 traded 4 lots"
- * or "ALIX26 last traded 2026-10-22". Null when it is not thin.
- */
 function thinSpreadReason(data: Pick<FuturesCurvePayload, "slope" | "contracts">): string | null {
   if (data.slope.state !== "thin") return null;
   const leg = data.contracts.find((row) => row.symbol === data.slope.thinSymbol);
@@ -228,11 +179,7 @@ function thinSpreadReason(data: Pick<FuturesCurvePayload, "slope" | "contracts">
   return leg.asOf ? `${code} last traded ${leg.asOf.slice(0, 10)}` : `${code} has not traded`;
 }
 
-/**
- * The months the front spread passed over for the next one a roll goes to,
- * with the open interest each holds: "Front spread pairs GCZ26 with GCG27
- * (77,624 open interest), skipping GCF27 (799)". Null when it skipped none.
- */
+/** Explains skipped low-OI months between `frontSymbol` and `nextSymbol`, or null if none skipped. */
 export function skippedSpreadNotice(data: Pick<FuturesCurvePayload, "slope" | "contracts">): string | null {
   const skipped = data.slope.skippedSymbols ?? [];
   if (!skipped.length || !data.slope.frontSymbol || !data.slope.nextSymbol) return null;
@@ -246,30 +193,18 @@ export function skippedSpreadNotice(data: Pick<FuturesCurvePayload, "slope" | "c
     + `${next ? ` (${next} open interest)` : ""}, skipping ${months}`;
 }
 
-/** The warning a thin front spread carries: why, and that its sign is no slope call. */
 export function thinSpreadNotice(data: Pick<FuturesCurvePayload, "slope" | "contracts">): string | null {
   const reason = thinSpreadReason(data);
   return reason ? `${curveSpreadLabel(data.slope)} is thin (${reason}): no contango or backwardation call` : null;
 }
 
-/**
- * The grid a Treasury root's chart axis ticks on, in points: its own fraction
- * of a 32nd, no finer than a quarter (ZT and ZF quarter 32nds, ZN half, ZB and
- * UB whole 32nds), so a tick reads 104-25½, never 104-25.60. Undefined for a
- * root quoted in decimals, whose axis steps 1, 2, 5.
- */
+/** Axis tick grid for Treasury 32nds (floored at 1/128), or undefined for decimal roots. */
 export function curveAxisGrid(root: string): number | undefined {
   const tick = treasuryFuturesTick(root);
   return tick == null ? undefined : Math.max(tick, 1 / 128);
 }
 
-/**
- * Axis gridlines sit on round values, so they need no tick precision: one
- * decimal count across the gutter, as many as the plotted range asks for and
- * enough to keep every tick within a percent of that range. A span of hundreds
- * of index points reads 7800, a VIX strip 18.5. A Treasury axis reads in 32nds,
- * its ticks on the root's grid (`curveAxisGrid`).
- */
+/** Formats axis labels using 32nds for Treasuries or uniform range-scaled decimals. */
 export function curveAxisPrice(value: number, domain: CompositeAxisDomain, root: string): string {
   if (curveReadsThirtySeconds(root)) return formatThirtySeconds(value);
   const cap = curvePriceDecimals(root);
@@ -285,11 +220,7 @@ export function curveAxisPrice(value: number, domain: CompositeAxisDomain, root:
 
 const MONTH_CODES = "FGHJKMNQUVXZ";
 
-/**
- * The delivery month a trader names a contract by ("Nov 2026" for CLX26), not
- * its last trading day: crude's November contract expires in October, and a
- * "26-10-20" label also reads as a day-first date.
- */
+/** Extracts the contract delivery month ("Nov 2026" for CLX26) rather than its earlier expiry date. */
 function curveContractMonth(symbol: string, expiration: string): string {
   const coded = /^[A-Z0-9]+?([FGHJKMNQUVXZ])(\d{2})\.[A-Z]+$/.exec(symbol);
   if (coded) return contractMonthLabel(Number(coded[2]), MONTH_CODES.indexOf(coded[1]!));
@@ -322,12 +253,7 @@ export function newestQuote(contracts: readonly { asOf: string | null }[]): stri
   return contracts.reduce<string | null>((newest, row) => row.asOf && (!newest || row.asOf > newest) ? row.asOf : newest, null);
 }
 
-/**
- * Chart the contracts expiring within the horizon. A crude strip lists ten
- * years of months; drawn end to end, the liquid front two years collapse into
- * a sliver while contracts quoted years ago shape the curve. The table keeps
- * every contract.
- */
+/** Filters charted contracts to `horizon` months so illiquid far-dated contracts do not compress the front curve. */
 function charted<T extends { expiration: string }>(rows: readonly T[], horizon: string, now: number): T[] {
   const months = Number(horizon);
   if (!Number.isFinite(months) || months <= 0) return [...rows];
@@ -410,12 +336,7 @@ export function sortCurveContracts(rows: readonly FuturesContract[], id: string,
 
 const DAY_MS = 86_400_000;
 
-/**
- * The quote each crypto root's basis is measured against: the terminal's USD
- * pair, the same quote every other pane shows, not the CME reference rate, so
- * a small gap to settlement is expected. A root missing here has no basis
- * columns; add its spot symbol to give it some.
- */
+/** Spot USD pairs used for crypto futures basis (not the CME reference rate). */
 const BASIS_SPOT_SYMBOLS: ReadonlyMap<string, string> = new Map([
   ["BTC", "BTC-USD"], ["ETH", "ETH-USD"], ["SOL", "SOL-USD"], ["XRP", "XRP-USD"],
 ]);
@@ -424,32 +345,19 @@ export function basisSpotSymbol(root: string): string | null {
   return BASIS_SPOT_SYMBOLS.get(root) ?? null;
 }
 
-/** Crypto trades around the clock, so a spot quote older than this no longer prices a live future. */
 const SPOT_STALE_MS = 10 * 60_000;
-/** A free account's quote is held back on purpose; that delay is not staleness, so it is allowed on top. */
 const DELAYED_SPOT_MS = 15 * 60_000;
 
-/**
- * The listing codes the quote path reports for a spot, in plain words: a
- * reader is told what the price is, never handed a bare code.
- */
 const SPOT_VENUE_LABELS: Readonly<Record<string, string>> = { CCC: "crypto composite price" };
 
-/**
- * The latest spot quote, which the footer shows beside the curve, or why there
- * is none. `asOf` is the quote's own time, never the fetch's. The basis does
- * not read it: each contract is read against the spot in its own minute.
- */
+/** Latest spot quote displayed in the footer (basis instead pairs each contract against same-minute spot bars). */
 export interface CurveSpot {
   symbol: string;
   price: number | null;
-  /** UTC ISO instant of the quote. */
   asOf: string | null;
   status: "ok" | "stale" | "missing";
   reason: string | null;
-  /** What the quote path reports the price is, in plain words (`crypto composite price`), when it reports it. */
   venue?: string;
-  /** Whether the quote is real-time or held back, as the quote path reports it. */
   feed?: "real-time" | "delayed";
 }
 
@@ -502,14 +410,7 @@ export interface SpotBar {
   price: number;
 }
 
-/**
- * The spot bars a basis is read from: the pair's one-minute bars as the
- * reader's history serves them, and the spot the server read for each
- * contract's own print minute, which a delayed reader's bars do not reach
- * yet (a front month prints ten minutes behind, delayed spot fifteen). The
- * server's wins where both have a minute. Null while the reader's bars are
- * unknown, so a blank is never explained before they answer.
- */
+/** Merges 1m history spot bars with server-provided per-contract print-minute spots (server wins). */
 export function curveSpotBars(bars: readonly SpotBar[] | null, contracts: readonly Pick<FuturesContract, "spot">[]): SpotBar[] | null {
   if (!bars) return null;
   const byMinute = new Map(bars.map((bar) => [bar.minute, bar.price]));
@@ -520,7 +421,6 @@ export function curveSpotBars(bars: readonly SpotBar[] | null, contracts: readon
   return [...byMinute].sort((a, b) => a[0] - b[0]).map(([minute, price]) => ({ minute, price }));
 }
 
-/** One-minute bars as the spot by minute, oldest first; a bar with no usable time or close is left out. */
 export function spotBarsFromHistory(points: readonly { date: Date | string | number; close: number }[]): SpotBar[] {
   const byMinute = new Map<number, number>();
   for (const point of points) {
@@ -530,10 +430,6 @@ export function spotBarsFromHistory(points: readonly { date: Date | string | num
   return [...byMinute].sort((a, b) => a[0] - b[0]).map(([minute, price]) => ({ minute, price }));
 }
 
-/**
- * The cash index a settlement-only root's front contract is read against: VX
- * against spot VIX. A root missing here shows no spot.
- */
 const SPOT_INDEX_SYMBOLS: ReadonlyMap<string, { symbol: string; label: string }> = new Map([
   ["VX", { symbol: "^VIX", label: "Spot VIX" }],
 ]);
@@ -542,20 +438,13 @@ export function spotIndexSymbol(root: string): string | null {
   return SPOT_INDEX_SYMBOLS.get(root)?.symbol ?? null;
 }
 
-/**
- * Spot against the front contract: the index's close on the curve's
- * settlement session and the front settlement's premium to it, so both are
- * marks of one session and a live index is never read against an older
- * settlement. `reason` says why a figure is blank.
- */
+/** Front-contract settlement premium over the cash index close on the same settlement session. */
 export interface CurveSpotPremium {
   symbol: string;
   label: string;
   close: number | null;
-  /** The session of `close`, the curve's settlement date. */
   date: string | null;
   frontSymbol: string | null;
-  /** The front settlement less `close`, at the root's precision. */
   premium: number | null;
   reason: string | null;
 }
@@ -603,14 +492,9 @@ function vsSpotPct(futures: number | null | undefined, spot: number | null | und
   return positive(futures) && positive(spot) ? (futures / spot - 1) * 100 : null;
 }
 
-/**
- * CME's crypto futures stop trading at 4:00 p.m. London time on their last
- * trading day and settle to the CME CF reference rate published then, so a
- * contract's days to expiry run to that instant, not to a calendar date.
- */
+/** CME crypto futures settle at 16:00 London time on their last trading day. */
 const FINAL_SETTLEMENT = { timeZone: "Europe/London", hour: 16 } as const;
 
-/** The instant a crypto contract expiring on `expiration` (YYYY-MM-DD) settles, or null for a date that cannot be read. */
 function finalSettlementTime(expiration: string): number | null {
   const date = /^(\d{4})-(\d{2})-(\d{2})$/.exec(expiration);
   if (!date) return null;
@@ -618,13 +502,11 @@ function finalSettlementTime(expiration: string): number | null {
   return Number.isFinite(time) ? time : null;
 }
 
-/** Days, fractional, from `from` to the contract's final settlement: 6.6 from Saturday 01:33 UTC to Friday 16:00 London. */
 function daysToExpiry(from: number, expiration: string): number | null {
   const settles = finalSettlementTime(expiration);
   return settles == null || !Number.isFinite(from) ? null : (settles - from) / DAY_MS;
 }
 
-/** The premium over spot as a yearly rate, on a 365-day year. Blank at or past final settlement, where it has no meaning. */
 function annualisedBasisPct(futures: number | null | undefined, spot: number | null | undefined, days: number | null): number | null {
   if (!positive(futures) || !positive(spot) || days == null || !Number.isFinite(days) || days <= 0) return null;
   return (futures / spot - 1) * 365 / days * 100;
@@ -633,31 +515,16 @@ function annualisedBasisPct(futures: number | null | undefined, spot: number | n
 export interface ContractBasis {
   vsSpotPct: number | null;
   annualisedBasisPct: number | null;
-  /** The spot the last trade is read against: the close of the spot's bar in the trade's own minute. */
   spot: number | null;
-  /** That bar's minute, as a UTC ISO instant. */
   spotTime: string | null;
-  /** Fractional days from the last trade to the contract's final settlement. */
   daysToExpiry: number | null;
-  /**
-   * Why a priced, current contract has no basis: its last trade has no time
-   * of day (`print` null), or no spot bar shares its minute, with the
-   * nearest bar's minute (null when there are no bars at all). Null when
-   * the contract has a basis or another rule blanks it.
-   */
+  /** Non-null when a priced non-stale contract lacked a same-minute spot bar (or print time). */
   unpaired: { print: number | null; spot: number | null } | null;
 }
 
 const NO_BASIS: ContractBasis = { vsSpotPct: null, annualisedBasisPct: null, spot: null, spotTime: null, daysToExpiry: null, unpaired: null };
 
-/**
- * One contract's basis: its last trade against the spot in the same UTC
- * minute, so the two prices are never minutes apart, whichever is the newer
- * (a delayed spot trails the futures, a live one leads them). Blank while
- * the bars are unknown (`bars` null), for a contract whose own price is
- * missing or stale, for a trade with no time of day, and for one no spot bar
- * shares a minute with.
- */
+/** Computes basis against the spot bar in the exact UTC minute of the contract's last print. */
 function contractBasis(row: Pick<FuturesContract, "price" | "stale" | "expiration" | "asOf">, bars: readonly SpotBar[] | null): ContractBasis {
   if (!bars || row.stale || !positive(row.price)) return NO_BASIS;
   const printed = parseReportTime(row.asOf);
@@ -799,34 +666,20 @@ export function shortDatedBasisNote(rows: readonly Pick<FuturesContract, "symbol
   return near.length ? `Ann Basis is noisy under ${SHORT_DATED_DAYS} days to expiry, so read Vs Spot there: 10 bp of spot noise moves ${near.join(", ")}.` : null;
 }
 
-/**
- * A past date for the as-of view: empty (or "latest") for the live curve, else
- * YYYY-MM-DD no later than today. `option` is how a command line types it
- * (`--date`), empty for the pane's field.
- */
+/** Validates an as-of date (`""` / `"latest"` for live, else `YYYY-MM-DD` <= today in NY archive time). */
 export function curveAsOfDate(value: unknown, now = new Date(), option = ""): string {
   const text = typeof value === "string" ? value.trim() : "";
   if (!text || text.toLowerCase() === "latest") return "";
   const date = readCalendarDate(text);
   if (!date) throw new Error(dateOptionError(text, option, { now, subject: "an as-of date", formats: dateOptionFormatsOr("latest") }));
-  // The archive's days are New York's: at 21:00 there, UTC is already on tomorrow, which has no settle yet.
   if (date > zonedDateKey(now.getTime(), ARCHIVE_ZONE)) throw new Error("A futures curve cannot use a future date.");
   return date;
 }
 
-/** The zone the settlement archive keeps its days in, and the minute of the day (17:30) it takes each day's settlements. */
 const ARCHIVE_ZONE = "America/New_York";
 const ARCHIVED_MINUTES = 17 * 60 + 30;
 
-/**
- * The line a past curve opens with when the session it shows is not the day
- * asked for: `No settle for Sun 8 Nov; showing Fri 6 Nov.`, a holiday of the
- * root's exchange `No settle for Thu 26 Nov, a holiday; showing Wed 25 Nov.`,
- * and on a trading day before that day's settlements are archived (17:30
- * New York, whatever time the exchange settles at) `Today's settle reaches
- * the archive after 17:30 ET; showing Fri 6 Nov.` Null when the curve is that
- * day's, or has no session.
- */
+/** Explains why an archived curve served an earlier session than requested (weekend, holiday, pre-17:30 ET). */
 export function curveSessionNote(
   requested: string | null | undefined,
   served: string | null | undefined,
@@ -853,28 +706,14 @@ export function curveLookbackDate(date: string, days: number): string {
 
 type ArchivedRow = FuturesCurveAsOfPayload["contracts"][number];
 
-/**
- * Whether a row's price is older than its curve's session. The archive marks
- * a row stale when it has no price made on the requested date, which on a
- * weekend, a holiday or today before the settlement is every row. The curve's
- * session is its newest row, so a row is stale when it is older than that or
- * carries an earlier price, which the archive dates before the row.
- */
+/** True when an archived row's price is older than the served curve session (avoids false stale on fallback dates). */
 function archivedRowStale(row: ArchivedRow, curve: FuturesCurveAsOfPayload): boolean {
   const session = curve.asOf;
   if (!session || session >= curve.date) return row.stale;
   return row.tradeDate < session || row.asOf.slice(0, 10) < row.tradeDate;
 }
 
-/**
- * The curve with every contract expiring on its last trading day, the one
- * date its row, its chart point, its ghosts and the roll yield all count to.
- * A listed expiration can be a day the contract no longer trades: Brent's
- * December (BZZ26) stops on Oct 30, the last business day of the second month
- * before delivery, and is listed Nov 2. The roll yield is per year of the
- * front pair's spacing, so it is rescaled from the listed spacing to the
- * traded one; a curve already dated by its last trades is returned as it is.
- */
+/** Replaces listed `expiration` with `lastTrade` across contracts/ghosts and rescales annualized roll yield. */
 export function withTradedExpirations(data: FuturesCurvePayload): FuturesCurvePayload {
   const traded = new Map(data.contracts.map((row) => [row.symbol, row.lastTrade ?? row.expiration]));
   if (data.contracts.every((row) => traded.get(row.symbol) === row.expiration)
@@ -894,27 +733,14 @@ export function withTradedExpirations(data: FuturesCurvePayload): FuturesCurvePa
   };
 }
 
-/** From 18:00 New York a print belongs to the next trade date: six hours later it is that date there. */
+/** CME sessions open at 18:00 NY the prior evening; +6h maps prints to their NY trade date. */
 const NEXT_SESSION_SHIFT_MS = 6 * 3_600_000;
 
-/**
- * The trading date a print belongs to, as the server dates sessions: CME's
- * session for a date opens at 18:00 New York the evening before, so a print
- * from then on is the next date's, read on New York's clock. The session's
- * close at 17:00 New York (22:00 UTC in winter, when a two-hour shift of UTC
- * carried it into the next date) stays on its own date, and day-only venues
- * are as they are. A settlement's date is its session.
- */
 function curveSessionDate(asOf: string): string {
   return asOf.length === 10 ? asOf : zonedDateKey(Date.parse(asOf) + NEXT_SESSION_SHIFT_MS, "America/New_York");
 }
 
-/**
- * The settlement session a live contract has not traded since: its Settle
- * column shows that session's settlement and its latest price is from that
- * session or before. Null when it has traded since, or shows no settlement. A
- * Cboe price is the settlement itself, so it has no trade to wait for.
- */
+/** Returns `settlementDate` if a non-Cboe contract has no trade since that settlement, else null. */
 export function curveNoTradeSince(row: Pick<FuturesContract, "price" | "settlement" | "asOf">,
   data: Pick<FuturesCurvePayload, "source" | "settlementDate">): string | null {
   const session = data.settlementDate;
@@ -922,40 +748,19 @@ export function curveNoTradeSince(row: Pick<FuturesContract, "price" | "settleme
   return curveSessionDate(row.asOf) <= session ? session : null;
 }
 
-/**
- * The session whose settlement a live contract is shown at: it has no trade
- * since that settlement (curveNoTradeSince), or no last trade at all, as in a
- * session that has just opened. Its row, its point on the curve and its 1W
- * and 1M moves read the settlement, so a month with no trade today is never
- * read as an old print beside months that traded. Null for a contract shown
- * at its last trade, and on a Cboe curve, whose prices are settlements.
- */
+/** Returns `settlementDate` when a non-Cboe contract displays settlement instead of last trade. */
 export function curveSettleShown(row: Pick<FuturesContract, "price" | "settlement" | "asOf">,
   data: Pick<FuturesCurvePayload, "source" | "settlementDate">): string | null {
   if (data.source === "cboe" || !data.settlementDate || row.settlement == null) return null;
   return row.price == null ? data.settlementDate : curveNoTradeSince(row, data);
 }
 
-/**
- * The session a contract's open interest counts, as its column dates it: `2026-11-20`, or `n/a` for a count the
- * server cannot date (one carried forward from an earlier read); blank without open interest. Exchanges publish open
- * interest once a session, so it is never dated by the last trade beside it.
- */
 export function curveInterestDate(row: Pick<FuturesContract, "openInterest" | "openInterestAsOf">): string {
   if (row.openInterest == null) return MISSING_VALUE;
   return row.openInterestAsOf ?? "n/a";
 }
 
-/**
- * The live curve with every Change on the basis its table states: the last
- * trade less the settlement in the Settle column. The source's session change
- * is from the settlement before the contract's own last trade, so a back month
- * that last traded on the settlement's session read against the session
- * before it, beside front months read against the one shown. A contract with
- * no trade since the settlement (curveNoTradeSince), or no settlement shown,
- * has no change. A Cboe price is a settlement, and its change, from the
- * settlement before, is kept.
- */
+/** Recomputes non-Cboe `change` as `price - settlement` (null if no trade since `settlementDate`). */
 export function withSettleChanges(data: FuturesCurvePayload): FuturesCurvePayload {
   if (data.source === "cboe") return data;
   return { ...data, contracts: data.contracts.map((row) => {
@@ -965,7 +770,6 @@ export function withSettleChanges(data: FuturesCurvePayload): FuturesCurvePayloa
   }) };
 }
 
-/** The trade date before `session` on the root's exchange: the weekday before it that is no published holiday. */
 function tradeDateBefore(session: string, venue: string | null | undefined): string {
   let time = Date.parse(`${session}T00:00:00Z`);
   for (let step = 0; step < 10; step += 1) {
@@ -977,13 +781,7 @@ function tradeDateBefore(session: string, venue: string | null | undefined): str
   return new Date(time).toISOString().slice(0, 10);
 }
 
-/**
- * The settlement session a live curve's Settle and Change read from when it is
- * older than the session before its newest trade's: the settlements since are
- * missing, so a Change is no one session's move and is dated by the session it
- * runs from. Null when the Settle is the last session's, and on a Cboe curve,
- * whose prices are the settlements.
- */
+/** Returns `settlementDate` when it lags behind the prior trading day of the newest trade (non-Cboe). */
 export function curveSettleBehind(
   data: Pick<FuturesCurvePayload, "root" | "source" | "settlementDate"> & { contracts: readonly Pick<FuturesContract, "asOf">[] },
 ): string | null {
@@ -993,16 +791,10 @@ export function curveSettleBehind(
   return session < tradeDateBefore(curveSessionDate(newest), futuresRootVenue(data.root)) ? session : null;
 }
 
-/** What a Change from an earlier settlement (curveSettleBehind) runs from, in the words of the curve's notes. */
 export function settleBehindNote(session: string): string {
   return `Settle is the ${session} session's; later settlements are missing, so Change runs from ${session}.`;
 }
 
-/**
- * The contracts whose Change is blank because they have not traded since the
- * settlement shown, named, in the words the basis notes use; a pane with no
- * room for the names counts them.
- */
 export function noTradeChangeNote(rows: readonly Pick<FuturesContract, "symbol" | "price" | "settlement" | "asOf">[],
   data: Pick<FuturesCurvePayload, "source" | "settlementDate">, options: { count?: boolean } = {}): string | null {
   const untraded = rows.filter((row) => curveNoTradeSince(row, data) != null).map((row) => curveContractCode(row.symbol));
@@ -1011,15 +803,9 @@ export function noTradeChangeNote(rows: readonly Pick<FuturesContract, "symbol" 
   return `Change blank ${named} (no trade since ${data.settlementDate})${options.count ? "" : "."}`;
 }
 
-/** Most contract codes a partial curve's status line names before it counts the rest. */
 const NAMED_INCOMPLETE_CONTRACTS = 6;
 
-/**
- * What a partial curve leaves out, by contract, for its report's status line:
- * "NGZ31 not resolved", "NGF35, NGG35 unquoted". Null when it names none: a
- * curve from a server that does not list what it could not resolve, or one
- * whose gap is not about a contract.
- */
+/** Lists unresolved and unquoted contracts for a partial curve's status line, or null if none. */
 export function curveIncompleteDetail(data: Pick<FuturesCurvePayload, "catalogue" | "contracts">): string | null {
   const codes = (symbols: readonly string[]) => {
     const named = symbols.map(curveContractCode);
@@ -1035,15 +821,7 @@ export function curveIncompleteDetail(data: Pick<FuturesCurvePayload, "catalogue
   ].filter((part): part is string => part != null).join(", ") || null;
 }
 
-/**
- * The archived curve on a past date in the live curve's shape, so the pane
- * draws it the same way. Its week- and month-back ghosts are the archive's
- * curves on those dates: contracts that have since expired are included from
- * the day the archive holds them, and a curve before then lists only the
- * months still listed on that day (a partial curve, as its gaps say). A row is dated
- * by its session, or by the earlier session its carried price comes from.
- * Percentiles and session changes are not archived, so they stay unavailable.
- */
+/** Normalizes an archived as-of curve and its 1W/1M lookbacks into `FuturesCurvePayload`. */
 export function archivedFuturesCurve(root: string, curve: FuturesCurveAsOfPayload,
   lookbacks: { "1W": FuturesCurveAsOfPayload | null; "1M": FuturesCurveAsOfPayload | null }, fetchedAt: string): FuturesCurvePayload {
   const rowDate = (row: ArchivedRow, stale: boolean) => stale ? row.asOf.slice(0, 10) : row.tradeDate;
@@ -1108,12 +886,7 @@ export function archivedFuturesCurve(root: string, curve: FuturesCurveAsOfPayloa
   };
 }
 
-/**
- * How current a curve is, one answer for `fn CTM`, its pane and a capture of
- * it: a past curve is the settlement archive's, Cboe's its daily settlement,
- * and a live curve is dated by its contracts' own quotes, each delayed by
- * what its source states (CME's 10 minutes), never a venue's usual lag.
- */
+/** Freshness metadata for `fn CTM`, panes, and captures (archive, Cboe daily settle, or live contract quotes). */
 export function curveReportFreshness(data: Pick<FuturesCurvePayload, "source" | "contracts" | "asOf">, date?: string | null): HeadlessPaneFreshness {
   // A past curve is dated by the session it shows, Friday's for a Sunday asked for (curveSessionNote says so).
   if (date) return { status: "not-a-feed", basis: "settlement archive", asOf: data.asOf ?? date };

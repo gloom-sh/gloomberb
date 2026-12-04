@@ -19,75 +19,30 @@ import {
 import { SESSION_COOKIE_NAMES } from "./session-cookie";
 import { asDataServiceFailure, DataServiceUnreachableError, isDroppedConnection, isNetworkFailure } from "../utils/network-failure";
 
-/** Request failures with the endpoint they were for, which their messages leave out. */
 const requestLog = debugLog.createLogger("cloud-api");
 
-/** The public Gloom Cloud API, which the web app's same-origin `/api` path forwards to. */
 export const DEFAULT_API_URL = "https://api.gloom.sh";
-/**
- * How long a request waits for the service to answer at all. Nothing back by
- * then, and nothing else answered meanwhile, is a hung connection: the request
- * fails as the data service being unreachable, as a refused one does.
- */
+/** Max wait with zero service response before treating the connection as hung/unreachable. */
 export const MARKET_REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_MARKET_READ_LIMIT_MS = 25_000;
-/**
- * A search, which a command and a keystroke wait on, gives up on a connection
- * that sends nothing back sooner. A slow search on a service that answers
- * (some take five seconds) still gets the full market read limit.
- */
+/** Shorter answer deadline for interactive search; slow responses still get the full market read limit. */
 const SEARCH_ANSWER_TIMEOUT_MS = 4_000;
-/**
- * Once a request went unanswered, later ones wait this long for an answer,
- * until any answer comes back: a hung connection is not waited out in full by
- * every request a command or a pane makes after it.
- */
+/** Reduced answer deadline once the service is known unreachable, until any request succeeds. */
 export const UNREACHABLE_REQUEST_TIMEOUT_MS = 3_000;
-/**
- * A read with nothing back from its own request this long is sent a second
- * time, on a fresh connection, beside the first (`sendRead`); at most half its
- * answer deadline, so the second has as long. Over a long network route a
- * request is now and then lost on the way: nothing ever comes back on it,
- * while the same read sent again is answered in well under a second. Reads
- * answer in a fraction of this, so only a lost one, or one the server is
- * still working on, is sent twice.
- */
+/** Hedged-read delay: resend repeatable reads on a fresh connection (capped at half the answer deadline). */
 const READ_RESEND_AFTER_MS = 3_000;
-/**
- * A batched search runs a hundred searches and takes many seconds by design:
- * a second copy would only double the work. What it leaves unanswered is
- * looked up one symbol at a time.
- */
+/** Batch searches intentionally take many seconds; resending would double server work. */
 const UNRESENT_READ_PATHS = new Set(["/market/search/batch"]);
-/**
- * Right after a read hung with nothing back (neither its second try, nor the
- * checks that the service answers, nor any other request), the reads that
- * follow it (a fallback, the next step of a command) fail at once rather than
- * each waiting out a connection that just proved dead. Past this they try
- * again. Writes are always sent: what a read went through says nothing of
- * whether a save gets through.
- */
+/** Fail-fast window for subsequent reads after a hung read; writes always attempt to send. */
 const HUNG_FAIL_FAST_MS = 5_000;
 const DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS = 45_000;
-/** Requests outside market reads (saves, uploads, drafts) may take the server this long once it is known to answer. */
 const DEFAULT_SERVICE_REQUEST_LIMIT_MS = 120_000;
 const UPLOAD_REQUEST_LIMIT_MS = 300_000;
-/**
- * How long each check that the service answers at all waits. When the answer
- * deadline has room for two checks, one stuck connection isn't enough to
- * declare an outage.
- */
 const SERVICE_PROBE_TIMEOUT_MS = 3_000;
 const SERVICE_PROBE_PATH = "/health";
-/**
- * While the service is unreachable it is asked whether it answers again, this
- * soon after the outage began and then twice as long after each check up to
- * the cap, so the app hears it is back without waiting for a pane to ask.
- */
+/** Exponential backoff for background `/health` recovery probes while unreachable. */
 const RECOVERY_PROBE_FIRST_MS = 2_000;
 const RECOVERY_PROBE_MAX_MS = 15_000;
-// Research may fill missing sections after a primary read; quote/history reads remain latency bounded.
-// A batched search runs a hundred searches, a few at a time, and takes longer than one.
 const RESEARCH_MARKET_PATHS = new Set([
   "/market/dividends", "/market/short-interest", "/market/movers", "/market/trending",
   "/market/heatmap", "/market/earnings-calendar", "/market/search/batch",
@@ -97,121 +52,66 @@ function marketReadLimitMs(pathname: string): number {
   return RESEARCH_MARKET_PATHS.has(pathname) ? DEFAULT_RESEARCH_REQUEST_TIMEOUT_MS : DEFAULT_MARKET_READ_LIMIT_MS;
 }
 
-/**
- * The attention panes' reads: JOBS, HIRE, APPS and ATTN. The API cuts off a
- * request still unanswered at 30 s itself, so one of these with no answer by
- * then is not slow: it went out on a connection that died (a computer waking
- * from sleep, a network change), and nothing will come back on it. It fails
- * at this limit, into the pane's error and its Retry, instead of after the two
- * minutes a save is given, which left the Hiring list on its spinner.
- */
+/** Server cuts off attention-pane reads at 30s; cap client wait here instead of the 2m service limit. */
 const ATTENTION_READ_ROOTS = ["/cloud/jobs", "/cloud/hiring", "/cloud/app-attention", "/cloud/attention"];
 const ATTENTION_READ_LIMIT_MS = 30_000;
 
-/**
- * How long a read of `pathname` may take in all, answered or not: a market
- * read's limit or an attention pane's. Null for anything else, which gets the
- * service's (DEFAULT_SERVICE_REQUEST_LIMIT_MS).
- */
+/** Total deadline for market and attention reads; null falls back to `DEFAULT_SERVICE_REQUEST_LIMIT_MS`. */
 export function readLimitMs(pathname: string): number | null {
   if (pathname.startsWith("/market/")) return marketReadLimitMs(pathname);
   return ATTENTION_READ_ROOTS.some((root) => pathname === root || pathname.startsWith(`${root}/`)) ? ATTENTION_READ_LIMIT_MS : null;
 }
 
-/**
- * A read cut off by a server restart is sent once more after a pause in this
- * range (`sendAgainIfCutOff`): the next connection reaches a server that
- * answers. Spread so the requests a restart dropped together are not all sent
- * again in the same instant.
- */
+/** Jittered retry delay for reads dropped by a server restart. */
 const DROPPED_RETRY_MIN_MS = 100;
 const DROPPED_RETRY_SPREAD_MS = 400;
 
-/**
- * The text of one SEC filing. The service answers it 503 with a Retry-After
- * of 2 to 600 seconds when the SEC turns it away or the service's own line
- * to the SEC stays busy for five seconds (`filingTextWaitMs`).
- */
 const FILING_TEXT_PATH = "/cloud/sec/filing/content";
-/**
- * The longest Retry-After a filing text read waits out before it is asked
- * once more. Four seconds lets a short SEC burst end as slower reads instead
- * of rows that say they were not read, while a report of 100 filings, read
- * four at a time, waits at most this long more for each round of reads the
- * burst holds up. A longer Retry-After is never cut short: the read is not
- * asked again, and fails as it did before.
- */
+/** Max Retry-After waited for a single SEC filing-text 503 retry; longer Retry-After fails immediately. */
 const FILING_TEXT_RETRY_MAX_MS = 4_000;
 
-/**
- * Whether asking twice is harmless: a GET or HEAD, or a POST under the market
- * paths, which are batch reads. Writes are never sent twice: the first may
- * have reached the server before its connection dropped.
- */
+/** True for idempotent reads (GET, HEAD, and batch-read POSTs under `/market/`). */
 function isRepeatableRead(method: string, path: string): boolean {
   return method === "GET" || method === "HEAD" || (method === "POST" && path.startsWith("/market/"));
 }
 
-/**
- * Set by the local relay a CLI capture's page reads the data service through
- * (`gloom fn`, `gloom shot`) on its answer for a read it could not get to the
- * service at all: the page reads it as the service being unreachable.
- */
+/** Header set by the local CLI capture relay when it cannot reach the data service. */
 export const SHOT_SERVICE_UNREACHABLE_HEADER = "X-Gloom-Service-Unreachable";
 
-/** What the last request to the data service in this process came to: answered, or not reached at all. */
 let lastServiceReach: "answered" | "unreachable" | null = null;
-/** Counts the commands that forgot the state: a request sent before one began says nothing of it. */
 let reachEpoch = 0;
 
-/** The current command's count (forgetDataServiceReach), which a request takes when it is sent. */
 export function dataServiceReachEpoch(): number {
   return reachEpoch;
 }
 
-/**
- * Whether the data service was unreachable when this process last asked it:
- * a request went unanswered (no connection, a refused proxy, a hung one) and
- * nothing has answered since. A command whose output came out empty then says
- * so, rather than that there is no data (`gloom fn`).
- */
+/** True when the last request in the current epoch failed to reach the service and nothing answered since. */
 export function dataServiceUnreachable(): boolean {
   return lastServiceReach === "unreachable";
 }
 
-/**
- * Records what a request came to: answered, or not reached. `epoch` is the
- * count it was sent under (dataServiceReachEpoch): one sent before the
- * current command began, still out when it did, records nothing.
- */
+/** Records reachability for `epoch`; ignores stale responses from an earlier command epoch. */
 export function noteDataServiceReach(answered: boolean, epoch = reachEpoch): void {
   if (answered) serviceAnswers += 1;
   if (epoch !== reachEpoch) return;
   lastServiceReach = answered ? "answered" : "unreachable";
 }
 
-/** How many answers the data service gave this process, whichever command asked. */
 let serviceAnswers = 0;
 
-/**
- * The count of the data service's answers (`noteDataServiceReach`): a read
- * with nothing back while the count moved is slow, not cut off, as the
- * client's own deadlines read it.
- */
+/** Total service responses received in this process; growth distinguishes a slow server from a dead link. */
 export function dataServiceAnswerCount(): number {
   return serviceAnswers;
 }
 
-/** Forgets what the last request came to, so a command reads only its own (`gloom fn` and `shot` start with it). */
+/** Resets process reachability state at the start of a new CLI command (`gloom fn`, `gloom shot`). */
 export function forgetDataServiceReach(): void {
   lastServiceReach = null;
   reachEpoch += 1;
 }
 
-/** The statuses a proxy answers with when it will not, or cannot, reach the server for a request. */
 const PROXY_REFUSAL_STATUSES = new Set([407, 502, 503, 504]);
 
-/** The variables a proxy is read from: the process's, or a test's own. */
 type ProxyEnvironment = Readonly<Record<string, string | undefined>>;
 
 function processEnvironment(): ProxyEnvironment | null {
@@ -238,13 +138,8 @@ function environmentProxy(url: string, env: ProxyEnvironment | null): string | n
 }
 
 /**
- * Whether an answer is a proxy's own, not the service's: what Bun 1.3 hands
- * back when the proxy in HTTPS_PROXY refuses to open a tunnel (a 502 with
- * "Bad Gateway" from the proxy; later Bun throws ERR_PROXY_TUNNEL instead).
- * The data service was never reached, so it reads as unreachable, never as
- * the service being busy ("Search is busy"). Told by a proxy being set for the
- * URL, a status a proxy refuses with, and a body that is not the JSON every
- * answer of the service carries.
+ * Detects proxy tunnel refusals (non-JSON 407/502/503/504 when a proxy env var applies, or the
+ * local capture relay's unreachable header) so they report as unreachable rather than API errors.
  */
 export function isProxyRefusal(
   url: string,
@@ -252,7 +147,6 @@ export function isProxyRefusal(
   env: ProxyEnvironment | null = processEnvironment(),
 ): boolean {
   if (!PROXY_REFUSAL_STATUSES.has(response.status)) return false;
-  // A capture's relay that could not reach the service either.
   if (response.headers.get(SHOT_SERVICE_UNREACHABLE_HEADER) === "1") return true;
   if (!environmentProxy(url, env)) return false;
   return !/\bjson\b/i.test(response.headers.get("Content-Type") ?? "");
@@ -277,17 +171,11 @@ function pause(ms: number, signal: AbortSignal | null | undefined): Promise<void
   });
 }
 
-/** When a request gives up: without any answer from the service, and in all. */
 interface RequestDeadline {
   answerMs: number;
   limitMs: number;
-  /** Whether asking twice is harmless (`isRepeatableRead`). */
   read: boolean;
-  /**
-   * When a read with nothing back is sent once more beside the first
-   * (`sendRead`): null for a write, a batched search, or while the service is
-   * known to be unreachable, when a request fails as fast as before.
-   */
+  /** Delay before hedging a silent read on a fresh connection, or null to disable. */
   resendAfterMs: number | null;
 }
 /** Local status for "this runtime cannot stream", never returned by the server. */
@@ -303,40 +191,24 @@ type CloudApiStreamFetch = (
   init?: RequestInit,
 ) => Promise<Response>;
 type SessionCookieName = (typeof SESSION_COOKIE_NAMES)[number];
-/**
- * Whether a GET may join an identical one still out (`readShared`): market
- * data reads, which panes opening together ask for at once, and only when the
- * caller did not ask the HTTP cache for a fresh copy. Elsewhere a read asked
- * after another is often asked because the first may be stale (a forced
- * refresh), and joining it would hand back the older answer.
- */
+/** Only deduplicate in-flight `/market/` GETs without explicit cache overrides (forced refreshes stay separate). */
 function isSharedRead(path: string, options: RequestInit | undefined): boolean {
   return path.startsWith("/market/") && options?.cache === undefined;
 }
 
-/**
- * Whether a request can change what a later read answers. POSTs under the
- * market and cloud data paths are batch reads (quotes, histories, perps,
- * exposure), and telemetry and research activity reports change nothing a
- * read returns; everything else that is not a GET is taken as a write.
- */
+/** True for mutating requests that invalidate in-flight shared reads (batch POSTs under market/cloud/telemetry/activity do not). */
 function changesReads(method: string, path: string): boolean {
   if (method === "GET" || method === "HEAD") return false;
   if (path.startsWith("/cloud/auth/")) return true;
   return !/^\/(?:market|cloud|telemetry|activity)\//.test(path);
 }
 
-/** A request's headers in a fixed order, so two identical requests compare equal. */
 function headerLines(headers: Headers): string {
   const lines: string[] = [];
   headers.forEach((value, name) => { lines.push(`${name}:${value}`); });
   return lines.sort().join("\n");
 }
-/**
- * A response and the read of its body, which several callers can each parse.
- * The body is read apart from the headers: a caller takes the session cookie
- * from the headers even when the body never arrives.
- */
+/** Shared response handle; headers settle separately from body so session cookies apply immediately. */
 interface CloudApiAnswer {
   response: CloudApiResponse;
   text: Promise<string>;
@@ -348,26 +220,12 @@ interface SharedRead {
 }
 
 export interface CloudApiFetchTransportOptions {
-  /**
-   * Whether the transport resolves once headers arrive and exposes a live
-   * `response.body`. The desktop transport proxies over RPC and returns the
-   * whole payload as a string, so it must stay false: a caller that waits for
-   * server-sent events on it would never see a first token.
-   */
+  /** True if the transport resolves on headers with a live `response.body` (false for buffered desktop RPC). */
   streaming?: boolean;
-  /**
-   * A second transport for responses that must be read as they arrive, used
-   * when the main one buffers. The desktop has exactly this shape: JSON goes
-   * through a buffered RPC call, and a live body is forwarded chunk by chunk.
-   */
+  /** Separate streaming transport used when the main fetch transport buffers responses. */
   streamFetch?: CloudApiStreamFetch;
 }
 
-/**
- * One upload with its bytes and the headers the client built. A transport that
- * can watch the body go out (a browser XMLHttpRequest) reports `onProgress`
- * with the fraction sent; others never call it.
- */
 export interface CloudApiUploadRequest {
   url: string;
   body: Blob | Uint8Array;
@@ -465,21 +323,8 @@ export async function putWithRevision<T, Current extends { revision: number }>(
 }
 
 /**
- * Background traffic. Crash reports, usage counts and command-search reports:
- * a rate-limited, timed-out or missing one must not show up as a Cloud outage
- * in the connections pane, and one that never got out (an ad blocker refuses
- * `/telemetry/` in a browser that reaches everything else) says nothing of
- * whether the data service answers. Nor must the map's probe for geo layers,
- * which a server without them answers with 404, or a ticker change lookup: a
- * note beside a quote, never one of the refused market requests a lookup of
- * many symbols waits out and retries. Nor the tickers beside a list of
- * organization names, which say so in place, or a 13F filer's EDGAR filing
- * list, whose report says it went unchecked, or a company's other listings,
- * beside a list check that still answers for the listing itself. Nor the
- * batched searches and ticker changes a list of symbols starts with: a service
- * without them answers 404, and whatever they leave unanswered is looked up
- * one symbol at a time, which is tracked. Nor the Pro tab's yearly billing
- * status: a server without it answers 404 and the tab shows no yearly row.
+ * Auxiliary/optional traffic excluded from connection-health tracking and outage detection
+ * (telemetry blocked by ad blockers, optional capability probes that 404 on older servers, batch pre-fetches).
  */
 function isBackgroundRequest(path: string): boolean {
   return path.startsWith("/telemetry/")
@@ -503,13 +348,7 @@ function throwIfRequestAborted(signal: AbortSignal | null | undefined): void {
   );
 }
 
-/**
- * Whether an answer says the server that took the request is going away: the
- * proxy in front could not get an answer from it (a 502 that is not the
- * API's own JSON), or the server refused new work while it stops (503 with a
- * Retry-After of at most a second). The API's other 502s and 503s say what an
- * upstream or the service does not have, and stand.
- */
+/** Detects server shutdown/restart answers: non-JSON 502 from proxy, or 503 with Retry-After <= 1s. */
 function isRestartAnswer(response: CloudApiResponse): boolean {
   if (response.status === 502) return !(response.headers.get("Content-Type") ?? "").includes("json");
   if (response.status !== 503) return false;
@@ -517,14 +356,7 @@ function isRestartAnswer(response: CloudApiResponse): boolean {
   return retryAfter != null && retryAfter.trim() !== "" && Number(retryAfter) <= 1;
 }
 
-/**
- * How long a filing text read waits before it is asked once more: the
- * Retry-After of its 503, in whole seconds, when that is over a second (a
- * second or less is a server going away, `isRestartAnswer`) and at most
- * FILING_TEXT_RETRY_MAX_MS. Null for any other answer, a longer wait, or a
- * Retry-After that is no number of seconds (a date reads against this
- * machine's clock, which may be off).
- */
+/** Parses integer-second Retry-After (1s < wait <= `FILING_TEXT_RETRY_MAX_MS`) for SEC filing-text 503s. */
 function filingTextWaitMs(path: string, response: CloudApiResponse): number | null {
   if (response.status !== 503 || path.split("?")[0] !== FILING_TEXT_PATH) return null;
   const retryAfter = response.headers.get("Retry-After")?.trim() ?? "";
@@ -533,31 +365,20 @@ function filingTextWaitMs(path: string, response: CloudApiResponse): number | nu
   return waitMs > 1000 && waitMs <= FILING_TEXT_RETRY_MAX_MS ? waitMs : null;
 }
 
-/**
- * Sends one try of a request. `fresh` asks for a connection of its own: Bun
- * then opens a new one rather than take one kept open from an earlier
- * request, which may be the one that went quiet. A browser picks its
- * connections itself, and `keepalive: false` is its default.
- */
+/** Sends one attempt; `fresh` disables keep-alive so Bun opens a new connection. */
 type SendTry = (signal: AbortSignal | null | undefined, fresh: boolean) => Promise<CloudApiResponse>;
-/** What one try of a read came to: never a rejection, so two can be raced. */
 type ReadTry = { response: CloudApiResponse } | { error: unknown };
 interface ReadTryInFlight {
   result: Promise<ReadTry>;
   controller: AbortController;
 }
 
-/** How a read is sent again (`sendRead`). */
 interface ReadResend {
-  /** How long the first try waits for its own answer before the second goes out beside it; null never. */
   afterMs: number | null;
-  /** Whether a try that could not connect at all is sent again: not while the service is known to be unreachable. */
   unconnected: () => boolean;
-  /** Hears that an answer came which the read then waits out (a filing text's Retry-After). */
   answered: () => void;
 }
 
-/** What `work` came to if it settles within `ms`, or null; the timer is cleared either way. */
 function settledWithin<T>(work: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const elapsed = new Promise<null>((resolve) => {
@@ -566,11 +387,7 @@ function settledWithin<T>(work: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([work, elapsed]).finally(() => clearTimeout(timer));
 }
 
-/**
- * The first of two tries that is answered, with any status; the other is
- * aborted. While one has failed the other is waited for; when both fail, the
- * second's failure stands.
- */
+/** Returns the first answered attempt and aborts the other; if both fail, throws the second error. */
 async function firstAnswered(tries: ReadTryInFlight[]): Promise<CloudApiResponse> {
   try {
     const { attempt, response } = await Promise.any(tries.map((attempt) => attempt.result.then((result) => {
@@ -587,22 +404,9 @@ async function firstAnswered(tries: ReadTryInFlight[]): Promise<CloudApiResponse
 }
 
 /**
- * Sends a read, and a second time, on a fresh connection, when the first:
- *
- * - has nothing back after `resend.afterMs`. The second goes out beside the
- *   first, which keeps running, and whichever is answered first is the
- *   answer: a request lost on the way is answered by the second, and a read
- *   the server is still working on is not given up.
- * - could not connect at all (`isNetworkFailure`), at once, unless the service
- *   is already known to be unreachable: then the read fails as fast as before.
- * - lost its connection before the answer began (`isDroppedConnection`), or
- *   was answered by a server going away (`isRestartAnswer`), after a short
- *   pause; or, for a filing text read told to come back shortly, after the
- *   wait it was told (`filingTextWaitMs`).
- *
- * Only once in all: a second failure is the service's state, and is reported
- * as before. `resend.answered` hears that the first answer came, so a request
- * waiting out its Retry-After is not taken for one that hung.
+ * Sends a repeatable read with at most one fresh-connection retry:
+ * hedges after `resend.afterMs`, retries dropped/restart/transient network failures,
+ * or waits out a short SEC filing-text 503 Retry-After (`resend.answered` keeps deadlines alive).
  */
 async function sendRead(
   sendTry: SendTry,
@@ -734,11 +538,7 @@ export class CloudApiRequestTransport {
     return this.cookieSessionMode;
   }
 
-  /**
-   * Moves on each time the session credential is replaced: a token installed, changed or cleared, a new one taken
-   * from a response's headers before its body is in, or the cookie mode switched. A non-secret count, for answers
-   * that must not outlive the credential they were sent with; the same credential again does not move it.
-   */
+  /** Non-secret counter incremented whenever the session token or cookie mode changes. */
   getCredentialGeneration(): number {
     return this.credentialGeneration;
   }
@@ -753,11 +553,6 @@ export class CloudApiRequestTransport {
     this.replaceSessionToken(token, this.sessionToken === token ? this.sessionCookieName : null);
   }
 
-  /**
-   * The one place the session token changes: installed (`setSessionToken`) or taken from a response's headers
-   * (`extractSessionCookie`), so the two cannot disagree on what a new credential is. A new value is a new
-   * credential (`credentialReplaced`); the same value again only records the cookie name it came under.
-   */
   private replaceSessionToken(token: string | null, cookieName: SessionCookieName | null): void {
     const changed = this.sessionToken !== token;
     this.sessionToken = token;
@@ -766,7 +561,6 @@ export class CloudApiRequestTransport {
     if (changed) this.credentialReplaced();
   }
 
-  /** No later read joins one sent with the credential before, its generation moves on, and the client is told, once. */
   private credentialReplaced(): void {
     this.forgetSharedReads();
     this.credentialGeneration += 1;
@@ -777,12 +571,7 @@ export class CloudApiRequestTransport {
     this.websocketToken = token;
   }
 
-  /**
-   * Stops later GETs from joining the ones still out (`readShared`); callers
-   * already waiting keep their answer. A write, or another account signing
-   * in, can change what a read answers, and in cookie mode a request's
-   * headers do not say whose session it carries.
-   */
+  /** Prevents later GETs from coalescing onto pre-write or pre-auth-change in-flight reads. */
   forgetSharedReads(): void {
     this.sharedReads.clear();
   }
@@ -861,16 +650,7 @@ export class CloudApiRequestTransport {
     }, canApplySession ?? (() => true), undefined, !canApplySession && isSharedRead(path, options), deadline.resendAfterMs));
   }
 
-  /**
-   * With nothing back from the service, a request gives up at ten seconds, a
-   * search at four, and any request at three once the service is unreachable.
-   * A read with nothing back from its own request by three seconds (a search
-   * by two) is sent once more beside it, on a fresh connection, unless the
-   * service is unreachable. An unanswered request checks the service, twice if
-   * there's time. With an answer, a market read may take up to 25 seconds in
-   * all and an attention pane's read 30; research and requests outside market
-   * data get longer.
-   */
+  /** Computes answer deadline, total limit, and hedged-read delay for `path` + `method`. */
   private deadlineFor(path: string, method: string, limitMs?: number): RequestDeadline {
     this.forgetOtherTransport();
     const pathname = path.split("?")[0]!;
@@ -893,13 +673,8 @@ export class CloudApiRequestTransport {
   }
 
   /**
-   * Runs one request under its deadline. Without an answer from the service by
-   * `answerMs` (from this request or its second try, any other request, or the
-   * check that the service answers at all), the connection is taken as hung:
-   * the request is aborted and fails as the data service being unreachable,
-   * as a refused connection does. A service that answers but is slow gets
-   * until `limitMs`, then the request times out. A caller's abort stays an
-   * abort.
+   * Enforces two-stage deadlines: fails as `DataServiceUnreachableError` at `answerMs` if nothing
+   * from the service answered (including `/health` probes), or extends to `limitMs` if the server is responsive.
    */
   private async withDeadline<T>(
     path: string,
@@ -968,14 +743,7 @@ export class CloudApiRequestTransport {
     }
   }
 
-  /**
-   * Sends one request, saying the same thing whichever fetch failed to connect
-   * (Bun's "Unable to connect", a browser's "Failed to fetch", a refused proxy):
-   * every command, pane and status line then reads "Gloom couldn't reach its
-   * data service", and code that falls back to a saved copy can tell it apart.
-   * A caller's abort stays an abort. An answer of any status says the
-   * connection works, for the deadlines of the requests beside it.
-   */
+  /** Normalizes connect/proxy failures into `DataServiceUnreachableError` and records service reachability. */
   private async reachService<R extends Pick<Response, "status" | "headers">>(
     url: string,
     fetch: () => Promise<R>,
@@ -987,14 +755,12 @@ export class CloudApiRequestTransport {
     let response: R;
     try {
       response = await fetch();
-      // The proxy's refusal to reach the service, which Bun 1.3 gives back as an answer, is none of the service's.
       if (isProxyRefusal(url, response, this.proxyEnvironment ?? processEnvironment())) {
         throw new DataServiceUnreachableError(new Error(`Proxy refused to open a tunnel: ${response.status}`));
       }
     } catch (error) {
       if (signal?.aborted) throw error;
       const failure = asDataServiceFailure(error);
-      // Background traffic that never got out says nothing of the service (`isBackgroundRequest`).
       if (failure instanceof DataServiceUnreachableError && !background) this.recordNoAnswer(generation, false, epoch);
       throw failure;
     }
@@ -1002,14 +768,12 @@ export class CloudApiRequestTransport {
     return response;
   }
 
-  /** A new transport installed is a new connection: what failed on the last one says nothing about it. */
   private forgetOtherTransport(): void {
     if (this.fetchTransport || this.connectionGeneration === cloudApiTransportGeneration) return;
     this.connectionGeneration = cloudApiTransportGeneration;
     this.markReachable();
   }
 
-  /** Something came back from the service: the connection works. */
   private recordAnswer(epoch?: number): void {
     noteDataServiceReach(true, epoch);
     this.answers += 1;
@@ -1017,14 +781,8 @@ export class CloudApiRequestTransport {
   }
 
   /**
-   * The service answered on another channel (the quote stream opened, or sent
-   * a frame). That alone does not end an outage: a stream can run while
-   * requests still fail (a proxy that lets one through and not the other),
-   * and ending the outage on each frame would start it again at the stream's
-   * tick rate. While the service is unreachable this checks over HTTP at once
-   * instead (`runRecoveryCheck`), one check at a time and at most one per
-   * RECOVERY_PROBE_FIRST_MS. It does not count toward the deadlines of
-   * requests in flight, which wait for an answer over this transport.
+   * Activity on another channel (e.g. WebSocket quote stream) triggers a throttled HTTP `/health`
+   * recovery probe rather than clearing HTTP outage state directly (a proxy may pass WS but block HTTP).
    */
   noteServiceAnswered(): void {
     if (!this.unreachable || this.recoveryProbe) return;
@@ -1033,10 +791,6 @@ export class CloudApiRequestTransport {
     this.runRecoveryCheck();
   }
 
-  /**
-   * Ends an outage: requests stop failing fast, and the connections registry
-   * hears the service answers again, which asks again for what failed meanwhile.
-   */
   private markReachable(): void {
     this.hungAt = null;
     if (!this.unreachable) return;
@@ -1045,17 +799,11 @@ export class CloudApiRequestTransport {
     this.connectionHealth.reportReachability(GLOOM_CLOUD_HTTP_CONNECTION_ID, true);
   }
 
-  /**
-   * A request sent on the transport installed as `generation` got no answer:
-   * refused, or `hung` with nothing back by its deadline. Once another
-   * transport is installed, what one sent on the last says nothing of it.
-   */
   private recordNoAnswer(generation: number, hung: boolean, epoch?: number): void {
     if (!this.fetchTransport && generation !== cloudApiTransportGeneration) return;
     noteDataServiceReach(false, epoch);
     if (hung) this.hungAt = Date.now();
     if (this.unreachable) {
-      // A chain of checks stopped by `dispose` starts again.
       this.scheduleRecoveryCheck();
       return;
     }
@@ -1065,12 +813,7 @@ export class CloudApiRequestTransport {
     this.scheduleRecoveryCheck();
   }
 
-  /**
-   * Checks again later whether the unreachable service answers: nothing else
-   * may be asking (no stream, no pane refreshing), and what failed in the
-   * outage is asked again only once something answers. The timer never holds
-   * a command's process open.
-   */
+  /** Schedules an unref'd `/health` recovery probe so CLI processes can still exit cleanly. */
   private scheduleRecoveryCheck(): void {
     if (this.recoveryTimer || this.recoveryProbe || !this.unreachable) return;
     const timer = setTimeout(() => {
@@ -1118,12 +861,7 @@ export class CloudApiRequestTransport {
     this.recoveryProbe = null;
   }
 
-  /**
-   * Asks the service for anything at all, once at a time, so a request that
-   * is slow can tell a slow server (which answers this) from a dead
-   * connection (which does not). Any status counts as an answer. It stops
-   * when nothing waits on it any more.
-   */
+  /** Probes `/health` on a fresh connection to distinguish a slow server from a dead connection. */
   private checkServiceAnswers(): void {
     if (this.probe && this.probe.expiresAt > Date.now()) return;
     this.probe?.controller.abort();
@@ -1145,11 +883,7 @@ export class CloudApiRequestTransport {
       .finally(done);
   }
 
-  /**
-   * POSTs raw bytes, such as an image, and parses the JSON answer like
-   * `request`. Progress is reported where the installed upload transport can
-   * see the body go out.
-   */
+  /** POSTs raw bytes and parses the JSON response, reporting progress when supported. */
   async upload<T>(
     path: string,
     body: Blob | Uint8Array,
@@ -1186,14 +920,8 @@ export class CloudApiRequestTransport {
     options: RequestInit | undefined,
     canApplySession: () => boolean,
     send?: CloudApiFetchTransport,
-    /**
-     * Whether an identical GET already out can answer this one (`readShared`,
-     * `isSharedRead`). Never for a request tied to a session check: a newer
-     * check must reach the server rather than take an answer about an older
-     * credential.
-     */
+    /** Coalesce with an identical in-flight GET (disabled for session-bound checks). */
     shareable = false,
-    /** When a read with nothing back is sent once more beside the first (`RequestDeadline.resendAfterMs`). */
     resendAfterMs: number | null = null,
   ): Promise<T> {
     throwIfRequestAborted(options?.signal);
@@ -1296,14 +1024,7 @@ export class CloudApiRequestTransport {
     );
   }
 
-  /**
-   * Identical GETs (same URL and headers, so the same credential) asked while
-   * one is still out share it: each caller gets the same answer and parses its
-   * own copy. Panes that open together ask for the same quote or history from
-   * several places at once, and the browser would otherwise send each one and
-   * queue them behind each other. A caller that gives up leaves the request
-   * running for the others; the last one to give up cancels it.
-   */
+  /** Coalesces identical in-flight GETs (URL + headers); cancels upstream only when the last waiter aborts. */
   private readShared(
     key: string,
     signal: AbortSignal | null | undefined,

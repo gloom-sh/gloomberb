@@ -81,86 +81,36 @@ export async function resolveTickerForCli(
 
 export interface CliTicker {
   ticker: TickerRecord;
-  /**
-   * What to say beside it: the venue a bare symbol went to when it has several
-   * ("IEO -> BATS (other listings: IEX, BMV)"), and a listing that stopped trading.
-   */
+  /** Resolution notes (chosen venue, other listings, lifecycle/change/coin warnings). */
   notes: string[];
-  /** Of those, the one saying the listing stopped trading; null while it trades. */
   ended: string | null;
-  /** Structured lifecycle evidence for the resolved listing, never an inference from quote age. */
+  /** Structured lifecycle evidence for the resolved listing, never inferred from quote age. */
   listingEnd?: string;
-  /** How the input was read, when not as typed: a company's name as the listing it names (`listingReadNotes`). */
   readAs: string | null;
-  /** The symbol changed (FB became META); when its company left it, the line leads `notes`. */
   change: TickerChange | null;
-  /**
-   * The company that last held the symbol merged into another (GOGL was
-   * Golden Ocean, now CMB.Tech: CMBT); its line leads `notes` when no change does.
-   */
   formerIssuer: FormerIssuer | null;
-  /**
-   * A bare coin ticker (ETH) read as a listing that is not the coin, such as a
-   * fund named for it: "ETH is Grayscale Ethereum Mini Trust ETF, not ethereum.
-   * For ethereum use ETH-USD." A live company that only shares the letters gets
-   * "Also a coin: LINK-USD" (`notTheCoinNote`). It is also the last of `notes`.
-   */
+  /** Note when a bare coin ticker (`ETH`, `LINK`) resolved to a non-coin listing. */
   coinNote: string | null;
-  /**
-   * The symbol as read when it named no exchange (DFS, not DFS:LSE or DFS
-   * --exchange LSE): the listing is the one the lookup chose for it. Null when
-   * the input named its listing, or a company's name was read as one.
-   */
+  /** Original bare symbol when no exchange was specified (null for named or company-name inputs). */
   bareSymbol: string | null;
-  /**
-   * The venues other than the stored one the symbol lists on, as far as the
-   * lookup saw them: search's, or none when the symbol's own quote named the
-   * listing and search was busy. Null when the lookup asked neither (a saved
-   * row), so whether a bare symbol matched abroad also names a US listing is
-   * still to be asked.
-   */
+  /** Other venues seen during lookup; null if lookup skipped search/quote (saved row). */
   otherVenues: string[] | null;
-  /**
-   * A bare US-style symbol, or a company's name read as a listing, whose quote
-   * could not be read (the service refused or failed it): whether the listing still trades is unknown, so an add
-   * cannot tell a live match from a dead one (`choiceNeeded`). A list looks
-   * it up again with the symbols that failed.
-   */
+  /** True when a bare symbol or company-name quote lookup failed transiently (caller should retry). */
   unchecked?: true;
-  /**
-   * The stored listing's own quote was answered with none (a venue no source
-   * prices, ZION:IEX, FRC:BMV): it cannot quote, which a list add never
-   * stores silently (`settleAdd`).
-   */
+  /** True when the resolved listing returned a clean no-quote answer (not silently stored by list adds). */
   noQuote?: true;
 }
 
 export interface CliTickerOptions {
-  /** The command that takes one listing, for the choices a failure names: `gloom watchlist add Growth 2222:JPX`. */
   retry?: (key: string) => string;
-  /** `--exchange` only fills in the symbols that name no exchange of their own, as for a list of symbols. */
   ownExchangeWins?: boolean;
-  /** Look up whether the symbol changed (FB became META). True by default. */
   changes?: boolean;
-  /**
-   * How long the answer waits for that lookup once the listing is found. A
-   * command printing one symbol waits a moment and goes on without the note;
-   * a list waits for it, since a symbol's company leaving it decides whether
-   * the listing is stored.
-   */
+  /** Wait budget for ticker-change lookup after resolution (lists wait longer so moves affect storage). */
   changeGraceMs?: number;
-  /**
-   * Ask a listing already saved for its quote and save the name the quote
-   * gives, as `quote` and `portfolio show` name it. True by default.
-   */
   refreshName?: boolean;
-  /**
-   * A bare symbol several listings carry, and no quote settles, fails with the
-   * choice instead of going to the first listing that has a quote, for a caller
-   * that asks which listing is meant (the command bar's single add does).
-   */
+  /** Fail with choices on ambiguous bare symbols instead of auto-picking the first quoted listing. */
   askWhenAmbiguous?: boolean;
-  /** An import row is a listing symbol, never a request to find a company or its successor. */
+  /** Import mode: resolve exact listing symbols only (no company-name or successor resolution). */
   currentSnapshot?: boolean;
 }
 
@@ -188,25 +138,15 @@ function matchesIssuer(name: string | null, other: string | null): boolean {
   return name === other || sameCompanyName(name, other);
 }
 
-/**
- * A bare coin ticker several companies list, none of them the coin (SOL): the
- * listings to choose from in `details`, and where the coin is in `hint`, which
- * is also the last line of `details`.
- */
+/** Ambiguous bare coin ticker with non-coin company listings (`hint` points to the coin pair). */
 export class CoinListingError extends ListingArgError {
   constructor(message: string, details: string, readonly hint: string) {
-    // A listing message that already ends in the coin note (`describeOtherListings`) keeps it once.
     super(message, details.endsWith(hint) ? details : `${details}\n${hint}`);
     this.name = "CoinListingError";
   }
 }
 
-/**
- * A bare symbol several companies list, so it went to none of them: `choices`
- * are the first listings to pick from, of `listingCount`, and `successor` what
- * search says became of the symbol ("NEP became XIFR on 2025-02-03"), often the
- * company meant. `details` has both, each with the command that adds it.
- */
+/** Ambiguous bare symbol shared across multiple companies, with candidate `choices` and optional `successor`. */
 export class ListingChoiceError extends ListingArgError {
   constructor(
     message: string,
@@ -220,11 +160,9 @@ export class ListingChoiceError extends ListingArgError {
   }
 }
 
-/** Search found no listing for the symbol: the message says so, or why (no longer trading, not on that exchange). */
 export class TickerNotFoundError extends ListingArgError {
   constructor(
     message: string,
-    /** The symbol its company trades as now, when the message says it moved or merged away (PPBI: COLB). */
     readonly successor: string | null = null,
   ) {
     super(message);
@@ -232,10 +170,7 @@ export class TickerNotFoundError extends ListingArgError {
   }
 }
 
-/**
- * A list's symbol Gloom Cloud kept refusing to look up, through every wait:
- * the lookup did not happen, so the symbol is neither found nor missing.
- */
+/** Raised when retries were still rate-limited or unreachable so a symbol is neither found nor missing. */
 export class LookupUnansweredError extends Error {
   constructor(readonly input: string) {
     super(`Could not look up ${input}: Gloom Cloud did not answer. Try again in a minute.`);
@@ -244,15 +179,8 @@ export class LookupUnansweredError extends Error {
 }
 
 /**
- * `resolveTickerForCli`, saying which listing a bare symbol went to. A bare
- * symbol goes where `quote` reads it: the listing its own quote is on, else,
- * when no quote settles it, the first of its listings with a quote
- * (`quoteBareListing`); a code several companies list asks which. A symbol
- * search no longer lists, whose quote stopped long ago, is no longer trading,
- * and a named exchange the symbol is not on says where it is. Those failures
- * are `ListingArgError`s, with any choices in `details`. What cannot be a
- * symbol (`N/A`, `$$$`, a price such as `2.582,52`) fails with
- * `NotASymbolError` before anything is asked.
+ * Resolves and persists a CLI ticker via local store, own quote, or search, returning disambiguation,
+ * ticker-change, delisting, and coin notes. Throws `NotASymbolError` or `ListingArgError` on failure.
  */
 export async function resolveCliTicker(
   symbol: string,
@@ -454,33 +382,18 @@ export async function resolveCliTicker(
   return { ...found, readAs, notes: [readAs, ...found.notes] };
 }
 
-/**
- * `unchecked` for a bare US-style symbol or a company's name whose quote could
- * not be read (`CliTicker.unchecked`), and `noQuote` for a company's listing whose quote
- * was answered with none, unless it is known to have stopped trading (`ended`).
- */
+/** Flags `noQuote` on unquoted equities/funds and `unchecked` when a bare/named quote check failed transiently. */
 function uncheckedIf(
   listing: Pick<CliListing, "symbol" | "exchange" | "readAs">,
   read: { ticker: TickerRecord; failed?: true; missing?: true },
   ended: string | null = null,
 ): { unchecked?: true; noQuote?: true } {
-  // Shares and funds only: a pair, a future or an index is quoted by its own source, or not at all.
   const kind = classifyInstrumentKind(read.ticker.metadata.assetCategory ?? "");
   if (read.missing && !ended && (kind === "equity" || kind === "fund")) return { noQuote: true };
-  // A company's name read as a listing whose quote failed ("First Republic Bank" as FRC:BMV while the source was
-  // rate limited) may be a line that cannot quote: it is checked again too, never stored unchecked.
   return read.failed && ((!listing.exchange && tickerChangeSymbol(listing.symbol)) || !!listing.readAs) ? { unchecked: true } : {};
 }
 
-/**
- * The listing a symbol's own quote names, asked as `quote` asks it (the quote
- * cache first): a priced quote answering for that symbol, on the venue named
- * when one was, that still trades. Null when there is none, and for a pair, a
- * future, an index or a coin, which search types; search then looks it up. So
- * is a named US venue: the US exchanges share one symbol, and a quote asked
- * for on any of them answers as that venue (AAPL:NYSE), where search says
- * AAPL trades on NASDAQ, unless search named that venue for a company's name.
- */
+/** Resolves an active quoted equity/fund directly from its own quote (skips named US venues unless `venueFromSearch`). */
 async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider, currentSnapshot = false): Promise<{ result: InstrumentSearchResult; quote: Quote } | null> {
   if (listing.sharedCode || kindFromListingSyntax(listing.key, listing.exchange)) return null;
   if (listing.exchange && isUsSymbolVenue(listing.exchange) && !listing.venueFromSearch) return null;
@@ -488,7 +401,6 @@ async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider
   try {
     quote = await dataProvider.getQuote(listing.request.symbol, listing.request.exchange);
   } catch (error) {
-    // Search then says what is wrong with the symbol.
     if (!isNoProviderError(error)) logFailure("cli.ticker-resolution", "Quote listing before search failed")(error);
     return null;
   }
@@ -513,14 +425,7 @@ async function listingOfOwnQuote(listing: CliListing, dataProvider: DataProvider
   };
 }
 
-/**
- * A bare US symbol is the line its own quote names, as `quote` reads it. When
- * that line stopped trading on another US venue than the row search listed
- * first (SBNY on OTC since 2026-02-05, where search lists SBNY on NASDAQ), the
- * venues share the symbol, so the row is that line: "SBNY: no longer trading
- * since 2026-02-05 (last price $0.95)". Null otherwise. The quote was read
- * already (`listingOfOwnQuote`), so this asks nothing new.
- */
+/** Checks if a bare US ticker's own quote ended on another US venue (e.g. OTC after NASDAQ delisting). */
 async function ownLineEnded(listing: CliListing, venue: string, dataProvider: DataProvider): Promise<string | null> {
   if (!isUsSymbolVenue(venue)) return null;
   const quote = await dataProvider.getQuote(listing.request.symbol, listing.request.exchange).catch(() => {
@@ -534,12 +439,7 @@ async function ownLineEnded(listing: CliListing, venue: string, dataProvider: Da
 
 type ResolvedListing = Omit<CliTicker, "change" | "formerIssuer" | "coinNote" | "readAs" | "bareSymbol" | "otherVenues"> & { otherVenues?: string[] | null };
 
-/**
- * The resolution with the symbol's change, when it has one, and the coin note
- * for a bare coin ticker on a listing that is not the coin: a company that left
- * the symbol leads the notes, the coin note ends them. A named exchange (ETH:ARCA,
- * --exchange) asked for that listing on purpose and gets no coin note, as in `quote`.
- */
+/** Attaches ticker-change/former-issuer notes (leading) and bare-coin warnings (trailing). */
 async function describeResolution(
   listing: Pick<CliListing, "symbol" | "exchange" | "readAs">,
   lookup: TickerChangeLookup | null,
@@ -550,18 +450,12 @@ async function describeResolution(
   const payload = await lookup?.settle(graceMs) ?? null;
   const change = describeTickerChange(listing.symbol, payload, current);
   const formerIssuer = describeFormerIssuer(listing.symbol, payload, current);
-  // One line: a company that left the symbol, else one that merged away from it.
   const line = tickerChangeLine(change) ?? formerIssuer?.note;
   const coinNote = listing.exchange ? null : savedListingCoinNote(listing.symbol, resolved.ticker, { ended: !!resolved.ended });
   return { ...resolved, notes: [...line ? [line] : [], ...resolved.notes, ...coinNote ? [coinNote] : []], change, formerIssuer, coinNote,
     readAs: listing.readAs ?? null, bareSymbol: listing.exchange ? null : listing.symbol, otherVenues: resolved.otherVenues ?? null };
 }
 
-/**
- * Why search found no listing: a named exchange the symbol is not on names
- * the ones it is; a symbol search no longer lists, whose quote stopped long
- * ago, is no longer trading (TWTR).
- */
 async function missingListingMessage(listing: CliListing, deps: ListingDeps): Promise<string> {
   const notTraded = await notTradedMessage(listing, deps);
   if (notTraded) return notTraded;
@@ -570,13 +464,7 @@ async function missingListingMessage(listing: CliListing, deps: ListingDeps): Pr
   return ended ? `${ended}.` : `No ticker match found for "${listing.key}".`;
 }
 
-/**
- * Search catalogues can file a listing under another company's name, such as
- * BAE Systems' London line (BA:LSE) under Boeing. The listing's own
- * quote names the security it prices, which is the name the ticker command
- * shows, so a record created here takes it. The quote comes back with it,
- * when it is that listing's.
- */
+/** Refreshes a saved ticker's display name from its listing-matched quote (catalogue names can collide across venues). */
 async function nameFromListingQuote(
   ticker: TickerRecord,
   store: AppTickerRepositoryPort,
@@ -588,8 +476,6 @@ async function nameFromListingQuote(
   try {
     const quote = known ?? await dataProvider.getQuote(metadata.ticker, metadata.exchange);
     const name = quote.name?.trim();
-    // A quote that names no listing may be another venue's line served from cache. A bare US row (RAD, no
-    // venue) is asked with none, and its own quote names none when the line stopped trading.
     const quoteExchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
     const ownExchange = canonicalExchange(metadata.exchange);
     if (acceptsSnapshotIssuer) {
@@ -602,22 +488,11 @@ async function nameFromListingQuote(
     await store.saveTicker(named);
     return { ticker: named, quote };
   } catch (error) {
-    // Without a quote the catalogue name stands. Refused, whether the listing still trades is unknown; answered
-    // with an error of the listing's own, a later look would answer the same, so the match stands as it is.
-    // Only a source's answer that it has no quote says the listing cannot quote; a failure of its own says nothing.
     return { ticker, quote: null, ...quoteRefused(error) ? { failed: true as const } : isNoSourceAnswer(error) ? { missing: true as const } : {} };
   }
 }
 
-/**
- * Whether a quote failed as the service refusing or not reaching it (a rate
- * limit, an overload, a timeout, no connection), which a later look may get
- * past. A failure the service gave for the listing itself (no quote for it, a
- * 4xx, a source that failed it twice) is the listing's own: a symbol whose
- * quote always errors costs no wait. What cannot be told apart is taken for
- * a refusal, so a busy service never lets a line that stopped trading pass as
- * one that trades.
- */
+/** True for transient service refusals (408/429/503/network); false for clean misses, 4xx, or retried errors. */
 function quoteRefused(error: unknown): boolean {
   if (isNoSourceAnswer(error)) return false;
   for (let current = error, depth = 0; current && typeof current === "object" && depth < 5; depth += 1) {
@@ -637,31 +512,14 @@ export type CliTickerResolution =
   | ({ input: string; error?: undefined } & CliTicker)
   | { input: string; ticker?: undefined; error: Error };
 
-/** Symbols looked up at once. Each is a catalogue search and a quote, so this bounds the requests in flight. */
 const RESOLVE_CONCURRENCY = 8;
-/**
- * Symbols looked up at once whose searches a batch already answered: each asks
- * only for a quote, gathered with the others' into batch requests of a hundred.
- */
 const ANSWERED_CONCURRENCY = 100;
-/** Symbols looked up again at once after requests failed, gently, as the service may be limiting the rate. */
 const RETRY_CONCURRENCY = 4;
-/** The data service's market requests (search, quotes), as connection health names them. */
 const MARKET_OPERATION = /^(?:GET|POST) \/market\//;
-/**
- * Waits before each new look at the symbols that failed while requests were
- * failing. The first outlasts the five seconds the router keeps an empty
- * search answer. Two, so a long add is done within a minute: what is still
- * refused after them is named with the command that adds it.
- */
+/** Retry backoffs (first exceeds the 5s empty-search cache TTL) before marking entries `LookupUnansweredError`. */
 const RETRY_WAITS_MS = [6_000, 15_000];
 
-/**
- * Counts the data service's market requests that fail while it watches. A
- * lookup fails as busy while search refuses it (rate limited), reads a search
- * it cannot reach (offline) as no match, and a refused quote as a listing it
- * cannot settle, so a symbol looked up while one failed may be there after all.
- */
+/** Tracks failed `/market/*` requests during batch resolution to decide whether misses warrant retries. */
 function watchFailedRequests(): { count: () => number; stop: () => void } {
   const dispose = connectionHealth.hasSource(GLOOM_CLOUD_HTTP_CONNECTION_ID)
     ? null
@@ -832,16 +690,9 @@ export async function resolveTickersForCli(
   }
 }
 
-/** Names of one word looked up at once: each is a search and a quote. */
 const NAME_CONCURRENCY = 4;
 
-/**
- * The lookups, each word no listing trades as (`TickerNotFoundError`) that
- * names a company read as that company's listing, as `quote` reads it
- * (`oneWordCompanyName`): CANON is 7751:JPX, and its row says so ("Read
- * "CANON" as 7751:JPX (Canon Inc.)."). A word that names none keeps its own
- * error.
- */
+/** Re-resolves unfound single-word inputs (`CANON`) as company names via `oneWordCompanyName`. */
 async function withOneWordNames(
   lookups: CliTickerResolution[],
   store: AppTickerRepositoryPort,
@@ -857,7 +708,6 @@ async function withOneWordNames(
       const found = await resolveCliTicker(named.key, store, dataProvider, undefined, { ...options, ownExchangeWins: true, changeGraceMs: LOOKUP_TIMEOUT_MS });
       return { input: entry.input, ...found, readAs: named.readAs ?? found.readAs };
     } catch (error) {
-      // A name that cannot be read keeps the word's own "not found".
       logFailure("cli.ticker-resolution", "Read a word as a company's name failed")(error);
       return entry;
     }
@@ -865,13 +715,7 @@ async function withOneWordNames(
   return lookups.map((entry) => read.get(entry.input) ?? entry);
 }
 
-/**
- * The lookups, each word written as a company's name (`Aeon`) that went to
- * another company's ticker read as the company of that name, as `quote`
- * reads it (`titleCaseCompanyName`): "Aeon" is 8267:JPX (Aeon Co., Ltd.), not
- * AEON Biopharma's AEON, and its row says so. A word that names no such
- * company keeps its ticker.
- */
+/** Re-resolves title-case company names (`Aeon`) that matched an unrelated ticker symbol. */
 async function withTitleCaseNames(
   lookups: CliTickerResolution[],
   store: AppTickerRepositoryPort,

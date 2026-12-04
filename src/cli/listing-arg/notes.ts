@@ -25,34 +25,19 @@ import { type CliListing, type ListingArg, type ListingDataRequest, type Listing
 
 type BareListing = Pick<CliListing, "symbol" | "exchange"> & Partial<Pick<CliListing, "saved">>;
 
-/** Where a bare symbol went and where else it trades, in the order they are tried and named. */
 interface BareListingVenues {
-  /** Canonical code of the venue the symbol went to; "" when it went nowhere (`choose`). */
   exchange: string;
-  /** That venue as search lists it; null for a saved venue search no longer lists. */
   resolved: ListingVenue | null;
-  /** The symbol's other venues, in search order; every venue when `choose`. */
   others: ListingVenue[];
-  /** Several companies list the symbol, so no venue is the one it means: the user picks. */
+  /** True when multiple distinct companies share the bare symbol so the user must choose. */
   choose: boolean;
 }
 
-/** A venue that names its line by the code alone (BSE's "ITBEES" beside NSE's "Nippon India ETF Nifty IT"). */
 function namedByCode(symbol: string, venue: ListingVenue): boolean {
   return venue.name.trim().toUpperCase() === (venue.symbol ?? symbol).toUpperCase();
 }
 
-/**
- * The companies whose lines the venues are, when the data service identifies
- * any of them, each company's venues in search order. Venues with one id are
- * one company, never two because each names it its own way (DHL Group AG on
- * Xetra, Deutsche Post AG in Vienna). A venue with no id is a company's whose
- * identified venue it is named like, or whose name that venue's company is
- * known by besides (Deutsche Post AG, DHL Group's former name, on a line the
- * service cannot link), else another company (BMW Industries on BSE beside
- * Bayerische Motoren Werke on Xetra). A venue with no name, one that names its line by the code alone, and
- * a receipt named like no company there are none. Null when no venue has an id.
- */
+/** Groups venues by `companyId` (folding un-ID'd matches by name/alias; skipping unnamed/code-only/unmatched DRs), or null if none carry IDs. */
 function identifiedCompanies(symbol: string, venues: readonly ListingVenue[]): ListingVenue[][] | null {
   if (!venues.some((venue) => venue.companyId)) return null;
   const groups: Array<{ id: string | null; venues: ListingVenue[] }> = [];
@@ -65,7 +50,6 @@ function identifiedCompanies(symbol: string, venues: readonly ListingVenue[]): L
   for (const venue of venues) {
     if (venue.companyId || !venue.name.trim() || namedByCode(symbol, venue)) continue;
     const named = (other: ListingVenue) => sameListedName(other.name, venue.name);
-    // Or named as the company is known besides: the former name the service sends on its rows (Deutsche Post AG).
     const known = (other: ListingVenue) => (other.aliases ?? []).some((alias) => sameCompanyName(alias, venue.name));
     const group = groups.find((entry) => entry.id && entry.venues.some((other) => !!other.companyId && (named(other) || known(other))))
       ?? groups.find((entry) => !entry.id && entry.venues.some(named));
@@ -77,24 +61,13 @@ function identifiedCompanies(symbol: string, venues: readonly ListingVenue[]): L
     .sort((left, right) => order(left[0]!) - order(right[0]!));
 }
 
-/**
- * Whether the venues are several companies' lines: by the data service's
- * company ids where it gives any (`identifiedCompanies`). Without ids, the
- * names decide: a venue with no name is no other company, nor is one that
- * names its line by the code alone.
- */
 function listsSeveralCompanies(symbol: string, venues: readonly ListingVenue[]): boolean {
   const identified = identifiedCompanies(symbol, venues);
   if (identified) return identified.length > 1;
   return groupByCompany(venues, (venue) => namedByCode(symbol, venue) ? "" : venue.name).length > 1;
 }
 
-/**
- * The venue a bare code goes to: the line the data service marks as its
- * company's home, else the first search lists with a real name, never one
- * that names its line by the code alone when another names it, and NSE,
- * India's main venue, before BSE whichever search listed first.
- */
+/** Picks the default venue for a bare symbol: marked home, else first named listing (preferring NSE over BSE). */
 function homeVenue(symbol: string, venues: readonly ListingVenue[]): ListingVenue | null {
   const home = venues.find((venue) => venue.home && !venue.withdrawal);
   if (home) return home;
@@ -104,15 +77,8 @@ function homeVenue(symbol: string, venues: readonly ListingVenue[]): ListingVenu
   return first?.exchange === "BSE" ? candidates.find((venue) => venue.exchange === "NSE") ?? first : first;
 }
 
-/**
- * Every other company or fund that lists the symbol, once, at its first venue
- * in search order. A venue is another's only when its name says so: one with
- * no name, or a depositary receipt named unlike the company (a CEDEAR's short
- * form of its fund's name), is left out rather than guessed at, and one
- * fund's venues are one fund however each words it (`sameListedName`).
- */
+/** First venue in search order for each distinct other company sharing `symbol`. */
 function otherCompanies(symbol: string, venues: readonly ListingVenue[], company: string, chosen?: ListingVenue): ListingVenue[] {
-  // A line the data service identifies is told apart by its id, never by a name difference (`identifiedCompanies`).
   const identified = chosen?.companyId ? identifiedCompanies(symbol, venues) : null;
   if (identified) return identified.filter((group) => !group.includes(chosen!)).map((group) => group[0]!);
   if (!company.trim()) return [];
@@ -122,16 +88,7 @@ function otherCompanies(symbol: string, venues: readonly ListingVenue[], company
     .map((group) => group[0]!);
 }
 
-/**
- * "CAR = Avis Budget Group, NASDAQ (different companies on XETRA, ASX)": the
- * listing a bare symbol several companies list was read on, and where the
- * others list it. A bare symbol the data service read on the largest
- * company's home listing abroad says so, as "SXR8 -> XETRA" does, with each
- * other company's line: "BMW -> XETRA (Bayerische Motoren Werke); also
- * BMW:BSE, Bmw Industries". Null when no other company is known to list it,
- * so a symbol that means one thing (XLK, and its receipt in Buenos Aires)
- * says nothing.
- */
+/** Disambiguation note when a bare symbol resolved to one company while other companies share the ticker. */
 export function listingChoiceNote(
   symbol: string,
   chosen: { exchange: string; name?: string | null },
@@ -155,13 +112,7 @@ export function listingChoiceNote(
   return `${symbol} = ${name ? `${shortCompanyName(name)}, ` : ""}${exchangeName(chosen.exchange)} (${which} on ${named})`;
 }
 
-/**
- * "CON = Concentra Group (NYSE); Continental AG is CON:XETRA": a bare symbol
- * read on a US company while another company's main listing abroad (the line
- * the data service marks as its home) carries the symbol too. Companies are
- * told apart by the service's ids where both lines carry one, else by name.
- * Null when no other company's main listing carries it.
- */
+/** Disambiguation note when a bare US ticker also matches another company's non-US primary listing. */
 export function otherCompanyHomeNote(
   symbol: string,
   chosen: { exchange: string; name?: string | null },
@@ -184,52 +135,31 @@ function venueInProse(code: string): string {
 
 type BareChoiceListing = Pick<CliListing, "symbol" | "exchange" | "saved"> & Partial<Pick<CliListing, "bareRead">>;
 
-/**
- * Whether a bare code went where nobody named: the data service chose its
- * listing (no venue typed, none saved), it was read past its own listing that
- * stopped trading (SOL as SOL:ASX), or the row standing for it is one saved
- * abroad, which the symbol shares with other companies' lines (SOL saved on
- * ASX from the command bar). Its commands say which listing that is and where
- * the others are, whatever drew it. A row saved for a US symbol is the symbol.
- */
+/** True when a bare symbol resolved without an explicit exchange (or via a non-US saved binding). */
 function isBareListing(listing: BareChoiceListing): boolean {
   if (listing.bareRead) return true;
   if (listing.exchange) return false;
   return !listing.saved || savedAbroadForBareSymbol(listing.symbol, listing.saved);
 }
 
-/**
- * The venues of a bare listing, started beside its data request so naming the
- * choice costs no wait; null for a listing whose venue was named or saved for a US symbol.
- */
+/** Pre-fetches venues for bare listings in parallel with the primary data request. */
 export function loadBareVenues(listing: BareChoiceListing, deps: ListingDeps): Promise<ListingVenue[]> | null {
   return isBareListing(listing) ? listingVenues(listing.symbol, deps).catch(logFailure("cli.listing-arg", "Read listing venues failed", [])) : null;
 }
 
-/** What the resolver read a typed listing as (7203:TSE as 7203:JPX), for a command's warnings. */
 export function listingReadNotes(listing: Pick<ListingArg, "readAs">): string[] {
   return listing.readAs ? [listing.readAs] : [];
 }
 
-/**
- * The coin line for a bare coin ticker (SOL, ETH) a command read as a listing that is
- * not the coin, from the quote it was read on (`notTheCoinNote`). A list, so a command can
- * spread it into its warnings. A named listing (`ETH:ARCA`, `--exchange`) asked for that
- * listing on purpose and gets none.
- */
+/** Warns when a bare coin ticker (e.g. `SOL`, `ETH`) resolved to a non-coin listing. */
 export function coinListingNotes(
   listing: Pick<CliListing, "symbol" | "exchange"> & Partial<Pick<CliListing, "bareRead">>,
   quote: Pick<Quote, "name" | "instrumentType" | "stale" | "delisting"> | null | undefined,
 ): string[] {
-  // SOL read as SOL:ASX past Emeren's stopped line was typed bare.
   const note = listing.exchange && !listing.bareRead ? null : notTheCoinNote(listing.symbol, quote);
   return note ? [note] : [];
 }
 
-/**
- * `coinListingNotes` for each listing of a list (CORR RIOT,BTC), asked only
- * of a bare top coin code, whose quote alone says whether it is the coin.
- */
 export async function listCoinNotes(
   listings: ReadonlyArray<Pick<CliListing, "symbol" | "exchange" | "request">>,
   deps: Pick<ListingDeps, "dataProvider">,
@@ -239,39 +169,25 @@ export async function listCoinNotes(
   return bare.flatMap((listing, index) => coinListingNotes(listing, quotes[index]));
 }
 
-/**
- * `listingChoiceNote` for a listing a command resolved, from the quote it was
- * read on: only a bare symbol went where the data service chose. A named
- * listing whose code names several venues says which it was read as
- * (`listingReadNotes`). A bare coin ticker read as another listing ends with
- * the coin's pair (`coinListingNotes`). A list, so a command can spread it into
- * its warnings.
- */
+/** Collects read-as, cross-company/marked-listing disambiguation, and bare-coin notes for a resolved listing. */
 export async function listingChoiceNotes(
   listing: Pick<CliListing, "symbol" | "exchange" | "saved" | "readAs" | "readFromName"> & Partial<Pick<CliListing, "bareRead">>,
   deps: ListingDeps,
   quote: Pick<Quote, "name" | "listingExchangeName" | "exchangeName" | "instrumentType" | "stale" | "delisting" | "isDepositaryReceipt">
     | null | undefined,
-  /** The venues `loadBareVenues` already started; looked up here when not given. */
   venues?: Promise<ListingVenue[]> | null,
 ): Promise<string[]> {
   const coin = coinListingNotes(listing, quote);
   if (!isBareListing(listing)) return [...listingReadNotes(listing), ...coin];
-  // A bare symbol a name was read as says so: "Read "getty images" as GETYQ (...). GETY became GETYQ on 2026-10-22."
   if (listing.readFromName) return [...listingReadNotes(listing), ...coin];
-  // One read past its own line that stopped trading says which line that was, before the choice it went to.
   const read = listing.bareRead ? listingReadNotes(listing) : [];
   if (!quote || UNLISTED_TYPES.has(quote.instrumentType?.trim().toUpperCase() ?? "")) return [...read, ...coin];
   const exchange = canonicalExchange(quote.listingExchangeName || quote.exchangeName);
   if (!exchange) return [...read, ...coin];
-  // A bare symbol read on a company's own US line (JPM on NYSE) is what it means: companies abroad sharing the
-  // letters are named only when one has its main listing under them (CON, Continental AG's on Xetra), from the
-  // venues already asked for. A US receipt (SAN, Banco Santander's) may still be meant for another (Sanofi's SAN:EPA).
+  // Own US lines only warn for foreign primary homes or service-marked word matches; US DRs check all peers.
   if (isUsListingExchange(exchange) && quote.isDepositaryReceipt !== true) {
     const [listed, marked] = venues ? await Promise.all([
       venues,
-      // So is a listing under another code the service names by the word (LINK: Link REIT, 0823 on HKEX), which the
-      // command bar leads with on a Hong Kong desk. Search answered the same query for the venues, so this asks nothing new.
       serviceMarkedOtherListing(deps.dataProvider, listing.symbol, exchange).catch(logFailure("cli.listing-arg", "Read the listing a word names failed", null)),
     ]) : [[], null];
     const other = otherCompanyHomeNote(listing.symbol, { exchange, name: quote.name }, listed);
@@ -282,29 +198,21 @@ export async function listingChoiceNotes(
   }
   const [listed, marked] = await Promise.all([
     venues ?? loadBareVenues(listing, deps) ?? [],
-    // A primary listing the service names by the word, off the venue picked: NTT is NTT, Inc. (9432 on JPX), not Warsaw's NTT.
     serviceMarkedOtherListing(deps.dataProvider, listing.symbol, exchange).catch(logFailure("cli.listing-arg", "Read the listing a word names failed", null)),
   ]);
   const note = listingChoiceNote(listing.symbol, { exchange, name: quote.name }, listed);
   const marking = marked ? `${marked.symbol}:${marked.exchange} ${marked.name}` : null;
   const named = quote.name?.trim() ? `${shortCompanyName(quote.name)}, ` : "";
-  // A note that already lists others ("; also BMW:BSE, Bmw Industries") takes the marked listing among them.
   const choice = !marking ? note
     : note?.includes("; also ") ? `${note}; ${marking}`
     : `${note ?? `${listing.symbol} = ${named}${exchangeName(exchange)}`}; also ${marking}`;
   return [...read, ...choice ? [choice] : [], ...coin];
 }
 
-/**
- * `listingChoiceNotes` for a command with no quote of its own to read the
- * listing from (`fn`): it loads the listing's quote, and only for a bare
- * symbol, so a named or saved listing costs nothing. A bare coin ticker read
- * as another listing (BTC, the Grayscale trust) ends with the coin's pair.
- */
+/** Loads a quote on demand for bare listings only and returns choice + optional index/future collision notes. */
 export async function quotedListingChoiceNotes(
   listing: Pick<CliListing, "symbol" | "exchange" | "saved" | "request" | "readAs" | "readFromName"> & Partial<Pick<CliListing, "bareRead">>,
   deps: ListingDeps,
-  /** A command that draws the listing's prices (`fn HP`) names the index or future a code it reads is typed for (`ownedCodeNotes`). */
   { pricesFor }: { pricesFor?: string } = {},
 ): Promise<string[]> {
   const venues = loadBareVenues(listing, deps);
@@ -313,11 +221,7 @@ export async function quotedListingChoiceNotes(
   return [...await listingChoiceNotes(listing, deps, quote, venues), ...pricesFor ? ownedCodeNotes(listing, quote, pricesFor) : []];
 }
 
-/**
- * The same company's line on a US exchange, under the same symbol: SAN:MCE's
- * New York receipt. Null when the US line is another company (SAN:EPA is
- * Sanofi, SAN in New York is Banco Santander) or there is none.
- */
+/** Finds a same-symbol US listing for the same company, or null if none exists. */
 export async function usLineOfListing(
   listing: Pick<ListingArg, "symbol" | "exchange">,
   company: string | null | undefined,
@@ -328,13 +232,6 @@ export async function usLineOfListing(
   return venues.find((venue) => isUsListingExchange(venue.exchange) && sameCompany(venue.name, company)) ?? null;
 }
 
-/**
- * The US line a listing abroad's own quote names as its depositary receipt
- * (0700:HKEX's TCEHY, 9988:HKEX's BABA), on the venue the receipt's quote is
- * from: a US exchange, or over the counter (canonically OTC). Null when the
- * quote names none, the listing is the receipt, or the receipt trades
- * outside the US (Tencent's HTCD on SGX).
- */
 async function depositaryReceiptLine(quote: Quote | null, deps: Pick<ListingDeps, "dataProvider">): Promise<UsListing | null> {
   const pair = listingDepositaryPair({ quote });
   if (!pair || quote?.isDepositaryReceipt === true) return null;
@@ -344,22 +241,12 @@ async function depositaryReceiptLine(quote: Quote | null, deps: Pick<ListingDeps
   return receipt && exchange ? { symbol: pair.receipt, exchange, name: receipt.name ?? quote?.name ?? pair.receipt } : null;
 }
 
-/** A company's US line as a function abroad offers it: `line` when its data covers it; `otc` the line over the counter it does not. */
 interface UsLineOffer {
   line: UsListing | null;
   otc: UsListing | null;
 }
 
-/**
- * The company's own listing in the US: its line under the same symbol
- * (SAN:MCE's New York receipt), else the receipt its quote names (Tencent's
- * TCEHY for 0700:HKEX), else the one search finds by its name (Sanofi's SNY
- * for SAN:EPA, Toyota's TM for 7203:JPX). Funds and contracts that carry its
- * name are not its listing. A line over the counter is offered only with
- * `otc`, for data that covers one (FINRA's short interest); otherwise it is
- * named apart. Nothing for a listing in the US or with no venue, and when
- * the company has no US line search knows.
- */
+/** Finds a non-US company's US listing (same symbol, DR pair, issuer directory, or search); separates OTC unless `otc`. */
 async function usListingOfCompany(
   listing: Pick<ListingArg, "symbol" | "exchange">,
   company: string | null | undefined,
@@ -386,18 +273,7 @@ async function usListingOfCompany(
   return { line: null, otc: receipt ?? searched };
 }
 
-/**
- * What a function whose data covers US listings only (the US earnings board,
- * US options and trades, FINRA short interest) says for a listing abroad,
- * instead of a bare error or another company's numbers under the same
- * symbol: "Time and sales covers US listings only, and SAN:EPA is Sanofi on
- * Euronext Paris (EPA).", then the company's US listing with the command that
- * asks for it ("Sanofi's US listing: SNY (try: gloom fn TAS SNY)"), or that
- * none was found. With `otc` (usListingsOtc) a line over the counter is
- * offered too, said to be one ("Tencent Holdings's US listing: TCEHY, over
- * the counter"); without it such a line is named as one the data does not
- * cover, never offered.
- */
+/** Explains that a US-only function does not cover a non-US listing and suggests the company's US line if found. */
 export async function usListingsOnlyMessage(
   what: string,
   listing: Pick<CliListing, "symbol" | "exchange" | "key" | "request" | "saved">,
@@ -430,24 +306,12 @@ export async function usListingsOnlyMessage(
   };
 }
 
-/**
- * A bare symbol goes to its saved listing, else to the one search lists first,
- * unless several companies list it (2222 is Kotobuki Spirits in Tokyo and Saudi
- * Aramco in Riyadh): then it asks, and none of the venues is the answer. Null
- * when it named its exchange.
- */
-/** How long a bare symbol's venue search that failed for a moment waits before it is asked once more. */
 const VENUE_RETRY_WAIT_MS = 1_000;
 
+/** Resolves a bare symbol to its saved/home venue and peer venues (or `choose: true` if multiple companies share it). */
 export async function bareListingVenues(
   listing: BareListing,
   deps: ListingDeps,
-  /**
-   * A search that failed for a reason that says nothing of the symbol is
-   * thrown: a list's 8306 read "Not a ticker" when its search was turned
-   * away, where alone it asks which exchange. A busy moment is asked once
-   * more first; the request limit never is.
-   */
   { failTransient = false }: { failTransient?: boolean } = {},
 ): Promise<BareListingVenues | null> {
   if (listing.exchange) return null;
@@ -534,17 +398,7 @@ export function describeOtherListings(
   };
 }
 
-/**
- * For a bare symbol whose request found no source: the listing it went to and
- * the symbol's other listings, each with the command that asks for it, such
- * as "SXR8 resolved to iShares Core S&P 500 UCITS ETF USD (Acc) (XETRA), which has
- * no history." and "SXR8:BUD iShares Core S&P 500 UCITS ETF USD (Acc) (try:
- * gloom history SXR8:BUD)". When several
- * companies list the code, it went to none of them: "Choose an exchange for
- * 2222." and every listing with its retry command, as `2222:` asks. Null when
- * the symbol named its exchange or has no other listing. It searches, so ask
- * only after a request failed.
- */
+/** Builds a fallback error listing other venues (or prompting exchange choice) for an unserved bare symbol. */
 async function otherListingsMessage(
   listing: BareListing,
   deps: ListingDeps,
@@ -554,12 +408,7 @@ async function otherListingsMessage(
   return venues && describeOtherListings(listing, venues, request);
 }
 
-/**
- * "GOLD is Gold.com, Inc.; for Gold, quote the future GC=F.": a commodity's
- * word a security trades as (WTI is W&T Offshore, GOLD is Gold.com), with
- * the future it may have meant. `quote` and `compare` say to quote it;
- * another command names itself run on the future. Null for any other symbol.
- */
+/** Suggests the commodity future when a bare commodity word (e.g. `GOLD`, `WTI`) resolved to an equity. */
 export function futureByWordLine(symbol: string, name: string | null | undefined, command: string): string | null {
   const contract = futuresContractByWord(symbol);
   if (!contract) return null;
@@ -569,13 +418,7 @@ export function futureByWordLine(symbol: string, name: string | null | undefined
     : `${owner}; for ${contract.name}, the future is ${contract.symbol} (gloom ${command} ${commandWord(contract.symbol)}).`;
 }
 
-/**
- * What `quote` says beside a bare code a security owns that people type for
- * something else, worded for `command`: the index rooted at it (MOVE is
- * Corvex: "also ^MOVE ICE BofA MOVE Index (gloom history "^MOVE")") and the
- * future a commodity's word names (`futureByWordLine`). None for a named
- * listing, no quote, or an index or a future quoted as itself.
- */
+/** Notes index/future collisions when a bare ticker resolved to a non-index/non-future security. */
 export function ownedCodeNotes(
   listing: Pick<ListingArg, "symbol" | "exchange">,
   quote: Pick<Quote, "name" | "instrumentType"> | null | undefined,
@@ -588,10 +431,6 @@ export function ownedCodeNotes(
   return [index, future].filter((line): line is string => !!line);
 }
 
-/**
- * "IEO -> BATS (other listings: IEX, BMV)": the venue a bare symbol went to,
- * the venues it was not quoted on, and the ones it also trades on.
- */
 export function chosenListingNote(symbol: string, exchange: string, others: readonly string[], without: readonly string[] = []): string {
   const more = others.length - MAX_OTHER_LISTINGS;
   const aside = [
@@ -603,35 +442,20 @@ export function chosenListingNote(symbol: string, exchange: string, others: read
   return `${symbol} -> ${exchange}${aside ? ` (${aside})` : ""}`;
 }
 
-/**
- * "HFC became DINO on 2022-03-15: `gloom history DINO`": a symbol whose
- * company moved, with the command that asks for it under its new symbol.
- */
 export function movedSymbolLine(change: MovedTickerChange, retry: string | null): string {
   return retry ? `${change.note}: \`${retry}\`` : change.note;
 }
 
-/**
- * Fails a command that has nothing to serve for a symbol whose company
- * moved (`ListingFate.moved`) with `movedSymbolLine`; `--json` reads the
- * change as quote rows carry it (`tickerChange`) and the command that asks
- * for the new symbol (`retry`). Exits as any failure does.
- */
 export function failMovedSymbol(change: MovedTickerChange, request: Pick<ListingDataRequest, "command" | "retry">): never {
   const retry = retryCommand(request, change.tradesAs);
   return failWithFields(movedSymbolLine(change, retry), "ticker_moved", { tickerChange: change, retry });
 }
 
-/**
- * `loadListingFate` for a command's listing, looked up once whenever it is
- * asked for: the change lookup starts now, beside the command's own request,
- * and the fate reads the quote the command loads.
- */
+/** Memoized fate loader; starts ticker-change lookup eagerly alongside the command's primary request. */
 export function listingFateLoader(
   listing: Pick<CliListing, "symbol" | "exchange" | "request">,
   deps: Pick<ListingDeps, "dataProvider">,
   quote: Promise<Quote | null>,
-  /** `successor`: the command says what became of the company too (GOGL's merger), so the lookup is waited for. */
   { successor = false }: { successor?: boolean } = {},
 ): () => Promise<ListingFate> {
   const changes = startTickerChangeLookup(deps.dataProvider, listing.symbol, listing.exchange);
@@ -639,12 +463,7 @@ export function listingFateLoader(
   return () => fate ??= loadListingFate(listing, deps.dataProvider, { quote, changes, ...successor ? { graceMs: SUCCESSOR_CHANGE_WAIT_MS } : {} });
 }
 
-/**
- * A command's load for one listing beside its fate (`listingFateLoader`): a
- * symbol whose company moved serves nothing, whatever came back or failed,
- * and the command fails naming its new symbol (`failMovedSymbol`). A loader
- * that finds that itself (`MovedSymbolError`) fails the same way.
- */
+/** Runs `load` and fails via `failMovedSymbol` if the listing's company moved to a new ticker. */
 export async function refuseMovedListing<T>(
   fate: (() => Promise<ListingFate>) | null,
   request: Pick<ListingDataRequest, "command" | "retry">,
@@ -664,12 +483,7 @@ export async function refuseMovedListing<T>(
   return value;
 }
 
-/**
- * "Read 247540:KRX on KOSDAQ, where 247540 trades." for a listing Gloom Cloud
- * quoted from the board its symbol trades on rather than the one asked for: a
- * KOSDAQ code saved on KRX before search listed it on KOSDAQ. Null when the
- * quote is the listing's own line.
- */
+/** Notes when a quote was served from a different trading board than requested (e.g. KOSDAQ for KRX). */
 export function tradingBoardNote(
   listing: Pick<CliListing, "symbol" | "request">,
   quote: Pick<Quote, "tradingExchangeName" | "listingExchangeName" | "exchangeName"> | null | undefined,
@@ -679,34 +493,19 @@ export function tradingBoardNote(
   return board && asked && board !== asked ? `Read ${listing.symbol}:${asked} on ${board}, where ${listing.symbol} trades.` : null;
 }
 
-/**
- * Ends a command with what it says for a bare symbol no source serves: a
- * company that moved is under its new symbol, else the listing the symbol went
- * to and the others (`other`, from `otherListingsMessage`), else what became of
- * it. Returns when there is nothing to say.
- */
 async function failUnservedListing(
   ctx: Pick<CliCommandContext, "fail">,
   request: ListingDataRequest,
   other: Promise<OtherListingsMessage | null>,
 ): Promise<void> {
   const [listings, fate] = await Promise.all([other, request.fate?.() ?? null]);
-  // Nothing served either way: a company that moved is under its new symbol, before any other listing.
   const moved = movedAwayChange(fate?.change);
   if (moved) failMovedSymbol(moved, request);
   if (listings) ctx.fail(listings.message, [fate?.note, listings.details].filter(Boolean).join("\n"));
   if (fate?.note) ctx.fail(`${fate.note}.`);
 }
 
-/**
- * Refuses a bare symbol several companies list (FP is a newspaper group in
- * Toronto and Fondul Proprietatea in Bucharest) with the message `quote`
- * gives it, whatever the command's own request served: the data service answers
- * a history for the bare symbol from one of the listings, which is a pick the
- * user never made. Asked once the symbol's own quote (`loadListingQuoteAnswer`)
- * failed with no provider, so a symbol with a quote, a named or saved listing,
- * and a symbol one company lists go on as they were. It searches, so ask only then.
- */
+/** Fails with exchange disambiguation when a bare symbol has no quote provider and belongs to multiple companies. */
 export async function failUnchosenListing(
   listing: BareListing,
   deps: ListingDeps,
@@ -719,17 +518,7 @@ export async function failUnchosenListing(
   if (venues?.choose) await failUnservedListing(ctx, request, Promise.resolve(describeOtherListings(listing, venues, request)));
 }
 
-/**
- * A data request for the listings a command named. When it throws, or `isMiss`
- * calls what it returned empty, and a listing's exchange is one its symbol does
- * not trade on, the command ends in that message instead of the request's own
- * "unavailable". With `request`, a bare symbol no source serves ends naming
- * its other listings (`otherListingsMessage`), and a symbol whose company
- * moved ends naming its new symbol, served or not. A request that succeeds
- * costs no extra lookup beyond the fate the command reads anyway, or, given
- * the command's own quote (`request.quote`), beyond a quote that says the
- * line stopped.
- */
+/** Runs `load` for listing(s), enriching misses/errors with wrong-exchange, other-listings, and moved-ticker checks. */
 export async function loadForListing<T>(
   listings: ListingForLoad | readonly ListingForLoad[],
   deps: ListingDeps,
