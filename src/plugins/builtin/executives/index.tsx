@@ -31,8 +31,8 @@ export const executivesModule: PluginModule = {
     {
       id: EXECUTIVES_PANE_ID,
       reportFreshness: { source: "SEC EDGAR", status: "not-a-feed", basis: "proxy statements" },
-      // Open on every plan: without Pro each executive's total pay from the
-      // latest proxy, with the breakdown and earlier years locked (pane.tsx).
+      // Open on every plan: without Pro the latest proxy whole, with earlier
+      // years locked (pane.tsx).
       name: "Executives",
       icon: "X",
       component: ExecutivesPane,

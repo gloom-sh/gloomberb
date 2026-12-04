@@ -57,6 +57,23 @@ const PAY_PARTS: Array<{ key: keyof CloudExecutiveRowPayload; label: string }> =
     { key: "allOther", label: "Other" },
   ];
 
+/** Whether a row says how its total was made up, not the total alone. */
+function hasPayParts(row: CloudExecutiveRowPayload): boolean {
+  return PAY_PARTS.some((part) => ((row[part.key] as number | null) ?? 0) > 0);
+}
+
+/**
+ * What an upgrade adds to the free preview: the proxies before the latest,
+ * by how many and how far back. Null when there is nothing to add.
+ */
+function proxyUpgradeText(earlierYears: readonly number[] | undefined): string | null {
+  // An answer without the list is from a server that serves totals alone.
+  if (earlierYears === undefined) return "Upgrade for the pay breakdown and earlier years";
+  if (earlierYears.length === 0) return null;
+  if (earlierYears.length === 1) return `Upgrade for the ${earlierYears[0]} proxy`;
+  return `Upgrade for ${earlierYears.length} earlier years, back to ${Math.min(...earlierYears)}`;
+}
+
 /**
  * How the chief executive's pay was made up, as one bar. Salary is usually
  * a sliver and equity most of it; seeing that beats the table.
@@ -128,7 +145,7 @@ function ExecutiveRows({
 }: {
   rows: CloudExecutiveRowPayload[];
   width: number;
-  /** False on the free preview, whose rows carry the total alone: no EQ% column. */
+  /** False when the rows carry the total alone: no EQ% column. */
   breakdown: boolean;
 }) {
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
@@ -253,8 +270,8 @@ export function ExecutivesPane({
   /** Inside Ticker Research, whose own tab strip keeps h/l and the arrows. */
   nested?: boolean;
 }) {
-  // Every plan reads EXEC: without Pro the server serves each executive's
-  // total pay, so only its refusal (an older server, an expired session) walls it.
+  // Every plan reads EXEC: without Pro the server serves the latest proxy,
+  // so only its refusal (an older server, an expired session) walls it.
   const { wall, guard } = useProFeatureWall(EXEC_WALL, { width, height }, { preview: true });
   const tier: ProxyTier = usePlanAccess().hasProAccess ? "full" : "preview";
   const { symbol, exchange, ticker: boundTicker } = useBoundTicker();
@@ -299,8 +316,9 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
     initialData: () => year === null ? null : readProxyStatement(ticker, year, options), clearOnError: isPermanentClientError,
   });
   const statement = detail.data?.data ?? null;
-  // The free preview: each executive's total pay; the breakdown and earlier years are Pro.
+  // The free preview: the latest proxy, whole; earlier years are Pro.
   const preview = statement?.access === "preview" || list.data?.data?.access === "preview";
+  const upgradeText = preview ? proxyUpgradeText(list.data?.data?.earlierYears) : null;
   const loading = list.loading || detail.loading;
   // A copy saved earlier answering a failed refresh says when it was saved, in the footer every pane uses;
   // a failed refresh with only what is on screen says why. Without anything shown, the body says it.
@@ -346,9 +364,9 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
     // `r` refreshes every pane, so it gets no hint here.
     const hints: PaneHint[] = statement ? [{ id: "open", key: "o", label: "pen filing", onPress: openFiling }] : [];
     if (yearHint) hints.push(yearHint);
-    hints.push(...proUpgradeHints(preview, openUpgrade));
+    hints.push(...proUpgradeHints(upgradeText !== null, openUpgrade));
     return { info, hints };
-  }, [loading, listError, statementError, year, list.data, detail.data, statement, openFiling, yearHint, preview, openUpgrade]);
+  }, [loading, listError, statementError, year, list.data, detail.data, statement, openFiling, yearHint, upgradeText, openUpgrade]);
 
   const figures = useMemo(
     () => (statement ? figuresOf(statement) : []),
@@ -411,7 +429,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
                 <FigureList figures={figures} width={proseWidth} minValueWidth={4} maxValueWidth={14} />
               </Box>
             )}
-            {statement.ceo && !preview && (
+            {statement.ceo && hasPayParts(statement.ceo) && (
               <Box flexDirection="column">
                 <SectionHeading marginTop={figures.length > 0 ? 1 : 0}
                   title={`How ${statement.ceo.name.trim().split(/\s+/).pop() || "the CEO"} Was Paid`}
@@ -425,13 +443,13 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
                 <ExecutiveRows
                   rows={statement.namedExecutives}
                   width={proseWidth}
-                  breakdown={!preview}
+                  breakdown={statement.namedExecutives.some(hasPayParts)}
                 />
               </Box>
             )}
-            {preview && (
+            {upgradeText && (
               <Box marginTop={1}>
-                <UpgradeLabel text="Upgrade for the pay breakdown and earlier years" onPress={openUpgrade} role="exec-upgrade" />
+                <UpgradeLabel text={upgradeText} onPress={openUpgrade} role="exec-upgrade" />
               </Box>
             )}
             {statement.highlights && (

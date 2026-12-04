@@ -15,10 +15,11 @@ import { secListingKey } from "../../../utils/sec";
  * after it is verified, so a statement is kept for a long time; the list
  * of years is refreshed more often, since a new filing adds one.
  *
- * An account without Pro is served the preview (`access: "preview"`): each
- * executive's total pay from the latest proxy. A kept answer is reused only
- * for the plan it was served to, so a new Pro account never sees its old
- * preview and an account that lost Pro never sees a kept breakdown.
+ * An account without Pro is served the preview (`access: "preview"`): the
+ * latest proxy whole, and the years of the earlier ones, which are Pro. A
+ * kept answer is reused only for the plan it was served to, so a new Pro
+ * account never sees its old preview and an account that lost Pro never
+ * sees a kept earlier year.
  */
 
 /** Pro's full statements, or the free preview. */
@@ -31,7 +32,8 @@ function tierOf(value: unknown): ProxyTier {
 const LIST_KIND = "proxies";
 const STATEMENT_KIND = "proxy";
 const CACHE_SOURCE = "executives";
-const CACHE_SCHEMA_VERSION = 1;
+// 2: the preview carries the whole latest proxy; a kept total-only preview is not reused.
+const CACHE_SCHEMA_VERSION = 2;
 
 const LIST_CACHE_POLICY = {
   staleMs: 6 * 60 * 60 * 1000,

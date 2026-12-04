@@ -85,10 +85,9 @@ interface CloudProxyStatementSummaryPayload {
 
 export interface CloudProxyStatementPayload extends CloudProxyStatementSummaryPayload {
   /**
-   * `preview` for an account without Pro: each executive's total pay from
-   * the latest proxy, with the breakdown, the year before, the pay ratio,
-   * say-on-pay, highlights, key figures and other years null or empty.
-   * Absent on Pro's full statement.
+   * `preview` for an account without Pro: the latest proxy whole, as the
+   * public page for it shows it, with `otherYears` empty; earlier proxies
+   * are refused. Absent on Pro's full statement.
    */
   access?: "preview";
   docUrl: string;
@@ -221,8 +220,13 @@ export interface CloudProxyStatementListPayload {
     shortName: string;
   };
   proxies: CloudProxyStatementSummaryPayload[];
-  /** `preview` for an account without Pro: the latest proxy alone, without the year before or the pay ratio. */
+  /** `preview` for an account without Pro: the latest proxy alone. */
   access?: "preview";
+  /**
+   * With `preview`: the years of the earlier proxies, newest first, which
+   * are Pro. Empty when the latest is the only one on file.
+   */
+  earlierYears?: number[];
 }
 
 export interface CloudTranscriptTurnPayload {
