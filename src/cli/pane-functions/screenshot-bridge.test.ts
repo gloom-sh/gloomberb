@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { isLocalRequest, isOwnPageSocket, newLaunchSecret, secretRoute } from "../../../scripts/warm-start/local-guard";
 import { createDesktopShotBridge } from "./screenshot-bridge";
 
 /** A bridge whose host names resolve from `dns` and whose fetches are recorded and answered by `answer`. */
@@ -78,35 +77,4 @@ test("the HTTP bridge refuses an answer past its size cap", async () => {
   await expect(bridge.httpFetch({ url: "https://feeds.example.com/declared" })).rejects.toThrow("larger than 25 MB");
   await expect(bridge.httpFetch({ url: "https://feeds.example.com/endless" })).rejects.toThrow("larger than 25 MB");
   expect(pulled).toBeLessThan(40);
-});
-
-// The warm-start benchmark's servers keep the capture server's rules on
-// 127.0.0.1. Behind them, the desktop stand-in answers http.fetch, notes
-// writes and config.save, so a website open beside a run must reach none of it.
-test("only a benchmark's own page, under its launch's secret folder, reaches its local server", () => {
-  const port = 41_234;
-  const request = (path: string, headers: Record<string, string> = {}) => new Request(`http://127.0.0.1:${port}${path}`, {
-    headers: { host: `127.0.0.1:${port}`, ...headers },
-  });
-  const own = { origin: `http://127.0.0.1:${port}` };
-  const secret = newLaunchSecret();
-  expect(secret).toMatch(/^[0-9a-f]{64}$/);
-
-  expect(secretRoute(request(`/${secret}/`), port, secret)).toBe("/");
-  expect(secretRoute(request(`/${secret}/main.js`, own), port, secret)).toBe("/main.js");
-  // Without the folder, with another launch's, or with a prefix of it.
-  expect(secretRoute(request("/__warm-requests"), port, secret)).toBeNull();
-  expect(secretRoute(request(`/${newLaunchSecret()}/__warm-requests`), port, secret)).toBeNull();
-  expect(secretRoute(request(`/${secret.slice(0, 32)}/`), port, secret)).toBeNull();
-  expect(secretRoute(request(`/${secret}/`), port, "")).toBeNull();
-  // From another page, or through a name rebound to this address.
-  expect(secretRoute(request(`/${secret}/`, { origin: "https://example.com" }), port, secret)).toBeNull();
-  expect(secretRoute(request(`/${secret}/`, { host: `rebound.example:${port}` }), port, secret)).toBeNull();
-  expect(isLocalRequest(request("/", { host: `localhost:${port}` }), port)).toBe(false);
-  expect(isLocalRequest(request("/"), undefined)).toBe(false);
-
-  // A browser names the page that opened a socket: only the server's own may.
-  expect(isOwnPageSocket(request("/", own), port)).toBe(true);
-  expect(isOwnPageSocket(request("/"), port)).toBe(false);
-  expect(isOwnPageSocket(request("/", { origin: "https://example.com" }), port)).toBe(false);
 });

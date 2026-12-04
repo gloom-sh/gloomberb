@@ -178,7 +178,7 @@ async function installPending(
  * prepares a profile (the startup benchmarks) rather than an app that keeps
  * running while plugins install.
  *
- * @knipignore Imported by the scripts scripts/benchmark-startup.ts and scripts/desktop-measure/measure.ts run with `bun -e`.
+ * @knipignore Imported by scripts/desktop-measure/measure.ts with `bun -e`.
  */
 export async function restoreExtractedPlugins(): Promise<PluginSeedRecord | null> {
   const launch = await prepareExtractedPluginSeed();

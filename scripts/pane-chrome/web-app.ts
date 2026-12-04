@@ -1,4 +1,3 @@
-import { appendFileSync } from "fs";
 import { mkdir, rename } from "fs/promises";
 import { join } from "path";
 import type { PaneInstanceConfig } from "../../src/types/config";
@@ -207,83 +206,6 @@ export function serveWebApp(dist: string, replay: Replay, { socket }: { socket?:
   return { url: `http://127.0.0.1:${server.port}/`, stop: () => server.stop(true) };
 }
 
-/**
- * The page's live socket joined to Gloom Cloud's, signed out, as the web app
- * has it: quotes stream at the market's pace. With `record`, every frame
- * Gloom Cloud sends is kept there, one JSON line each with when it came, for
- * `replaySocket`.
- */
-export function liveSocket(record?: string): SocketStandIn {
-  const upstreams = new Map<PageSocket, { socket: WebSocket; pending: string[] }>();
-  return {
-    open(page) {
-      const socket = new WebSocket(`${UPSTREAM.replace(/^http/, "ws")}/cloud/ws`, { headers: { origin: "https://term.gloom.sh" } } as unknown as string[]);
-      const link = { socket, pending: [] as string[] };
-      upstreams.set(page, link);
-      socket.onopen = () => { for (const text of link.pending.splice(0)) socket.send(text); };
-      socket.onmessage = (event) => {
-        const text = String(event.data);
-        page.send(text);
-        if (record) appendFileSync(record, `${JSON.stringify({ t: Date.now(), frame: text })}\n`);
-      };
-      socket.onclose = () => page.close();
-    },
-    message(page, text) {
-      const link = upstreams.get(page);
-      if (!link) return;
-      if (link.socket.readyState === WebSocket.OPEN) link.socket.send(text);
-      else link.pending.push(text);
-    },
-    close(page) {
-      upstreams.get(page)?.socket.close();
-      upstreams.delete(page);
-    },
-  };
-}
-
-/**
- * Plays frames `liveSocket` kept to each page that connects, at the pace they
- * came, from the start and again once they run out: the market's flow, the
- * same for every checkout. A ping is answered.
- */
-export async function replaySocket(file: string): Promise<SocketStandIn> {
-  const kept = (await Bun.file(file).text()).trim().split("\n").map((line) => JSON.parse(line) as { t: number; frame: string });
-  const ready = kept.find((entry) => entry.frame.includes('"type":"ready"'));
-  const stream = kept.filter((entry) => /"type":"market\.quotes?"/.test(entry.frame));
-  if (!ready || stream.length === 0) throw new Error(`${file} has no ready frame or no quotes`);
-  const first = stream[0]!.t;
-  const span = stream[stream.length - 1]!.t - first + 1_000;
-  const timers = new Map<PageSocket, ReturnType<typeof setTimeout>>();
-  return {
-    open(page) {
-      page.send(ready.frame);
-      const began = performance.now();
-      let index = 0;
-      let loop = 0;
-      const next = () => {
-        const entry = stream[index]!;
-        timers.set(page, setTimeout(() => {
-          page.send(entry.frame);
-          index += 1;
-          if (index === stream.length) {
-            index = 0;
-            loop += 1;
-          }
-          next();
-        }, Math.max(0, began + loop * span + entry.t - first - performance.now())));
-      };
-      next();
-    },
-    message(page, text) {
-      if (text.includes('"type":"ping"')) page.send(JSON.stringify({ type: "pong" }));
-    },
-    close(page) {
-      clearTimeout(timers.get(page));
-      timers.delete(page);
-    },
-  };
-}
-
 /** Reads the web app makes straight from another site (the release feed) go through the same replay. */
 export async function routeDirectReads(cdp: Cdp, replay: Pick<Replay, "read">): Promise<void> {
   await cdp.send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
@@ -326,7 +248,7 @@ export interface SeedOptions {
 }
 
 /** A fresh workspace each load: one layout, onboarding done, usage and crash reports off, and the sweep's clock. */
-export function seedScript(layout: object, clockMs: number, focused?: string, options: SeedOptions = {}): string {
+function seedScript(layout: object, clockMs: number, focused?: string, options: SeedOptions = {}): string {
   const config = {
     layouts: [{ name: "Sweep", layout, ...(focused ? { focusedPaneId: focused } : {}) }],
     activeLayoutIndex: 0,

@@ -5,10 +5,6 @@ import { join } from "node:path";
 import { normalizePaneLayout } from "../../src/types/config";
 import { testAppEnv } from "../test-app-env";
 import { needsAuditRegistry } from "./audit-scope";
-import type { PaneCatalogEntry } from "../../src/cli/pane-functions/catalog";
-import type { RegistryPlugin } from "../../src/plugins/marketplace/model";
-import { assessCapture, functionCards, planSignedIn, planSweep } from "./data-sweep";
-import { planPlugins } from "./data-sweep-plugins";
 import { researchTabOwner } from "./research-tab-owner";
 import { terminalFallbackInstance, terminalRenderFailure } from "./terminal-reach-policy";
 import { checkTokens, type ResultLine, viewKey } from "./ui-tokens";
@@ -98,84 +94,4 @@ test("registry research tabs are warn-only without exempting their built-in pane
   expect(checked.failing.map((violation) => violation.view)).toEqual([root.id, standalone.id]);
   expect(checked.warned.map((violation) => violation.plugin)).toEqual(["addon"]);
   expect(checkTokens([tab], {}, { plugins: new Set(), known }).failing).toHaveLength(1);
-});
-
-test("pane data sweep passes a lock on a partner's own plan only where reviewed and where every lock names that plan", () => {
-  // A Gloom Pro session's TheBuildout board: themes drawn, companies behind TheBuildout's own plan.
-  const capture = (lock: string, plan?: string) => ({
-    stdout: JSON.stringify({ ok: true, data: {
-      kind: "pane-screenshot", usable: true, complete: true, empty: false, rowCount: 5, symbols: [],
-      render: {
-        visibleText: `TheBuildout Themes Companies Sites Intel Companies 97 TICKER COMPANY ROLE TIER MKT CAP ${lock}`,
-        errorStateDetected: false, emptyStateDetected: false, loadingStateDetected: false,
-        truncationReasons: [], errorStateMarkers: [], emptyStateMarkers: [],
-        accessGate: "pro", ...(plan ? { partnerLock: { plan, text: [lock] } } : {}),
-      },
-    } }),
-    stderr: "", exitCode: 0, timedOut: false,
-  });
-  const named = "Unlock companies with TheBuildout Pro";
-  const partner = assessCapture(capture(named, "TheBuildout Pro"), "TBO");
-  expect(partner.status).toBe("partner-lock");
-  expect(partner.states).toEqual(["partner-lock:TheBuildout"]);
-  expect(partner.reason).toBe("TheBuildout Pro locks part of TBO: TheBuildout's own plan, which the Gloom Pro session does not include");
-  // A lock that reads as Gloom's own Pro, an unmarked lock and a pane nobody reviewed stay failures.
-  expect(assessCapture(capture("Unlock companies with Pro", "TheBuildout Pro"), "TBO").status).toBe("failure");
-  const gloom = assessCapture(capture(named), "TBO");
-  expect([gloom.status, gloom.states]).toEqual(["failure", ["access:pro"]]);
-  expect(assessCapture(capture(named, "TheBuildout Pro"), "GPU").status).toBe("failure");
-});
-
-const catalogEntry = (token: string, paneId: string, argKind?: string) => ({
-  token, paneId, label: token, description: "", paneName: token, aliases: [], keywords: [], defaultSettings: {},
-  ...(argKind ? { argKind } : {}), capability: { screenshotReadiness: "live-dom", options: [] },
-}) as unknown as PaneCatalogEntry;
-
-test("pane data sweep measures the plugins that left the app in the signed-in lane as before, and reviews STORES and AKPI", () => {
-  const builtIn = [catalogEntry("STORES", "store-footprints", "free-text"), catalogEntry("AKPI", "alt-kpis", "free-text")];
-  const moved = [
-    catalogEntry("TBO", "buildout"),
-    catalogEntry("TBOC", "buildout-company", "ticker"),
-    catalogEntry("x-feed", "twitter-feed", "free-text"),
-    catalogEntry("MAP", "world-venue-map"),
-  ];
-  // The docs snapshot still lists TBO, TBOC, TWIT and MAP under no plugin: they are the plugins' cards, not card-only functions.
-  const cards = functionCards().filter((card) => ["TBO", "TBOC", "TWIT", "MAP"].includes(card.code));
-  expect(planSweep(builtIn, cards).map((item) => [item.id, item.args, item.status])).toEqual([["AKPI/default", [], undefined], ["STORES/default", [], undefined]]);
-  const signedIn = planSignedIn([...builtIn, ...moved], new Set(builtIn.map((entry) => entry.token)), new Set());
-  expect(signedIn.map((item) => [item.id, item.token, item.args, item.plugin, item.signedIn, item.status])).toEqual([
-    ["MAP/default", "MAP", [], "world-map", true, undefined],
-    ["TBO/default", "TBO", [], "buildout", true, undefined],
-    ["TBOC/us-large", "TBOC", ["AAPL"], "buildout", true, undefined],
-    ["TBOC/us-small", "TBOC", ["PLPC"], "buildout", true, undefined],
-    ["TBOC/us-micro", "TBOC", ["DWSN"], "buildout", true, undefined],
-    ["TBOC/non-us", "TBOC", ["7203:JPX"], "buildout", true, undefined],
-    ["TWIT/reviewed-input", "x-feed", ["$NVDA"], "twitter", true, undefined],
-  ]);
-  // A plugin that did not load reports on each code; a function no reviewed plugin provides, or a code a loaded one lost, is missing.
-  const partial = planSignedIn([moved[0]!, catalogEntry("TBOX", "buildout-x")], new Set(), new Set(["twitter", "world-map"]));
-  expect(partial.map((item) => [item.id, item.plugin, item.status])).toEqual([
-    ["TBO/default", "buildout", undefined], ["TBOX/default", undefined, "missing"], ["TBOC/plugin", "buildout", "missing"], ["TWIT/plugin", "twitter", undefined], ["MAP/plugin", "world-map", undefined],
-  ]);
-  // The registry lists all three with no codes: no sessionless plugin-lane case, unless it names another repository.
-  const listed = (id: string, repo: string) => ({ id, repo }) as RegistryPlugin;
-  const moves = (feed: RegistryPlugin[]) => planPlugins(feed, cards).filter((item) => item.plugin === "buildout" || item.plugin === "twitter" || item.plugin === "world-map");
-  expect(moves([listed("buildout", "gloom-sh/gloom-buildout"), listed("twitter", "gloom-sh/gloom-twitter"), listed("world-map", "gloom-sh/gloom-map")])).toEqual([]);
-  expect(moves([listed("buildout", "someone/gloom-buildout")]).map((item) => [item.id, item.status])).toEqual([["TBO/plugin", "missing"], ["TBOC/plugin", "missing"]]);
-});
-
-test("pane data sweep reads an attention board that has published nothing as expected-empty, and a feed that is off as a failure", () => {
-  const empty = (text: string) => ({
-    stdout: JSON.stringify({ ok: true, data: {
-      kind: "pane-screenshot", usable: false, complete: true, empty: true, rowCount: 0, symbols: [],
-      render: { visibleText: text, errorStateDetected: false, emptyStateDetected: true, loadingStateDetected: false,
-        emptyStateText: [text], truncationReasons: [], errorStateMarkers: [], emptyStateMarkers: [] },
-    } }),
-    stderr: "", exitCode: 2, timedOut: false,
-  });
-  const forTicker = "No research attention data is published yet for 6758:JPX.";
-  expect(assessCapture(empty("No research attention data published yet."), "gloom-trending").status).toBe("expected-empty");
-  expect(assessCapture(empty(forTicker), "ATTN").status).toBe("expected-empty");
-  expect(assessCapture(empty(forTicker), "gloom-trending").status).toBe("failure");
-  expect(assessCapture(empty("Research attention feed is not available yet."), "gloom-trending").status).toBe("failure");
 });

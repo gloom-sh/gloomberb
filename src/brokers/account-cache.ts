@@ -55,32 +55,6 @@ export function isBrokerAccountSnapshotKey(key: Pick<ResourceCacheKey, "namespac
   return key.kind === BROKER_ACCOUNT_SNAPSHOT_KIND && key.namespace.startsWith("plugin:");
 }
 
-/**
- * Saves an account snapshot written by a process without the cache database
- * (the desktop view), keeping its own times. Anything else is refused.
- */
-/** @knipignore Dynamically called by scripts/warm-start/desktop-backend.ts. */
-export function saveBrokerAccountRecord(
-  resources: Pick<AppResourceStorePort, "set">,
-  record: CachedResourceRecord | null | undefined,
-): boolean {
-  if (!record || typeof record.namespace !== "string" || typeof record.entityKey !== "string"
-    || !isBrokerAccountSnapshotKey(record)
-    || ![record.fetchedAt, record.staleAt, record.expiresAt].every(Number.isFinite)) return false;
-  resources.set(record, record.value, {
-    schemaVersion: record.schemaVersion,
-    provenance: record.provenance,
-    fetchedAt: record.fetchedAt,
-    cachePolicy: { staleMs: record.staleAt - record.fetchedAt, expireMs: record.expiresAt - record.fetchedAt },
-  });
-  return true;
-}
-
-/** @knipignore Dynamically called by scripts/warm-start/desktop-backend.ts. */
-export function deleteBrokerAccountRecord(resources: Pick<AppResourceStorePort, "delete">, key: ResourceCacheKey): void {
-  if (isBrokerAccountSnapshotKey(key)) resources.delete(key);
-}
-
 /** Every unexpired account snapshot saved for these profiles, as stored. */
 export function listPersistedBrokerAccountRecords(
   resources: Pick<AppResourceStorePort, "list">,
