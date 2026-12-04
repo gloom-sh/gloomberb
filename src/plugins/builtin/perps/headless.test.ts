@@ -4,6 +4,7 @@ import type { HeadlessPaneContext } from "../../../types/headless";
 import { createTestDataProvider } from "../../../test-support/data-provider";
 import { exportRowsTable } from "../../../cli/report-tables";
 import { perpsHeadless } from "./headless";
+import { historyChange, percent, stockPerpPremiumText } from "./model";
 
 const book = (venue: string, symbol: string, observedAt: string, reach: number) => ({
   marketId: `${venue}:${symbol}`, venue, symbol, dex: "", quoteCurrency: "USDT", stale: false, bucket: "2026-12-01T20:00:00.000Z", observedAt, sourceAsOf: observedAt,
@@ -44,4 +45,13 @@ test("each depth and liquidation row cites its own venue and time, and a book's 
   const sections = (await load("liquidations")).sections;
   expect(sections.find((section) => section.title === "By contract")).toMatchObject({ rowSourceKey: "venueName", rowAsOfKey: "lastEventAt", rows: [{ venueName: "OKX" }] });
   expect(sections.find((section) => section.title === "Largest prints")).toMatchObject({ rowSourceKey: "venueName", rowAsOfKey: "eventAt", rows: [{ venueName: "Binance" }] });
+});
+
+test("a premium or change that rounds to zero prints unsigned, never -0.00%", () => {
+  // DES META's perpetual read `-0.00% vs META 627.51 USD close` at a mark 0.02 under the close.
+  const row = { underlying: { symbol: "META", currency: "USD", price: 627.51, asOf: "2026-12-03T21:00:00Z", marketState: "CLOSED" } } as Parameters<typeof stockPerpPremiumText>[0];
+  expect(stockPerpPremiumText(row, (627.49 - 627.51) / 627.51)).toBe("0.00% vs META 627.51 USD close");
+  expect(stockPerpPremiumText(row, -0.0066)).toBe("-0.66% vs META 627.51 USD close");
+  expect([percent(-0.000001), percent(0.000001, 2), percent(0.0005, 2)]).toEqual(["0.000%", "0.00%", "+0.05%"]);
+  expect(historyChange(-0.0000001, "funding")).toBe("0.0000pp");
 });

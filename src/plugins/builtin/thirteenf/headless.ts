@@ -1,4 +1,4 @@
-import { MISSING_VALUE } from "../../../utils/format";
+import { MISSING_VALUE, signedFixed } from "../../../utils/format";
 import type {
   HeadlessPaneColumn,
   HeadlessPaneContext,
@@ -102,7 +102,7 @@ const weight = (value: unknown) => formatWeightMaybe(finiteOrNull(value));
 const shares = (value: unknown) => formatShares(finiteOrNull(value));
 const weightPoints = (value: unknown) => {
   const change = finiteOrNull(value);
-  return change == null ? MISSING_VALUE : `${change > 0 ? "+" : ""}${(change * 100).toFixed(2)}pp`;
+  return change == null ? MISSING_VALUE : `${signedFixed(change * 100, 2)}pp`;
 };
 
 /** A filing day as the text prints Period beside it, day first (`14 Aug 2026`); JSON and CSV keep the ISO day. */

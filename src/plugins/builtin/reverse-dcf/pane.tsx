@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { DataTableView, EmptyState, Notice, PaneStatusBody, QueryBar, StatGrid, statGridRows, usePaneFooter, usePaneNoticeFooter,
-  usePaneTicker, type DataTableCell, type DataTableColumn, type StatItem } from "../../../components";
+  usePaneTicker, type DataTableCell, type DataTableColumn, type SelectControl, type StatItem } from "../../../components";
+import { observationFooterSegment } from "../../../components/layout/pane/footer/freshness";
+import { regularSessionValuationTime } from "../../../market-data/quotes/regular-session-valuation";
 import { usePaneResource } from "../shared/pane-resource";
 import { instrumentFromTicker } from "../../../market-data/request-types";
-import { usePaneSettingValue } from "../../../public/react";
+import { usePaneSettingValue, useShortcut } from "../../../public/react";
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
 import { MISSING_VALUE, formatCompactCurrency } from "../../../utils/format";
 import { loadReverseDcfInputs } from "./client";
-import { describeFcfMargin, DISCOUNT_RATES, FORECAST_YEARS, formatFcfMargin, pastGrowthBasis, projectReverseDcf, TERMINAL_GROWTH, TERMINAL_GROWTHS,
+import { describeFcfMargin, DISCOUNT_RATE_CHOICES, FORECAST_YEARS, formatFcfMargin, pastGrowthBasis, projectReverseDcf, TERMINAL_GROWTH, TERMINAL_GROWTHS,
   ttmBaseGap, type ImpliedGrowth, type MissingInput, type ReverseDcfModel } from "./model";
 
-export const DISCOUNT_OPTIONS = DISCOUNT_RATES.map((rate) => ({ value: String(Math.round(rate * 100)), label: `${Math.round(rate * 100)}%` }));
+/** 7% to 12% in half steps, the rates `--discount-rate` takes. */
+export const DISCOUNT_OPTIONS = DISCOUNT_RATE_CHOICES.map((rate) => ({ value: String(rate), label: `${rate}%` }));
 /** The margin setting that follows the company's own trailing margin, the pane's default. */
 const COMPANY_MARGIN = "company";
 /** The company's own margin first, then 5% to 60% in steps of 5, the range `--margin` takes. */
@@ -58,13 +61,19 @@ function missingInputsText(missing: readonly MissingInput[]): string {
   return `Not computed: ${parts.join("; ")}. FA: ${tabs}.`;
 }
 
+/** Marks the row the headline is read at, so it never rests on the selection's background alone. */
+const ACTIVE_ROW_MARKER = "▸";
+
 const COLUMNS: DataTableColumn[] = [
   { id: "discount", label: "Discount", width: 10, align: "left" },
   ...TERMINAL_GROWTHS.map((terminal, index) => ({ id: `t${index}`, label: `Terminal ${pct(terminal, false)}`, width: 14, align: "right" as const })),
 ];
 
-function renderCell(row: Row, column: DataTableColumn): DataTableCell {
-  if (column.id === "discount") return { text: pct(row.discountRate, false) };
+/** The cells of a row; the discount rate the headline is read at (`active`) is marked in text, and exports as its number. */
+function renderCell(row: Row, column: DataTableColumn, active: boolean): DataTableCell {
+  if (column.id === "discount") {
+    return { text: `${active ? ACTIVE_ROW_MARKER : " "} ${pct(row.discountRate, false)}`, value: Number((row.discountRate * 100).toFixed(1)) };
+  }
   const value = row.implied[Number(column.id.slice(1))] ?? null;
   return { text: impliedText(value), value: value?.kind === "rate" ? value.value * 100 : null };
 }
@@ -73,6 +82,8 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
   const { symbol, ticker, error: identityError } = usePaneTicker();
   const [discount, setDiscount] = usePaneSettingValue("discountRate", "9");
   const [margin, setMargin] = usePaneSettingValue("margin", COMPANY_MARGIN);
+  const discountControl = useRef<SelectControl>(null);
+  const marginControl = useRef<SelectControl>(null);
   const instrument = instrumentFromTicker(ticker, symbol);
   const instrumentKey = JSON.stringify(instrument);
   const scope = useCloudDisplayScope();
@@ -99,11 +110,27 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
   usePaneNoticeFooter({ registrationId: "reverse-dcf-notices", focused,
     notices: [...new Set([identityError, inputs.error, inputs.data?.error, model?.enterpriseValueNote, model?.freeCashFlowBasis?.note]
       .filter((value): value is string => !!value))] });
-  usePaneFooter("reverse-dcf", () => ({ info: [
-    ...(inputs.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading fundamentals", tone: "muted" as const }] }] : []),
-    ...(inputs.data?.stale ? [{ id: "stale", parts: [{ text: "stale fundamentals", tone: "warning" as const }] }] : []),
-    ...(model?.currency ? [{ id: "units", parts: [{ text: `TTM, ${model.currency}`, tone: "muted" as const }] }] : []),
-  ] }), [inputs.loading, inputs.data?.stale, model?.currency]);
+  // The query bar's two choices, one key each, as the footer names them.
+  useShortcut((event) => {
+    if (!focused || event.targetEditable || event.ctrl || event.meta || event.alt || event.super || event.shift) return;
+    if (event.name === "d") { event.preventDefault(); discountControl.current?.open(); }
+    else if (event.name === "m") { event.preventDefault(); marginControl.current?.open(); }
+  });
+  // Dated as `fn RDCF` dates it: by the regular close the enterprise value is measured at, when that is not today.
+  const valuedAt = model?.enterpriseValue != null ? regularSessionValuationTime(inputs.data?.financials?.quote) : null;
+  const valuedStamp = valuedAt ? (valuedAt.dateOnly ? new Date(valuedAt.time).toISOString().slice(0, 10) : valuedAt.time) : null;
+  usePaneFooter("reverse-dcf", () => {
+    const asOf = observationFooterSegment(valuedStamp);
+    return { info: [
+      ...(inputs.loading ? [{ id: "loading", progress: true, parts: [{ text: "loading fundamentals", tone: "muted" as const }] }] : []),
+      ...(inputs.data?.stale ? [{ id: "stale", parts: [{ text: "stale fundamentals", tone: "warning" as const }] }] : []),
+      ...(model?.currency ? [{ id: "units", parts: [{ text: `TTM, ${model.currency}`, tone: "muted" as const }] }] : []),
+      ...(asOf ? [asOf] : []),
+    ], hints: symbol ? [
+      { id: "discount", key: "d", label: "iscount", onPress: () => discountControl.current?.open() },
+      { id: "margin", key: "m", label: "argin", onPress: () => marginControl.current?.open() },
+    ] : [] };
+  }, [inputs.loading, inputs.data?.stale, model?.currency, valuedStamp, symbol]);
 
   const stats = useMemo((): StatItem[] => {
     if (!model || model.error) return [];
@@ -112,10 +139,13 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
     const implied = model.implied?.kind === "rate" ? model.implied.value : null;
     const past = model.pastGrowth;
     const gap = ttmBaseGap(model);
+    // Above or below the past growth in words, not by its colour alone.
+    const versusPast = implied == null || !past ? null : implied > past.rate ? "above past" : "below past";
+    const horizon = `a year for ${FORECAST_YEARS}y, then ${pct(TERMINAL_GROWTH, false)}`;
     return [
       { id: "implied", label: "Priced-in growth", value: impliedText(model.implied),
         tone: implied == null || !past ? undefined : implied > past.rate ? "negative" : "positive",
-        detail: `a year for ${FORECAST_YEARS}y, then ${pct(TERMINAL_GROWTH, false)}` },
+        detail: versusPast ? `${versusPast}, ${horizon}` : horizon, ...versusPast ? { detailVariants: [`${versusPast}, ${horizon}`, versusPast] } : {} },
       { id: "revenue", label: `Revenue, yr ${FORECAST_YEARS}`, value: formatCompactCurrency(model.impliedRevenue ?? undefined, currency),
         detail: `at ${describeFcfMargin(model.fcfMargin, model.fcfMarginBasis)}` },
       { id: "past", label: "Past FCF growth", value: past ? pct(past.rate) : MISSING, detail: past ? pastGrowthBasis(past) : undefined },
@@ -130,14 +160,15 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
   }, [model]);
 
   const selectedId = String(discountRate);
+  const renderRow = useCallback((row: Row, column: DataTableColumn) => renderCell(row, column, String(row.discountRate) === selectedId), [selectedId]);
   // A figure wraps only into rows the table's least leaves, so the pane never spills.
   const statMaxLines = height - 1 - 4;
   const contentHeight = Math.max(4, height - 1 - statGridRows(stats, width, undefined, { maxLines: statMaxLines }));
 
   return <Box width={width} height={height} flexDirection="column" overflow="hidden">
     <QueryBar width={width} filters={[
-      { id: "discount", label: "Discount", value: String(discount), options: DISCOUNT_OPTIONS, onChange: setDiscount },
-      { id: "margin", label: "FCF margin", value: String(margin), options: marginOptions(model), onChange: setMargin },
+      { id: "discount", label: "Discount", value: String(discount), options: DISCOUNT_OPTIONS, onChange: setDiscount, controlRef: discountControl },
+      { id: "margin", label: "FCF margin", value: String(margin), options: marginOptions(model), onChange: setMargin, controlRef: marginControl },
     ]} />
     {!symbol ? <EmptyState title="Select a ticker." /> : <PaneStatusBody subject="reverse DCF" loading={inputs.loading && !model}
       error={!model ? inputs.error ?? identityError ?? null : model.error} empty={false}>
@@ -150,9 +181,9 @@ export function ReverseDcfPane({ width, height, focused }: PaneProps) {
         <DataTableView<Row> focused={focused} columns={COLUMNS} columnReorder={false} items={model.sensitivity} rootWidth={width} rootHeight={contentHeight}
           getItemKey={(row) => String(row.discountRate)} emptyStateTitle="No implied growth." sortColumnId={null} sortDirection="desc"
           selection={{ kind: "id", selectedId, getId: (row) => String(row.discountRate),
-            onChange: (id) => { if (id) setDiscount(String(Math.round(Number(id) * 100))); } }}
+            onChange: (id) => { if (id) setDiscount(String(Number((Number(id) * 100).toFixed(1)))); } }}
           getExportMetadata={() => [["symbol", model.symbol], ["currency", model.currency ?? ""], ["units", "implied annual FCF growth over 10 years, percent"]]}
-          renderCell={renderCell} />
+          renderCell={renderRow} />
       </> : null}
     </PaneStatusBody>}
   </Box>;

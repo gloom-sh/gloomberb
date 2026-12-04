@@ -217,11 +217,17 @@ const NEWS = /\b(?:news|headlines?|stor(?:y|ies)|why|happen(?:ed|ing)?|going on)
 const ANALYSTS = /\b(?:analysts?|upgrad\w*|downgrad\w*|ratings?|rated|price targets?|targets?|recommendations?|coverage|initiat\w*|overweight|underweight|outperform)\b/;
 const GUIDANCE = /\b(?:guid(?:e|ed|es|ing|ance)|outlook|forecasts?)\b/;
 const HOLDERS = /\b(?:holds?|holders?|owns?|owners?|ownership|institutions?|institutional|stakes?)\b/;
+/** The growth a price assumes: what RDCF solves for ("implied FCF growth", "priced-in growth", "reverse DCF"). */
+const IMPLIED_GROWTH = /\b(?:implied|priced[- ]in|price implies|market[- ]implied)\b[^.?!]*\bgrowth\b|\b(?:reverse )?dcf\b|\bdiscounted cash flows?\b/;
+/** How the tickers are valued: RV's multiples and yields side by side. */
+const VALUATION = /\b(?:valuations?|valued|valuing|cheap(?:er|est)?|expensive|over-?valued|under-?valued|multiples?|p\/e|pe ratios?|fcf yields?|free cash flow yields?|ev\/s(?:ales)?)\b/;
+/** A ranking of the tickers that names no price move or window: RV's columns rank them. */
+const RANKING = /\brank(?:s|ed|ing)?\b/;
 
 /** A function a ticker question is answered with, and how to run it for the tickers named. */
 interface TickerQuestionFunction {
   /** The function's code, as `gloom fn` and the command bar take it. */
-  code: "CMP" | "HP" | "QQ" | "CN" | "ANR" | "GUIDE" | "HDS" | "DES";
+  code: "CMP" | "HP" | "QQ" | "CN" | "ANR" | "GUIDE" | "HDS" | "DES" | "RDCF" | "RV";
   /** As `gloom fn` takes it after the code (`DAL,UAL,AAL --from 2026-11-09 --to 2026-11-13`). */
   argument: string;
   /** As the command bar takes it after the code (`DAL,UAL,AAL`). */
@@ -254,8 +260,11 @@ function priceFunction(tickers: readonly string[], window: QuestionWindow | null
  * first ticker's news and analysts; a question about guidance or holders gets
  * that function; one about news or analysts those; a question that names
  * tickers and asks nothing a function answers gets DES, CN and ANR. A
- * question about earnings, valuation or the like is left to the catalog, run
- * for the tickers (`functionsForQuestion`).
+ * question about the growth a price implies gets RDCF for each ticker and RV
+ * for all of them; one about valuation, or a ranking that names no price move,
+ * RV first. A question about
+ * earnings or the like is left to the catalog, run for the tickers
+ * (`functionsForQuestion`).
  */
 export async function tickerQuestion(
   question: string,
@@ -267,10 +276,19 @@ export async function tickerQuestion(
   const primary = tickers[0]!;
   const window = questionWindow(question, now) ?? questionYear(question, now);
   const span = questionSpan(text);
-  const one = (code: TickerQuestionFunction["code"]): TickerQuestionFunction => ({ code, argument: primary, input: primary });
+  const one = (code: TickerQuestionFunction["code"], ticker = primary): TickerQuestionFunction => ({ code, argument: ticker, input: ticker });
+  // "Rank MSFT and META on implied FCF growth" asks RDCF of each and RV of all of them, never one ticker's IV history:
+  // the first ticker's RDCF, every ticker side by side in RV, then the other tickers' RDCF.
+  const list = tickers.join(",");
+  const relative = { code: "RV" as const, argument: list, input: list };
+  if (IMPLIED_GROWTH.test(text)) {
+    return { tickers, primary, functions: [one("RDCF"), ...(tickers.length > 1 ? [relative] : []), ...tickers.slice(1).map((ticker) => one("RDCF", ticker))] };
+  }
+  if (VALUATION.test(text)) return { tickers, primary, functions: [relative, ...tickers.map((ticker) => one("RDCF", ticker))] };
   if (window || span || PRICE_MOVE.test(text)) {
     return { tickers, primary, functions: [priceFunction(tickers, window, span, now), one("CN"), one("ANR")] };
   }
+  if (RANKING.test(text)) return { tickers, primary, functions: [relative, ...tickers.map((ticker) => one("RDCF", ticker))] };
   const asked: TickerQuestionFunction[] = [
     ...(GUIDANCE.test(text) ? [one("GUIDE")] : []),
     ...(HOLDERS.test(text) ? [one("HDS")] : []),

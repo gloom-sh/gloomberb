@@ -1,6 +1,6 @@
 import type { DataTableColumn } from "../../../components";
 import { getTableWidth, TABLE_COLUMN_GAP } from "../../../components/ui/table-layout";
-import { displayWidth, MISSING_VALUE, pickUnit } from "../../../utils/format";
+import { displayWidth, MISSING_VALUE, pickUnit, signedFixed } from "../../../utils/format";
 import type {
   ReportedRevenueBreakdownPeriod,
   RevenueBreakdownPayload,
@@ -138,7 +138,7 @@ export const sharePercent = (value: number | null) =>
   value === null ? MISSING_VALUE : `${(value * 100).toFixed(1)}%`;
 
 export const growthPercent = (value: number | null) =>
-  value === null ? MISSING_VALUE : `${value > 0 ? "+" : ""}${(value * 100).toFixed(1)}%`;
+  value === null ? MISSING_VALUE : `${signedFixed(value * 100, 1)}%`;
 
 function sortValue(row: RevenueBreakdownRow, column: RevenueSortColumn): number | string | null {
   if (column === "label") return row.label.toLowerCase();

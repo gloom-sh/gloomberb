@@ -1,5 +1,5 @@
 import { dayCell, formatDay } from "../../../components/ui/day-cell";
-import { MISSING_VALUE } from "../../../utils/format";
+import { MISSING_VALUE, signedFixed } from "../../../utils/format";
 import { optionsListingCoverageTitle } from "../../../market-data/options-alternatives";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -431,7 +431,7 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       renderCell={(row, column) => {
         const atSpot = row.move != null && Math.abs(row.move) < 1e-9;
         if (column.id === "spot") return { text: money(row.spot), color: row.landmark ? colors.warning : atSpot ? colors.textBright : colors.text };
-        if (column.id === "move") return { text: row.move == null ? MISSING_VALUE : `${row.move > 0 ? "+" : ""}${(row.move * 100).toFixed(1)}`, color: colors.textMuted };
+        if (column.id === "move") return { text: row.move == null ? MISSING_VALUE : signedFixed(row.move * 100, 1), color: colors.textMuted };
         if (column.id === "mark") return { text: row.landmark ?? (atSpot ? "spot" : ""), color: row.landmark ? colors.warning : colors.textMuted };
         const value = cents((row.values[Number(column.id)] ?? 0) * (displayTab === "base-grid" ? fx!.factor : 1));
         // Shade by size so the profit zone and the wings read at a glance.

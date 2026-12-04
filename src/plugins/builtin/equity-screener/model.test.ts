@@ -19,6 +19,7 @@ test("only a coverage-bounded dividend streak carries a plus sign, in cells and 
   expect(formatScreenMetric("dividendGrowthYears", { ...bounded, value: null })).toBe(MISSING_VALUE);
 });
 import { screenFixture as payload } from "./test-fixture";
+import { extraMetricUnit } from "./headless";
 import { expect, spyOn, test } from "bun:test";
 import { apiClient } from "../../../api-client";
 import { DIVIDEND_FIELDS, GRADE_FIELDS, LETTER_GRADE_FIELDS, OPTION_VOLATILITY_FIELDS, OWNERSHIP_FIELDS, QUALITY_FIELDS, SCORE_FIELDS, RESEARCH_FIELDS, SOCIAL_FIELDS, TECHNICAL_FIELDS, TRAILING_YIELD_FIELDS, VOLATILITY_FIELDS, type ScreenFieldDefinition, type ScreenSnapshot } from "../../../api-client/equity-screener";
@@ -425,4 +426,17 @@ test("a symbol list takes a watchlist's name or up to 500 symbols; other categor
   expect(screenListings([{ ticker: "SAP:XETRA" }, { ticker: "SAP:XETRA", exchange: "XETRA" }, { ticker: "BN", exchange: "NYSE" }, { ticker: "NFE" }]))
     .toEqual(["SAP:XETRA", "BN:NYSE", "NFE"]);
   expect(criterionText({ field: "symbol", op: "in", value: names(300) })).toBe("Symbol in S0, S1, S2, S3, S4, S5, S6, S7 and 292 more");
+});
+
+test("a plain report names a later metric's unit in its header, as the first metric's Unit column does, unless its cells or label say it", () => {
+  // `--metric marketCap,...,forwardPE` named the unit only for MKT CAP: FWD P/E read as a bare 14.8.
+  const rows = payload().rows;
+  const metric = rows[0]!.metrics.trailingPE!;
+  const withUnit = (unit: string) => rows.map((row) => ({ metrics: { ...row.metrics, trailingPE: { ...metric, value: 14.8, unit } } }));
+  expect(extraMetricUnit("trailingPE", "P/E", withUnit("x"))).toBe("x");
+  expect(extraMetricUnit("trailingPE", "P/E", withUnit("shares"))).toBe("shares");
+  // A money cell names its currency, a percent label says %, and two units across the rows are no one unit.
+  expect(extraMetricUnit("trailingPE", "P/E", withUnit("USD"))).toBeNull();
+  expect(extraMetricUnit("trailingPE", "FCF YLD%", withUnit("%"))).toBeNull();
+  expect(extraMetricUnit("trailingPE", "P/E", [...withUnit("x"), ...withUnit("years")])).toBeNull();
 });

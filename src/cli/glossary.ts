@@ -515,9 +515,24 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     term: "TTM", aliases: ["trailing twelve months", "trailing 12 months", "trailing four quarters", "ltm", "last twelve months"],
-    functions: ["FA"],
+    functions: ["FA", "RDCF"],
     definition: "Trailing twelve months: the four latest quarters added up, a year that ends with the latest quarter rather than the fiscal year. "
-      + "FA's quarterly leverage and valuation ratios (P/E, EV / EBITDA, P/S, FCF yield) read their flows over it, and show < 4 quarters when fewer are on file.",
+      + "FA's quarterly leverage and valuation ratios (P/E, EV / EBITDA, P/S, FCF yield) read their flows over it, and show < 4 quarters when fewer are on file. "
+      + "RDCF grows the free cash flow of the trailing twelve months, named by the quarter they run to (TTM Q2 FY27) where it sums the filed quarters itself.",
+  },
+  {
+    term: "Enterprise value", short: "EV", aliases: ["ev", "firm value"],
+    functions: ["RDCF", "DES"], shown: ["Enterprise value", "EV"],
+    definition: "What the whole business is priced at: the market cap plus total debt and minority interest, less cash and short-term investments. "
+      + "It is what an owner of every share and every debt claim would pay, so it is set against cash flows that belong to both, such as free cash flow. "
+      + "A bank's or insurer's reads n/m, as its deposits and float are funding, not debt.",
+  },
+  {
+    term: "Reverse DCF", aliases: ["reverse discounted cash flow", "rdcf", "implied fcf growth", "implied growth", "market-implied growth", "priced-in growth"],
+    functions: ["RDCF"], shown: ["Reverse DCF", "Implied FCF growth", "Priced-in growth"], related: ["Free cash flow", "Enterprise value"],
+    definition: "A discounted cash flow run backwards: rather than value a forecast, it finds the growth the price already assumes. "
+      + "RDCF solves for the yearly growth at which ten years of free cash flow from the trailing twelve months, then a terminal value growing 2.5% a year, "
+      + "discounted at the chosen rate (7% to 12%), add up to today's enterprise value. Growth above the company's past free cash flow growth means the price asks for more than it has delivered.",
   },
   // Software company measures: the screener's and KPIS' retention, FA's stock-based pay, free cash flow and its yield.
   {
@@ -540,9 +555,11 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   {
     term: "Free cash flow", short: "FCF",
     aliases: ["fcf", "fcf yield", "free cash flow yield", "fcf margin"],
-    functions: ["FA", "RV", "EQS"], shown: ["Free Cash Flow", "FCF Yield", "FCF yield"],
+    functions: ["FA", "RV", "EQS", "RDCF", "DES"], shown: ["Free Cash Flow", "FCF Yield", "FCF yield"],
+    shownBy: { RDCF: ["Free cash flow", "FCF yield", "FCF"], DES: ["FCF"] },
     definition: "Operating cash flow less capital expenditure: the cash a business makes after keeping up its assets. "
-      + "FCF yield is it over the market cap; RV, the screener and FA's newest valuation column divide by today's cap, FA's older columns by the cap at their period end.",
+      + "FCF yield is it over the market cap; RV, the screener and FA's newest valuation column divide by today's cap, FA's older columns by the cap at their period end. "
+      + "RDCF's FCF yield is over the enterprise value instead, the value it solves its growth against, so it reads lower than RV's for a company with net debt and higher for one with net cash.",
   },
   {
     term: "Rule of 40",

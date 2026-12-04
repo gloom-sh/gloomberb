@@ -162,7 +162,7 @@ export function PerpMarketsSection({ symbol, exchange, instrumentType, quote, wi
     <Box flexDirection="column" data-gloom-role="perp-markets">
       <SectionHeading title={t("Perpetuals")} />
       {hiddenTableColumnText(columns) && <Text fg={colors.textDim}>{hiddenTableColumnText(columns)}</Text>}
-      <ColumnGrid columns={gridColumns} rows={[header, ...body]} width={width} role="perp-markets-grid" />
+      <ColumnGrid columns={gridColumns} rows={[header, ...body]} width={width} role="perp-markets-grid" header />
       {folded.length > 0 && (
         <ActionRow expanded={expanded} width={width}
           label={expanded ? t("Fewer markets") : folded.length === 1 ? t("1 smaller market") : tf("{count} smaller markets", { count: String(folded.length) })}

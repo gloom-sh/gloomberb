@@ -22,7 +22,7 @@ export function readReaderLines(root: HTMLElement): string[] {
   const units: Array<{ top: number; bottom: number; left: number; right: number; text: string; own: boolean }> = [];
   const shown = (element: Element) => {
     const style = view.getComputedStyle(element);
-    return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity) !== 0;
+    return style.display !== "none" && style.visibility !== "hidden" && Number(style.opacity || 1) !== 0;
   };
   const add = (rect: DOMRect | undefined, text: string, own: boolean) => {
     if (!rect || rect.width <= 0 || rect.height <= 0 || !text) return;
@@ -64,6 +64,24 @@ export function readReaderLines(root: HTMLElement): string[] {
       const parts = said(node);
       const text = parts.length > 1 ? `${parts[0]}: ${parts.slice(1).join(" ")}` : clean(node.innerText);
       add(node.getBoundingClientRect(), text, true);
+      return;
+    }
+    // A grid under a header row reads a line a row, each figure named by its column (`Venue: Hyperliquid, Mark: 149.57
+    // USDC, Premium: -0.66%`): its cells set two spaces apart read as one run of words otherwise.
+    if (node.matches('[data-gloom-ui="column-grid"][data-gloom-header="first-row"]')) {
+      const [head, ...body] = Array.from(node.children).filter((row) => row.getAttribute("data-gloom-ui") === "column-grid-row");
+      const cellsOf = (row: Element) => Array.from(row.children)
+        .filter((cell): cell is HTMLElement => cell instanceof HTMLElement && shown(cell) && cell.hasAttribute("data-gloom-column"))
+        .map((cell) => ({ column: cell.getAttribute("data-gloom-column")!, text: clean(cell.innerText), rect: cell.getBoundingClientRect() }));
+      const names = new Map((head ? cellsOf(head) : []).map((cell) => [cell.column, cell.text]));
+      for (const row of body) {
+        const cells = cellsOf(row).filter((cell) => cell.text && cell.rect.width > 0);
+        if (!cells.length) continue;
+        const text = cells.map((cell) => names.get(cell.column) ? `${names.get(cell.column)}: ${cell.text}` : cell.text).join(", ");
+        const rect = { top: Math.min(...cells.map((cell) => cell.rect.top)), bottom: Math.max(...cells.map((cell) => cell.rect.bottom)),
+          left: Math.min(...cells.map((cell) => cell.rect.left)), right: Math.max(...cells.map((cell) => cell.rect.right)) };
+        units.push({ ...rect, text, own: true });
+      }
       return;
     }
     if (node.getAttribute("data-gloom-role") === "range-row") {

@@ -49,6 +49,7 @@ import {
   listingReadNotes,
   screenYtdBase,
   STALE_FIGURE_RULE,
+  GRADE_DISPLAY_FIELDS,
   withheldMetricNote,
 } from "./model";
 import type { ScreenDefinition } from "../../../api-client/equity-screener";
@@ -181,6 +182,21 @@ function extraMetricCell(field: NumericField, metric: ScreenMetric | undefined):
   if (metric.access === "pro") return "locked";
   const value = formatScreenMetric(field, metric);
   return metric.value != null && /^[A-Z]{3}$/.test(metric.unit) ? `${value} ${metric.unit}` : value;
+}
+
+/**
+ * The unit another metric's header names where its cells do not (`FWD P/E (x)`, `VOLUME (shares)`), as the first
+ * metric's Unit column does for it: one unit across the rows, not a currency (a money cell names its own), not a
+ * percent (the header says %), not a grade. Null otherwise.
+ */
+export function extraMetricUnit(field: NumericField, label: string, rows: readonly Pick<ScreenRow, "metrics">[]): string | null {
+  if (GRADE_DISPLAY_FIELDS.has(field) || label.trim().endsWith("%")) return null;
+  const units = new Set(rows.flatMap((row) => {
+    const metric = row.metrics[field];
+    return metric && metric.value != null && metric.access !== "pro" && metric.unit.trim() ? [metric.unit.trim()] : [];
+  }));
+  const [unit] = units;
+  return units.size === 1 && unit && !/^[A-Z]{3}$/.test(unit) && !/^(?:%|percent|pct|currency)$/i.test(unit) ? unit : null;
 }
 
 /** What the State columns' words mean, said once under a report where a shown metric has them. */
@@ -493,8 +509,9 @@ export const equityScreenerHeadless: HeadlessPaneDefinition<"bundle"> = {
       ...extra.flatMap((field): HeadlessPaneColumn[] => {
         if (!isNumericField(field)) return [{ key: field, header: CATEGORY_HEADERS[field] }];
         const label = screenColumnLabel(field, ytdBase, "report");
+        const unit = extraMetricUnit(field, label, rows);
         return [
-          { key: field, header: label, align: "right" },
+          { key: field, header: unit ? `${label} (${unit})` : label, align: "right" },
           { key: `${field}AsOf`, header: `${label} as of`, literalHeader: true, optional: true, exportLast: true },
           { key: `${field}State`, header: `${label} state`, literalHeader: true, optional: true, exportLast: true },
         ];

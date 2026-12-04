@@ -1,3 +1,4 @@
+import type { TickerFinancials } from "../../../types/financials";
 import { ESTIMATED_PER_SHARE_NOTE, estimatedPerShareNote, withEstimateMark } from "../../../utils/estimated-per-share";
 import { formatDay } from "../../../utils/day-format";
 import {
@@ -507,7 +508,9 @@ async function loadFinancialReport(symbol: string, options: HeadlessPaneOptionVa
   const periodDates = dates.map(({ date }) => date);
   const [announced, newerRelease] = await Promise.all([
     table ? reportExchangeResults(ctx, symbol, financials, filledPeriodPublications(table.statements, shownFields)) : [],
-    requestedPeriod === "quarterly" ? newerQuarterRelease(ctx, symbol, financials, periodDates[0]) : null,
+    // A year's table is as far behind a release as the newest filed quarter of its statement is: NVDA's annual cash
+    // flow said nothing of the Q3 FY27 release its quarterly view named.
+    newerQuarterRelease(ctx, symbol, financials, requestedPeriod === "quarterly" ? periodDates[0] : newestFiledQuarter(financials, shownFields, asOf)),
   ]);
   const missing = rows.length ? null : await missingPeriodsError(ctx, symbol, financials, requestedPeriod, hasRequestedStatements, options.statement);
   const basis = financialReportBasis(financials, rows.length);
@@ -569,6 +572,17 @@ function dateSourceNotes(columns: ReadonlyArray<{ dateSource: string }>): string
 }
 
 type HeadlessContext = Parameters<typeof financialStatementsHeadless.load>[1];
+
+/**
+ * The newest quarter end with a figure of `fields` (the statement shown) on file, or the table's own newest period
+ * where that is later: what an annual table's newer-release note is measured from. Undefined with neither.
+ */
+export function newestFiledQuarter(financials: Pick<TickerFinancials, "quarterlyStatements">, fields: ReadonlySet<string> | undefined, asOf: string | null): string | undefined {
+  const quarters = fields ? financials.quarterlyStatements
+    .filter((row) => [...fields].some((field) => Number.isFinite((row as unknown as Record<string, unknown>)[field])))
+    .map((row) => row.date.slice(0, 10)) : [];
+  return [...quarters, ...asOf ? [asOf] : []].sort().at(-1);
+}
 
 async function newerQuarterRelease(ctx: HeadlessContext, symbol: string, financials: Awaited<ReturnType<typeof loadHeadlessFinancials>>, filedEnd: string | undefined): Promise<string | null> {
   const exchange = parsePublicTickerKey(symbol).exchange ?? financials.quote?.listingExchangeName;

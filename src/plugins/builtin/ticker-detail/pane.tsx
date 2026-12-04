@@ -423,6 +423,16 @@ export function TickerResearchPane({ focused, width, height }: PaneProps) {
   // h/l step one group at a time; the pane menu jumps straight to any view.
   const dialog = useOptionalDialog();
   const showTabs = !paneSettings.hideTabs && !!ticker;
+  // The keys that walk the tabs, named in the footer while the strip has them: a reader who never saw the strip
+  // move (a large text scale, a screen reader) learns Left and Right reach Financials from Overview.
+  const stepGroup = useCallback(() => {
+    if (!groups.length) return;
+    const index = groups.findIndex((group) => group.id === activeGroup?.id);
+    selectResearchGroup(groups[(index + 1) % groups.length]!.id);
+  }, [activeGroup?.id, groups, selectResearchGroup]);
+  usePaneFooter("ticker-research-tabs", () => showTabs && stripFocused && groups.length > 1 ? {
+    hints: [{ id: "research-tabs", key: "←→", label: " tabs", title: "Next Tab", onPress: stepGroup }],
+  } : null, [groups.length, showTabs, stepGroup, stripFocused]);
   // Remember a view shown by any route (a choice, a link from Overview, the
   // pane menu, `--tab`) when it is not the one its group would open on, so the
   // group opens on it again. Landing on a group's own choice writes nothing.
