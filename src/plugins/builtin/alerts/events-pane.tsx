@@ -1,5 +1,6 @@
 import { CATALYST_POLL_STATUS } from "./catalysts";
-import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import type { SortDirection } from "../../../utils/sort-values";
 import { useCallback, useMemo, useState } from "react";
 import {
   Button,
@@ -107,7 +108,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
     [setJson, setIvJson, setCalendarJson, setIpoJson, setDisclosureJson],
   );
   const [selected, setSelected] = useState(0);
-  const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "created", direction: "desc" });
+  const { sort, sortProps } = useTableSort<{ columnId: string; direction: SortDirection }>({ columnId: "created", direction: "desc" });
   const sync = useCloudSyncStatus();
   const dialog = useDialog();
   const { openPluginCommandWorkflow, notify } = usePluginAppActions();
@@ -265,9 +266,7 @@ export function EventAlertsPane({ focused, width, height }: PaneProps) {
       }}
       getItemKey={(rule) => rule.id}
       onActivate={toggle}
-      sortColumnId={sort.columnId}
-      sortDirection={sort.direction}
-      onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id))}
+      {...sortProps}
       renderCell={(rule, column, _index, row) => {
         // An IV level that could not be read says so on its own row: No data in State, the reason in Last check.
         const check = rule.kind === "iv_level" ? checks[rule.id] : undefined;

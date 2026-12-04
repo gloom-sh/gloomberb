@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { isAccessDenied } from "../../../api-client/errors";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { ActionRow, ColumnGrid, SectionHeading, type ColumnGridCell, type ColumnGridColumn } from "../../../components";
-import { hiddenTableColumnText, markHiddenTableColumns } from "../../../components/ui/table-layout";
+import { dropColumnsToFit, hiddenTableColumnText } from "../../../components/ui/table-layout";
 import { t, tf } from "../../../i18n";
 import { useAsyncResource, useAutoRefresh } from "../../../public/react";
 import { useAgeClock } from "../../../react/auto-refresh";
@@ -65,12 +65,7 @@ const span = (columns: readonly Column[]) => columns.reduce((sum, column) => sum
 
 function fitColumns(width: number, contentWidths: Partial<Record<Column["id"], number>>): Column[] {
   const original = COLUMNS.map((column) => ({ ...column, width: Math.max(column.width, contentWidths[column.id] ?? 0) }));
-  let columns = original;
-  for (const id of DROP_ORDER) {
-    if (span(columns) <= width) break;
-    columns = columns.filter((column) => column.id !== id);
-  }
-  return markHiddenTableColumns(original, columns);
+  return dropColumnsToFit(original, width, DROP_ORDER, span);
 }
 
 /**

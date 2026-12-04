@@ -90,7 +90,7 @@ function renderDefiCell(row: DefiRow, column: DefiColumn): DataTableCell {
 }
 
 /** A TVL change as a figure: the amount, its percent beside it, coloured by direction. */
-function changeFigure(id: string, label: string, amount: number | null, percent: number | null): StatItem {
+export function changeFigure(id: string, label: string, amount: number | null, percent: number | null): StatItem {
   return {
     id,
     label,

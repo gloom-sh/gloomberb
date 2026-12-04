@@ -10,7 +10,7 @@ import { usePaneInstance } from "../../../state/app/context";
 import { shownPriceColor } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box, Text } from "../../../ui";
-import { nextHeaderSort } from "../../../utils/sort-values";
+import { usePersistedTableSort } from "../shared/pane-resource";
 import { tickerCells } from "../shared/column-fit";
 import { useMembersMenu } from "../shared/members-menu";
 import { cachedMembers, cachedThemes, loadMembers, loadThemes } from "./client";
@@ -54,7 +54,9 @@ function Members({ id, width, height, focused }: { id: string; width: number; he
   const initialData = useCallback(() => cachedMembers(id), [id]);
   const resource = useAsyncResource(loader, { initialData });
   const data = resource.data?.payload;
-  const [sort, setSort] = usePluginPaneState<ThemeSort>("memberSort", DEFAULT_SORT);
+  const { sort, setSort, sortProps } = usePersistedTableSort<ThemeSort>("memberSort", DEFAULT_SORT, {
+    firstDirection: (columnId) => (["symbol", "name"].includes(columnId) ? "asc" : "desc"),
+  });
   const [selected, setSelected] = usePluginPaneState<string | null>("member", null);
   const rows = useMemo(() => sortMembers(data?.members ?? [], sort), [data, sort]);
   // Price and 1D are the regular session's; a pre-market or after-hours print gets its own column when a member has one.
@@ -85,8 +87,7 @@ function Members({ id, width, height, focused }: { id: string; width: number; he
     {data ? <DataTableView<ThemeMember> columns={columns} items={rows} focused={focused} rootWidth={width} rootHeight={height}
       selection={{ kind: "id", selectedId: selected, getId: (row) => row.symbol, onChange: setSelected }}
       getItemKey={(row) => row.symbol} onActivate={(row) => navigateTicker(row.exchange ? `${row.symbol}:${row.exchange}` : row.symbol)}
-      renderCell={renderCell} sortColumnId={sort.columnId} sortDirection={sort.direction}
-      onHeaderClick={(columnId) => setSort((current) => nextHeaderSort(current, columnId, { firstDirection: ["symbol", "name"].includes(columnId) ? "asc" : "desc" }))}
+      renderCell={renderCell} {...sortProps}
       onSortChange={(columnId, direction) => setSort({ columnId, direction })}
       resetScrollKey={`${id}:${sort.columnId}:${sort.direction}`} selectedTextOverridesCellColor emptyStateTitle="No members in this theme." /> : null}
   </PaneStatusBody>;
@@ -116,7 +117,9 @@ export function ThemesBoard({ width, height, focused, tabStrip, tabRows = 0 }: T
   const [opened, setOpened] = useOpenTheme();
   const bodyHeight = Math.max(1, height - tabRows);
   const [selected, setSelected] = usePluginPaneState<string | null>("theme", null);
-  const [sort, setSort] = usePluginPaneState<ThemeSort>("sort", DEFAULT_SORT);
+  const { sort, setSort, sortProps } = usePersistedTableSort<ThemeSort>("sort", DEFAULT_SORT, {
+    firstDirection: (columnId) => (columnId === "name" ? "asc" : "desc"),
+  });
   const resource = useAsyncResource(loadThemes, { initialData: cachedThemes });
   const data = resource.data?.payload;
   const rows = useMemo(() => sortThemes(data?.themes ?? [], sort), [data, sort]);
@@ -153,8 +156,7 @@ export function ThemesBoard({ width, height, focused, tabStrip, tabRows = 0 }: T
         detailOpen={!!opened} onBack={() => setOpened("")} detailTitle={theme ? `${theme.name} · ${THEME_LISTING_SCOPE}` : opened}
         detailContent={theme ? <Members key={theme.id} id={theme.id} width={width} height={Math.max(1, bodyHeight - 1)} focused={focused} />
           : <PaneStatusBody subject="theme" error="No matching theme. Return to the list to choose a basket." />}
-        renderCell={renderCell} sortColumnId={sort.columnId} sortDirection={sort.direction}
-        onHeaderClick={(columnId) => setSort((current) => nextHeaderSort(current, columnId, { firstDirection: columnId === "name" ? "asc" : "desc" }))}
+        renderCell={renderCell} {...sortProps}
         onSortChange={(columnId, direction) => setSort({ columnId, direction })}
         resetScrollKey={`${sort.columnId}:${sort.direction}`} selectedTextOverridesCellColor emptyStateTitle="No themes available." /> : null}
     </PaneStatusBody>

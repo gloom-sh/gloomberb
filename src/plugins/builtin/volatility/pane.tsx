@@ -7,14 +7,15 @@ import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { footerStamp } from "../../../components/layout/pane/footer/freshness";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { dropColumnsToFit, hiddenTableColumnRows } from "../../../components/ui/table-layout";
-import { usePaneResource } from "../shared/pane-resource";
-import { usePaneSettingValue, usePluginPaneState } from "../../../public/react";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import { usePaneResource, useSeededPaneState } from "../shared/pane-resource";
+import { usePluginPaneState } from "../../../public/react";
 import { shownPriceColor } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank, formatSignificant } from "../../../utils/format";
 import { Box, Text } from "../../../ui";
-import { nextHeaderSort, type SortPreference } from "../../../utils/sort-values";
+import type { SortPreference } from "../../../utils/sort-values";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
 import { useLiveQuoteEntries } from "../../../state/hooks/quote-streaming";
@@ -70,10 +71,9 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
   const colors = useThemeColors();
   // By the sign the two-decimal text shows, so a move that rounds to zero stays neutral.
   const signColor = (value: number) => shownPriceColor(value, 2, colors);
-  const [initialTab] = usePaneSettingValue("initialTab", "curve");
-  const [tab, setTab] = usePluginPaneState("activeTabId", initialTab);
+  const [tab, setTab] = useSeededPaneState("initialTab", "activeTabId", "curve");
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedIndexId", "vix");
-  const [sort, setSort] = useState<SortPreference<string>>({ columnId: null, direction: "asc" });
+  const { sort, setSort, sortProps } = useTableSort<SortPreference<string>>({ columnId: null, direction: "asc" }, { resetTo: { columnId: null, direction: "asc" } });
   const [partial, setPartial] = useState<VolatilityLoadResult | null>(null);
   const request = useCallback(async (force: boolean, signal: AbortSignal) => (
     loadVolatilityData(force, undefined, { signal, onSnapshot: (snapshot) => {
@@ -236,8 +236,7 @@ export function VolatilityPane({ focused, width, height }: PaneProps) {
           emptyStateTitle="Volatility indices unavailable." getItemKey={(row) => row.id} selection={{ kind: "id", selectedId: selected?.id ?? null, getId: (row) => row.id, onChange: setSelectedId }}
           onActivate={(row) => setSelectedId(row.id)} sortable
           rowNote={(row) => row.warnings.length ? `${row.label}: ${row.warnings.join("; ")}.` : null}
-          sortColumnId={sort.columnId} sortDirection={sort.direction}
-          onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id, { resetTo: { columnId: null, direction: "asc" } }))}
+          {...sortProps}
           onSortChange={(columnId, direction) => setSort({ columnId, direction })}
           getExportMetadata={() => [["basis", "daily history; sparse observations retain their timestamp"], ["percentile", "one year, at least 200 observations and 300 calendar days"], ["warnings", ...notices]]}
           renderCell={(row, column) => column.id === "id" && row.warnings.length

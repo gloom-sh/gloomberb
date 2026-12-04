@@ -36,7 +36,7 @@ import type { Quote } from "../../../types/financials";
 import type { QueryEntry } from "../../../market-data/result-types";
 import type { PaneProps } from "../../../types/plugin";
 import { publicTickerKey } from "../../../utils/exchanges";
-import { MISSING_VALUE, formatCompact, formatCompactAmount } from "../../../utils/format";
+import { MISSING_VALUE, formatCompact } from "../../../utils/format";
 import { SERIES_COLORS } from "../../../theme/series-colors";
 import { usePluginPaneState, usePluginTickerActions } from "../../runtime";
 import { useCommandTab } from "../shared/command-tab";
@@ -45,7 +45,7 @@ import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { INITIAL_STREAM_RANGE, streamWindowRows } from "../shared/use-quote-board";
 import { cachedCryptoMarkets, cachedDefiTvl, cachedStablecoinSupply, loadCryptoMarkets, loadDefiTvl, loadStablecoinSupply } from "./client";
 import { defiFailure } from "./defi";
-import { DefiTvlView, signedAmount } from "./defi-view";
+import { changeFigure, DefiTvlView, signedAmount } from "./defi-view";
 import {
   buildCryptoColumns,
   buildCryptoRows,
@@ -185,16 +185,6 @@ function renderCryptoCell(row: CryptoRow, column: CryptoColumn, logos: boolean):
 const formatSupply = (value: number) => formatCompact(value, { fixedDecimals: true });
 
 /** A supply change as a figure: the amount, its percent beside it, coloured by direction. */
-function supplyChangeFigure(id: string, label: string, amount: number | null, percent: number | null): StatItem {
-  return {
-    id,
-    label,
-    value: amount == null ? MISSING_VALUE : formatCompactAmount(amount, { signed: true }),
-    detail: formatCryptoPercent(percent),
-    ...(amount == null ? {} : { color: priceColor(amount) }),
-  };
-}
-
 export function CryptoBoardPane({ width, height, focused }: PaneProps) {
   const session = useResearchCloudSession();
   const loader = useCallback((force: boolean) => loadCryptoMarkets(force), [session.requestKey]);
@@ -323,8 +313,8 @@ export function CryptoBoardPane({ width, height, focused }: PaneProps) {
     const since = supplyHistoryStart(supply);
     return [
       { id: "total", label: "Total supply", value: formatSupply(total.supply), ...(supply.asOf ? { detail: utcCloseAsOfText(supply.asOf) } : {}) },
-      supplyChangeFigure("change-7d", "7D change", total.change7d, total.change7dPercent),
-      supplyChangeFigure("change-30d", "30D change", total.change30d, total.change30dPercent),
+      changeFigure("change-7d", "7D change", total.change7d, total.change7dPercent),
+      changeFigure("change-30d", "30D change", total.change30d, total.change30dPercent),
       // Its publisher and where the count starts, as the DeFi tab's source says them: ALL draws from that day's few coins.
       { id: "source", label: "Source", value: STABLECOIN_SUPPLY_PUBLISHER, ...(since ? { detail: `daily since ${formatDay(since)}` } : {}) },
     ];

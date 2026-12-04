@@ -1,6 +1,6 @@
 import { MISSING_VALUE } from "../../../utils/format";
 import type { DataTableCell, DataTableColumn } from "../../../components";
-import { TABLE_COLUMN_GAP, tableColumnWidth } from "../../../components/ui/table-layout";
+import { dropColumnsToFit, TABLE_COLUMN_GAP, tableColumnWidth } from "../../../components/ui/table-layout";
 import { colors } from "../../../theme/colors";
 import { TextAttributes } from "../../../ui";
 import { datedYear, epsText, impliedText, moneyText, TIMING_LABEL, type Surprise } from "./format";
@@ -88,12 +88,8 @@ export function historyColumns(width: number, rows: readonly HistoryRow[], optio
     }
     return column;
   });
-  const used = (list: HistoryColumn[]) => list.reduce((sum, column) => sum + tableColumnWidth(column) + TABLE_COLUMN_GAP, 2);
-  for (const id of DROP_ORDER) {
-    if (used(columns) <= width) break;
-    columns = columns.filter((column) => column.id !== id);
-  }
-  return columns;
+  const used = (list: readonly HistoryColumn[]) => list.reduce((sum, column) => sum + tableColumnWidth(column) + TABLE_COLUMN_GAP, 2);
+  return dropColumnsToFit(columns, width, DROP_ORDER, used);
 }
 
 /**

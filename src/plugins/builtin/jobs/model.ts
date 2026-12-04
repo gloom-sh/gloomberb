@@ -163,7 +163,7 @@ function formatAge(posted: string | null, precision: string | null, now = new Da
 
 // Postings table ------------------------------------------------------------
 
-export type PostingColumnId = "title" | "function" | "location" | "posted" | "salary";
+type PostingColumnId = "title" | "function" | "location" | "posted" | "salary";
 export type PostingColumn = DataTableColumn & { id: PostingColumnId };
 
 export interface PostingRow {
@@ -292,7 +292,7 @@ export function fitShareBars(rows: readonly ShareBarRow[], room: number, restLab
 
 // Movers table --------------------------------------------------------------
 
-export type MoverColumnId = "ticker" | "company" | "open" | "change" | "posted30d" | "new7d" | "function" | "country";
+type MoverColumnId = "ticker" | "company" | "open" | "change" | "posted30d" | "new7d" | "function" | "country";
 export type MoverColumn = DataTableColumn & { id: MoverColumnId };
 
 export interface MoverRow {

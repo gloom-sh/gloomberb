@@ -1,15 +1,10 @@
 import { apiClient } from "../../../api-client";
 import type { FailsToDeliverPayload, OtcVolumePayload, ShortSidePublication } from "../../../api-client/short-side-publications";
-import { createPluginCache } from "../../../data/plugin-cache";
 import { isCalendarDay, isHttpUrl, isIsoInstant, isNonEmptyText, isNonNegative, isNonNegativeInt, isNullableCalendarDay, isNullableNonNegative, isNullableNonNegativeInt, isStringArray, isText } from "../../../utils/guards";
-import { cachedCloudResource, loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
+import { createCloudEndpoint, unavailableOnServer } from "../shared/cloud-resource";
 
 export type PublicationKind = "ftd" | "ats";
 export type PublicationPayload = FailsToDeliverPayload | OtcVolumePayload;
-export const publicationCache = createPluginCache<PublicationPayload>({
-  kind: "short-side-publications", source: "gloom-cloud", schemaVersion: 2,
-  policy: { staleMs: 60 * 60_000, expireMs: 30 * 24 * 60 * 60_000 },
-});
 const sharesOrNull = (value: unknown) => value === null || (isNonNegative(value) && value <= Number.MAX_SAFE_INTEGER);
 
 function validateEnvelope(payload: ShortSidePublication<unknown>, symbol: string): boolean {
@@ -58,18 +53,29 @@ function validatePublication(payload: PublicationPayload, symbol: string, kind: 
   return payload;
 }
 
-export async function fetchPublication(symbol: string, kind: PublicationKind,
-  client: Pick<typeof apiClient, "getCloudFailsToDeliver" | "getCloudOtcVolume"> = apiClient): Promise<PublicationPayload> {
-  try {
-    const payload = kind === "ftd" ? await client.getCloudFailsToDeliver(symbol) : await client.getCloudOtcVolume(symbol);
-    return validatePublication(payload, symbol, kind);
-  } catch (error) {
-    throw unavailableOnServer(error, `${kind === "ftd" ? "Fails to deliver" : "Weekly off-exchange volume"} is not available yet.`, [404, 503]);
-  }
-}
-const cacheKey = (symbol: string, kind: PublicationKind) => `${kind}:${symbol}`;
+type PublicationClient = Pick<typeof apiClient, "getCloudFailsToDeliver" | "getCloudOtcVolume">;
+type PublicationArgs = { symbol: string; kind: PublicationKind };
+
+const publicationEndpoint = createCloudEndpoint<PublicationArgs, PublicationPayload, PublicationClient>({
+  kind: "short-side-publications",
+  schemaVersion: 2,
+  policy: { staleMs: 60 * 60_000, expireMs: 30 * 24 * 60 * 60_000 },
+  key: ({ symbol, kind }) => `${kind}:${symbol}`,
+  defaultClient: apiClient,
+  fetch: async ({ symbol, kind }, client) => {
+    try {
+      return kind === "ftd" ? await client.getCloudFailsToDeliver(symbol) : await client.getCloudOtcVolume(symbol);
+    } catch (error) {
+      throw unavailableOnServer(error, `${kind === "ftd" ? "Fails to deliver" : "Weekly off-exchange volume"} is not available yet.`, [404, 503]);
+    }
+  },
+  validate: (data, { symbol, kind }) => validatePublication(data, symbol, kind),
+});
+
+export const publicationCache = publicationEndpoint.cache;
+export const fetchPublication = (symbol: string, kind: PublicationKind, client: PublicationClient = apiClient): Promise<PublicationPayload> =>
+  publicationEndpoint.fetch({ symbol, kind }, { client });
 export const cachedPublication = (symbol: string, kind: PublicationKind) =>
-  cachedCloudResource(publicationCache, cacheKey(symbol, kind), (data) => validatePublication(data, symbol, kind));
+  publicationEndpoint.cached({ symbol, kind });
 export const loadPublication = (symbol: string, kind: PublicationKind, force = false) =>
-  loadCloudResource(publicationCache, cacheKey(symbol, kind), () => fetchPublication(symbol, kind),
-    { force, validate: (data) => validatePublication(data, symbol, kind) });
+  publicationEndpoint.load({ symbol, kind }, { force });

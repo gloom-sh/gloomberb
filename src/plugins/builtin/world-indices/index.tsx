@@ -6,7 +6,7 @@ import { TICKER_RESEARCH_PANE_ID } from "../../../types/config";
 import { usePaneSettingValue } from "../../../state/app/context";
 import { useAssetData, usePluginTickerActions } from "../../runtime";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
-import { nextHeaderSort } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
 import { useQuoteBoard, useVisibleBoardSymbols } from "../shared/use-quote-board";
 import { WORLD_INDICES, REGION_LABELS, getIndicesByRegion, resolveIndexEntries } from "./indices";
 import { useWorldIndicesFooter } from "./footer";
@@ -16,7 +16,6 @@ import {
   buildFlatRows,
   DEFAULT_SORT_PREFERENCE,
   worldIndexDisplayQuotes,
-  type WorldIndexColumnId,
   type WorldIndexSortPreference,
   type WorldIndexTableRow,
 } from "./model";
@@ -51,7 +50,10 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
   const symbols = useMemo(() => entries.map((entry) => entry.symbol), [entries]);
   const liveStreaming = useLiveStreamingSetting();
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
-  const [sortPreference, setSortPreference] = useState<WorldIndexSortPreference>(DEFAULT_SORT_PREFERENCE);
+  const { sort: sortPreference, setSort: setSortPreference, sortProps } = useTableSort<WorldIndexSortPreference>(
+    DEFAULT_SORT_PREFERENCE,
+    { resetTo: DEFAULT_SORT_PREFERENCE },
+  );
   const [visibleRange, setVisibleRange] = useState<DataTableVisibleRange | null>(null);
   const indicesByRegion = useMemo(() => getIndicesByRegion(entries), [entries]);
   // The stream follows the rows on screen. A sort on a live column reorders
@@ -97,12 +99,6 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
     setSelectedSymbol(row.entry.symbol);
   }, [flatRows]);
 
-  const handleHeaderClick = useCallback((columnId: string) => {
-    setSortPreference((current) => nextHeaderSort(current, columnId as WorldIndexColumnId, {
-      resetTo: DEFAULT_SORT_PREFERENCE,
-    }));
-  }, []);
-
   const columns = useMemo<WorldIndexColumn[]>(() => createWorldIndexColumns(width), [width]);
 
   const sessionText = usesSessionText(width);
@@ -133,9 +129,7 @@ function WorldIndicesPane({ focused, width, height }: PaneProps) {
       columnReorder={WORLD_INDEX_COLUMN_REORDER}
       items={dataProvider ? flatRows : []}
       sortable
-      sortColumnId={sortPreference.columnId}
-      sortDirection={sortPreference.direction}
-      onHeaderClick={handleHeaderClick}
+      {...sortProps}
       onSortChange={(columnId, direction) => setSortPreference((current) => ({ ...current, columnId: columnId as WorldIndexSortPreference["columnId"], direction }))}
       getItemKey={worldIndexRowKey}
       visibleRangeKey={`${sortPreference.columnId}:${sortPreference.direction}`}

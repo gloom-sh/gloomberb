@@ -1,21 +1,10 @@
 import { apiClient } from "../../../api-client";
 import { ApiRequestError } from "../../../api-client/errors";
 import type { BitcoinNetworkDailyValue, BitcoinNetworkPayload } from "../../../api-client/crypto-markets";
-import { createPluginCache } from "../../../data/plugin-cache";
 import type { SeriesAttribution, SeriesDefinition, SeriesPoint } from "../../../series/types";
 import { isFiniteNumber, isIsoInstant, isNonEmptyText, isPositiveNumber } from "../../../utils/guards";
-import { loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
+import { createCloudEndpoint, unavailableOnServer } from "../shared/cloud-resource";
 import { cachedSeriesNote } from "../shared/series-warning";
-
-const bitcoinNetworkCache = createPluginCache<BitcoinNetworkPayload>({
-  kind: "bitcoin-network",
-  source: "gloom-cloud",
-  schemaVersion: 1,
-  // The server reads the estimate every half hour and the daily figures every six hours.
-  policy: { staleMs: 30 * 60_000, expireMs: 30 * 86_400_000 },
-});
-
-export const BITCOIN_NETWORK_CACHES = [bitcoinNetworkCache] as const;
 
 const MAX_DAYS = 20_000;
 const date = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -43,18 +32,28 @@ function validateBitcoinNetwork(data: BitcoinNetworkPayload): BitcoinNetworkPayl
   return data;
 }
 
-async function fetchBitcoinNetwork(client: Pick<typeof apiClient, "getCloudBitcoinNetwork"> = apiClient): Promise<BitcoinNetworkPayload> {
-  try {
-    return validateBitcoinNetwork(await client.getCloudBitcoinNetwork());
-  } catch (error) {
-    if (error instanceof ApiRequestError && error.status === 503) throw unavailableOnServer(error, "Bitcoin network data is temporarily unavailable", [503]);
-    throw unavailableOnServer(error, "Bitcoin network data is not available yet.");
-  }
-}
+const bitcoinNetworkEndpoint = createCloudEndpoint<void, BitcoinNetworkPayload, Pick<typeof apiClient, "getCloudBitcoinNetwork">>({
+  kind: "bitcoin-network",
+  schemaVersion: 1,
+  // The server reads the estimate every half hour and the daily figures every six hours.
+  policy: { staleMs: 30 * 60_000, expireMs: 30 * 86_400_000 },
+  key: "all",
+  defaultClient: apiClient,
+  fetch: async (_args, client) => {
+    try {
+      return await client.getCloudBitcoinNetwork();
+    } catch (error) {
+      if (error instanceof ApiRequestError && error.status === 503) throw unavailableOnServer(error, "Bitcoin network data is temporarily unavailable", [503]);
+      throw error;
+    }
+  },
+  validate: validateBitcoinNetwork,
+  unavailableMessage: "Bitcoin network data is not available yet.",
+});
 
-function loadBitcoinNetwork() {
-  return loadCloudResource(bitcoinNetworkCache, "all", () => fetchBitcoinNetwork(), { validate: validateBitcoinNetwork });
-}
+export const BITCOIN_NETWORK_CACHES = [bitcoinNetworkEndpoint.cache] as const;
+
+const loadBitcoinNetwork = () => bitcoinNetworkEndpoint.load(undefined);
 
 const points = (rows: readonly BitcoinNetworkDailyValue[]): SeriesPoint[] =>
   rows.map((row) => ({ date: Date.parse(`${row.date}T00:00:00Z`), value: row.value }));

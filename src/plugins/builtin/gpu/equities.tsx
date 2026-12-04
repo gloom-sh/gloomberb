@@ -5,9 +5,9 @@ import {
   buildSectionedRows, DataTableView, EMPTY_TABLE_CELL, isSectionedItemRow, renderSectionedRowHeader, usePaneFooter, usePaneNoticeFooter,
   type DataTableCell, type DataTableColumn, type SectionedRow,
 } from "../../../components";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { PriceSparkline } from "../../../components/price-sparkline/view";
-import { useAssetData, useAsyncResource, useAutoRefresh, usePluginPaneState, usePluginTickerActions } from "../../../public/react";
+import { useAssetData, usePluginPaneState, usePluginTickerActions } from "../../../public/react";
+import { usePaneResource } from "../shared/pane-resource";
 import { priceColor } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import { TICKER_RESEARCH_PANE_ID } from "../../../types/config";
@@ -56,13 +56,13 @@ export function GpuEquities({ board, models, locked, model, setModel, reloadBoar
   const loader = useCallback(async () => {
     return loadGpuEquityHistory(provider!);
   }, [provider]);
-  const history = useAsyncResource(displayScope === null ? null : loader, {
+  const history = usePaneResource(displayScope === null ? null : loader, {
+    focused,
     savedCopy: { key: ["gpu-equity-history", displayScope, "1M", SYMBOLS] },
     deferLoad: !provider,
     shouldSave: (data) => data.some((row) => row.history.length > 0),
+    refreshKey: { onReload: (reload) => { reloadBoard(); refresh(); reload(); } },
   });
-  useAutoRefresh(history.updatedAt, history.load);
-  usePaneRefreshKey(() => { reloadBoard(); refresh(); history.reload(); }, { focused });
   const rows = useMemo(() => gpuEquityRows(board, model || "H100", locked), [board, model, locked]);
   const items = useMemo(() => buildSectionedRows(GPU_EQUITY_GROUPS.map((group) => ({ label: group.label,
     items: rows.filter((row) => (group.roles as readonly string[]).includes(row.role)) })), (row) => row.symbol), [rows]);

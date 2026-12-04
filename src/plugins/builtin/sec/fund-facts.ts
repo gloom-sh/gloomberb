@@ -3,23 +3,31 @@ import type { FundCoinHoldings, FundFactsPayload, FundLeverage, FundMetalHolding
 import type { StatItem } from "../../../components/ui/stat-grid";
 import { leverageFactorLabel } from "../../../time-series/leverage";
 import { t, tf } from "../../../i18n";
-import { createPluginCache } from "../../../data/plugin-cache";
 import type { HeadlessPaneEntry } from "../../../types/plugin";
 import { errorMessage } from "../../../utils/errors";
 import { MISSING_VALUE, formatCompact, formatCurrency } from "../../../utils/format";
 import { formatDay, formatDaysInText } from "../../../utils/day-format";
 import { bondClassText, bondFigures, DV01_FROM_DURATION, durationDv01PerShare, formatDv01PerShare } from "../../../market-data/bond-funds";
 import { readFundFacts, validateFundFacts } from "../../../market-data/fund-facts";
-import { cachedCloudResource, loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
-
-/** Sponsors publish once a day, in the US evening; a copy younger than this is not asked for again. */
-export const fundFactsCache = createPluginCache<FundFactsPayload>({
-  kind: "fund-facts", source: "gloom-cloud", schemaVersion: 1, policy: { staleMs: 15 * 60_000, expireMs: 24 * 60 * 60_000 },
-});
+import { createCloudEndpoint } from "../shared/cloud-resource";
 
 type Client = Pick<typeof apiClient, "getFundFacts">;
 
 const FUND_FACTS_UNAVAILABLE = "Fund facts are not available on this server yet.";
+
+/** Sponsors publish once a day, in the US evening; a copy younger than this is not asked for again. */
+const fundFactsEndpoint = createCloudEndpoint<string, FundFactsPayload, Client>({
+  kind: "fund-facts",
+  schemaVersion: 1,
+  policy: { staleMs: 15 * 60_000, expireMs: 24 * 60 * 60_000 },
+  key: (ticker) => ticker.trim().toUpperCase(),
+  defaultClient: apiClient,
+  fetch: (ticker, client, signal) => readFundFacts(ticker, client, signal),
+  validate: validateFundFacts,
+  unavailableMessage: FUND_FACTS_UNAVAILABLE,
+});
+
+export const fundFactsCache = fundFactsEndpoint.cache;
 
 /** A failed load as one line: the server-not-ready message as it is, anything else after "Fund facts unavailable:". */
 export function fundFactsErrorText(error: unknown): string {
@@ -33,14 +41,12 @@ export function fundFactsErrorLine(error: unknown): string {
   return message === FUND_FACTS_UNAVAILABLE ? t(FUND_FACTS_UNAVAILABLE) : tf("Fund facts unavailable: {message}", { message });
 }
 
-export async function fetchFundFacts(ticker: string, client: Client = apiClient, signal?: AbortSignal): Promise<FundFactsPayload> {
-  try { return await readFundFacts(ticker, client, signal); } catch (error) { throw unavailableOnServer(error, FUND_FACTS_UNAVAILABLE); }
-}
-const cacheKey = (ticker: string) => ticker.trim().toUpperCase();
-export const cachedFundFacts = (ticker: string) => cachedCloudResource(fundFactsCache, cacheKey(ticker), validateFundFacts);
+export const fetchFundFacts = (ticker: string, client: Client = apiClient, signal?: AbortSignal): Promise<FundFactsPayload> =>
+  fundFactsEndpoint.fetch(ticker, { client, signal });
+export const cachedFundFacts = (ticker: string) => fundFactsEndpoint.cached(ticker);
 /** Through the cache the ETF pane keeps; `client` is a report's own, `signal` ends a read it no longer waits for. */
 export const loadFundFacts = (ticker: string, force = false, { client = apiClient, signal }: { client?: Client; signal?: AbortSignal } = {}) =>
-  loadCloudResource(fundFactsCache, cacheKey(ticker), () => fetchFundFacts(ticker, client, signal), { force, validate: validateFundFacts, signal });
+  fundFactsEndpoint.load(ticker, { force, client, signal });
 
 /** A fee as the prospectus states it: two decimals at least, four when it has them (0.0945%). */
 function formatFeePercent(value: number): string {

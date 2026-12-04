@@ -2,20 +2,10 @@ import { apiClient } from "../../../api-client";
 import { ApiRequestError, isTransientFailure } from "../../../api-client/errors";
 import type { IpoCalendarParams, IpoCalendarPayload, IpoDeal, IpoLockup, IpoSourceHealth } from "../../../api-client/ipo";
 import type { HeadlessPaneApiClient } from "../../../types/plugin";
-import { createPluginCache } from "../../../data/plugin-cache";
 import { signalWithTimeout } from "../../../utils/async-deadline";
 import { isFiniteNumber, isNullableFinite, isNullableString, isPositiveNumber } from "../../../utils/guards";
-import { cachedCloudResource, loadCloudResource, unavailableOnServer, type CloudResource } from "../shared/cloud-resource";
+import { createCloudEndpoint, type CloudResource } from "../shared/cloud-resource";
 
-/** The board moves on pricing days, not minutes, so a quarter hour of freshness is enough. */
-export const ipoCalendarCache = createPluginCache<IpoCalendarPayload>({
-  kind: "ipo-calendar",
-  source: "gloom-cloud",
-  schemaVersion: 2,
-  policy: { staleMs: 15 * 60_000, expireMs: 7 * 86_400_000 },
-});
-
-const CACHE_KEY = "board";
 const UNAVAILABLE = "The IPO calendar is not available on this server yet.";
 const STATUSES = new Set(["filed", "upcoming", "priced", "listed", "postponed", "withdrawn"]);
 const REGIONS = new Set(["us", "apac", "europe", "other"]);
@@ -75,36 +65,43 @@ function validateIpoCalendar(data: IpoCalendarPayload): IpoCalendarPayload {
   };
 }
 
-/** Without params, the server's default window, which leaves out filed and withdrawn deals. */
-export async function fetchIpoCalendar(
-  client: Pick<HeadlessPaneApiClient, "getCloudIpoCalendar"> = apiClient,
-  signal?: AbortSignal,
-  params: IpoCalendarParams = {},
-): Promise<IpoCalendarPayload> {
-  const requestSignal = signalWithTimeout(signal, 30_000);
-  const read = () => client.getCloudIpoCalendar(params, { signal: requestSignal });
-  try {
+type IpoClient = Pick<HeadlessPaneApiClient, "getCloudIpoCalendar">;
+
+/** The board moves on pricing days, not minutes, so a quarter hour of freshness is enough. */
+const ipoCalendarEndpoint = createCloudEndpoint<IpoCalendarParams, IpoCalendarPayload, IpoClient>({
+  kind: "ipo-calendar",
+  schemaVersion: 2,
+  policy: { staleMs: 15 * 60_000, expireMs: 7 * 86_400_000 },
+  key: "board",
+  defaultClient: apiClient,
+  fetch: async (params, client, signal) => {
+    const requestSignal = signalWithTimeout(signal, 30_000);
+    const read = () => client.getCloudIpoCalendar(params, { signal: requestSignal });
     requestSignal.throwIfAborted();
-    const data = await read().catch((error: unknown) => {
+    return read().catch((error: unknown) => {
       if (requestSignal.aborted || !isTransientFailure(error)
         || (error instanceof ApiRequestError && (error.retryAfterMs ?? 0) > 0)) throw error;
       return read();
     });
-    return validateIpoCalendar(data);
-  } catch (error) {
-    // The route answers 503 until its first pass has run.
-    throw unavailableOnServer(error, UNAVAILABLE, [404, 503]);
-  }
-}
+  },
+  validate: validateIpoCalendar,
+  // The route answers 503 until its first pass has run.
+  unavailableMessage: UNAVAILABLE,
+  unavailableStatuses: [404, 503],
+});
+
+export const ipoCalendarCache = ipoCalendarEndpoint.cache;
+
+/** Without params, the server's default window, which leaves out filed and withdrawn deals. */
+export const fetchIpoCalendar = (
+  client: IpoClient = apiClient,
+  signal?: AbortSignal,
+  params: IpoCalendarParams = {},
+): Promise<IpoCalendarPayload> => ipoCalendarEndpoint.fetch(params, { client, signal });
 
 /** The last good board, so the pane has rows before the first answer, and offline. */
-export function getCachedIpoCalendar(): CloudResource<IpoCalendarPayload> | null {
-  return cachedCloudResource(ipoCalendarCache, CACHE_KEY, validateIpoCalendar);
-}
+export const getCachedIpoCalendar = (): CloudResource<IpoCalendarPayload> | null =>
+  ipoCalendarEndpoint.cached({});
 
-export function loadIpoCalendar(force = false): Promise<CloudResource<IpoCalendarPayload>> {
-  return loadCloudResource(ipoCalendarCache, CACHE_KEY, () => fetchIpoCalendar(), {
-    force,
-    validate: validateIpoCalendar,
-  });
-}
+export const loadIpoCalendar = (force = false): Promise<CloudResource<IpoCalendarPayload>> =>
+  ipoCalendarEndpoint.load({}, { force });

@@ -13,7 +13,8 @@ import { Box, ScrollBox, Text, useUiCapabilities } from "../../../ui";
 import { ClippedText } from "../../../components/ui/display";
 import { MISSING_VALUE, truncateToDisplayWidth } from "../../../utils/format";
 import { formatRelativeAge } from "../../../utils/datetime-format";
-import { nextHeaderSort } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import { cycleSortPreference } from "../../../utils/sort-values";
 import { useConnectionHealth, usePluginPaneState } from "../../runtime";
 
 interface ConnectionColumn extends DataTableColumn {
@@ -131,7 +132,7 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
   // layout comes back to the same connection.
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selectedId", null);
   const [detailOpen, setDetailOpen] = usePluginPaneState("detailOpen", false);
-  const [sort, setSort] = useState<{ columnId: ConnectionColumn["id"]; direction: "asc" | "desc" }>({
+  const { sort, setSort, sortProps } = useTableSort<{ columnId: ConnectionColumn["id"]; direction: "asc" | "desc" }>({
     columnId: "status",
     direction: "asc",
   });
@@ -182,13 +183,8 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
   }, [selectedId, sources]);
 
   const cycleSort = useCallback(() => {
-    setSort((current) => {
-      const currentIndex = SORT_COLUMNS.indexOf(current.columnId);
-      return current.direction === "asc"
-        ? { ...current, direction: "desc" }
-        : { columnId: SORT_COLUMNS[(currentIndex + 1) % SORT_COLUMNS.length]!, direction: "asc" };
-    });
-  }, []);
+    setSort((current) => cycleSortPreference(SORT_COLUMNS, current, 1) as typeof current);
+  }, [setSort]);
 
   // The [s]ort hint is the binding: plain s only, and gone while a detail is open.
   usePaneFooter("connections", () => ({
@@ -229,9 +225,7 @@ export function ConnectionsPane({ focused, width, height }: PaneProps) {
         }}
         columns={columnsForWidth(width)}
         items={sources}
-        sortColumnId={sort.columnId}
-        sortDirection={sort.direction}
-        onHeaderClick={(columnId) => setSort((current) => nextHeaderSort(current, columnId as ConnectionColumn["id"]))}
+        {...sortProps}
         getItemKey={(source) => source.id}
         renderCell={renderCell}
         emptyContent={settled ? undefined : <PaneStatusBody loading loadingLabel="Waiting for services to register..." />}

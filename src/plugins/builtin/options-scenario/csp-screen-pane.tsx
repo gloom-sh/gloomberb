@@ -8,16 +8,16 @@ import {
   type QueryBarFilter,
 } from "../../../components";
 import { dropColumnsToFit } from "../../../components/ui/table-layout";
-import { useAsyncResource } from "../../../react/async-resource";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import { usePaneResource } from "../shared/pane-resource";
 import { resolveOptionScreenListings } from "../../../market-data/options-listings";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
-import { useAutoRefresh } from "../../../react/auto-refresh";
 import { usePaneSettingValue, usePluginAppActions } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
-import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
+import { compareSortValues } from "../../../utils/sort-values";
 import { useAssetData } from "../../runtime";
 import { createScenarioDependencies } from "./client";
 import {
@@ -166,11 +166,12 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
     if (criteria.trade) return { kind: "trade" as const, screen: await loadStrategyScreen(instruments, criteria.trade, dependencies, signal) };
     return { kind: "csp" as const, screen: await loadCspScreen(instruments, criteria.value!, dependencies, signal) };
   }, [key, assetData]);
-  const resource = useAsyncResource(symbols.length && ready ? loader : null, {
+  const resource = usePaneResource(symbols.length && ready ? loader : null, {
+    focused,
+    refreshKey: false,
     savedCopy: scope && assetData ? { key: ["options-screen", scope, assetData.id, symbols, strategy, ready] } : null,
   });
-  useAutoRefresh(resource.updatedAt, resource.load);
-  const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "rank", direction: "asc" });
+  const { sort, sortProps } = useTableSort({ columnId: "rank", direction: "asc" as "asc" | "desc" }, { firstDirection: (id) => (id === "rank" || id === "symbol" ? "asc" : "desc") });
   // A strategy's answer shows only under its own tab: the last one stays until the next has loaded only for the same strategy.
   const data = resource.data && (resource.data.kind === "csp") === (strategy === "csp")
     && (resource.data.kind === "csp" || resource.data.screen.criteria.strategy === strategy) ? resource.data : null;
@@ -291,9 +292,8 @@ export function CspScreenPane({ width, height, focused }: PaneProps) {
   const subject = strategy === "csp" ? "cash-secured puts" : family.title.toLowerCase();
   const table = {
     focused: focused && !symbolsActive, rootWidth: width, rootHeight: Math.max(2, height - 1 - tabRows),
-    getItemKey: (row: { symbol: string }) => row.symbol, sortColumnId: sort.columnId, sortDirection: sort.direction,
+    getItemKey: (row: { symbol: string }) => row.symbol, ...sortProps,
     emptyStateTitle: symbols.length ? `No ${strategy === "csp" ? "puts" : subject} to rank.` : `Type symbols to rank their ${subject}.`,
-    onHeaderClick: (id: string) => setSort((current) => nextHeaderSort(current, id, { firstDirection: id === "rank" || id === "symbol" ? "asc" : "desc" })),
     onActivate: openScenario, onRootKeyDown: handleKey,
     getExportMetadata: (): Array<[string, string | undefined]> => [[strategy === "csp" ? "puts" : subject, criteriaText || undefined],
       ["ranked by", strategy === "csp" ? "annualised yield on cash at the bid" : rankedBy],

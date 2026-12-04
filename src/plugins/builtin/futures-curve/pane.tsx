@@ -13,7 +13,8 @@ import { Box, type InputRenderable } from "../../../ui";
 import { MISSING_VALUE, formatPercentRaw } from "../../../utils/format";
 import { dayCell, formatDay } from "../../../components/ui/day-cell";
 import { formatDaysInText } from "../../../utils/day-format";
-import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import type { SortDirection } from "../../../utils/sort-values";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useTickerColumn } from "../shared/column-fit";
 import { futuresSessionRefreshInterval } from "../shared/futures-session";
@@ -120,7 +121,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
   }, clearOnError: isAccessDenied });
   const [tab, setTab] = usePluginPaneState("tab", "curve");
   const [selected, setSelected] = usePluginPaneState<string | null>("contract", null);
-  const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "expiry", direction: "asc" });
+  const { sort, sortProps } = useTableSort<{ columnId: string; direction: SortDirection }>({ columnId: "expiry", direction: "asc" });
   const [horizon] = usePaneSettingValue("horizon", DEFAULT_CURVE_HORIZON);
   // A pending date change must never relabel the previous curve as the new one.
   const data = resource.data?.date === requestedDate ? resource.data.payload : null;
@@ -370,8 +371,7 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
         rootWidth={width} rootHeight={bodyHeight}
         selection={{ kind: "id", selectedId, getId: contractKey, onChange: setSelected }}
         onActivate={(row) => setSelected(row.symbol)} getItemKey={contractKey} renderCell={renderCell}
-        sortColumnId={sort.columnId} sortDirection={sort.direction}
-        onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id))}
+        {...sortProps}
         emptyStateTitle="No listed contracts available."
         // The Curve tab leaves the quote time to the footer; the export keeps it.
         getExportMetadata={() => curveTab && newest ? [[`as of${newest.includes("T") ? " UTC" : ""}`, curveTimestamp(newest)]] : []}

@@ -9,11 +9,12 @@ import {
   type DataTableCell,
   type QueryBarView,
 } from "../../../components";
+import { useTableSort } from "../../../components/data-table/table-pane";
 import { usePaneResource } from "../shared/pane-resource";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box, useUiCapabilities } from "../../../ui";
 import { formatShortDate } from "../../../utils/datetime-format";
-import { nextHeaderSort, sortRowsBy, type SortDirection } from "../../../utils/sort-values";
+import { sortRowsBy, type SortDirection } from "../../../utils/sort-values";
 import { SignInWall } from "../../cloud-ui";
 import type { CloudResource } from "../shared/cloud-resource";
 import { missingCell } from "../shared/research-cells";
@@ -119,7 +120,10 @@ export function InsiderActivityView({ symbol, control, viewBar, width, height, f
 
   const activity = shown?.payload ?? null;
   const lines = useMemo(() => (activity ? insiderActivityLines(activity) : []), [activity]);
-  const [sort, setSort] = useState<{ columnId: InsiderActivityColumnId; direction: SortDirection }>(() => insiderActivityDefaultSort(control.side));
+  const { sort, sortProps } = useTableSort<{ columnId: InsiderActivityColumnId; direction: SortDirection }>(
+    () => insiderActivityDefaultSort(control.side),
+    { firstDirection: insiderActivityFirstDirection },
+  );
   const sortedLines = useMemo(() => sortRowsBy(lines, sort.direction, (line) => insiderActivitySortValue(line, sort.columnId)), [lines, sort]);
   const columns = useMemo(() => buildInsiderActivityColumns(width, lines), [lines, width]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -196,11 +200,7 @@ export function InsiderActivityView({ symbol, control, viewBar, width, height, f
         onChange: (key) => setSelectedKey(key),
       }}
       onActivate={(line) => onOpenInsider(line.buyer.name)}
-      sortColumnId={sort.columnId}
-      sortDirection={sort.direction}
-      onHeaderClick={(columnId) => setSort((current) => nextHeaderSort(current, columnId as InsiderActivityColumnId, {
-        firstDirection: insiderActivityFirstDirection,
-      }))}
+      {...sortProps}
       renderCell={renderCell}
       selectedTextOverridesCellColor
       showHorizontalScrollbar={false}

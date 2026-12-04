@@ -2,6 +2,7 @@ import type { ResolvedSeries, SeriesTransform, TimeSeriesPoint } from "./types";
 import { calendarMonthsBefore } from "../utils/calendar-date";
 import { isFiniteNumber } from "../utils/guards";
 import { growthRate, rateValue } from "../utils/growth";
+import { scalarPointValue } from "./alignment";
 import { isOhlcSeriesStyle } from "./spec";
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -17,14 +18,6 @@ function clonePoint(point: TimeSeriesPoint): TimeSeriesPoint {
     availableAt: point.availableAt ? new Date(point.availableAt) : undefined,
     provenance: point.provenance ? { ...point.provenance } : undefined,
   };
-}
-
-function primaryValue(point: TimeSeriesPoint): number | null {
-  return isFiniteNumber(point.value)
-    ? point.value
-    : isFiniteNumber(point.close)
-      ? point.close
-      : null;
 }
 
 /** A value against a positive baseline: its change in percent, or the baseline as 100. */
@@ -96,7 +89,7 @@ function mapNumericFields(
   mapper: (value: number | null | undefined, field: typeof NUMERIC_POINT_FIELDS[number]) => number | null,
 ): TimeSeriesPoint {
   const transformed = clonePoint(point);
-  transformed.rawValue = point.rawValue === undefined ? primaryValue(point) : point.rawValue;
+  transformed.rawValue = point.rawValue === undefined ? scalarPointValue(point) : point.rawValue;
   for (const field of NUMERIC_POINT_FIELDS) {
     const value = point[field];
     if (field !== "value" && value === undefined) continue;
@@ -119,12 +112,12 @@ export function applySeriesTransform(
 
   if (transform === "percent" || transform === "index100") {
     const baselinePoint = points.find((point) => {
-      const value = primaryValue(point);
+      const value = scalarPointValue(point);
       return value !== null && value !== 0;
     });
     const baseline = options.baseline !== undefined
       ? options.baseline
-      : baselinePoint ? primaryValue(baselinePoint) : null;
+      : baselinePoint ? scalarPointValue(baselinePoint) : null;
     // Off a baseline at or below zero (a loss, a negative yield) a change in percent or an index is not
     // meaningful, as growth off one is (utils/growth): the series is left as gaps.
     if (baseline === null || !(baseline > 0)) {

@@ -24,7 +24,8 @@ import { colors } from "../../../theme/colors";
 import { Box, TextAttributes } from "../../../ui";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
-import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import { compareSortValues, type SortDirection } from "../../../utils/sort-values";
 import { usePluginAppActions } from "../../runtime";
 import { CCASS_MARKET_TEMPLATE_ID } from "./ccass-market-pane";
 import { ccassSettlementFreshness } from "./ccass-moves";
@@ -95,7 +96,7 @@ export function CcassStockView({
   const { createPaneFromTemplate } = usePluginAppActions();
   const [windowMode, setWindowMode] = useState<DiffWindow>("1d");
   const [bucketFilter, setBucketFilter] = useState<HkCcassBucket | "all">("all");
-  const [sort, setSort] = useState<{ columnId: CcassSortId; direction: SortDirection }>({
+  const { sort, sortProps } = useTableSort<{ columnId: CcassSortId; direction: SortDirection }>({
     columnId: "shares",
     direction: "desc",
   });
@@ -325,9 +326,7 @@ export function CcassStockView({
           rootWidth={width}
           items={filteredRows}
           columns={columns}
-          sortColumnId={sort.columnId}
-          sortDirection={sort.direction}
-          onHeaderClick={(columnId) => setSort((prev) => nextHeaderSort(prev, columnId as CcassSortId))}
+          {...sortProps}
           selection={{
             kind: "id",
             selectedId: selectedRow?.partId ?? null,

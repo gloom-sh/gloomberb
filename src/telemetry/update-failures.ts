@@ -77,14 +77,14 @@ function cleanVersion(value: string | null | undefined): string | undefined {
   return version && VERSION_PATTERN.test(version) ? version : undefined;
 }
 
-function reportPlatform(platform: string): UpdateFailureReport["platform"] {
+export function reportPlatform(platform: string): UpdateFailureReport["platform"] {
   if (platform === "darwin") return "macos";
   if (platform === "win32") return "windows";
   if (platform === "linux") return "linux";
   return "other";
 }
 
-function reportArch(arch: string): UpdateFailureReport["arch"] {
+export function reportArch(arch: string): UpdateFailureReport["arch"] {
   return arch === "arm64" || arch === "x64" ? arch : "other";
 }
 

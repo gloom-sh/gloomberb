@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import {
   DataTableView,
   PaneStatusBody,
@@ -21,7 +21,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { Box, TextAttributes, useUiCapabilities } from "../../../ui";
 import { COUNTRY_FLAG_CELLS, withCountryFlag } from "../../../components/ui/country-flag";
 import { useSearchUpRootKeyDown } from "../../../components/input-search-bar";
-import { nextHeaderSort } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
 import { usePluginTickerActions } from "../../runtime";
 import { useCommandValue } from "../shared/command-tab";
 import { withoutQuietColumns } from "../shared/research-cells";
@@ -106,7 +106,10 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
   const [storedList, setList] = usePluginPaneState<IpoList | null>("list", null);
   const list: IpoList = isIpoList(storedList) ? storedList : "upcoming";
   const [selectedId, setSelectedId] = usePluginPaneState<string | null>("selected", null);
-  const [sort, setSort] = useState<IpoSortPreference>(DEFAULT_IPO_SORT);
+  const { sort, setSort, sortProps } = useTableSort<IpoSortPreference>(DEFAULT_IPO_SORT, {
+    firstDirection: firstIpoSortDirection,
+    resetTo: DEFAULT_IPO_SORT,
+  });
   // `IPO japan` opens on that search, as `fn IPO japan` reads it.
   const [query, setQuery] = useCommandValue(IPO_CALENDAR_PANE_ID, "query", (params) => params.search ?? null, "");
 
@@ -285,12 +288,7 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
           onChange: (id) => setSelectedId(id),
         }}
         onActivate={openDeal}
-        sortColumnId={sort.columnId}
-        sortDirection={sort.direction}
-        onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id as IpoColumnId, {
-          firstDirection: firstIpoSortDirection,
-          resetTo: DEFAULT_IPO_SORT,
-        }))}
+        {...sortProps}
         onSortChange={(id, direction) => setSort({ columnId: id as IpoColumnId, direction })}
         renderCell={renderCell}
         selectedTextOverridesCellColor
