@@ -1,12 +1,6 @@
 import type {
-  CloudAltKpisParams,
-  CloudAltKpisPayload,
   CloudAltLocalNewsParams,
   CloudAltLocalNewsPayload,
-  CloudAltSignalsParams,
-  CloudAltSignalsPayload,
-  CloudAltStoresParams,
-  CloudAltStoresPayload,
 } from "./altdata";
 import type { JpxShortPositions } from "./jpx-short-positions";
 import type { SgxShortSales, KoreanShortPositions, KoreanVenue, MainlandLendingBalances, MainlandVenue, TaiwanShortBalances, TaiwanVenue } from "./exchange-short-balances";
@@ -37,8 +31,6 @@ import type {
   HkCbbcUnderlyingPayload,
 } from "./hk-cbbc";
 import type { AttentionPayload, AttentionWindow } from "./attention";
-import type { HiringBoard, HiringBuildingBoard, HiringBuildingFilter, HiringCompanyBuilding, HiringCompanyMoves, HiringCompanySignals, HiringMovesBoard, HiringMovesFilter, HiringPayload, HiringSignalGroup, HiringSignalsBoard, HiringSignalsFilter } from "./hiring";
-import type { AppAttentionFilter, AppAttentionPayload, AppRankPayload } from "./app-attention";
 import type { CatalystResponse, CatalystDetail, CatalystFilters, CatalystStatus, CatalystChanges } from "./catalysts";
 import type { KpisPayload, GuidancePayload, KpiQueryOptions } from "./company-kpis";
 import { companyDisclosurePath } from "./company-kpis";
@@ -51,14 +43,12 @@ import type {
   CloudExternalDisclosureDocumentRequest,
   CloudExternalDisclosureSummaryRequest,
 } from "./disclosures";
-import type { PowerBoard, PowerDetail, PowerFilter, PowerHistory } from "./power";
 import type { PerpBoardPayload, PerpEquitiesPayload, PerpEquityListing, PerpHistoryPayload, PerpRankingsPayload, PerpBoardQuery, PerpHistoryQuery,
   PerpMarketPayload, PerpLiquidationsPayload, PerpDepthPayload } from "./perps";
 import type { ExposureRequest, ExposurePayload, ExposureScenario } from "./exposure";
 import type { SupplyChainPayload, SupplyOptions, SupplyRead } from "./supply-chain";
 import { createReadCoalescer } from "./coalesce";
 import { supplyGraphQuery, type GraphOptions, type GraphPayload } from "./supply-chain-graph";
-import type { AwardDetailPayload, AwardFilter, AwardsPayload } from "./awards";
 import type { EarningsEvent } from "../types/data-provider";
 import type { MarketDividendsPayload, MarketHeatmapResult, MarketHeatmapUniverseId, MarketMoversPayload } from "./market-discovery";
 import type { BankFiguresPayload } from "./bank-figures";
@@ -77,7 +67,6 @@ import type { IpoCalendarParams, IpoCalendarPayload } from "./ipo";
 import type { TickerChanges } from "../types/ticker-changes";
 import type { SplitHistory } from "../types/financials";
 import type { IssuerListings } from "../types/issuer-listings";
-import type { OrganizationTickersResponse } from "./organization-tickers";
 import type { BitcoinNetworkPayload, CryptoMarketsPayload, DefiTvlPayload, StablecoinSupplyHistoryPayload, StablecoinSupplyPayload } from "./crypto-markets";
 import type { CryptoEtfFlowAsset, CryptoEtfFlowsPayload } from "./crypto-etf-flows";
 import type { CentralBankRatesPayload } from "./central-bank-rates";
@@ -92,12 +81,10 @@ import type { ShortVolumePayload, ShortVolumeScope } from "./short-volume";
 import type { FailsToDeliverPayload, OtcVolumePayload } from "./short-side-publications";
 import type { BeneficialOwnersPayload, CloudBeneficialOwnersParams } from "./beneficial-owners";
 import type { CloudInsiderSignalsParams, InsiderSignalsPayload } from "./insider-signals";
-import type { CloudSocialOutliersParams, SocialMentionDayPosts, SocialMentionsPayload, SocialMentionsRange, SocialOutliersPayload } from "./social-mentions";
 import type { FuturesContractTermsPayload, FuturesCurveAsOfPayload, FuturesCurvePayload } from "./futures-curve";
 import type { CotBoardPayload, CotContractPayload, CotFamily, CotClass, CotPositions } from "./cot";
 import type { DoeBoardPayload, DoePricesPayload } from "./doe";
 import type { JodiBoardPayload, PsdBoardPayload } from "./commodity-balances";
-import type { CarbonBoard, CarbonHistory, EuropePowerBoard, EuropePowerHistory, GasStorageBoard, GasStorageHistory, GasStorageSeasonal } from "./europe-energy";
 import type { GpuBoardPayload, GpuEventsPayload, GpuHistoryPayload, GpuHistoryQuery } from "./gpu";
 import type { CpiBoardPayload } from "./cpi";
 import type { TapeRange, TapeSnapshot } from "./tape";
@@ -122,7 +109,6 @@ import { normalizeSymbol, publicTickerKey } from "../utils/exchanges";
 import {
   cloudCdsHistoryPath,
   cloudCdsLevelsPath,
-  cloudCongressHousePath,
   cloudDebtMaturitiesPath,
   issuerPath,
   listingAbroad,
@@ -131,7 +117,6 @@ import {
   queryPath,
   type CloudCdsHistoryParams,
   type CloudCdsParams,
-  type CloudCongressHouseParams,
   type CloudEarningsCallsParams,
   type CloudFredSeriesParams,
   type CloudHistoryParams,
@@ -148,7 +133,6 @@ import type {
   CloudCdsHistoryResponse,
   CloudCdsLevelsResponse,
   CloudCdsResponse,
-  CloudCongressHousePayload,
   CloudEarningsCallListPayload,
   CloudEarningsCallAudioPayload,
   CloudEarningsTranscriptPayload,
@@ -1006,11 +990,6 @@ export class CloudDataApi {
     }), signalInit(options.signal));
   }
 
-  /** The listed company each organization name resolves to, if any: a trial's lead sponsors, a page at a time. */
-  getCloudOrganizationTickers(names: readonly string[], signal?: AbortSignal): Promise<OrganizationTickersResponse> {
-    return this.request<OrganizationTickersResponse>("/market/organization-tickers", { method: "POST", body: JSON.stringify({ names }), signal });
-  }
-
   async getCloudHistory(
     symbol: string,
     exchange: string,
@@ -1137,47 +1116,6 @@ export class CloudDataApi {
     return this.request<T>(`/cloud/credit-documents/${path}`);
   }
 
-  getCloudHiring(symbol?: string, query: { limit?: number; offset?: number } = {}, signal?: AbortSignal): Promise<HiringBoard | HiringPayload> {
-    return this.request(symbol ? `/cloud/hiring/${encodeURIComponent(symbol)}` : queryPath("/cloud/hiring", { limit: query.limit ?? 100, offset: query.offset ?? 0 }), { signal });
-  }
-
-  /** HIRE's moves: the board of the latest computed week, or one company's weeks. */
-  getCloudHiringMoves(symbol?: string, query: { limit?: number; offset?: number; signal?: HiringMovesFilter } = {}, signal?: AbortSignal): Promise<HiringMovesBoard | HiringCompanyMoves> {
-    return this.request(
-      symbol ? `/cloud/hiring/moves/${encodeURIComponent(symbol)}` : queryPath("/cloud/hiring/moves", { limit: query.limit ?? 100, offset: query.offset ?? 0, signal: query.signal ?? "moves" }),
-      { signal },
-    );
-  }
-
-  /** HIRE's Expansion or Anomalies board of the latest computed week. */
-  getCloudHiringSignals(group: HiringSignalGroup, query: { limit?: number; offset?: number; kind?: HiringSignalsFilter } = {}, signal?: AbortSignal): Promise<HiringSignalsBoard> {
-    return this.request(queryPath(`/cloud/hiring/signals/${group}`, { limit: query.limit ?? 100, offset: query.offset ?? 0, kind: query.kind ?? "all" }), { signal });
-  }
-
-  /** One company's expansion and anomaly signals, both groups. */
-  getCloudHiringCompanySignals(symbol: string, signal?: AbortSignal): Promise<HiringCompanySignals> {
-    return this.request(`/cloud/hiring/signals/company/${encodeURIComponent(symbol)}`, { signal });
-  }
-
-  /** HIRE's Building board: role-family and theme shifts of the latest computed week. */
-  getCloudHiringBuilding(query: { limit?: number; offset?: number; dimension?: HiringBuildingFilter } = {}, signal?: AbortSignal): Promise<HiringBuildingBoard> {
-    return this.request(queryPath("/cloud/hiring/building", { limit: query.limit ?? 100, offset: query.offset ?? 0, dimension: query.dimension ?? "all" }), { signal });
-  }
-
-  /** One company's mix by role family and theme, and its shifts. */
-  getCloudHiringCompanyBuilding(symbol: string, signal?: AbortSignal): Promise<HiringCompanyBuilding> {
-    return this.request(`/cloud/hiring/building/${encodeURIComponent(symbol)}`, { signal });
-  }
-
-  async getCloudAppRankHistory(store: "app-store" | "google-play", appId: string, query: AppAttentionFilter = {}, signal?: AbortSignal): Promise<AppRankPayload> {
-    return this.request<AppRankPayload>(queryPath(`/cloud/app-attention/app/${store}/${encodeURIComponent(appId)}`, query), { signal });
-  }
-
-  async getCloudAppAttention(query: AppAttentionFilter = {}, signal?: AbortSignal): Promise<AppAttentionPayload> {
-    const { symbol, ...filters } = query;
-    return this.request<AppAttentionPayload>(queryPath(`/cloud/app-attention/${symbol ? encodeURIComponent(symbol) : "board"}`, filters), { signal });
-  }
-
   async getCloudCatalysts(query: CatalystFilters = {}, signal?: AbortSignal): Promise<CatalystResponse> {
     const route = query.litigation && query.symbol ? `/cloud/catalysts/litigation/${encodeURIComponent(query.symbol)}` : "/cloud/catalysts";
     return this.request<CatalystResponse>(queryPath(route, query), { signal });
@@ -1233,14 +1171,6 @@ export class CloudDataApi {
     }));
   }
 
-  getCloudAwards(query: AwardFilter = {}, signal?: AbortSignal): Promise<AwardsPayload> {
-    return this.request<AwardsPayload>(queryPath("/cloud/awards", query), { signal });
-  }
-
-  getCloudAward(id: string, signal?: AbortSignal, revisionsCursor?: string): Promise<AwardDetailPayload> {
-    return this.request<AwardDetailPayload>(queryPath(`/cloud/awards/detail/${encodeURIComponent(id)}`, { revisionsCursor: revisionsCursor || undefined }), { signal });
-  }
-
   /** Many symbols' disclosures, each as getCloudSupplyChain reads it; an item that failed has the status its own read would have had. */
   async getCloudSupplyChains(symbols: string[], options: SupplyOptions = {}): Promise<{ items: Array<{ symbol: string; chain?: SupplyChainPayload; status?: number }> }> {
     return this.request(queryPath("/cloud/supply-chain/batch", {
@@ -1282,53 +1212,6 @@ export class CloudDataApi {
   async getCloudAttention(window: AttentionWindow = "now", symbol?: string): Promise<AttentionPayload> {
     const path = symbol ? `/cloud/attention/${encodeURIComponent(symbol)}` : "/cloud/attention";
     return this.request<AttentionPayload>(`${path}?window=${window}`);
-  }
-
-  async getCloudPowerBoard(query: PowerFilter = {}, signal?: AbortSignal): Promise<PowerBoard> {
-    return this.request<PowerBoard>(queryPath("/cloud/power/board", query), { signal });
-  }
-
-  async getCloudPowerHistory(query: PowerFilter = {}): Promise<PowerHistory> {
-    return this.request<PowerHistory>(queryPath("/cloud/power/history", query));
-  }
-
-  async getCloudPowerProject(id: string, query: Pick<PowerFilter, "offset" | "limit"> = {}, signal?: AbortSignal): Promise<PowerDetail> {
-    return this.request<PowerDetail>(queryPath(`/cloud/power/projects/${encodeURIComponent(id)}`, query), { signal });
-  }
-
-  /** European day-ahead power prices by country, latest day first per market. */
-  async getCloudEuropePower(): Promise<EuropePowerBoard> {
-    return this.request<EuropePowerBoard>("/cloud/europe-energy/power", timeoutInit(30_000));
-  }
-
-  /** One market's daily day-ahead prices from `from` (all of them without one), oldest first. */
-  async getCloudEuropePowerHistory(code: string, from?: string | null): Promise<EuropePowerHistory> {
-    return this.request<EuropePowerHistory>(queryPath(`/cloud/europe-energy/power/${encodeURIComponent(code)}/history`, { from: from || undefined }), timeoutInit(30_000));
-  }
-
-  /** The EU carbon allowance (EUA) auction price as of its latest auction day, with the latest auctions. */
-  async getCloudEuropeCarbon(): Promise<CarbonBoard> {
-    return this.request<CarbonBoard>("/cloud/europe-energy/carbon", timeoutInit(30_000));
-  }
-
-  /** The daily EUA auction price from `from` (every auction day since 2020 without one), oldest first. */
-  async getCloudEuropeCarbonHistory(from?: string | null): Promise<CarbonHistory> {
-    return this.request<CarbonHistory>(queryPath("/cloud/europe-energy/carbon/history", { from: from || undefined }), timeoutInit(30_000));
-  }
-
-  /** European gas storage: the EU aggregate and each member state as of its latest gas day. */
-  async getCloudEuropeGas(): Promise<GasStorageBoard> {
-    return this.request<GasStorageBoard>("/cloud/europe-energy/gas", timeoutInit(30_000));
-  }
-
-  /** One area's gas days from `from` (all kept without one), oldest first. */
-  async getCloudEuropeGasHistory(code: string, from?: string | null): Promise<GasStorageHistory> {
-    return this.request<GasStorageHistory>(queryPath(`/cloud/europe-energy/gas/${encodeURIComponent(code)}/history`, { from: from || undefined }), timeoutInit(30_000));
-  }
-
-  /** One area's latest year against last year and its five-year range, day by day. */
-  async getCloudEuropeGasSeasonal(code: string): Promise<GasStorageSeasonal> {
-    return this.request<GasStorageSeasonal>(`/cloud/europe-energy/gas/${encodeURIComponent(code)}/seasonal`, timeoutInit(30_000));
   }
 
   async getCloudGpuBoard(): Promise<GpuBoardPayload> {
@@ -1481,26 +1364,8 @@ export class CloudDataApi {
   getCloudFailsToDeliver(symbol: string): Promise<FailsToDeliverPayload> { return this.request(queryPath("/cloud/fails-to-deliver", { symbol }), timeoutInit(20_000)); }
   getCloudOtcVolume(symbol: string): Promise<OtcVolumePayload> { return this.request(queryPath("/cloud/otc-volume", { symbol }), timeoutInit(20_000)); }
   getCloudShortVolume(symbol: string, scope: ShortVolumeScope = "nms"): Promise<ShortVolumePayload> { return this.request(queryPath("/cloud/short-volume", { symbol, scope }), timeoutInit(20_000)); }
-  getCloudSocialMentions(symbol: string, range: SocialMentionsRange = "1y"): Promise<SocialMentionsPayload> { return this.request(queryPath("/cloud/social-mentions", { symbol, range }), timeoutInit(30_000)); }
-  getCloudAltStores(params: CloudAltStoresParams = {}, options?: { signal?: AbortSignal }): Promise<CloudAltStoresPayload> {
-    return this.request(queryPath("/cloud/altdata/stores", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
-  }
-  getCloudAltKpis(params: CloudAltKpisParams = {}, options?: { signal?: AbortSignal }): Promise<CloudAltKpisPayload> {
-    return this.request(queryPath("/cloud/altdata/kpis", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
-  }
   getCloudAltLocalNews(params: CloudAltLocalNewsParams = {}, options?: { signal?: AbortSignal }): Promise<CloudAltLocalNewsPayload> {
     return this.request(queryPath("/cloud/altdata/local-news", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
-  }
-  getCloudAltSignals(params: CloudAltSignalsParams = {}, options?: { signal?: AbortSignal }): Promise<CloudAltSignalsPayload> {
-    return this.request(queryPath("/cloud/altdata/signals", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
-  }
-  getCloudSocialMentionPosts(symbol: string, day: string): Promise<SocialMentionDayPosts> { return this.request(queryPath("/cloud/social-mentions/posts", { symbol, day }), timeoutInit(30_000)); }
-  /** The market's social outliers: tickers posted about most against their own 30-day median. */
-  getCloudSocialOutliers(params: CloudSocialOutliersParams = {}, options?: { signal?: AbortSignal }): Promise<SocialOutliersPayload> {
-    return this.request(
-      queryPath("/cloud/social-mentions/outliers", { window: params.window || undefined, minPosts: params.minPosts || undefined, cap: params.cap || undefined, limit: params.limit || undefined }),
-      { signal: options?.signal ?? AbortSignal.timeout(30_000) },
-    );
   }
   getCloudFuturesCurve(root: string): Promise<FuturesCurvePayload> { return this.request(`/cloud/futures/curve/${encodeURIComponent(root)}`, timeoutInit(60_000)); }
   /** What a futures symbol (GC=F, GCZ26, CL1) trades: its contract, terms and latest confirmed settlement. */
@@ -1526,9 +1391,6 @@ export class CloudDataApi {
   getCloudCdsLevels(): Promise<CloudCdsLevelsResponse> { return this.request(cloudCdsLevelsPath(), timeoutInit(30_000)); }
   getCloudCdxBoard(params: CloudCreditBoardParams = {}): Promise<CdxBoardPayload> { return this.request(queryPath("/cloud/credit/cdx", { days: params.days }), timeoutInit(30_000)); }
   getCloudSovrBoard(params: CloudCreditBoardParams = {}): Promise<SovrBoardPayload> { return this.request(queryPath("/cloud/credit/sovr", { days: params.days }), timeoutInit(30_000)); }
-  getCloudCongressHouse(params: CloudCongressHouseParams = {}, options?: { signal?: AbortSignal }): Promise<CloudCongressHousePayload> {
-    return this.request(cloudCongressHousePath(params), options);
-  }
   getCloudJobs(ticker: string, name?: string | null): Promise<CloudJobsResponse> {
     return this.request(queryPath(`/cloud/jobs/${encodeURIComponent(normalizeIssuerResearchTicker(ticker))}`, { name: name || undefined }));
   }

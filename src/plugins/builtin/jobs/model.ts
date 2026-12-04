@@ -9,9 +9,34 @@ import type {
 } from "../../../api-client/types";
 import { MISSING_VALUE, formatCompact, formatNumber } from "../../../utils/format";
 import { compareSortValues } from "../../../utils/sort-values";
-import { formatSalaryRange, postingTitle } from "../shared/job-posting";
 
-export { formatSalaryRange };
+/** "$120k–150k", "$45–52/h", "£60k"; empty when the posting has no pay. */
+export function formatSalaryRange(
+  min: number | null,
+  max: number | null,
+  currency: string | null,
+  period: string | null,
+): string {
+  if (min == null && max == null) return "";
+  const symbol = currency === "USD" ? "$" : currency === "EUR" ? "€" : currency === "GBP" ? "£" : currency ? `${currency} ` : "";
+  const fmt = (value: number) => (period === "hour" ? formatNumber(value, 0) : formatCompact(value));
+  const range = min != null && max != null && min !== max
+    ? `${symbol}${fmt(min)}–${fmt(max)}`
+    : `${symbol}${fmt((min ?? max)!)}`;
+  return period === "hour" ? `${range}/h` : period === "month" ? `${range}/mo` : range;
+}
+
+function isPlaceholderTitle(title: string | null | undefined, externalId?: string | null): boolean {
+  const text = title?.trim() ?? "";
+  if (!text) return true;
+  if (/^job\s+\S*\d\S*$/i.test(text) || /^[A-Z]{0,4}[-_]?\d{3,}$/i.test(text)) return true;
+  if (externalId && (text === externalId || text === `Job ${externalId}`)) return true;
+  return /%[0-9A-F]{2}/i.test(text);
+}
+
+function postingTitle(title: string | null | undefined, externalId?: string | null): string {
+  return isPlaceholderTitle(title, externalId) ? "Untitled role" : title!;
+}
 
 /**
  * Pure projections from the cloud payload to what the pane, the research tab

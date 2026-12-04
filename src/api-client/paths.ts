@@ -37,25 +37,6 @@ export type CloudCdsHistoryParams = {
   days?: number;
 };
 
-type CloudCongressChamber = "all" | "house" | "senate";
-
-export type CloudCongressHouseParams = {
-  /** Which feed to read; House when omitted. */
-  chamber?: CloudCongressChamber;
-  year?: number;
-  limit?: number;
-  offset?: number;
-  filingLimit?: number;
-  filingOffset?: number;
-  member?: string;
-  ticker?: string;
-  refresh?: boolean;
-  side?: "BUY" | "SELL" | "EXCHANGE" | "OTHER";
-  owner?: "self" | "spouse" | "joint" | "dependent" | "other";
-  assetType?: "stock" | "option" | "other";
-  minAmount?: number;
-};
-
 /** The listing an issuer lookup is for, so a listing abroad never reads a US namesake. */
 export type IssuerListingParams = {
   /** The listing's venue. Sent only for a venue outside the US, with `name`. */
@@ -174,23 +155,6 @@ export type CloudSecFilingParams = {
   primaryDocumentUrl?: string;
   filingUrl?: string;
 };
-
-export function cloudCongressHousePath(params: CloudCongressHouseParams = {}): string {
-  return queryPath(`/cloud/congress/${params.chamber ?? "house"}`, {
-    year: params.year,
-    limit: params.limit,
-    offset: params.offset,
-    filingLimit: params.filingLimit,
-    filingOffset: params.filingOffset,
-    member: params.member || undefined,
-    ticker: params.ticker || undefined,
-    side: params.side || undefined,
-    owner: params.owner || undefined,
-    assetType: params.assetType || undefined,
-    minAmount: params.minAmount,
-    refresh: params.refresh,
-  });
-}
 
 /** Issuer endpoints accept US ticker symbols, not the pane's listing key. */
 export function normalizeIssuerResearchTicker(ticker: string): string {

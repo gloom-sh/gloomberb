@@ -1,14 +1,11 @@
 import { creditDocumentsModule } from "./builtin/credit-documents";
 import { attentionModule } from "./builtin/attention";
-import { companyAttentionModule } from "./builtin/company-attention";
 import { catalystsModule } from "./builtin/catalysts";
 import { disclosuresModule } from "./builtin/disclosures";
 import { companyKpisModule } from "./builtin/company-kpis";
-import { powerModule } from "./builtin/power";
 import { perpsModule } from "./builtin/perps";
 import { exposureModule } from "./builtin/exposure";
 import { supplyChainModule } from "./builtin/supply-chain";
-import { awardsModule } from "./builtin/awards";
 import { debtMaturitiesModule } from "./builtin/debt-maturities";
 import { fixedIncomeModule } from "./builtin/fixed-income";
 import { primaryDealersModule } from "./builtin/primary-dealers";
@@ -18,9 +15,6 @@ import { revenueBreakdownModule } from "./builtin/revenue-breakdown";
 import { mnaModule } from "./builtin/mna";
 import { cryptoBoardModule } from "./builtin/crypto-board";
 import { cryptoEtfFlowsModule } from "./builtin/crypto-etf-flows";
-import { socialMentionsModule } from "./builtin/social-mentions";
-import { storeFootprintsModule } from "./builtin/store-footprints";
-import { altKpisModule } from "./builtin/alt-kpis";
 import { timeSalesModule } from "./builtin/time-sales";
 import { estimateRevisionsModule } from "./builtin/estimate-revisions";
 import type { GloomPlugin } from "../types/plugin";
@@ -39,9 +33,7 @@ import { marketHaltsPlugin } from "./builtin/market-halts";
 import { fearGreedPlugin } from "./builtin/fear-greed";
 import { membersPlugin } from "./builtin/members";
 import { ipoCalendarPlugin } from "./builtin/ipo-calendar";
-import { clinicalTrialsPlugin } from "./builtin/clinical-trials";
 import { commentLettersPlugin } from "./builtin/comment-letters";
-import { openFdaPlugin } from "./builtin/openfda";
 import { gloomberbCloudPlugin } from "./builtin/cloud";
 import { browserChatSettings } from "../renderers/browser/notifications";
 import { changelogModule } from "./builtin/changelog";
@@ -204,16 +196,11 @@ const browserCryptoPlugin = composeBuiltinPlugin({
 const browserAltDataPlugin = composeBuiltinPlugin({
   ...altDataPluginMeta,
   modules: [
-    ...[attentionModule, gpuModule, powerModule].map((module) => ({ module, stateId: "market-overview" })),
+    ...[attentionModule, gpuModule].map((module) => ({ module, stateId: "market-overview" })),
     supplyChainModule,
     exposureModule,
-    awardsModule,
-    companyAttentionModule,
     // Hiring data is a Gloom Cloud Pro dataset.
     jobsModule,
-    socialMentionsModule,
-    storeFootprintsModule,
-    altKpisModule,
   ],
 });
 
@@ -302,9 +289,7 @@ export const browserBuiltinPlugins: readonly GloomPlugin[] = [
   fearGreedPlugin,
   membersPlugin,
   ipoCalendarPlugin,
-  clinicalTrialsPlugin,
   commentLettersPlugin,
-  openFdaPlugin,
   browserRatesMacroPlugin,
   browserCreditPlugin,
   browserEarningsPlugin,

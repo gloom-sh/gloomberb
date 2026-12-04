@@ -1,7 +1,6 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { ownershipPluginMeta } from "../builtin-plugin-meta";
 import { buybacksModule } from "../buybacks";
-import { congressResearchModule } from "../congress-trades";
 import { dilutionModule } from "../dilution";
 import { holdersModule } from "../holders";
 import { insiderModule } from "../insider";
@@ -12,7 +11,7 @@ import { thirteenFModule } from "../thirteenf";
 /** The web app's Ownership & Insiders plugin. */
 export const browserOwnershipPlugin = composeBuiltinPlugin({
   ...ownershipPluginMeta,
-  description: "Holders, 13F funds, insider trades, Hong Kong buybacks, short interest and volume, and congressional trades.",
+  description: "Holders, 13F funds, insider trades, Hong Kong buybacks, short interest and volume.",
   // The public 13F fallback goes through the same host proxy as other plugins.
   hosts: ["forms13f.com"],
   modules: [
@@ -25,7 +24,5 @@ export const browserOwnershipPlugin = composeBuiltinPlugin({
     // Daily volume shares open this pane.
     shortInterestModule,
     shortVolumeModule,
-    // The Congress research tab; the CG pane is Gloom Cloud's.
-    congressResearchModule,
   ],
 });

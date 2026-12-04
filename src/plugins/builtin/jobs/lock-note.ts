@@ -1,22 +1,25 @@
 import type { PaneLock } from "../../../types/plugin";
-import type { HiringPayload } from "../../../api-client/hiring";
-import { fetchAttention } from "../company-attention/client";
 import { proLockNote, type FreeRoute, type ProLock } from "../shared/pro-lock-note";
 
-/** HIRE's preview, for a company whose careers system it reads: Coffee Holding (JVA) is mapped but uncovered. */
+interface HiringPreviewCheck {
+  evidence?: unknown[];
+  series?: unknown[];
+  functions?: unknown[];
+}
+
+/** HIRE's preview, for a company whose careers system it reads. */
 const HIRE_ROUTE: FreeRoute = {
   text: (ticker, company) => `gloom fn HIRE ${ticker} previews ${company}'s hiring with its latest roles, without the full history.`,
   wall: () => "HIRE previews hiring with the latest roles",
   answers: async (symbol, context) => {
-    const data = await fetchAttention("hiring", symbol, { limit: 1 }, context.apiClient, context.signal) as HiringPayload;
-    return data.evidence.length + data.series.length + data.functions.length > 0;
+    const data = await context.apiClient.requestJson<HiringPreviewCheck>(
+      `/cloud/hiring/${encodeURIComponent(symbol)}`,
+      context.signal ? { signal: context.signal } : undefined,
+    );
+    return (data.evidence?.length ?? 0) + (data.series?.length ?? 0) + (data.functions?.length ?? 0) > 0;
   },
 };
 
-/**
- * JOBS is Pro whole. HIRE reads the same careers systems and needs no
- * account: a company's latest roles, without the full history.
- */
 export const JOBS_LOCK: ProLock = {
   token: "JOBS",
   argument: "optional",

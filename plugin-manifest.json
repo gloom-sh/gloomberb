@@ -25,8 +25,8 @@
     {
       "id": "alt-data",
       "name": "Supply Chain & Alt Data",
-      "description": "Supply chains and exposure, government awards, hiring, apps and job postings, social mentions, store footprints, operational KPIs, GPU prices, and power queues.",
-      "tagline": "Supply chains, hiring, apps, GPUs and power.",
+      "description": "Supply chains and exposure, job postings, and GPU prices.",
+      "tagline": "Supply chains, exposure, jobs and GPUs.",
       "categories": [
         "research",
         "data"
@@ -40,18 +40,11 @@
       ],
       "contributes": {
         "panes": [
-          "alt-kpis",
-          "apps",
           "attention",
           "attention-trending",
-          "awards",
           "exposure",
           "gpu",
-          "hiring",
           "jobs",
-          "power",
-          "social-mentions",
-          "store-footprints",
           "supply-chain"
         ],
         "capabilities": [],
@@ -62,17 +55,6 @@
             "name": "GPU Rental Prices",
             "description": "Pro GPU rental list prices, provider-declared spot and marketplace asks, with sourced price history and related equities. Free preview available.",
             "access": "preview"
-          },
-          {
-            "code": "POWER",
-            "name": "Power & Grid",
-            "description": "Pro: interconnection queues, historical MW and outcomes, datacenter loads, utility exposure and generation capacity, with primary evidence.",
-            "access": "preview"
-          },
-          {
-            "code": "EPWR",
-            "name": "EU Power, Carbon & Gas",
-            "description": "Day-ahead power prices for 32 European markets in EUR/MWh, the EU carbon allowance (EUA) auction price in EUR/tCO2, and European gas storage: % full, TWh and daily injection and withdrawal for the EU and each member state against a year ago and the five-year range."
           },
           {
             "code": "SPLC",
@@ -87,43 +69,10 @@
             "access": "preview"
           },
           {
-            "code": "AWARDS",
-            "name": "Government Awards",
-            "description": "Pro: government awards, company history, agency concentration and revenue exposure with source evidence.",
-            "access": "preview"
-          },
-          {
-            "code": "HIRE",
-            "name": "Hiring Momentum",
-            "description": "Pro hiring momentum: observed weekly open roles, additions, removals, role and location mix, peer comparisons, hiring moves against each company's own weeks and peers, first roles in a new country or city, place and role-family spikes, and primary posting evidence.",
-            "access": "preview"
-          },
-          {
-            "code": "APPS",
-            "name": "App Attention",
-            "description": "Pro app attention: public global app ranks, rank velocity, rating drift, company ownership and source evidence.",
-            "access": "preview"
-          },
-          {
             "code": "JOBS",
             "name": "Hiring",
             "description": "Pro hiring read from the company's own careers system: open roles over time, by function and location, new roles, pay ranges. Alone, every covered company ranked.",
             "access": "pro"
-          },
-          {
-            "code": "BUZZ",
-            "name": "Social Mentions",
-            "description": "Daily posts on X naming the ticker's cashtag, the day's top posts and their stance; alone, the tickers whose posts jump above their own median."
-          },
-          {
-            "code": "STORES",
-            "name": "Store Footprints",
-            "description": "Physical retail and restaurant store counts, 30-day openings and closures, ratings, and branch directories."
-          },
-          {
-            "code": "AKPI",
-            "name": "Operational KPIs & SSS",
-            "description": "High-frequency operational KPIs, monthly same-store sales, unit deliveries, and sector demand series."
           }
         ]
       },
@@ -235,39 +184,6 @@
       "highlights": [
         "BR",
         "ORD"
-      ]
-    },
-    {
-      "id": "clinical-trials",
-      "name": "Clinical Trials",
-      "description": "Track clinical trials from ClinicalTrials.gov. Search by condition, drug, or sponsor with phase and status.",
-      "tagline": "Clinical trials by drug, condition, sponsor.",
-      "categories": [
-        "research"
-      ],
-      "toggleable": true,
-      "targets": [
-        "cli",
-        "tui",
-        "desktop",
-        "web"
-      ],
-      "contributes": {
-        "panes": [
-          "trials"
-        ],
-        "capabilities": [],
-        "broker": false,
-        "shortcuts": [
-          {
-            "code": "TRIAL",
-            "name": "Clinical Trials",
-            "description": "Search ClinicalTrials.gov studies by condition, drug, or sponsor. Filter by status, phase and sponsor class; listed sponsors show their ticker."
-          }
-        ]
-      },
-      "highlights": [
-        "TRIAL"
       ]
     },
     {
@@ -855,7 +771,6 @@
           "account-management",
           "askg",
           "chat",
-          "congress-trades",
           "team",
           "thesis-board",
           "unread-inbox"
@@ -887,11 +802,6 @@
             "code": "ASKG",
             "name": "Ask Gloom",
             "description": "Ask a question about your panes and watch the tools Gloom runs"
-          },
-          {
-            "code": "CG",
-            "name": "Congress Trades",
-            "description": "Track newly disclosed House and Senate periodic transaction reports."
           }
         ]
       },
@@ -1119,39 +1029,6 @@
       }
     },
     {
-      "id": "openfda",
-      "name": "FDA Reports and Recalls",
-      "description": "FDA adverse event reports for drugs and devices, and drug recalls, from openFDA. Search by drug, device, or firm name.",
-      "tagline": "FDA adverse events and drug recalls.",
-      "categories": [
-        "research"
-      ],
-      "toggleable": true,
-      "targets": [
-        "cli",
-        "tui",
-        "desktop",
-        "web"
-      ],
-      "contributes": {
-        "panes": [
-          "adverse-events"
-        ],
-        "capabilities": [],
-        "broker": false,
-        "shortcuts": [
-          {
-            "code": "FDA",
-            "name": "FDA Reports",
-            "description": "Drug and device adverse event reports and drug recalls, by drug, device, or firm name."
-          }
-        ]
-      },
-      "highlights": [
-        "FDA"
-      ]
-    },
-    {
       "id": "options-volatility",
       "name": "Options & Volatility",
       "description": "Option chains and positioning, a pricing calculator, scenarios, the volatility surface, and realized and implied volatility history.",
@@ -1258,7 +1135,7 @@
     {
       "id": "ownership",
       "name": "Ownership & Insiders",
-      "description": "Holders, 13F funds, insider trades, Hong Kong buybacks, short interest and volume, and congressional trades.",
+      "description": "Holders, 13F funds, insider trades, Hong Kong buybacks, short interest and volume.",
       "tagline": "Holders, 13F funds, insiders, short interest.",
       "categories": [
         "research"
@@ -1871,12 +1748,24 @@
   ],
   "extracted": [
     {
+      "id": "alt-data-feeds",
+      "repo": "gloom-sh/gloom-alt-data"
+    },
+    {
+      "id": "bio",
+      "repo": "gloom-sh/gloom-bio"
+    },
+    {
       "id": "buildout",
       "repo": "gloom-sh/gloom-buildout"
     },
     {
       "id": "byok-ai",
       "repo": "gloom-sh/gloom-byok-ai"
+    },
+    {
+      "id": "gov",
+      "repo": "gloom-sh/gloom-gov"
     },
     {
       "id": "ibkr",
@@ -1889,6 +1778,10 @@
     {
       "id": "polls",
       "repo": "gloom-sh/gloom-polls"
+    },
+    {
+      "id": "power",
+      "repo": "gloom-sh/gloom-power"
     },
     {
       "id": "prediction-markets",

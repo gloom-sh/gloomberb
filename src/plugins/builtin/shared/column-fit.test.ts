@@ -8,7 +8,6 @@ import { createTestQuote } from "../../../test-support/data-provider";
 import { catalystColumns } from "../catalysts/model";
 import { letterColumns as secLetterColumns } from "../comment-letters/pane";
 import { companyColumns, fitCompanyColumns } from "../company-kpis/model";
-import { buildMemberColumns, buildMemberTradeColumns, buildTradeColumns } from "../congress-trades/model";
 import { covenantColumns } from "../credit-documents/model";
 import { buildDefiColumns } from "../crypto-board/defi";
 import { buildCryptoColumns } from "../crypto-board/model";
@@ -18,7 +17,6 @@ import { DEFAULT_SCREEN } from "../equity-screener/model";
 import { resultColumns } from "../equity-screener/pane";
 import { buildIpoColumns } from "../ipo-calendar/model";
 import { changeColumns, memberColumns, stockFundColumns } from "../members/model";
-import { recordColumns } from "../openfda/model";
 import { fitPutColumns } from "../options-scenario/csp-screen-pane";
 import { depthColumns, liquidationColumns, printColumns } from "../perps/cascade";
 import { boardColumns, compareColumns, rankingColumns } from "../perps/model";
@@ -30,7 +28,6 @@ import { buildHkColumns } from "../treasury-auctions/hk";
 import { buildAuctionColumns } from "../treasury-auctions/model";
 import { fitBoardColumns as volatilityColumns } from "../volatility/pane";
 import { fitTickerColumn, TICKER_COLUMN_MAX, tickerCells } from "./column-fit";
-import { withoutQuietColumns } from "./research-cells";
 
 type Column = TableWidthColumn & { id: string };
 const widths = (columns: readonly Column[]) => Object.fromEntries(columns.map((column) => [column.id, column.width]));
@@ -54,10 +51,6 @@ const portfolioRows = [{ cell: (column: DataTableColumn) => column.id === "pe" |
 const fittedTables: [string, (width: number) => readonly DataTableColumn[]][] = [
   ["Catalysts", (width) => catalystColumns(width, false, false)],
   ["Company KPIs", (width) => fitCompanyColumns(companyColumns(true, false, true), width, true)],
-  ["Congress trades", (width) => buildTradeColumns(width, false)],
-  ["Congress trades for one ticker", (width) => buildTradeColumns(width, true)],
-  ["Congress member trades", buildMemberTradeColumns],
-  ["Congress members", buildMemberColumns],
   ["Credit documents", covenantColumns],
   ["Crypto board", buildCryptoColumns],
   ["DeFi board", (width) => buildDefiColumns(width, "chain")],
@@ -69,9 +62,6 @@ const fittedTables: [string, (width: number) => readonly DataTableColumn[]][] = 
   ["Fund changes", changeColumns],
   ["IPO calendar", buildIpoColumns],
   ["Options screener", fitPutColumns],
-  ["OpenFDA drug events", (width) => recordColumns("drug", width)],
-  ["OpenFDA device events", (width) => recordColumns("device", width)],
-  ["OpenFDA recalls", (width) => recordColumns("recall", width)],
   ["Perps board", boardColumns],
   ["Perps compare", compareColumns],
   ["Perps ranking", rankingColumns],
@@ -116,13 +106,6 @@ describe("CSV from pane-fitted tables", () => {
     const wide = csv(fitPortfolioColumns(settled, 320));
     expect(wide).toBe(`\uFEFFTicker,Cost,Market cap,Value,${headers.join(",")}\n${[...saved, ...identity].join(",")}`);
     expect(csv(fitPortfolioColumns(pending, 32))).toBe(wide);
-  });
-
-  test("OpenFDA retains width-hidden columns without restoring an empty labeler column", () => {
-    const fit = (width: number) => withoutQuietColumns(recordColumns("drug", width), [null], () => "—", { labeler: ["—"] });
-    const csv = (width: number) => createDataTableCsv({ columns: fit(width), items: [1], renderCell: (_, column) => ({ text: column.id }) });
-    expect(csv(32)).toBe(csv(320));
-    expect(csv(32)).not.toContain("labeler");
   });
 });
 

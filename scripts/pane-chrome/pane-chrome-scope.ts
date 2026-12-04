@@ -26,7 +26,6 @@ const NON_CHAT_PATTERNS: readonly RegExp[] = [
   /^src\/shares\//,
   /^src\/plugins\/builtin\/chart-composer\//,
   /^src\/plugins\/builtin\/news\//,
-  /^src\/plugins\/builtin\/clinical-trials\//,
   /^src\/plugins\/builtin\/changelog\//,
   /^src\/plugins\/builtin\/ticker-detail\//,
   /^src\/plugins\/builtin\/shared\/series-list-detail\.tsx$/,

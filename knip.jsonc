@@ -54,8 +54,12 @@
     // electrobun ships TypeScript source that imports three, which has no types of its own.
     "@types/three",
     // Loaded by package name through WEB_BUNDLED_PLUGIN_PACKAGES in src/plugins/web-bundled.ts.
+    "gloom-alt-data",
+    "gloom-bio",
+    "gloom-gov",
     "gloom-map",
     "gloom-polls",
+    "gloom-power",
     "gloom-prediction-markets"
   ]
 }

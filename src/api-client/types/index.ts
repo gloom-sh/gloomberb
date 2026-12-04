@@ -3,7 +3,6 @@ export type * from "./assist";
 export type * from "./auth";
 export type * from "./billing";
 export type * from "./chat";
-export type * from "./congress";
 export type * from "./credit";
 export type * from "./econ";
 export type * from "./equity-diagnostic";

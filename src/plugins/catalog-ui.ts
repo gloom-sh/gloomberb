@@ -11,9 +11,7 @@ import { marketHaltsPlugin } from "./builtin/market-halts";
 import { fearGreedPlugin } from "./builtin/fear-greed";
 import { membersPlugin } from "./builtin/members";
 import { ipoCalendarPlugin } from "./builtin/ipo-calendar";
-import { clinicalTrialsPlugin } from "./builtin/clinical-trials";
 import { commentLettersPlugin } from "./builtin/comment-letters";
-import { openFdaPlugin } from "./builtin/openfda";
 import { altDataPlugin } from "./builtin/composite/alt-data";
 import { applicationPlugin } from "./builtin/composite/application";
 import { brokerPlugin } from "./builtin/composite/broker";
@@ -54,9 +52,7 @@ export const uiBuiltinPlugins: GloomPlugin[] = [
   fearGreedPlugin,
   membersPlugin,
   ipoCalendarPlugin,
-  clinicalTrialsPlugin,
   commentLettersPlugin,
-  openFdaPlugin,
   ratesMacroPlugin,
   creditPlugin,
   earningsPlugin,
