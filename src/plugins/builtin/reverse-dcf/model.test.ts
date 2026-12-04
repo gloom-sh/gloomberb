@@ -5,8 +5,8 @@ import type { FinancialStatement, TickerFinancials } from "../../../types/financ
 import { matchExchangeResults, type ExchangeResults } from "../../../utils/exchange-results";
 import { todaysRatioPricing } from "../ticker-detail/financials/ratios";
 import { createValuationCurrencyContext } from "../../../time-series/valuation-currency";
-import { DEFAULT_FCF_MARGIN, dcfValue, describeFcfMargin, FORECAST_YEARS, missingInputsNote, pastGrowthBasis, projectReverseDcf, solveImpliedGrowth,
-  ttmBaseNote } from "./model";
+import { DEFAULT_FCF_MARGIN, dcfValue, describeFcfMargin, DISCOUNT_RATES, FORECAST_YEARS, missingInputsNote, parseDiscountRatePercent, pastGrowthBasis,
+  projectReverseDcf, sensitivityRates, solveImpliedGrowth, ttmBaseNote } from "./model";
 
 const financials = (fundamentals: TickerFinancials["fundamentals"], annual: Partial<FinancialStatement>[] = []): TickerFinancials =>
   ({ fundamentals, annualStatements: annual as FinancialStatement[], quarterlyStatements: [], priceHistory: [] });
@@ -37,9 +37,44 @@ describe("reverse DCF", () => {
 
     expect(projectReverseDcf(financials(fundamentals, [{ date: "2021-12-31", freeCashFlow: -50 }, { date: "2025-12-31", freeCashFlow: 100 }]),
       { symbol: "X", discountRate: 0.09 }).pastGrowth).toBeNull();
+    // A loss-making first year starts the span at the oldest positive one (Sea's FY2022 of -2.03B: FY2023-FY2025).
+    expect(projectReverseDcf(financials(fundamentals, [{ date: "2022-12-31", freeCashFlow: -20 }, { date: "2023-12-31", freeCashFlow: 25 },
+      { date: "2024-12-31", freeCashFlow: 60 }, { date: "2025-12-31", freeCashFlow: 100 }]), { symbol: "X", discountRate: 0.09 }).pastGrowth)
+      .toMatchObject({ years: 2, rate: 1 });
     expect(projectReverseDcf(financials({ ...fundamentals, financialCurrency: "TWD" }), { symbol: "X", discountRate: 0.09 }).error)
       .toBe("Cash flows are in TWD and the market value in USD.");
     expect(projectReverseDcf(financials({ ...fundamentals, freeCashFlow: -1 }), { symbol: "X", discountRate: 0.09 }).implied).toBeNull();
+  });
+
+  test("prices a quarterly reporter whose trailing block has no FCF from its four filed quarters, named by the last, at their own margin", () => {
+    // NVDA on 4 Dec 2026: Q3 FY27's income was in before its cash flow, so the served trailing block had no FCF.
+    const dates = ["2025-10-26", "2026-01-25", "2026-04-26", "2026-07-26"];
+    const flows = [22.1, 34.9, 26.2, 43.81];
+    const revenue = [57.006, 68.127, 81.615, 96.221];
+    const quarters = dates.map((date, index) => ({ date, currency: "USD", freeCashFlow: flows[index]! * 1e9, totalRevenue: revenue[index]! * 1e9 }));
+    const data: TickerFinancials = { ...financials({ enterpriseValue: 3.57e12, revenue: 380e9, financialCurrency: "USD", marketCapCurrency: "USD" },
+      [{ date: "2026-01-25", currency: "USD", freeCashFlow: 96.68e9 }]),
+      quarterlyStatements: [...quarters, { date: "2026-10-26", currency: "USD", totalRevenue: 120e9 }] as FinancialStatement[] };
+    const model = projectReverseDcf(data, { symbol: "NVDA", discountRate: 0.09 });
+    expect(model.freeCashFlow).toBeCloseTo(127.01e9, 0);
+    expect(model).toMatchObject({ error: null, missing: [], freeCashFlowBasis: { kind: "trailing", label: "TTM Q2 FY27", through: "2026-07-26",
+      note: "Free cash flow TTM Q2 FY27 is 127.01B USD: the four filed quarters to 2026-07-26, as FA's TTM column sums them." } });
+    expect(model.implied).toEqual(solveImpliedGrowth(3.57e12, model.freeCashFlow!, 0.09, 0.025));
+    // Over the same four quarters' revenue (303B), not the trailing block's newer 380B.
+    expect(model.fcfMargin).toBeCloseTo(127.01 / 302.969, 6);
+    // Quarters ending more than a quarter before the latest stand for no trailing year: the input stays missing.
+    const stale = projectReverseDcf({ ...data, quarterlyStatements: [...data.quarterlyStatements, { date: "2027-01-31", currency: "USD" }] as FinancialStatement[] },
+      { symbol: "NVDA", discountRate: 0.09 });
+    expect(stale).toMatchObject({ freeCashFlow: null, implied: null });
+  });
+
+  test("takes a discount rate in half steps from 7% to 12%, typed with a point or a comma, and gives a half step its own row", () => {
+    expect(["8.5", "8,5", " 9 ", "12", "7.0"].map((value) => parseDiscountRatePercent(value))).toEqual([8.5, 8.5, 9, 12, 7]);
+    for (const value of ["8.25", "13", "6.5", "nine", ""]) {
+      expect(() => parseDiscountRatePercent(value)).toThrow(`--discount-rate takes a percent from 7 to 12 in half steps, such as 8.5 or 8,5; got "${value.trim()}".`);
+    }
+    expect(sensitivityRates(0.085)).toEqual([0.07, 0.08, 0.085, 0.09, 0.1, 0.11, 0.12]);
+    expect(sensitivityRates(0.09)).toEqual(DISCOUNT_RATES);
   });
 
   test("reads the EV valuation shows: at the regular close, market cap + debt - cash in place of a provider EV off it, unavailable when withdrawn", () => {
@@ -329,13 +364,17 @@ describe("the periods behind the past growth and the trailing base", () => {
     expect(off.pastGrowth?.period).toBe("2021-03-31 to 2025-12-31");
   });
 
-  test("says the trailing base differs when it is more than 1.5 times the latest fiscal year's, and not at or under it", () => {
+  test("says the trailing base differs when it is more than 1.5 times the latest fiscal year's or under two thirds of it, and not between", () => {
     const flows = years(110, 90, 80, 60, 53);
     expect(model(143, flows).fiscalYearFcf).toEqual({ value: 53, label: "FY2025" });
     expect(ttmBaseNote(model(143, flows))).toBe("The TTM base differs from FY2025: TTM FCF is 2.7x that year's 53 USD.");
     // 1.5 times is not more than 1.5 times.
     expect(ttmBaseNote(model(79.5, flows))).toBeNull();
     expect(ttmBaseNote(model(80, flows))).toBe("The TTM base differs from FY2025: TTM FCF is 1.5x that year's 53 USD.");
+    // GOOG on 4 Dec 2026: a year of capex left TTM FCF at 19.75B against FY2025's 73.27B, inflating the growth priced in.
+    expect(ttmBaseNote(model(19.75, years(110, 90, 80, 60, 73.27)))).toBe("The TTM base differs from FY2025: TTM FCF is 0.27x that year's 73.27 USD.");
+    expect(ttmBaseNote(model(36, flows))).toBeNull();
+    expect(ttmBaseNote(model(35, flows))).toBe("The TTM base differs from FY2025: TTM FCF is 0.66x that year's 53 USD.");
     // A year with no positive cash flow is no base to compare, and a model with no growth to say has no note.
     expect(ttmBaseNote(model(143, years(110, 90, 80, 60, -5)))).toBeNull();
     expect(ttmBaseNote(model(143, []))).toBeNull();

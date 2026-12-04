@@ -262,6 +262,7 @@ function ArtifactTableCard({
         rows={gridRows}
         width={gridWidth}
         role="askg-artifact-table-grid"
+        header
       />
       {table.rows.length > COLLAPSED_TABLE_ROWS ? (
         <Box flexDirection="row" paddingTop={0}>

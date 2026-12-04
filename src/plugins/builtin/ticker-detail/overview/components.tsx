@@ -541,5 +541,5 @@ export function PositionTable({ rows, width }: { rows: PositionTableRow[]; width
     color: column.color?.(row) ?? (column.key === "account" ? colors.textBright : colors.text),
   })));
 
-  return <ColumnGrid columns={gridColumns} rows={[header, ...body]} width={width} role="position-table" />;
+  return <ColumnGrid columns={gridColumns} rows={[header, ...body]} width={width} role="position-table" header />;
 }

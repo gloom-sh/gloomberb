@@ -2,7 +2,7 @@ import { apiClient } from "../../../api-client";
 import { isAccessDenied } from "../../../api-client/errors";
 import type { CloudMarketResponse, CloudPricePointPayload } from "../../../api-client/types";
 import { createPluginCache } from "../../../data/plugin-cache";
-import { formatNumber } from "../../../utils/format";
+import { formatNumber, signedFixed } from "../../../utils/format";
 import { loadCloudResource } from "../shared/cloud-resource";
 import type { DatedReturn } from "../../../portfolio/return-metrics";
 import { regressReturns } from "./risk-math";
@@ -292,7 +292,7 @@ export function episodeWindowText(episode: RiskEpisode): string {
   return `${day(episode.start)}${episode.start.slice(0, 4) === episode.end.slice(0, 4) ? "" : ` ${episode.start.slice(0, 4)}`} to ${day(episode.end)} ${episode.end.slice(0, 4)}`;
 }
 
-const signedPercent = (value: number) => `${value > 0 ? "+" : ""}${(value * 100).toFixed(1)}%`;
+const signedPercent = (value: number) => `${signedFixed(value * 100, 1)}%`;
 const shareText = (share: number) => (share < 0.001 ? "under 0.1%" : `${formatNumber(share * 100, share < 0.1 ? 1 : 0)}%`);
 /** A share in whole percent, for a row label: "22%", "<1%". */
 const wholeShareText = (share: number) => (share < 0.005 ? "<1%" : `${Math.round(share * 100)}%`);

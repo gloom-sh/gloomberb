@@ -11,6 +11,18 @@ import {
   type ChannelRuntimeState,
 } from "./state";
 
+/**
+ * Why a typed channel cannot be opened, with the ones that can: `Unknown chat channel "#general". Channels: #everyone,
+ * #help.` Signed out (or unverified), it says chat needs a free sign-in, and that DMs and team channels come with it.
+ */
+function unknownChatChannelMessage(channelId: string, channels: readonly Pick<ChatChannel, "id" | "kind">[], signedIn: boolean): string {
+  // DMs and groups are named by their people, not by an id anyone types; team channels by the team.
+  const named = channels.filter((channel) => (channel.kind ?? "public") === "public" || channel.kind === "team").map((channel) => `#${channel.id}`);
+  const list = named.length ? ` Channels: ${named.join(", ")}.` : " No channel list could be read.";
+  const access = signedIn ? "" : " Reading and posting in chat needs a free Gloom sign-in: open the app (gloom) and log in or sign up from the command bar (Ctrl+P, Log In or Sign Up); DMs and team channels appear after it.";
+  return `Unknown chat channel "#${channelId}".${list}${access}`;
+}
+
 interface ChatControllerChannelsOptions {
   canLoadPrivateState: () => boolean;
   ensureChannelState: (channelId: string) => ChannelRuntimeState;
@@ -156,7 +168,7 @@ export class ChatControllerChannels {
     if (this.isKnownChannelId(normalizedChannelId)) {
       return normalizedChannelId;
     }
-    throw new Error(`Unknown chat channel "#${normalizedChannelId}".`);
+    throw new Error(unknownChatChannelMessage(normalizedChannelId, this.channels, this.options.canLoadPrivateState()));
   }
 
   async resolvePreferredChannelId(channelId: string | null | undefined): Promise<string> {

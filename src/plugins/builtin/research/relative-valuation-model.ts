@@ -5,7 +5,7 @@ import {
   enterpriseValueNotMeaningful, enterpriseValueReconciliationNote, enterpriseValueWithdrawn, fundamentalsCurrency,
   financialEnterpriseValue, reportedEnterpriseToRevenue, reportedEnterpriseValue, withFinancialEnterpriseValue,
 } from "../../../utils/fundamentals";
-import { sourceStatements } from "../../../time-series/fundamentals/source-statements";
+import { filedTrailingFreeCashFlow } from "../../../time-series/filed-trailing-free-cash-flow";
 import { extendedPrintTime, getExtendedSessionDisplay, getQuoteSessionFields, quoteHeadlineTime } from "../../../market-data/market/status";
 import { atRegularSessionPrice, movePriceDerivedFigures, regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
 import { fiscalPeriodLabel, fiscalYearEndMonth } from "../../../utils/fiscal-period";
@@ -60,23 +60,6 @@ function fcfYieldGap(freeCashFlow: { value: number; currency: string | undefined
   return NOT_REPORTED;
 }
 
-/** How far before the latest quarter a trailing free cash flow may end and still stand for today's. */
-const FILED_FCF_MAX_LAG_DAYS = 100;
-
-/**
- * The trailing twelve months of free cash flow the filed quarters sum, for a
- * row whose served block has none (Tokyo's trading houses on 9 Nov 2026): the
- * newest four quarters that all carry it, in the statements' currency, ending
- * no more than a quarter before the latest one (a quarter reported with its
- * income ahead of its cash flow). Null otherwise.
- */
-function filedTrailingFreeCashFlow(financials: TickerFinancials): { value: number; currency: string | undefined; through: string } | null {
-  const trailing = sourceStatements(financials, "ttm").statements;
-  const latest = financials.quarterlyStatements.map((row) => Date.parse(row.date)).filter(Number.isFinite).reduce((max, time) => Math.max(max, time), -Infinity);
-  const statement = trailing.findLast((row) => finiteNumber(row.freeCashFlow));
-  if (!statement || !Number.isFinite(latest) || latest - Date.parse(statement.date) > FILED_FCF_MAX_LAG_DAYS * 86_400_000) return null;
-  return { value: statement.freeCashFlow!, currency: statement.currency ?? financials.financialCurrency, through: statement.date.slice(0, 10) };
-}
 export const RELATIVE_VALUATION_STALE_FUNDAMENTALS_NOTICE = "Fundamentals stale: retained values may be out of date";
 
 /** A source rounds a growth rate it serves to a tenth of a percent: 0.258 for 25.83%. */

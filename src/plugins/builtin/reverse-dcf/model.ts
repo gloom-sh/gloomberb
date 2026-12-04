@@ -4,15 +4,33 @@ import { atRegularSessionPrice } from "../../../market-data/quotes/regular-sessi
 import type { FinancialStatement, Fundamentals, TickerFinancials } from "../../../types/financials";
 import { exchangeResultsSource, type ExchangeResults } from "../../../utils/exchange-results";
 import { reportsHalfYearly } from "../../../utils/financial-statements";
+import { filedTrailingFreeCashFlow } from "../../../time-series/filed-trailing-free-cash-flow";
 import { fiscalPeriodLabel, fiscalYearEndMonth, statementPeriodLabel, ttmPeriodLabel } from "../../../utils/fiscal-period";
 import { displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
 import { formatCompactCurrency } from "../../../utils/format";
+import { parseTypedNumber } from "../../../utils/decimal-comma";
 import { enterpriseValueComputed, enterpriseValueReconciliationNote, isFinancialEnterpriseValueReason, withFinancialEnterpriseValue } from "../../../utils/fundamentals";
 
 /** Years of explicit growth before the terminal value. */
 export const FORECAST_YEARS = 10;
 export const TERMINAL_GROWTH = 0.025;
 export const DISCOUNT_RATES = [0.07, 0.08, 0.09, 0.1, 0.11, 0.12];
+/** The discount rates a reader can choose, in percent: 7 to 12 in half steps, the range the sensitivity rows span. */
+export const DISCOUNT_RATE_CHOICES = Array.from({ length: 11 }, (_, index) => 7 + index / 2);
+
+/**
+ * A discount rate typed in percent (`8.5`, `8,5`, `9`) as the percent it is; throws a sentence naming the
+ * choices for anything else, a rate off the half steps or outside 7 to 12 included.
+ */
+export function parseDiscountRatePercent(value: string, flag = "--discount-rate"): number {
+  const read = parseTypedNumber(value);
+  // A rate is never in the thousands: 8,500 typed is no rate either way.
+  const rate = read.kind === "number" ? read.value : null;
+  if (rate == null || !DISCOUNT_RATE_CHOICES.includes(rate)) {
+    throw new Error(`${flag} takes a percent from 7 to 12 in half steps, such as 8.5 or 8,5; got "${value.trim()}".`);
+  }
+  return rate;
+}
 export const TERMINAL_GROWTHS = [0.02, 0.025, 0.03];
 /** The free cash flow margin the implied year-ten revenue falls back to when the company's own is not a meaningful figure. */
 export const DEFAULT_FCF_MARGIN = 0.3;
@@ -64,10 +82,11 @@ export interface ReverseDcfModel {
   freeCashFlow: number | null;
   /**
    * Where `freeCashFlow` is from when the trailing block serves none: the twelve months Gloom Cloud built from the year
-   * and the half since it (`TTM H1 FY26`), or, for a half-yearly reporter without them, the latest fiscal year's
-   * (`FY2025`). `note` says so with its figures. Null for the trailing block's own figure.
+   * and the half since it (`TTM H1 FY26`), the four filed quarters RV's FCF yield sums (`TTM Q2 FY27`, `through` their
+   * last period end), or, for a half-yearly reporter without them, the latest fiscal year's (`FY2025`). `note` says so
+   * with its figures. Null for the trailing block's own figure.
    */
-  freeCashFlowBasis: { kind: "trailing" | "fiscal-year"; label: string; note: string } | null;
+  freeCashFlowBasis: { kind: "trailing" | "fiscal-year"; label: string; note: string; through?: string } | null;
   fcfYield: number | null;
   implied: ImpliedGrowth | null;
   /** The margin `impliedRevenue` assumes. */
@@ -126,10 +145,15 @@ function fiscalSpan(financials: TickerFinancials, from: string, to: string): str
   return start.startsWith("FY") && end.startsWith("FY") ? `${start}–${end}` : `${from.slice(0, 10)} to ${to.slice(0, 10)}`;
 }
 
+/**
+ * The growth from the oldest year with a positive free cash flow to the latest year, when the latest is positive: the
+ * longest span with two positive ends the years give. Sea's FY2022 of -2.03B leaves FY2023-FY2025, not no past growth.
+ */
 function pastFcfGrowth(financials: TickerFinancials): ReverseDcfModel["pastGrowth"] {
   const annual = annualFreeCashFlows(financials);
-  const first = annual[0], last = annual.at(-1);
-  if (!first || !last || first === last || !(first.freeCashFlow! > 0) || !(last.freeCashFlow! > 0)) return null;
+  const last = annual.at(-1);
+  const first = annual.find((row) => row.freeCashFlow! > 0);
+  if (!first || !last || first === last || !(last.freeCashFlow! > 0)) return null;
   const years = Math.round((Date.parse(last.date) - Date.parse(first.date)) / (365.25 * 86_400_000));
   return years > 0
     ? { rate: (last.freeCashFlow! / first.freeCashFlow!) ** (1 / years) - 1, years, period: fiscalSpan(financials, first.date, last.date) }
@@ -180,16 +204,18 @@ function convertedText(stated: number, value: number, from: string, rate: number
 
 /**
  * The free cash flow the growth is priced from where the trailing block serves none. A half-yearly reporter's twelve
- * months come from the statement Gloom Cloud built from the latest year and the half since it (`TTM H1 FY26`); without
- * one, its latest fiscal year's figure stands in, named as that year's (`FY2025`), as its next trailing figure is half a
- * year away; never an older year's. A quarterly reporter's missing trailing figure stays missing.
+ * months come from the statement Gloom Cloud built from the latest year and the half since it (`TTM H1 FY26`); a
+ * quarterly reporter's from its four filed quarters, as RV's FCF yield and FA's TTM column sum them (NVDA's to Q2 FY27,
+ * its Q3 FY27 income in before its cash flow), named by the last quarter (`TTM Q2 FY27`) with `revenue` the same
+ * quarters'. Without either, a half-yearly reporter's latest fiscal year's figure stands in, named as that year's
+ * (`FY2025`), as its next trailing figure is half a year away; never an older year's. Otherwise it stays missing.
  */
 function fallbackFreeCashFlow(
   financials: TickerFinancials,
   fundamentals: Pick<Fundamentals, "ttmConversion"> | undefined,
   currency: string | null,
   symbol: string,
-): { value: number; basis: NonNullable<ReverseDcfModel["freeCashFlowBasis"]> } | null {
+): { value: number; revenue?: number | null; basis: NonNullable<ReverseDcfModel["freeCashFlowBasis"]> } | null {
   const month = fiscalYearEndMonth(financials.annualStatements);
   const trailing = financials.trailingStatement;
   if (trailing && finite(trailing.freeCashFlow) && currency) {
@@ -200,6 +226,15 @@ function fallbackFreeCashFlow(
         note: `Free cash flow ${label} is ${convertedText(trailing.freeCashFlow, converted.value, converted.from, converted.rate, currency)}:`
           + ` ${trailing.trailing.basis}.` } };
     }
+  }
+  const filed = currency ? filedTrailingFreeCashFlow(financials) : null;
+  const filedValue = filed ? statementInCurrency(filed.value, filed.currency, fundamentals, currency) : null;
+  if (filed && filedValue && currency) {
+    const label = ttmPeriodLabel(filed.through, month);
+    const revenue = filed.revenue == null ? null : statementInCurrency(filed.revenue, filed.currency, fundamentals, currency)?.value ?? null;
+    return { value: filedValue.value, revenue, basis: { kind: "trailing", label, through: filed.through,
+      note: `Free cash flow ${label} is ${convertedText(filed.value, filedValue.value, filedValue.from, filedValue.rate, currency)}:`
+        + ` the four filed quarters to ${filed.through}, as FA's TTM column sums them.` } };
   }
   // By its venue's code: a listing saved under its MIC (BHP:XASX) is ASX's.
   const exchange = parsePublicTickerKey(displayTickerKey(symbol)).exchange;
@@ -212,21 +247,26 @@ function fallbackFreeCashFlow(
       + ` the company reports half-yearly and no trailing twelve months are served.` } };
 }
 
-/** How far above the latest fiscal year's free cash flow the trailing twelve months' must be to say the two bases differ. */
+/** How far above or below the latest fiscal year's free cash flow the trailing twelve months' must be to say the two bases differ. */
 const TTM_BASE_RATIO = 1.5;
 
 /**
- * How a trailing free cash flow more than 1.5 times the latest fiscal year's
- * differs from it (`2.7x` FY2025's `5.3B USD`): the growth priced in starts
- * from the trailing figure, the past growth ends at the year's. Null when they
- * are near each other, the year's is not positive, or the model has no growth
+ * How a trailing free cash flow more than 1.5 times the latest fiscal year's,
+ * or under two thirds of it, differs from it (`2.7x` FY2025's `5.3B USD`;
+ * GOOG's `0.27x` FY2025's `73.27B USD` on a year of capex): the growth priced
+ * in starts from the trailing figure, the past growth ends at the year's. A
+ * low base inflates the growth priced in as a high one deflates it. Null when
+ * they are near each other, either is not positive, or the model has no growth
  * to say.
  */
 export function ttmBaseGap(model: Pick<ReverseDcfModel, "freeCashFlow" | "fiscalYearFcf" | "currency" | "error">): { multiple: string; year: string; fcf: string } | null {
   const { freeCashFlow, fiscalYearFcf } = model;
-  if (model.error || freeCashFlow == null || !fiscalYearFcf || !(fiscalYearFcf.value > 0) || !(freeCashFlow > fiscalYearFcf.value * TTM_BASE_RATIO)) return null;
+  if (model.error || freeCashFlow == null || !fiscalYearFcf || !(fiscalYearFcf.value > 0) || !(freeCashFlow > 0)) return null;
+  const ratio = freeCashFlow / fiscalYearFcf.value;
+  if (ratio <= TTM_BASE_RATIO && ratio >= 1 / TTM_BASE_RATIO) return null;
   return {
-    multiple: `${(freeCashFlow / fiscalYearFcf.value).toFixed(1)}x`,
+    // Two figures below one, so 0.27x never reads as 0.3x of a 73B year.
+    multiple: `${ratio < 1 ? ratio.toFixed(2) : ratio.toFixed(1)}x`,
     year: fiscalYearFcf.label,
     fcf: formatCompactCurrency(fiscalYearFcf.value, model.currency ?? undefined),
   };
@@ -308,7 +348,9 @@ export function projectReverseDcf(
   const fallback = financials && !finite(fundamentals?.freeCashFlow) ? fallbackFreeCashFlow(financials, fundamentals, currency, options.symbol) : null;
   const freeCashFlow = fundamentals?.freeCashFlow ?? fallback?.value ?? null;
   // A trailing figure from the year and the half is the company's TTM FCF; a fiscal year's is not, so its margin is not taken.
-  const company = trailingFcfMargin(fallback?.basis.kind === "trailing" ? { ...fundamentals, freeCashFlow: fallback.value } : fundamentals);
+  // Four filed quarters' free cash flow is over the same quarters' revenue, not a trailing block's newer one.
+  const company = trailingFcfMargin(fallback?.basis.kind === "trailing"
+    ? { ...fundamentals, freeCashFlow: fallback.value, ...fallback.revenue !== undefined ? { revenue: fallback.revenue ?? undefined } : {} } : fundamentals);
   const fcfMargin = options.fcfMargin ?? company.margin ?? DEFAULT_FCF_MARGIN;
   const fcfMarginBasis: FcfMarginBasis = { company: company.margin, gap: company.gap,
     source: options.fcfMargin != null ? "chosen" : company.margin != null ? "company" : "default" };
@@ -357,9 +399,16 @@ export function projectReverseDcf(
     fcfYield: freeCashFlow / enterpriseValue,
     implied,
     impliedRevenue: implied?.kind === "rate" ? impliedYearTenRevenue(freeCashFlow, implied.value, fcfMargin) : null,
-    sensitivity: DISCOUNT_RATES.map((discountRate) => ({ discountRate,
+    // A chosen half step (8.5%) gets its own row between the whole ones, so the row the headline reads is always there.
+    sensitivity: sensitivityRates(options.discountRate).map((discountRate) => ({ discountRate,
       implied: TERMINAL_GROWTHS.map((terminal) => solveImpliedGrowth(enterpriseValue, freeCashFlow, discountRate, terminal)) })),
   };
+}
+
+/** The sensitivity rows' discount rates: the whole ones from 7% to 12%, and the chosen one where it is a half step. */
+export function sensitivityRates(chosen: number): number[] {
+  const rates = DISCOUNT_RATES.some((rate) => Math.abs(rate - chosen) < 1e-9) || !(chosen > 0) ? DISCOUNT_RATES : [...DISCOUNT_RATES, chosen];
+  return [...rates].sort((a, b) => a - b);
 }
 
 /**

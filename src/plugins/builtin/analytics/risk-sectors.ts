@@ -83,7 +83,7 @@ export async function portfolioSectorReport(args: HeadlessPaneLoadArgs, ctx: Hea
         { key: "sector", header: "Sector" }, { key: "portfolioWeightPercent", header: "Book %", align: "right", format: value => formatNumber(Number(value), 2) },
         { key: "benchmarkWeightPercent", header: `${benchmark.fund.ticker} %`, align: "right", format: value => formatNumber(typeof value === "number" ? value : undefined, 2) }, { key: "activeWeightPp", header: "Active pp", align: "right", format: value => formatNumber(typeof value === "number" ? value : undefined, 2) },
       ], rows: comparison.rows },
-      { title: "Unclassified holdings", columns: [{ key: "symbol", header: "Ticker" }, { key: "weightPercent", header: "Book %" }, { key: "reason", header: "Reason" }], rows: comparison.unknown },
+      { title: "Unclassified holdings", columns: [{ key: "symbol", header: "Ticker" }, { key: "weightPercent", header: "Book %", align: "right", format: value => formatNumber(typeof value === "number" ? value : undefined, 2) }, { key: "reason", header: "Reason" }], rows: comparison.unknown },
     ],
     complete: holdings.complete !== false && !truncated && !benchmark.stale && comparison.unknown.length === 0 && !unknownBenchmark,
     notes: ["Signed market values / net liquidation, cash included; active weights are percentage points. Direct company sectors; funds are not looked through. Unknown weights remain in the denominator.",

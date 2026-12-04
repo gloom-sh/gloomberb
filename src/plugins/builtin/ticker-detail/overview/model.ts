@@ -55,6 +55,7 @@ import { burnsCash, formatRunwayMonths, type CashRunway, type RunwayEstimate } f
 import { listingOwnsRow, listingOwnsSeries } from "../../../../utils/statement-scope";
 import { hasStatementGap } from "../../../../utils/statement-gaps";
 import { financialStatementCurrency, selectFinancialStatements } from "../financials/model";
+import { filedTrailingFreeCashFlow } from "../../../../time-series/filed-trailing-free-cash-flow";
 
 type CurrencyConverter = (value: number, fromCurrency: string) => number;
 
@@ -502,6 +503,15 @@ export function buildOverviewStats({
     const currency = (fundamentals.freeCashFlowCurrency === undefined ? fundamentals.financialCurrency : fundamentals.freeCashFlowCurrency)?.trim();
     stats.push({ label: "FCF", value: formatReportedMoney(fundamentals.freeCashFlow, currency),
       ...(!currency && Number.isFinite(fundamentals.freeCashFlow) ? { detail: ["currency unknown"] } : {}) });
+  } else if (statementFinancials && listingOwnsSeries(statementFinancials)) {
+    // No served trailing figure: the four filed quarters' sum, as RV's FCF yield and RDCF read it, dated by the last
+    // quarter (NVDA's 127.0B to 26 Jul 2026, its Q3 FY27 income in before its cash flow).
+    const filed = filedTrailingFreeCashFlow(statementFinancials);
+    if (filed) {
+      const through = [formatDay(filed.through), formatDay(filed.through, "no-year")];
+      stats.push({ label: "FCF", value: formatReportedMoney(filed.value, filed.currency?.trim()),
+        detail: [`TTM to ${through[0]}`, ...through.map((day) => `to ${day}`)] });
+    }
   }
   const runwayField = runwayStat(runway);
   if (runwayField) stats.push(runwayField);

@@ -11,7 +11,7 @@ import {
   buildPaneCatalogEntries, buildTemplateContext, correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, functionsForQuestion, limitationSentence,
   paneFunctionCode, renderPaneCatalogReport, suggestedFunctionCodes, type PaneFunctionCatalog,
 } from "./catalog";
-import { GLOSSARY, lookupGlossary } from "../glossary";
+import { GLOSSARY, lookupGlossary, reportGlossary } from "../glossary";
 import { buildPaneShortcutItems, buildPaneTemplateItem } from "../../components/command-bar/pane-templates/items";
 import type { PluginRegistry } from "../../plugins/registry";
 import { fuzzyFilter } from "../../utils/fuzzy-search";
@@ -82,6 +82,8 @@ test("built-in catalog discovery stays offline while opening chat and chokepoint
     const openedChat = await chat.createInstance!(buildTemplateContext(context, null), { arg: "startup-test-channel" });
     expect(openedChat?.settings?.channelId).toBe("startup-test-channel");
     expect(channels).toHaveBeenCalledTimes(1);
+    // `fn CHAT general` said only `Unknown chat channel "#general".`: it names the channels to type and, signed out, the sign-in chat needs.
+    await expect(chat.createInstance!(buildTemplateContext(context, null), { arg: "general" })).rejects.toThrow('Unknown chat channel "#general". Channels: #startup-test-channel. Reading and posting in chat needs a free Gloom sign-in');
 
     const choke = registry.paneTemplates.get("chokepoint-chart-pane")!;
     const openedChart = await choke.createInstance!(buildTemplateContext(context, null), { arg: "suez" });
@@ -172,6 +174,13 @@ test("the morning's European words lead to the index board, a question asked sig
     expect(await ask("Did UAL raise or cut its guidance?")).toEqual([["gloom fn GUIDE UAL", "GUIDE UAL"]]);
     expect((await ask("How did the airline sector do last week?"))[0]).toEqual(["gloom fn BI", null]);
     expect(await ask("Tell me about DAL")).toEqual([["gloom fn DES DAL", "DES DAL"], ["gloom fn CN DAL", "CN DAL"], ["gloom fn ANR DAL", "ANR DAL"]]);
+    // "implied" took HIVG, implied volatility's history, for MSFT alone: the growth a price implies is RDCF's, each ticker's, ranked in RV.
+    expect(await ask("Rank MSFT and META on implied FCF growth")).toEqual([
+      ["gloom fn RDCF MSFT", "RDCF MSFT"], ["gloom fn RV MSFT,META", "RV MSFT,META"], ["gloom fn RDCF META", "RDCF META"],
+    ]);
+    expect(await ask("Is NVDA expensive on P/E?")).toEqual([["gloom fn RV NVDA", "RV NVDA"], ["gloom fn RDCF NVDA", "RDCF NVDA"]]);
+    // A ranking by a price move stays the price functions'.
+    expect((await ask("Rank DAL and UAL by returns this year"))[0]?.[0]).toStartWith("gloom fn CMP DAL,UAL");
     // A question no function answers gets none, not the closest noise (ECO, ATS and DOE; Time and Sales).
     expect(await ask("Why did airline stocks fall this week?")).toEqual([]);
     expect(await ask("Is now a good time to buy?")).toEqual([]);
@@ -455,6 +464,17 @@ test("a risk term a function shows reaches it from catalog, fn's hint and the co
     channels.mockRestore();
     geo.mockRestore();
   }
+});
+
+// `fn RDCF MSFT --explain` said "RDCF shows no glossary terms."
+test("RDCF's report explains its trailing base, the EV it solves against, FCF yield over EV and what a reverse DCF is", () => {
+  const report = ["Reverse DCF", "Implied FCF growth, 10 years  23.0% at 10% discount, 2.5% terminal", "FCF yield                     1.6%",
+    "Enterprise value              3.67T USD", "Free cash flow, TTM           59.96B USD"].join("\n");
+  const terms = reportGlossary("RDCF", report);
+  expect(terms.map((entry) => entry.term)).toEqual(["TTM", "Enterprise value", "Reverse DCF", "Free cash flow"]);
+  // RV and the screener divide FCF by the market cap; RDCF by the EV, and says so.
+  expect(terms.find((entry) => entry.term === "Free cash flow")?.definition).toContain("RDCF's FCF yield is over the enterprise value");
+  for (const query of ["reverse dcf", "implied fcf growth", "priced-in growth"]) expect(lookupGlossary(query).exact[0]?.term, query).toBe("Reverse DCF");
 });
 
 test("font, text size, zoom and accessibility find the font size, FONT+ and FONT-, in catalog and in HELP", () => {

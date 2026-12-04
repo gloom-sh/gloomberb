@@ -4,7 +4,7 @@ import type { HeadlessPaneDefinition } from "../../../types/plugin";
 import { MISSING_VALUE, formatCompactCurrency } from "../../../utils/format";
 import { resolveHeadlessInstrument } from "../shared/headless-market-data";
 import { loadReverseDcfInputs, reverseDcfSources } from "./client";
-import { describeFcfMargin, DISCOUNT_RATES, missingInputsNote, pastGrowthBasis, projectReverseDcf, TERMINAL_GROWTH, TERMINAL_GROWTHS, ttmBaseNote,
+import { describeFcfMargin, DISCOUNT_RATES, missingInputsNote, parseDiscountRatePercent, pastGrowthBasis, projectReverseDcf, TERMINAL_GROWTH, TERMINAL_GROWTHS, ttmBaseNote,
   type ImpliedGrowth, type MissingInput } from "./model";
 
 const percent = (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(1)}%` : MISSING_VALUE;
@@ -23,7 +23,8 @@ export const reverseDcfHeadless: HeadlessPaneDefinition<"bundle"> = {
   describe: (args) => `RDCF ${args.symbols[0] ?? ""}`,
   discovery: { screenshotReadiness: "live-dom", limitations: ["Trailing twelve-month free cash flow against the reported enterprise value."] },
   options: [
-    { key: "discountRate", type: "integer", minimum: 7, maximum: 12, defaultValue: 9, description: "Discount rate in percent" },
+    { key: "discountRate", type: "string", placeholder: "percent", defaultValue: 9, example: "--discount-rate 8.5",
+      description: "Discount rate in percent, 7 to 12 in half steps (8.5 or 8,5)", normalize: (value) => parseDiscountRatePercent(value) },
     { key: "margin", type: "integer", minimum: 5, maximum: 60,
       description: "Free cash flow margin in percent behind the implied year-10 revenue; the company's own trailing margin when left out" },
   ],

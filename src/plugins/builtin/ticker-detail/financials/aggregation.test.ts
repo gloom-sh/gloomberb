@@ -3,6 +3,7 @@ import type { CorporateActionsData, FinancialStatement, Quote } from "../../../.
 import type { SecEpsBasis } from "../../../../utils/sec-eps-basis";
 import { computeTTM, trailingFourQuarters } from "./aggregation";
 import { buildOverviewStats, buildPositionRows } from "../overview/model";
+import { newestFiledQuarter } from "../headless";
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
 import { FINANCIAL_SUB_TABS, buildFinancialRows, buildFinancialTableModel, financialReportFigure, shareFinancialUnit, type FinancialTableRow } from "./model";
 import { createDataTableCsv } from "../../../../components/data-table/export";
@@ -293,6 +294,7 @@ test("DES Overview's revenue and net income are Financials' dated TTM, not an un
   const quarterlyStatements: FinancialStatement[] = [
     ...["2025-07-27", "2025-10-26", "2026-01-25", "2026-04-26", "2026-07-26"].map((date, index) => ({
       date, currency: "USD", totalRevenue: (index + 1) * 10e9, netIncome: (index + 1) * 6e9, operatingIncome: (index + 1) * 7e9, eps: 1,
+      freeCashFlow: (index + 1) * 5e9,
     })),
     { date: "2026-10-25", currency: "USD", eps: 2.7, dilutedShares: 24.19e9 },
   ];
@@ -307,6 +309,16 @@ test("DES Overview's revenue and net income are Financials' dated TTM, not an un
   expect(stat("Revenue")).toMatchObject({ value: "140B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
   expect(stat("Net Income")?.value).toBe("84B USD");
   expect(stat("Profit Marg")?.value).toBe("60.00%");
+  // With no served FCF, the same four filed quarters' FCF, as RV and RDCF read it, dated as Revenue is.
+  expect(stat("FCF")).toMatchObject({ value: "70B USD", detail: ["TTM to 26 Jul 2026", "to 26 Jul 2026", "to 26 Jul"] });
+  // FA's annual cash flow measures a newer release from the newest quarter with cash flow on file, as its quarterly view
+  // does, not from the FY2026 column: the Q3 FY27 release (EPS only, 2026-10-25) is newer than it.
+  expect(newestFiledQuarter({ quarterlyStatements }, new Set(["freeCashFlow"]), "2026-01-25")).toBe("2026-07-26");
+  expect(newestFiledQuarter({ quarterlyStatements }, new Set(["eps"]), "2026-01-25")).toBe("2026-10-25");
+  expect(newestFiledQuarter({ quarterlyStatements: [] }, new Set(["freeCashFlow"]), "2026-01-25")).toBe("2026-01-25");
+  const served = buildOverviewStats({ quote: undefined, fundamentals: { revenue: 361.81e9, freeCashFlow: 96.68e9, financialCurrency: "USD" },
+    statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" }, quoteCurrency: "USD", baseCurrency: "USD", toBase: (value) => value });
+  expect(served.find(({ label }) => label === "FCF")?.value).toBe("96.68B USD");
   const converted = buildOverviewStats({
     quote: undefined, fundamentals: { revenue: 10, netIncome: 6, financialCurrency: "HKD", ttmConversion: { from: "USD", rate: 8 } },
     statementFinancials: { annualStatements, quarterlyStatements, financialCurrency: "USD" },

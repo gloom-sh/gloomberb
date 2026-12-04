@@ -49,6 +49,12 @@ export interface ColumnGridProps {
   width?: number;
   /** Names the grid for the pane chrome checks (`data-gloom-role`). */
   role?: string;
+  /**
+   * The first row is the columns' header. A rendered-view report then reads
+   * each other row with its cells named (`Venue: Hyperliquid, Mark: 149.57
+   * USDC`), never as one run of figures.
+   */
+  header?: boolean;
 }
 
 /**
@@ -108,10 +114,10 @@ function TerminalLinkCell({ text, color, attributes, link, width, align }: { tex
 }
 
 /** A text cell that opens something, on the desktop and the web. */
-function NativeLinkCell({ text, color, attributes, link, column, place }: { text: string; color?: string; attributes?: number; link: ColumnGridLink; column: ColumnGridColumn; place: CSSProperties }) {
+function NativeLinkCell({ text, color, attributes, link, column, place, index }: { text: string; color?: string; attributes?: number; link: ColumnGridLink; column: ColumnGridColumn; place: CSSProperties; index: number }) {
   const target = useLinkTarget(link);
   return (
-    <Text fg={color} {...marks(attributes)} data-gloom-ui="column-grid-text" {...clipOf(text, column)} {...target} style={{ ...place, ...TEXT_BOX, textAlign: column.align ?? "left" }}>
+    <Text fg={color} {...marks(attributes)} data-gloom-ui="column-grid-text" data-gloom-column={index} {...clipOf(text, column)} {...target} style={{ ...place, ...TEXT_BOX, textAlign: column.align ?? "left" }}>
       {text}
     </Text>
   );
@@ -127,7 +133,7 @@ function NativeLinkCell({ text, color, attributes, link, column, place }: { text
  * ellipsis instead of being cut to a count of cells. A text cell with a `link`
  * opens it on a click and is listed in the pane menu.
  */
-export function ColumnGrid({ columns, rows, width, role }: ColumnGridProps) {
+export function ColumnGrid({ columns, rows, width, role, header = false }: ColumnGridProps) {
   const { nativePaneChrome } = useUiCapabilities();
   if (!nativePaneChrome) {
     return (
@@ -162,6 +168,7 @@ export function ColumnGrid({ columns, rows, width, role }: ColumnGridProps) {
       // height spare the browser sizing them again on every frame of a resize.
       // The grid clips what its tracks put past its edge (columns that cannot shrink under a pane that does).
       data-gloom-clip="box"
+      {...header ? { "data-gloom-header": "first-row" } : {}}
       style={{ display: "grid", gridTemplateColumns: template, gridAutoRows: "var(--cell-h)", ...(gap ? { columnGap: gap } : {}) }}
     >
       {rows.map((row, rowIndex) => (
@@ -170,7 +177,8 @@ export function ColumnGrid({ columns, rows, width, role }: ColumnGridProps) {
             const cell = row[index] ?? null;
             if (!cell) return null;
             const place: CSSProperties = { gridColumn: lines[index], gridRow: rowIndex + 1 };
-            if ("text" in cell && cell.link) return <NativeLinkCell key={index} text={cell.text} color={cell.color} attributes={cell.attributes} link={cell.link} column={column} place={place} />;
+            // The column a cell is in, for a report that names it by the header (readReaderLines).
+            if ("text" in cell && cell.link) return <NativeLinkCell key={index} text={cell.text} color={cell.color} attributes={cell.attributes} link={cell.link} column={column} place={place} index={index} />;
             return "text" in cell
               ? (
                 <Text
@@ -178,13 +186,14 @@ export function ColumnGrid({ columns, rows, width, role }: ColumnGridProps) {
                   fg={cell.color}
                   {...marks(cell.attributes)}
                   data-gloom-ui="column-grid-text"
+                  data-gloom-column={index}
                   {...clipOf(cell.text, column)}
                   style={{ ...place, ...TEXT_BOX, textAlign: column.align ?? "left" }}
                 >
                   {cell.text}
                 </Text>
               )
-              : <Box key={index} flexDirection="row" data-gloom-ui="column-grid-cell" style={{ ...place, minWidth: 0 }}>{cell.content}</Box>;
+              : <Box key={index} flexDirection="row" data-gloom-ui="column-grid-cell" data-gloom-column={index} style={{ ...place, minWidth: 0 }}>{cell.content}</Box>;
           })}
         </Box>
       ))}

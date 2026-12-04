@@ -1,7 +1,12 @@
 import type { HeadlessPaneDefinition } from "../../../types/plugin";
 import { argumentText, enumOption } from "../shared/headless-options";
 import { fetchAttention } from "./client";
-import { ATTENTION_TABS, attentionPreviewNote, attentionTab, attentionWindow, attentionRows, emptyAttention, WINDOWS } from "./model";
+import type { AttentionRow } from "../../../api-client/attention";
+import { ATTENTION_TABS, attentionPreviewNote, attentionTab, attentionWindow, attentionRows, emptyAttention, rowCell, WINDOWS } from "./model";
+
+/** A figure as the board draws it (`rowCell`): a share to a tenth, a signed Z-score and move, relative volume as `1.25x`. */
+const drawn = (column: "sharePct" | "zScore" | "priceChangePct" | "relativeVolume") =>
+  (_value: unknown, row: Record<string, unknown>) => rowCell(row as unknown as AttentionRow, column);
 export const attentionHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle", argument: { kind: "free-text", optional: true, placeholder: "TICKER", description: "Optional listing-qualified ticker, such as 6758:JPX." },
   options: [enumOption("tab", ATTENTION_TABS, { defaultValue: "ranking", description: "Rankings, abnormal attention, groups, history or evidence." }),
@@ -27,7 +32,7 @@ export const attentionHeadless: HeadlessPaneDefinition<"bundle"> = {
     // Published hour by hour, so not a feed, but the service says when publication has fallen behind.
     const freshness = { status: data.stale ? "stale" as const : "not-a-feed" as const, basis: "hourly publication" };
     if (tab === "sectors" || tab === "countries") return { metadata, freshness, ...lock, sections: [{ title: tab === "sectors" ? "Sector attention" : "Country attention",
-      columns: [{ key: "name", header: "Group" }, { key: "researchUnits", header: "Research hours" }, { key: "sharePct", header: "Share %" }, { key: "tickers", header: "Tickers" }], rows: data[tab].map((row) => ({ ...row })), ...empty }] };
+      columns: [{ key: "name", header: "Group" }, { key: "researchUnits", header: "Research hours" }, { key: "sharePct", header: "Share %", format: drawn("sharePct") }, { key: "tickers", header: "Tickers" }], rows: data[tab].map((row) => ({ ...row })), ...empty }] };
     if (tab === "history") return { metadata, freshness, ...lock, sections: [{ title: "Published hourly history", columns: [{ key: "symbol", header: "Ticker" },
       { key: "bucketStart", header: "Hour (UTC)" }, { key: "researchUnits", header: "Research hours" }],
       rows: data.history && data.selectedListing ? data.history.map((point) => ({ symbol: data.selectedListing!.symbol, ...point })) : data.rows.flatMap((row) => row.history.map((point) => ({ symbol: row.symbol, ...point }))), ...empty }] };
@@ -37,8 +42,8 @@ export const attentionHeadless: HeadlessPaneDefinition<"bundle"> = {
       rows: data.rows.map((row) => ({ symbol: row.symbol, ...row.evidence, baselinePeriods: row.baselinePeriods, marketAsOf: row.marketAsOf, news: row.news })), ...empty }] };
     return { metadata, freshness, ...lock, sections: [{ title: tab === "abnormal" ? "Abnormal attention" : "Research ranking", columns: [
       { key: "rank", header: "Rank" }, { key: "symbol", header: "Ticker" }, { key: "name", header: "Name" }, { key: "researchUnits", header: "Research hours" },
-      { key: "sharePct", header: "Share %" }, { key: "zScore", header: "Latest-hour Z-score" }, { key: "priceChangePct", header: "Price %" },
-      { key: "relativeVolume", header: "Relative volume" }, { key: "sector", header: "Sector" }, { key: "country", header: "Country" },
+      { key: "sharePct", header: "Share %", format: drawn("sharePct") }, { key: "zScore", header: "Latest-hour Z-score", format: drawn("zScore") }, { key: "priceChangePct", header: "Price %", format: drawn("priceChangePct") },
+      { key: "relativeVolume", header: "Relative volume", format: drawn("relativeVolume") }, { key: "sector", header: "Sector" }, { key: "country", header: "Country" },
     ], rows: attentionRows(data.rows, tab, "", tab === "abnormal" ? "zScore" : "rank", tab === "abnormal" ? "desc" : "asc").map((row) => ({ ...row })), ...empty }] };
   },
 };

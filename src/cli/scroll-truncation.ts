@@ -58,9 +58,10 @@ export interface BottomEdgeCut {
  * whole or not at all, so a capture never ends on half a line or on the top
  * slice of a chart. A box whose content fits cuts nothing, and an element that
  * starts above its box or is as tall as it, which no scroll shows whole, keeps
- * what shows. A table's own
- * scrolling body is left to its rows' rule (hideCutRows). Self-contained so the
- * screenshot runner can evaluate it in the browser.
+ * what shows. A box with no box of its own (`display: contents`, a column
+ * grid's row) is read through to its cells. A table's own scrolling body is
+ * left to its rows' rule (hideCutRows). Self-contained so the screenshot
+ * runner can evaluate it in the browser.
  */
 export function bottomEdgeCuts(root: Element): BottomEdgeCut[] {
   const drawnWhole = [
@@ -77,6 +78,12 @@ export function bottomEdgeCuts(root: Element): BottomEdgeCut[] {
     const bottom = top + box.clientHeight;
     const visit = (element: Element): void => {
       if (!(element instanceof HTMLElement) || seen.has(element)) return;
+      // A box that draws none of its own (a column grid's row, `display: contents`) measures as nothing: its cells
+      // are what the edge cuts. DES's fundamentals rows were sliced in half above a notice at --scale 1.5.
+      if (getComputedStyle(element).display === "contents") {
+        Array.from(element.children).forEach(visit);
+        return;
+      }
       const rect = element.getBoundingClientRect();
       // Wholly above or below the edge: the edge cuts nothing of it.
       if (rect.height <= 0 || rect.bottom <= bottom + 1 || rect.top >= bottom - 1) return;

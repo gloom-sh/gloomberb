@@ -33,7 +33,7 @@ export function knownWhenFiled(row: FinancialStatement): FinancialStatement {
 }
 
 /** The statements a multiple is priced from, each restated EPS dated by its first filing. A half filled into the quarterly list is no quarter. */
-export function valuationStatements(financials: TickerFinancials): { quarterly: FinancialStatement[]; annual: FinancialStatement[] } {
+export function valuationStatements(financials: Pick<TickerFinancials, "annualStatements" | "quarterlyStatements">): { quarterly: FinancialStatement[]; annual: FinancialStatement[] } {
   return { quarterly: quarterRows(financials.quarterlyStatements).map(knownWhenFiled), annual: financials.annualStatements.map(knownWhenFiled) };
 }
 
@@ -92,7 +92,7 @@ function normalizeFundamentalPeriod(period: SeriesPeriod | undefined): "annual" 
 }
 
 export function sourceStatements(
-  financials: TickerFinancials,
+  financials: Pick<TickerFinancials, "annualStatements" | "quarterlyStatements" | "earningsReleases" | "quote">,
   period: SeriesPeriod | undefined,
   valuationMetric?: string,
   exchange?: string,

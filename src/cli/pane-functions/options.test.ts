@@ -7,7 +7,9 @@ import {
   parsePaneFunctionArgs,
 } from "./options";
 import { shotSizeWarnings } from "./screenshot-payload";
-import { chartRowsAboveEdge, MIN_CAPTURE_CHART_ROWS } from "../scroll-truncation";
+import { Window } from "happy-dom";
+import { bottomEdgeCuts, chartRowsAboveEdge, MIN_CAPTURE_CHART_ROWS } from "../scroll-truncation";
+import { readReaderLines } from "../reader-lines";
 
 describe("pane function CLI args", () => {
   test("inline options do not consume the next positional instrument", () => {
@@ -69,6 +71,58 @@ describe("pane function CLI args", () => {
     // A pixel past the edge is subpixel layout, and a chart that fits is not drawn again.
     expect(chartRowsAboveEdge(180, 0.6, 18, MIN_CAPTURE_CHART_ROWS)).toBeNull();
     expect(chartRowsAboveEdge(180, 0, 18, MIN_CAPTURE_CHART_ROWS)).toBeNull();
+  });
+
+  test("a capture reads a column grid by its cells: the edge hides a cut row's cells, a header names each figure", async () => {
+    const view = new Window();
+    const doc = view.document;
+    const prev = { HTMLElement: globalThis.HTMLElement, getComputedStyle: globalThis.getComputedStyle };
+    Object.assign(globalThis, { HTMLElement: view.HTMLElement, getComputedStyle: view.getComputedStyle.bind(view) });
+    try {
+      const at = (element: Element, top: number, height: number, left = 0, width = 300) => {
+        (element as HTMLElement).getBoundingClientRect = () => ({ top, bottom: top + height, left, right: left + width, width, height } as DOMRect);
+        return element;
+      };
+      const grid = (rows: string[][]) => {
+        const node = doc.createElement("div");
+        node.setAttribute("data-gloom-ui", "column-grid");
+        node.setAttribute("data-gloom-header", "first-row");
+        rows.forEach((cells, index) => {
+          const row = doc.createElement("div");
+          row.setAttribute("data-gloom-ui", "column-grid-row");
+          row.style.display = "contents";
+          cells.forEach((text, column) => {
+            const cell = at(doc.createElement("div"), 180 + index * 20, 20, column * 100, 100) as HTMLElement;
+            cell.setAttribute("data-gloom-column", String(column));
+            cell.style.lineHeight = "20px";
+            cell.textContent = text;
+            row.appendChild(cell);
+          });
+          node.appendChild(row);
+        });
+        return node;
+      };
+      // `shot DES NOVO-B.CO --scale 1.5`: the edge at 200 ran through the fundamentals' second row, whose row box is
+      // `display: contents` and measures as nothing, so its cells were drawn sliced in half.
+      const box = at(doc.createElement("div"), 0, 200) as HTMLElement;
+      box.setAttribute("data-gloom-scrollbar-y", "");
+      Object.defineProperties(box, { scrollHeight: { value: 400 }, clientHeight: { value: 200 } });
+      const table = grid([["Revenue", "FCF"], ["DKK 290.4B", "DKK 71.2B"]]);
+      at(table, 180, 40);
+      for (const cell of Array.from(table.children[1]!.children)) at(cell, 190, 20, 0, 100);
+      box.appendChild(table);
+      doc.body.appendChild(box);
+      const cuts = bottomEdgeCuts(doc.body);
+      expect(cuts.map((cut) => [cut.element.textContent, cut.keep])).toEqual([["DKK 290.4B", 0], ["DKK 71.2B", 0]]);
+
+      // DES's perps rows read as `Venue: Hyperliquid, Mark: 149.57 USDC`, not one run of words under a header line.
+      const perps = grid([["Venue", "Mark", "Premium"], ["Hyperliquid", "149.57 USDC", "-0.66%"]]);
+      doc.body.replaceChildren(perps);
+      expect(readReaderLines(doc.body as unknown as HTMLElement)).toEqual(["Venue: Hyperliquid, Mark: 149.57 USDC, Premium: -0.66%"]);
+    } finally {
+      Object.assign(globalThis, prev);
+      await view.happyDOM.close();
+    }
   });
 
   test("a comma where --scale reads a number is refused, with the dotted number to type", () => {

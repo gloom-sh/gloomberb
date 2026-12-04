@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bondPeriod, days360US, priceBond, solveBondYield, treasurySpread, type BondTerms } from "./math";
+import { bondCalculatorHeadless } from "./headless";
 import { bondDraftFromOptions, calculateBond } from "./model";
 
 const terms: BondTerms = { settlement: "2026-09-22", maturity: "2031-09-15", couponPercent: 5, frequency: 2, dayCount: "act-act-icma", endOfMonth: false };
@@ -103,4 +104,32 @@ test("a clean price typed with a decimal comma is the price it says, as its coup
   const bond = calculateBond(draft);
   expect(bond.analytics.cleanPrice).toBeCloseTo(74.893, 6);
   expect(bond.analytics.yieldPercent).toBeCloseTo(15.7598, 3);
+});
+
+test("a price typed with a thousands mark reads as the shared number reader reads it", () => {
+  // `--price 1.234,5` was refused while `fx 1.234,5` read it; each now reads as written.
+  for (const price of ["1.234,5", "1,234.5", "1234,5"]) {
+    expect(calculateBond(bondDraftFromOptions({ coupon: "4,25", price, maturity: "2031-12-04", settlement: "2026-12-04" })).analytics.cleanPrice, price)
+      .toBeCloseTo(1_234.5, 6);
+  }
+  for (const price of ["1e2", "0x10", "abc", "98.5%"]) {
+    expect(() => calculateBond(bondDraftFromOptions({ coupon: "4", price, maturity: "2031-12-04", settlement: "2026-12-04" })), price).toThrow("Clean price must be a number");
+  }
+});
+
+test("YAS prints no table figure with float noise: the sensitivity's yields to four decimals like its prices", async () => {
+  // `fn YAS --coupon 4,25 --price 98,5` printed a yield of 3.58914773314.
+  const report = await bondCalculatorHeadless.load(
+    { options: { coupon: "4,25", price: "98,5", maturity: "2031-12-04", settlement: "2026-12-04" } } as unknown as Parameters<typeof bondCalculatorHeadless.load>[0],
+    { apiClient: { getCloudYieldCurve: async () => { throw new Error("offline"); } } } as unknown as Parameters<typeof bondCalculatorHeadless.load>[1]);
+  const tables = (report.sections as Array<{ title: string; columns?: Array<{ key: string; format?: (value: unknown) => string }>; rows?: Array<Record<string, unknown>> }>)
+    .filter((section) => section.columns && section.rows);
+  expect(tables.map((table) => table.title)).toEqual(["Cash flows per 100 face", "Yield sensitivity"]);
+  for (const table of tables) for (const column of table.columns!) {
+    const fractional = table.rows!.some((row) => typeof row[column.key] === "number" && !Number.isInteger(row[column.key]));
+    if (fractional) expect(column.format, `${table.title}: ${column.key}`).toBeDefined();
+  }
+  const sensitivity = tables[1]!;
+  const yields = sensitivity.rows!.map((row) => sensitivity.columns!.find((column) => column.key === "yieldPercent")!.format!(row.yieldPercent));
+  expect(yields).toEqual(["3.5891", "4.0891", "4.3391", "4.5891", "4.8391", "5.0891", "5.5891"]);
 });

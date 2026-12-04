@@ -1,4 +1,4 @@
-import { numberErrorMessage } from "../../../utils/decimal-comma";
+import { numberErrorMessage, parseTypedNumber } from "../../../utils/decimal-comma";
 import { priceBond, solveBondYield, treasurySpread, type BondTerms, type TreasuryBenchmarkPoint } from "./math";
 
 export interface BondDraft {
@@ -21,18 +21,19 @@ function defaultBondDraft(now = new Date()): BondDraft {
 }
 
 /**
- * A coupon, yield or clean price typed with a decimal comma (`3,875`, `-0,25`,
- * `74,893`) reads as the decimal it is: a percent rate is never in the
- * thousands, and a clean price is quoted per 100 of face, so `3,875` is
+ * A coupon, yield or clean price as a sheet or a European keyboard writes it
+ * (parseTypedNumber, the reader `fx` and the calculators share): `98,5`,
+ * `1.234,5` and `1,234.5` read as written. A comma before three digits
+ * (`3,875`, `74,893`) reads as the decimal it is: a percent rate is never in
+ * the thousands, and a clean price is quoted per 100 of face, so `3,875` is
  * 3.875% and `74,893` a price of 74.893, not 74893.
  */
-const DECIMAL_COMMA_RATE = /^([+-]?\d+),(\d+)$/;
-
-function inputNumber(value: string, label: string, decimalComma = true): number {
-  const comma = decimalComma ? DECIMAL_COMMA_RATE.exec(value.trim()) : null;
-  const text = comma ? `${comma[1]}.${comma[2]}` : value.trim();
-  if (!text || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) throw new Error(numberErrorMessage(`${label} must be a number`, value));
-  const number = Number(text);
+function inputNumber(value: string, label: string): number {
+  const text = value.trim();
+  // Digits and the marks between them only: no exponent, hex or word Number() would take.
+  const read = /^[+-]?[\d.,_ \u00a0\u2009\u202f]+$/.test(text) ? parseTypedNumber(text) : null;
+  const number = read?.kind === "ambiguous" ? read.decimal : read?.kind === "number" ? read.value : null;
+  if (number == null) throw new Error(numberErrorMessage(`${label} must be a number`, value));
   if (!Number.isFinite(number)) throw new Error(`${label} must be finite`);
   return number;
 }

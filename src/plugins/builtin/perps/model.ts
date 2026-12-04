@@ -4,7 +4,7 @@ import type { DataTableCell, DataTableColumn } from "../../../components";
 import { scalarPoint, staticSeries } from "../../../components/chart/static/series";
 import { getTableWidth, markHiddenTableColumns } from "../../../components/ui/table-layout";
 import { openInterestSourceOf, rowReadAt, type PerpOpenInterest } from "../../../market-data/perpetual-open-interest";
-import { MISSING_VALUE, formatCompact } from "../../../utils/format";
+import { MISSING_VALUE, formatCompact, signedFixed } from "../../../utils/format";
 import { isUsListingExchange, publicTickerKey } from "../../../utils/exchanges";
 import { isRecord } from "../../../utils/guards";
 import type { ThemeColors } from "../../../theme/colors";
@@ -33,7 +33,7 @@ export function uncoveredVenueNote(venue: string): string | null {
 export const BOARD_SORTS = ["oi", "funding", "oi-change", "premium", "long-short"] as const;
 export const sortLabel = (sort: string) => ({ oi: "OI", funding: "Funding", "oi-change": "OI change", premium: "Premium", "long-short": "Long %" })[sort] ?? sort;
 export const label = (s: string) => s === "fx" ? "FX" : s.charAt(0).toUpperCase() + s.slice(1);
-export const percent = (n: number | null | undefined, digits = 3) => n == null ? MISSING_VALUE : `${n > 0 ? "+" : ""}${(n * 100).toFixed(digits)}%`;
+export const percent = (n: number | null | undefined, digits = 3) => n == null ? MISSING_VALUE : `${signedFixed(n * 100, digits)}%`;
 export const price = (n: number | null | undefined) => n == null ? MISSING_VALUE : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 6 : 2 });
 export const compact = (n: number | null | undefined) => n == null ? MISSING_VALUE : formatCompact(n, { fixedDecimals: true });
 export const time = (s: string | null | undefined) => s ? `${formatDay(s)} ${s.slice(11, 16)} UTC` : MISSING_VALUE;
@@ -428,7 +428,7 @@ export function historyColumns(metric: HistoryMetric, currency: string, hasCandl
   ];
 }
 export const historyChange = (value: number | null | undefined, metric: HistoryMetric) => value == null ? MISSING_VALUE
-  : inPoints(metric) ? `${value > 0 ? "+" : ""}${(value * 100).toFixed(metric === "funding" ? 4 : metric === "long-short" ? 2 : 3)}pp` : historyValue(value, metric);
+  : inPoints(metric) ? `${signedFixed(value * 100, metric === "funding" ? 4 : metric === "long-short" ? 2 : 3)}pp` : historyValue(value, metric);
 export function historyCaption(data: PerpHistoryPayload | null | undefined, metric: HistoryMetric) {
   if (metric === "long-short") {
     const points = data?.longShortRatio ?? [];
