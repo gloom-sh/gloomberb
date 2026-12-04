@@ -38,6 +38,7 @@ import { readFundFacts } from "../../../market-data/fund-facts";
 import { type TaxEquivalentAnalysis, taxEquivalentLines } from "../../../market-data/tax-equivalent";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
 import { METADATA_SEPARATOR, appendDescription, appendMetricSection, datedCount, sharesOutstandingText } from "./sections";
+import { overviewTrailingIncome } from "../../../plugins/builtin/ticker-detail/overview/model";
 
 /** A source's enterprise value is in the units of the capitalization it reports beside it,
  * which without a declared unit is the listing's quote currency (as the overview labels it). */
@@ -641,16 +642,38 @@ function fundamentalsReportMetrics(snapshot: FundamentalsReportData, view: "fund
   return valuation.length === 0 ? [] : [...valuationPriceMetrics(financials).filter((metric) => metric.text !== "—"), ...valuation];
 }
 
+/** Aligns trailing income and margins with Financials' TTM statement window, matching DES Overview. */
+function withStatementAlignedTrailingIncome(snapshot: FundamentalsReportData): FundamentalsReportData {
+  const fundamentals = snapshot.fundamentals;
+  if (!fundamentals) return snapshot;
+  const { income } = overviewTrailingIncome(snapshot, fundamentals, fundamentalsCurrency(snapshot));
+  if (!income) return snapshot;
+  return {
+    ...snapshot,
+    fundamentals: {
+      ...fundamentals,
+      revenue: income.revenue,
+      netIncome: income.netIncome,
+      profitMargin: income.profitMargin === NOT_MEANINGFUL ? fundamentals.profitMargin : income.profitMargin,
+      ...(income.operatingMargin !== undefined
+        ? { operatingMargin: income.operatingMargin === NOT_MEANINGFUL ? fundamentals.operatingMargin : income.operatingMargin }
+        : {}),
+      trailingPeriodEnd: fundamentals.trailingPeriodEnd ?? income.end,
+    },
+  };
+}
+
 /** Shared prepared figures and sections for `fundamentals` / `valuation` text and tabular exports. */
 function prepareFundamentalsView(financials: FundamentalsReportData, view: "fundamentals" | "valuation") {
-  const quote = financials.quote;
-  const profile = financials.profile;
-  const symbol = quote?.symbol ?? financials.symbol;
+  const aligned = withStatementAlignedTrailingIncome(financials);
+  const quote = aligned.quote;
+  const profile = aligned.profile;
+  const symbol = quote?.symbol ?? aligned.symbol;
   const sectionTitle = view === "valuation" ? "Valuation" : "Fundamentals";
-  const metrics = fundamentalsReportMetrics(financials, view);
-  const fund = fundFactsNote(symbol, financials.exchange || quote?.exchangeName, financials, null, financials.fundFacts);
-  const bank = view === "fundamentals" && financials.bank ? bankSection(financials.bank, symbol, bankSectionContext(financials)) : null;
-  const notes = fundamentalsNotes(atLivePriceEarnings(financials), metrics, quote?.currency, listingEnterpriseView(financials).note);
+  const metrics = fundamentalsReportMetrics(aligned, view);
+  const fund = fundFactsNote(symbol, aligned.exchange || quote?.exchangeName, aligned, null, aligned.fundFacts);
+  const bank = view === "fundamentals" && aligned.bank ? bankSection(aligned.bank, symbol, bankSectionContext(aligned)) : null;
+  const notes = fundamentalsNotes(atLivePriceEarnings(aligned), metrics, quote?.currency, listingEnterpriseView(aligned).note);
   return { quote, profile, symbol, sectionTitle, metrics, fund, bank, notes };
 }
 

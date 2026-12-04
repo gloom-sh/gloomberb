@@ -15,7 +15,7 @@ const RETAINED_DESCRIPTIVE_FIELDS = ["high52w", "low52w", "marketCap", "name", "
 const PRICE_DENOMINATED_DESCRIPTIVE_FIELDS: ReadonlySet<string> = new Set(["high52w", "low52w", "marketCap"]);
 /** Values that belong to one trading day. */
 const TRADING_DAY_FIELDS = [
-  "changeSessionDate", "previousClose", "previousCloseDate", "open", "volume", "mark", "bid", "ask", "bidSize", "askSize",
+  "changeSessionDate", "previousClose", "previousCloseDate", "previousCloseSource", "open", "volume", "mark", "bid", "ask", "bidSize", "askSize",
   "bidAskTime", "lastTradePrice", "lastTradeTime",
 ] as const;
 
@@ -189,7 +189,7 @@ export function mergeQuoteContribution(
     // Close provenance belongs to this observation; never borrow an anchor
     // from another session, listing or currency when a new quote omits it.
     ...(!samePriceBasis ? {
-      previousClose: next.previousClose, previousCloseDate: next.previousCloseDate, bid: next.bid, ask: next.ask,
+      previousClose: next.previousClose, previousCloseDate: next.previousCloseDate, previousCloseSource: next.previousCloseSource, bid: next.bid, ask: next.ask,
       open: next.open, mark: next.mark, high52w: next.high52w, low52w: next.low52w,
       lastTradePrice: next.lastTradePrice, lastTradeTime: next.lastTradeTime,
       preMarketPrice: next.preMarketPrice, preMarketChange: next.preMarketChange,
@@ -250,6 +250,7 @@ export function mergeQuoteContribution(
   } else if (next.previousClose === undefined) {
     delete merged.previousClose;
     delete merged.previousCloseDate;
+    delete merged.previousCloseSource;
   }
   // The day a previous close is from is said of that close and that session: a tick that names
   // none keeps it while both are the same, and drops it otherwise. A close can repeat across
@@ -260,6 +261,28 @@ export function mergeQuoteContribution(
       merged.previousCloseDate = current.previousCloseDate;
     } else {
       delete merged.previousCloseDate;
+    }
+  }
+  if (
+    samePriceBasis &&
+    current.previousCloseSource === "history" &&
+    next.previousCloseSource !== "history" &&
+    current.lastUpdated != null &&
+    next.lastUpdated === current.lastUpdated &&
+    next.price === current.price
+  ) {
+    merged.previousClose = current.previousClose;
+    merged.previousCloseDate = current.previousCloseDate;
+    merged.previousCloseSource = current.previousCloseSource;
+    merged.change = current.change;
+    merged.changePercent = current.changePercent;
+  }
+  if (next.previousCloseSource === undefined && merged.previousCloseSource !== "history") {
+    const sameClose = next.previousClose === undefined || next.previousClose === current.previousClose;
+    if (samePriceBasis && sameClose && merged.previousClose === current.previousClose && current.previousCloseSource && isSameTradingDay(current, next)) {
+      merged.previousCloseSource = current.previousCloseSource;
+    } else {
+      delete merged.previousCloseSource;
     }
   }
   // So is a close its daily closes could not date: the next reading says it again.

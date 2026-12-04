@@ -1,5 +1,6 @@
 import { useCallback, useImperativeHandle, useRef, type Ref } from "react";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
+import { useFocusOwningPane } from "../../state/app/context";
 import { useThemeColors } from "../../theme/theme-context";
 import { Box, Text, TextAttributes, useUiCapabilities } from "../../ui";
 import { useDialog } from "../../ui/dialog";
@@ -77,6 +78,7 @@ export function SelectButton<T extends string = string>({
   const colors = useThemeColors();
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const dialog = useDialog();
+  const focusOwningPane = useFocusOwningPane();
   const current = options.find((option) => option.value === value);
   const selectFieldRef = useRef<SelectFieldHandle | null>(null);
 
@@ -105,6 +107,7 @@ export function SelectButton<T extends string = string>({
   const openDialog = useCallback((event?: { stopPropagation?: () => void; preventDefault?: () => void }) => {
     event?.stopPropagation?.();
     event?.preventDefault?.();
+    focusOwningPane();
     if (disabled) return;
     onFocus?.();
     if (isDesktopWeb) {
@@ -126,7 +129,7 @@ export function SelectButton<T extends string = string>({
       logSource: "ui.select-button",
       logMessage: "Choose select option failed",
     }).then((next) => selectValueRef.current(next));
-  }, [dialog, disabled, isDesktopWeb, label, onFocus, options, title, value]);
+  }, [dialog, disabled, focusOwningPane, isDesktopWeb, label, onFocus, options, title, value]);
 
   useImperativeHandle(controlRef, () => ({ open: openDialog }), [openDialog]);
 
@@ -174,10 +177,11 @@ export function SelectButton<T extends string = string>({
       cursor={disabled ? "default" : "pointer"}
       onMouseDown={openDialog}
     >
-      {showLabel && <Text fg={colors.textMuted} onMouseDown={openDialog}>{`${label} `}</Text>}
+      {showLabel && <Text fg={colors.textMuted} selectable={false} onMouseDown={openDialog}>{`${label} `}</Text>}
       <Text
         fg={disabled ? colors.textMuted : emphasized ? colors.textBright : colors.text}
         attributes={emphasized ? TextAttributes.BOLD : undefined}
+        selectable={false}
         onMouseDown={openDialog}
       >
         {current?.short ?? current?.label ?? ""}

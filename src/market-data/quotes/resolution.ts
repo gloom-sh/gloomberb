@@ -186,6 +186,7 @@ function assignDailyChangeFields(
   assignField(target, provenance, "previousClose", referenceProvider);
   // The day that close is from comes with it, from the same source.
   if (referenceProvider.previousCloseDate) target.previousCloseDate = referenceProvider.previousCloseDate;
+  if (referenceProvider.previousCloseSource) target.previousCloseSource = referenceProvider.previousCloseSource;
   const price = target.price;
   const previousClose = target.previousClose;
   if (!finitePositiveNumber(price) || !finitePositiveNumber(previousClose)) {
@@ -473,6 +474,7 @@ export function resolveCanonicalQuote(
     ...(resolved.changeBasis ? { changeBasis: resolved.changeBasis } : {}),
     previousClose: resolved.previousClose as Quote["previousClose"],
     ...(resolved.previousCloseDate ? { previousCloseDate: resolved.previousCloseDate } : {}),
+    ...(resolved.previousCloseSource ? { previousCloseSource: resolved.previousCloseSource } : {}),
     regularClose: priceProvider?.regularClose,
     regularCloseSessionDate: priceProvider?.regularClose != null ? priceProvider.regularCloseSessionDate : undefined,
     regularChange: priceProvider?.regularClose != null ? priceProvider.regularChange : undefined,

@@ -3,6 +3,7 @@ import { type ComponentType } from "react";
 import { Box, Text, TextAttributes, useUiHost, type HostCheckboxProps } from "../../ui";
 import { hoverBg } from "../../theme/colors";
 import { useRemoteUiNode } from "../../remote/semantic-tree";
+import { useFocusOwningPane } from "../../state/app/context";
 
 export type CheckboxProps = HostCheckboxProps;
 
@@ -19,6 +20,7 @@ export function Checkbox({
   flush = false,
 }: CheckboxProps) {
   const colors = useThemeColors();
+  const focusOwningPane = useFocusOwningPane();
   useRemoteUiNode({
     role: "checkbox",
     label,
@@ -66,6 +68,7 @@ export function Checkbox({
       onMouseDown={(event?: { preventDefault?: () => void; stopPropagation?: () => void }) => {
         event?.preventDefault?.();
         event?.stopPropagation?.();
+        focusOwningPane();
         if (!disabled) onChange?.(!checked);
       }}
     >

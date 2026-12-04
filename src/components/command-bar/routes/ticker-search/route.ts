@@ -3,6 +3,7 @@ import type { AppState } from "../../../../state/app/context";
 import type { DataProvider } from "../../../../types/data-provider";
 import type { TickerSearchCandidate } from "../../../../tickers/search";
 import { LISTING_SEARCH_LIMIT, searchTickerCandidates, symbolSearchQuery } from "../../../../tickers/search";
+import { endsInLegalForm, readNearMissListing, readTerminalListingCode } from "../../../../tickers/terminal-codes";
 import {
   mergeTickerSearchResultItems,
   QUICK_LOOK_TICKER_SEARCH_OPTIONS,
@@ -68,7 +69,12 @@ export function useTickerSearchRouteResults(options: {
       return;
     }
 
-    const searchQuery = symbolSearchQuery(routeQuery);
+    const rawSearchQuery = symbolSearchQuery(routeQuery);
+    const searchQuery = rawSearchQuery
+      ? (endsInLegalForm(rawSearchQuery) ? null : readTerminalListingCode(rawSearchQuery)?.key)
+        ?? readNearMissListing(rawSearchQuery)?.symbol
+        ?? rawSearchQuery
+      : "";
     if (!searchQuery) {
       searchRequestIdRef.current += 1;
       setTickerSearchPending(false);

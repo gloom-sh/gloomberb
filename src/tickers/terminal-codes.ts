@@ -1,5 +1,5 @@
 import { futuresContractByCode } from "../market-data/futures-board";
-import { getListingSymbol, hongKongListingCode, hongKongWorkingCode, tickerHasListingSuffix } from "../sources/listing-symbols";
+import { getListingSymbol, hongKongListingCode, hongKongWorkingCode, listingSuffixCandidate, tickerHasListingSuffix } from "../sources/listing-symbols";
 import { isCurrencyCode } from "../utils/currency-pair";
 import { canonicalExchange, isKnownExchangeCode, isPredictionMarketExchange, isSharedExchangeCode, isUsListingExchange, typedExchangeVenue } from "../utils/exchanges";
 
@@ -352,6 +352,7 @@ export function unknownBloombergMarket(raw: string): UnknownBloombergMarket | nu
   const market = BLOOMBERG_MARKETS[marketWord.toUpperCase()];
   if (!bloombergRoot(rootWord) || !MARKET_CODE.test(marketWord) || (market && market.venues.length > 0)) return null;
   if (!code.yellowKey && !writtenAsCode(typed)) return null;
+  if (!code.yellowKey && readNearMissListing(typed) != null) return null;
   return {
     typed, symbol: rootWord.toUpperCase(), market: marketWord.toUpperCase(), keyed: !!code.yellowKey,
     ...market?.name ? { unquoted: market.name } : {},
@@ -483,10 +484,34 @@ const MARKET_SUFFIX_CODES: ReadonlySet<string> = new Set([
 
 /** `SHY.US`, `BRK-B.US`: a US listing with the `.US` many data sites and downloads put after it. */
 const US_SUFFIX = /^([A-Z0-9][A-Z0-9.-]{0,9})\.US$/;
+/** `mbg-de`, `700-hk`, `mc-pa`: a listing suffix typed after a dash instead of a dot. Single-letter suffixes stay share classes (`BRK-B`). */
+const DASHED_LISTING_SUFFIX = /^([A-Z0-9][A-Z0-9.]{0,9})-([A-Z]{2,3})$/;
+/** Suffixes left alone after a dash: US preferred series notation (`BAC-PR`, `BAC-PS`). */
+const DASHED_SUFFIX_EXCLUDED: ReadonlySet<string> = new Set(["PR", "PS"]);
+/** `vow3 de`, `bmw de`, `700 hk`: a listing suffix typed after a space instead of a dot. */
+const SPACED_LISTING_SUFFIX = /^([A-Z0-9][A-Z0-9.-]{0,9}) ([A-Z]{2,3})$/;
+/** Suffixes that collide with English words or other venues when typed lowercase after a space (`go to`, `what is`, `wall st`). */
+const SPACED_SUFFIX_WORDS: ReadonlySet<string> = new Set(["TO", "IS", "AT", "HE", "ST", "PR", "CN"]);
+/** Common English first words that should not be rewritten as tickers before a two-letter suffix. */
+const SPACED_FIRST_WORDS: ReadonlySet<string> = new Set([
+  "THE", "AND", "FOR", "WITH", "FROM", "THIS", "THAT", "WHAT", "HOW", "WHY", "WHO",
+  "ALL", "NEW", "TOP", "BEST", "BUY", "SELL", "GO", "UP", "BACK", "DUE", "OUT", "OPEN",
+  "BANK", "FUND", "BOND", "RATE", "NEWS", "PRICE", "STOCK", "INDEX", "YIELD", "OIL", "GOLD",
+]);
+
+function readListingSuffixNearMiss(typed: string, root: string, suffix: string): NearMissListing | null {
+  if (suffix === "HK" || suffix === "HKG") {
+    const hkCode = hongKongWorkingCode(root);
+    return hkCode ? { typed, symbol: `${hkCode}.HK` } : null;
+  }
+  const dotted = `${root}.${suffix}`;
+  return listingSuffixCandidate(dotted) ? { typed, symbol: dotted } : null;
+}
 
 /**
  * A symbol written nearly as a listing is (`700.HK`, `6758.JP`, `BRK/B`,
- * `SHY.US`), read as the working form (`0700.HK`, `6758.T`, `BRK-B`, `SHY`);
+ * `SHY.US`, `mbg-de`, `vow3 de`), read as the working form (`0700.HK`,
+ * `6758.T`, `BRK-B`, `SHY`, `MBG.DE`, `VOW3.DE`);
  * a Hong Kong code with HKEX's five digits (`03042.HK`, `00700:HKEX`) drops
  * its leading zeros (`3042.HK`, `0700:HKEX`). A Bloomberg market
  * code after the dot is that market's listing suffix (`MC.FP` is `MC.PA`),
@@ -494,7 +519,7 @@ const US_SUFFIX = /^([A-Z0-9][A-Z0-9.-]{0,9})\.US$/;
  * anything else.
  */
 export function readNearMissListing(raw: string): NearMissListing | null {
-  const typed = raw.trim();
+  const typed = normalizeTyped(raw);
   const upper = typed.toUpperCase();
   const slash = SLASH_CLASS.exec(upper);
   if (slash) return { typed, symbol: `${slash[1]}-${slash[2]}` };
@@ -506,10 +531,32 @@ export function readNearMissListing(raw: string): NearMissListing | null {
   const suffix = hongKong?.[2] === ".HKG" ? ".HK" : hongKong?.[2];
   if (hongKong) return code && (code !== hongKong[1] || suffix !== hongKong[2]) ? { typed, symbol: `${code}${suffix}` } : null;
   const suffixed = MARKET_SUFFIX.exec(upper);
-  if (!suffixed || !MARKET_SUFFIX_CODES.has(suffixed[2]!) || tickerHasListingSuffix(upper)) return null;
-  const venue = BLOOMBERG_MARKETS[suffixed[2]!]!.venues[0]!;
-  const symbol = getListingSymbol(suffixed[1]!, venue);
-  return tickerHasListingSuffix(symbol) ? { typed, symbol } : null;
+  if (suffixed && MARKET_SUFFIX_CODES.has(suffixed[2]!) && !tickerHasListingSuffix(upper)) {
+    const venue = BLOOMBERG_MARKETS[suffixed[2]!]!.venues[0]!;
+    const symbol = getListingSymbol(suffixed[1]!, venue);
+    return tickerHasListingSuffix(symbol) ? { typed, symbol } : null;
+  }
+  const dashed = DASHED_LISTING_SUFFIX.exec(upper);
+  if (dashed && !tickerHasListingSuffix(upper) && !DASHED_SUFFIX_EXCLUDED.has(dashed[2]!)) {
+    const resolved = readListingSuffixNearMiss(typed, dashed[1]!, dashed[2]!);
+    if (resolved) return resolved;
+  }
+  const spaced = SPACED_LISTING_SUFFIX.exec(upper);
+  if (spaced && !endsInLegalForm(typed) && readTerminalListingCode(typed) == null) {
+    const [, root, spaceSuffix] = spaced as unknown as [string, string, string];
+    if (!SPACED_FIRST_WORDS.has(root)) {
+      if (spaceSuffix === "SS") {
+        // Uppercase `VOLVB SS` is Stockholm (readTerminalListingCode above); Shanghai codes are 6 digits.
+        if (/^\d{6}$/.test(root)) return { typed, symbol: `${root}.SS` };
+        return null;
+      }
+      if (!SPACED_SUFFIX_WORDS.has(spaceSuffix) || writtenAsCode(typed) || /\d/.test(root)) {
+        const resolved = readListingSuffixNearMiss(typed, root, spaceSuffix);
+        if (resolved) return resolved;
+      }
+    }
+  }
+  return null;
 }
 
 /** `TYO:7203`, `LON:LSEG`, `NASDAQ:AAPL`: an exchange's code, a colon, then the symbol, as spreadsheets and quote sites write a listing. */

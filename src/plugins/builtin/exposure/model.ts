@@ -21,9 +21,18 @@ export const hopsText = (count: number) => `${count} hop${count === 1 ? "" : "s"
  * reads as the month it ends in, Jul 2026, as the earnings events label a quarter; a date or a source's own words
  * stay as they are, and a relationship's quarter stored with no year (`null-Q4`) reads `Q4`, as SPLC prints it.
  */
+/** A raw 14-digit Korean filing receipt (`YYYYMMDD` + 6 digits) reads as its filing date; SEC accessions have no period. */
+const RECEIPT_PERIOD = /^(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{6}$/;
+const ACCESSION_PERIOD = /^\d{10}-\d{2}-\d{6}$/;
+
 export function periodText(period: string): string {
   const quarter = /^quarter:(\d{4}-\d{2}(?:-\d{2})?)$/.exec(period);
-  return quarter ? quarterLabel(quarter[1]) : /^\d{4}-\d{2}-\d{2}$/.test(period) ? formatDay(period) : knownSupplyPeriod(period);
+  if (quarter) return quarterLabel(quarter[1]!);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(period)) return formatDay(period);
+  const receipt = RECEIPT_PERIOD.exec(period);
+  if (receipt) return formatDay(`${receipt[1]}-${receipt[2]}-${receipt[3]}`);
+  if (ACCESSION_PERIOD.test(period)) return MISSING_VALUE;
+  return knownSupplyPeriod(period);
 }
 
 /** A weighted list is entirely explicit. Never silently fill missing weights or normalize shorts. */

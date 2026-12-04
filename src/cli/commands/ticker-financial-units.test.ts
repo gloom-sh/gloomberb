@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import type { CorporateActionsData, TickerFinancials } from "../../types/financials";
 import { fundamentalsReportTables, renderFundamentalsReport, selectRecentTickerNews } from "./ticker";
 import { marketDataCliCommands } from "./market";
@@ -74,4 +74,50 @@ test("the EV bridge adds the market cap the report shows, a held stale quote's i
   expect(other).toContain("Market Cap 70B CAD");
   expect(other).toContain("EV 46.95B USD is market cap 44.36B + total debt 4B");
   expect(other).toContain("That market cap is in USD, not the 70B CAD the Market Cap row shows.");
+});
+
+test("fundamentals aligns trailing Net Income and Profit Margin with the trailing four quarterly statements", () => {
+  // Trailing statements total 316.62B revenue and 1.694B net income (~0.54% margin), while headline netIncome was common-only (1.076B).
+  const quarterlyStatements = [
+    { date: "2026-09-30", period: "Q3", currency: "EUR", totalRevenue: 75.28e9, operatingIncome: -5.86e9, netIncome: -4.41e9 },
+    { date: "2026-06-30", period: "Q2", currency: "EUR", totalRevenue: 80.60e9, operatingIncome: 2.95e9, netIncome: 1.342e9 },
+    { date: "2026-03-31", period: "Q1", currency: "EUR", totalRevenue: 77.50e9, operatingIncome: 2.98e9, netIncome: 1.443e9 },
+    { date: "2025-12-31", period: "Q4", currency: "EUR", totalRevenue: 83.24e9, operatingIncome: 3.49e9, netIncome: 3.319e9 },
+  ];
+  const vw: TickerFinancials = {
+    symbol: "VOW3", exchange: "XETRA",
+    quote: { ...quote, symbol: "VOW3", currency: "EUR", listingExchangeName: "XETRA" },
+    quarterlyStatements, annualStatements: [], priceHistory: [],
+    fundamentals: {
+      financialCurrency: "EUR", revenue: 316.62e9, netIncome: 1.076e9,
+      operatingMargin: 0.0112, profitMargin: 0.00535,
+    },
+  };
+  const text = plainText(renderFundamentalsReport(vw, "fundamentals"));
+  expect(text).toContain("Revenue (TTM) 316.62B EUR");
+  expect(text).toContain("Net Income (TTM) 1.69B EUR");
+  expect(text).toContain("Profit Margin 0.54%");
+  expect(text).not.toContain("1.08B");
+});
+
+test("multi-symbol monthly history keeps forming-bar period-to-date freshness like single-symbol history", async () => {
+  setSystemTime(new Date("2026-12-04T12:00:00Z"));
+  try {
+    const bars = [
+      { date: "2026-11-01", open: 70, high: 75, low: 69, close: 74, volume: 1000 },
+      { date: "2026-12-01", open: 74, high: 76, low: 73, close: 75.5, volume: 500 },
+    ];
+    const dataProvider = createTestDataProvider({
+      getPriceHistory: async () => bars,
+      getQuote: async (symbol) => ({ ...quote, symbol, currency: "EUR", listingExchangeName: "XETRA", exchangeName: "XETRA", lastUpdated: Date.parse("2026-12-04T11:30:00Z") }),
+    });
+    const cli = createTestCliContext({ dataProvider }, { format: "json" });
+    await marketDataCliCommands.find((entry) => entry.name === "history")!.execute(["BMW:XETRA", "MBG:XETRA", "--range", "ALL"], cli.context);
+    const printed = cli.printed[0]!;
+    expect(printed.result.freshness).toMatchObject({
+      periodToDate: { period: "month", through: "2026-12-04" },
+    });
+  } finally {
+    setSystemTime();
+  }
 });

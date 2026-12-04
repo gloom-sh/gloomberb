@@ -37,6 +37,7 @@ import {
   type MultiSelectOption,
 } from "./index";
 import { logFailure } from "../../../utils/log-failure";
+import { useFocusOwningPane } from "../../../state/app/context";
 
 /** One action on the highlighted row, shown beside Done: editing a value the option carries, such as an indicator's period. */
 export interface MultiSelectRowAction {
@@ -538,6 +539,7 @@ function MultiSelectDialogButtonInner({
 }: MultiSelectDialogButtonProps, ref: ForwardedRef<MultiSelectDialogButtonHandle>) {
   const isDesktopWeb = useUiCapabilities().nativePaneChrome === true;
   const dialog = useDialog();
+  const focusOwningPane = useFocusOwningPane();
   const triggerMouseDownRef = useRef(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popoverAnchorPoint, setPopoverAnchorPoint] = useState<MultiSelectPopoverAnchorPoint | null>(null);
@@ -546,6 +548,7 @@ function MultiSelectDialogButtonInner({
   const buttonText = ` ${buttonLabel} `;
   const openDialog = useCallback((event?: DialogTriggerEvent, anchorPoint?: MultiSelectPopoverAnchorPoint) => {
     stopMouseEvent(event);
+    focusOwningPane();
     if (disabled) return;
     if (isDesktopWeb && !ordered && !rowAction && !rowChoice && !searchable) {
       setPopoverAnchorPoint(anchorPoint ?? null);
@@ -572,7 +575,7 @@ function MultiSelectDialogButtonInner({
         />
       ),
     }).catch(logFailure("ui.multi-select", "Open multi-select dialog failed")).finally(() => onOpenChange?.(false));
-  }, [dialog, disabled, emptyLabel, idPrefix, isDesktopWeb, label, onChange, onOpenChange, options, ordered, rowAction, rowChoice, searchable, selectedValues, title]);
+  }, [dialog, disabled, emptyLabel, focusOwningPane, idPrefix, isDesktopWeb, label, onChange, onOpenChange, options, ordered, rowAction, rowChoice, searchable, selectedValues, title]);
 
   const closePopover = useCallback(() => {
     setPopoverOpen(false);
@@ -626,6 +629,7 @@ function MultiSelectDialogButtonInner({
     const startTriggerPress = (event?: DialogTriggerEvent) => {
       triggerMouseDownRef.current = true;
       stopMouseEvent(event);
+      focusOwningPane();
     };
     const finishTriggerPress = (event?: DialogTriggerEvent) => {
       const startedOnTrigger = triggerMouseDownRef.current;
@@ -646,6 +650,7 @@ function MultiSelectDialogButtonInner({
         <Text
           fg={disabled ? colors.textMuted : colors.selectedText}
           attributes={TextAttributes.BOLD}
+          selectable={false}
           onMouseDown={startTriggerPress}
           onMouseUp={finishTriggerPress}
         >

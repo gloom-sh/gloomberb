@@ -10,6 +10,7 @@ import {
   isDetailBackNavigationKey,
   isMouseBackNavigationEvent,
 } from "../../utils/back-navigation";
+import { useFocusOwningPane } from "../../state/app/context";
 
 export interface PageStackViewProps {
   focused: boolean;
@@ -81,14 +82,16 @@ function OpenTuiPageStackView({
   backLabel,
   backHint,
 }: PageStackViewProps) {
+  const focusOwningPane = useFocusOwningPane();
   const goBack = useCallback((event?: {
     preventDefault?: () => void;
     stopPropagation?: () => void;
   }) => {
     event?.stopPropagation?.();
     event?.preventDefault?.();
+    focusOwningPane();
     onBack();
-  }, [onBack]);
+  }, [focusOwningPane, onBack]);
 
   useShortcut((event) => {
     if (!focused || !detailOpen || !isDetailBackNavigationKey(event)) return;

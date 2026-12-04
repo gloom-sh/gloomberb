@@ -27,8 +27,33 @@ import { tickerNewsHeadless } from "./headless";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { TICKER_NEWS_TAB_ID, TICKER_NEWS_TEMPLATE_ID, tickerNewsQuery, tickerNewsStateKeys } from "./ticker-news";
 import { displayTickerKey } from "../../../utils/exchanges";
+import { knownInstrumentOfTicker } from "../../../tickers/instrument-coverage";
 
 const DEFAULT_SORT: NewsSortPreference = { columnId: "time", direction: "desc" };
+
+export function tickerNewsEmptyCopy(
+  ticker: Pick<import("../../../types/ticker").TickerRecord, "metadata">,
+  query: string,
+  loadedCount: number,
+  unmutedCount: number,
+) {
+  const displaySymbol = displayTickerKey(ticker.metadata.ticker);
+  const notCoveredByCn = knownInstrumentOfTicker(ticker.metadata.ticker, ticker as import("../../../types/ticker").TickerRecord)?.kind === "index";
+  return newsListEmptyCopy({
+    query,
+    loadedCount,
+    unmutedCount,
+    fallback: notCoveredByCn
+      ? {
+        title: `No news for ${displaySymbol}`,
+        hint: `${displaySymbol} is not covered by CN.`,
+      }
+      : {
+        title: `No news for ${displaySymbol}`,
+        hint: "Stories appear as sources publish them.",
+      },
+  });
+}
 
 function TickerNewsView({ width, height, focused }: { width: number; height: number; focused: boolean }) {
   const { ticker } = usePaneTickerIdentity();
@@ -121,15 +146,7 @@ function TickerNewsView({ width, height, focused }: { width: number; height: num
     );
   }
 
-  const emptyCopy = newsListEmptyCopy({
-    query: search.searchQuery,
-    loadedCount: loaded.length,
-    unmutedCount: news.length,
-    fallback: {
-      title: `No news for ${displayTickerKey(ticker.metadata.ticker)}`,
-      hint: "Stories appear as sources publish them.",
-    },
-  });
+  const emptyCopy = tickerNewsEmptyCopy(ticker, search.searchQuery, loaded.length, news.length);
 
   return (
     <NewsArticleStackView

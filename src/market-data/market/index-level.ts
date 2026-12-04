@@ -33,9 +33,12 @@ export function indexBarVolume(volume: number | null | undefined, instrumentType
 }
 
 /** The market state an index level's quote is read in. */
-export function indexLevelMarketState(quote: Pick<Quote, "marketState" | "instrumentType" | "postMarketPrice">): MarketState | undefined {
+export function indexLevelMarketState(quote: Pick<Quote, "marketState" | "instrumentType" | "postMarketPrice" | "preMarketPrice">): MarketState | undefined {
   const state = quote.marketState;
   if ((state === "POST" || state === "POSTPOST") && isIndexLevel(quote.instrumentType) && !(quote.postMarketPrice != null && quote.postMarketPrice > 0)) {
+    return "CLOSED";
+  }
+  if ((state === "PRE" || state === "PREPRE") && isIndexLevel(quote.instrumentType) && !(quote.preMarketPrice != null && quote.preMarketPrice > 0)) {
     return "CLOSED";
   }
   return state;

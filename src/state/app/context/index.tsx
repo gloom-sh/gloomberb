@@ -216,6 +216,17 @@ export function useOptionalPaneInstanceId(): string | null {
   return useContext(PaneContext);
 }
 
+/** Focuses the pane that owns the caller (no-op outside a pane or AppProvider, e.g. dialogs or isolated tests). */
+export function useFocusOwningPane(): () => void {
+  const context = useContext(AppContext);
+  const paneId = useContext(PaneContext);
+  const dispatch = context?.dispatch ?? null;
+  return useCallback(() => {
+    if (!dispatch || !paneId) return;
+    dispatch({ type: "FOCUS_PANE", paneId });
+  }, [dispatch, paneId]);
+}
+
 export function usePaneInstance(): PaneInstanceConfig | null {
   const paneId = useContext(PaneContext);
   return useAppSelector((state) => (paneId ? findPaneInstance(state.config.layout, paneId) ?? null : null));

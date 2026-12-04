@@ -23,7 +23,7 @@ import {
 import { parseListingDelisting } from "../quotes/delisting";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
-import { quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
+import { overlayStreamQuote, quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
 import { worldIndicesHeadless } from "../../plugins/builtin/world-indices/headless";
 import { worldIndexDisplayQuotes } from "../../plugins/builtin/world-indices/model";
 import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/market-halts/model";
@@ -614,4 +614,31 @@ test("a closed market's header keeps its bare state beside the level before the 
   expect(resolveHeaderPromptGeometry({ termWidth: 80 }).marketColumns).toBe(24);
   expect(resolveHeaderPromptGeometry({ termWidth: 80, nativePaneChrome: true }).marketColumns).toBe(21);
   expect(resolveHeaderPromptGeometry({ termWidth: 80, nativePaneChrome: true, allowMarketExpansion: false }).marketColumns).toBe(21);
+});
+
+test("cash indices without pre-market prints read as CLOSED during pre-market, and history-repaired closed index moves stay stable over stream", async () => {
+  const spx: Quote = {
+    symbol: "^GSPC", price: 7405.98, currency: "USD", change: 4.72, changePercent: 0.06, previousClose: 7401.26,
+    instrumentType: "INDEX", marketState: "PRE", exchangeName: "SNP", listingExchangeName: "SNP",
+    lastUpdated: Date.parse("2026-12-03T21:39:21Z"),
+  };
+  const now = Date.parse("2026-12-04T11:30:00Z");
+  expect(quoteSessionLabel(spx, now)).toBe("CLOSED");
+  expect(quoteMarketStateLabel(spx, now)).toBe("CLOSED");
+  const marketData = { getQuotesBatch: async (targets: Array<{ symbol: string }>) => targets.map((target) => ({ target, quote: target.symbol === spx.symbol ? spx : null })) };
+  const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
+  const spxRow = report.sections!.flatMap((section) => section.rows).find((row) => row.symbol === "^GSPC")!;
+  expect(spxRow.marketState).toBe("CLOSED");
+
+  // Stream snapshot with an unrepaired previousClose at the same closed print must not clobber a history-repaired quote.
+  const repaired: Quote = {
+    symbol: "^AXJO", price: 9161.9, currency: "AUD", change: 40.3, changePercent: 0.44, previousClose: 9121.6,
+    previousCloseSource: "history", instrumentType: "INDEX", marketState: "CLOSED",
+    lastUpdated: Date.parse("2026-12-04T05:15:00Z"),
+  };
+  const unrepaired: Quote = {
+    ...repaired, change: 95.8, changePercent: 1.06, previousClose: 9066.1, previousCloseSource: undefined,
+  };
+  const base: BoardQuoteState = { quote: repaired, loading: false, error: null, stale: false };
+  expect(overlayStreamQuote(base, unrepaired).quote).toEqual(repaired);
 });

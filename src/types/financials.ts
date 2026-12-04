@@ -119,6 +119,8 @@ export interface Quote extends DepositaryReceiptFacts {
   sessionSplit?: QuoteSessionSplit;
   /** Exchange-local date of `previousClose`, resolved from daily closes when calendar dating is unavailable. */
   previousCloseDate?: string;
+  /** Present when `previousClose` was repaired from settled daily history rather than the raw quote snapshot. */
+  previousCloseSource?: "history";
   /** True for thin listings whose `previousClose` session date cannot be established (`PreviousCloseDates`). */
   previousCloseUndated?: boolean;
   /** Nominal venue price for an untraded session (`session` date and latest traded bar date `lastTraded`, while `lastUpdated` stays last print). */

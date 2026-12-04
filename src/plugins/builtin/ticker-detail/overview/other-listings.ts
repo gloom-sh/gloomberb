@@ -198,7 +198,7 @@ function otherListingDetail(
   }
 
   if (own && !own.depositary && own.isin && line.isin) {
-    return line.isin === own.isin ? "Ordinary" : "Other class";
+    return line.isin === own.isin ? "Same class" : "Other class";
   }
 
   return undefined;

@@ -4,6 +4,7 @@ import {
   canonicalTickerKey,
   CANONICAL_EXCHANGE_ALIASES,
   displayListingKeys,
+  displayTickerKey,
   EXCHANGE_TIME_ZONES,
   exchangeLabel,
   parsePublicTickerKey,
@@ -82,4 +83,8 @@ test("text names a listing stored under its venue's MIC as it is typed, and leav
     expect(displayListingKeys(text)).toBe(text);
   }
   expect(readableError("No quote for 0700:XHKG")).toBe("No quote for 0700:HKEX");
+  // Caret indices display plainly without an exchange suffix.
+  expect(displayTickerKey("^GDAXI:XETRA")).toBe("^GDAXI");
+  expect(displayTickerKey("^GSPC:SNP")).toBe("^GSPC");
+  expect(displayTickerKey("VOW3:XETR")).toBe("VOW3:XETRA");
 });

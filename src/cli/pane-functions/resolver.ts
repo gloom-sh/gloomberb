@@ -28,7 +28,7 @@ import { appCommandStop, bankFigurePointer, bankWordPointer } from "../known-gap
 import { findCatalogSeries, type SeriesSource } from "../series-search";
 import type { PluginCodeCommands, PluginCodeStop } from "./plugin-code";
 import { readTerminalCodeArg } from "../../tickers/company-name-listing";
-import { unknownBloombergMarket, unreadBloombergCode } from "../../tickers/terminal-codes";
+import { readNearMissListing, unknownBloombergMarket, unreadBloombergCode } from "../../tickers/terminal-codes";
 import { notATickerWords } from "../company-name-hint";
 import type { MarketContext } from "../types";
 import { shellWord } from "../../utils/shell-word";
@@ -259,7 +259,7 @@ export async function applyListingArgument(
   // "Elbit Systems" as ESLT:NASDAQ (Elbit Systems Ltd.); also ESLT:TASE."); one search finds no company for stops
   // before a report of dashes is drawn, as `quote` words a name that is no ticker.
   let named: CliListing | null = null;
-  if (takesOneTicker && /\s/.test(args.arg) && !await readTerminalCodeArg(context.dataProvider, args.arg)) {
+  if (takesOneTicker && /\s/.test(args.arg) && !readNearMissListing(args.arg) && !await readTerminalCodeArg(context.dataProvider, args.arg)) {
     // A line written as a code with a market no venue answers to ("AAPL GP") is refused as the resolver words it.
     // So is a code no symbol is read from ("GTJPY10Y Govt"), with what has it instead.
     if (unknownBloombergMarket(args.arg) || unreadBloombergCode(args.arg)) await resolveCliListing(args.arg, undefined, context);
@@ -269,7 +269,8 @@ export async function applyListingArgument(
   }
   const { exchange: _exchange, ...options } = args.options;
   // A list entry with spaces, or an argument of words, is a company's name search finds, or the symbols it holds.
-  const entered = takesOneTicker ? [args.arg] : await readNameEntries(splitSymbolArgs([args.arg], { phrases: true }), context.dataProvider);
+  const rawListArgs = !watchlist && args.quotedWords?.length ? args.quotedWords : [args.arg];
+  const entered = takesOneTicker ? [args.arg] : await readNameEntries(splitSymbolArgs(rawListArgs, { phrases: true }), context.dataProvider);
   if (entered.length === 0) return args;
   // A symbol the function reads as another (OPX's BTC is the coin, BTC-USD) is named in a note; --exchange keeps it as typed.
   const aliases = exchange ? [] : entered.map((raw) => headless?.symbolAlias?.(raw) ?? null);
@@ -445,9 +446,14 @@ async function withChartTerminalCodes(args: ParsedPaneFunctionArgs, context: Mar
   const readEntry = async (entry: string) => {
     const typed = entry.trim();
     const code = /\s/.test(typed) ? await readTerminalCodeArg(context.dataProvider, typed) : null;
-    if (!code) return entry;
-    notes.push(`Read "${typed}" as ${code.key}.`);
-    return entry.replace(typed, code.key);
+    if (code) {
+      notes.push(`Read "${typed}" as ${code.key}.`);
+      return entry.replace(typed, code.key);
+    }
+    const nearMiss = /\s/.test(typed) ? readNearMissListing(typed) : null;
+    if (!nearMiss) return entry;
+    notes.push(`Read "${typed}" as ${nearMiss.symbol}.`);
+    return entry.replace(typed, nearMiss.symbol);
   };
   const words = await Promise.all(args.quotedWords.map(async (word) => /\s/.test(word.trim())
     ? (await Promise.all(word.split(/([;,\n])/).map((part, index) => index % 2 === 1 ? part : readEntry(part)))).join("")

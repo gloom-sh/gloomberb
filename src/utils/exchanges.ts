@@ -302,7 +302,9 @@ export function canonicalTickerKey(symbol: string, exchange?: string): string {
  * `CAP:bitcoin:hashrate`) stays as written. Display only: a stored key keeps its form.
  */
 export function displayTickerKey(key: string): string {
-  return isKnownExchangeCode(parsePublicTickerKey(key).exchange) ? canonicalTickerKey(key) : key;
+  const parsed = parsePublicTickerKey(key);
+  if (parsed.symbol.startsWith("^") && parsed.exchange) return parsed.symbol;
+  return isKnownExchangeCode(parsed.exchange) ? canonicalTickerKey(key) : key;
 }
 
 /** A venue by the MIC a stored key writes for it (`XHKG` is HKEX), for the venues whose key code is not their own. */

@@ -139,13 +139,23 @@ export function isStreamCarryingQuote(
 }
 
 /** The newer of the board's snapshot and the shared feed's quote, per symbol. */
-function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null): BoardQuoteState {
+export function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null): BoardQuoteState {
   if (!finitePrice(streamed)) return base;
   const baseTime = base.quote?.lastUpdated ?? 0;
-  if (base.quote && (streamed.lastUpdated ?? 0) < baseTime) return base;
+  const streamedTime = streamed.lastUpdated ?? 0;
+  if (base.quote && streamedTime < baseTime) return base;
+  if (
+    base.quote
+    && streamedTime === baseTime
+    && streamed.price === base.quote.price
+    && base.quote.previousCloseSource === "history"
+    && streamed.previousCloseSource !== "history"
+  ) {
+    return base;
+  }
   if (streamed.stale === true && base.quote && !base.stale && base.answeredAt != null
     && base.answeredAt >= (streamed.receivedAt ?? 0)) {
-    return (streamed.lastUpdated ?? 0) > baseTime ? { ...base, quote: { ...streamed, stale: false }, error: null } : base;
+    return streamedTime > baseTime ? { ...base, quote: { ...streamed, stale: false }, error: null } : base;
   }
   if (base.quote === streamed && !base.stale && base.error === null) return base;
   return { quote: streamed, loading: base.loading, error: null, stale: streamed.stale === true };

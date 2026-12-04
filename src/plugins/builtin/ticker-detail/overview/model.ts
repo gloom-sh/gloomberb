@@ -224,7 +224,7 @@ function runwayStat(runway: CashRunway | null | undefined): StatField | null {
 
 type OverviewStatements = Pick<TickerFinancials, "annualStatements" | "quarterlyStatements" | "financialCurrency" | "statementScope" | "trailingStatement">;
 
-function overviewTrailingIncome(statements: OverviewStatements, fundamentals: TickerFinancials["fundamentals"], currency: string | undefined) {
+export function overviewTrailingIncome(statements: OverviewStatements, fundamentals: TickerFinancials["fundamentals"], currency: string | undefined) {
   const { statements: [trailing] } = selectFinancialStatements("annual", "income", statements.annualStatements,
     statements.quarterlyStatements, 1, statements.trailingStatement);
   const end = trailing?.aggregation?.periodEnd;

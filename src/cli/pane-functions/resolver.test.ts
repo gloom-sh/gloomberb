@@ -51,6 +51,7 @@ import { dividendYieldModule } from "../../plugins/builtin/dividend-yield";
 import { portfolioRiskHeadless } from "../../plugins/builtin/analytics/risk-headless";
 import { capabilityPluginState } from "./capabilities";
 import { newsWireModule } from "../../plugins/builtin/news/wire";
+import { tickerNewsEmptyCopy } from "../../plugins/builtin/news";
 import { holdersHeadless } from "../../plugins/builtin/holders/headless";
 import type { HkCcassStockPayload } from "../../api-client/hk-ccass";
 import { shortStoryId, storyIdMatches } from "../../news/story-id";
@@ -767,4 +768,46 @@ test("HDS on an HKEX line no 13F filing reports answers with its CCASS custody, 
   } finally {
     custody.mockRestore();
   }
+});
+
+test("FA quarterly CSV drops heading-only section rows while text keeps them, and TUI Buzz states indices are not covered by CN", async () => {
+  const statements = [
+    { date: "2026-09-30", period: "Q3", currency: "EUR", totalRevenue: 75.28e9, grossProfit: 10.2e9, operatingIncome: -5.86e9, netIncome: -4.41e9, eps: -8.8, dilutedShares: 501_295_263 },
+    { date: "2026-06-30", period: "Q2", currency: "EUR", totalRevenue: 80.60e9, grossProfit: 12.1e9, operatingIncome: 2.95e9, netIncome: 1.34e9, eps: 2.6, dilutedShares: 501_295_263 },
+  ];
+  const dataProvider = createTestDataProvider({
+    getTickerFinancials: async () => ({
+      symbol: "VOW3", exchange: "XETRA",
+      quote: createTestQuote({ symbol: "VOW3", currency: "EUR", exchangeName: "XETRA", listingExchangeName: "XETRA" }),
+      quarterlyStatements: statements, annualStatements: [], priceHistory: [],
+      fundamentals: { financialCurrency: "EUR" },
+    }),
+  });
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map((tickerDetailModule.panes ?? []).map((entry) => [entry.id, entry])),
+    paneTemplates: new Map((tickerDetailModule.paneTemplates ?? []).map((entry) => [entry.id, entry])),
+    destroy: () => {},
+  };
+  const ctx = { ...context, dataProvider, store: { loadTicker: async () => null } } as unknown as MarketContext;
+  const resolved = await resolvePaneFunction(catalog, ctx, parsePaneFunctionArgs(["FA", "VOW3:XETRA", "--period", "quarterly"]), { strictHeadlessOptions: true, tableSection: true });
+  const report = await buildFunctionReport(resolved, ctx, "VOW3:XETRA");
+  expect(report.text).toContain("Margins");
+  expect(report.text).toContain("Per Share");
+  const exportedLines = report.tables.tables[0]!.rows.map((row) => row[0]);
+  expect(exportedLines).not.toContain("Margins");
+  expect(exportedLines).not.toContain("Per Share");
+  expect(exportedLines).toContain("Gross Margin (%)");
+  expect(exportedLines).toContain("Avg Diluted Shares (mn)");
+
+  // Index Buzz empty state displays plain ^GDAXI and states not covered by CN.
+  const daxCopy = tickerNewsEmptyCopy(
+    { metadata: { ticker: "^GDAXI:XETRA", exchange: "XETRA", assetCategory: "INDEX" } as never },
+    "", 0, 0,
+  );
+  expect(daxCopy).toEqual({ title: "No news for ^GDAXI", hint: "^GDAXI is not covered by CN." });
+  const stockCopy = tickerNewsEmptyCopy(
+    { metadata: { ticker: "VOW3:XETRA", exchange: "XETRA", assetCategory: "EQUITY" } as never },
+    "", 0, 0,
+  );
+  expect(stockCopy).toEqual({ title: "No news for VOW3:XETRA", hint: "Stories appear as sources publish them." });
 });

@@ -445,4 +445,16 @@ test("a Bloomberg code's listing is the exact match; an unknown market code or a
   expect(merged("BRK/B", [search("brk", "BRK.B", "NYSE")])[0]).toEqual(["brk", DID_YOU_MEAN_CATEGORY]);
   // A name before a legal form is searched as typed, so search finds the company: SE is also SIX Swiss's code.
   for (const query of ["AAPL", "apple", "VOD.L", "AAPL MSFT", "vod ln", "SAP SE", "SIEMENS AG", "P/E"]) expect(readRootTickerQuery(query), query).toBeNull();
+  // Spaced and dashed exchange suffixes ("mbg-de", "vow3 de") promote the intended venue listing even beyond top 5.
+  const mbgRows = [
+    search("otc1", "MBGNF", "OTC"),
+    search("otc2", "MBGYY", "OTC"),
+    search("other1", "MBG1", "NYSE"),
+    search("other2", "MBG2", "NASDAQ"),
+    search("other3", "MBG3", "LSE"),
+    search("xetra", "MBG", "XETRA"),
+  ];
+  expect(readRootTickerQuery("mbg-de")).toMatchObject({ search: "MBG.DE" });
+  expect(merged("mbg-de", mbgRows)[0]).toEqual(["xetra", DID_YOU_MEAN_CATEGORY]);
+  expect(readRootTickerQuery("vow3 de")).toMatchObject({ search: "VOW3.DE" });
 });

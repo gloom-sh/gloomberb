@@ -4,6 +4,7 @@ import { placeInputCaret } from "../ui/host";
 import { colors, placeholderText } from "../theme/colors";
 import { Icon } from "./ui/icon";
 import { useAppInputCapture } from "../state/app/input-capture";
+import { useFocusOwningPane } from "../state/app/context";
 import { useShortcut } from "../react/input";
 import { matchesNavigationKey, useKeybindings } from "../app/keybindings";
 import { isPlainArrowDown, isPlainArrowUp, stopSearchFocusNavigation, type SearchFocusNavigationEvent } from "../utils/search-focus-navigation";
@@ -82,6 +83,7 @@ export function InputSearchBar({
 }) {
   const [draft, setDraft] = useState(value);
   const { nativePaneChrome } = useUiCapabilities();
+  const focusOwningPane = useFocusOwningPane();
   // Desktop and web: a field standing on its own (a plugin's table search) reads as the
   // query bar's search segment: the band, the pane's inset, the hairline under it.
   const band = nativePaneChrome === true && appearance === "strip";
@@ -165,6 +167,7 @@ export function InputSearchBar({
       onMouseDown={(event: any) => {
         event.preventDefault?.();
         event.stopPropagation?.();
+        focusOwningPane();
         onFocus();
         inputRef.current?.focus?.();
       }}

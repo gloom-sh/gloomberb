@@ -370,3 +370,46 @@ test("a Bloomberg code nothing here reads is one entry, refused with what has it
   ]);
   expect(searched).toEqual([]);
 });
+
+test("spaced and dashed exchange suffixes inside one argument or line stay one listing across CLI commands", async () => {
+  expect(readNearMissListing("vow3 de")).toMatchObject({ symbol: "VOW3.DE" });
+  expect(readNearMissListing("VOW3 DE")).toMatchObject({ symbol: "VOW3.DE" });
+  expect(readNearMissListing("mbg-de")).toMatchObject({ symbol: "MBG.DE" });
+  expect(readNearMissListing("700 hk")).toMatchObject({ symbol: "0700.HK" });
+  expect(readNearMissListing("air-pa")).toMatchObject({ symbol: "AIR.PA" });
+  expect(parseListingArg("vow3 de")).toMatchObject({ key: "VOW3.DE" });
+  expect(parseListingArg("mbg-de")).toMatchObject({ key: "MBG.DE" });
+  // Legal forms, English words, share-class dashes and US preferred syntax stay untouched.
+  for (const input of ["SAP SE", "SIEMENS AG", "Mercedes-Benz", "BRK-B", "BAC-PR", "BAC-PS", "USD-EUR", "bmw at", "AAPL MSFT"]) {
+    expect(readNearMissListing(input), input).toBeNull();
+  }
+  // One quoted argument or file line never splits into a second US ticker ("DE").
+  expect(splitSymbolArgs(["vow3 de", "BMW.de ", "mbg-de"])).toEqual(["vow3 de", "BMW.de", "mbg-de"]);
+  expect(parseSymbolText("sie.de, bmw.de \n vow3 de \nBMW.de \nmbg-de\n  DTG.de \n").symbols)
+    .toEqual(["sie.de", "bmw.de", "vow3 de", "BMW.de", "mbg-de", "DTG.de"]);
+  const cmpArgs = parsePaneFunctionArgs(["CMP", "vow3 de", "BMW.de ", "mbg-de"]);
+  const cmpRegistry: PaneFunctionCatalog = {
+    panes: new Map([["chart", { id: "chart", name: "Chart", component: () => null, defaultPosition: "right" } as PaneDef]]),
+    paneTemplates: new Map([["chart-cmp", {
+      id: "chart-cmp", paneId: "chart", label: "Compare", description: "Compare",
+      shortcut: { prefix: "CMP", argPlaceholder: "tickers", argKind: "ticker" },
+      headless: { shape: "series", argument: { kind: "tickers" }, options: [], load: () => ({ series: [] }) } as HeadlessPaneDefinition,
+    } as PaneTemplateDef]]),
+    destroy: () => {},
+  };
+  const provider = createTestDataProvider({
+    search: async (query) => {
+      const code = query.split(/[.:]/)[0]!.toUpperCase();
+      return ["VOW3", "BMW", "MBG"].includes(code)
+        ? [{ providerId: "test", symbol: code, name: code, exchange: "XETRA", currency: "EUR", type: "Common Stock" }]
+        : [];
+    },
+  });
+  const applied = await applyListingArgument(cmpRegistry, {
+    config: { watchlists: [], portfolios: [] },
+    store: { loadTicker: async () => null, loadAllTickers: async () => [] },
+    dataProvider: provider,
+  } as unknown as MarketContext, cmpArgs);
+  expect(applied.arg).toBe("VOW3.DE, BMW.DE, MBG.DE");
+  expect(await readNameEntries(["vow3 de", "mbg-de"], provider)).toEqual(["vow3 de", "mbg-de"]);
+});

@@ -31,8 +31,8 @@ describe("other listings model", () => {
     expect(items.map((item) => [item.venueLabel, item.key, item.detail])).toEqual([
       ["London", "HSBA:LSE", "Primary"],
       ["NYSE", "HSBC", ["ADR 1:5", "1:5"]],
-      ["Frankfurt", "HBC1:FWB2", "Ordinary"],
-      ["Stuttgart", "HBC1:XSTU", "Ordinary"],
+      ["Frankfurt", "HBC1:FWB2", "Same class"],
+      ["Stuttgart", "HBC1:XSTU", "Same class"],
     ]);
   });
 
@@ -52,7 +52,7 @@ describe("other listings model", () => {
     expect(buildOtherListingItems(byd, "1211", "HKEX").map((item) => [item.venueLabel, item.key, item.detail])).toEqual([
       ["Shenzhen", "002594:SZSE", ["Primary · A share", "Primary"]],
       ["OTC", "BYDDY:OTC", ["ADR 1:2", "1:2"]],
-      ["Frankfurt", "BY6:FWB2", "Ordinary"],
+      ["Frankfurt", "BY6:FWB2", "Same class"],
     ]);
 
     const samsung: IssuerListings = {
@@ -69,6 +69,24 @@ describe("other listings model", () => {
     expect(buildOtherListingItems(samsung, "005930", "KRX").map((item) => [item.key, item.detail])).toEqual([
       ["SMSN:LSE", ["GDR 1:25", "1:25"]],
       ["SMSD:LSE", ["GDR 1:25 · other class", "GDR 1:25"]],
+    ]);
+
+    // A preferred share line's same-ISIN listings must say "Same class", never "Ordinary".
+    const vwPref: IssuerListings = {
+      issuer: "isin:DE0007664039",
+      name: "Volkswagen AG",
+      country: "DE",
+      listings: [
+        { symbol: "VOW3:XETRA", exchange: "XETRA", name: "Volkswagen AG Pref", primary: true, isin: "DE0007664039" },
+        { symbol: "VOW3:FWB2", exchange: "FWB2", name: "Volkswagen AG Pref", primary: false, isin: "DE0007664039" },
+        { symbol: "VLKPF:OTC", exchange: "OTC", name: "Volkswagen AG Pref", primary: false, isin: "DE0007664039" },
+        { symbol: "VOW:XETRA", exchange: "XETRA", name: "Volkswagen AG Ord", primary: false, isin: "DE0007664005" },
+      ],
+    };
+    expect(buildOtherListingItems(vwPref, "VOW3", "XETRA").map((item) => [item.key, item.detail])).toEqual([
+      ["VOW3:FWB2", "Same class"],
+      ["VOW:XETRA", "Other class"],
+      ["VLKPF:OTC", "Same class"],
     ]);
   });
 

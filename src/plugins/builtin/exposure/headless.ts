@@ -221,6 +221,32 @@ function defaultScenarioNote(scenario: ExposureScenario, library: readonly Expos
   return `${scenario.label} (${scenario.id}) is the default scenario. Pick another with --scenario${others.length ? ` (${scenarioIds(others)})` : ""}, or describe your own with --custom.`;
 }
 
+/** Latest dated disclosure across the payload, so the report footer names when the filings run through. */
+function latestDisclosureDate(data: ExposurePayload): string | undefined {
+  const dates: string[] = [];
+  const collect = (value: string | null | undefined) => {
+    if (!value) return;
+    const iso = /(\d{4}-\d{2}-\d{2})/.exec(value)?.[1];
+    if (iso) { dates.push(iso); return; }
+    const receipt = /^(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{6}$/.exec(value);
+    if (receipt) dates.push(`${receipt[1]}-${receipt[2]}-${receipt[3]}`);
+  };
+  for (const holding of data.holdings) {
+    for (const measure of holding.measures) collect(measure.period);
+    for (const component of holding.components) {
+      collect(component.period);
+      for (const item of component.evidence) { collect(item.asOf); collect(item.period); }
+    }
+    for (const ext of holding.extensions ?? []) { collect(ext.asOf); collect(ext.period); }
+  }
+  for (const measure of data.portfolio.measures) collect(measure.period);
+  for (const item of data.portfolio.concentrations) {
+    collect(item.period);
+    for (const ev of item.evidence) { collect(ev.asOf); collect(ev.period); }
+  }
+  return dates.sort().at(-1);
+}
+
 export const exposureHeadless: HeadlessPaneDefinition<"bundle"> = {
   shape: "bundle",
   freshness: { status: "not-a-feed", basis: "company disclosures" },
@@ -268,7 +294,9 @@ export const exposureHeadless: HeadlessPaneDefinition<"bundle"> = {
     const preview = previewLines(data);
     // The library's first scenario runs unless another is asked for: the report says so, and what else there is.
     const notes = [...(!args.options.custom && scenario.id === DEFAULT_SCENARIO.id ? [defaultScenarioNote(scenario, library)] : []), ...preview.notes];
+    const asOf = latestDisclosureDate(data);
     return { complete: data.lockedHoldings === 0 && data.holdings.every(h => h.status === "quantified") && data.unknowns.length === 0,
+      freshness: { status: "not-a-feed", basis: "company disclosures", ...(asOf ? { asOf } : {}) },
       errors: [...preview.lock, ...preview.unknowns], ...(notes.length ? { notes } : {}),
       sections: [
         { title: "Holdings", rows: data.holdings.map(h => ({ symbol: h.symbol, weight: h.weight, status: h.status, measures: h.measures, coverage: h.coverage, unknowns: h.unknowns })),

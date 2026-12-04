@@ -9,6 +9,7 @@ import { usePaneMenuItems } from "../layout/pane/footer/registration";
 import { logFailure } from "../../utils/log-failure";
 import { truncateToDisplayWidth } from "../../utils/format";
 import { NATIVE_CLIP_STYLE } from "./clip-style";
+import { useFocusOwningPane } from "../../state/app/context";
 
 export function openUrl(rawUrl: string) {
   const url = safeExternalUrl(rawUrl);
@@ -136,6 +137,7 @@ export function ExternalLinkText(
   },
 ) {
   const colors = useThemeColors();
+  const focusOwningPane = useFocusOwningPane();
   const rendererHost = useRendererHost();
   const { showContextMenu } = useContextMenu();
   const { nativeContextMenu, nativePaneChrome } = useUiCapabilities();
@@ -170,6 +172,7 @@ export function ExternalLinkText(
       }}
       data-gloom-context-menu-surface="true"
       onMouseDown={(event: any) => {
+        focusOwningPane();
         if (event.button === 2) {
           if (nativeContextMenu !== true) {
             void openLinkContextMenu(event);
