@@ -671,15 +671,15 @@ function estimatedInputs(def: RatioDef, period: RatioPeriod, inputs: readonly Ra
 }
 
 export function evaluateRatio(def: RatioDef, period: RatioPeriod): RatioCell {
-  const inputs = def.inputs.map((input) => inputAmount(input, period));
+  const inputs = def.inputs.map((input) => {
+    const amount = inputAmount(input, period);
+    return typeof amount === "number" && input.annualized && period.quarterly ? amount * QUARTERS_PER_YEAR : amount;
+  });
   const estimated = estimatedInputs(def, period, inputs);
   const operands = inputs.filter((_, index) => !def.inputs[index]!.memo);
   const gap = GAP_ORDER.find((candidate) => operands.includes(candidate));
   if (gap) return { value: gap, inputs, ...(estimated ? { estimated: { ...estimated, value: false } } : {}) };
-  const values = def.inputs.flatMap((input, index) => (
-    input.memo ? [] : [input.annualized && period.quarterly ? (inputs[index] as number) * QUARTERS_PER_YEAR : inputs[index] as number]
-  ));
-  const value = def.compute(values, period);
+  const value = def.compute(operands as number[], period);
   const result = isGap(value) || Number.isFinite(value) ? value : "not-meaningful";
   return { value: result, inputs, ...(estimated ? { estimated: { ...estimated, value: estimated.value && typeof result === "number" } } : {}) };
 }

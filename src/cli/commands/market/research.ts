@@ -21,7 +21,7 @@ import { localReportTiming } from "../../../utils/report-timing";
 import { isFiniteNumber } from "../../../utils/guards";
 import { rowsFreshness } from "../../freshness";
 import { SEC_FILING_ROWS, SEC_FILINGS, REPORTED_DATA } from "../../../plugins/builtin/shared/report-freshness";
-import { unconfirmedAdjustedEps, quarterLabel, displayEarningsEpsBasis, earningsActionForReport, earningsDetailParts, showsEpsBasis, epsBasisName, isProvisionalActual, earningsDateStatus } from "../../../plugins/builtin/shared/earnings-report";
+import { unconfirmedAdjustedEps, quarterLabel, displayEarningsEpsBasis, earningsActionForReport, earningsDetailParts, estimateEarningsEpsBasis, epsBasisName, isProvisionalActual, earningsDateStatus } from "../../../plugins/builtin/shared/earnings-report";
 import { type ResolvedEarningsEvent, withResolvedEarnings, calendarEventOf, newYorkDay, listingDay, resolveListingEvents, resolveCalendarEvent } from "../../../plugins/builtin/shared/earnings-calendar";
 import { type CliListing, type ListingIdentity, loadListingQuote, listingIdentity, loadForListing, listingHeading, listingTitle, requireCliListing, loadBareVenues, isMovedSymbolFailure, listingChoiceNotes, MAX_CHOICE_LOOKUPS, listingReadNotes } from "../../listing-arg";
 import { earningsDateLabel, earningsCalendarFailure, undatedListingNote, earningsChoiceNote } from "../../earnings-calendar";
@@ -129,7 +129,8 @@ function corporateActionRows(data: CorporateActionsData) {
         ...(difference == null ? {} : { difference }),
         ...(surprisePercent == null ? {} : { surprisePercent }),
         ...(surpriseNotMeaningful ? { surpriseNotMeaningful } : {}),
-        epsBasis: showsEpsBasis({ epsActual: event.epsActual, epsBasis: basis }) ? epsBasisName(basis) : undefined,
+        epsBasis: event.epsActual == null ? undefined : epsBasisName(basis),
+        epsEstimateBasis: estimateEarningsEpsBasis(event),
         ...(isProvisionalActual(event) ? { epsProvisional: true } : {}),
         epsAnalysts: event.epsAnalysts,
         dateStatus: earningsDateStatus(event.dateStatus) ?? undefined,
@@ -199,7 +200,8 @@ function earningsRows(events: ResolvedEarningsEvent[]) {
     ...(event.surprise == null ? {} : { surprise: event.surprise }),
     ...(event.surpriseNotMeaningful ? { surpriseNotMeaningful: event.surpriseNotMeaningful } : {}),
     revenueEstimate: event.revenueEstimate,
-    epsBasis: event.epsBasis,
+    epsBasis: event.epsActual == null ? undefined : epsBasisName(displayEarningsEpsBasis(event)),
+    epsEstimateBasis: estimateEarningsEpsBasis(event),
     ...(event.streetEps ? { streetEps: event.streetEps } : {}),
     ...(event.gaapEps != null ? { gaapEps: event.gaapEps } : {}),
     revenueActual: event.revenueActual,
@@ -683,7 +685,9 @@ export async function runEarnings(rawArgs: string[], ctx: Parameters<CliCommandD
         { key: "name", header: "Name" },
         { key: "timing", header: "Timing", format: (value: unknown, row: Record<string, unknown>) => String(row.localTiming || (value ?? "")) },
         { key: "epsEstimate", header: "EPS Est", align: "right", format: formatEpsCell },
+        { key: "epsEstimateBasis", header: "Est basis" },
         { key: "epsActual", header: "EPS", align: "right", format: formatEpsCell },
+        { key: "epsBasis", header: "Act basis" },
       ],
       ...(noCalendar ? { empty: noCalendar, footnote: noCalendar } : {}),
     });

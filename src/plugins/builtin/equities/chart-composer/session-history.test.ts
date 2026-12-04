@@ -28,6 +28,35 @@ const catalog = {
   destroy: () => {},
 };
 
+test("GIP's delayed CSV dates its series no earlier than the newest exported bar", async () => {
+  const raw = "VEEV:NYSE";
+  const date = "2026-12-04";
+  const bars = ["15:21", "15:22"].map((time, index) => ({ date: new Date(`${date}T${time}:00Z`), open: 271, high: 273, low: 270, close: 271 + index, volume: 100 }));
+  const provider = createTestDataProvider({
+    getQuote: async () => createTestQuote({ symbol: "VEEV", listingExchangeName: "NYSE", marketState: "REGULAR",
+      lastUpdated: Date.parse(`${date}T15:19:15Z`), dataSource: "delayed" }),
+    getPriceHistoryForResolutionWithMetadata: async () => ({ resolution: "1m", sourceKey: "test", points: bars }),
+  });
+  const market = { config: createDefaultConfig("."), dataProvider: provider, store: { loadTicker: async () => null } } as unknown as MarketContext;
+  setSystemTime(new Date(`${date}T15:38:00Z`));
+  try {
+    const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(["GIP", raw, "--chart-resolution", "1m", "--tail", "2"]), { command: "fn", rowWindow: true });
+    const report = await buildFunctionReport(resolved, market, raw, catalog);
+    const csv = renderReportCsv(report.tables!, report.data.freshness);
+    const lines = csv.split("\n");
+    const priceHeader = lines.findIndex((line) => line.startsWith("Time,Open,"));
+    const asOf = lines[priceHeader]?.split(",").indexOf("as_of") ?? -1;
+    expect(asOf, report.text).toBeGreaterThanOrEqual(0);
+    const records = lines.slice(priceHeader + 1, priceHeader + 3);
+    expect(Date.parse(records[1]!.split(",")[0]!)).toBe(bars.at(-1)!.date.getTime());
+    for (const record of records.slice(0, 2)) {
+      expect(Date.parse(record!.split(",")[asOf]!)).toBeGreaterThanOrEqual(bars.at(-1)!.date.getTime());
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("the settled daily range does not invent an intraday timestamp for a missing high", () => {
   const first = point("00:05", 4840, { high: 4843, low: 4824 });
   const last = point("06:25", 4746);

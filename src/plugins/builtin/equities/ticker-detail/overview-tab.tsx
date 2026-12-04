@@ -63,7 +63,8 @@ import { isReceiptSide, listingCedearRatio, listingDepositaryPair } from "../../
 import {
   CompactRangeBar,
   FundamentalsGrid,
-  fundamentalsGridShowsConverted,
+  fundamentalsCurrencyGridColumns,
+  shownFundamentalsConversions,
   FunctionLinkRow,
   PositionTable,
   QuoteBook,
@@ -378,7 +379,6 @@ function ResolvedOverviewTab({
   const ttmNote = [shownFundamentals?.revenue, shownFundamentals?.netIncome, shownFundamentals?.freeCashFlow].some((value) => value != null)
     ? ttmConversionNote(shownFundamentals) : undefined;
   // A cap shown in the base currency too (7.80T ARS, 5.03B USD) says at what rate, and when it was read.
-  const capRateNote = capitalization ? baseCurrencyFiguresNote(capitalization.currency, baseCurrency, fxObservations) : undefined;
   const capBasisNote = marketCapBasisNote(capitalization);
   // FB lists a fund now, and Meta trades as META: said for someone who typed FB meaning the company, as `quote FB` says it.
   const changeNote = useTickerChangeNote(ticker.metadata.ticker, ticker, quote);
@@ -562,7 +562,7 @@ function ResolvedOverviewTab({
     quoteCurrency,
     baseCurrency,
     toBase,
-    marketCapExchangeRates: exchangeRates,
+    valuationFxRates: fxObservations,
     enterpriseValue,
     nextEarnings: financials?.nextEarnings,
     depositaryReceipt: sharesOutstandingInReceipts(quote, fundamentals, description),
@@ -579,8 +579,13 @@ function ResolvedOverviewTab({
   });
   const gridFields = beta ? [...stats, beta] : stats;
   // The rate a base-currency figure was converted at is said where the grid has room to show one.
-  const showsConverted = fundamentalsGridShowsConverted(gridFields, contentWidth, nativePaneChrome === true);
-  const shownRateNote = capRateNote && showsConverted ? capRateNote : null;
+  const fundamentalsColumns = fundamentalsCurrencyGridColumns(gridFields, contentWidth, nativePaneChrome === true);
+  const conversions = shownFundamentalsConversions(gridFields, contentWidth, nativePaneChrome === true, fundamentalsColumns);
+  const rateNotes = [...new Set(conversions.map(({ nativeCurrency, currency }) => baseCurrencyFiguresNote(nativeCurrency, currency, fxObservations)))].filter((note) => note != null);
+  useRemoteUiNode(conversions.length ? {
+    role: "report-currency-conversions",
+    getMetadata: () => ({ conversions }),
+  } : null);
   const overviewNotices = [
     ...(changeNote ? [changeNote] : []),
     ...(noQuoteNote ? [noQuoteNote] : []),
@@ -588,7 +593,6 @@ function ResolvedOverviewTab({
     ...(hiddenOnLog > 0 ? [logScaleHiddenWarning(priceSeries.label, hiddenOnLog)] : []),
     ...(enterpriseValueNote ? [enterpriseValueNote] : []),
     ...(ttmNote ? [ttmNote] : []),
-    ...(shownRateNote ? [shownRateNote] : []),
     ...(capBasisNote ? [capBasisNote] : []),
     ...(capitalization?.provenance.kind === "fundamentals"
       ? [`Market cap: ${describeFundamentalMarketCap(capitalization.provenance)}.`] : []),
@@ -597,8 +601,6 @@ function ResolvedOverviewTab({
   usePaneNoticeFooter({
     registrationId: "overview-notices",
     notices: overviewNotices,
-    // A picture, where no one can open "+1 more", leads its note line with the rate its base-currency figures are at.
-    captureNotes: shownRateNote ? [shownRateNote, ...overviewNotices.filter((note) => note !== shownRateNote)] : undefined,
     focused,
   });
   const profileFields = buildProfileFields({
@@ -846,7 +848,8 @@ function ResolvedOverviewTab({
             <SectionHeading title={t("Fundamentals")} />
             <PaneLinkMenu>
               {/* Beta is a cell of the grid, after the figures it joins once its history loads, never a row across the pane. */}
-              <FundamentalsGrid fields={gridFields} width={contentWidth} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
+              <FundamentalsGrid fields={gridFields} width={contentWidth} columns={fundamentalsColumns} onOpenLink={onOpenFunction} onOpenListing={onOpenListing} />
+              {rateNotes.map((note) => <Text key={note} fg={colors.textMuted} width={nativePaneChrome ? undefined : contentWidth} wrapMode="word" wrapText>{note}</Text>)}
               {/* The statements behind the figures, for a company that has them. */}
               {onOpenFunction && hasStatementFinancials(financials) ? <FunctionLinkRow link={FINANCIALS} onOpen={onOpenFunction} /> : null}
             </PaneLinkMenu>

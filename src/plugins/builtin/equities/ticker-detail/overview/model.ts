@@ -1,7 +1,9 @@
 import { forwardFiscalYear, forwardPEAsked, formatPriceEarnings, NOT_MEANINGFUL } from "../../../../../utils/price-earnings";
 import { formatDay } from "../../../../../utils/day-format";
 import { canonicalExchange, isUsListingExchange } from "../../../../../utils/exchanges";
-import { convertMarketCapitalization, withheldMarketCap } from "../../../../../utils/market-capitalization";
+import { withheldMarketCap } from "../../../../../utils/market-capitalization";
+import { appCrossRate, type AppFxRate } from "../../../../../utils/fundamentals";
+import { heldCurrencyUnit } from "../../../../../utils/currency-units";
 import { priceColor } from "../../../../../theme/colors";
 import { notMeaningfulColor } from "../../../../../components/ui/not-meaningful";
 import type { CryptoMarketAsset } from "../../../../../api-client/crypto-markets";
@@ -257,7 +259,7 @@ export function buildOverviewStats({
   statementFinancials,
   quoteCurrency,
   baseCurrency,
-  marketCapExchangeRates = new Map(),
+  valuationFxRates = new Map(),
   enterpriseValue = listingEnterpriseValue({ quote, fundamentals, profile: undefined }),
   nextEarnings,
   depositaryReceipt = false,
@@ -281,7 +283,7 @@ export function buildOverviewStats({
   quoteCurrency: string;
   baseCurrency: string;
   toBase: CurrencyConverter;
-  marketCapExchangeRates?: ReadonlyMap<string, number>;
+  valuationFxRates?: ReadonlyMap<string, AppFxRate>;
   enterpriseValue?: ListingEnterpriseValue;
   nextEarnings?: NextEarnings;
   /** The share count is in depositary receipts, not ordinary shares. */
@@ -341,20 +343,26 @@ export function buildOverviewStats({
   // Price-derived statistics follow the quote; see live-valuation for when a stored figure is kept.
   // Market cap and EV read in the currency they are reported in, as the revenue and income beside them do, with
   // the base currency's figure after them where it differs and a rate is held: 19.46T JPY 123.05B USD.
-  const inBase = (value: number, currency: string) => {
-    if (currency === baseCurrency) return undefined;
-    const converted = convertMarketCapitalization(value, currency, baseCurrency, marketCapExchangeRates);
-    return converted == null ? undefined : formatCompactCurrency(converted, baseCurrency, { fixedDecimals: true });
+  const inBase = (value: number, currency: string): StatField["conversion"] => {
+    const from = heldCurrencyUnit(currency);
+    if (!from.currency || (from.currency === baseCurrency && from.divisor === 1)) return undefined;
+    const cross = appCrossRate(from.currency, baseCurrency, (code) => valuationFxRates.get(code));
+    if (!cross) return undefined;
+    const rate = cross.rate / from.divisor;
+    return { nativeValue: value, nativeCurrency: currency, value: value * rate, currency: baseCurrency, fxRate: rate,
+      fxTime: cross.asOf == null ? null : new Date(cross.asOf).toISOString() };
   };
+  const convertedText = (conversion: StatField["conversion"]) => conversion
+    ? formatCompactCurrency(conversion.value, conversion.currency, { fixedDecimals: true }) : undefined;
   const capitalization = regularSessionMarketCapitalization({ quote, fundamentals })
     ?? (coin?.marketCap == null ? null : { value: coin.marketCap, currency: "USD" });
   if (capitalization) {
-    const detail = inBase(capitalization.value, capitalization.currency);
+    const conversion = inBase(capitalization.value, capitalization.currency);
     stats.push({
       label: "Market Cap",
       value: formatCompactCurrency(capitalization.value, capitalization.currency, { fixedDecimals: true }),
-      detail,
-      ...(detail ? { convertedDetail: true } : {}),
+      detail: convertedText(conversion),
+      conversion,
     });
   } else {
     // A cap Gloom Cloud withheld says why where it would be: a receipt priced as the company's ordinary shares.
@@ -551,7 +559,8 @@ export function buildOverviewStats({
     const reached = enterpriseValue.basis === "computed" || enterpriseValueComputed(priced)
       ? computedDetail
       : check?.investmentsKept ? ["investments in", "inv. in"] : undefined;
-    const converted = inBase(enterpriseValue.value, enterpriseValue.currency);
+    const conversion = inBase(enterpriseValue.value, enterpriseValue.currency);
+    const converted = convertedText(conversion);
     // The base currency's figure first, as Market Cap's beside it, then how it was reached: GOOGL for a EUR reader
     // read "3.51T USD computed" with no EUR figure. Every form keeps the figure, so the rate note stays with it, and
     // "calc." keeps both in a 1280 px report's column.
@@ -564,7 +573,7 @@ export function buildOverviewStats({
       label: "EV",
       value: formatCompactCurrency(enterpriseValue.value, enterpriseValue.currency),
       detail,
-      ...(converted ? { convertedDetail: true } : {}),
+      conversion,
     });
   } else if (fundamentals?.unavailableFields?.includes("enterpriseValue")) {
     stats.push({ label: "EV", value: MISSING_VALUE });

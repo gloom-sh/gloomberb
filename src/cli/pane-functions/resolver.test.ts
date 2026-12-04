@@ -2,6 +2,9 @@ import { expect, mock, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
 import { THEME_PERIODS } from "../../api-client/themes";
 import { getLoadablePlugins } from "../../plugins/catalog";
+import { buildEventRows } from "../../plugins/builtin/equities/research/event-model";
+import { earningsQuarters } from "../../plugins/builtin/equities/research/event-charts";
+import { QUARTER_TEXT_COLUMNS, quarterTextRows } from "../../plugins/builtin/equities/research/event-sources";
 import { centralBankRatesModule } from "../../plugins/builtin/macro/central-bank-rates";
 import { futuresCurveModule } from "../../plugins/builtin/commodities/futures-curve";
 import { fxMatrixHeadless } from "../../plugins/builtin/markets/fx-matrix/headless";
@@ -91,6 +94,25 @@ const context = { config: createDefaultConfig("/tmp/gloomberb-resolver-test") } 
 const fn = (args: string[], tableSection = true) => resolvePaneFunction(
   registry, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true, tableSection },
 );
+
+test("earnings label mixed EPS figures independently and preserve revenue without a matched statement", () => {
+  const rows = buildEventRows({ symbol: "VEEV", splits: [], dividends: [], earnings: [
+    { date: "2027-03-10", dateStatus: "projected", fiscalPeriod: "2027-01", epsEstimate: 2.31, epsAnalysts: 24, epsBasis: "adjusted", currency: "USD" },
+    { date: "2026-12-03", dateType: "announcement", dateStatus: "reported", fiscalPeriod: "2026-10", epsActual: 1.79, epsEstimate: 1.68,
+      epsBasis: "street", currency: "USD", reportedRevenue: { amount: 953_436_000, currency: "USD", source: "press-release", periodKind: "quarter", fiscalPeriod: "2026-10" } },
+    { date: "2026-08-26", dateStatus: "reported", fiscalPeriod: "2026-07", epsActual: 2.05, epsEstimate: 2.01,
+      epsBasis: "adjusted", epsActualSource: "press-release", currency: "USD" },
+    { date: "2026-06-03", dateStatus: "reported", fiscalPeriod: "2026-04", epsActual: 1.59, epsEstimate: 1.55, currency: "USD" },
+  ] }, null, null, "USD");
+  const report = quarterTextRows(earningsQuarters(rows, "2026-12-04"));
+  expect(QUARTER_TEXT_COLUMNS.find((column) => column.key === "eps")?.header).toBe("EPS");
+  expect(report).toMatchObject([
+    { basis: "", estimateBasis: "adjusted" },
+    { basis: "street", estimateBasis: "unknown", revenue: "953.44M USD" },
+    { basis: "adjusted", estimateBasis: "adjusted" },
+    { basis: "unknown", estimateBasis: "unknown" },
+  ]);
+});
 
 test.each([
   { view: "afterhours", sessionDate: "2026-11-27", usable: true },

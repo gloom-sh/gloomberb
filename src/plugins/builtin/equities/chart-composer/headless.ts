@@ -470,9 +470,9 @@ function chartFreshness(
   // Only a quote of the newest bar's trading date in the venue's zone carries them on: a session of the past
   // (`--session 2026-10-01`, or yesterday's) is not what today's quote carries on.
   const visibleSecurities = visible.filter((entry) => entry.source.kind === "security");
+  const newestBar = (id: string) => new Date(series.find((item) => item.id === id)?.points.at(-1)?.date ?? "").getTime();
   const carriedOn = (entry: ChartSeriesSpec) => {
-    const newest = series.find((item) => item.id === entry.id)?.points.at(-1)?.date;
-    const time = newest ? new Date(newest).getTime() : Number.NaN;
+    const time = newestBar(entry.id);
     const quoted = quotes.get(entry.id)?.lastUpdated;
     if (!Number.isFinite(time) || quoted == null || !Number.isFinite(quoted) || entry.source.kind !== "security") return false;
     const zone = intradaySessionTimeZone(entry.source.instrument.symbol, entry.source.instrument.exchange);
@@ -480,7 +480,10 @@ function chartFreshness(
   };
   if (!["1d", "1wk", "1mo"].includes(coarsest!) && visibleSecurities.length === visible.length && visible.length > 0
     && visibleSecurities.every(carriedOn)) {
-    return { prices: true, observations: visibleSecurities.map((entry) => ({ ...quoteObservation(quotes.get(entry.id)!) })) };
+    return { prices: true, observations: visibleSecurities.map((entry) => {
+      const observation = quoteObservation(quotes.get(entry.id)!);
+      return { ...observation, updatedAt: Math.max(observation.updatedAt, newestBar(entry.id)) };
+    }) };
   }
   const forming = formingPriceBar(series);
   // A history: its first bars are not stale data, so the line dates it by the bar still forming alone.
@@ -490,7 +493,10 @@ function chartFreshness(
   const basis = coarsest === "1d" && priceComparisonEndsIntraday(comparison) ? { basis: LATEST_INTRADAY_TEXT }
     : coarsest === "1d" && formingDailyBar(series) ? { basis: "daily bars", note: `the newest bar is ${DAY_SO_FAR_TEXT}` } : {};
   // Daily bars are dated by the time of the newest point: a closed session's day, or when a session still trading was last quoted.
-  const asOf = coarsest === "1d" ? newestDailyPoint(series, closedDay, quoteTimes) : closedDay;
+  const intraday = !["1d", "1wk", "1mo"].includes(coarsest!);
+  const asOf = intraday ? series.flatMap((entry) => entry.points.at(-1)?.date ?? [])
+    .map((date) => new Date(date).toISOString()).sort().at(-1)
+    : coarsest === "1d" ? newestDailyPoint(series, closedDay, quoteTimes) : closedDay;
   return { ...barHistoryFreshness(coarsest), ...basis, ...(asOf ? { asOf } : {}) };
 }
 
@@ -1122,7 +1128,11 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
       // observation: dated by that session, as a stored close or a past curve is, never stale and never the live quote.
       const pastSession = template === "graph-intraday-price-pane" && (!model.freshness.observations || historicalCloses.size > 0)
         ? intradayHistories.find((window) => window.requestedSession && window.points.length)?.requestedSession : null;
-      if (pastSession) model.freshness = { status: "not-a-feed", basis: PAST_SESSION_TEXT, asOf: pastSession, oldest: null };
+      if (pastSession) {
+        const asOf = model.series.flatMap((entry) => entry.points.at(-1)?.date ?? [])
+          .map((date) => new Date(date).toISOString()).sort().at(-1);
+        model.freshness = { status: "not-a-feed", basis: PAST_SESSION_TEXT, asOf: asOf ?? pastSession, oldest: null };
+      }
       if (historicalCloses.size) {
         const time = (at: number) => `${new Date(at).toISOString().slice(11, 16)} UTC`;
         const short = [...historicalCloses].map(([symbol, { at, lastAt }]) => (historicalCloses.size > 1 ? `${symbol} ` : "") + (at === undefined

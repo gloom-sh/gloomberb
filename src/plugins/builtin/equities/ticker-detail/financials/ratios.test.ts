@@ -9,8 +9,10 @@ import { FINANCIAL_LABEL_W } from "./model";
 import { loadPeriodEndHistory } from "./period-end-history";
 import {
   RATIO_TABS,
+  buildRatioTableModel,
   evaluateRatio,
   periodEndClose,
+  ratioCellText,
   ratioPeriodEnd,
   ratioPeriods,
   ratioTableForFinancials,
@@ -28,6 +30,21 @@ function period(statement: FinancialStatement, opening?: FinancialStatement, ext
 }
 
 const day = (date: string, close: number): PricePoint => ({ date: new Date(`${date}T13:30:00Z`), close });
+
+test("quarterly profitability drill-downs show the annualized operands used in the ratio", () => {
+  const balances = { totalEquity: 3_900e6, totalDebt: 100e6, totalAssets: 5_000e6 };
+  const quarter = period({ date: "2026-07-31", operatingIncome: 250e6, pretaxIncome: 250e6, taxProvision: 35e6, netIncome: 215e6, ...balances },
+    { date: "2026-04-30", ...balances }, { quarterly: true });
+  const table = buildRatioTableModel(RATIO_TABS.find((tab) => tab.key === "profitability")!, [quarter], "all");
+  for (const [id, label, value] of [["roic", "NOPAT", 0.215], ["roe", "Net Income", 860e6 / 3_900e6]] as const) {
+    const row = table.rows.find((row) => row.id === `${id}:0`)!;
+    const cell = table.cells.get(id)![0]!;
+    expect(row.label).toContain(`${label} × 4`);
+    expect(cell.inputs[0]).toBe(860e6);
+    expect(ratioCellText(row, cell)).toBe("860.0");
+    expect(cell.value as number).toBeCloseTo(value);
+  }
+});
 
 /**
  * Fiscal years from the statements (USD) and the boundaries of the near-zero
@@ -59,8 +76,7 @@ describe("financial ratios", () => {
     const opening = { date: "2025-03-31", totalEquity: 80, totalAssets: 300 };
     const closing = { date: "2025-06-30", netIncome: 5, totalEquity: 120, totalAssets: 500 };
     expect(evaluateRatio(ratio("roe"), period(closing, opening))).toEqual({ value: 0.05, inputs: [5, 100] });
-    // A quarter's income counts four times; its inputs stay as reported.
-    expect(evaluateRatio(ratio("roe"), period(closing, opening, { quarterly: true }))).toEqual({ value: 0.2, inputs: [5, 100] });
+    expect(evaluateRatio(ratio("roe"), period(closing, opening, { quarterly: true }))).toEqual({ value: 0.2, inputs: [20, 100] });
     expect(evaluateRatio(ratio("roa"), period(closing, opening, { quarterly: true })).value).toBeCloseTo(0.05);
     // Both ends must use one definition: common equity at one end and total at the other is not an average.
     expect(evaluateRatio(ratio("roe"), period(closing, { date: "2025-03-31", commonStockEquity: 80 })).value).toBe("not-reported");
@@ -85,7 +101,7 @@ describe("financial ratios", () => {
       { date: "2025-03-31", totalEquity: 100 },
       { quarterly: true },
     ));
-    expect(quarter(130)).toEqual({ value: "not-meaningful", inputs: [130, 100] });
+    expect(quarter(130)).toEqual({ value: "not-meaningful", inputs: [520, 100] });
     expect(quarter(120).value).toBeCloseTo(4.8);
     // The rule reads the same line at both ends: common equity when total equity is missing at one.
     expect(evaluateRatio(ratio("roe"), period(

@@ -111,6 +111,7 @@ export interface CatalystFilters {
   to?: string
   dateField?: "announced" | "effective" | "deadline" | "observed" | "any"
   upcoming?: boolean
+  sponsoredClinical?: boolean
   changed?: boolean
   litigation?: boolean
   limit?: number

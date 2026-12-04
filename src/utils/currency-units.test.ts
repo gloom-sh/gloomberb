@@ -10,7 +10,7 @@ import {
   resolvePriceHistoryCurrencyUnit,
 } from "./currency-units";
 import { createTestQuote } from "../test-support/data-provider";
-import { createPositionColumns, fundamentalsGridShowsConverted } from "../plugins/builtin/equities/ticker-detail/overview/components";
+import { createPositionColumns, fundamentalsCurrencyGridColumns, shownFundamentalsConversions } from "../plugins/builtin/equities/ticker-detail/overview/components";
 import { buildOverviewStats } from "../plugins/builtin/equities/ticker-detail/overview/model";
 
 describe("currency unit helpers", () => {
@@ -88,17 +88,19 @@ test("the rates converting a minor unit include its major currency's, which GBX 
 test("DES says the rate a base-currency figure was converted at only where its grid shows that figure", () => {
   const stats = (currency: string) => buildOverviewStats({
     quote: createTestQuote({ symbol: "0700.HK", price: 500, currency, marketCap: 4_575_000_000_000 }), quoteCurrency: currency, baseCurrency: "USD",
-    toBase: (value) => value, marketCapExchangeRates: new Map([["HKD", 0.1285]]),
+    toBase: (value) => value, valuationFxRates: new Map([["HKD", { rate: 0.1285, asOf: Date.parse("2026-12-04T15:15:00Z") }]]),
     fundamentals: { sharesOutstanding: 9_150_000_000 },
   });
   const hkd = stats("HKD");
-  expect(hkd.find((field) => field.label === "Market Cap")).toMatchObject({ value: "4.58T HKD", detail: "587.89B USD", convertedDetail: true });
+  expect(hkd.find((field) => field.label === "Market Cap")).toMatchObject({ value: "4.58T HKD", detail: "587.89B USD",
+    conversion: { nativeValue: 4_575_000_000_000, nativeCurrency: "HKD", value: 587_887_500_000, currency: "USD", fxRate: 0.1285, fxTime: "2026-12-04T15:15:00.000Z" } });
   for (const native of [false, true]) {
     // Wide enough for the cap and its dollars, the note is said; where the column drops the dollars, it is not.
-    expect(fundamentalsGridShowsConverted(hkd, 80, native)).toBe(true);
-    expect(fundamentalsGridShowsConverted(hkd, 30, native)).toBe(false);
+    const columns = fundamentalsCurrencyGridColumns(hkd, 95, native);
+    expect(shownFundamentalsConversions(hkd, 95, native, columns)).toHaveLength(1);
+    expect(shownFundamentalsConversions(hkd, 30, native)).toHaveLength(0);
     // A cap in the base currency has nothing converted to explain.
-    expect(fundamentalsGridShowsConverted(stats("USD"), 80, native)).toBe(false);
+    expect(shownFundamentalsConversions(stats("USD"), 80, native)).toHaveLength(0);
   }
 });
 

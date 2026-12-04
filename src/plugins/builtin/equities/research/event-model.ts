@@ -37,7 +37,9 @@ import { isNotMeaningful, NOT_MEANINGFUL, NOT_MEANINGFUL_TEXT, NOT_MEANINGFUL_TO
 import {
   ACTUAL_PENDING,
   displayEarningsEpsBasis,
+  estimateEarningsEpsBasis,
   earningsDateStatus,
+  earningsEpsBasis,
   earningsDetail,
   earningsDetailParts,
   epsBasisName,
@@ -45,7 +47,6 @@ import {
   inFiscalMonth,
   isProvisionalActual,
   quarterLabel,
-  showsEpsBasis,
   unconfirmedAdjustedEps,
   type EpsBasisName,
 } from "../../shared/earnings-report";
@@ -78,8 +79,9 @@ export interface EventRow extends FilingEpsDetails {
   surprisePercent?: number;
   /** The surprise is N/M: the estimate was of a loss, or of nothing. */
   surpriseNotMeaningful?: true;
-  /** A reported figure's basis, or an upcoming estimate's when it is adjusted; the same quarter is named the same way in ERN. The TTM row's EPS is GAAP. */
+  /** The actual's basis. The TTM row's EPS is GAAP. */
   epsBasis?: EpsBasisName;
+  epsEstimateBasis?: EpsBasisName;
   epsComparisonUnconfirmed?: true;
   /** The reported figure is the company's press release's, provisional until the calendar's replaces it. */
   epsProvisional?: true;
@@ -167,10 +169,10 @@ function statementForEarningsDate(quarterlyStatements: readonly FinancialStateme
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-function releaseRevenueFor(earning: CorporateActionsData["earnings"][number], statementCurrency?: string) {
+function reportedRevenueFor(earning: CorporateActionsData["earnings"][number], statementCurrency?: string) {
   const release = earning.reportedRevenue;
-  if (!release || release.source !== "press-release" || release.periodKind !== "quarter"
-    || earning.dateStatus !== "reported" || !Number.isFinite(earning.epsActual) || earning.dateType !== "announcement"
+  if (!release || (release.source !== "press-release" && release.source !== "statements") || release.periodKind !== "quarter"
+    || earning.dateStatus !== "reported" || earning.dateType !== "announcement"
     || !/^\d{4}-(0[1-9]|1[0-2])$/.test(release.fiscalPeriod) || release.fiscalPeriod !== earning.fiscalPeriod
     || !Number.isFinite(release.amount) || release.amount < 0 || !isIsoCurrencyCode(release.currency)
     || (statementCurrency && statementCurrency !== release.currency)) return undefined;
@@ -406,7 +408,7 @@ function eventSortRank(status: EventStatus): number {
 function upcomingEarningsDetail(earning: CorporateActionsData["earnings"][number]): string {
   const time = earning.time?.trim();
   if (earning.epsActual != null || !time) return earningsDetail(earning);
-  const parts = earningsDetailParts(earning);
+  const parts = earningsDetailParts(earning).filter((part) => part !== "adj");
   if (parts.length === 0) return `Pending, ${time}`;
   // The time follows whether the date is announced, or that the report is out with its actual pending.
   const at = earningsDateStatus(parts[0]) || parts[0] === ACTUAL_PENDING ? 1 : 0;
@@ -450,10 +452,10 @@ export function buildEventRows(
   const adjustments = priceAdjustments(data?.splits, data?.demergers);
   for (const [index, earning] of earnings.entries()) {
     // A pending announcement must never inherit the previous report's actuals.
-    const matches = earning.epsActual == null ? [] : matchingEarningsStatements(quarterlyStatements, earning);
+    const matches = earning.epsActual == null && earning.dateStatus !== "reported" ? [] : matchingEarningsStatements(quarterlyStatements, earning);
     const statement = matches.length === 1 ? matches[0] : undefined;
     const statementCurrency = statement?.currency ?? financials?.financialCurrency;
-    const release = matches.length <= 1 && statement?.totalRevenue == null ? releaseRevenueFor(earning, statementCurrency) : undefined;
+    const release = matches.length <= 1 && statement?.totalRevenue == null ? reportedRevenueFor(earning, statementCurrency) : undefined;
     const basis = displayEarningsEpsBasis(earning);
     const comparison = reportedEpsComparison(earning);
     const surprise = comparison?.surprise;
@@ -478,13 +480,14 @@ export function buildEventRows(
       streetEps: earning.streetEps,
       gaapEps: earning.gaapEps,
       qRevenue: statement?.totalRevenue ?? release?.amount,
-      earningsState: earning.epsActual == null ? "pending" : "reported",
+      earningsState: earning.epsActual == null && statement?.totalRevenue == null && release == null ? "pending" : "reported",
       epsActual: earning.epsActual,
       epsEstimate: earning.epsEstimate,
       epsDifference: comparison?.difference,
       surprisePercent,
       ...(surpriseNotMeaningful ? { surpriseNotMeaningful: true as const } : {}),
-      epsBasis: showsEpsBasis({ epsActual: earning.epsActual, epsBasis: basis }) ? epsBasisName(basis) : undefined,
+      epsBasis: earning.epsActual != null ? epsBasisName(basis) : undefined,
+      epsEstimateBasis: estimateEarningsEpsBasis(earning),
       ...(basis === "street" ? { epsComparisonUnconfirmed: true as const } : {}),
       ...(isProvisionalActual(earning) ? { epsProvisional: true as const } : {}),
       epsAnalysts: earning.epsAnalysts,
@@ -523,6 +526,7 @@ export function buildEventRows(
         ...(pair.eps ? { eps: { ...pair.eps } } : {}),
         ...(pair.revenue ? { revenue: { ...pair.revenue } } : {}),
       },
+      epsEstimateBasis: pair.eps ? epsBasisName(earningsEpsBasis(pair.eps.epsBasis)) : undefined,
       estimateGrowthMetric: growth?.metric,
       ...typeof growth?.rate === "number" ? { estimateGrowth: growth.rate } : {},
       ...isNotMeaningful(growth?.rate) ? { estimateGrowthNotMeaningful: true as const } : {},
@@ -676,7 +680,7 @@ export interface NextCatalyst {
 
 /** How the Events views and `fn EVT` ask the catalyst calendar for a company's next catalysts. */
 export function nextCatalystQuery(symbol: string): CatalystFilters {
-  return { symbol, upcoming: true, dateField: "any", limit: 20, offset: 0 };
+  return { symbol, upcoming: true, sponsoredClinical: true, dateField: "any", limit: 20, offset: 0 };
 }
 
 /**
@@ -702,10 +706,14 @@ function catalystOrderKey(date: string): string {
  * may be the next one: then none is named, rather than a later one as next.
  */
 export function nextCatalystOf(
-  payload: { events: readonly CatalystEvent[]; access?: CatalystResponse["access"] },
+  payload: { events: readonly CatalystEvent[]; filters?: CatalystFilters; access?: CatalystResponse["access"] },
   today: string,
+  symbol: string,
 ): NextCatalyst | null {
   const read = { upcoming: true, dateField: "any" as const };
+  const ticker = parsePublicTickerKey(symbol).symbol.toUpperCase();
+  const sponsored = (event: CatalystEvent) => payload.filters?.sponsoredClinical === true || event.type !== "clinical"
+    || event.parties.some((party) => party.role === "lead sponsor" && party.ticker?.toUpperCase() === ticker);
   const ahead = payload.events
     .map((event) => ({ event, date: catalystDate(event, read) }))
     .filter(({ date }) => /^\d{4}(-\d{2}){0,2}$/.test(date) && date >= today.slice(0, date.length))
@@ -713,7 +721,7 @@ export function nextCatalystOf(
   const access = payload.access;
   const held = access?.pro === false ? access.lockedUpcoming ?? access.lockedRows : 0;
   if (held > 0 && ahead.some((entry, index) => index > 0 && entry.key < ahead[index - 1]!.key)) return null;
-  const next = ahead.sort((left, right) => left.key.localeCompare(right.key))[0];
+  const next = ahead.filter(({ event }) => sponsored(event)).sort((left, right) => left.key.localeCompare(right.key))[0];
   return next ? { date: next.date, label: next.event.title } : null;
 }
 
@@ -759,8 +767,9 @@ export function buildNextUp(rows: readonly EventRow[], options: NextUpOptions): 
       ? { amount: report.epsEstimate, currency: report.epsCurrency, analysts: report.epsAnalysts, growth: null }
       : { amount: quarter?.qEps, currency: quarter?.epsCurrency, analysts: quarterEps?.analysts, growth: yearOnYear(quarterEps) };
     if (amount != null) {
+      const basis = (report?.epsEstimate != null ? report.epsEstimateBasis : quarter?.epsEstimateBasis) ?? "unknown";
       figures.push({ id: "eps-estimate", label: "EPS est", value: formatEventMetric(amount, currency, "eps"),
-        ...detailForms([analysts ? `${analysts} ${analysts === 1 ? "analyst" : "analysts"}` : null, growth], [growth]) });
+        ...detailForms([basis, analysts ? `${analysts} ${analysts === 1 ? "analyst" : "analysts"}` : null, growth], [basis]) });
     }
     if (quarter?.qRevenue != null) {
       const analysts = quarter.estimateInputs?.revenue?.analysts;

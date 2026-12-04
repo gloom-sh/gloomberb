@@ -344,16 +344,16 @@ test("DES Overview's computed EV keeps the base currency's figure beside how it 
   // GOOGL for a EUR reader read "EV 3.51T USD computed", with no EUR figure beside it as Market Cap has.
   const ev = (enterpriseValue: Parameters<typeof buildOverviewStats>[0]["enterpriseValue"], baseCurrency = "EUR") => buildOverviewStats({
     quote: undefined, fundamentals: {}, quoteCurrency: "USD", baseCurrency, toBase: (value) => value,
-    marketCapExchangeRates: new Map([["EUR", 1.09]]), enterpriseValue,
+    valuationFxRates: new Map([["EUR", { rate: 1.09, asOf: null }]]), enterpriseValue,
   }).find((field) => field.label === "EV");
   expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" })).toMatchObject({
-    value: "3.51T USD", detail: ["3.22T EUR · cap + debt - cash", "3.22T EUR computed", "3.22T EUR calc.", "3.22T EUR"], convertedDetail: true,
+    value: "3.51T USD", detail: ["3.22T EUR · cap + debt - cash", "3.22T EUR computed", "3.22T EUR calc.", "3.22T EUR"], conversion: { currency: "EUR" },
   });
-  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "3.22T EUR", convertedDetail: true });
+  expect(ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "served" })).toMatchObject({ detail: "3.22T EUR", conversion: { currency: "EUR" } });
   // In the base currency already: how it was reached alone, nothing for the rate note to explain.
   const own = ev({ kind: "value", value: 3.51e12, currency: "USD", basis: "computed" }, "USD");
   expect(own).toMatchObject({ detail: ["cap + debt - cash", "computed"] });
-  expect(own?.convertedDetail).toBeUndefined();
+  expect(own?.conversion).toBeUndefined();
 });
 
 test.each(["mops", "nse"] as const)("TTM skips a mix of %s and vendor quarters with different definitions", (source) => {

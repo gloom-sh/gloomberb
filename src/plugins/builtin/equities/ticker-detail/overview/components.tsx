@@ -402,14 +402,19 @@ function shownStatDetail(field: StatField, colWidth: number, nativePaneChrome: b
     ?? (field.clipDetail && details[0] && detailRoom >= 4 ? nativePaneChrome ? details[0] : truncateToDisplayWidth(details[0], detailRoom) : "");
 }
 
-/**
- * Whether the grid at that width shows any field's base-currency figure (`convertedDetail`): the rate note
- * that explains it is said only then, never under a pane whose cells are too narrow to show one.
- */
-export function fundamentalsGridShowsConverted(fields: readonly StatField[], width: number, nativePaneChrome: boolean, columns?: number): boolean {
+export function shownFundamentalsConversions(fields: readonly StatField[], width: number, nativePaneChrome: boolean, columns?: number) {
   const colWidths = fundamentalsGridWidths(width, columns);
-  return fields.some((field, index) => field.convertedDetail === true
-    && shownStatDetail(field, colWidths[index % colWidths.length]!, nativePaneChrome) !== "");
+  return fields.flatMap((field, index) => field.conversion
+    && shownStatDetail(field, colWidths[index % colWidths.length]!, nativePaneChrome) !== ""
+    ? [{ metric: field.label, ...field.conversion }] : []);
+}
+
+export function fundamentalsCurrencyGridColumns(fields: readonly StatField[], width: number, nativePaneChrome: boolean): number {
+  const conversions = fields.filter((field) => field.conversion).length;
+  for (let columns = fundamentalsGridColumns(width); columns > 1; columns -= 1) {
+    if (shownFundamentalsConversions(fields, width, nativePaneChrome, columns).length === conversions) return columns;
+  }
+  return 1;
 }
 
 export function FundamentalsGrid({

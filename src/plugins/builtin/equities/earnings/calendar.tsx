@@ -14,6 +14,7 @@ import { isPlainKey } from "../../../../utils/keyboard";
 import type { BoardReport } from "./board-model";
 import { calendarGroupKey, type CalendarDay, type CalendarGroup } from "./calendar-model";
 import { epsText, signedPercent, TIMING_LABEL } from "./format";
+import { epsBasisName, estimateEarningsEpsBasis } from "../../shared/earnings-report";
 
 /** Cells a logo and its ticker take side by side: a five-letter ticker and a cell between. A day fits as many as its width holds. */
 const CALENDAR_SLOT_CELLS = 6;
@@ -91,9 +92,9 @@ function reportTitle(report: BoardReport): string {
   const when = report.timing ? TIMING_LABEL[report.timing] : "time not set";
   // A listing abroad's figures say their currency (CNY for Tencent), as the table's CCY does.
   const currency = report.currency && report.currency !== "USD" ? ` ${report.currency}` : "";
-  const figures = report.epsActual != null
-    ? `EPS ${epsText(report.epsActual)} vs ${epsText(report.epsEstimate)} est${currency}${report.epsSurprise != null ? `, ${signedPercent(report.epsSurprise)}` : ""}`
-    : report.epsEstimate != null ? `EPS est ${epsText(report.epsEstimate)}${currency}` : null;
+  const actual = report.epsActual != null ? `EPS ${epsText(report.epsActual)}${currency} (${epsBasisName(report.epsBasis)})` : null;
+  const estimate = report.epsEstimate != null ? `EPS est ${epsText(report.epsEstimate)}${currency} (${estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null })})` : null;
+  const figures = [actual, estimate, report.epsSurprise != null ? signedPercent(report.epsSurprise) : null].filter(Boolean).join(", ");
   return [`${report.symbol} · ${report.name}`, when, figures].filter(Boolean).join(" · ");
 }
 
