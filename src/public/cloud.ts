@@ -22,7 +22,7 @@ export {
   type PlanAccess,
 } from "../api-client/plan-access";
 export { CLOUD_QUOTE_DELAY_MINUTES } from "../api-client/plan-rules";
-export { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../plugins/builtin/shared/cloud-upgrade";
+export { CLOUD_PLAN_KEY, proUpgradeHints, useCloudUpgradeAction } from "../plugins/builtin/shared/cloud-upgrade";
 export { UpgradeLabel } from "../plugins/builtin/shared/locked-rows";
 export { ProWall, SignInWall, type ProWallProps, type SignInWallProps } from "../plugins/builtin/cloud/auth-actions";
 

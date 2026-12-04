@@ -19,6 +19,12 @@ import {
 } from "../../../api-client/geo";
 import { logFailure } from "../../../utils/log-failure";
 
+/**
+ * Pane state a ticker source may publish beside `cursorSymbol`: the group the
+ * selected company belongs to, which a linked map can widen to.
+ */
+export const GEO_SCOPE_STATE_KEY = "geoScope";
+
 /** What a linked map narrows a local layer to: `company:CRWV`, `theme:<slug>`. */
 export interface GeoScope {
   key: string;

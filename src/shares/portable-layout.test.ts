@@ -9,7 +9,6 @@ import { findReusablePaneInstance } from "../components/command-bar/workflow/pan
 import { attachPane, attachedPaneContext } from "../plugins/builtin/cloud/askg/pane-attachment";
 import { openPrivateResearchSearch, takePrivateResearchQuery } from "../plugins/builtin/research-search/focus-handoff";
 import { researchSearchPlugin } from "../plugins/builtin/research-search";
-import { paneWithoutHomeArea } from "../plugins/builtin/world-venue-map/place";
 import type { PluginRegistry } from "../plugins/registry";
 import { createInitialState } from "../state/app/context";
 import { createDefaultConfig, type PaneInstanceConfig } from "../types/config";
@@ -250,39 +249,6 @@ describe("layout marketplace payloads", () => {
       tickers: new Map([["SHEL", { metadata: { ticker: "SHEL", exchange: "LSE" } } as never]]),
     });
     expect(prepared.layout.instances[0]?.settings).toEqual({ symbol: "SHEL", exchange: "LSE" });
-  });
-
-  // MAP read its home area from the app's settings only later; maps saved
-  // before that keep it as their starting place, which must stay on the device.
-  test("a map shares no home area as its place, in its settings or its title, and keeps a place that was typed", () => {
-    const home = "51.5,-0.1";
-    const mapPanes = new Map<string, PaneDef>([["world-venue-map", {
-      id: "world-venue-map",
-      name: "World Map",
-      component,
-      defaultPosition: "right",
-      portableShare: { prepare: (pane) => paneWithoutHomeArea(pane, home) },
-    }]]);
-    const saved: PaneInstanceConfig = {
-      instanceId: "world-venue-map:1",
-      paneId: "world-venue-map",
-      title: `Map · Ships · ${home}`,
-      settings: { layers: ["ships"], venues: false, place: home },
-    };
-    const payload = publishableMarketplacePane(saved, {}, mapPanes);
-    expect(payload.layout.instances[0]).toEqual({
-      instanceId: "p1",
-      paneId: "world-venue-map",
-      title: "Map · Ships",
-      settings: { layers: ["ships"], venues: false },
-    });
-    expect(JSON.stringify(payload)).not.toContain("51.5");
-    expect(saved.settings?.place).toBe(home);
-
-    expect(paneWithoutHomeArea({ ...saved, title: "Map", settings: { place: " LONDON " } }, "London")).toEqual({ ...saved, title: "Map", settings: {} });
-    const typed = { ...saved, title: "Map · Air · Sydney", settings: { place: "Sydney" } };
-    expect(paneWithoutHomeArea(typed, "London")).toBe(typed);
-    expect(paneWithoutHomeArea(saved, "")).toBe(saved);
   });
 
   // Ask Gloom is told a pane's arguments, its state among them; what the pane

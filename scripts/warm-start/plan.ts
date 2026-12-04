@@ -34,7 +34,6 @@ const EXTRA_PANES: Record<string, string[]> = {
   roadmap: [],
   docs: [],
   help: [],
-  "world-venue-map": [],
   "data-catalog": [],
   "research-search": [],
 };
@@ -57,6 +56,7 @@ const LEFT_OUT: Record<string, string> = {
   "thesis-board": "needs a signed-in session",
   "custom-view": "needs a saved view",
   "twitter-feed": "external plugin",
+  "world-venue-map": "external plugin",
 };
 
 const outIndex = process.argv.indexOf("--out");

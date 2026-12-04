@@ -133,12 +133,18 @@ const catalogEntry = (token: string, paneId: string, argKind?: string) => ({
 
 test("pane data sweep measures the plugins that left the app in the signed-in lane as before, and reviews STORES and AKPI", () => {
   const builtIn = [catalogEntry("STORES", "store-footprints", "free-text"), catalogEntry("AKPI", "alt-kpis", "free-text")];
-  const moved = [catalogEntry("TBO", "buildout"), catalogEntry("TBOC", "buildout-company", "ticker"), catalogEntry("x-feed", "twitter-feed", "free-text")];
-  // The docs snapshot still lists TBO, TBOC and TWIT under no plugin: they are the plugins' cards, not card-only functions.
-  const cards = functionCards().filter((card) => ["TBO", "TBOC", "TWIT"].includes(card.code));
+  const moved = [
+    catalogEntry("TBO", "buildout"),
+    catalogEntry("TBOC", "buildout-company", "ticker"),
+    catalogEntry("x-feed", "twitter-feed", "free-text"),
+    catalogEntry("MAP", "world-venue-map"),
+  ];
+  // The docs snapshot still lists TBO, TBOC, TWIT and MAP under no plugin: they are the plugins' cards, not card-only functions.
+  const cards = functionCards().filter((card) => ["TBO", "TBOC", "TWIT", "MAP"].includes(card.code));
   expect(planSweep(builtIn, cards).map((item) => [item.id, item.args, item.status])).toEqual([["AKPI/default", [], undefined], ["STORES/default", [], undefined]]);
   const signedIn = planSignedIn([...builtIn, ...moved], new Set(builtIn.map((entry) => entry.token)), new Set());
   expect(signedIn.map((item) => [item.id, item.token, item.args, item.plugin, item.signedIn, item.status])).toEqual([
+    ["MAP/default", "MAP", [], "world-map", true, undefined],
     ["TBO/default", "TBO", [], "buildout", true, undefined],
     ["TBOC/us-large", "TBOC", ["AAPL"], "buildout", true, undefined],
     ["TBOC/us-small", "TBOC", ["PLPC"], "buildout", true, undefined],
@@ -147,14 +153,14 @@ test("pane data sweep measures the plugins that left the app in the signed-in la
     ["TWIT/reviewed-input", "x-feed", ["$NVDA"], "twitter", true, undefined],
   ]);
   // A plugin that did not load reports on each code; a function no reviewed plugin provides, or a code a loaded one lost, is missing.
-  const partial = planSignedIn([moved[0]!, catalogEntry("TBOX", "buildout-x")], new Set(), new Set(["twitter"]));
+  const partial = planSignedIn([moved[0]!, catalogEntry("TBOX", "buildout-x")], new Set(), new Set(["twitter", "world-map"]));
   expect(partial.map((item) => [item.id, item.plugin, item.status])).toEqual([
-    ["TBO/default", "buildout", undefined], ["TBOX/default", undefined, "missing"], ["TBOC/plugin", "buildout", "missing"], ["TWIT/plugin", "twitter", undefined],
+    ["TBO/default", "buildout", undefined], ["TBOX/default", undefined, "missing"], ["TBOC/plugin", "buildout", "missing"], ["TWIT/plugin", "twitter", undefined], ["MAP/plugin", "world-map", undefined],
   ]);
-  // The registry lists both with no codes: no sessionless plugin-lane case, unless it names another repository.
+  // The registry lists all three with no codes: no sessionless plugin-lane case, unless it names another repository.
   const listed = (id: string, repo: string) => ({ id, repo }) as RegistryPlugin;
-  const moves = (feed: RegistryPlugin[]) => planPlugins(feed, cards).filter((item) => item.plugin === "buildout" || item.plugin === "twitter");
-  expect(moves([listed("buildout", "gloom-sh/gloom-buildout"), listed("twitter", "gloom-sh/gloom-twitter")])).toEqual([]);
+  const moves = (feed: RegistryPlugin[]) => planPlugins(feed, cards).filter((item) => item.plugin === "buildout" || item.plugin === "twitter" || item.plugin === "world-map");
+  expect(moves([listed("buildout", "gloom-sh/gloom-buildout"), listed("twitter", "gloom-sh/gloom-twitter"), listed("world-map", "gloom-sh/gloom-map")])).toEqual([]);
   expect(moves([listed("buildout", "someone/gloom-buildout")]).map((item) => [item.id, item.status])).toEqual([["TBO/plugin", "missing"], ["TBOC/plugin", "missing"]]);
 });
 

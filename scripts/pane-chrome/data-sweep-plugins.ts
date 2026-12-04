@@ -39,6 +39,7 @@ const REVIEWED_PLUGINS: Record<string, ReviewedPlugin> = {
   buildout: { repo: "gloom-sh/gloom-buildout", signedIn: { codes: ["TBO", "TBOC"],
     reason: "Reads TheBuildout through the Gloom session, which decides what it locks (TheBuildout Pro)" } },
   twitter: { repo: "gloom-sh/gloom-twitter", signedIn: { codes: ["TWIT"], reason: "Its X search is a Gloom Cloud read behind a sign-in" } },
+  "world-map": { repo: "gloom-sh/gloom-map", signedIn: { codes: ["MAP"], reason: "Reads venues and geospatial layers through Gloom Cloud" } },
   hackernews: { repo: "gloom-sh/gloom-hackernews", codes: { HN: [] } },
   "crypto-fear-greed": { repo: "gloom-sh/gloom-fear-greed-crypto", codes: { CFNG: [] } },
   growthepie: { repo: "gloom-sh/gloom-growthepie", codes: { GTP: [] } },

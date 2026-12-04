@@ -368,7 +368,7 @@ describe("Market Overview's successors", () => {
       expect(registry.getConfigState(pluginId, "priceLevels")).toBe("kept");
     }
 
-    const paneIds = ["world-venue-map", "world-indices", "equity-screener", "commodities-energy", "crypto-board", "attention", "correlation"];
+    const paneIds = ["fx-matrix", "world-indices", "equity-screener", "commodities-energy", "crypto-board", "attention", "correlation"];
     const instances = paneIds.map((paneId) => createPaneInstance(paneId, { instanceId: `${paneId}:main`, binding: { kind: "none" } }));
     const layout = {
       dockRoot: null,
@@ -440,7 +440,7 @@ describe("Ticker Research's successors", () => {
   test("hide only their own panes, and name themselves where something of theirs would open hidden", async () => {
     const registry = createRegistry();
     for (const plugin of successors) await registry.register(plugin);
-    const paneIds = ["ticker-research", "options", "holders", "fixed-income", "earnings-ripple", "supply-chain", "backtest", "econ-calendar", "world-venue-map"];
+    const paneIds = ["ticker-research", "options", "holders", "fixed-income", "earnings-ripple", "supply-chain", "backtest", "econ-calendar", "world-indices"];
     const instances = paneIds.map((paneId) => createPaneInstance(paneId, { instanceId: `${paneId}:main`, binding: { kind: "fixed", symbol: "AAPL" } }));
     const layout = {
       dockRoot: null,
@@ -453,7 +453,7 @@ describe("Ticker Research's successors", () => {
       return resolveShellVisibleLayout(layout, disabledPaneIds, registry.panes).instances.map((instance) => instance.paneId);
     };
     // The retired Ticker Research group still includes Credit & Fixed Income; Rates & Macro and Global Markets do not.
-    expect(visiblePanes(expandBuiltinPluginGroups(["ticker-research"]))).toEqual(["econ-calendar", "world-venue-map"]);
+    expect(visiblePanes(expandBuiltinPluginGroups(["ticker-research"]))).toEqual(["econ-calendar", "world-indices"]);
     expect(visiblePanes(["ownership"])).toEqual(paneIds.filter((paneId) => paneId !== "holders"));
 
     const off = (pluginId: string) => [pluginId];

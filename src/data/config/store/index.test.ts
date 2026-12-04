@@ -234,6 +234,36 @@ test("existing users retain pending and completed plugin migrations", async () =
   expect((await loadConfig(dataDir)).pluginSeedFailure).toBeUndefined();
 });
 
+test("extracted world-map, buildout, and twitter auto-migrate for upgrading users and respect disabled previous owners", async () => {
+  const dataDir = await createTempConfigDir();
+  const priorSeeded = EXTRACTED_PLUGINS
+    .filter((plugin) => !["world-map", "buildout", "twitter"].includes(plugin.id))
+    .map((plugin) => plugin.id);
+
+  // Upgrading user who kept Global Markets and Gloom Cloud enabled gets all three auto-installed.
+  await writeConfigJson(dataDir, createSavedConfig({ seededPlugins: priorSeeded }));
+  const upgrading = await loadConfig(dataDir);
+  const installed: string[] = [];
+  const result = await seedExtractedPlugins(upgrading, async (ref) => { installed.push(ref); }, dataDir);
+  expect(installed).toEqual(["gloom-sh/gloom-buildout", "gloom-sh/gloom-twitter", "gloom-sh/gloom-map"]);
+  expect(result.installed).toEqual(["buildout", "twitter", "world-map"]);
+
+  // User who disabled Global Markets does not get world-map force-installed, while buildout and twitter still install.
+  await writeConfigJson(dataDir, createSavedConfig({ seededPlugins: priorSeeded, disabledPlugins: ["global-markets"] }));
+  const withoutGlobalMarkets = await loadConfig(dataDir);
+  const installedWithoutMap: string[] = [];
+  const resultWithoutMap = await seedExtractedPlugins(withoutGlobalMarkets, async (ref) => { installedWithoutMap.push(ref); }, dataDir);
+  expect(installedWithoutMap).toEqual(["gloom-sh/gloom-buildout", "gloom-sh/gloom-twitter"]);
+  expect(resultWithoutMap.seeded).toContain("world-map");
+
+  // User who disabled the retired market-overview group also skips world-map.
+  await writeConfigJson(dataDir, createSavedConfig({ seededPlugins: priorSeeded, disabledPlugins: ["market-overview"] }));
+  const withoutMarketOverview = await loadConfig(dataDir);
+  const installedWithoutOverview: string[] = [];
+  await seedExtractedPlugins(withoutMarketOverview, async (ref) => { installedWithoutOverview.push(ref); }, dataDir);
+  expect(installedWithoutOverview).not.toContain("gloom-sh/gloom-map");
+});
+
 // The drop targets added nothing to how a layout is saved but the `stack` key
 // of floating windows stacked as tabs. A layout saved before opens and saves
 // back as it was, and a client that does not know the key keeps it.

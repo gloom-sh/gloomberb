@@ -20,7 +20,9 @@ export type {
 
 export { normalizedHttpUrl } from "../utils/url";
 
-export { formatDetailDate, formatRelativeAge, formatRelativeTime, formatTimeAgo, parseDisplayDate } from "../utils/datetime-format";
+export { formatDetailDate, formatRelativeAge, formatRelativeTime, formatShortDate, formatTimeAgo, parseDisplayDate } from "../utils/datetime-format";
+export { formatUtcDayTime } from "../utils/utc-time";
+export { clamp } from "../utils/math";
 export { formatDay } from "../utils/day-format";
 export { toTimestampMillis } from "../utils/timestamp";
 export { isRecord } from "../utils/guards";
@@ -36,6 +38,7 @@ export type { KeyboardModifierEventLike } from "../utils/keyboard";
 
 export {
   MISSING_VALUE,
+  clipToDisplayWidth,
   displayWidth,
   formatCompact,
   formatCompactCurrency,
@@ -97,7 +100,7 @@ export { compareSortValues, cycleSortPreference, nextHeaderSort } from "../utils
 export type { HeaderSortOptions, SortDirection, SortPreference } from "../utils/sort-values";
 
 // Exchange schedules are published as wall-clock times in a named zone.
-export { zonedDateTimeParts, zonedWallClockToUtcMs } from "../utils/zoned-date-time";
+export { zonedDateKey, zonedDateTimeParts, zonedDayStart, zonedWallClockToUtcMs } from "../utils/zoned-date-time";
 
 // A list pane with a search field hands the arrow keys between the two.
 export { isPlainArrowDown, isPlainArrowUp, stopSearchFocusNavigation } from "../utils/search-focus-navigation";

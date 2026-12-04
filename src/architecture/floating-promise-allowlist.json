@@ -157,7 +157,6 @@
   "src/plugins/builtin/thirteenf/pane.tsx": ["void:rendererHost.openExternal()"],
   "src/plugins/builtin/ticker-detail/data-panes/returns-pane.tsx": ["void:supportRequest.then()"],
   "src/plugins/builtin/ticker-detail/pane.tsx": ["void:choiceDialog().then()","void:choiceDialog().then()"],
-  "src/plugins/builtin/world-venue-map/layered-pane.tsx": ["void:upgrade()"],
   "src/plugins/runtime/state.ts": ["void:runtime.setConfigState()","void:runtime.setConfigStates()"],
   "src/remote/app-host.tsx": ["void:cleanup()"],
   "src/remote/server.ts": ["void:handleHttpRequest()"],
