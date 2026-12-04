@@ -269,6 +269,7 @@ const ONBOARDING_STAGES = new Set<OnboardingProgress["stage"]>([
   "add-ticker",
   "desks",
   "tickers",
+  "plugins",
   "research",
   "verify",
   "account",

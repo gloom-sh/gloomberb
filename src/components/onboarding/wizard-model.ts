@@ -27,7 +27,7 @@ export function getOnboardingProgress(config: AppConfig): OnboardingProgress {
 }
 
 /** Stages the wizard reaches only once the workspace is built. */
-const WORKSPACE_STAGES: ReadonlySet<OnboardingStage> = new Set(["research", "account", "upgrade", "ready"]);
+const WORKSPACE_STAGES: ReadonlySet<OnboardingStage> = new Set(["plugins", "research", "account", "upgrade", "ready"]);
 
 /** Whether the workspace is built around a holding: the portfolio and desk steps are finished. */
 export function isOnboardingWorkspaceBuilt(progress: OnboardingProgress): boolean {

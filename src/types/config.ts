@@ -201,6 +201,8 @@ export type OnboardingStage =
   | "desks"
   /** "Which tickers do you follow?", after the desks, in the `tickers` arm of first_run_tickers. */
   | "tickers"
+  /** Preselected official plugin packs to install in the background on desktop and terminal. */
+  | "plugins"
   | "research"
   | "verify"
   | "account"

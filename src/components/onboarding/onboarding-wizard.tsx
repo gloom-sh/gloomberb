@@ -45,6 +45,14 @@ import { useOnboardingAccount } from "./wizard-account";
 import { useOnboardingBrokerSync } from "./wizard-broker-sync";
 import { useOnboardingPositions } from "./wizard-positions";
 import { DesksStep, toggleDeskChoice } from "./desks-step";
+import {
+  defaultSelectedOnboardingPlugins,
+  getInstalledOnboardingPluginIds,
+  hasInstallableOnboardingPlugins,
+  ONBOARDING_RECOMMENDED_PLUGINS,
+  PluginsStep,
+  toggleOnboardingPlugin,
+} from "./plugins-step";
 import { TickersStep } from "./tickers-step";
 import { COMPACT_HOME_LIST_SHARE } from "./first-run-workspace";
 import { useOnboardingTickers } from "./wizard-tickers";
@@ -56,6 +64,7 @@ import {
   CONNECT_BROKER_KEY,
   BROWSER_SIGN_IN_KEY,
   SKIP_DESKS_KEY,
+  SKIP_PLUGINS_KEY,
   SKIP_TICKERS_KEY,
   SKIP_KEY,
   positionsSkipKey,
@@ -67,6 +76,7 @@ import { useOnboardingBrokerFields, useOnboardingBrokerForm } from "./use-onboar
 import { useOnboardingProgress, useOnboardingWorkspace, useOnboardingCompletion } from "./use-onboarding-progress";
 import { useOnboardingUpgrade } from "./use-onboarding-upgrade";
 import { useCloudPromptsActive, useOnboardingUpgradeEnabled } from "../../plugins/cloud-prompts";
+import { getPluginManager } from "../../plugins/marketplace/store";
 
 export { keyReachesPastOnboardingModal } from "./onboarding-keyboard";
 
@@ -217,12 +227,32 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   }, [portfolioSub, stage]);
   const {
     chosenDesks, setChosenDesks, deskCursor, setDeskCursor, buildingDesks, continueFromPositions,
-    skipPositions, finishDesks, finishTickers, handleBrokerSynced,
+    skipPositions, finishDesks, finishTickers, finishPlugins, handleBrokerSynced,
   } = useOnboardingWorkspace({
     stateRef, pluginRegistry, dispatch, positions, setEditingField, saveProgressInBackground, persistProgress,
     setPersistenceError, finishingRef, brokerOptions, selectedBrokerId, setPortfolioSub,
   });
   const tickers = useOnboardingTickers({ pluginRegistry, desks: stage === "tickers" ? progress.desks : undefined });
+  const installedPluginIds = useMemo(
+    () => (stage === "plugins" ? getInstalledOnboardingPluginIds(pluginRegistry) : new Set<string>()),
+    [pluginRegistry, stage],
+  );
+  const canOfferPlugins = stage === "plugins"
+    && hasInstallableOnboardingPlugins(installedPluginIds, getPluginManager() !== null);
+  const [chosenPlugins, setChosenPlugins] = useState<string[]>(() => (
+    defaultSelectedOnboardingPlugins(getInstalledOnboardingPluginIds(pluginRegistry))
+  ));
+  const [pluginCursor, setPluginCursor] = useState(0);
+
+  useEffect(() => {
+    if (stage !== "plugins") return;
+    if (!canOfferPlugins) {
+      saveProgressInBackground({ stage: "research" });
+      return;
+    }
+    setChosenPlugins(defaultSelectedOnboardingPlugins(installedPluginIds));
+    setPluginCursor(0);
+  }, [canOfferPlugins, installedPluginIds, saveProgressInBackground, stage]);
 
   const {
     isBrokerSyncing,
@@ -399,10 +429,10 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
   const sectionAvailability: Partial<Record<OnboardingSectionId, boolean>> = {
     portfolio: !isBrokerCommitting && !workspaceBuilt,
     // The workspace is built when the desks (and the tickers after them) are picked, so those steps come first.
-    cloud: cloudPrompts && !isBrokerCommitting && stage !== "desks" && stage !== "tickers"
+    cloud: cloudPrompts && !isBrokerCommitting && stage !== "desks" && stage !== "tickers" && stage !== "plugins"
       && (stage === "account" || stage === "upgrade" || stage === "ready" || !!progress.tickerSymbol),
     // Never from "Which tickers do you follow?": the workspace is built once it closes.
-    pro: onboardingUpgrade && !isBrokerCommitting && stage !== "tickers" && planAccess.signedIn && (
+    pro: onboardingUpgrade && !isBrokerCommitting && stage !== "tickers" && stage !== "plugins" && planAccess.signedIn && (
       stage === "upgrade"
       || stage === "ready"
       || progress.accountStatus === "signed-in"
@@ -424,6 +454,7 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
     setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
     setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside,
     inputCaptured, positionsButtons, positionsButton, setPositionsButton, tickers, finishTickers,
+    chosenPlugins, setChosenPlugins, pluginCursor, setPluginCursor, installedPluginIds, finishPlugins,
     buildingWorkspace: buildingDesks, cloudPrompts,
   });
 
@@ -725,6 +756,50 @@ export function OnboardingWizard({ pluginRegistry, importBrokerPositions, onComp
         <>
           <OnboardingButton label="Skip" variant="ghost" shortcut={SKIP_TICKERS_KEY} disabled={buildingDesks} onPress={() => finishTickers([], true)} />
           <OnboardingButton label="Continue" variant="primary" shortcut={CONTINUE_KEY} disabled={tickers.picks.length === 0 || buildingDesks} onPress={() => finishTickers(tickers.picks, false)} />
+        </>
+      ),
+    });
+  }
+
+  if (stage === "plugins") {
+    if (!canOfferPlugins) return null;
+    const pluginsCardHeight = 12 + ONBOARDING_RECOMMENDED_PLUGINS.length;
+    const pluginsColumns = terminalCardSize({ width: viewportWidth, height: viewportHeight }, DESKS_CARD_WIDTH, pluginsCardHeight).width - TERMINAL_CARD_INSET.columns;
+    const errorRows = persistenceError ? wrapTextLines(persistenceError, Math.max(8, pluginsColumns)).length : 0;
+    return renderCard({
+      width: DESKS_CARD_WIDTH,
+      height: pluginsCardHeight + errorRows,
+      desktopWidth: "min(620px, 100%)",
+      active: "portfolio",
+      showDismiss: rerun,
+      step: t("PLUGINS"),
+      title: t("Add official plugins"),
+      description: `${t("Preselected packs install in the background while you explore.")}\n${t("Uncheck any you do not need, or manage them later with PLUGINS.")}`,
+      errorColumns: pluginsColumns,
+      actionsHint: desktop
+        ? chosenPlugins.length > 0
+          ? tf("{count} selected, installs in background.", { count: chosenPlugins.length })
+          : t("None selected.")
+        : undefined,
+      children: (
+        <PluginsStep
+          chosen={chosenPlugins}
+          installedIds={installedPluginIds}
+          cursor={pluginCursor}
+          onCursor={setPluginCursor}
+          onToggle={(id) => setChosenPlugins((current) => toggleOnboardingPlugin(current, id, installedPluginIds))}
+          width={pluginsColumns}
+        />
+      ),
+      actions: (
+        <>
+          <OnboardingButton label="Skip" variant="ghost" shortcut={rerun || desktop ? SKIP_PLUGINS_KEY : SKIP_KEY} onPress={() => finishPlugins([])} />
+          <OnboardingButton
+            label={chosenPlugins.length > 0 ? "Install & continue" : "Continue"}
+            variant="primary"
+            shortcut={CONTINUE_KEY}
+            onPress={() => finishPlugins(chosenPlugins)}
+          />
         </>
       ),
     });
