@@ -147,21 +147,3 @@ export interface CloudExternalDisclosureDocumentRequest {
   title?: string | null;
   language?: string | null;
 }
-
-export function cloudDisclosuresPath(params: CloudDisclosuresRequest = {}): string {
-  const search = new URLSearchParams();
-  if (params.exchanges?.length) search.set("exchanges", params.exchanges.join(","));
-  if (params.countries?.length) search.set("countries", params.countries.join(","));
-  if (params.symbols?.length) search.set("symbols", params.symbols.join(","));
-  if (params.categories?.length) search.set("categories", params.categories.join(","));
-  if (params.includeRoutine) search.set("includeRoutine", "true");
-  if (params.materialOnly) search.set("materialOnly", "true");
-  if (params.panAsia) search.set("panAsia", "true");
-  if (params.q?.trim()) search.set("q", params.q.trim());
-  if (params.afterId != null) search.set("afterId", String(params.afterId));
-  if (params.beforeId != null) search.set("beforeId", String(params.beforeId));
-  if (params.since) search.set("since", params.since);
-  if (params.limit != null) search.set("limit", String(params.limit));
-  const qs = search.toString();
-  return qs ? `/cloud/disclosures?${qs}` : "/cloud/disclosures";
-}

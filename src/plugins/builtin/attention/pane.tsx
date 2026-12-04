@@ -13,7 +13,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../ui";
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useOpenDescription } from "../shared/open-description";
 import { Blurred, LockedOverlay } from "../shared/locked-rows";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
@@ -138,7 +138,7 @@ export function AttentionPane({ width, height, focused }: PaneProps) {
       { id: "evidence", key: "e", label: "vidence", onPress: () => setTab("evidence") },
     ] : []),
     ...(tab === "evidence" && data ? [{ id: "methodology", key: "o", label: "pen methodology", onPress: () => void host.openExternal(data.methodologyUrl) }] : []),
-    ...(data?.entitlement === "preview" ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }] : []),
+    ...proUpgradeHints(data?.entitlement === "preview", openUpgrade),
   ];
   usePaneStatusFooter({ registrationId: "attention", loading: resource.loading || detailMode && detail.loading, error: data ? resource.error ?? (detailMode ? detail.error : null) : null,
     stale: data?.stale || resource.data?.stale, info: data?.asOf ? [{ id: "asof", parts: [{ text: `published ${date(data.asOf)}`, tone: "muted" }] }] : [], hints });

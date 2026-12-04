@@ -21,7 +21,7 @@ import { Box, Text, TextAttributes, useUiCapabilities } from "../../../ui";
 import { MISSING_VALUE, displayWidth } from "../../../utils/format";
 import { formatFilingDate } from "../../../utils/datetime-format";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useOpenDescription } from "../shared/open-description";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { Blurred, LockedOverlay, UpgradeLabel } from "../shared/locked-rows";
@@ -298,7 +298,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
   const current = openRow ?? selected;
   const hints: PaneHint[] = directoryTab && selectedDirectory ? [
     { id: "source", key: "o", label: "pen source", onPress: () => openSource(selectedDirectory.sourceUrl) },
-    ...(directories?.some(report => report.total > report.entries.length) ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", onPress: openUpgrade }] : []),
+    ...proUpgradeHints(directories?.some(report => report.total > report.entries.length), openUpgrade),
   ] : [
     ...(current ? [{ id: "source", key: "o", label: "pen source", onPress: () => openSource(current.filingUrl, current) }] : []),
     ...(!openRow && selected ? [{ id: "evidence", key: "e", label: "vidence", onPress: evidence }] : []),
@@ -308,7 +308,7 @@ function SupplyView({ symbol, listingName, width, height, focused }: Pick<PanePr
       { id: "chart", key: "g", label: "raph", onPress: () => createPaneFromTemplate("chart-composer-pane", { arg: publicTickerKey(selected.counterparty.ticker!, selected.counterparty.exchange ?? undefined) }) },
       ...(getSharedRegistry()?.paneTemplates.has("buildout-pane") ? [{ id: "buildout", key: "t", label: "bo", onPress: () => createPaneFromTemplate("buildout-pane") }] : []),
     ] : []),
-    ...(data?.truncated ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }] : []),
+    ...proUpgradeHints(data?.truncated, openUpgrade),
   ];
   // Dated by the newest disclosure the reader can see, as its Published column says, never by the latest period one covers.
   const published = useMemo(() => allRows.map(evidenceDate).sort().at(-1) ?? null, [allRows]);

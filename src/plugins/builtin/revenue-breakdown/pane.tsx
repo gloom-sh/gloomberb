@@ -24,7 +24,7 @@ import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import type { PaneProps, TickerResearchTabProps } from "../../../types/plugin";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { usePaneResource } from "../shared/pane-resource";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { Blurred, LockedOverlay, UpgradeLabel } from "../shared/locked-rows";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { usePaneStatusLinkFooter } from "../../../components/layout/pane/status-footer";
@@ -141,9 +141,7 @@ function RevenueBreakdownView({ width, height, focused }: { width: number; heigh
       onPress: () => openFilingLink(filingPageUrl(period.filing), { symbol }),
     })) : payload?.filed ? [{ id: "filed", parts: [{ text: `filed ${payload.filed}`, tone: "muted" as const }] }] : [],
     stale: !!payload && resource.data?.stale,
-    hints: preview
-      ? [{ id: "revenue-upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }]
-      : undefined,
+    hints: proUpgradeHints(preview, openUpgrade, { id: "revenue-upgrade" }),
   });
 
   const rows = useMemo(() => (payload ? sortRevenueRows(payload.rows, sort) : []), [payload, sort]);

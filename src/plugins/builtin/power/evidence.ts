@@ -2,7 +2,7 @@ import { logFailure } from "../../../utils/log-failure";
 import type { CarbonBoard, CarbonHistory, EuropePowerBoard, EuropePowerHistory, GasStorageBoard, GasStorageSeasonal } from "../../../api-client/europe-energy";
 import type { PowerBoard, PowerHistory } from "../../../api-client/power";
 import type { PaneScreenshotEvidenceHook } from "../../../cli/pane-functions/screenshot-evidence";
-import { useRemoteUiNode } from "../../../remote/semantic-tree";
+import { capturedPaneSettings, readRowEvidenceEnvelope, tryEvidence, useChartDataEvidence } from "../../../cli/pane-functions/screenshot-evidence-helpers";
 import { isRecord } from "../../../utils/guards";
 import { fetchPowerBoard, fetchAllPowerHistory, fetchPowerTickerScopes, validatePowerBoard, validatePowerHistory } from "./client";
 import { otherRows, powerTab, projectRows } from "./model";
@@ -44,25 +44,20 @@ export interface GasStorageSnapshot {
   seasonal: GasStorageSeasonal | null;
 }
 export function usePowerEvidence(board: PowerBoard | undefined, history: PowerHistory | undefined, tab: string, rowIds: string[], loading: boolean) {
-  useRemoteUiNode({ role: "chart-data", label: "Rendered power and grid observations", getMetadata: () => ({
-    kind: "power", version: 1, complete: !!board && !loading, ready: !!board && !loading,
-    plottedValueCount: rowIds.length, board, history: history ?? null, tab, rowIds,
-  }) });
+  useChartDataEvidence("power", "Rendered power and grid observations", () => ({
+    complete: !!board && !loading, plottedValueCount: rowIds.length, board, history: history ?? null, tab, rowIds,
+  }));
 }
 export function usePowerPricesEvidence(prices: EuropePowerBoard | null, carbon: CarbonBoard | null, rowIds: string[], loading: boolean, carbonError?: string | null) {
-  useRemoteUiNode({ role: "chart-data", label: "Rendered day-ahead power and carbon prices", getMetadata: () => ({
-    kind: "power", version: 1, complete: !!prices && !loading, ready: !!prices && !loading,
-    plottedValueCount: rowIds.length, board: null, history: null, prices, carbon, ...(carbonError ? { carbonError } : {}), tab: "prices", rowIds,
-  }) });
+  useChartDataEvidence("power", "Rendered day-ahead power and carbon prices", () => ({
+    complete: !!prices && !loading, plottedValueCount: rowIds.length, board: null, history: null, prices, carbon, ...(carbonError ? { carbonError } : {}), tab: "prices", rowIds,
+  }));
 }
 export function useGasStorageEvidence(gas: GasStorageBoard | null, rowIds: string[], loading: boolean) {
-  useRemoteUiNode({ role: "chart-data", label: "Rendered European gas storage", getMetadata: () => ({
-    kind: "power", version: 1, complete: !!gas && !loading, ready: !!gas && !loading,
-    plottedValueCount: rowIds.length, board: null, history: null, gas, tab: "prices", rowIds,
-  }) });
+  useChartDataEvidence("power", "Rendered European gas storage", () => ({
+    complete: !!gas && !loading, plottedValueCount: rowIds.length, board: null, history: null, gas, tab: "prices", rowIds,
+  }));
 }
-const instanceSettings = (payload: Parameters<PaneScreenshotEvidenceHook["mismatches"]>[1]["payload"]) =>
-  payload.config.layout.instances.find((entry) => entry.instanceId === payload.paneId)?.settings;
 export const powerScreenshotEvidence: PaneScreenshotEvidenceHook<PowerEvidence> = {
   paneId: "power", kind: "power", label: "power and grid",
   async prepare({ resolved, settings }) {
@@ -100,36 +95,30 @@ export const powerScreenshotEvidence: PaneScreenshotEvidenceHook<PowerEvidence> 
     return { settings: { powerSnapshot: { board, ...(history ? { history } : {}), ...(tickerScopes ? { tickerScopes } : {}) } }, financials: [] };
   },
   read(value) {
-    if (!isRecord(value) || value.kind !== "power" || value.version !== 1 || value.complete !== true
-      || !Array.isArray(value.rowIds) || !value.rowIds.every((id) => typeof id === "string") || value.plottedValueCount !== value.rowIds.length) return null;
-    try {
-      const tab = powerTab(value.tab);
-      if (tab === "prices" && isRecord(value.gas)) {
-        const gas = validateGasStorage(value.gas as unknown as GasStorageBoard);
-        if (value.rowIds.some((id) => !gas.rows.some((row) => row.code === id))) return null;
-        return value as unknown as PowerEvidence;
+    const env = readRowEvidenceEnvelope(value, "power");
+    if (!env) return null;
+    return tryEvidence(() => {
+      const tab = powerTab(env.tab);
+      if (tab === "prices" && isRecord(env.gas)) {
+        const gas = validateGasStorage(env.gas as unknown as GasStorageBoard);
+        return env.rowIds.every((id) => gas.rows.some((row) => row.code === id)) ? env as unknown as PowerEvidence : null;
       }
       if (tab === "prices") {
-        if (!isRecord(value.prices)) return null;
-        const prices = validatePowerPrices(value.prices as unknown as EuropePowerBoard);
-        if (value.carbon != null) validateCarbonPrice(value.carbon as unknown as CarbonBoard);
-        if (value.carbonError !== undefined && (typeof value.carbonError !== "string" || !value.carbonError.trim() || value.carbon != null)) return null;
-        if (value.rowIds.some((id) => !prices.rows.some((row) => row.code === id))) return null;
-        return value as unknown as PowerEvidence;
+        if (!isRecord(env.prices)) return null;
+        const prices = validatePowerPrices(env.prices as unknown as EuropePowerBoard);
+        if (env.carbon != null) validateCarbonPrice(env.carbon as unknown as CarbonBoard);
+        if (env.carbonError !== undefined && (typeof env.carbonError !== "string" || !env.carbonError.trim() || env.carbon != null)) return null;
+        return env.rowIds.every((id) => prices.rows.some((row) => row.code === id)) ? env as unknown as PowerEvidence : null;
       }
-      if (!isRecord(value.board)) return null;
-      const board = validatePowerBoard(value.board as unknown as PowerBoard);
-      const history = value.history ? validatePowerHistory(value.history as PowerHistory) : null;
+      if (!isRecord(env.board)) return null;
+      const board = validatePowerBoard(env.board as unknown as PowerBoard);
+      const history = env.history ? validatePowerHistory(env.history as PowerHistory) : null;
       const rows = ["queue", "loads", "capacity"].includes(tab) ? projectRows(board.projects) : otherRows(tab, board, history?.points ?? []);
-      if (value.rowIds.some((id) => !rows.some((r) => r.id === id))) return null;
-      return value as unknown as PowerEvidence;
-    } catch {
-      // Intentional ignore: invalid captured observations are rejected as evidence by returning null.
-      return null;
-    }
+      return env.rowIds.every((id) => rows.some((r) => r.id === id)) ? env as unknown as PowerEvidence : null;
+    });
   },
   mismatches(evidence, { resolved, payload }) {
-    const settings = instanceSettings(payload);
+    const settings = capturedPaneSettings(payload);
     const errors: string[] = [];
     if (evidence.tab === "prices" && evidence.gas) {
       const snapshot = settings?.gasStorageSnapshot;

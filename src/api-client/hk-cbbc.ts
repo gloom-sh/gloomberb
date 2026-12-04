@@ -124,11 +124,3 @@ export function hkCbbcUnderlying(
   }
   return null;
 }
-
-export function cloudHkCbbcUnderlyingPath(underlying: string, limit = 40): string {
-  return `/cloud/hk-cbbc/underlyings/${encodeURIComponent(underlying)}?limit=${limit}`;
-}
-
-export function cloudHkCbbcOverviewPath(limit = 40): string {
-  return `/cloud/hk-cbbc/overview?limit=${limit}`;
-}

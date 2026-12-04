@@ -1,53 +1,31 @@
 import { apiClient } from "../../../api-client";
 import type { CloudAltKpisParams, CloudAltKpisPayload } from "../../../api-client/altdata";
 import { unavailableText } from "../../../components/ui/status";
-import { createPluginCache, savedCopyForTransientFailure } from "../../../data/plugin-cache";
-import { unavailableOnServer } from "../shared/cloud-resource";
+import { createCloudEndpoint, type CloudResource } from "../shared/cloud-resource";
 
-export const altKpisCache = createPluginCache<CloudAltKpisPayload>({
+type AltKpisClient = Pick<typeof apiClient, "getCloudAltKpis">;
+
+const endpoint = createCloudEndpoint<CloudAltKpisParams, CloudAltKpisPayload, AltKpisClient>({
   kind: "alt-kpis",
-  source: "gloom-cloud",
   schemaVersion: 1,
   policy: { staleMs: 15 * 60_000, expireMs: 7 * 24 * 60 * 60_000 },
-});
-
-function cacheKey(params: CloudAltKpisParams): string {
-  return [
+  defaultClient: apiClient,
+  key: (params) => [
     params.symbol?.trim().toUpperCase() ?? "",
     params.q?.trim().toLowerCase() ?? "",
     params.metric?.trim().toLowerCase() ?? "",
     params.country?.trim().toUpperCase() ?? "",
     String(params.limit ?? 30),
-  ].join("|");
-}
+  ].join("|"),
+  fetch: (params, client) => client.getCloudAltKpis(params),
+  unavailableMessage: unavailableText("alternative KPIs"),
+});
 
-export async function fetchAltKpis(
-  params: CloudAltKpisParams = {},
-  client: Pick<typeof apiClient, "getCloudAltKpis"> = apiClient,
-): Promise<CloudAltKpisPayload> {
-  try {
-    return await client.getCloudAltKpis(params);
-  } catch (error) {
-    throw unavailableOnServer(error, unavailableText("alternative KPIs"));
-  }
-}
+export const altKpisCache = endpoint.cache;
+export type AltKpisResource = CloudResource<CloudAltKpisPayload>;
 
-export interface AltKpisResource {
-  payload: CloudAltKpisPayload;
-  stale: boolean;
-  refreshError: string | null;
-}
+export const fetchAltKpis = (params: CloudAltKpisParams = {}, client: AltKpisClient = apiClient) =>
+  endpoint.fetch(params, { client });
 
-export async function loadAltKpis(
-  params: CloudAltKpisParams,
-  force = false,
-): Promise<AltKpisResource> {
-  const result = savedCopyForTransientFailure(
-    await altKpisCache.load(cacheKey(params), () => fetchAltKpis(params), { force }),
-  );
-  return {
-    payload: result.data,
-    stale: result.stale,
-    refreshError: result.refreshError ?? null,
-  };
-}
+export const loadAltKpis = (params: CloudAltKpisParams, force = false): Promise<AltKpisResource> =>
+  endpoint.load(params, { force });

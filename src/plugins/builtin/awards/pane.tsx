@@ -17,7 +17,7 @@ import { publicTickerKey } from "../../../utils/exchanges";
 import { truncateToDisplayWidth } from "../../../utils/format";
 import { wrapTextLines } from "../../../utils/text-wrap";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
@@ -204,7 +204,7 @@ function AwardsView({ width, height, focused, symbol }: PaneProps & { symbol: st
       { id: "supply", key: "s", label: "plc", onPress: () => navigate("supply-chain-pane") },
       { id: "calendar", key: "c", label: "alendar", onPress: () => navigate("earnings-calendar-pane") },
     ] : []),
-    ...(data?.locked ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade }] : []),
+    ...proUpgradeHints(data?.locked, openUpgrade),
   ];
   usePaneStatusFooter({ registrationId: "awards", loading: paged.loading || paged.loadingMore,
     error: data && !denied ? failed?.message ?? null : null, stale: loaded?.stale,

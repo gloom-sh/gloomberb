@@ -1,12 +1,11 @@
-import { cloudDisplayScope } from "../../../api-client/plan-access";
 import { sourceDidNotAnswer } from "../../../api-client/errors";
 import { apiClient } from "../../../api-client";
 import type { GpuBoardPayload, GpuEventsPayload, GpuHistoryPayload, GpuHistoryQuery, GpuObservation, GpuSettle } from "../../../api-client/gpu";
 import { createPluginCache } from "../../../data/plugin-cache";
 import { markSavedCopy, oldestSavedCopyAt } from "../../../data/saved-copies";
 import type { DataProvider } from "../../../types/data-provider";
-import { hasUniqueIds, isFiniteNumber, isIsoInstant, isNonNegativeInt, isNullableFinite, isNullableIsoInstant, isNullableString, isPositiveNumber, isRecord, isStringArray } from "../../../utils/guards";
-import { cachedCloudResource, loadCloudResource, unavailableOnServer, type CloudResource } from "../shared/cloud-resource";
+import { hasUniqueIds, isFiniteNumber, isIsoInstant, isNonNegativeInt, isNullableFinite, isNullableIsoInstant, isNullableString, isOptionalString, isPositiveNumber, isRecord, isStringArray, pickKeys } from "../../../utils/guards";
+import { cachedCloudResource, cloudDisplayCacheKey, loadCloudResource, unavailableOnServer, type CloudResource } from "../shared/cloud-resource";
 import { equityFiveDayReturn, GPU_EQUITIES, gpuPreviewRows, type GpuPreviewRow } from "./model";
 
 export const GPU_NOT_AVAILABLE = "GPU rental prices are not available yet.";
@@ -14,10 +13,6 @@ const cacheOptions = { source: "gloom-cloud", schemaVersion: 4, policy: { staleM
 export const gpuBoardCache = createPluginCache<GpuBoardPayload>({ ...cacheOptions, kind: "gpu-board", encode: boardForDisplay });
 export const gpuHistoryCache = createPluginCache<GpuHistoryPayload>({ ...cacheOptions, kind: "gpu-history", encode: historyForDisplay });
 export const gpuEventsCache = createPluginCache<GpuEventsPayload>({ ...cacheOptions, kind: "gpu-events", encode: eventsForDisplay });
-
-function pick<T extends object, K extends keyof T>(value: T, keys: readonly K[]): Pick<T, K> {
-  return Object.fromEntries(keys.flatMap((key) => Object.hasOwn(value, key) ? [[key, value[key]]] : [])) as Pick<T, K>;
-}
 
 function publicEvidenceUrl(value: string | null | undefined) {
   if (value == null) return value;
@@ -27,27 +22,27 @@ function publicEvidenceUrl(value: string | null | undefined) {
 }
 
 function evidenceForDisplay(value: Pick<GpuObservation, "provenance" | "provenanceLabel" | "sourceUrl" | "evidenceUrl">) {
-  return { ...pick(value, ["provenance", "provenanceLabel"]), sourceUrl: publicEvidenceUrl(value.sourceUrl), evidenceUrl: publicEvidenceUrl(value.evidenceUrl) };
+  return { ...pickKeys(value, ["provenance", "provenanceLabel"]), sourceUrl: publicEvidenceUrl(value.sourceUrl), evidenceUrl: publicEvidenceUrl(value.evidenceUrl) };
 }
 
 function observationForDisplay(value: GpuObservation): GpuObservation {
   return {
-    ...pick(value, ["source", "skuKey", "provider", "providerClass", "region", "gpuModel", "gpuCount", "formFactor", "memoryGb",
+    ...pickKeys(value, ["source", "skuKey", "provider", "providerClass", "region", "gpuModel", "gpuCount", "formFactor", "memoryGb",
       "basis", "pricePerGpuHr", "priceNodeHr", "currency", "availability", "observedAt", "effectiveAt"]),
     ...evidenceForDisplay(value),
-    ...(value.stats && { stats: pick(value.stats, ["n", "min", "max", "p25", "p75", "constituents", "rawMedian", "chainFactor", "constituentPrices"]) }),
+    ...(value.stats && { stats: pickKeys(value.stats, ["n", "min", "max", "p25", "p75", "constituents", "rawMedian", "chainFactor", "constituentPrices"]) }),
   };
 }
 
 function displayAccess(access: GpuBoardPayload["access"]) {
-  return access && pick(access, ["tier", "preview", "locked"]);
+  return access && pickKeys(access, ["tier", "preview", "locked"]);
 }
 
 function boardForDisplay(value: GpuBoardPayload): GpuBoardPayload {
-  return { ...pick(value, ["generatedAt", "status", "asOf", "stale", "gaps"]), access: displayAccess(value.access),
-    rows: value.rows.map((row) => ({ ...observationForDisplay(row), ...pick(row,
+  return { ...pickKeys(value, ["generatedAt", "status", "asOf", "stale", "gaps"]), access: displayAccess(value.access),
+    rows: value.rows.map((row) => ({ ...observationForDisplay(row), ...pickKeys(row,
       ["id", "label", "sourceLabel", "change1d", "change7d", "change30d", "stale", "lastError"]) })),
-    settles: value.settles?.map((settle) => pick(settle, ["id", "date", "settleAt", "gpuModel", "formFactor", "memoryGb", "label", "status",
+    settles: value.settles?.map((settle) => pickKeys(settle, ["id", "date", "settleAt", "gpuModel", "formFactor", "memoryGb", "label", "status",
       "pricePerGpuHr", "currency", "kind", "corrects", "publishedAt", "change1d", "change7d", "change30d"])),
   };
 }
@@ -59,7 +54,7 @@ function historyForDisplay(value: GpuHistoryPayload): GpuHistoryPayload {
 
 function eventsForDisplay(value: GpuEventsPayload): GpuEventsPayload {
   return { generatedAt: value.generatedAt, access: displayAccess(value.access), events: value.events.map((event) => ({
-    ...pick(event, ["id", "origin", "kind", "oldAvailability", "newAvailability", "source", "skuKey", "provider", "gpuModel", "formFactor", "memoryGb",
+    ...pickKeys(event, ["id", "origin", "kind", "oldAvailability", "newAvailability", "source", "skuKey", "provider", "gpuModel", "formFactor", "memoryGb",
       "basis", "observedAt", "effectiveAt", "oldPrice", "newPrice", "changePct", "oldMembers", "newMembers"]), ...evidenceForDisplay(event),
   })) };
 }
@@ -67,26 +62,16 @@ function eventsForDisplay(value: GpuEventsPayload): GpuEventsPayload {
 const record = isRecord as (value: unknown) => value is Record<string, any>;
 const basis = (value: unknown) => ["list", "spot", "ask", "reserved", "index", "reference"].includes(String(value));
 const provenance = (value: unknown) => value === undefined || ["archive", "official-history", "live", "reference"].includes(String(value));
-const optionalText = (value: unknown) => value === undefined || isNullableString(value);
 const validAccess = (value: unknown) => value === undefined || record(value) && ["pro", "preview"].includes(value.tier)
   && typeof value.preview === "boolean" && typeof value.locked === "boolean";
-const validEvidence = (row: Record<string, any>) => provenance(row.provenance) && optionalText(row.provenanceLabel)
+const validEvidence = (row: Record<string, any>) => provenance(row.provenance) && isOptionalString(row.provenanceLabel)
   && [row.evidenceUrl, row.sourceUrl].every((value) => value === undefined || value === null || typeof value === "string" && /^https?:\/\//.test(value));
 
 /** Account and plan transitions must never reuse a full-history cache as a free preview. */
-const gpuCacheScope = cloudDisplayScope;
-
-function readGpuResource<T>(cache: ReturnType<typeof createPluginCache<T>>, key: string, validate: (data: T) => T) {
-  const scope = gpuCacheScope();
-  return scope === null ? null : cachedCloudResource(cache, `${scope}:${key}`, validate);
-}
-
-function loadGpuResource<T>(cache: ReturnType<typeof createPluginCache<T>>, key: string,
-  fetch: () => Promise<T>, force: boolean, validate: (data: T) => T): Promise<CloudResource<T>> {
-  const scope = gpuCacheScope();
-  return scope === null ? fetch().then((payload) => ({ payload, stale: false, refreshError: null }))
-    : loadCloudResource(cache, `${scope}:${key}`, fetch, { force, validate });
-}
+const readGpuResource = <T,>(cache: ReturnType<typeof createPluginCache<T>>, key: string, validate: (data: T) => T) =>
+  cachedCloudResource(cache, cloudDisplayCacheKey(key), validate);
+const loadGpuResource = <T,>(cache: ReturnType<typeof createPluginCache<T>>, key: string, fetch: () => Promise<T>, force: boolean, validate: (data: T) => T): Promise<CloudResource<T>> =>
+  loadCloudResource(cache, cloudDisplayCacheKey(key), fetch, { force, validate });
 
 function validObservation(row: unknown): row is GpuObservation {
   if (!record(row)) return false;
@@ -143,7 +128,7 @@ function validateEvents(payload: GpuEventsPayload): GpuEventsPayload {
   if (!record(payload) || !validAccess(payload.access) || !isIsoInstant(payload.generatedAt) || !Array.isArray(payload.events) || !payload.events.every((event) => record(event)
     && [event.id, event.source, event.skuKey, event.provider, event.gpuModel].every((value) => typeof value === "string")
     && ["price", "membership", "availability"].includes(event.kind) && validEvidence(event)
-    && optionalText(event.oldAvailability) && optionalText(event.newAvailability) && (event.origin === undefined || ["published", "observed"].includes(event.origin))
+    && isOptionalString(event.oldAvailability) && isOptionalString(event.newAvailability) && (event.origin === undefined || ["published", "observed"].includes(event.origin))
     && basis(event.basis) && isNullableString(event.formFactor) && isNullableFinite(event.memoryGb)
     && isIsoInstant(event.observedAt) && isNullableIsoInstant(event.effectiveAt) && isPositiveNumber(event.oldPrice)
     && isPositiveNumber(event.newPrice) && isFiniteNumber(event.changePct)

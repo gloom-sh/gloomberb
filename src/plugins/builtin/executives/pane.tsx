@@ -28,7 +28,7 @@ import {
 import { isPermanentClientError } from "../../../api-client/errors";
 import type { IssuerListingParams } from "../../../api-client/paths";
 import { useCloudDisplayScope, usePlanAccess } from "../../../api-client/plan-access";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useFilingYearReader } from "../shared/filing-year-reader";
 import { UpgradeLabel } from "../shared/locked-rows";
 import { useOpenFilingLink } from "../shared/open-filing";
@@ -346,7 +346,7 @@ function ExecutiveResearch({ ticker, exchange, listing, tier, focused, width, ne
     // `r` refreshes every pane, so it gets no hint here.
     const hints: PaneHint[] = statement ? [{ id: "open", key: "o", label: "pen filing", onPress: openFiling }] : [];
     if (yearHint) hints.push(yearHint);
-    if (preview) hints.push({ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: openUpgrade });
+    hints.push(...proUpgradeHints(preview, openUpgrade));
     return { info, hints };
   }, [loading, listError, statementError, year, list.data, detail.data, statement, openFiling, yearHint, preview, openUpgrade]);
 

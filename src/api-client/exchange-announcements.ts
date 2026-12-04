@@ -52,11 +52,3 @@ export interface ExchangeAnnouncementsRequest {
   limit?: number;
   kind?: "results" | "presentations" | "ownership" | "qa";
 }
-
-/** A listing's announcements or an exchange-specific filing archive. */
-export function cloudExchangeAnnouncementsPath(params: ExchangeAnnouncementsRequest): string {
-  const search = new URLSearchParams({ symbol: params.symbol, exchange: params.exchange });
-  if (params.limit != null) search.set("limit", String(params.limit));
-  if (params.kind) search.set("kind", params.kind);
-  return `/cloud/announcements?${search}`;
-}

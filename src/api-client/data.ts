@@ -23,25 +23,18 @@ import type {
   HkCcassSouthboundPayload,
   HkCcassStockPayload,
 } from "./hk-ccass";
-import {
-  cloudDilutionCompanyPath,
-  cloudDilutionForm144Path,
-  cloudDilutionShelvesPath,
-  type DilutionCompanyPayload,
-  type DilutionForm144FeedPayload,
-  type DilutionShelvesFeedPayload,
+import type {
+  DilutionCompanyPayload,
+  DilutionForm144FeedPayload,
+  DilutionShelvesFeedPayload,
 } from "./dilution";
-import {
-  cloudTaiwanStockRevenuePath,
-  cloudTaiwanUsReadthroughPath,
-  type TaiwanStockRevenuePayload,
-  type TaiwanUsReadthroughPayload,
+import type {
+  TaiwanStockRevenuePayload,
+  TaiwanUsReadthroughPayload,
 } from "./taiwan-revenue";
-import {
-  cloudHkCbbcOverviewPath,
-  cloudHkCbbcUnderlyingPath,
-  type HkCbbcOverviewPayload,
-  type HkCbbcUnderlyingPayload,
+import type {
+  HkCbbcOverviewPayload,
+  HkCbbcUnderlyingPayload,
 } from "./hk-cbbc";
 import type { AttentionPayload, AttentionWindow } from "./attention";
 import type { HiringBoard, HiringBuildingBoard, HiringBuildingFilter, HiringCompanyBuilding, HiringCompanyMoves, HiringCompanySignals, HiringMovesBoard, HiringMovesFilter, HiringPayload, HiringSignalGroup, HiringSignalsBoard, HiringSignalsFilter } from "./hiring";
@@ -49,16 +42,14 @@ import type { AppAttentionFilter, AppAttentionPayload, AppRankPayload } from "./
 import type { CatalystResponse, CatalystDetail, CatalystFilters, CatalystStatus, CatalystChanges } from "./catalysts";
 import type { KpisPayload, GuidancePayload, KpiQueryOptions } from "./company-kpis";
 import { companyDisclosurePath } from "./company-kpis";
-import { cloudExchangeAnnouncementsPath } from "./exchange-announcements";
-import {
-  cloudDisclosuresPath,
-  type CloudDisclosureDocumentPayload,
-  type CloudDisclosureMarketHealth,
-  type CloudDisclosuresPayload,
-  type CloudDisclosuresRequest,
-  type CloudDisclosureSummaryPayload,
-  type CloudExternalDisclosureDocumentRequest,
-  type CloudExternalDisclosureSummaryRequest,
+import type {
+  CloudDisclosureDocumentPayload,
+  CloudDisclosureMarketHealth,
+  CloudDisclosuresPayload,
+  CloudDisclosuresRequest,
+  CloudDisclosureSummaryPayload,
+  CloudExternalDisclosureDocumentRequest,
+  CloudExternalDisclosureSummaryRequest,
 } from "./disclosures";
 import type { PowerBoard, PowerDetail, PowerFilter, PowerHistory } from "./power";
 import type { PerpBoardPayload, PerpEquitiesPayload, PerpEquityListing, PerpHistoryPayload, PerpRankingsPayload, PerpBoardQuery, PerpHistoryQuery,
@@ -73,7 +64,7 @@ import type { MarketDividendsPayload, MarketHeatmapResult, MarketHeatmapUniverse
 import type { BankFiguresPayload } from "./bank-figures";
 import type { DebtMaturitiesPayload } from "./debt-maturities";
 import type { IssuerBondIssuesPayload, StoredBondPayload, StoredIssuerBondsPayload } from "./bond-trades";
-import type { RevenueBreakdownPayload, RevenueBreakdownView } from "./revenue-breakdown";
+import { reportedRevenueVenue, type RevenueBreakdownPayload, type RevenueBreakdownView } from "./revenue-breakdown";
 import type { MnaDealPayload, MnaDealsParams, MnaDealsPayload } from "./mna";
 import type {
   DistressDesignationsParams,
@@ -127,48 +118,16 @@ import {
   normalizeSavedSearchResponse,
   normalizeSearchResponse,
 } from "./normalizers";
+import { normalizeSymbol, publicTickerKey } from "../utils/exchanges";
 import {
   cloudCdsHistoryPath,
   cloudCdsLevelsPath,
-  cloudCreditBoardPath,
-  cloudCdsPath,
   cloudCongressHousePath,
-  cloudEarningsCallsPath,
-  cloudEarningsCallAudioPath,
-  cloudEarningsTranscriptPath,
-  cloudJobsMoversPath,
-  cloudJobsPath,
-  cloudJobsPostingPath,
-  cloudJobsPostingsPath,
-  type CloudJobsPostingsParams,
-  type IssuerListingParams,
-  cloudProxyStatementPath,
-  cloudBankFiguresPath,
   cloudDebtMaturitiesPath,
-  cloudFilingEventsPath,
-  cloudRiskReportPath,
-  cloudRiskReportsPath,
-  cloudProxyStatementsPath,
-  cloudRevenueBreakdownPath,
-  cloudExchangeRatePath,
-  cloudSec13FPath,
-  cloudSecBeneficialOwnersPath,
-  cloudSecInsiderSignalsPath,
-  cloudSecFilingContentPath,
-  cloudSecFilingDocumentsPath,
-  cloudSecFilingsPath,
-  cloudFredSeriesPath,
-  cloudShillerPath,
-  cloudHistoryPath,
-  cloudMarketSearchPath,
-  cloudMarketSymbolPath,
-  cloudNewsPath,
-  cloudNewsSearchPath,
-  cloudOptionsChainPath,
-  cloudSavedSearchPath,
-  cloudSavedSearchesPath,
-  cloudSearchDocumentPath,
-  cloudSearchPath,
+  issuerPath,
+  listingAbroad,
+  listingAbroadParams,
+  normalizeIssuerResearchTicker,
   queryPath,
   type CloudCdsHistoryParams,
   type CloudCdsParams,
@@ -176,10 +135,12 @@ import {
   type CloudEarningsCallsParams,
   type CloudFredSeriesParams,
   type CloudHistoryParams,
+  type CloudJobsPostingsParams,
   type CloudNewsParams,
   type CloudSearchParams,
   type CloudSecFilingParams,
   type CloudSecFilingsParams,
+  type IssuerListingParams,
 } from "./paths";
 import type {
   CloudAnalystResearchPayload,
@@ -336,6 +297,26 @@ const signalInit = (signal?: AbortSignal): RequestInit | undefined => (signal ? 
 const timeoutInit = (ms: number, signal?: AbortSignal): RequestInit => ({
   signal: signal ? signalWithTimeout(signal, ms) : AbortSignal.timeout(ms),
 });
+const marketSymbolPath = (path: string, symbol: string, exchange?: string) => queryPath(path, { symbol, exchange: exchange || undefined });
+const optionsChainPath = (symbol: string, exchange?: string, expirationDate?: number, adjusted = false) =>
+  queryPath("/market/options", { symbol, exchange: exchange || undefined, expirationDate, adjusted: adjusted ? "1" : undefined });
+const historyPath = (symbol: string, exchange: string, params: CloudHistoryParams = {}) =>
+  queryPath("/market/history", {
+    symbol, exchange,
+    interval: params.interval || undefined,
+    outputsize: params.outputsize,
+    startDate: params.startDate || undefined,
+    endDate: params.endDate || undefined,
+    rangeKey: params.rangeKey || undefined,
+    historyRecovery: params.historyRecovery ? JSON.stringify(params.historyRecovery) : undefined,
+    session: params.session || undefined,
+  });
+const secFilingPath = (endpoint: string, params: CloudSecFilingParams, includePrimaryUrl: boolean) =>
+  queryPath(endpoint, {
+    cik: params.cik, accession: params.accession, form: params.form, primaryDocument: params.primaryDocument,
+    primaryDocumentUrl: includePrimaryUrl ? params.primaryDocumentUrl : undefined, filingUrl: params.filingUrl,
+  }, { skipEmpty: true });
+const cleanCsv = (values: readonly string[] | undefined) => values?.map((v) => v.trim()).filter(Boolean);
 
 /** What a service without windowed batches is taken to have answered: the route missing, so the reads go out alone until it is asked again. */
 const WINDOWLESS_BATCH = "The history batch route does not read a window of dates";
@@ -401,7 +382,7 @@ export class CloudDataApi {
       // Reads asked alone after a refused batch stay within what the panes kept in flight before: SOVR four, the board twelve with its terms.
       fallbackConcurrency: 4,
       group: ({ params }) => [params.interval, params.outputsize, params.rangeKey, params.startDate, params.endDate].map((value) => value ?? "").join("|"),
-      single: ({ symbol, exchange, params }) => this.request(cloudHistoryPath(symbol, exchange, params)),
+      single: ({ symbol, exchange, params }) => this.request(historyPath(symbol, exchange, params)),
       batch: (keys) => (dated ? this.#windowedBatch(keys) : this.#historyBatch(keys, false)),
     });
   }
@@ -501,15 +482,13 @@ export class CloudDataApi {
     max: 6,
     fallbackConcurrency: 4,
     group: ({ symbol, exchange }) => `${symbol}|${exchange ?? ""}`,
-    single: ({ symbol, exchange, expirationDate }) => this.request(cloudOptionsChainPath(symbol, exchange, expirationDate)),
+    single: ({ symbol, exchange, expirationDate }) => this.request(optionsChainPath(symbol, exchange, expirationDate)),
     batch: async (keys) => {
       const { symbol, exchange } = keys[0]!;
       // The server answers each expiry once, naming it.
       const expiries = [...new Set(keys.map((key) => key.expirationDate))];
-      const search = new URLSearchParams({ symbol, expirationDates: expiries.join(",") });
-      if (exchange) search.set("exchange", exchange);
       const response = await this.request<CloudMarketResponse<{ items: Array<CloudMarketResponse<CloudOptionsChainPayload> & { expirationDate?: number }> }>>(
-        `/market/options/batch?${search}`,
+        queryPath("/market/options/batch", { symbol, expirationDates: expiries.join(","), exchange: exchange || undefined }),
       );
       const byExpiry = new Map((response.data?.items ?? []).map(({ expirationDate, ...item }) => [expirationDate, item]));
       return keys.map((key) => byExpiry.get(key.expirationDate));
@@ -550,7 +529,7 @@ export class CloudDataApi {
   }
 
   #requestMarketSymbol<T>(path: string, symbol: string, exchange?: string): Promise<CloudMarketResponse<T>> {
-    return this.request<CloudMarketResponse<T>>(cloudMarketSymbolPath(path, symbol, exchange));
+    return this.request<CloudMarketResponse<T>>(marketSymbolPath(path, symbol, exchange));
   }
 
   #postMarketBatch<T>(
@@ -667,13 +646,26 @@ export class CloudDataApi {
 
   getCloudExchangeAnnouncements(params: import("./exchange-announcements").ExchangeAnnouncementsRequest) {
     return this.request<import("./exchange-announcements").ExchangeAnnouncementsPayload>(
-      cloudExchangeAnnouncementsPath(params),
+      queryPath("/cloud/announcements", { symbol: params.symbol, exchange: params.exchange, limit: params.limit, kind: params.kind || undefined }),
     );
   }
 
   getCloudDisclosures(params: CloudDisclosuresRequest = {}, options: { signal?: AbortSignal } = {}) {
     return this.request<CloudDisclosuresPayload>(
-      cloudDisclosuresPath(params),
+      queryPath("/cloud/disclosures", {
+        exchanges: params.exchanges,
+        countries: params.countries,
+        symbols: params.symbols,
+        categories: params.categories,
+        includeRoutine: params.includeRoutine ? "true" : undefined,
+        materialOnly: params.materialOnly ? "true" : undefined,
+        panAsia: params.panAsia ? "true" : undefined,
+        q: params.q?.trim() || undefined,
+        afterId: params.afterId,
+        beforeId: params.beforeId,
+        since: params.since || undefined,
+        limit: params.limit,
+      }),
       signalInit(options.signal),
     );
   }
@@ -772,7 +764,7 @@ export class CloudDataApi {
   ): Promise<InstrumentSearchResult[]> {
     const response = await this.request<
       CloudMarketResponse<InstrumentSearchResult[]>
-    >(cloudMarketSearchPath(query, limit, !options.interactive));
+    >(queryPath("/market/search", { q: query, limit, deep: options.interactive ? undefined : "1" }));
     // A search the service could not run (its catalogue rate limited, say) is no answer, not an empty one.
     if (response.status === "retryable_error" || response.status === "fatal_error") {
       throw new ApiRequestError(response.reasonCode ?? "Cloud search failed", undefined, undefined, response.status);
@@ -785,23 +777,20 @@ export class CloudDataApi {
   }
 
   async getCloudEarningsCalendar(query: EarningsCalendarQuery): Promise<EarningsCalendarPayload> {
-    const params = new URLSearchParams({ from: query.from, to: query.to });
-    if (query.perDay != null) params.set("perDay", String(query.perDay));
-    if (query.symbols?.length) params.set("symbols", query.symbols.join(","));
-    if (query.markets) params.set("markets", query.markets);
-    return this.request<EarningsCalendarPayload>(`/cloud/earnings/calendar?${params}`, { signal: AbortSignal.timeout(30_000) });
+    return this.request<EarningsCalendarPayload>(queryPath("/cloud/earnings/calendar", {
+      from: query.from, to: query.to, perDay: query.perDay, symbols: query.symbols, markets: query.markets || undefined,
+    }), timeoutInit(30_000));
   }
 
   async getCloudEarningsHistory(symbol: string, limit = 13): Promise<EarningsHistoryPayload> {
-    const params = new URLSearchParams({ symbol, limit: String(limit) });
-    return this.request<EarningsHistoryPayload>(`/cloud/earnings/history?${params}`, { signal: AbortSignal.timeout(30_000) });
+    return this.request<EarningsHistoryPayload>(queryPath("/cloud/earnings/history", { symbol, limit }), timeoutInit(30_000));
   }
 
   async getCloudQuote(
     symbol: string,
     exchange?: string,
   ): Promise<CloudMarketResponse<CloudQuotePayload>> {
-    const path = cloudMarketSymbolPath("/market/quote", symbol, exchange);
+    const path = marketSymbolPath("/market/quote", symbol, exchange);
     const known = this.#quoteNotFound(path);
     if (known) return known;
     const answer = await this.#readListing(() => this.request<CloudMarketResponse<CloudQuotePayload>>(path));
@@ -828,7 +817,7 @@ export class CloudDataApi {
     for (const item of Array.isArray(items) ? items : []) {
       if (!isNotFound(item)) continue;
       const asked = targets.find((target) => target.symbol === item.symbol && (target.exchange ?? "") === (item.exchange ?? ""));
-      if (asked) this.#rememberQuoteNotFound(cloudMarketSymbolPath("/market/quote", asked.symbol, asked.exchange));
+      if (asked) this.#rememberQuoteNotFound(marketSymbolPath("/market/quote", asked.symbol, asked.exchange));
     }
   }
 
@@ -841,18 +830,18 @@ export class CloudDataApi {
   }
 
   getMarketEarningsCalendar(symbols: string[]): Promise<CloudMarketResponse<Array<Omit<EarningsEvent, "earningsDate" | "earningsCallDate"> & { earningsDate: string; earningsCallDate?: string | null }>>> {
-    return this.#readListing(() => this.request(`/market/earnings-calendar?${new URLSearchParams({ symbols: symbols.join(",") })}`));
+    return this.#readListing(() => this.request(queryPath("/market/earnings-calendar", { symbols: symbols.join(",") })));
   }
 
   getCloudArticleSummary(url: string): Promise<{ summary: string | null }> {
-    return this.request(`/news/article-summary?${new URLSearchParams({ url })}`);
+    return this.request(queryPath("/news/article-summary", { url }));
   }
 
   /** `session` is what Gainers and Losers are ranked by (see CloudMoverSession). */
   getMarketMovers(category: "day_gainers" | "day_losers" | "most_actives", count = 25, refresh = false, session?: CloudMoverSession): Promise<CloudMarketResponse<MarketMoversPayload>> {
-    const params = new URLSearchParams({ category, count: String(count), mode: refresh ? "refresh" : "cache-first" });
-    if (session && category !== "most_actives") params.set("session", session);
-    return this.request(`/market/movers?${params}`);
+    return this.request(queryPath("/market/movers", {
+      category, count, mode: refresh ? "refresh" : "cache-first", session: category !== "most_actives" ? session || undefined : undefined,
+    }));
   }
 
   getMarketTrending(count = 25): Promise<CloudMarketResponse<Array<{ symbol: string }>>> {
@@ -860,7 +849,7 @@ export class CloudDataApi {
   }
 
   getMarketHeatmap(universe: MarketHeatmapUniverseId, count = 80): Promise<CloudMarketResponse<MarketHeatmapResult>> {
-    return this.request(`/market/heatmap?${new URLSearchParams({ universe, count: String(count) })}`);
+    return this.request(queryPath("/market/heatmap", { universe, count }));
   }
 
   getMarketDividends(symbol: string, exchange = ""): Promise<CloudMarketResponse<MarketDividendsPayload>> {
@@ -880,14 +869,13 @@ export class CloudDataApi {
     session?: CloudMoverSession,
   ): Promise<CloudMarketResponse<Category extends CloudSessionMoversCategory ? CloudSessionMoversPayload : CloudMarketScreenerPayload>> {
     const requestedCount = Number.isFinite(count) ? Math.round(count) : 25;
-    const params = new URLSearchParams({
+    return this.request(queryPath("/market/screener", {
       category,
-      count: String(Math.max(1, Math.min(50, requestedCount))),
+      count: Math.max(1, Math.min(50, requestedCount)),
       mode,
-    });
-    if (side && isSessionMoversCategory(category)) params.set("side", side);
-    if (session && (category === "gainers" || category === "losers")) params.set("session", session);
-    return this.request(`/market/screener?${params.toString()}`);
+      side: side && isSessionMoversCategory(category) ? side : undefined,
+      session: session && (category === "gainers" || category === "losers") ? session : undefined,
+    }));
   }
 
   async getCloudOptionsChain(
@@ -899,13 +887,15 @@ export class CloudDataApi {
     // A dated expiry asked with others may go out with the listing's other expiries asked in the same moment.
     if (expirationDate != null && options.batch && !options.adjusted) return this.optionsChains.read({ symbol, exchange, expirationDate });
     return this.request<CloudMarketResponse<CloudOptionsChainPayload>>(
-      cloudOptionsChainPath(symbol, exchange, expirationDate, options.adjusted === true),
+      optionsChainPath(symbol, exchange, expirationDate, options.adjusted === true),
     );
   }
 
   async getCloudFinancials(symbol: string, exchange?: string, statementHistory?: "extended"): Promise<CloudMarketResponse<CloudFinancialsPayload>> {
-    const path = cloudMarketSymbolPath("/market/financials", symbol, exchange);
-    return this.#readListing(() => this.request(statementHistory === "extended" ? `${path}&statementHistory=extended` : path));
+    const path = queryPath("/market/financials", {
+      symbol, exchange: exchange || undefined, statementHistory: statementHistory === "extended" ? "extended" : undefined,
+    });
+    return this.#readListing(() => this.request(path));
   }
 
   async getCloudFinancialsBatch(targets: CloudMarketBatchTarget[], mode: "cache-first" | "refresh" = "cache-first"): Promise<CloudMarketResponse<CloudMarketBatchPayload<CloudFinancialsPayload>>> {
@@ -949,10 +939,7 @@ export class CloudDataApi {
   }
 
   async getStockConnect(symbol: string, exchange: StockConnectVenue): Promise<StockConnectReport> {
-    const params = new URLSearchParams({ symbol, exchange });
-    const response = await this.request<CloudMarketResponse<StockConnectReport>>(`/market/stock-connect?${params}`);
-    if (!response.data) throw new Error(response.message || "Stock Connect list unavailable.");
-    return response.data;
+    return this.#marketShortReport("stock-connect", symbol, "Stock Connect list unavailable.", exchange);
   }
 
   getSfcShortPositions(symbol: string, asOf?: string): Promise<SfcShortPositions> {
@@ -1050,7 +1037,7 @@ export class CloudDataApi {
         params: { interval: params.interval, outputsize: params.outputsize, rangeKey: params.rangeKey, startDate: params.startDate, endDate: params.endDate },
       }), options.signal, "History read aborted")
       : this.request<CloudMarketResponse<CloudPricePointPayload[]>>(
-        cloudHistoryPath(symbol, exchange, params),
+        historyPath(symbol, exchange, params),
         signalInit(options.signal),
       ), options.signal);
   }
@@ -1059,7 +1046,7 @@ export class CloudDataApi {
     fromCurrency: string,
   ): Promise<CloudMarketResponse<Partial<ExchangeRateSnapshot> & { rate: number }>> {
     return this.request<CloudMarketResponse<Partial<ExchangeRateSnapshot> & { rate: number }>>(
-      cloudExchangeRatePath(fromCurrency),
+      queryPath("/market/exchange-rate", { fromCurrency }),
     );
   }
 
@@ -1110,8 +1097,10 @@ export class CloudDataApi {
     options: { signal?: AbortSignal } = {},
   ): Promise<CloudFredSeriesPayload> {
     return this.request<CloudFredSeriesPayload>(
-      cloudFredSeriesPath(seriesId, params),
-      options.signal ? { signal: options.signal } : undefined,
+      queryPath(`/cloud/econ/series/${encodeURIComponent(seriesId)}`, {
+        startDate: params.startDate || undefined, endDate: params.endDate || undefined, limit: params.limit, sortOrder: params.sortOrder || undefined,
+      }),
+      signalInit(options.signal),
     );
   }
 
@@ -1121,7 +1110,7 @@ export class CloudDataApi {
   }
 
   async getCloudShiller(): Promise<CloudShillerPayload> {
-    return this.request<CloudShillerPayload>(cloudShillerPath());
+    return this.request<CloudShillerPayload>("/cloud/econ/shiller");
   }
 
   /** Futures-only positions unless `positions` asks for futures and options combined. */
@@ -1238,7 +1227,7 @@ export class CloudDataApi {
 
   async getCloudSupplyChain(symbol: string, options: SupplyRead = {}): Promise<SupplyChainPayload> {
     return this.request<SupplyChainPayload>(queryPath(`/cloud/supply-chain/${encodeURIComponent(symbol)}`, {
-      tiers: options.tiers?.length ? options.tiers.join(",") : undefined,
+      tiers: options.tiers,
       includeLeads: options.includeLeads ? "1" : undefined,
       asOf: options.asOf || undefined,
     }));
@@ -1256,7 +1245,7 @@ export class CloudDataApi {
   async getCloudSupplyChains(symbols: string[], options: SupplyOptions = {}): Promise<{ items: Array<{ symbol: string; chain?: SupplyChainPayload; status?: number }> }> {
     return this.request(queryPath("/cloud/supply-chain/batch", {
       symbols: symbols.join(","),
-      tiers: options.tiers?.length ? options.tiers.join(",") : undefined,
+      tiers: options.tiers,
       includeLeads: options.includeLeads ? "1" : undefined,
     }));
   }
@@ -1449,9 +1438,17 @@ export class CloudDataApi {
   getCloudIssuerBondIssues(listing: string, options: { signal?: AbortSignal } = {}): Promise<IssuerBondIssuesPayload> {
     return this.request(queryPath("/cloud/bond-trades/issues", { symbol: listing }), { signal: options.signal ?? AbortSignal.timeout(10_000) });
   }
-  getCloudBankFigures(symbol: string): Promise<BankFiguresPayload> { return this.request(cloudBankFiguresPath(symbol), timeoutInit(30_000)); }
-  getCloudRevenueBreakdown(symbol: string, view?: RevenueBreakdownView, listing?: IssuerListingParams): Promise<RevenueBreakdownPayload> {
-    return this.request(cloudRevenueBreakdownPath(symbol, view, listing), timeoutInit(30_000));
+  getCloudBankFigures(symbol: string): Promise<BankFiguresPayload> {
+    return this.request(queryPath("/cloud/bank-figures", { symbol }), timeoutInit(30_000));
+  }
+  getCloudRevenueBreakdown(symbol: string, view?: RevenueBreakdownView, listing: IssuerListingParams = {}): Promise<RevenueBreakdownPayload> {
+    const abroad = listingAbroad(symbol, listing.exchange, listing.name);
+    return this.request(queryPath("/cloud/revenue-breakdown", {
+      symbol: abroad?.symbol ?? symbol,
+      ...listingAbroadParams(abroad),
+      view: view || undefined,
+      periods: reportedRevenueVenue(abroad?.exchange) ? "reported" : undefined,
+    }), timeoutInit(30_000));
   }
   getCloudMnaDeals(params: MnaDealsParams = {}, options?: { signal?: AbortSignal }): Promise<MnaDealsPayload> {
     return this.request(queryPath("/cloud/mna/deals", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
@@ -1476,7 +1473,7 @@ export class CloudDataApi {
   }
   getPublicLetters(params: LettersParams = {}, options?: { signal?: AbortSignal }): Promise<unknown> {
     const { kinds, ...rest } = params;
-    return this.request(queryPath("/public/letters", { kind: kinds?.length ? kinds.join(",") : undefined, ...rest }, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
+    return this.request(queryPath("/public/letters", { kind: kinds, ...rest }, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
   }
   getCloudIpoCalendar(params: IpoCalendarParams = {}, options?: { signal?: AbortSignal }): Promise<IpoCalendarPayload> {
     return this.request(queryPath("/cloud/ipo/calendar", params, { skipEmpty: true }), timeoutInit(30_000, options?.signal));
@@ -1521,51 +1518,91 @@ export class CloudDataApi {
     return this.request(`/cloud/futures/curve/${encodeURIComponent(root)}/as-of/${encodeURIComponent(date)}`, timeoutInit(30_000));
   }
   getCloudRatePath(): Promise<RatePathPayload> { return this.request("/cloud/econ/rate-path", timeoutInit(45_000)); }
-  getCloudCds(params: CloudCdsParams = {}): Promise<CloudCdsResponse> { return this.request(cloudCdsPath(params)); }
+  getCloudCds(params: CloudCdsParams = {}): Promise<CloudCdsResponse> {
+    return this.request(queryPath("/cloud/credit/cds", { issuer: params.issuer?.trim() || undefined, days: params.days, limit: params.limit }));
+  }
   getCloudCdsHistory(params: CloudCdsHistoryParams): Promise<CloudCdsHistoryResponse> { return this.request(cloudCdsHistoryPath(params), timeoutInit(30_000)); }
   /** Every listed issuer's latest 5Y level in one request. */
   getCloudCdsLevels(): Promise<CloudCdsLevelsResponse> { return this.request(cloudCdsLevelsPath(), timeoutInit(30_000)); }
-  getCloudCdxBoard(params: CloudCreditBoardParams = {}): Promise<CdxBoardPayload> { return this.request(cloudCreditBoardPath("cdx", params), timeoutInit(30_000)); }
-  getCloudSovrBoard(params: CloudCreditBoardParams = {}): Promise<SovrBoardPayload> { return this.request(cloudCreditBoardPath("sovr", params), timeoutInit(30_000)); }
+  getCloudCdxBoard(params: CloudCreditBoardParams = {}): Promise<CdxBoardPayload> { return this.request(queryPath("/cloud/credit/cdx", { days: params.days }), timeoutInit(30_000)); }
+  getCloudSovrBoard(params: CloudCreditBoardParams = {}): Promise<SovrBoardPayload> { return this.request(queryPath("/cloud/credit/sovr", { days: params.days }), timeoutInit(30_000)); }
   getCloudCongressHouse(params: CloudCongressHouseParams = {}, options?: { signal?: AbortSignal }): Promise<CloudCongressHousePayload> {
     return this.request(cloudCongressHousePath(params), options);
   }
-  getCloudJobs(ticker: string, name?: string | null): Promise<CloudJobsResponse> { return this.request(cloudJobsPath(ticker, name)); }
-  getCloudJobsPostings(ticker: string, params: CloudJobsPostingsParams = {}): Promise<CloudJobsPostingsPayload> { return this.request(cloudJobsPostingsPath(ticker, params)); }
-  getCloudJobsPosting(ticker: string, posting: { id: number } | { externalId: string }): Promise<CloudJobsPostingDetail> { return this.request(cloudJobsPostingPath(ticker, posting)); }
-  getCloudJobsMovers(limit?: number, offset?: number): Promise<CloudJobsMoversPayload> { return this.request(cloudJobsMoversPath(limit, offset)); }
+  getCloudJobs(ticker: string, name?: string | null): Promise<CloudJobsResponse> {
+    return this.request(queryPath(`/cloud/jobs/${encodeURIComponent(normalizeIssuerResearchTicker(ticker))}`, { name: name || undefined }));
+  }
+  getCloudJobsPostings(ticker: string, params: CloudJobsPostingsParams = {}): Promise<CloudJobsPostingsPayload> {
+    return this.request(queryPath(`/cloud/jobs/${encodeURIComponent(normalizeIssuerResearchTicker(ticker))}/postings`, {
+      function: params.function || undefined, q: params.q || undefined, limit: params.limit, offset: params.offset,
+      includeClosed: params.includeClosed ? "true" : undefined,
+    }));
+  }
+  getCloudJobsPosting(ticker: string, posting: { id: number } | { externalId: string }): Promise<CloudJobsPostingDetail> {
+    return this.request(queryPath(
+      `/cloud/jobs/${encodeURIComponent(normalizeIssuerResearchTicker(ticker))}/posting`,
+      "id" in posting ? { id: posting.id } : { externalId: posting.externalId },
+    ));
+  }
+  getCloudJobsMovers(limit?: number, offset?: number): Promise<CloudJobsMoversPayload> {
+    return this.request(queryPath("/cloud/jobs", { limit, offset: offset || undefined }));
+  }
 
   async getCloudEarningsCalls(params: CloudEarningsCallsParams = {}): Promise<CloudEarningsCallListPayload> {
     const abandon = new AbortController();
+    const abroad = params.ticker ? listingAbroad(params.ticker, params.exchange, params.name) : null;
+    const path = queryPath("/cloud/transcripts", {
+      ...(params.ticker ? { ticker: abroad?.symbol ?? normalizeIssuerResearchTicker(params.ticker), ...listingAbroadParams(abroad) } : {}),
+      limit: params.limit, offset: params.offset,
+      includePending: params.includePending ? "true" : undefined,
+      ...(params.upcoming ? { upcoming: "true", from: params.upcoming.from, to: params.upcoming.to } : {}),
+    });
     return withDeadline(
-      this.request<CloudEarningsCallListPayload>(cloudEarningsCallsPath(params), { signal: abandon.signal }),
+      this.request<CloudEarningsCallListPayload>(path, { signal: abandon.signal }),
       EARNINGS_CALLS_LIST_TIMEOUT_MS,
       `No answer within ${EARNINGS_CALLS_LIST_TIMEOUT_MS / 1000} s.`,
       () => abandon.abort(),
     );
   }
-  getCloudEarningsTranscript(id: string): Promise<CloudEarningsTranscriptPayload> { return this.request(cloudEarningsTranscriptPath(id)); }
-  getCloudEarningsCallAudio(id: string): Promise<CloudEarningsCallAudioPayload> { return this.request(cloudEarningsCallAudioPath(id)); }
+  getCloudEarningsTranscript(id: string): Promise<CloudEarningsTranscriptPayload> { return this.request(`/cloud/transcripts/${encodeURIComponent(id)}`); }
+  getCloudEarningsCallAudio(id: string): Promise<CloudEarningsCallAudioPayload> { return this.request(`/cloud/transcripts/${encodeURIComponent(id)}/audio`); }
   // A listing outside the US also sends its venue and company (listingAbroad).
-  getProxyStatements(ticker: string, listing?: IssuerListingParams): Promise<CloudProxyStatementListPayload> { return this.request(cloudProxyStatementsPath(ticker, listing)); }
-  getProxyStatement(ticker: string, year: number, listing?: IssuerListingParams): Promise<CloudProxyStatementPayload> { return this.request(cloudProxyStatementPath(ticker, year, listing)); }
+  getProxyStatements(ticker: string, listing?: IssuerListingParams): Promise<CloudProxyStatementListPayload> { return this.request(issuerPath("/cloud/proxies", ticker, listing)); }
+  getProxyStatement(ticker: string, year: number, listing?: IssuerListingParams): Promise<CloudProxyStatementPayload> { return this.request(issuerPath("/cloud/proxies", ticker, listing, `/${year}`)); }
   getFilingEvents(ticker: string, limit?: number, listing?: IssuerListingParams): Promise<{ ticker: string; events: CloudFilingEventPayload[] }> {
-    return this.request(cloudFilingEventsPath(ticker, limit, listing));
+    return this.request(issuerPath("/cloud/events", ticker, listing, "", { limit }));
   }
-  getRiskReports(ticker: string, listing?: IssuerListingParams): Promise<CloudRiskReportListPayload> { return this.request(cloudRiskReportsPath(ticker, listing)); }
-  getRiskReport(ticker: string, year: number, listing?: IssuerListingParams): Promise<CloudRiskReportPayload> { return this.request(cloudRiskReportPath(ticker, year, listing)); }
-  getCloudSecFilings(params: CloudSecFilingsParams, options?: { signal?: AbortSignal }): Promise<CloudSecFilingsResponse> { return this.request(cloudSecFilingsPath(params), options); }
+  getRiskReports(ticker: string, listing?: IssuerListingParams): Promise<CloudRiskReportListPayload> { return this.request(issuerPath("/cloud/risks", ticker, listing)); }
+  getRiskReport(ticker: string, year: number, listing?: IssuerListingParams): Promise<CloudRiskReportPayload> { return this.request(issuerPath("/cloud/risks", ticker, listing, `/${year}`)); }
+  getCloudSecFilings(params: CloudSecFilingsParams, options?: { signal?: AbortSignal }): Promise<CloudSecFilingsResponse> {
+    const abroad = listingAbroad(params.ticker, params.exchange, params.name);
+    return this.request(queryPath("/cloud/sec/filings", {
+      ticker: abroad?.symbol ?? normalizeIssuerResearchTicker(params.ticker),
+      limit: params.limit, offset: params.offset, form: params.forms,
+      proceedsSince: params.proceedsSince || undefined, newestByForm: params.newestByForm ? "1" : undefined,
+      ...listingAbroadParams(abroad),
+    }), options);
+  }
   /** Schedule 13D/13G reports about an issuer. Unknown tickers answer 404; no reports is an empty `owners`. */
   getCloudSecBeneficialOwners(params: CloudBeneficialOwnersParams, options?: { signal?: AbortSignal }): Promise<BeneficialOwnersPayload> {
-    return this.request(cloudSecBeneficialOwnersPath(params), signalInit(options?.signal));
+    const abroad = listingAbroad(params.ticker, params.exchange, params.name);
+    return this.request(queryPath("/cloud/sec/beneficial-owners", {
+      ticker: abroad?.symbol ?? normalizeIssuerResearchTicker(params.ticker),
+      ...listingAbroadParams(abroad),
+      form: params.form || undefined, history: params.history ? "1" : undefined, limit: params.limit, offset: params.offset,
+    }), signalInit(options?.signal));
   }
   getCloudSecInsiderSignals(params: CloudInsiderSignalsParams = {}, options?: { signal?: AbortSignal }): Promise<InsiderSignalsPayload> {
-    return this.request(cloudSecInsiderSignalsPath(params), signalInit(options?.signal));
+    return this.request(queryPath("/cloud/sec/insider-signals", {
+      side: params.side === "sell" ? "sell" : undefined, window: params.window, limit: params.limit,
+      role: params.role && params.role !== "all" ? params.role : undefined, minValue: params.minValue || undefined,
+      cluster: params.cluster ? "true" : undefined, position: params.position || undefined, cap: params.cap || undefined, ticker: params.ticker || undefined,
+    }), signalInit(options?.signal));
   }
-  getCloudSecFilingDocuments(params: CloudSecFilingParams): Promise<CloudSecDocumentsResponse> { return this.request(cloudSecFilingDocumentsPath(params)); }
-  getCloudSecFilingContent(params: CloudSecFilingParams): Promise<CloudSecContentResponse> { return this.request(cloudSecFilingContentPath(params)); }
+  getCloudSecFilingDocuments(params: CloudSecFilingParams): Promise<CloudSecDocumentsResponse> { return this.request(secFilingPath("/cloud/sec/filing/documents", params, false)); }
+  getCloudSecFilingContent(params: CloudSecFilingParams): Promise<CloudSecContentResponse> { return this.request(secFilingPath("/cloud/sec/filing/content", params, true)); }
   getCloudSec13F(path: string, params: Record<string, string | number | undefined> = {}, options?: { signal?: AbortSignal }): Promise<unknown> {
-    return this.request(cloudSec13FPath(path, params), signalInit(options?.signal));
+    return this.request(queryPath(`/cloud/sec/13f/${path.replace(/^\//, "")}`, params), signalInit(options?.signal));
   }
 
   /**
@@ -1573,39 +1610,76 @@ export class CloudDataApi {
    * out it answers 401. Only alerts on a saved search need Pro.
    */
   async searchCloudDocuments(params: CloudSearchParams, options?: { signal?: AbortSignal }): Promise<CloudSearchResponse> {
-    return normalizeSearchResponse(await this.request<CloudSearchResponse>(cloudSearchPath(params), signalInit(options?.signal)));
+    const path = queryPath("/cloud/search", {
+      q: params.query.trim(),
+      tickers: cleanCsv(params.tickers?.map(normalizeSymbol)),
+      docTypes: cleanCsv(params.docTypes),
+      sources: cleanCsv(params.sources),
+      from: params.from || undefined, to: params.to || undefined, sort: params.sort || undefined,
+      limit: params.limit, offset: params.offset || undefined,
+      count: params.count === false ? "false" : undefined, distinct: params.distinct ? "true" : undefined,
+    });
+    return normalizeSearchResponse(await this.request<CloudSearchResponse>(path, signalInit(options?.signal)));
   }
   async getCloudSearchDocument(docType: CloudSearchDocType, sourceId: string, options?: { signal?: AbortSignal }): Promise<CloudSearchDocument> {
-    return (await this.request<CloudSearchDocumentResponse>(cloudSearchDocumentPath(docType, sourceId), signalInit(options?.signal))).document;
+    return (await this.request<CloudSearchDocumentResponse>(`/cloud/search/documents/${encodeURIComponent(docType)}/${encodeURIComponent(sourceId)}`, signalInit(options?.signal))).document;
   }
   async getCloudSavedSearches(options?: { signal?: AbortSignal }): Promise<CloudSavedSearch[]> {
-    return (await this.request<CloudSavedSearchListResponse>(cloudSavedSearchesPath(), signalInit(options?.signal))).searches ?? [];
+    return (await this.request<CloudSavedSearchListResponse>("/cloud/search/saved", signalInit(options?.signal))).searches ?? [];
   }
   async createCloudSavedSearch(input: CloudSavedSearchInput): Promise<CloudSavedSearch> {
-    return normalizeSavedSearchResponse(await this.request<unknown>(cloudSavedSearchesPath(), { method: "POST", body: JSON.stringify(input) }));
+    return normalizeSavedSearchResponse(await this.request<unknown>("/cloud/search/saved", { method: "POST", body: JSON.stringify(input) }));
   }
   async updateCloudSavedSearch(id: string, update: Partial<CloudSavedSearchInput>): Promise<CloudSavedSearch> {
-    return normalizeSavedSearchResponse(await this.request<unknown>(cloudSavedSearchPath(id), { method: "PATCH", body: JSON.stringify(update) }));
+    return normalizeSavedSearchResponse(await this.request<unknown>(`/cloud/search/saved/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(update) }));
   }
-  async deleteCloudSavedSearch(id: string): Promise<void> { await this.request<void>(cloudSavedSearchPath(id), { method: "DELETE" }); }
-  getCloudNews(params: CloudNewsParams = {}): Promise<CloudNewsListResponse> { return this.request(cloudNewsPath(params)); }
+  async deleteCloudSavedSearch(id: string): Promise<void> { await this.request<void>(`/cloud/search/saved/${encodeURIComponent(id)}`, { method: "DELETE" }); }
+  getCloudNews(params: CloudNewsParams = {}): Promise<CloudNewsListResponse> {
+    return this.request(queryPath("/news", {
+      feed: params.feed || undefined,
+      tickers: params.ticker ? (params.exchange ? publicTickerKey(params.ticker, params.exchange) : normalizeSymbol(params.ticker)) : undefined,
+      tickerTier: params.tickerTier || undefined, tickerRelations: params.tickerRelations, limit: params.limit,
+      topics: params.topics, categories: params.categories, sectors: params.sectors,
+      sources: params.sources, excludeSources: params.excludeSources, sentiment: params.sentiment || undefined,
+      minImportance: params.minImportance, minUrgency: params.minUrgency, breaking: params.breaking,
+      since: params.since?.toISOString(), until: params.until?.toISOString(), cursor: params.cursor || undefined,
+    }));
+  }
   searchCloudNews(query: string, limit?: number, topics?: readonly string[], options: { closest?: boolean; tickers?: readonly string[] } = {}): Promise<CloudNewsListResponse> {
-    return this.request(cloudNewsSearchPath(query, limit, topics, options));
+    return this.request(queryPath("/news/search", { query, limit, topics, tickers: options.tickers, closest: options.closest ? "1" : undefined }));
   }
   getCloudNewsStory(storyId: string): Promise<CloudNewsPayload> { return this.request(`/news/${encodeURIComponent(storyId)}`); }
   /** The stories that report each Form 4, by accession number: the match a story's own filings come from, run the other way. */
   getCloudInsiderFilingStories(accessions: readonly string[]): Promise<CloudInsiderFilingStoriesResponse> {
     return this.request(queryPath("/news/insider-filing-stories", { accessions: accessions.join(",") }));
   }
-  getDilutionCompany(symbol: string): Promise<DilutionCompanyPayload> { return this.request(cloudDilutionCompanyPath(symbol)); }
+  getDilutionCompany(symbol: string): Promise<DilutionCompanyPayload> {
+    return this.request(`/cloud/dilution/companies/${encodeURIComponent(symbol.trim().toUpperCase())}`);
+  }
   getDilutionForm144(options: { symbol?: string; plan10b51Only?: boolean; limit?: number } = {}): Promise<DilutionForm144FeedPayload> {
-    return this.request(cloudDilutionForm144Path(options));
+    return this.request(queryPath("/cloud/dilution/form144", {
+      symbol: options.symbol ? options.symbol.trim().toUpperCase() : undefined,
+      plan10b51Only: options.plan10b51Only ? "true" : undefined,
+      limit: options.limit || undefined,
+    }));
   }
   getDilutionShelves(options: { atmOnly?: boolean; babyShelfOnly?: boolean; limit?: number } = {}): Promise<DilutionShelvesFeedPayload> {
-    return this.request(cloudDilutionShelvesPath(options));
+    return this.request(queryPath("/cloud/dilution/shelves", {
+      atmOnly: options.atmOnly ? "true" : undefined,
+      babyShelfOnly: options.babyShelfOnly ? "true" : undefined,
+      limit: options.limit || undefined,
+    }));
   }
-  getTaiwanStockRevenue(code: string, limit = 36): Promise<TaiwanStockRevenuePayload> { return this.request(cloudTaiwanStockRevenuePath(code, limit)); }
-  getTaiwanUsReadthrough(ticker: string, months = 24): Promise<TaiwanUsReadthroughPayload> { return this.request(cloudTaiwanUsReadthroughPath(ticker, months)); }
-  getHkCbbcUnderlying(underlying: string, limit = 40): Promise<HkCbbcUnderlyingPayload> { return this.request(cloudHkCbbcUnderlyingPath(underlying, limit)); }
-  getHkCbbcOverview(limit = 40): Promise<HkCbbcOverviewPayload> { return this.request(cloudHkCbbcOverviewPath(limit)); }
+  getTaiwanStockRevenue(code: string, limit = 36): Promise<TaiwanStockRevenuePayload> {
+    return this.request(`/cloud/taiwan-revenue/stocks/${encodeURIComponent(code)}?limit=${limit}`);
+  }
+  getTaiwanUsReadthrough(ticker: string, months = 24): Promise<TaiwanUsReadthroughPayload> {
+    return this.request(`/cloud/taiwan-revenue/us-readthrough/${encodeURIComponent(ticker.toUpperCase())}?months=${months}`);
+  }
+  getHkCbbcUnderlying(underlying: string, limit = 40): Promise<HkCbbcUnderlyingPayload> {
+    return this.request(`/cloud/hk-cbbc/underlyings/${encodeURIComponent(underlying)}?limit=${limit}`);
+  }
+  getHkCbbcOverview(limit = 40): Promise<HkCbbcOverviewPayload> {
+    return this.request(`/cloud/hk-cbbc/overview?limit=${limit}`);
+  }
 }

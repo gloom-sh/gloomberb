@@ -1,5 +1,6 @@
 import type { DesktopPaneShotPayload } from "../../../cli/desktop-pane-shot";
 import type { PaneScreenshotEvidenceHook } from "../../../cli/pane-functions/screenshot-evidence";
+import { capturedPaneSettings } from "../../../cli/pane-functions/screenshot-evidence-helpers";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { DEFAULT_BINOMIAL_STEPS, MAX_BINOMIAL_STEPS, effectiveBinomialSteps, solveBinomialImpliedVolatility,
@@ -8,7 +9,7 @@ import { draftFromCalculatorInputs } from "./inputs";
 import { OPTIONS_CALCULATOR_PANE_ID, type OptionCalcDraft } from "./model";
 import { solveImpliedVolatility, valueOption, type ImpliedVolatilityResult, type OptionValuation } from "../shared/volatility";
 import { createCalculatorSurfaceDependencies, loadCalculatorSurfaceVol, type CalculatorSurfaceVol } from "./surface";
-import { isDateString, isFiniteNumber, isRecord, isStringArray } from "../../../utils/guards";
+import { isDateString, isFiniteNumber, isNullableFinite, isNullableString, isRecord, isStringArray } from "../../../utils/guards";
 
 export const CALCULATOR_IGNORED_DIVIDENDS_NOTICE = "Cash dividend schedule is ignored by the European model; continuous yield applies.";
 
@@ -48,8 +49,6 @@ export interface CalculatorEvidence {
   plottedValueCount: number;
 }
 
-const nullableText = (value: unknown): value is string | null => value === null || typeof value === "string";
-const nullableNumber = (value: unknown): value is number | null => value === null || isFiniteNumber(value);
 const metrics = ["price", "delta", "gamma", "thetaPerDay", "vegaPerPoint", "rhoPerPoint"] as const;
 const sameNumber = (actual: number, expected: number): boolean => Math.abs(actual - expected) <= 1e-9 * Math.max(1, Math.abs(expected));
 
@@ -84,16 +83,16 @@ function validValuation(value: unknown): value is OptionValuation {
 }
 
 function validImplied(value: unknown): value is ImpliedVolatilityResult {
-  return isRecord(value) && nullableNumber(value.volatility) && (value.volatility === null || value.volatility >= 0)
-    && nullableText(value.note);
+  return isRecord(value) && isNullableFinite(value.volatility) && (value.volatility === null || value.volatility >= 0)
+    && isNullableString(value.note);
 }
 
 function validSurface(value: unknown): value is CalculatorSurfaceVol {
-  return isRecord(value) && nullableNumber(value.volatility) && nullableNumber(value.rate) && nullableNumber(value.dividendYield)
-    && nullableNumber(value.sourceSpot) && nullableNumber(value.spotAsOf) && nullableText(value.asOf)
+  return isRecord(value) && isNullableFinite(value.volatility) && isNullableFinite(value.rate) && isNullableFinite(value.dividendYield)
+    && isNullableFinite(value.sourceSpot) && isNullableFinite(value.spotAsOf) && isNullableString(value.asOf)
     && (value.asOf === null || isDateString(value.asOf))
     && isStringArray(value.rateAsOf) && typeof value.source === "string" && value.source.length > 0
-    && isStringArray(value.warnings) && nullableText(value.error);
+    && isStringArray(value.warnings) && isNullableString(value.error);
 }
 
 function sourceReady(draft: CalculatorEvidenceDraft, surface: CalculatorSurfaceVol | null): boolean {
@@ -135,7 +134,7 @@ export function useCalculatorEvidence(input: CalculatorEvidenceInput): void {
 function readCalculatorEvidence(value: unknown): CalculatorEvidence | null {
   if (!isRecord(value) || value.kind !== "options-calculator" || value.version !== 1 || typeof value.symbol !== "string"
     || !validDraft(value.draft) || value.symbol !== value.draft.symbol || !validValuation(value.valuation)
-    || !validImplied(value.implied) || !nullableText(value.error) || !isStringArray(value.notices)
+    || !validImplied(value.implied) || !isNullableString(value.error) || !isStringArray(value.notices)
     || typeof value.loading !== "boolean" || typeof value.complete !== "boolean"
     || (value.surface !== null && !validSurface(value.surface))) return null;
   const evidence = value as unknown as CalculatorEvidence;
@@ -163,10 +162,8 @@ function readCalculatorEvidence(value: unknown): CalculatorEvidence | null {
   return evidence;
 }
 
-function capturedCalculatorSnapshot(payload: DesktopPaneShotPayload): CalculatorScreenshotSnapshot | undefined {
-  return payload.config?.layout?.instances.find((entry) => entry.instanceId === payload.paneId)
-    ?.settings?.calculatorSnapshot as CalculatorScreenshotSnapshot | undefined;
-}
+const capturedCalculatorSnapshot = (payload: DesktopPaneShotPayload) =>
+  capturedPaneSettings(payload)?.calculatorSnapshot as CalculatorScreenshotSnapshot | undefined;
 
 export const calculatorScreenshotEvidence: PaneScreenshotEvidenceHook<CalculatorEvidence> = {
   paneId: OPTIONS_CALCULATOR_PANE_ID,

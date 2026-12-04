@@ -10,7 +10,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { logFailure } from "../../../utils/log-failure";
 import type { CloudResource } from "../shared/cloud-resource";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useTickerColumn } from "../shared/column-fit";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
 import { useTickerJumpHints } from "../shared/open-description";
@@ -142,7 +142,7 @@ export function HiringFeedView<TPayload, TFilter extends string, TView extends s
       { id: "related", key: "a", label: "pps", title: "App attention", onPress: () => createPaneFromTemplate("apps-pane", { symbol: subject }) },
       ...(extraCompanyHints ? extraCompanyHints(subject, desktop) : []),
     ] : []),
-    ...(model?.preview ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade }] : []),
+    ...proUpgradeHints(model?.preview, upgrade),
   ];
   usePaneStatusFooter({
     registrationId: `${scope}:status`, enabled: !openCompany, loading: resource.loading || paged.loadingMore,

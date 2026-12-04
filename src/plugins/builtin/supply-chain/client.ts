@@ -1,7 +1,7 @@
 import { apiClient } from "../../../api-client";
 import type { SupplyChainPayload, SupplyEntity, SupplyEvidenceItem, SupplyRead, SupplyRow } from "../../../api-client/supply-chain";
 import { createPluginCache } from "../../../data/plugin-cache";
-import { hasUniqueIds, isCalendarDay, isCurrencyCode, isFraction, isHttpUrl, isIsoInstant, isNonNegative, isNonNegativeInt, isNullableCalendarDay, isNullableFinite, isNullableString, isPositiveNumber, isRecord } from "../../../utils/guards";
+import { hasUniqueIds, isCalendarDay, isCurrencyCode, isFraction, isHttpUrl, isIsoInstant, isNonNegative, isNonNegativeInt, isNullableCalendarDay, isNullableFinite, isNullableNonNegative, isNullableString, isOptionalString, isPositiveNumber, isRecord, isText } from "../../../utils/guards";
 import { batchReplyItems, cachedCloudResource, createCloudBatchAhead, loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
 import { activeRelationship, canShowQuote, isUnconfirmed, publicEvidence, supplyOptions, TIER_OPTIONS, trustTier } from "./trust";
 
@@ -11,49 +11,46 @@ export const supplyChainCache = createPluginCache<SupplyChainPayload>({
   kind: "supply-chain", source: "gloom-cloud", schemaVersion: 3,
   policy: { staleMs: 60 * 60_000, expireMs: 30 * 86_400_000 },
 });
-const text = (value: unknown): value is string => typeof value === "string";
-const nullableNumber = (value: unknown) => value === null || isNonNegative(value);
-const optionalText = (value: unknown) => value === undefined || isNullableString(value);
 /** A period length in months; absent from older servers. */
 export const validPeriodMonths = (value: unknown) => value === undefined || value === null || isNonNegativeInt(value) && value <= 60;
 const tier = (value: unknown) => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 6;
 const claim = (value: unknown) => ["disclosed", "company_confirmed", "reported", "rumored"].includes(String(value));
 function evidence(value: SupplyEvidenceItem): boolean {
-  return !!value && text(value.id) && tier(value.tier) && claim(value.claimType) && isHttpUrl(value.url)
-    && text(value.title) && text(value.publisher) && isIsoInstant(value.publishedAt) && isIsoInstant(value.fetchedAt)
+  return !!value && isText(value.id) && tier(value.tier) && claim(value.claimType) && isHttpUrl(value.url)
+    && isText(value.title) && isText(value.publisher) && isIsoInstant(value.publishedAt) && isIsoInstant(value.fetchedAt)
     && isNullableString(value.quote) && ["full", "short", "link_only"].includes(value.quoteRights)
     && ["publisher_text", "asr", "ocr", "snippet"].includes(value.textOrigin)
-    && isNullableString(value.quoteLanguage) && isNullableString(value.englishGloss) && text(value.originKey)
+    && isNullableString(value.quoteLanguage) && isNullableString(value.englishGloss) && isText(value.originKey)
     && isFraction(value.confidence) && ["active", "superseded", "rejected", "stale"].includes(value.status)
     && (value.verificationStatus === undefined || ["verified", "lead"].includes(value.verificationStatus))
     && isNullableString(value.valueKind) && isNullableFinite(value.value) && isNullableString(value.valueUnit) && isNullableString(value.currency)
     && (value.relatedParty === undefined || typeof value.relatedParty === "boolean");
 }
 export function validSupplyEntity(value: SupplyEntity): boolean {
-  return !!value && text(value.id) && text(value.name) && isNullableString(value.ticker) && isNullableString(value.exchange)
+  return !!value && isText(value.id) && isText(value.name) && isNullableString(value.ticker) && isNullableString(value.exchange)
     && isNullableString(value.country) && ["listed", "private", "government", "unknown"].includes(value.kind)
     && isRecord(value.identifiers) && typeof value.anonymous === "boolean" && (!value.anonymous || value.ticker === null)
     && (value.aggregate === undefined || typeof value.aggregate === "boolean");
 }
 export function validSupplyRow(value: SupplyRow): boolean {
-  return !!value && text(value.id) && validSupplyEntity(value.counterparty) && validSupplyEntity(value.reportingEntity)
+  return !!value && isText(value.id) && validSupplyEntity(value.counterparty) && validSupplyEntity(value.reportingEntity)
     && SUPPLY_ROLES.includes(value.role) && ["in", "out", "mutual"].includes(value.direction)
     && isNullableString(value.pctScope) && [undefined, null, "total", "segment"].includes(value.pctScopeBasis)
-    && nullableNumber(value.pctOfRevenue) && (value.pctOfRevenue === null || value.pctOfRevenue <= 100)
+    && isNullableNonNegative(value.pctOfRevenue) && (value.pctOfRevenue === null || value.pctOfRevenue <= 100)
     && [null, "revenue", "receivables", "cost", "purchases"].includes(value.pctBasis)
-    && nullableNumber(value.usd) && [null, "disclosed", "derived"].includes(value.usdBasis)
+    && isNullableNonNegative(value.usd) && [null, "disclosed", "derived"].includes(value.usdBasis)
     && (value.nativeAmount == null || isNonNegative(value.nativeAmount))
     && (value.nativeCurrency == null || isCurrencyCode(value.nativeCurrency))
     && (value.nativeScale == null || isPositiveNumber(value.nativeScale))
     && (value.nativeAmount == null || (value.nativeCurrency != null && value.nativeScale != null && Number.isFinite(value.nativeAmount * value.nativeScale)))
-    && (value.jurisdiction == null || (text(value.jurisdiction) && /^[A-Z]{2}$/.test(value.jurisdiction)))
+    && (value.jurisdiction == null || (isText(value.jurisdiction) && /^[A-Z]{2}$/.test(value.jurisdiction)))
     && [undefined, null, "entity", "group", "anonymous", "aggregate"].includes(value.entityScope)
     && (value.relatedParty === undefined || typeof value.relatedParty === "boolean")
     && (value.pctOfRevenue === null || value.pctBasis !== null) && (value.usd === null || value.usdBasis !== null)
-    && text(value.period) && validPeriodMonths(value.periodMonths) && isNullableString(value.fiscalYear) && ["xbrl", "filing_text", "call", "news", "web", "import", "press_release"].includes(value.sourceKind)
+    && isText(value.period) && validPeriodMonths(value.periodMonths) && isNullableString(value.fiscalYear) && ["xbrl", "filing_text", "call", "news", "web", "import", "press_release"].includes(value.sourceKind)
     && isNullableString(value.form) && isNullableCalendarDay(value.filedDate) && isCalendarDay(value.asOf) && isFraction(value.confidence)
-    && text(value.quote) && (value.quote.trim().length > 0 || !!value.evidence?.length) && isNullableString(value.quoteLanguage)
-    && optionalText(value.quoteGloss) && optionalText(value.sectionRef) && optionalText(value.sourceAttribution)
+    && isText(value.quote) && (value.quote.trim().length > 0 || !!value.evidence?.length) && isNullableString(value.quoteLanguage)
+    && isOptionalString(value.quoteGloss) && isOptionalString(value.sectionRef) && isOptionalString(value.sourceAttribution)
     && [null, "exact", "whitespace", "nfkc_whitespace"].includes(value.quoteMatchMode)
     && isHttpUrl(value.filingUrl) && isNullableString(value.accession)
     && (value.tier === undefined || tier(value.tier)) && (value.claimType === undefined || claim(value.claimType))
@@ -95,21 +92,21 @@ export function laterSupplyEvidence(row: SupplyRow, cutoff: string): boolean {
 }
 
 export function validateSupplyChain(data: SupplyChainPayload, cutoff?: string): SupplyChainPayload {
-  const valid = !!data && text(data.symbol) && (data.entity === null || validSupplyEntity(data.entity))
+  const valid = !!data && isText(data.symbol) && (data.entity === null || validSupplyEntity(data.entity))
     && (data.directories === undefined || Array.isArray(data.directories) && data.directories.every(report =>
-      !!report && text(report.buyer) && text(report.buyerListing) && typeof report.buyerView === "boolean"
+      !!report && isText(report.buyer) && isText(report.buyerListing) && typeof report.buyerView === "boolean"
       && isHttpUrl(report.url) && isHttpUrl(report.page) && isNullableCalendarDay(report.effectiveDay)
       && isIsoInstant(report.observedAt) && /^[a-f0-9]{64}$/.test(report.sha256) && Number.isInteger(report.total)
       && Array.isArray(report.entries) && report.entries.length <= report.total
       && (data.access === "full" ? report.entries.length === report.total : report.entries.length <= 3)
-      && report.entries.every(row => !!row && text(row.operator) && text(row.kind)
+      && report.entries.every(row => !!row && isText(row.operator) && isText(row.kind)
         && [row.country, row.city, row.parent, row.operatorListing, row.parentListing].every(isNullableString))))
     && isNullableCalendarDay(data.asOf) && ["available", "unavailable"].includes(data.status)
     && validRoleGroup(data, data.counts) && (data.earlier === undefined || validRoleGroup(data.earlier, data.earlierCounts))
     && Number.isInteger(data.totalRows) && data.totalRows >= data.says.length + data.names.length
     && ["full", "preview"].includes(data.access) && isNonNegativeInt(data.lockedRows)
     && typeof data.truncated === "boolean" && [3, null].includes(data.previewRowsPerRole)
-    && text(data.disclaimer) && (data.tierCounts === undefined || TIER_OPTIONS.every(({ value }) => isNonNegativeInt(data.tierCounts?.[value])));
+    && isText(data.disclaimer) && (data.tierCounts === undefined || TIER_OPTIONS.every(({ value }) => isNonNegativeInt(data.tierCounts?.[value])));
   if (!valid) throw new Error("The server returned unreadable supply chain disclosures");
   if (cutoff && (afterCutoff(data.asOf, cutoff)
     || [...data.says, ...data.names, ...data.earlier?.says ?? [], ...data.earlier?.names ?? []].some(row => laterSupplyEvidence(row, cutoff))

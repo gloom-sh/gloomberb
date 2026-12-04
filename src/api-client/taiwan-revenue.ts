@@ -124,11 +124,3 @@ export function taiwanUsReadthroughTicker(
   const clean = parsed.symbol.replace(/\.US$/, "");
   return US_READTHROUGH_TICKERS.has(clean) ? clean : null;
 }
-
-export function cloudTaiwanStockRevenuePath(code: string, limit = 36): string {
-  return `/cloud/taiwan-revenue/stocks/${encodeURIComponent(code)}?limit=${limit}`;
-}
-
-export function cloudTaiwanUsReadthroughPath(ticker: string, months = 24): string {
-  return `/cloud/taiwan-revenue/us-readthrough/${encodeURIComponent(ticker.toUpperCase())}?months=${months}`;
-}

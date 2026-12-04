@@ -1,7 +1,7 @@
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { isAccessDenied } from "../../../api-client/errors";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { useCallback, useMemo } from "react";
 import { PaneStatusBody, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs } from "../../../components";
@@ -64,7 +64,7 @@ function GpuView({ width, height, focused, accessReady }: PaneProps & { accessRe
     notices: [...(data?.gaps ?? []), ...(resource.data?.refreshError ? [resource.data.refreshError] : [])] });
   usePaneFooter("gpu:actions", () => ({ info: data?.access?.preview ? [{ id: "preview", parts: [{ text: "Free preview", tone: "muted" }] }] : [],
     hints: [
-      ...(data?.access?.locked ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Unlock full GPU history with Pro", onPress: upgrade }] : []),
+      ...proUpgradeHints(data?.access?.locked, upgrade, { title: "Unlock full GPU history with Pro" }),
       ...(getSharedRegistry()?.paneTemplates.has("buildout-pane")
         ? [{ id: "buildout", key: "t", label: "BO", title: "Open TheBuildout", onPress: () => createPaneFromTemplate("buildout-pane") }]
         : []),

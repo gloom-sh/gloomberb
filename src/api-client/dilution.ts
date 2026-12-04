@@ -1,5 +1,3 @@
-import { queryPath } from "./paths";
-
 export type DilutionRiskTier = "low" | "moderate" | "elevated" | "high";
 type ShelfStatus = "active" | "expired" | "superseded";
 export type OfferingType =
@@ -152,24 +150,4 @@ export interface DilutionShelvesFeedPayload {
       recentAtmCount: number;
     }
   >;
-}
-
-export function cloudDilutionCompanyPath(symbol: string): string {
-  return `/cloud/dilution/companies/${encodeURIComponent(symbol.trim().toUpperCase())}`;
-}
-
-export function cloudDilutionForm144Path(options: { symbol?: string; plan10b51Only?: boolean; limit?: number } = {}): string {
-  return queryPath("/cloud/dilution/form144", {
-    symbol: options.symbol ? options.symbol.trim().toUpperCase() : undefined,
-    plan10b51Only: options.plan10b51Only ? "true" : undefined,
-    limit: options.limit || undefined,
-  });
-}
-
-export function cloudDilutionShelvesPath(options: { atmOnly?: boolean; babyShelfOnly?: boolean; limit?: number } = {}): string {
-  return queryPath("/cloud/dilution/shelves", {
-    atmOnly: options.atmOnly ? "true" : undefined,
-    babyShelfOnly: options.babyShelfOnly ? "true" : undefined,
-    limit: options.limit || undefined,
-  });
 }

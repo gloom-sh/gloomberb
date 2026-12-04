@@ -13,7 +13,7 @@ import { publicTickerKey } from "../../../utils/exchanges";
 import { getSharedRegistry } from "../../registry/shared";
 import { usePaneInstance } from "../../../state/app/context";
 import { SignInWall } from "../cloud/auth-actions";
-import { CLOUD_PLAN_KEY, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
 import { useTickerColumn } from "../shared/column-fit";
 import { useTickerJumpHints } from "../shared/open-description";
 import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
@@ -153,7 +153,7 @@ function PowerView({ width, height, focused, scope, canSave, needsVerification }
     ...(tickerKey ? [{ id: "supply", key: "s", label: "plc", onPress: () => navigate("supply-chain-pane") }] : []),
     { id: "gpu", key: "c", label: "ompute", title: "GPU Rental Prices", onPress: () => navigate("gpu-pane") },
     ...(getSharedRegistry()?.paneTemplates.has("buildout-pane") ? [{ id: "buildout", key: "t", label: "bo", onPress: () => navigate("buildout-pane") }] : []),
-    ...(locked ? [{ id: "upgrade", key: CLOUD_PLAN_KEY, label: "upgrade", title: "Upgrade to Pro", onPress: upgrade }] : []),
+    ...proUpgradeHints(locked, upgrade),
   ];
   const error = pages.error?.message ?? (tab === "history" ? historyPages.error?.message : null);
   usePaneStatusFooter({ registrationId: "power", loading: pages.loading || historyPages.loading,

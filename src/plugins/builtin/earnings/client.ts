@@ -8,6 +8,7 @@ import type {
 import { ApiRequestError } from "../../../api-client/errors";
 import { createPluginCache } from "../../../data/plugin-cache";
 import type { PluginPersistence } from "../../../types/plugin";
+import { isCalendarDay, isCurrencyCode, isNullableFinite, isStringArray } from "../../../utils/guards";
 import { cachedCloudResource, cloudDisplayCacheKey, loadCloudResource, unavailableOnServer } from "../shared/cloud-resource";
 import { noteReportsRead, reportedFromBoard } from "./data/reported";
 
@@ -31,23 +32,19 @@ export function resetEarningsCloudCaches() {
   historyCache.reset();
 }
 
-const isDate = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
-const numberOrNull = (value: unknown) => value === null || (typeof value === "number" && Number.isFinite(value));
-const currencyOrAbsent = (value: unknown) => value == null || (typeof value === "string" && /^[A-Z]{3}$/.test(value));
-const linesOrAbsent = (value: unknown) => value == null || (Array.isArray(value) && value.every((line) => typeof line === "string"));
-
 function validReport(report: EarningsReport): boolean {
-  return !!report && typeof report.symbol === "string" && isDate(report.date)
+  return !!report && typeof report.symbol === "string" && isCalendarDay(report.date)
     && [null, "bmo", "dmh", "amc"].includes(report.timing)
-    && [report.marketCap, report.epsEstimate, report.epsActual, report.revenueEstimate].every(numberOrNull)
-    && currencyOrAbsent(report.currency) && linesOrAbsent(report.listings)
-    && (report.implied === null || (typeof report.implied === "object" && Number.isFinite(report.implied.move) && isDate(report.implied.expiry)))
+    && [report.marketCap, report.epsEstimate, report.epsActual, report.revenueEstimate].every(isNullableFinite)
+    && (report.currency == null || isCurrencyCode(report.currency))
+    && (report.listings == null || isStringArray(report.listings))
+    && (report.implied === null || (typeof report.implied === "object" && Number.isFinite(report.implied.move) && isCalendarDay(report.implied.expiry)))
     && (report.realized === null || (typeof report.realized === "object" && Number.isFinite(report.realized.move)));
 }
 
 function validateEarningsCalendar(payload: EarningsCalendarPayload): EarningsCalendarPayload {
-  if (!payload || !isDate(payload.from) || !isDate(payload.to) || !Array.isArray(payload.reports)
-    || payload.reports.some((report) => !validReport(report) || !numberOrNull(report.averageMove))) {
+  if (!payload || !isCalendarDay(payload.from) || !isCalendarDay(payload.to) || !Array.isArray(payload.reports)
+    || payload.reports.some((report) => !validReport(report) || !isNullableFinite(report.averageMove))) {
     throw new Error("The server returned an invalid earnings calendar");
   }
   return payload;
@@ -62,7 +59,7 @@ export function sameHistoryListing(served: unknown, asked: string): boolean {
 
 function validateEarningsHistory(payload: EarningsHistoryPayload, symbol: string): EarningsHistoryPayload {
   if (!payload || !sameHistoryListing(payload.symbol, symbol) || !Array.isArray(payload.reports)
-    || payload.reports.some((report) => !validReport(report) || !numberOrNull(report.revenueActual))) {
+    || payload.reports.some((report) => !validReport(report) || !isNullableFinite(report.revenueActual))) {
     throw new Error("The server returned an invalid earnings history");
   }
   return payload;

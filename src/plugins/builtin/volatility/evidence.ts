@@ -1,4 +1,5 @@
 import type { PaneScreenshotEvidenceHook } from "../../../cli/pane-functions/screenshot-evidence";
+import { capturedPaneSettings } from "../../../cli/pane-functions/screenshot-evidence-helpers";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import type { ProjectedChartPoint } from "../../../components/chart/core/data";
 import type { VolatilityLoadResult } from "./client";
@@ -135,7 +136,7 @@ export const volatilityScreenshotEvidence: PaneScreenshotEvidenceHook<Volatility
   label: "volatility index",
   read: readVolatilityEvidence,
   mismatches(evidence, { payload }) {
-    const tab = payload.config.layout.instances.find((entry) => entry.instanceId === payload.paneId)?.settings?.initialTab ?? "curve";
+    const tab = capturedPaneSettings(payload)?.initialTab ?? "curve";
     return evidence.view === tab ? [] : ["rendered volatility index view does not match"];
   },
   unavailable(evidence) {
