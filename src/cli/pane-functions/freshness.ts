@@ -26,190 +26,104 @@ import {
 import { savedCopyShownAt, servedCopiesAt } from "../../data/saved-copies";
 import { releasedText } from "../../utils/release-date";
 
-/**
- * The four states of docs/usage.md#how-current-a-report-is, plus `unreported`
- * for a report that cannot tell: a rendered view whose footer names no state,
- * or a plugin that declares nothing and carries no feed signal.
- */
+/** Freshness state (`docs/usage.md#how-current-a-report-is`) plus `unreported` when unknown. */
 type ReportFreshnessStatus = HeadlessFreshnessStatus;
 
-/** What every `fn` report cites about its data, in its JSON and its last text line. */
+/** Freshness metadata cited in `fn` JSON output and its trailing status line. */
 export interface ReportFreshness {
-  /** Who the data is cited to; blank when it has no name to give (a quote from a provider with no name), never a default. */
+  /** Data source attribution; empty string when unnamed (never falls back to a default). */
   source: string;
-  /**
-   * Newest observation: an ISO instant in UTC, or an ISO date. For a figure
-   * dated by the period it covers whose release is known (`referencePeriod`),
-   * the day or time it was released. Null when nothing in the data is dated.
-   */
+  /** Newest observation (UTC ISO instant/date), or release time when `referencePeriod` is set; null if undated. */
   asOf: string | null;
-  /**
-   * The newest observation's own date when `asOf` is its release: the first
-   * day of its period with `periodicity` (`2026-09-01` is Sep 2026), else the
-   * day it is dated by (a weekly figure's week end). The status line then
-   * reads `Sep 2026, released Tue 20 Oct`.
-   */
+  /** Observation period/date when `asOf` holds its release timestamp (`Sep 2026, released Tue 20 Oct`). */
   referencePeriod?: string;
-  /** Oldest observation, when it is more than a day older than `asOf`, or from an earlier day with a declared `oldestAnyDay`. */
+  /** Oldest observation when >1 day older than `asOf` (or earlier day with `oldestAnyDay`). */
   oldest?: string;
-  /**
-   * How often the oldest observation publishes, when its rows say and it is
-   * not `periodicity` (a quarterly figure beside a monthly one); null for a day.
-   */
+  /** Periodicity of `oldest` when it differs from `periodicity`; null for daily. */
   oldestPeriodicity?: ReportFreshness["periodicity"] | null;
-  /** With a declared `citeOldest`: the oldest observation whenever it is older than `asOf`. Exports cite it. */
+  /** Oldest observation whenever older than `asOf` (with declared `citeOldest`, for exports). */
   oldestObservation?: string;
   status: ReportFreshnessStatus;
-  /** How far the data is held back; the most of its rows when they differ... */
+  /** Maximum delay in minutes across rows. */
   delayMinutes?: number;
-  /** ...and the least, only when it is less. */
+  /** Minimum delay in minutes when rows differ and min < max. */
   minDelayMinutes?: number;
-  /** How old the stale data is: the newest observation, or the oldest stale row when only some are. */
+  /** Age of stale data (newest observation, or oldest stale row when partially stale). */
   ageMinutes?: number;
-  /** When only some rows are stale: how many, of the rows that say whether they are... */
   staleCount?: number;
   staleSymbol?: string;
   observationCount?: number;
-  /**
-   * How many of those rows are at a nominal price, nothing having traded
-   * (`nominal`): the venue's price for its latest session, counted apart
-   * from stale rows. The status line reads `1 of 3 nominal`, or `nominal`
-   * when every row is.
-   */
+  /** Rows at a nominal (untraded) price, counted separately from stale rows. */
   nominalCount?: number;
-  /** ...and what the rest are. */
+  /** Feed state of non-stale rows when partially stale. */
   feed?: "live" | "delayed";
-  /**
-   * Delayed rows sit beside live ones (an ETF 15 minutes behind beside a coin streamed live), so the line says
-   * both, `live and 15 min delayed`, never the delay alone as if it held for every row.
-   */
+  /** True when live and delayed rows are mixed (`live and 15 min delayed`). */
   liveToo?: true;
   basis?: string;
-  /** Set when the dates are the start of a period: the status line then reads `Sep 2026 (monthly)`. */
+  /** Period cadence when dates represent period starts (`Sep 2026 (monthly)`). */
   periodicity?: "monthly" | "quarterly" | "semiannual" | "annual";
-  /**
-   * The newest bar's week or month had not ended, and the last day it covers
-   * so far (`asOf`, when known): the status line reads `month to date, through
-   * Thu 15 Oct 2026`.
-   */
+  /** Incomplete week/month bar still forming (`month to date, through Thu 15 Oct 2026`). */
   periodToDate?: { period: "week" | "month"; through?: string };
-  /** The local date of the session close `asOf` is, when the newest observation is its venue's latest close. */
+  /** Local session close date when `asOf` is the venue's latest close. */
   asOfClose?: string;
   asOfTradeDate?: string;
-  /** A session list of a part of `asOfClose`'s session (declared `sessionList.part`), named in its place: `pre-market`. */
+  /** Extended-session sub-part of `asOfClose` (`pre-market` / `after-hours`). */
   asOfSessionPart?: "pre-market" | "after-hours";
-  /**
-   * `asOf` is the last print of a session that has closed since, taken
-   * before its close (a feed that stopped early): `last print 12:14 UTC`,
-   * never that session's close.
-   */
+  /** True when `asOf` is a pre-close last print from a session that has since closed. */
   asOfLastPrint?: true;
-  /**
-   * Whose trading day the dated as-of (`asOfClose`, or a date-only `asOf`) is,
-   * when one market's calendar dates it: `US`, or a venue code such as `ASX`.
-   */
+  /** Market/venue owning the dated `asOf` trading day (e.g. `US`, `ASX`). */
   tradingDayMarket?: string;
-  /** Where the venues of a quote report stand now, from their session calendars. */
+  /** Current market session state from venue calendars. */
   market?: ReportMarket;
-  /**
-   * With a declared `datesEachVenue`, when the rows trade on multiple
-   * markets that do not all stand alike: where each stands and when it opens,
-   * which the status line gives in place of `market` (`LSE opens 08:00 UTC ·
-   * US 13:30 UTC`).
-   */
+  /** Per-market session states when `datesEachVenue` is set and markets differ. */
   markets?: VenueMarket[];
-  /**
-   * With a declared `datesEachVenue`, when the rows trade on more than one
-   * market: each market's session date, which the status line gives in place
-   * of the newest row's alone.
-   */
+  /** Per-market session dates when `datesEachVenue` spans multiple markets. */
   venueSessions?: VenueSessionDate[];
-  /**
-   * For a dataset (declared `dataset`, with no quote among its rows): whole UTC
-   * days from the last day its newest observation covers to when this report
-   * was built. A capture's status line then reads `observed Sun 4 Oct · lag 6d`.
-   */
+  /** Whole UTC days between a non-quote dataset's newest observation and retrieval. */
   lagDays?: number;
-  /** Elapsed age of a timestamped dataset observation, independent of UTC day changes. */
+  /** Elapsed age (minutes) of a timestamped dataset observation. */
   observationAgeMinutes?: number;
-  /**
-   * What the newest observation is, for a dataset that names it (`last
-   * trade`): every line then reads `Source: DTCC · last trade 2026-10-09 · lag 2 days`.
-   */
+  /** Label for a dataset's newest observation (e.g. `last trade`). */
   observation?: string;
-  /**
-   * Each source's own newest observation, in the order declared, when the data
-   * comes from several sources polled apart: `asOf` is the newest of them.
-   */
+  /** Per-source newest observations in declared order for multi-source views. */
   sources?: ReportSourceAsOf[];
-  /**
-   * Whole minutes from the oldest of `sources` (or, declared `oldestAge` or
-   * `ageOnly`, the oldest observation) to when this report was built: `oldest 9 min`.
-   */
+  /** Whole minutes from the oldest source/observation to retrieval (`oldest 9 min`). */
   oldestAgeMinutes?: number;
-  /** The data states no feed (`status` is `unreported`) and its line says only its time and age (`ageOnly`). */
+  /** Unreported feed whose status line prints only time and age. */
   ageOnly?: true;
-  /** What the newest observation is, said before its time: `newest story Tue 29 Sep 2026 20:17 UTC`. */
+  /** Prefix printed before the as-of timestamp (`newest story ...`). */
   asOfLabel?: string;
-  /** The newest observation is a bar of this many minutes opening at `asOf`: the line names its span (`last bar 15:00–16:00 UTC`). */
+  /** Bar length in minutes when `asOf` is the bar open (`last bar 15:00–16:00 UTC`). */
   barMinutes?: number;
   barCloseBoundary?: { at: string; session: "regular" | "extended" | "unreported" };
-  /**
-   * The newest row is a regular-session bar stamped at or after its session's
-   * regular close, this instant: no bar opens there, so `asOf` is when the row
-   * was observed and the line names that time alone, with no span (`last bar
-   * stamped 18:00 UTC (regular close 18:00 UTC)`). `barMinutes` is then absent.
-   */
+  /** Regular close ISO instant when a regular-session bar is stamped at/after close (`barMinutes` omitted). */
   barStampedAfterClose?: string;
-  /** The line says when the report was retrieved after the newest observation's date (`retrieved Wed 28 Oct 2026 19:07 UTC`). */
+  /** Append retrieval timestamp after `asOf` (`retrieved Wed 28 Oct 2026 19:07 UTC`). */
   retrievedToo?: true;
-  /** What the figures are, said after the status: `funding = current estimate, pays 08:00 UTC`. */
+  /** Contextual note appended after status (e.g. `funding = current estimate, pays 08:00 UTC`). */
   note?: string;
-  /** Shorter forms of `note`, in the order a capture's line too long for it tries them. */
   noteVariants?: string[];
-  /** When the figures reach readers and when the next are due, said right after the as-of date. */
+  /** Publication cadence and next release time, placed after `asOf`. */
   schedule?: string;
-  /** Shorter forms of `schedule`, in the order a status line too long for it tries them. */
   scheduleVariants?: string[];
-  /** Who published the figures, when the data names them. */
   publisher?: string;
-  /** When the publisher released the data, an ISO instant in UTC or an ISO date, when the data states it. */
   publishedAt?: string | null;
   fredUpdatedAt?: string;
-  /** When this report was built. */
   retrievedAt: string;
-  /**
-   * Refreshing the data failed and a copy saved earlier answered: when that
-   * copy was saved, an ISO instant in UTC. The status line then says
-   * `couldn't refresh; saved copy from 21:49 UTC` in place of how current the data is.
-   */
+  /** ISO instant of an offline/fallback cached copy shown in place of live freshness. */
   savedAt?: string;
-  /**
-   * Nothing was served: the data service could not be reached and no saved
-   * copy answered. The line then names no time, since nothing was retrieved.
-   */
+  /** True when the service was unreachable and no saved copy existed (no retrieval time shown). */
   unreached?: true;
 }
 
-/**
- * The freshness a command prints, saying when what it shows (`shown`: its
- * rows, or the data its line is drawn from) came from a copy saved earlier
- * because refreshing it failed (`collectSavedCopies`): its status line then
- * reads `couldn't refresh; saved copy from 21:49 UTC` instead of live or delayed.
- */
+/** Attaches `savedAt` when `shown` came from a cached fallback copy, plus served-copy timestamps. */
 export function withSavedCopy<F extends ReportFreshness | undefined>(freshness: F, shown: unknown): F {
   if (!freshness || freshness.savedAt) return withServedCopies(freshness);
   const savedAt = savedCopyShownAt(shown);
   return withServedCopies(savedAt == null ? freshness : { ...freshness, savedAt: new Date(savedAt).toISOString() });
 }
 
-/**
- * The freshness of a report built while the command was served copies of
- * datasets read earlier (`servedCopiesAt`): retrieved when the oldest of them
- * was read, not when the report was built, and a saved copy when a failed
- * refresh fell back to one. A report whose rows were rebuilt from such a read
- * (INS's trades from a filing list) carries no mark of it, so it is dated so.
- */
+/** Backdates `retrievedAt` (and sets `savedAt`) from cached dataset copies served during this command. */
 function withServedCopies<F extends ReportFreshness | undefined>(freshness: F): F {
   if (!freshness || freshness.unreached) return freshness;
   const { retrievedAt, savedAt } = servedCopiesAt();
@@ -286,11 +200,7 @@ function readUnitRelease(record: Record<string, unknown>, time: ReportTime, now:
   });
 }
 
-/**
- * The release and periodicity of the newest observation when the rows dated
- * `asOf` all say the same one; nothing when any of them names none, or they
- * disagree (a monthly and a weekly figure dated the same day).
- */
+/** Returns release/periodicity when every row at `asOf` agrees; null if any lacks or disagrees. */
 function newestUnitRelease(observations: Observations, asOf: ReportTime): UnitRelease | null {
   if (observations.extra.some((time) => time.time > asOf.time)) return null;
   const newest = observations.units.filter((time) => time.time === asOf.time);
@@ -332,12 +242,7 @@ function readSession(record: Record<string, unknown>, time: ReportTime | null, s
   });
 }
 
-/**
- * A row's or series' own stale flag; worst of across them, counted so a partly
- * stale board says how much. A row at a nominal price (`nominal`: an untraded
- * counter's, whose last trade is old) is its venue's latest price, counted as
- * nominal rather than stale.
- */
+/** Records row/series staleness; nominal (untraded) prices count separately from stale rows. */
 function readUnitStale(record: Record<string, unknown>, time: ReportTime | null, signals: FeedSignals): void {
   if (typeof record.stale !== "boolean") return;
   signals.flagged += 1;
@@ -471,10 +376,7 @@ function worstFeedStatus(statuses: Array<"live" | "delayed" | "stale">): "live" 
   ), null);
 }
 
-/**
- * Completed sessions after the day of `newest`, counted back from `now`, up to
- * `limit`: the US's, or `exchange`'s when the app knows its sessions.
- */
+/** Counts completed regular sessions after `newest` (capped at `limit`) on `exchange` or NYSE. */
 function sessionsAfter(newest: ReportTime, now: number, limit: number, exchange?: string): number {
   const newestDate = new Date(newest.time).toISOString().slice(0, 10);
   const venue = exchange && latestRegularSessionClose(exchange, now) ? exchange : "NYSE";
@@ -498,11 +400,7 @@ function overdue(declared: HeadlessPaneFreshness, asOf: ReportTime | null, now: 
   return declared.cadence === "daily" && sessionsAfter(asOf, now, 2, declared.cadenceExchange) > 1;
 }
 
-/**
- * Whole UTC days from the last day an observation covers to `now`: its own
- * day, or the last day of the month, quarter or year a periodic date starts.
- * September's figure read on 10 Oct lags 10 days, not 39.
- */
+/** Whole UTC days from the end of an observation's period (day/month/quarter/year) to `now`. */
 function datasetLagDays(observed: ReportTime, periodicity: ReportFreshness["periodicity"], now: number): number {
   const day = new Date(observed.time);
   const year = day.getUTCFullYear();
@@ -533,11 +431,7 @@ function declaredSources(declared: HeadlessPaneFreshness, now: number): Array<{ 
   });
 }
 
-/**
- * A declared release of the newest observation, when it is after the
- * observation's day (or a time on it) and not in the future; null for anything
- * else, a figure released the day it is dated by among them.
- */
+/** Parses a declared release time strictly after `observed` (not same-day date-only, not future). */
 function releaseTime(declared: HeadlessPaneFreshness["releasedOn"], observed: ReportTime, now: number): ReportTime | null {
   const released = parseReportTime(declared);
   if (!released || released.time < observed.time || released.time > now + FUTURE_TOLERANCE_MS) return null;
@@ -725,11 +619,7 @@ function declaredRetrieval(value: string | undefined, now: number): string | nul
   return Number.isFinite(time) && time <= now + FUTURE_TOLERANCE_MS ? new Date(time).toISOString() : null;
 }
 
-/**
- * Source, as-of and status for a headless report: what the loader declared
- * (the result's `freshness` over the definition's), the rest read from the
- * standard signals in the result. Never live unless the data says so.
- */
+/** Derives source, as-of, and status for a headless report (result declaration wins over definition). */
 export function deriveHeadlessFreshness(
   definition: Pick<HeadlessPaneDefinition, "shape" | "freshness">,
   result: HeadlessPaneResult,
@@ -738,20 +628,12 @@ export function deriveHeadlessFreshness(
   return deriveCaptureReport(definition, result, now).freshness;
 }
 
-/** A pane's report as a capture of the pane reads it. */
 export interface CaptureReport {
-  /** What `fn` says about the data. */
   freshness: ReportFreshness;
-  /**
-   * The report says what its data is (a declared status) and its rows are
-   * neither quotes (a feed, a venue's session) nor a listing's prices: EE's
-   * estimates, MDAY's study, COT's weekly report. A capture then ends as `fn`
-   * does, not with the quotes the page loaded beside them.
-   */
+  /** True when the report declares its own non-quote/non-price dataset status (wins over ambient quotes in captures). */
   declaresData: boolean;
 }
 
-/** `deriveHeadlessFreshness`, and whether that line is the report's own word on its data. */
 export function deriveCaptureReport(
   definition: Pick<HeadlessPaneDefinition, "shape" | "freshness">,
   result: HeadlessPaneResult,
@@ -765,13 +647,7 @@ export function deriveCaptureReport(
   };
 }
 
-/**
- * A rendered view has no structured data: the source is the pane's
- * declaration, the times are the cells that carry an instant, and the state
- * is what the pane's own footer says, or not reported. A pane that dates its
- * figures itself publishes `observed` records, read as a headless report's
- * rows are: quote or rate times, feed, delay, stale flags and venue sessions.
- */
+/** Derives freshness for a rendered view from declared metadata, footer text, cell timestamps, and optional `observed` records. */
 export function deriveRenderedFreshness(
   declared: HeadlessPaneFreshness | undefined,
   input: { footerText: string; cellTimes: unknown[]; observed?: readonly Record<string, unknown>[] },
@@ -815,26 +691,19 @@ const DAY_MS = 24 * 60 * 60_000;
 /** A reopen further ahead than this reads with its date, not just its weekday. */
 const WEEKDAY_ONLY_MS = 6 * DAY_MS;
 
-/**
- * `Fri 9 Oct 2026` for a `YYYY-MM-DD` date. Always with its year: a report
- * read later, or pasted somewhere, still says which day it means.
- */
+/** Formats `YYYY-MM-DD` as `Fri 9 Oct 2026` (always includes year). */
 function dayText(date: string): string {
   const day = new Date(`${date.slice(0, 10)}T00:00:00Z`);
   if (!Number.isFinite(day.getTime())) return date;
   return `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]} ${day.getUTCFullYear()}`;
 }
 
-/**
- * `US trading day Fri 9 Oct 2026`: a date names whose day it is when one
- * market's calendar dates it, so a reader a day ahead of New York does not take
- * the US Friday for their own. Never shifted to the reader's zone.
- */
+/** Prefixes market calendar name (`US trading day Fri 9 Oct 2026`) without timezone conversion. */
 function tradingDayText(date: string, market: string | undefined): string {
   return market ? `${market} trading day ${dayText(date)}` : dayText(date);
 }
 
-/** `Sep 2026`, `Q2 2026` or `2026` for the period a date starts; a semiannual estimate's month. */
+/** Formats period-start dates as `Sep 2026`, `Q2 2026`, or `2026`. */
 function periodText(date: string, periodicity: NonNullable<ReportFreshness["periodicity"]>): string {
   const day = new Date(`${date.slice(0, 10)}T00:00:00Z`);
   if (!Number.isFinite(day.getTime())) return date;
@@ -845,26 +714,19 @@ function periodText(date: string, periodicity: NonNullable<ReportFreshness["peri
       : `${year}`;
 }
 
-/**
- * A bar still forming: `month to date, through Thu 15 Oct 2026`, or with no
- * day to name, the period from its start, `Oct 2026 to date` or `week of Mon
- * 12 Oct 2026 to date`.
- */
+/** Formats a forming week/month bar (`month to date, through Thu 15 Oct 2026` or `Oct 2026 to date`). */
 export function periodToDateText({ period, through }: NonNullable<ReportFreshness["periodToDate"]>, asOf: string): string {
   if (through) return `${period} to date, through ${dayText(through)}`;
   return period === "month" ? `${periodText(asOf, "monthly")} to date` : `week of ${dayText(asOf)} to date`;
 }
 
-/** The period a FRED series frequency ("Monthly", "Quarterly") publishes in; null for daily and weekly series, whose dates are days. */
+/** Maps FRED frequency strings ("Monthly", "Quarterly", "Annual") to `periodicity`; null for daily/weekly. */
 export function periodicityOf(frequency: string | null | undefined): ReportFreshness["periodicity"] | null {
   const word = frequency?.trim().toLowerCase() ?? "";
   return word.startsWith("monthly") ? "monthly" : word.startsWith("quarterly") ? "quarterly" : word.startsWith("annual") ? "annual" : null;
 }
 
-/**
- * `Fri 9 Oct 2026 23:59 UTC`, or `Fri 9 Oct 2026` for a date. With `local`, the
- * reader's own time follows when they set a zone: `(Sat 10 Oct 08:59 Asia/Tokyo)`.
- */
+/** Formats UTC instant or date; appends local time suffix when `local` is true. */
 function timeText(value: string, local: boolean): string {
   const time = parseReportTime(value);
   if (!time) return value;
@@ -873,10 +735,7 @@ function timeText(value: string, local: boolean): string {
   return `${dayText(iso)} ${iso.slice(11, 16)} UTC${local ? localTimeSuffix(time.time) : ""}`;
 }
 
-/**
- * How long a delay is, in the unit it is stated in: `15 min`, `12 h`, `3 days`.
- * A delay under two hours that is not a whole hour stays in minutes.
- */
+/** Formats delay in minutes, hours, or whole days (keeps non-whole hours under 2h in minutes). */
 function delayLength(minutes: number): string {
   const whole = Math.max(0, Math.round(minutes));
   if (whole >= 2 * MINUTES_PER_DAY && whole % MINUTES_PER_DAY === 0) return `${whole / MINUTES_PER_DAY} days`;
@@ -885,10 +744,6 @@ function delayLength(minutes: number): string {
   return `${Math.round(whole / 60)} h`;
 }
 
-/**
- * `15 min delayed`, `15-20 min delayed` across venues, or `delayed` when the feed does not say; `live and 15 min
- * delayed` when live rows sit beside the delayed ones.
- */
 function delayedText(freshness: Pick<ReportFreshness, "delayMinutes" | "minDelayMinutes" | "liveToo">): string {
   return freshness.liveToo ? `live and ${delayLengthText(freshness)}` : delayLengthText(freshness);
 }
@@ -912,21 +767,13 @@ function ageText(minutes: number): string {
   return `${Math.floor(hours / 24)} days`;
 }
 
-/**
- * How many rows are stale when only some are: `2 of 16 stale`, or `2 stale`
- * when `short`. Null when the report does not count them. One wording for a
- * report's status line, a capture's and the status a capture prints.
- */
+/** Formats partial stale count (`2 of 16 stale`, `2 stale` when `short`, or `<SYM> stale` for 1). */
 export function staleRowsText(freshness: Pick<ReportFreshness, "staleCount" | "staleSymbol" | "observationCount">, short = false): string | null {
   if (freshness.staleCount == null || freshness.observationCount == null) return null;
   if (freshness.staleCount === 1 && freshness.staleSymbol) return `${freshness.staleSymbol} stale`;
   return `${short ? freshness.staleCount : `${freshness.staleCount} of ${freshness.observationCount}`} stale`;
 }
 
-/**
- * How many rows are at a nominal price: `nominal` when all are, `1 of 3
- * nominal` (`1 nominal` when `short`) when some are. Null when none is.
- */
 function nominalRowsText(freshness: Pick<ReportFreshness, "nominalCount" | "observationCount">, short = false): string | null {
   const { nominalCount: count, observationCount: total } = freshness;
   if (!count || total == null) return null;
@@ -973,11 +820,6 @@ function onRetrievalDay(iso: string, retrievedAt: string): boolean {
   return iso.slice(0, 10) === retrievedAt.slice(0, 10);
 }
 
-/**
- * What a report answered from a saved copy says in place of how current its
- * data is: `couldn't refresh; saved copy from 21:49 UTC`, with the day when the copy was
- * saved on another day than the report was built.
- */
 function savedCopyText(savedAt: string, retrievedAt: string, local: boolean): string {
   const at = Date.parse(savedAt);
   if (!Number.isFinite(at)) return "couldn't refresh";
@@ -986,13 +828,7 @@ function savedCopyText(savedAt: string, retrievedAt: string, local: boolean): st
   return `couldn't refresh; saved copy from ${time}`;
 }
 
-/** `US and XETRA`, `US, XETRA and EPA`. */
-
-/**
- * Each market's session date, markets on the same day and state said once:
- * `US, XETRA and EPA Tue 13 Oct 2026 close`, or `US Tue 13 Oct 2026 close,
- * XETRA Wed 14 Oct 2026 session` while Xetra trades.
- */
+/** Groups venue session dates sharing date and state (`US, XETRA and EPA Tue 13 Oct 2026 close`). */
 function venueSessionsText(sessions: readonly VenueSessionDate[]): string {
   const groups: Array<{ markets: string[]; date: string; close: boolean }> = [];
   for (const { market, date, close } of sessions) {
@@ -1003,11 +839,7 @@ function venueSessionsText(sessions: readonly VenueSessionDate[]): string {
   return groups.map(({ markets, date, close }) => `${listText(markets)} ${dayText(date)} ${close ? "close" : "session"}`).join(", ");
 }
 
-/**
- * The sessions' dates without the markets, for a line too narrow for them: `Mon 30 Nov 2026` where every market's is
- * that day, `Mon 30 Nov 2026 close` where every one has closed on it, else each day once with what its markets did
- * (`Fri 27 Nov 2026 close, Mon 30 Nov 2026 session`). `day` writes a date.
- */
+/** Compact venue session dates without market names for narrow lines. */
 function venueSessionDatesText(sessions: readonly VenueSessionDate[], day: (date: string) => string): string {
   const dates = [...new Set(sessions.map(({ date }) => date))].sort();
   return dates.map((date) => {
@@ -1017,18 +849,11 @@ function venueSessionDatesText(sessions: readonly VenueSessionDate[], day: (date
   }).join(", ");
 }
 
-/** `30 Nov 2026`: a date without its weekday, for the narrowest lines. */
 function bareDayText(date: string): string {
   return dayText(date).replace(/^[A-Z][a-z]{2} /, "");
 }
 
-/**
- * An as-of the feed stamped at exactly 00:00:00.000 UTC reads as the day it
- * names, as a date-only value does: a daily close, a filing's date or a
- * published report's has no time of day, so `Mon 26 Oct 2026 00:00 UTC` would
- * claim one. Quotes keep their time, as does anything a feed or a venue's
- * sessions date, and bars of a size under a day, whose midnight bar opens then.
- */
+/** Treats exact `00:00:00.000Z` timestamps on non-feed/non-intraday reports as date-only. */
 function asOfAsDay(freshness: ReportFreshness, time: ReportTime | null): ReportTime | null {
   if (!time || time.dateOnly || time.time % DAY_MS !== 0) return time;
   const feed = freshness.status === "live" || freshness.status === "delayed" || freshness.feed != null;
@@ -1037,12 +862,7 @@ function asOfAsDay(freshness: ReportFreshness, time: ReportTime | null): ReportT
     ? time : { ...time, dateOnly: true };
 }
 
-/**
- * The dated as-of: a session close, a UTC time, a date, or when the report was
- * retrieved; with the oldest observation unless `short`, or when the line says
- * how old the oldest is instead. `undated` leaves the day off a time of the
- * day the report was built, as a pane footer reads today.
- */
+/** Formats the dated as-of segment; `undated` omits today's date, `compact`/`tight` drop labels/weekdays. */
 function asOfText(freshness: ReportFreshness, short: boolean, local: boolean, undated = false, compact?: "compact" | "tight"): string {
   // A compact line keeps the date and leaves out what names it (`HKEX trading day`, the markets of each session, the
   // time a list was read); a tight one the weekday too: `Mon 30 Nov 2026 close`, `30 Nov 2026 close`.
@@ -1090,14 +910,7 @@ function barBoundary(open: number, minutes: number, venue: string | undefined, s
   return { at: new Date(close).toISOString(), session: close === end ? "regular" : session };
 }
 
-/**
- * The regular close of the session on the day `stamp` falls on at `venue`,
- * as an ISO instant, when the stamp is at or after it: a regular-session bar
- * opens before its close, so a row stamped then was observed then (the S&P
- * 500's last hourly row on Fri 27 Nov 2026, stamped at the 18:00 UTC early
- * close with prices from 17:30). Null before the close, on a day without a
- * session, and at a venue whose hours are unknown.
- */
+/** Returns `venue`'s regular close ISO instant when `stamp` is at or after it (e.g. early-close synthetic bar). */
 function regularCloseAtOrBefore(stamp: number, venue: string | undefined): string | null {
   const zone = sessionCalendarTimeZone(venue);
   const close = zone ? regularSessionCloseOn(venue, zonedDateKey(stamp, zone)) : null;
@@ -1121,13 +934,7 @@ function barSpanText(open: number, minutes: number, undated: boolean, boundary?:
   return undated ? span : `${dayText(start)}, ${span}`;
 }
 
-/**
- * Each source's own as-of, the zone named once at the end:
- * `Sun 11 Oct 2026 · Binance 02:15 · Bybit 02:24 UTC`. The day leads, the newest source's,
- * and a source observed on another day carries its own (`Binance Sat 10 Oct
- * 23:58`). `undated` leaves the leading day off when it is the day the report
- * was built.
- */
+/** Formats multi-source timestamps with a shared trailing `UTC` (`Sun 11 Oct 2026 · Binance 02:15 · Bybit 02:24 UTC`). */
 function sourcesAsOfParts(freshness: ReportFreshness, sources: readonly ReportSourceAsOf[], undated: boolean): string[] {
   const times = sources.map(({ source, asOf }) => ({ source, iso: new Date(Date.parse(asOf)).toISOString() }));
   const day = times.reduce((latest, { iso }) => (iso > latest ? iso : latest), "").slice(0, 10);
@@ -1141,14 +948,7 @@ function sourcesAsOfParts(freshness: ReportFreshness, sources: readonly ReportSo
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 
-/**
- * When the first venue opens again, on the UTC clock and on the venue's own:
- * `Wed 01:00 UTC, 09:00 SGT`. The UTC time carries its weekday unless it is
- * later the same UTC day, and its date when it is over a week out; the
- * venue's carries its weekday where its date is not the UTC one (`23:00 UTC,
- * Wed 10:00 AET`). `short` and a venue with no known zone leave its clock out;
- * the reader's own time, when they set a zone, follows both.
- */
+/** Formats next reopen in UTC plus venue local clock (omits venue clock when `short` or UTC). */
 function reopenText(market: ReportMarket, now: number, local: boolean, short: boolean): string | null {
   if (!market.reopensAt || !market.reopensOn) return null;
   const at = Date.parse(market.reopensAt);
@@ -1167,15 +967,7 @@ function reopenText(market: ReportMarket, now: number, local: boolean, short: bo
   return `${utc}, ${weekday}${twoDigits(venue.hour)}:${twoDigits(venue.minute)} ${label}${reader}`;
 }
 
-/**
- * `markets closed · regular session opens Wed 01:00 UTC, 09:00 SGT`; `short` is
- * the compact form a narrow capture falls back to (`regular opens Wed 01:00
- * UTC`). The time is the regular session's open, and says so
- * (`pre-market open · regular session opens 13:30 UTC, 09:30 ET`), so it is
- * never read as when the pre-market opens, nor a US market as closed until
- * then while its pre-market trades first. A futures venue's Sunday open is no
- * regular session's, so it reads `markets closed · reopens 22:00 UTC, 17:00 CT`.
- */
+/** Formats market state and regular-session open (or futures `reopens` for Sunday first trade). */
 function marketText(market: ReportMarket, now: number, short: boolean, local: boolean): string {
   const reopen = reopenText(market, now, local, short);
   const owner = market.reopeningMarket ? `${market.reopeningMarket} ` : "";
@@ -1191,7 +983,6 @@ function marketText(market: ReportMarket, now: number, short: boolean, local: bo
     case "closed":
       if (!reopen) return short ? "closed" : "markets closed";
       if (owner) return `${short ? "" : "markets closed · "}${owner}${market.firstTrade ? "reopens" : "opens"} ${reopen}`;
-      // A futures venue's Sunday open is its first trade of the week, which no regular session is.
       if (market.firstTrade) return short ? `reopens ${reopen}` : `markets closed · reopens ${reopen}`;
       return short ? `regular opens ${reopen}` : `markets closed · regular session opens ${reopen}`;
     default: {
@@ -1201,12 +992,7 @@ function marketText(market: ReportMarket, now: number, short: boolean, local: bo
   }
 }
 
-/**
- * Where one venue's market stands now and the status line's words for it (`markets closed · regular session opens
- * Mon 13:30 UTC, 09:30 ET`), for a pane with no dated rows to read that from, such as a scanner, with the open alone
- * (`Mon 13:30 UTC, 09:30 ET`) for a sentence of its own, and on the UTC clock alone (`Mon 13:30 UTC`) for a cell.
- * Null when no calendar places the venue.
- */
+/** Market state and reopen strings for a single `exchange` when no dated rows are present (e.g. scanners). */
 export function venueMarketLine(exchange: string, now: number): {
   state: ReportMarket["state"]; text: string; reopens: string | null; reopensShort: string | null;
 } | null {
@@ -1215,19 +1001,11 @@ export function venueMarketLine(exchange: string, now: number): {
     reopensShort: reopenText(market, now, false, true) } : null;
 }
 
-/** Whether every market of a mixed report reads the same (`markets closed · regular session opens …`): one line then says it for all. */
 function sameMarketText(markets: readonly VenueMarket[], now: number): boolean {
   return new Set(markets.map((market) => marketText(market, now, false, false))).size === 1;
 }
 
-/**
- * Where each market of a report that mixes them stands, one after another:
- * the open ones first, then those in an extended session, then the closed ones
- * by when they open. `markets closed · LSE opens 08:00 UTC · US 13:30 UTC`
- * while all are closed, else each its own (`LSE open · US pre-market, opens
- * 13:30 UTC`). A time is the regular session's open, as `marketText` says it;
- * `short` leaves out `markets closed`.
- */
+/** Formats mixed-market states ordered open -> extended -> closed (earliest reopen first). */
 function marketsText(markets: readonly VenueMarket[], now: number, short: boolean, local: boolean): string {
   const opensAt = (market: VenueMarket) => market.reopensAt ? Date.parse(market.reopensAt) : Number.POSITIVE_INFINITY;
   const rank = (market: VenueMarket) => market.state === "open" ? 0 : market.state === "closed" ? 2 : 1;
@@ -1267,37 +1045,18 @@ function marketsText(markets: readonly VenueMarket[], now: number, short: boolea
 }
 
 interface StatusLineDetail {
-  /**
-   * Leave out the oldest observation; `compact` also what names the date (`HKEX trading day`, each session's
-   * markets, the time a list was read), `tight` its weekday too.
-   */
   asOf?: "short" | "compact" | "tight";
-  /** Count stale rows without their total. */
   status?: "short";
-  /** `regular opens Mon 13:30 UTC` for `markets closed · regular session opens Mon 13:30 UTC, 09:30 ET`; `none` leaves the market out. */
   market?: "short" | "none";
-  /** Leave out the reader's local time beside UTC times. */
   local?: "none";
-  /** Leave the day off a time of the day the report was built. */
   date?: "none";
-  /** Leave out what the figures are (`funding = current estimate`), or say the shorter form at this index of `noteVariants`. */
   note?: "none" | number;
-  /** Leave out when the figures are published and the next are due, or say the shorter form at this index of `scheduleVariants`. */
   schedule?: "none" | number;
-  /** Leave out what not-a-feed data is (`not a live feed` for `not a live feed (weekly report)`). */
   basis?: "none";
-  /** Leave out how current a feed is (`15 min delayed`, `live`, `not a live feed`), which the pane shows another way; stale stays. */
   feed?: "none";
-  /** Leave out when a list dated by its newest entry was read (`retrieved Wed 18 Nov 2026 00:22 UTC`). */
   retrieved?: "none";
 }
 
-/**
- * The parts of a report's status line: the dated as-of (each source's, when
- * it names several), how old the oldest observation is when it says, how
- * current the data is (`15 min delayed`, `live`), where its markets stand,
- * and what the figures are, when known.
- */
 function statusLineParts(freshness: ReportFreshness, detail: StatusLineDetail = {}): string[] {
   const now = Date.parse(freshness.retrievedAt);
   const local = detail.local !== "none";
@@ -1333,28 +1092,17 @@ function observedDayText(date: string, retrievedAt: string): string {
 }
 
 interface DatasetLineDetail {
-  /** The source without its `Source:` label, or left out. */
   source?: "bare" | "none";
-  /** Leave out how many days the data lags, which a narrow line gives up before its source and date. */
   lag?: "none";
-  /** Leave out the oldest observation. */
   oldest?: "none";
-  /** Count stale rows without their total. */
   status?: "short";
 }
 
-/** `lag 2 days`, `lag 1 day`. */
 function lagText(days: number): string {
   return `lag ${days} ${days === 1 ? "day" : "days"}`;
 }
 
-/**
- * A dataset's status line: its source, the newest observation's date (the
- * period, for monthly to annual data) and its elapsed age or date lag, then which
- * rows are stale, if any. No market part: a dataset has no session. A
- * dataset that names its observation reads as its rows do, by ISO date:
- * `Source: DTCC · last trade 2026-10-09 · lag 2 days`.
- */
+/** Status line parts for a non-quote dataset: source, observed date/period, lag/age, and saved/stale state. */
 function datasetLineParts(freshness: ReportFreshness & { asOf: string }, detail: DatasetLineDetail = {}): string[] {
   const { asOf, lagDays, observationAgeMinutes } = freshness;
   const source = detail.source === "none" || !freshness.source ? [] : [detail.source === "bare" ? freshness.source : `Source: ${freshness.source}`];
@@ -1382,46 +1130,28 @@ function datasetLineParts(freshness: ReportFreshness & { asOf: string }, detail:
   ];
 }
 
-/**
- * A line too narrow for its whole schedule keeps when the figures were
- * published longest: the not-a-feed basis goes first, then the schedule
- * shortens through `scheduleVariants`. Nothing for a line without them.
- */
 function shorterSchedules(freshness: ReportFreshness, detail: StatusLineDetail): StatusLineDetail[] {
   if (!freshness.schedule || !freshness.scheduleVariants?.length) return [];
   return [{ ...detail, basis: "none" }, ...freshness.scheduleVariants.map((_, index) => ({ ...detail, basis: "none" as const, schedule: index }))];
 }
 
-/** Whether the status line dates the data by its newest observation and lag (a dataset's), not by a market session. */
 function datesObservation(freshness: ReportFreshness): freshness is ReportFreshness & { asOf: string } {
   return (freshness.lagDays != null || freshness.observationAgeMinutes != null) && !!freshness.asOf;
 }
 
-/**
- * The source a pane's footer names: the report's, without Gloom Cloud. The
- * data a footer shows is Gloom Cloud's unless it says otherwise, so its line
- * names no source then. An outside source or a broker keeps its name, also
- * when it is joined with ours (`SEC EDGAR and Gloom Cloud` is `SEC EDGAR`).
- * Reports, captures, exports and citations keep naming Gloom Cloud for their
- * readers.
- */
+/** Strips default `Gloom Cloud` attribution for pane footers (external sources and brokers remain). */
 export function paneSourceName(source: string): string {
   if (!source.includes(DEFAULT_REPORT_SOURCE)) return source;
   const ours = (name: string) => name === DEFAULT_REPORT_SOURCE || name.startsWith(`${DEFAULT_REPORT_SOURCE} `);
   return listText(source.split(/, | and /).filter((name) => !ours(name)));
 }
 
-/** A report's freshness as a pane footer reads it: its source as {@link paneSourceName} names it. */
 function paneFooterFreshness(freshness: ReportFreshness): ReportFreshness {
   const source = paneSourceName(freshness.source);
   return source === freshness.source ? freshness : { ...freshness, source };
 }
 
-/**
- * How late a pane's data is, for the footer's clock (delayedFooterSegment): in words for its tooltip (`15 min
- * delayed`) and in its fewest cells for the terminal (`15m`, `12h`). Null unless the data, or a part of it, comes
- * late. The footer's line never says a delay ({@link paneFooterLineVariants}); the clock does, on every pane.
- */
+/** Delay tooltip + compact terminal label (`15m`, `12h`) for the footer delay clock; null if not delayed. */
 export function paneFooterDelay(freshness: ReportFreshness): { detail: string; delay?: string } | null {
   if (freshness.status !== "delayed" && freshness.feed !== "delayed") return null;
   const most = freshness.delayMinutes;
@@ -1429,23 +1159,13 @@ export function paneFooterDelay(freshness: ReportFreshness): { detail: string; d
   return { detail: delayedText(freshness), delay: most >= 60 && most % 60 === 0 ? `${most / 60}h` : `${most}m` };
 }
 
-/** The line a pane's footer shows for its data, longest first ({@link paneFooterLineVariants}); empty when it has nothing to say. */
 export function paneFooterLine(freshness: ReportFreshness): string {
   return paneFooterLineVariants(freshness)[0] ?? "";
 }
 
 /**
- * The line a pane's footer shows for its data, longest first: only what the
- * reader needs there (docs/pane-conventions.md, "What a footer says"). Whose
- * data it is when it is not Gloom Cloud's ({@link paneSourceName}), the data's
- * date when it is not today's, and what is wrong with it (stale rows, nominal
- * prices, a saved copy): `DTCC · Mon 9 Nov`, `Fri 27 Nov close`, `BIS, FRED
- * and central banks · 1 of 22 stale`. It never says how current a feed is
- * (`live`, `15 min delayed`: the delay clock says that), where the market
- * stands (the header does), what kind of data it is, when it is published,
- * how old the oldest row is, or today's date: the line `fn` ends with says
- * all of those. A narrow row gives up the stale total, then the source; the
- * date and the state stay. No line at all for today's Gloom Cloud data.
+ * Minimal pane footer variants (longest first): non-Gloom-Cloud source, non-today date, and issues
+ * (saved copy, stale/nominal counts). Delay is shown via the clock icon; today's Gloom Cloud data returns `[]`.
  */
 export function paneFooterLineVariants(freshness: ReportFreshness): string[] {
   const shown = paneFooterFreshness(freshness);
@@ -1461,17 +1181,8 @@ export function paneFooterLineVariants(freshness: ReportFreshness): string[] {
   return [...new Set(lines)].filter(Boolean);
 }
 
-/**
- * The status line a pane draws in its body, as `fn` dates the data but
- * without the reader's local time or the day it is read, from longest to
- * shortest for the first that fits: DES's Perpetuals section ends with
- * PERP's (`Binance 06:10 · Bybit 06:12 · Hyperliquid 06:16 UTC · oldest 6
- * min`). The market part shortens, the stale total goes, then what the
- * figures are, then when they are published. A footer says less
- * ({@link paneFooterLineVariants}).
- */
+/** In-body pane status line variants (longest first), omitting local time and today's date. */
 export function paneStatusLineVariants(freshness: ReportFreshness): string[] {
-  // A dataset's line has no market or local time to leave out: it reads as its report and capture do.
   if (datesObservation(freshness)) return statusLineVariants(freshness);
   return [...new Set(paneStatusLineDetails(freshness).map((detail) => capitalize(statusLineParts(freshness, detail).join(" · "))))];
 }
@@ -1484,14 +1195,7 @@ function paneStatusLineDetails(freshness: ReportFreshness): StatusLineDetail[] {
     ...(["compact", "tight"] as const).map((asOf) => ({ ...shortest, asOf, schedule: "none" as const, basis: "none" as const }))];
 }
 
-/**
- * The data's date as a footer says it, or null when it is today's: `Fri 27 Nov
- * close`, `Fri 27 Nov 21:59 UTC`, `Mon 9 Nov`, `Sep 2026`, with the year only
- * when it is not this year's. A dataset that names its observation reads as
- * its rows do (`last trade 2026-10-09`); a monthly to annual series says its
- * period whatever the day. Rarer dates (a release, a bar, a period to date)
- * read as the report says them.
- */
+/** Footer date string, or null when the data is from today (periodic series always show their period). */
 export function footerDateText(freshness: ReportFreshness): string | null {
   const { asOf, retrievedAt } = freshness;
   if (!asOf) return null;
@@ -1521,11 +1225,6 @@ export function footerDateText(freshness: ReportFreshness): string | null {
   return `${label}${observedDayText(iso, retrievedAt)} ${iso.slice(11, 16)} UTC`;
 }
 
-/**
- * What is wrong with a footer's data, if anything: a saved copy shown in
- * place of a refresh, stale rows (`2 of 16 stale`, `2 stale` when `short`), or
- * a stale feed with its age when no date says it, and nominal prices.
- */
 function footerStateParts(freshness: ReportFreshness, dated: boolean, short: boolean): string[] {
   if (freshness.savedAt) {
     const at = Date.parse(freshness.savedAt);
@@ -1540,19 +1239,7 @@ function footerStateParts(freshness: ReportFreshness, dated: boolean, short: boo
   return [stale, nominalRowsText(freshness, short)].filter((part): part is string => !!part);
 }
 
-/**
- * The status line from longest to shortest, for a capture to take the first
- * that fits its width. Quotes and other reports leave out their source: the
- * date and the delay stay to the last; the market part shortens, then the
- * reader's local time, the oldest observation and the stale total go, then
- * the market part. With `source`, the line starts as `fn` ends,
- * `Source: CFTC · Tue 6 Oct 2026 · not a live feed (weekly report)`, shortens
- * the same way and gives up its source last. A dataset reads
- * `Source: Gloom Cloud · observed Sun 4 Oct · lag 6d` and gives up its oldest
- * observation, the stale total, then its lag; its source loses its label
- * (`Gloom Cloud · observed Sun 4 Oct`), and the narrowest line is the date
- * alone (`Observed Sun 4 Oct`): the source goes before the date.
- */
+/** Status line variants from longest to shortest, dropping market/local/oldest/source details progressively. */
 function statusLineVariants(freshness: ReportFreshness, { source = false }: { source?: boolean } = {}): string[] {
   if (datesObservation(freshness)) {
     // The lag, relative to the reading, goes before the source and the date; the source before the date.
@@ -1607,48 +1294,27 @@ function statusLineVariants(freshness: ReportFreshness, { source = false }: { so
   return [...sourced, ...lines.filter((line) => line.length < floor)];
 }
 
-/**
- * The narrowest status line of data that is no feed: its as-of in UTC, a day
- * alone where `asOfAsDay` reads it as one (a filing's date, not its midnight),
- * named by its label when it has one (`Newest filing 2026-11-06`).
- */
 function narrowestAsOf(freshness: ReportFreshness, asOf: string): string {
   const time = asOfAsDay(freshness, parseReportTime(asOf));
   const text = formatUtcTime(time ?? asOf);
   return freshness.asOfLabel ? capitalize(`${freshness.asOfLabel} ${text}`) : text;
 }
 
-/** A capture's status line: the facts it states (its `freshness` in JSON) and its text, longest first. */
 export interface CaptureStatusLine {
   freshness: ReportFreshness;
   variants: string[];
-  /**
-   * What the line dates: `data` when it comes from the pane's own report or
-   * the view the pane dates itself, so the pane's own `as of` text says it
-   * twice; `quotes` for the quotes on screen, which may not be what the pane's
-   * `as of` dates; null when it dates nothing it can name.
-   */
+  /** Whether the line dates the pane's own `data`, ambient `quotes`, or neither. */
   dates: "data" | "quotes" | null;
-  /** The view dates its data in its own footer (`rendersOwnStatus`), which the capture keeps beside the line. */
   ownStatus?: true;
 }
 
 /**
- * What a capture's status line says about its data, from the first that applies:
- * - a dataset's report (CHOKE's transits, HIRE's postings): its source, newest observation and lag;
- * - a pane that dates its own view (PERP's venues, FXC's rates, the news wire's delay): what it publishes;
- * - a report that says what its data is (EE's estimates, MDAY's study): the line `fn` ends with, source first,
- *   whatever quotes the page loaded beside it;
- * - quotes on screen, when neither says what the data is (a quote board, a price chart): their session, delay and market;
- * - the pane's report, when it says how current its data is: the line `fn` ends with;
- * - otherwise what the rendered view carries, which may be nothing.
+ * Picks the capture status line in priority order: dataset report, self-dated rendered pane,
+ * report declaring non-quote data, ambient quotes, dated report, or rendered fallback.
  */
 export function captureStatusLine({ report: loaded, selfDated, quoted, rendered }: {
-  /** The pane's own report, loaded for the capture: what `fn` would say. */
   report?: CaptureReport;
-  /** Whether the rendered pane published how current its view is. */
   selfDated: boolean;
-  /** The quotes the capture shows, read when the pane does not say what its data is. */
   quoted?: ReportFreshness;
   rendered: () => ReportFreshness;
 }): CaptureStatusLine {
@@ -1663,18 +1329,11 @@ export function captureStatusLine({ report: loaded, selfDated, quoted, rendered 
   }
   if (report && loaded?.declaresData) return sourced(report);
   if (quoted) return plain(quoted, "quotes");
-  // A report that names no feed but dates its data by a session's close says so too: a board's figures outside the session.
   if (report && (report.status !== "unreported" || report.ageOnly || report.asOfClose)) return sourced(report);
   return plain(rendered(), null);
 }
 
-/**
- * The one line every text report ends with, its source then its status line:
- * `Source: Gloom Cloud · Fri 9 Oct close · 15 min delayed · markets closed · regular session opens Mon 13:30 UTC, 09:30 ET`.
- * Without a dated observation it says when the report was retrieved instead.
- * A line that dates each of its sources names them there, so it is the status
- * line alone: `Sun 11 Oct 2026 · Binance 02:15 · Bybit 02:24 UTC · oldest 9 min · delayed`.
- */
+/** Formats the trailing `Source: ...` freshness line for `fn` text reports. */
 export function formatFreshnessLine(freshness: ReportFreshness): string {
   // A dataset that names its observation ends `fn` as its pane and capture do.
   if (freshness.observation && datesObservation(freshness)) return statusLineVariants(freshness)[0]!;

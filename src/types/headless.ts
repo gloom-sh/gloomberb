@@ -26,11 +26,7 @@ export interface HeadlessPaneArgumentDef {
   minimum?: number;
   /** Maximum item count for ticker and symbol list arguments. */
   maximum?: number;
-  /**
-   * Arguments as typed after the function (`GAS`, `EUA`), which the catalog
-   * shows as examples: for an argument that takes forms its placeholder does
-   * not name.
-   */
+  /** Example arguments printed in the catalog when the placeholder alone is not self-evident (e.g., `GAS`, `EUA`). */
   examples?: readonly string[];
 }
 
@@ -66,49 +62,25 @@ export interface HeadlessPaneOptionDef {
     pluginId: string;
     key?: string;
   };
-  /**
-   * Set when the pane does not draw the option and only the report reads it
-   * (`--limit`'s rows of text): `shot` refuses it rather than capture the
-   * pane without it; `reportOnly` says what the report does with it, for
-   * the refusal (`sets how many rows the report lists`). Left out, the pane
-   * draws it, through `settingKey`, `pluginState`, a setting of the option's
-   * own key, or `shotState`.
-   */
+  /** Marks an option read only by text reports (e.g., `--limit`); `shot` refuses it using `reportOnly`. */
   shot?: { reportOnly: string };
-  /**
-   * Options this one stands in for (`--from` for `--range`): typed together
-   * they are refused, since only one is read. The other's default does not
-   * count.
-   */
+  /** Options mutually exclusive with this one (e.g., `--from` replaces `--range`); passing both is rejected. */
   replaces?: readonly string[];
-  /** The value's name in the catalog's flag, `--expiration <date|unix>`; the type when absent. */
+  /** Catalog placeholder for the flag value (e.g., `--expiration <date|unix>`); defaults to `type`. */
   placeholder?: string;
-  /**
-   * How many words one value is, for a value typed as a pair on the command
-   * line (`--fx-shift TRY -20`): `fn` and `shot` read the words after the flag
-   * into it. A word that ends with a comma starts another value of the list
-   * (`--fx-shift TRY -20, EUR 5`), and so does the flag typed again. One when
-   * absent.
-   */
+  /** Number of space-separated words per value (e.g., `2` for `--fx-shift TRY -20`; comma or repeat starts next item). Defaults to 1. */
   valueWords?: number;
-  /** The value is a comma list (`--metric trailingPE,dividendYieldPercent`), and the flag typed again adds to it. */
+  /** Comma-separated list option (`--metric a,b`); repeating the flag appends items. */
   list?: boolean;
-  /** The option in use as typed after the function, such as `--expiration 2028-01-21`; the catalog shows it as an example. */
+  /** Primary catalog usage example (e.g., `--expiration 2028-01-21`). */
   example?: string;
-  /** Other uses the catalog shows after `example`: a form of the value the first does not show. */
+  /** Additional catalog usage examples showing alternate value forms. */
   examples?: readonly string[];
-  /** The example runs without the function's optional argument, as an option that works only then does (`fn INS --side sell`). */
+  /** Runs the catalog example without the function's optional positional argument. */
   exampleWithoutArgument?: boolean;
-  /**
-   * Checks a typed value and returns it as the pane reads it, in place of the
-   * type's own check; throws an Error that names what is wrong.
-   */
+  /** Custom validator/normalizer overriding the built-in type check; throws an Error on invalid input. */
   normalize?(value: string): string | number | boolean;
-  /**
-   * A sentence for a value the option does not take but people reach for,
-   * such as `1s` for an intraday interval; null for the rest. `argument` is
-   * what the function was given (its ticker), to name it in a pointer.
-   */
+  /** Optional targeted error hint for common unsupported values (e.g., `1s` interval); returns null otherwise. */
   invalidValueHint?(value: string, argument: string | null): string | null;
 }
 
@@ -147,37 +119,21 @@ export interface HeadlessPaneContext {
   /** Resolve locally remembered exchange identities without coupling plugins to storage. */
   resolveInstrument?: (symbol: string) => Promise<{ symbol: string; exchange?: string }>;
   /**
-   * Read a bare symbol as `quote` reads it: the listing its quote is for and
-   * that listing's company, or null when nothing better than the symbol is
-   * known. A code several companies list (BDI) throws asking which, with
-   * `quote`'s message; `argumentWith(key)` is the function's argument naming
-   * that listing instead (`BDI:TSX`), for the retry each listing offers.
-   * `coinNote` is what `quote` says of a bare coin ticker read as a listing
-   * that is not the coin (ETH, the Grayscale fund), for the report's warnings.
+   * Resolves a bare symbol using `quote` semantics, throwing disambiguation errors when multiple
+   * issuers share the code (`argumentWith` formats retry commands). Returns null if unknown.
    */
   resolveListing?: (symbol: string, argumentWith: (key: string) => string) => Promise<{ symbol: string; exchange?: string; name?: string; coinNote?: string;
-    /** What became of the company that had the symbol, as `quote` says it ("GOGL was Golden Ocean Group until 2025, now Cmb.Tech: CMBT"). */
+    /** Merger/rename notice (e.g., "GOGL was Golden Ocean Group until 2025, now Cmb.Tech: CMBT"). */
     successorNote?: string;
-    /** What the symbol was read as, as `quote` says it ("Read "NDX" as ^NDX:NIM (NASDAQ-100)."). */
+    /** Alias resolution notice (e.g., `Read "NDX" as ^NDX:NIM (NASDAQ-100).`). */
     readAs?: string;
-    /** The index or future a code a security owns is typed for, as `quote` names it ("also ^MOVE ICE BofA MOVE Index ..."). */
+    /** Related index/future notes when a security owns the code. */
     ownedNotes?: string[];
-    /**
-     * The symbol is no ticker, as `quote` reads it: the error its quote failed with ("Not a ticker: UNISWAP."), which
-     * its series fail with, without asking for their data. The rest of the result is the symbol as typed.
-     */
+    /** Rejection error when the input is not a valid ticker, skipping downstream fetches. */
     notATicker?: Error } | null>;
-  /**
-   * What a plugin keeps on this device only (its `ctx.resume` state, never
-   * synced), such as ALRT's log of the alerts the app fired; null when none.
-   */
+  /** Reads local device-only plugin state (`ctx.resume`, never synced), or null. */
   readDeviceState?: <T = unknown>(pluginId: string, key: string) => T | null;
-  /**
-   * A plugin's saved state as the app left it on this device (its
-   * `ctx.persistence.getState`), read only, with when it was saved: NOTE's
-   * copy of the Gloom Cloud notes it read last, for a report offline. Null
-   * when none, or when this build cannot read it.
-   */
+  /** Reads persisted plugin state (`ctx.persistence.getState`) and its timestamp for offline reports, or null. */
   readSavedState?: <T = unknown>(pluginId: string, key: string, schemaVersion?: number) => { value: T; savedAt: number } | null;
 }
 
@@ -188,85 +144,41 @@ export interface HeadlessPaneColumn {
   header: string;
   /** Print `header` as written, a field name such as `source`, where reports would otherwise title-case it. */
   literalHeader?: boolean;
-  /**
-   * What the text report heads the column with when it can say more than an
-   * export's header should (`Chg % UTC` over `Chg %`), printed as written;
-   * CSV keeps `header`, so a column read by its name stays where it was.
-   */
+  /** Header used in text reports (printed verbatim) while CSV keeps `header`. */
   textHeader?: string;
   align?: "left" | "right" | "center";
   width?: number;
-  /**
-   * A narrow text table never cuts a cell by default: text wraps in its cell
-   * and columns move under their rows. False keeps the column on one line;
-   * true lets the table cut it, for free text that names nothing (a
-   * description), down to `minWidth`.
-   */
+  /** Narrow text tables wrap by default; `false` keeps one line, `true` truncates down to `minWidth`. */
   shrink?: boolean;
-  /** The narrowest a text column wraps to, or a `shrink: true` column is cut to, in a narrow text table. */
+  /** Minimum column width when wrapping or truncating in narrow text tables. */
   minWidth?: number;
-  /**
-   * When the text table does not fit a narrow width, columns move to lines
-   * under their row, each value whole: a higher priority moves sooner, then
-   * long text, then rightmost first. The first column stays.
-   */
+  /** Order in which columns move under rows when narrow (higher moves sooner, then wide text, then rightmost; first stays). */
   stackPriority?: number;
-  /**
-   * Once moved under the rows, only the first `stackRows` rows print the column; 0 leaves it out of a narrow table,
-   * which names it under itself. Plain output prints it under every row.
-   */
+  /** Max rows printing this column once stacked (`0` omits it in narrow tables); plain output prints all rows. */
   stackRows?: number;
-  /** The text table leaves the column out, naming it, when fitted to fewer terminal columns than this; exports, plain and piped output keep it. */
+  /** Omits the column from text tables narrower than this width; plain/piped/export output keeps it. */
   minTableWidth?: number;
-  /**
-   * The narrow text table drops the column, rightmost first, before it moves any column under its rows: a figure
-   * the others imply (RETURN's interval $ beside its prices). Exports and a table that fits keep it.
-   */
+  /** Dropped rightmost-first in narrow text tables before stacking any column; exports keep it. */
   optional?: boolean;
-  /** Among optional columns, a higher priority is dropped sooner. */
+  /** Higher values are dropped first among optional columns. */
   dropPriority?: number;
   description?: string;
   format?: (value: unknown, row: HeadlessPaneRow) => string;
-  /** What the text report prints when it can say more than an export should (a unit word beside a number); CSV and NDJSON keep `format`. */
+  /** Text-only formatter (e.g., adding a unit word); CSV and NDJSON keep `format`. */
   textFormat?: (value: unknown, row: HeadlessPaneRow) => string;
-  /**
-   * The row field naming the unit of this column's number, for a column whose
-   * rows are quoted in different units (CDX spreads in `bp`, prices in
-   * `price`). Exports write the bare number and that unit: in the header when
-   * every row shares it, otherwise in a `<header> unit` column. A column whose
-   * unit is the row's own (`rowUnitKey`) exports the bare number under its own
-   * header, the row's `currency_or_unit` naming the unit.
-   */
+  /** Row field holding the unit for mixed-unit numeric columns; exports put shared units in the header or a `<header> unit` column (or `currency_or_unit` if matching `rowUnitKey`). */
   unitKey?: string;
-  /**
-   * With `unitKey`: always a `<header> unit` column, so the header is the same whichever rows loaded. `"last"`:
-   * that column closes the row, after the `exportLast` columns too, for a unit column added after the export was
-   * set (PF's `Avg Cost unit`), so no column an earlier export had moves.
-   */
+  /** Forces an explicit `<header> unit` export column with `unitKey`; `"last"` appends it after `exportLast` columns for backwards compatibility. */
   unitColumn?: boolean | "last";
-  /**
-   * CSV and NDJSON write the figure to the digits `format` draws (-315.12 for -315.12046875), as it is read on
-   * screen; JSON keeps the row's figure whole.
-   */
+  /** Exports numeric values rounded to `format`'s displayed precision in CSV/NDJSON; JSON keeps raw precision. */
   exportAsShown?: boolean;
-  /**
-   * A column the export gained after its others were set (RV's `Fwd P/E period`): CSV and NDJSON write it last,
-   * after the fixed columns and `retrieved_at`, so no column an earlier export had moves.
-   */
+  /** Appends newly added columns after fixed columns and `retrieved_at` in CSV/NDJSON so existing column positions stay stable. */
   exportLast?: boolean;
-  /**
-   * The text report prints the value on its own lines under the row instead
-   * of in a column, for a footnote that belongs to that row; an empty value
-   * prints nothing. Exports keep it as a column. `"line"`: one line cut to
-   * the width, never wrapped (a story's summary under its headline).
-   */
+  /** Prints non-empty values on separate lines below each row in text output (`"line"` truncates to one line); exports keep it as a column. */
   underRow?: boolean | "line";
-  /** The text report leaves the column out while every row prints it blank or as MISSING_VALUE (DataTableColumn.omitWhenEmpty); plain output and exports keep it. */
+  /** Omits the column in text reports when every row is blank/MISSING_VALUE; plain output and exports keep it. */
   omitWhenEmpty?: boolean;
-  /**
-   * The text report leaves the column out while every row, two or more, prints the same text in it
-   * (DataTableColumn.omitWhenSame): set it only where the rows are all the report holds. Plain output and exports keep it.
-   */
+  /** Omits the column in text reports when 2+ rows render identical text; plain output and exports keep it. */
   omitWhenSame?: boolean;
 }
 
@@ -276,268 +188,106 @@ export interface HeadlessPaneEntry {
   value: unknown;
   /** Human-readable form used by text output while JSON retains `value`. */
   formatted?: string;
-  /**
-   * The unit of a numeric `value` (`USD`, `USD per 1% move`). Exports then
-   * write the value as it is, every digit, with the unit beside the label,
-   * rather than read back the number `formatted` draws.
-   */
+  /** Unit of numeric `value`; exports write full precision with this unit instead of parsing `formatted`. */
   unit?: string;
-  /**
-   * The unit an export names in `currency_or_unit` for a figure written as
-   * `formatted` draws it, where `value` is not in that unit and `unit` would
-   * rescale what JSON keeps: a ratio drawn as a percent (`pct`). Named only
-   * beside a number; a figure missing with its reason has no unit.
-   */
+  /** Unit written to `currency_or_unit` when exporting `formatted` (e.g., `pct`) without rescaling raw JSON `value`. */
   exportUnit?: string;
-  /**
-   * In a report with `exportDated`, where this line is not of the section's own period and release (a previous
-   * reading, a year ago): the period it covers, when it was released and what it is as of. A null `released`
-   * or `asOf` leaves the cell blank rather than borrow the section's.
-   */
+  /** Per-entry overrides for `exportDated` reports; `null` leaves `released`/`asOf` blank instead of inheriting section values. */
   period?: string | null;
   released?: string | null;
   asOf?: string | null;
 }
 
 /**
- * How current a report's data is (docs/usage.md#how-current-a-report-is):
- * - `live`: a real-time feed, such as a streaming venue or a real-time quote.
- * - `delayed`: a feed held back on purpose, by `delayMinutes` when known.
- * - `stale`: a feed or scheduled release whose newest observation is older
- *   than that kind of data allows.
- * - `not-a-feed`: data that is not a feed at all (filings, fundamentals,
- *   calendars, statistics releases, calculators, local portfolio data). It
- *   never reads stale just because it is old.
- * - `unreported`: the feed status is unknown and should not be inferred.
+ * Report freshness status (`docs/usage.md#how-current-a-report-is`):
+ * `live` (real-time), `delayed` (held back by `delayMinutes`), `stale` (past allowed age),
+ * `not-a-feed` (filings/fundamentals/calendars/local), `unreported` (unknown).
  */
 export type HeadlessFreshnessStatus = "live" | "delayed" | "stale" | "not-a-feed" | "unreported";
 
-/**
- * What a report can cite about its data. Every field is optional: the report
- * fills what is missing from the result itself (quote `dataSource`,
- * `delayMinutes`, `stale`, `asOf`/`observedAt`/`lastUpdated` fields, the last
- * point of each series), so a pane declares only what that would get wrong.
- */
+/** Report provenance and freshness overrides; unset fields are inferred from row/series timestamps and quotes. */
 export interface HeadlessPaneFreshness {
-  /**
-   * Who a reader would cite: the venue, exchange or agency for primary data
-   * ("SEC EDGAR", "Hyperliquid"), "Gloom Cloud" for aggregated market data,
-   * "Local data" or "Your inputs". Never a data vendor or an internal provider id.
-   * `null` says the data has no name to give: the source is then left out, not
-   * cited to Gloom Cloud as an undeclared one is.
-   */
+  /** Reader-facing source ("SEC EDGAR", "Gloom Cloud", "Local data"); never internal provider IDs. `null` omits source. */
   source?: string | null;
-  /**
-   * Who published the figures, as the data itself names them (FRED's series
-   * source, `DTCC Public Price Dissemination`). Exports cite it; left out,
-   * they say it was not published rather than guess.
-   */
+  /** Data publisher as stated by the source (e.g., FRED series source, DTCC). */
   publisher?: string;
-  /** When the publisher released the data, as the data states it. Exports cite it; left out, they say it was not published. */
+  /** Publisher release timestamp when stated by the source. */
   publishedAt?: string | number | Date | null;
   fredUpdatedAt?: string;
-  /** Newest observation in the data. A `YYYY-MM-DD` string reads as a date without a time. */
+  /** Newest observation (`YYYY-MM-DD` renders date-only). */
   asOf?: string | number | Date | null;
-  /** Oldest observation, mentioned when it is far older than `asOf`; `null` when the rows are a history. */
+  /** Oldest observation (shown when much older than `asOf`); `null` for histories. */
   oldest?: string | number | Date | null;
-  /**
-   * Name a declared `oldest` whenever it is from an earlier day than `asOf`,
-   * not only when it is more than a day older: a chart of several series,
-   * each of which ends on its own day (a price through Fri 20 Nov beside a
-   * spread published through Thu 19 Nov), reads `Fri 20 Nov 2026 (oldest Thu
-   * 19 Nov 2026)`.
-   */
+  /** Shows `oldest` whenever it falls on an earlier calendar day than `asOf` (e.g., multi-series charts). */
   oldestAnyDay?: boolean;
-  /**
-   * The row field that says when each row was observed, when it is not one of
-   * the standard names (`asOf`, `observedAt`, `lastUpdated`...). The report is
-   * then dated by that field alone, not by metadata stamps.
-   */
+  /** Custom row field holding observation timestamps, overriding default timestamp fields and metadata. */
   observedKey?: string;
   status?: HeadlessFreshnessStatus;
-  /** How far a delayed feed is held back, in minutes. */
+  /** Feed delay in minutes. */
   delayMinutes?: number;
-  /** What not-a-feed data is, in a few words: "filed data", "monthly release", "your inputs". */
+  /** Short label for `not-a-feed` data (e.g., "filed data", "monthly release", "your inputs"). */
   basis?: string;
-  /**
-   * The pane shows nothing from a market or a feed: the user's own notes and
-   * rules, the app's connections, documentation, an account. A screenshot's
-   * footer then carries no status line, which would date nothing or call the
-   * app's own state "not a live feed". `fn` still cites `source` and `basis`.
-   */
+  /** Local app/user state with no market feed: omits screenshot footer status line while `fn` still cites `source`/`basis`. */
   local?: boolean;
-  /**
-   * How often the data is published, when its dates mark the start of a period
-   * (a monthly statistic is dated the 1st). The report then names the month,
-   * quarter or year, not a day it was never observed on. A semiannual estimate
-   * is dated by the month it was made in (USDA's coffee and sugar balances),
-   * so it names that month.
-   */
+  /** Publication cadence for period-start dates so reports format month/quarter/year instead of the 1st of the month. */
   periodicity?: "monthly" | "quarterly" | "semiannual" | "annual";
-  /**
-   * How often the oldest observation publishes, when it is dated by its period
-   * and the newest is not (a monthly statistic charted beside daily closes):
-   * the report names its period, `Fri 23 Oct 2026 (oldest Sep 2026)`.
-   */
+  /** Publication cadence for `oldest` when it differs from `asOf` (e.g., monthly series beside daily closes). */
   oldestPeriodicity?: "monthly" | "quarterly" | "semiannual" | "annual" | null;
-  /**
-   * When the newest observation was released, for figures dated by the period
-   * they cover (a monthly statistic's 1 Sep): a date, or the time when the
-   * publisher states it. The report is then as of that release and names both,
-   * `Sep 2026, released Tue 20 Oct`; its age and staleness stay the period's.
-   */
+  /** Release date/time for period-dated figures; displayed alongside the period while staleness tracks the period. */
   releasedOn?: string | number | Date | null;
-  /**
-   * The newest row is a weekly or monthly bar whose period had not ended when
-   * it was served (October's bar on 16 Oct), and the last day it covers so
-   * far. The report is then dated by that day, `month to date, through Thu 15
-   * Oct 2026`, not by the start of the period the bar is dated by.
-   */
+  /** In-progress weekly/monthly bar dated by its latest covered day rather than period start. */
   periodToDate?: { period: "week" | "month"; through?: string | null };
-  /** The newest observation is stale once it is older than this many minutes. */
+  /** Marks the newest observation stale once older than this many minutes. */
   maxAgeMinutes?: number;
-  /**
-   * The rows' and metadata's own `stale` flags mean something other than "this
-   * value is out of date" (a historical marker, a cache state), so the report
-   * judges staleness from the schedule alone.
-   */
+  /** Ignores row/metadata `stale` flags and judges staleness solely from schedule/cadence. */
   ignoreStaleFlags?: boolean;
-  /**
-   * The observations the rows are computed from, when that is not the rows
-   * themselves: FXC's crosses come from its USD legs. The report reads these in
-   * place of the rows for times, feed, delay, stale flags and venue sessions,
-   * as a rendered pane's published observations are read, so the report and
-   * the pane date the same data alike.
-   */
+  /** Underlying quote/source rows used for timestamps, delay, staleness, and sessions when displayed rows are derived (e.g., FX crosses). */
   observations?: readonly HeadlessPaneRow[];
-  /**
-   * `daily`: one observation per US trading day, stale once more than one
-   * completed session has passed after the newest (a day's lag is allowed).
-   */
+  /** `daily`: one observation per trading day, stale after >1 completed session lag. */
   cadence?: "daily";
-  /** The venue whose trading days a `daily` cadence counts instead, when the app knows its sessions. */
+  /** Exchange calendar used for `daily` cadence instead of US sessions. */
   cadenceExchange?: string;
-  /**
-   * Whose trading day a dated (`YYYY-MM-DD`) as-of is, as a reader names the
-   * market: `US` for a US trading or business day. The report then reads
-   * `US trading day Fri 9 Oct 2026`, so a reader whose day is already Saturday
-   * does not take the US Friday for theirs. Leave it out when the dates are not
-   * one market's.
-   */
+  /** Market prefix for date-only `asOf` (e.g., `US` -> `US trading day Fri 9 Oct 2026`). */
   tradingDayMarket?: string;
-  /**
-   * The rows are one market's list from a session (MOST's movers, a scan, a
-   * sector board). Once that market is shut, the report names the session
-   * the list shows, `US trading day Fri 20 Nov 2026 close`, with when the
-   * market reopens, never the time the list was taken after the close
-   * (`shownSessionDay`). `session` is the trading day a list states for
-   * itself; `part` names a list of a part of the session that has ended, a
-   * pre-market or after-hours list, dated `... Fri 20 Nov 2026 pre-market`.
-   */
+  /** Session-scoped market list (e.g., movers/scans): once closed, dates the session/part and next reopen rather than fetch time. */
   sessionList?: { exchange: string; session?: string; part?: "pre-market" | "after-hours" };
-  /** The newest observation is stale once this time (the next scheduled release) has passed by a day. */
+  /** Marks stale once this next-scheduled-release timestamp has passed by a day. */
   nextExpectedAt?: string | number | Date | null;
-  /**
-   * Observations of the world collected and published some days after they
-   * happen (vessel transits, job postings, rental prices, grid queues), not
-   * quotes. A screenshot then cites the source, the newest observation's date
-   * and its lag in days (`Source: Gloom Cloud · observed Sun 4 Oct · lag 6d`),
-   * never a market's session. Rows that are quotes keep the market line.
-   */
+  /** Non-quote lagged dataset (transits, jobs, grid queues): screenshots cite source, observation date, and day lag rather than market session. */
   dataset?: boolean;
-  /**
-   * The rows are a listing's price bars, which its quote carries on (`G AAPL`,
-   * `HP`). A screenshot dates them as it dates a quote board, by the quotes it
-   * shows with their delay and market. Any other report that declares a
-   * `status` ends its screenshot as it ends `fn`, whatever quotes the page loaded.
-   */
+  /** Price-bar history whose screenshots date from the listing's live/delayed quote. */
   prices?: boolean;
-  /**
-   * What a dataset's newest observation is, when its every line names it:
-   * `last trade` makes the `fn` footer, the pane footer and a screenshot read
-   * the same, `Source: DTCC · last trade 2026-10-09 · lag 2 days`, dated as
-   * the report's rows are, by ISO date.
-   */
+  /** Label for a dataset's newest ISO date across `fn`, pane footer, and screenshots (e.g., `last trade`). */
   observation?: string;
-  /**
-   * Each source's own newest observation, for data drawn from several venues
-   * polled apart (a perpetuals board). The line then dates every source and
-   * says how old the oldest of them is (`Binance 02:15 · Bybit 02:24 UTC ·
-   * oldest 9 min`), or with `ageOnly` the oldest observation, and `asOf` is the
-   * newest of them unless declared.
-   */
+  /** Per-venue newest timestamps for multi-venue polled boards; also reports oldest lag. */
   sources?: Array<{ source: string; asOf: string | number | Date }>;
-  /** Say how old the oldest observation is (`oldest 4 min`): rows polled apart from one source. */
+  /** Appends `oldest X min` for single-source boards polled row by row. */
   oldestAge?: boolean;
-  /**
-   * Say how old the data is, the newest observation's time and `oldest 4 min`, and no more: no status word.
-   * For rows priced apart from a snapshot refreshed on a schedule (CRYP's board), where `live` would call prices
-   * that are minutes old real-time and `delayed` would call a snapshot renewed every few seconds held back. A row
-   * that states its own feed (`dataSource`, `delayMinutes`) still says it, and so does a declared `status`.
-   * Says how old the oldest observation is, as `oldestAge` does, even beside `sources`: a venue that streams some
-   * rows and not others is as old as its oldest row, not its newest.
-   */
+  /** Reports newest timestamp and oldest lag without a `live`/`delayed` status word (for scheduled snapshots); explicit status/feed still prints. */
   ageOnly?: boolean;
-  /**
-   * Rows quoted on several markets (a US line beside Xetra and Paris ones)
-   * date each market's session in the status line, `US, XETRA and EPA Tue 13
-   * Oct 2026 close`, instead of only the newest row's.
-   */
+  /** Lists each venue's session in the status line for multi-market quote tables. */
   datesEachVenue?: boolean;
-  /**
-   * Exports also cite the oldest observation whenever the rows are dated
-   * apart, not only when it is a day older: a portfolio valued at one
-   * listing's Friday close and another's later print.
-   */
+  /** Cites `oldest` in exports whenever rows have different timestamps, even within the same day. */
   citeOldest?: boolean;
-  /**
-   * What the newest observation is, said before its time so the time is not read as when the report was read:
-   * `newest story` dates a news list `newest story Tue 29 Sep 2026 20:17 UTC`.
-   */
+  /** Prefix before `asOf` so the timestamp is not mistaken for fetch time (e.g., `newest story`). */
   asOfLabel?: string;
-  /**
-   * The newest observation is a bar of this many minutes that opens at the
-   * as-of: the line names its span, `last bar 15:00–16:00 UTC`, so the bar's
-   * open is not read as how far the data runs.
-   */
+  /** Bar duration in minutes for intraday bars so the status line prints the bar span (`15:00-16:00 UTC`) instead of only its open. */
   barMinutes?: number;
   /** Session coverage for a bar that reaches the regular close, if the market has one. */
   barSession?: "regular" | "extended" | "unreported";
-  /**
-   * The venue whose calendar places that regular close, when it is not
-   * `cadenceExchange`: an S&P index (SNP) closes when NYSE does.
-   */
+  /** Exchange calendar for `barSession` when different from `cadenceExchange` (e.g., SNP closes with NYSE). */
   barSessionVenue?: string;
-  /**
-   * Say when the rows were retrieved too, after the newest one's date: a list
-   * dated by its newest filing was not read then (`newest filing Tue 27 Oct
-   * 2026 · retrieved Wed 28 Oct 2026 19:07 UTC`).
-   */
+  /** Appends retrieval time after `asOf` (e.g., `newest filing ... · retrieved ...`). */
   retrievedToo?: boolean;
-  /**
-   * When the source last read the data, when that is not now: a page the
-   * server reads hourly is retrieved when it read it, not when the report
-   * asked the server. An ISO instant; ignored when in the future.
-   */
+  /** Upstream fetch timestamp (ISO) when the server caches the data; ignored if in the future. */
   retrievedAt?: string;
-  /** What the figures are, said after the status: `funding = current estimate, pays 08:00 UTC`. */
+  /** Short clarifying suffix after status (e.g., `funding = current estimate, pays 08:00 UTC`). */
   note?: string;
-  /**
-   * Shorter forms of `note`, longest first, that a capture's status line too
-   * narrow for the whole note says instead before it leaves the note out.
-   */
+  /** Shorter fallbacks for `note` (longest first) when a narrow capture status line cannot fit `note`. */
   noteVariants?: string[];
-  /**
-   * When the figures reach readers and when the next ones are due, said right
-   * after the as-of date: `published Fri 9 Oct, next settlement Thu 15 Oct,
-   * published Mon 26 Oct` for a settlement a regulator publishes days later.
-   */
+  /** Publication/release schedule shown right after `asOf`. */
   schedule?: string;
-  /**
-   * Shorter forms of `schedule`, longest first, that a status line too narrow
-   * for the whole one says instead, with the not-a-feed basis left out first:
-   * when the figures were published outlasts what kind of data they are.
-   */
+  /** Shorter fallbacks for `schedule` (longest first) for narrow status lines, dropping `basis` first. */
   scheduleVariants?: string[];
 }
 
@@ -550,172 +300,94 @@ interface HeadlessPaneResultBase {
   unavailableSymbols?: string[];
   /** Failures: a source that did not answer, or a value that could not be computed. */
   errors?: string[];
-  /**
-   * What a report with `complete: false` leaves out, in the few words its
-   * status line and `# incomplete` line name it by ("NGZ31 not resolved"),
-   * when neither a count asked for nor a symbol without data says it.
-   */
+  /** Short detail for `complete: false` status/`# incomplete` lines when counts or `unavailableSymbols` do not explain the gap. */
   incompleteDetail?: string;
-  /**
-   * Caveats about a report that did load: what it leaves out, what it assumes,
-   * how a value was marked. One sentence each. They never make a report fail;
-   * `complete: false` says when the report does not cover what was asked.
-   */
+  /** Non-fatal one-sentence caveats about loaded data; does not fail the report. */
   notes?: string[];
-  /**
-   * The notes as the text report prints them, one for each of `notes` in
-   * order, where it writes their days first as the pane does. JSON, CSV and
-   * NDJSON keep `notes`.
-   */
+  /** Text-formatted overrides parallel to `notes`; JSON/CSV/NDJSON keep `notes`. */
   textNotes?: string[];
-  /**
-   * What the report could not do as it was asked and did instead, such as a
-   * bar size the source does not serve for the range: `fn` prints each on
-   * stderr and lists them under `warnings` in JSON. One sentence each.
-   */
+  /** Fallback/substitution warnings printed to stderr and listed under JSON `warnings`. */
   warnings?: string[];
   metadata?: Record<string, unknown>;
-  /**
-   * The notices (`metadata.notices`) as the text report prints them, one for
-   * each in order, days first as the pane writes them. JSON and the exports
-   * keep `metadata.notices`.
-   */
+  /** Text-formatted overrides parallel to `metadata.notices`; JSON and exports keep `metadata.notices`. */
   textNotices?: string[];
-  /**
-   * Options the load settled from what it was given rather than from a flag
-   * (AUCT's market, from a search naming Hong Kong's paper): the report's
-   * `options` show these, so they name what was used, not the default.
-   */
+  /** Options inferred from inputs rather than explicit flags, shown in report `options`. */
   appliedOptions?: HeadlessPaneOptionValues;
-  /** What this load knows about its data's source and age; overrides the definition's `freshness`. */
+  /** Load-specific freshness overrides taking precedence over the definition's `freshness`. */
   freshness?: HeadlessPaneFreshness;
 }
 
-/** A table only `--csv` and `--ndjson` write, after the report's own rows. */
+/** Additional table appended only to `--csv` and `--ndjson` exports. */
 export interface HeadlessExportTable {
   title: string;
   columns: HeadlessPaneColumn[];
   rows: HeadlessPaneRow[];
-  /** The unit every figure is in, which each exported row names in `currency_or_unit`. */
   unit?: string;
-  /** The interval the rows are at (`1d`), which each exported row names in `interval`. */
   interval?: string;
 }
 
 export interface HeadlessRowsResult extends HeadlessPaneResultBase {
   columns?: HeadlessPaneColumn[];
-  /**
-   * The columns the text report prints in place of `columns`, when the
-   * exports carry more than a terminal table should (each cell's source and
-   * as-of beside it). CSV, NDJSON and JSON keep `columns`.
-   */
+  /** Compact column set for text reports while CSV/NDJSON/JSON keep `columns`. */
   textColumns?: HeadlessPaneColumn[];
   rows: HeadlessPaneRow[];
-  /** The rows `textColumns` read, when the text report adds lines that are no record (the position under its lots); `rows` when absent. CSV, NDJSON and JSON keep `rows`. */
+  /** Text-only rows paired with `textColumns` (e.g., summary + lot lines); exports/JSON keep `rows`. */
   textRows?: HeadlessPaneRow[];
   /** Replace full-report text rows and sections with the selected records when a row window is requested. */
   textRowsUseRecordsWhenWindowed?: boolean;
-  /** What the report says when `rows` is empty, in place of "No data.": why there are none. */
+  /** Custom message when `rows` is empty (replaces "No data."). */
   empty?: string;
-  /**
-   * Sections the text report prints under the rows, drawn as a bundle's are:
-   * the figures a pane shows beside its table (a curve's spreads). JSON keeps
-   * them in `metadata`, and the exports leave them out.
-   */
+  /** Extra bundle sections printed under text rows (omitted from exports; JSON keeps in `metadata`). */
   textSections?: HeadlessBundleSection[];
-  /**
-   * The row fields naming each row's own unit, symbol and observation date
-   * (an ISO date or instant), for rows of several series dated apart: each
-   * exported row names them in `currency_or_unit`, `symbol_or_series` and
-   * `as_of`, as a bundle section's `rowUnitKey`, `rowSymbolKey` and `rowAsOfKey` do.
-   * A column whose `unitKey` is `rowUnitKey` exports its figures bare under its
-   * own header, the row's unit named once in `currency_or_unit`.
-   */
+  /** Row field names supplying per-row `currency_or_unit`, `symbol_or_series`, and `as_of` in exports. */
   rowUnitKey?: string;
   rowSymbolKey?: string;
   rowAsOfKey?: string;
-  /** A caveat for one record, appended to that record's CSV export_notes only. */
+  /** Per-record caveat appended to CSV `export_notes` only. */
   rowNote?: (row: HeadlessPaneRow) => string | undefined;
-  /** The interval every row is at (`daily`), which each exported row names in `interval`. */
+  /** Uniform `interval` value for all exported rows. */
   interval?: string;
-  /** The currency or unit every row's figures are in (`GBP`, `index points`), which each exported row names in `currency_or_unit`. */
+  /** Uniform `currency_or_unit` value for all exported rows. */
   unit?: string;
-  /**
-   * Tables `--csv` and `--ndjson` write after the rows, each in its own
-   * section, such as the dated history the rows sum up. The text report and
-   * JSON leave them out.
-   */
+  /** Extra tables appended only in `--csv` and `--ndjson` exports. */
   exportTables?: HeadlessExportTable[];
 }
 
 export type HeadlessBundleSection =
   | {
     title: string;
-    /**
-     * The heading the text report prints in place of `title`, when it can say
-     * more than an export's section name should (the scale its amounts are
-     * printed in, "Total revenue, USD millions"). JSON, CSV and NDJSON keep
-     * `title`, so a section read by its name stays where it was.
-     */
+    /** Verbose heading for text reports (e.g., with scale); JSON/CSV/NDJSON keep `title`. */
     textTitle?: string;
     columns?: HeadlessPaneColumn[];
     rows: HeadlessPaneRow[];
-    /** What the report says when `rows` is empty, in place of "No data.": why there are none, and what to run instead. */
+    /** Custom empty-section message (replaces "No data."). */
     empty?: string;
-    /**
-     * The table the text report prints in place of `columns`, when the pane
-     * shows other columns than the exported records carry: its cells formatted
-     * and cut to fit a terminal, with ids and raw evidence left out. CSV,
-     * NDJSON and JSON keep `columns` and `rows`.
-     */
+    /** Compact terminal columns for text output; CSV/NDJSON/JSON keep `columns` and `rows`. */
     textColumns?: HeadlessPaneColumn[];
-    /** The rows `textColumns` read, when the pane's rows are not the records (one per holding and scenario shock); `rows` when absent. */
+    /** Text-only rows paired with `textColumns`; defaults to `rows`. */
     textRows?: HeadlessPaneRow[];
-    /** Default text-only preview. An explicit row window replaces it. */
+    /** Default text-only preview; replaced by explicit row windows. */
     textPreview?: { title: string; limit: number };
-    /**
-     * The currency or unit the rows' figures are in (`USD per 1% move`),
-     * which every exported row names in `currency_or_unit`.
-     */
+    /** Uniform `currency_or_unit` for exported rows. */
     unit?: string;
-    /**
-     * The row field naming each row's own unit, for a table of metrics whose
-     * rows differ (`%`, a ratio, a count): each exported row names it in
-     * `currency_or_unit` in place of `unit`, blank when the field is empty.
-     */
+    /** Row field supplying per-row `currency_or_unit` (overrides `unit`). */
     rowUnitKey?: string;
-    /**
-     * The row field naming the symbol each row is of, for a table of several
-     * (a ranking): each exported row names it in `symbol_or_series`.
-     */
+    /** Row field supplying per-row `symbol_or_series`. */
     rowSymbolKey?: string;
-    /**
-     * The row field holding when each row's figures were observed (an ISO
-     * date or instant), for rows dated apart: each exported row names it in
-     * `as_of`, blank when the field is empty.
-     */
+    /** Row field supplying per-row `as_of`. */
     rowAsOfKey?: string;
-    /** The bar interval the rows are of (`1d`), which every exported row names in `interval`. */
+    /** Uniform `interval` for exported rows. */
     interval?: string;
-    /** The row field naming each row's own interval (a contract's funding interval, `8h`), for rows that differ: each exported row names it in `interval`. */
+    /** Row field supplying per-row `interval`. */
     rowIntervalKey?: string;
-    /**
-     * The row field naming who each row is cited to, for a table whose rows
-     * come from different publishers (each venue's contract): each exported
-     * row names it in `source`, in place of the closing lines' source that
-     * lists them all.
-     */
+    /** Row field supplying per-row `source` in exports (overrides report-level source). */
     rowSourceKey?: string;
     appendedColumns?: number;
-    /** The symbol every row is of, where the report's own is not (a section per name): each exported row names it in `symbol_or_series`. */
+    /** Uniform `symbol_or_series` when different from the report's primary symbol. */
     symbol?: string;
-    /** When every row was observed (an ISO date or instant), where it is not the report's newest: each exported row names it in `as_of`. */
+    /** Uniform `as_of` when different from the report's newest timestamp. */
     asOf?: string;
-    /**
-     * The free view holds this table back for Gloom Pro. Left empty, the text
-     * report leaves it out and says once, on its Pro line, what Pro adds, in
-     * place of a lock under each table; JSON keeps the section with `locked`.
-     */
+    /** Pro-gated section: omitted when empty in text reports (consolidated into one Pro line); JSON retains `locked`. */
     locked?: boolean;
     entries?: never;
     textEntries?: never;
@@ -726,21 +398,13 @@ export type HeadlessBundleSection =
     title: string;
     entries: HeadlessPaneEntry[];
     source?: string;
-    /**
-     * The lines the text report prints in place of `entries`, when the pane
-     * says in one line what the exported records keep apart (a range as
-     * `low to high`, a level with its distance from spot). CSV, NDJSON and
-     * JSON keep `entries`.
-     */
+    /** Condensed lines for text output while CSV/NDJSON/JSON keep full `entries`. */
     textEntries?: HeadlessPaneEntry[];
-    /** The symbol the figures are of, where the report's own is not: each exported line names it in `symbol_or_series`. */
+    /** Uniform `symbol_or_series` for exported lines. */
     symbol?: string;
-    /**
-     * When the figures were observed (an ISO date or instant), where it is not the report's newest: each exported line names it in `as_of`.
-     * Null leaves `as_of` blank, for figures with no date of their own to state.
-     */
+    /** Uniform `as_of` for exported lines; `null` leaves `as_of` blank. */
     asOf?: string | null;
-    /** In a report with `exportDated`: the period the figures cover, and when they were released (an ISO date or instant), which each exported line names in `period` and `released`. */
+    /** Section-level `period` and `released` for `exportDated` reports. */
     period?: string;
     released?: string;
     textTitle?: never;
@@ -758,10 +422,7 @@ export type HeadlessBundleSection =
 
 export interface HeadlessBundleResult extends HeadlessPaneResultBase {
   sections: HeadlessBundleSection[];
-  /**
-   * What the report says once when no section has a row, in place of each
-   * section's own `empty`: one reason covers them all (a ticker no source maps).
-   */
+  /** Unified empty message when no section has rows (replaces per-section `empty`). */
   empty?: string;
 }
 
@@ -806,25 +467,15 @@ export interface HeadlessSeries {
   valueIsClose?: boolean;
   /** The series' current value is not meaningful: the report prints N/M dated by the period, and why. */
   notMeaningful?: { reason: string; asOf: string };
-  /**
-   * The day the latest value is from, `YYYY-MM-DD`, when its point's own date
-   * does not say: a month still forming is dated by its 1st, its value by the
-   * quote it ends on (^NDX's November bar by Mon 9 Nov's close).
-   */
+  /** Observation date (`YYYY-MM-DD`) of the latest value when its point is dated by period start (e.g., partial monthly bar). */
   latestDate?: string;
-  /** The latest yield bar's move from the previous session's close. */
+  /** Latest yield bar's move from the previous session's close. */
   latestChangeBasisPoints?: number;
-  /**
-   * The whole series' latest observation and how many it has, kept when `--limit` or `--tail` cuts its points,
-   * so the text report's Latest and Points say the series, not the rows it prints. JSON does not carry it.
-   */
+  /** Full-series latest point and observation count preserved when `--limit`/`--tail` truncates text output (omitted in JSON). */
   textWhole?: { latest: HeadlessSeriesPoint | null; observations: number };
-  /** A formula of futures: its legs as charted (`RB=F`), which name the exported contract columns of its points' `legs`. */
+  /** Component legs for a futures formula (`RB=F`), naming exported contract columns for `legs`. */
   formulaLegs?: readonly string[];
-  /**
-   * A daily count's trailing averages to its latest day, which the text report
-   * prints beside the latest value: a single day of transits says little.
-   */
+  /** Trailing 7d/28d/YoY averages printed beside the latest value in text reports. */
   trailing?: HeadlessSeriesTrailing;
   points: HeadlessSeriesPoint[];
 }
@@ -869,132 +520,57 @@ export interface HeadlessPaneDefinition<Shape extends HeadlessPaneShape = Headle
   discovery?: {
     id?: string;
     aliases?: string[];
-    /**
-     * Words that are no function's code but ask for this function's data
-     * (IVOL, IV for implied volatility). They do not open it, since one word
-     * can mean several functions: `fn IVOL` answers with the functions it
-     * means and the commands that run them, and `catalog ivol` lists them first.
-     */
+    /** Informal terms (e.g., `IVOL`, `IV`) that suggest this function in `fn`/`catalog` without opening it directly. */
     suggestFor?: string[];
-    /**
-     * Words that name one case of the function, each with the argument it
-     * takes for it: CTM opens the VIX futures curve for `VX` and `vix
-     * futures`. `fn VX` runs `CTM VIX` and says so, and `catalog vx` lists
-     * the function first. A case can also preset options (`fn PDUFA` is
-     * `fn CATL --type pdufa`); an option typed after the word wins over it.
-     */
+    /** Shorthand words that directly invoke this function with preset argument/options (explicit flags override). */
     opens?: ReadonlyArray<{
       words: readonly string[];
       argument: string;
       options?: Readonly<Record<string, string>>;
-      /** A named view to show and prefer on an exact match; its words aren't loose search keywords. */
+      /** Named view preferred on exact match; words are not loose search keywords. */
       label?: string;
     }>;
     intents?: string[];
     dataRequirements?: string[];
     limitations?: string[];
-    /** Names an option's values match, listed by the catalog under each title: EQS's sectors and industries. */
+    /** Reference lists printed in the catalog (e.g., EQS sectors/industries). */
     reference?: HeadlessPaneReference[];
     screenshotReadiness?: "ready" | "partial" | "live-dom" | "unsupported";
   };
-  /**
-   * What a report returns, in a sentence, for readers that only ever see the
-   * function as a data source, such as Ask Gloom. The template's description
-   * says what opening the pane does and is used when this is absent.
-   */
+  /** One-sentence data description for non-UI consumers (e.g., Ask Gloom); defaults to template description. */
   description?: string;
-  /**
-   * False keeps the report out of Ask Gloom's tools: it reads text the user
-   * wrote for themselves (NOTE's quick notes), which reaches the assistant
-   * only when they paste it. `fn` and the exports still run it.
-   */
+  /** Excludes personal/private user-authored reports (e.g., notes) from Ask Gloom tools while keeping `fn`/exports. */
   askGloom?: false;
   argument: HeadlessPaneArgumentDef;
-  /**
-   * The data covers US listings only, named as a sentence starts ("Time and
-   * sales"). `fn` and `shot` answer a listing abroad with that and the
-   * company's US listing instead of loading, so a symbol another company uses
-   * in the US never shows that company's numbers.
-   */
+  /** Restricts data to US listings (e.g., "Time and sales"); non-US symbols receive a refusal pointing to their US listing. */
   usListingsOnly?: string;
-  /** Home venues where the function has its own local source. */
+  /** Additional non-US venues supported by local sources. */
   additionalListingVenues?: readonly string[];
-  /**
-   * The data covers US over-the-counter lines too (FINRA's short interest
-   * and weekly off-exchange volume, the SEC's fails to deliver, daily
-   * closes), so a listing abroad is offered its company's OTC line when it
-   * has no US exchange listing (Tencent's TCEHY for 0700.HK). Without it
-   * only exchange listings are offered, as options, trades and FINRA's
-   * daily short volume cover no OTC line.
-   */
+  /** When true with `usListingsOnly`, offers US OTC lines (e.g., TCEHY for 0700.HK) when no US exchange listing exists. */
   usListingsOtc?: boolean;
-  /**
-   * A sentence that answer adds for a listing abroad, after its US listing:
-   * where to read the nearest data the function has for it (time and sales
-   * points at GIP's 1-minute bars). `key` is the listing as read, RMS:ASX.
-   */
+  /** Optional fallback hint appended to `usListingsOnly` refusals for non-US listing `key`. */
   usListingsOnlyHint?(key: string): string;
-  /**
-   * The ticker argument also takes a FRED series as the catalog writes it
-   * (`FRED:T10Y2Y`), which reaches `load` as typed instead of being read as a
-   * listing: MDAY reads a spread's moves on release days.
-   */
+  /** Passes `FRED:<id>` arguments straight to `load` instead of resolving as a security listing. */
   fredSeriesArgument?: boolean;
-  /**
-   * The ticker argument takes a currency pair as its listing (EURUSD=X): a
-   * currency typed after a word the catalog matches to this function
-   * (`hp eur`) is suggested as its pair. Functions without it keep the word
-   * as typed.
-   */
+  /** Enables currency-pair resolution/suggestions (e.g., `EURUSD=X`). */
   currencyPairs?: boolean;
-  /**
-   * A typed symbol the function reads as another before it is resolved, with
-   * the note that says so: OPX and OVDV read a bare BTC or ETH as the coin
-   * (BTC-USD), whose options are the ones asked about, not the US fund that
-   * trades as BTC. Null reads the symbol as typed.
-   */
+  /** Rewrites a typed symbol before resolution with an explanatory note (e.g., bare BTC -> BTC-USD for crypto options). */
   symbolAlias?(typed: string): { symbol: string; note: string } | null;
-  /**
-   * A listing the function has no data for, answered before any request with
-   * what exists instead: OPX and OVDV answer a coin nothing lists options on
-   * (SOL-USD) with BTC and ETH options, and OVDV, VCA and HIVG an FX pair with
-   * the currency funds' options. `key` is the listing as read; `details` is
-   * the line after `message`, left out when the message says it all.
-   */
+  /** Refuses unsupported listings before fetching, returning an error message and optional suggestion `details`. */
   refuseSymbol?(key: string): { message: string; details?: string } | null;
-  /**
-   * The function reads each symbol's fate itself (VCA and HIVG refuse a
-   * moved one and keep its row in a list, with the new symbol), so `fn` does
-   * not read a ticker whose company moved (SQ) as its new symbol (XYZ) first,
-   * as it does for any other function that takes tickers.
-   */
+  /** Skips automatic moved-ticker rewriting in `fn` when the function handles moved symbols itself. */
   readsSymbolFate?: boolean;
-  /**
-   * `fn` exits 1 when the report has no name with data: no rows, or every row
-   * is one of `unavailableSymbols`. A list that gives data for some names
-   * exits 0 and names the others in its errors.
-   */
+  /** Exits 1 in `fn` when no rows or only unavailable symbols are returned (partial lists still exit 0). */
   failsWithoutData?: boolean;
   options: HeadlessPaneOptionDef[];
-  /**
-   * Widens the argument before the function runs, so its report, its capture
-   * and its pane all read the same symbols: RV's `--peers` adds a symbol's
-   * competitors. Null runs the argument as typed.
-   */
+  /** Expands arguments before load/shot/pane execution (e.g., `--peers` adds competitors); null runs as typed. */
   expandArgument?(
     args: HeadlessPaneLoadArgs,
     ctx: HeadlessPaneContext,
   ): Promise<HeadlessArgumentExpansion | null>;
   /**
-   * How `shot` opens the pane on a request, past the settings its options
-   * name: 13F opens the fund a name resolved to, on the tab its view names.
-   * `load` is the report's own load, for state that depends on what it found.
-   * `given` names the options typed, by key: `args` carries every option's
-   * default too, which the pane may open on differently (M&A of one company
-   * opens on every status, its report on pending), so state an option sets
-   * is written only when it was asked for.
-   * Throws when the pane cannot draw the request, which `shot` reports
-   * instead of capturing another view.
+   * Computes extra pane settings/pluginState for `shot` beyond declarative option wiring.
+   * Only apply option-derived state for keys in `given` (since `args` includes defaults); throw if the view cannot be drawn.
    */
   shotState?(
     args: HeadlessPaneLoadArgs,
@@ -1003,36 +579,20 @@ export interface HeadlessPaneDefinition<Shape extends HeadlessPaneShape = Headle
   ): HeadlessShotState | Promise<HeadlessShotState>;
   /** Device-only state the screenshot pane needs in its isolated persistence store. */
   shotDeviceState?: ReadonlyArray<{ pluginId: string; key: string }>;
-  /** What is true of every load: its source, and whether it is a feed. */
+  /** Default source/freshness metadata for all loads. */
   freshness?: HeadlessPaneFreshness;
-  /**
-   * A `--csv` export also closes with the report's warnings, as notes, for a
-   * report whose warnings say which rows it left out (a backtest's dropped
-   * sessions), so a saved file keeps what stderr said.
-   */
+  /** Appends report warnings as notes at the end of `--csv` exports. */
   exportWarnings?: boolean;
-  /**
-   * The rows are statistics dated by a period and a release, so `--csv` and
-   * `--ndjson` end every table with `period`, `released` and `retrieved` after
-   * the five fixed columns (a table's own columns of those names stand in for
-   * them), and `as_of` is the release, from the section's `rowAsOfKey` or `asOf`.
-   */
+  /** Appends `period`, `released`, and `retrieved` columns in `--csv`/`--ndjson` for period-dated statistics. */
   exportDated?: boolean;
   columns?: HeadlessPaneColumn[];
-  /**
-   * The report title. A report passes the loaded result, so a title can name
-   * what the load resolved (the view an `auto` query became, a fund's name).
-   */
+  /** Static or result-derived report title. */
   describe?: string | ((args: HeadlessPaneLoadArgs, result?: HeadlessPaneResult) => string);
   load(
     args: HeadlessPaneLoadArgs,
     ctx: HeadlessPaneContext,
   ): HeadlessPaneResultByShape[Shape] | Promise<HeadlessPaneResultByShape[Shape]>;
-  /**
-   * A smaller form of a loaded result for readers with a tight size budget,
-   * such as Ask Gloom: only what `args` asked for, without full-precision
-   * metadata. Reports, screenshots and panes always use the full result.
-   */
+  /** Trimmed result for size-bounded consumers (e.g., Ask Gloom); reports/screenshots/panes use full results. */
   compact?(
     result: HeadlessPaneResultByShape[Shape],
     args: HeadlessPaneLoadArgs,

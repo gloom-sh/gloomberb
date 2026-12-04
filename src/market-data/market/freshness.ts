@@ -99,114 +99,55 @@ const REGULAR_CLOSE_MINUTES: Record<string, number> = {
   NZX: 17 * 60, SSE: 15 * 60 + 30, SZSE: 15 * 60 + 30,
   // The Vienna MTF's ETPs and notes trade in continuous auctions to 17:30, with no closing auction.
   WBDM: 17 * 60 + 30,
+  // Local regular close including closing auction (rounded up so auction snapshots are not treated as final).
   BMV: 15 * 60 + 10, B3: 18 * 60 + 30, BYMA: 17 * 60 + 10, JSE: 17 * 60 + 15,
-  // Monday to Thursday: trading at last ends 17:30, after the closing auction.
-  // Not later: a complete 5-minute copy ends with its 17:09 bar, which must
-  // reach the close less the half hour a history copy may lag.
   TASE: 17 * 60 + 30,
-  // Continuous trading to 15:00, the closing auction to 15:10 and trading at
-  // last to 15:20. A complete 5-minute copy ends with its 14:55 bar.
   TADAWUL: 15 * 60 + 20,
-  // Continuous trading to 13:00, the closing auction to 13:10 and trading at
-  // last to 13:15. A complete 5-minute copy ends with its 13:05 or 13:10 bar.
   QE: 13 * 60 + 15,
-  // Bahrain Bourse trades continuously to 13:00, with no closing auction.
   BHB: 13 * 60,
-  // Continuous trading to 14:45, the closing auction to 14:55 and trading at
-  // the close to 15:00. A complete 5-minute copy ends with its 14:55 bar.
   DFM: 15 * 60,
-  // The Muscat Stock Exchange since 1 Jun 2026: continuous trading to 14:45,
-  // the closing auction to 14:55 and trade at last to 15:00. A complete
-  // 5-minute copy ends with its 14:55 bar.
   MSX: 15 * 60,
-  // Boursa Kuwait: continuous trading to 13:00, the closing auction to 13:10
-  // and trade at last to 13:15. Not later than the auction's end: a complete
-  // 5-minute copy ends with its 12:40 bar (the source still closes its
-  // period at 12:45), which must reach the close less the half hour a
-  // history copy may lag.
-  KUWAIT: 13 * 60 + 10,
-  // The Egyptian Exchange: continuous trading to 14:15, the closing auction
-  // to 14:25 and trading at the close to 14:30.
+  KUWAIT: 13 * 60 + 10, // Auction end (matches source 5m bar cutoff within history lag tolerance).
   EGX: 14 * 60 + 25,
-  // Borsa Istanbul: continuous trading to 18:00, then the closing auction and trading at the close to 18:10.
   BIST: 18 * 60 + 10,
-  // The Nigerian Exchange: continuous trading to 14:30, its close set from the session's trades.
   NGX: 14 * 60 + 30,
 };
-// How long before its calendar's close (REGULAR_CLOSE_MINUTES, rounded up and
-// running through any trading at the close, or the after-hours session the
-// calendar keeps) a venue's closing price is set: the end of its closing
-// auction, or of regular trading where the calendar runs on (TWSE's close is
-// 13:30, its calendar 14:30 for after-hours fixed-price trading). A venue not
-// listed sets its close at the calendar's. Rounded early, never late: a print
-// is only called the close from this time on (closingPriceTime).
+/** Minutes before `REGULAR_CLOSE_MINUTES` when the official close is set (end of closing auction or regular session). */
 const CLOSING_PRICE_LEAD_MINUTES: Record<string, number> = {
-  // The closing auctions: Xetra, Vienna, Euronext and London to 17:35 (16:35), SIX and Milan to 17:30 and 17:35,
-  // Nasdaq Stockholm and Helsinki to 17:30 and 18:30, Copenhagen to 17:00, Oslo to 16:25, Iceland to 15:35, Warsaw to 17:00.
   XETRA: 5, VIE: 5, EPA: 5, AMS: 5, BRU: 5, LIS: 5, LSE: 5, SWX: 10, BIT: 10,
   SFB: 10, HEL: 10, CPH: 10, OSL: 5, ICEX: 5, WSE: 10, PSE: 5,
-  // Hong Kong's auction ends at random from 16:08, Sydney's from 16:10, Singapore's at 17:06, Wellington's by 16:50.
   HKEX: 2, ASX: 5, SGX: 15, NZX: 10,
-  // Regular trading ends 13:30 in Taipei, 15:30 in Mumbai and Seoul and 15:00 in Shanghai and Shenzhen;
-  // the calendars run on through after-hours or closing-price sessions.
   TWSE: 60, TPEX: 60, NSE: 30, BSE: 30, KRX: 30, KOSDAQ: 30, SSE: 30, SZSE: 30,
-  // Mexico, Buenos Aires and Johannesburg close at 15:00, 17:00 and 17:00; B3's close is 17:00 or 18:00 with New
-  // York's clocks, and the earlier is taken.
   BMV: 10, BYMA: 10, JSE: 15, B3: 90,
-  // The Gulf and Tel Aviv: the closing auction's end, before trading at last.
   TASE: 6, TADAWUL: 10, QE: 5, DFM: 5, MSX: 5, BIST: 5,
 };
 
-/**
- * When a venue's closing price was set for the session its calendar closes at
- * `close` (latestRegularSessionClose's): the closing auction's end or the end
- * of regular trading, before any trading at the close or after-hours session
- * the calendar runs through (CLOSING_PRICE_LEAD_MINUTES).
- */
+/** Timestamp when `exchange` sets its closing price for the session ending at `close`. */
 export function closingPriceTime(exchange: string | undefined, close: number): number {
   return close - (CLOSING_PRICE_LEAD_MINUTES[canonicalExchange(exchange)] ?? 0) * 60_000;
 }
-// Venues whose week is not Monday to Friday, as their days off (0 is Sunday).
-// Tadawul, Qatar, Boursa Kuwait and the Egyptian Exchange trade Sunday to
-// Thursday. Dubai's DFM has traded Monday to Friday since 2022, like the
-// venues not listed here.
+/** Non-Mon-Fri weekend days (0 = Sun; Gulf/Egypt trade Sun-Thu; DFM switched to Mon-Fri in 2022). */
 const WEEKEND_DAYS: Record<string, readonly number[]> = {
   TADAWUL: [5, 6],
-  // Bahrain Bourse trades Sunday to Thursday.
   BHB: [5, 6],
   QE: [5, 6],
-  // The Muscat Stock Exchange trades Sunday to Thursday.
   MSX: [5, 6],
   KUWAIT: [5, 6],
   EGX: [5, 6],
 };
 const DEFAULT_WEEKEND_DAYS: readonly number[] = [0, 6];
-// History only: venues whose chart source files their bars on another week,
-// as its days off. The chart source still files DFM Sunday to Thursday, the
-// week Dubai traded until 2022, and has no Friday bars, so DFM history ends
-// with Thursday's session from Friday until Monday's opens.
+/** History-only weekend overrides where upstream chart bars still follow an older trading week (DFM omits Fridays). */
 const HISTORY_SOURCE_WEEKEND_DAYS: Record<string, readonly number[]> = {
   DFM: [5, 6],
 };
 
-/**
- * For history only, the days off of the sessions a venue's chart source has
- * bars for, where its week differs from the venue's: the days both weeks
- * trade (DFM Monday to Thursday, since Dubai does not trade the source's
- * Sundays). Undefined for every other venue. Quotes and the calendar keep the
- * venue's own week.
- */
+/** Combined non-trading weekdays for chart history when the chart source's week differs from the venue's. */
 export function historySourceWeekendDays(exchange: string | undefined): readonly number[] | undefined {
   const canonical = canonicalExchange(exchange);
   const source = HISTORY_SOURCE_WEEKEND_DAYS[canonical];
   return source && [...new Set([...(WEEKEND_DAYS[canonical] ?? DEFAULT_WEEKEND_DAYS), ...source])];
 }
-// Venues whose regular session ends earlier on one weekday every week, as
-// local minutes by weekday (0 is Sunday); the other days close as above. TASE
-// has traded Monday to Friday since January 2026, and on Fridays trading at
-// last ends 13:50 (closing auction 13:44 to 13:45). A complete 5-minute copy
-// ends with its 13:29 bar. Holidays and the shortened days around Sukkot and
-// Pesach are not weekly and are not listed.
+/** Recurring weekly early closes in local minutes by weekday (TASE closes 13:50 on Fridays since Jan 2026). */
 const WEEKDAY_CLOSE_MINUTES: Record<string, Partial<Record<number, number>>> = {
   TASE: { 5: 13 * 60 + 50 },
 };
@@ -333,23 +274,12 @@ export function isTradingWeekday(exchange: string, weekday: number, weekendDays?
   return !(weekendDays ?? WEEKEND_DAYS[exchange] ?? DEFAULT_WEEKEND_DAYS).includes(weekday);
 }
 
-/**
- * Whether the venue trades on its local `date` (YYYY-MM-DD): a day of its
- * trading week that is not a published closure. A venue without published
- * closures counts every day of its trading week; an unknown venue Monday to
- * Friday.
- */
+/** True when `date` (`YYYY-MM-DD`) is a local trading day for `exchange` (not weekend or published closure). */
 export function isVenueTradingDay(exchange: string | undefined, date: string): boolean {
   return isLocalTradingDay(canonicalExchange(exchange), date);
 }
 
-/**
- * The venue's session a local `date` belongs to: the date itself when the
- * venue trades on it (isVenueTradingDay), otherwise the latest trading day
- * before it, as a print stamped on a Saturday or a holiday follows the last
- * session and opens none of its own. Null for round-the-clock venues and when
- * no trading day falls within the lookback.
- */
+/** Returns `date` if `exchange` trades on it, else the latest prior trading day (null for 24/7 venues). */
 export function venueSessionOnOrBefore(exchange: string | undefined, date: string): string | null {
   const canonical = canonicalExchange(exchange);
   const day = isoLocalDateToUtcDay(date);
@@ -456,12 +386,7 @@ function findRegularSessionBoundary(
   return null;
 }
 
-/**
- * The latest regular session that closed at or before `time`: the published
- * calendar for US venues, otherwise the days of the venue's trading week less
- * published closures. A venue without a known close hour is taken to close at
- * local midnight. Null for round-the-clock and unknown venues.
- */
+/** Latest regular session closing at or before `time` (defaults to local midnight if close hour unknown). */
 export function latestRegularSessionClose(
   exchange: string | undefined,
   time: number,
@@ -471,11 +396,7 @@ export function latestRegularSessionClose(
   return found ? { date: found.date, close: found.timestamp, timeZone: found.timeZone } : null;
 }
 
-/**
- * When the venue's regular session on `date` (its local `YYYY-MM-DD`) closed,
- * a published early close included. Null when the venue had no session that
- * day or its hours are unknown.
- */
+/** Regular session close timestamp for `exchange` on local `date`, or null if closed/unknown. */
 export function regularSessionCloseOn(exchange: string | undefined, date: string): number | null {
   const timeZone = sessionCalendarTimeZone(exchange);
   if (!timeZone || isoLocalDateToUtcDay(date) == null) return null;
@@ -484,15 +405,9 @@ export function regularSessionCloseOn(exchange: string | undefined, date: string
   return close?.date === date ? close.close : null;
 }
 
-/** The US pre-market opens at 04:00 New York. */
 const US_PRE_MARKET_OPEN_MINUTES = 4 * 60;
 
-/**
- * When a US listing's late (after-hours) session on `date` (its New York
- * `YYYY-MM-DD`) ended: 17:00 after an early close where the listing's tape
- * documents it (usEquityLateClose), else 20:00 on a day the venue had a
- * regular session. Null for any other venue and on a day without a session.
- */
+/** US after-hours close on NY `date` (17:00 after documented early closes, else 20:00), or null if non-US/closed. */
 export function usLateSessionCloseOn(exchange: string | undefined, date: string): number | null {
   const venue = canonicalExchange(exchange);
   if (!isUsListingExchange(venue) || isoLocalDateToUtcDay(date) == null) return null;
@@ -501,24 +416,14 @@ export function usLateSessionCloseOn(exchange: string | undefined, date: string)
     : zonedWallClockToUtcMs("America/New_York", Number(date.slice(0, 4)), Number(date.slice(5, 7)), Number(date.slice(8, 10)), 20, 0, 0);
 }
 
-/**
- * When a US listing's pre-market opened on `date` (its New York
- * `YYYY-MM-DD`): 04:00 there. Null for any other venue, whose pre-market
- * hours are not known, and for a date that does not parse.
- */
+/** US pre-market open (04:00 NY) on `date`, or null for non-US venues. */
 export function preMarketOpenOn(exchange: string | undefined, date: string): number | null {
   if (!isUsListingExchange(canonicalExchange(exchange)) || isoLocalDateToUtcDay(date) == null) return null;
   return zonedWallClockToUtcMs("America/New_York", Number(date.slice(0, 4)), Number(date.slice(5, 7)), Number(date.slice(8, 10)),
     Math.floor(US_PRE_MARKET_OPEN_MINUTES / 60), US_PRE_MARKET_OPEN_MINUTES % 60, 0);
 }
 
-/**
- * The UTC minute of the day the venue's regular session closed, for the latest
- * session at or before `time` (20:00 UTC is 1200 while New York is on daylight
- * time). Null for round-the-clock venues and for venues whose close hour is
- * not listed, which `latestRegularSessionClose` would take to close at local
- * midnight.
- */
+/** UTC minute-of-day of the latest regular close at or before `time` (null if close hour is unlisted). */
 export function regularSessionCloseUtcMinute(exchange: string | undefined, time: number): number | null {
   const canonical = canonicalExchange(exchange);
   if (REGULAR_CLOSE_MINUTES[canonical] === undefined) return null;
@@ -526,12 +431,7 @@ export function regularSessionCloseUtcMinute(exchange: string | undefined, time:
   return close ? Math.floor(close.close / 60_000) % 1440 : null;
 }
 
-/**
- * The open of the regular session `time` falls in, or of the latest one
- * before it: the published calendar for US venues, otherwise the venue's
- * local open on a day of its trading week that is not a published closure.
- * Null for round-the-clock venues and venues without a known open hour.
- */
+/** Regular session open at or before `time`, or null if 24/7 or open hour unknown. */
 export function latestRegularSessionOpen(
   exchange: string | undefined,
   time: number,
@@ -540,13 +440,7 @@ export function latestRegularSessionOpen(
   return findRegularSessionBoundary(exchange, time, { boundary: "open", direction: -1, weekendDays })?.timestamp ?? null;
 }
 
-/**
- * The open of the first regular session after `time`, with its local date and
- * the venue's zone: the published calendar for US venues, otherwise the
- * venue's local open on the next day of its trading week that is not a
- * published closure. Null for round-the-clock venues and venues without a
- * known open hour.
- */
+/** Next regular session open strictly after `time`, or null if 24/7 or open hour unknown. */
 export function nextRegularSessionOpen(
   exchange: string | undefined,
   time: number,
@@ -555,10 +449,6 @@ export function nextRegularSessionOpen(
   return found ? { date: found.date, open: found.timestamp, timeZone: found.timeZone } : null;
 }
 
-/**
- * Whether `time` is inside a regular session: at or after its open and
- * before its close. Null for venues without known hours.
- */
 export function isRegularSessionTime(
   exchange: string | undefined,
   time: number,
@@ -566,19 +456,11 @@ export function isRegularSessionTime(
 ): boolean | null {
   const open = latestRegularSessionOpen(exchange, time, weekendDays);
   if (open === null) return null;
-  // Before this session's close, the latest close is still the one before it opened.
   const close = latestRegularSessionClose(exchange, time, weekendDays);
   return !close || close.close < open;
 }
 
-/**
- * True when the venue's full-day closures for the year of `date` are
- * published: US venues, JPX, NSE, BSE, SSE, SZSE, KRX, KOSDAQ, TWSE, TPEX,
- * HKEX, SGX, ASX and EGX. Elsewhere a local holiday reads as a trading day.
- * For the futures venues (CME, CBT, NYM, CMX, NYB) a closure is a weekday
- * with no trade date, and a day some of a venue's contracts settled and
- * others did not is unknown.
- */
+/** True when full-day holiday closures are published for `exchange` in the year of `date`. */
 export function hasPublishedSessionCalendar(exchange: string | undefined, date: string): boolean {
   const canonical = canonicalExchange(exchange);
   if (isPublishedFuturesVenue(canonical)) return hasPublishedFuturesCalendar(canonical, date);
@@ -591,19 +473,8 @@ export function hasPublishedSessionCalendar(exchange: string | undefined, date: 
 }
 
 /**
- * The venue's regular session before the one a move is dated to (`date`, its
- * local `YYYY-MM-DD`), from its published calendar, with the days of its
- * trading week it was closed in between (the Chung Yeung holiday HKEX took on
- * Mon 19 Oct 2026 lies between Fri 16 and Tue 20 Oct). A `date` that is no
- * session (a quote dated by when it was read, on a Saturday or a holiday) is
- * the latest session on or before it: Friday's move, read on Saturday, is
- * from Thursday's close. With `closedDayRollsForward`, a `date` the venue had
- * no session on is instead the next session's: CME Globex trades most US
- * holidays and books those trades on the next trade date, so a future's move
- * dated Memorial Day is Tuesday's, from Friday's settlement. Null for
- * round-the-clock and unknown venues, and when a day the walk passes is in a
- * year whose closures the venue has not published: a holiday there would
- * read as a session.
+ * Prior published regular session before `date` plus intervening closed trading weekdays.
+ * With `closedDayRollsForward` (e.g. CME holiday bookings), a closed `date` counts as the next session.
  */
 export function previousPublishedSession(
   exchange: string | undefined,
@@ -638,12 +509,7 @@ export function previousPublishedSession(
   return null;
 }
 
-/**
- * How far the delayed feed runs behind the venue's trades. Given the listing's
- * symbol, a future goes by its root's own venue where the quote names a CME
- * Group one: cotton (`CT=F`) trades on ICE Futures U.S. and is held twenty
- * minutes, though its quote says NYMEX.
- */
+/** Delayed feed lag for `exchange` (checks futures root venue when a CME quote overrides an ICE root). */
 export function delayedFeedLagMs(exchange: string | undefined, symbol?: string): number {
   const venue = canonicalExchange(exchange);
   if (FASTER_DELAYED_FEEDS.has(venue)) {
@@ -655,13 +521,7 @@ export function delayedFeedLagMs(exchange: string | undefined, symbol?: string):
 
 const CLOUD_PROVIDER_ID = "gloomberb-cloud";
 
-/**
- * The minutes a quote's own feed runs behind its venue: a delayed Gloom Cloud
- * quote by its venue's lag (`delayedFeedLagMs`: 20 for SGX, 15 for New York, 10 for CME Group's futures).
- * Null for a quote that states no lag of its own: a live one, another
- * source's, or a perpetual's, whose venue is read about once a minute rather
- * than held back. The quote's footer and its delayed mark both say this.
- */
+/** Delayed feed lag in minutes for delayed Gloom Cloud non-perpetual quotes; null otherwise. */
 export function quoteFeedDelayMinutes(
   quote: Pick<Quote, "dataSource" | "providerId" | "listingExchangeName" | "exchangeName"> & Partial<Pick<Quote, "symbol">>,
 ): number | null {
@@ -671,13 +531,7 @@ export function quoteFeedDelayMinutes(
   return Math.round(delayedFeedLagMs(exchange, quote.symbol) / 60_000);
 }
 
-/**
- * Whether a print is still the current price because the venue is paused at
- * midday: `now` falls in the break, or within the feed's lag plus five
- * minutes after it, and the print is the morning's last, no earlier than five
- * minutes before the break started. An earlier morning print means the feed
- * stopped before the break.
- */
+/** True when `timestampMs` is the last morning print while `exchange` is in (or just past) its midday break. */
 export function isMiddayBreakPrint(
   timestampMs: number,
   exchange: string | undefined,
@@ -691,13 +545,7 @@ export function isMiddayBreakPrint(
     && timestampMs >= pause.start - MIDDAY_BREAK_MARGIN_MS;
 }
 
-/**
- * The venue's midday break on the local day `now` falls in (HKEX pauses
- * 12:00 to 13:00), whatever the time of day: when it starts and when the
- * afternoon session opens. Null for a venue that trades through the day, on a
- * day outside its trading week, and on a half day that closes before the
- * afternoon session would open (HKEX's Christmas Eve).
- */
+/** Midday break window `[start, end]` on `exchange`'s local day at `now`, or null if continuous/closed/half-day. */
 export function middayBreakOn(exchange: string | undefined, now: number): { start: number; end: number } | null {
   const canonical = canonicalExchange(exchange);
   const pause = MIDDAY_BREAKS[canonical];
@@ -756,14 +604,7 @@ function usSessionExchange(exchange: string | undefined, timestampMs: number, no
   return Number.isFinite(new Date(now).getTime()) ? canonical : null;
 }
 
-/**
- * Before any pre-market trade, a US quote's last print is the previous
- * session's close, and that close is the current price (a source may also stamp a
- * pre-market quote with that regular-session time). The provider must have
- * observed this pre-market session and the print must be from the session
- * immediately before today, at or after its regular open. An earlier print that
- * day is that session's own pre-market, not a close.
- */
+/** True when a US `PRE` quote still carries the prior trading day's regular/post close (valid until first pre-market print). */
 export function isUsPriorSessionPremarketQuote(
   timestampMs: number,
   exchange: string | undefined,
@@ -781,16 +622,7 @@ export function isUsPriorSessionPremarketQuote(
   return localTradingDaysBetween(canonical, timestampDate, currentDate) === 1;
 }
 
-/**
- * After the regular close and before any after-hours trade, a US quote's last
- * print is today's regular session, and that close is the current price: a thin
- * listing may not trade again tonight, and for fifteen minutes after the close
- * the delayed feed still shows the session's last minutes. The source labels
- * the quote POST (or CLOSED) and has no after-hours price to show. The print
- * must be from today's New York trading day, from the regular open through the
- * regular close (the published early close included). An earlier day's print
- * or this morning's pre-market is not today's close.
- */
+/** True when a US `POST`/`CLOSED` quote during after-hours still carries today's regular-session print. */
 export function isUsRegularCloseQuoteInPostSession(
   timestampMs: number,
   exchange: string | undefined,
@@ -807,15 +639,7 @@ export function isUsRegularCloseQuoteInPostSession(
   return usSessionState(timestampMs, canonical) === "REGULAR";
 }
 
-/**
- * Whether a US print belongs to the extended-hours session the source labels,
- * or to the regular session it extends. POST, after today's regular close (a
- * published early close included) and before the late close: a print from today's
- * regular session or its after-hours. PRE, before today's open: a print from
- * the previous regular session or since, so its after-hours or this morning's
- * pre-market. An earlier print is not, and neither is any print on a day
- * without a session.
- */
+/** True when a US print belongs to the labeled `PRE`/`POST` extended session or the regular session it extends. */
 export function isUsExtendedHoursSessionPrint(
   timestampMs: number,
   exchange: string | undefined,
@@ -832,7 +656,6 @@ export function isUsExtendedHoursSessionPrint(
   if (marketState === "POST" ? !closedToday || session !== "POST" : closedToday || session !== "PRE") {
     return false;
   }
-  // The open of the session that closed last: today's after the close, the previous one before the open.
   const open = latestRegularSessionOpen(canonical, close.close);
   return open != null && timestampMs >= open;
 }
@@ -849,17 +672,7 @@ export function isTimestampStaleForExchangeSession(
   } catch { /* Intentional ignore: Invalid session dates are conservatively stale, never fresh. */ return true; }
 }
 
-/**
- * Once the late session of the latest US regular session has ended (POSTPOST
- * that day: 17:00 after an early close where the listing's tape documents it,
- * else 20:00; or any later day before the next session opens), a print from
- * that session's day before its regular open is its pre-market. The regular
- * and late sessions since are not in it, and no session has opened since to
- * carry it: an 08:00 print on Fri 27 Nov 2026 is no price for that day at 19:24,
- * at midnight or over the weekend. A print from that day's own regular or late
- * session is not one, nor is a print from the day before (the prior-session
- * rules below read those).
- */
+/** True when `timestampMs` is a pre-market print from a US trading day whose regular+late sessions have already ended. */
 function isUsPremarketPrintOfEndedSession(timestampMs: number, canonical: string, now: number): boolean {
   if (!isUsListingExchange(canonical)) return false;
   const minute = Math.floor(now / 60_000);

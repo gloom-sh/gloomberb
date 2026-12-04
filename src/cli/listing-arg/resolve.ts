@@ -68,21 +68,7 @@ async function quoteListings(
   })));
 }
 
-/**
- * The quote for a bare symbol no source quoted. The data service reads a
- * symbol with no US listing on its home listing abroad (`bareListingNote`),
- * so this is left for one it reads on none, and for a home listing with no
- * quote. Search knows where the symbol trades: each listing is asked again by
- * its own key (SXR8:XETRA), as a named one is. The listing the symbol resolved
- * to goes first, then the others together, and the first in search order with a
- * quote is the answer. When none has one, the `otherListingsMessage` failure.
- * A code several companies list (2222) is never answered from one of them: it is
- * that failure, asking which. Null when the symbol named its exchange (a named
- * venue never switches) or search knows no listing of it. It searches, so ask
- * only after a request failed. A search that fails twice for a reason that
- * says nothing of the symbol (a busy moment, the request limit) is thrown,
- * never read as a symbol no venue lists.
- */
+/** Quotes a bare unquoted symbol across its search venues (home first, then peers), or returns a disambiguation miss. */
 export async function quoteBareListing(
   listing: CliListing,
   deps: ListingDeps,
@@ -125,23 +111,11 @@ export async function quoteBareListing(
   };
 }
 
-/**
- * A bare symbol read as `quote` reads it, for a command that draws its data
- * without asking for a quote (a chart's series): its own quote answers it, a
- * symbol no source quotes is read on the first of its listings that has one
- * (`quoteBareListing`), and a code several companies list (BDI is Black
- * Diamond Group in Toronto and B. D. Industries in Pune) fails asking which,
- * with `quote`'s message and each listing's retry. A symbol whose quote says
- * it is not a ticker and that no listing carries is `NotATicker`, with the
- * error the quote failed with, so the command can say so without asking for
- * its data. Null when nothing better than the symbol itself is known, so the
- * command's own request speaks.
- */
+/** Resolves and quotes a bare symbol using `quote`'s fallback/disambiguation rules, returning `NotATicker` on clean miss. */
 export async function readBareListing(
   symbol: string,
   deps: ListingDeps,
   request: ListingDataRequest,
-  /** `successor`: also say what became of the company that had the symbol, looked up beside its quote. */
   { refresh = false, successor = false }: { refresh?: boolean; successor?: boolean } = {},
 ): Promise<ReadListing | NotATicker | null> {
   // Read on its listings below, beside its own quote, as `quote` reads it.
@@ -173,13 +147,7 @@ export async function readBareListing(
   return !other && notATickerSymbol(message) ? { notATicker: answer.error as Error } : null;
 }
 
-/**
- * The saved row a command that changes a list names, and the listing it was
- * found as: one of `savedListingCandidates`, with no request when one is
- * saved (a broker's GARAN.IS while GARAN:BIST has no row), else the typed
- * listing as `requireListingArg` checks it, which fails the command when it
- * is no listing. The row is null when that listing has none.
- */
+/** Looks up an already-saved ticker row for `raw` without network calls, falling back to `requireListingArg`. */
 export async function requireSavedListing(
   raw: string,
   exchangeOption: string | null | undefined,
@@ -219,29 +187,14 @@ export async function resolveCliListing(
     ownExchangeWins?: boolean;
     /** Resolve only the requested security for a current holdings import, not a name or successor. */
     currentSnapshot?: boolean;
-    /**
-     * Read a venue suffix (RY.TO) as the listing its quote names (RY:TSX).
-     * Only pane functions ask for it (`applyListingArgument`, which `fn` and
-     * `shot` run through), as their data is read by venue.
-     */
+    /** Resolve vendor venue suffixes (`RY.TO` -> `RY:TSX`) via quote lookup (used by pane functions). */
     venueSuffix?: boolean;
-    /** Read a venue suffix as the venue it names, with no request (`parseListingArg`). */
+    /** Resolve vendor venue suffixes locally without network lookups. */
     listingSuffix?: boolean;
-    /**
-     * Read a word no source quotes as the company it names (`readBareCompanyName`). On by default;
-     * `quote` reads names after its own quote request, and turns it off.
-     */
+    /** Resolve unquoted bare words as company names (disabled by `quote`, which runs name fallback after quoting). */
     companyWord?: boolean;
-    /**
-     * The command a word read as a company's name would have run, which a word naming a currency is pointed back
-     * at with its pair (`history yen`: `gloom history USDJPY=X`). `quote` when not given.
-     */
     command?: string;
-    /**
-     * Read a bare symbol no source quotes on the listing `quote` reads it on (`readBareListingAbroad`): O8A
-     * is O8A:FWB2. On by default; `quote` reads it after its own quote request, and turns it off, as does a
-     * lookup that searches for the listing itself (`resolveCliTicker`).
-     */
+    /** Resolve unquoted bare codes on foreign venues via search (disabled when caller handles it after quoting). */
     listingAbroad?: boolean;
     /** Keep the venue of a bare listing already quoted or saved abroad for venue-specific coverage checks. */
     qualifyBareAbroad?: boolean;
@@ -395,18 +348,9 @@ export async function resolveCliListing(
   return abroad ?? live ?? resolved;
 }
 
-/**
- * A bare code whose own quote is a listing that stopped trading, read on the
- * company's home line that still trades under it, as the command bar leads
- * with it and `resolveTickerSearch` reads it: SOL, whose NYSE line (Emeren
- * Group) last traded on 12 Dec 2025, is SOL:ASX (Washington H. Soul
- * Pattinson), saying so. Null for a code whose quote trades, one with no such
- * line (HFC, which became DINO, stays its old listing for its successor's
- * note), and when search cannot say.
- */
+/** Redirects a bare symbol whose primary quote delisted to another active home listing sharing that ticker. */
 export async function readPastStoppedListing(
   listing: CliListing,
-  /** The bare code's own quote, already asked for. */
   quote: Pick<Quote, "name" | "listingExchangeName" | "exchangeName" | "delisting"> | null | undefined,
   deps: ListingDeps,
 ): Promise<CliListing | null> {
@@ -419,7 +363,6 @@ export async function readPastStoppedListing(
   if (!exchange || exchange === stopped) return null;
   const key = `${listing.symbol}:${exchange}`;
   const read: ListingArg = { symbol: listing.symbol, exchange, key };
-  // "Emeren Group Ltd American Depositary Shares, each representing 10 shares" is Emeren Group's line.
   const company = quote.name?.replace(/\s+(?:American\s+)?Depositary\b.*$/i, "").trim() ?? "";
   const name = company ? shortCompanyName(company) : "";
   const was = `${stopped ? `${listing.symbol}:${stopped}` : listing.symbol}${name ? ` (${name})` : ""}`;
@@ -433,31 +376,16 @@ export async function readPastStoppedListing(
   };
 }
 
-/** Whether a listing is a bare code, none saved, the shipped listings do not know as a US stock: only such a code is read past a stopped line. */
 function mayReadPastStopped(listing: Pick<CliListing, "symbol" | "exchange" | "saved">, deps: Pick<ListingDeps, "dataProvider">): boolean {
   return !listing.exchange && !listing.saved && BARE_LISTING_CODE.test(listing.symbol) && !deps.dataProvider.knownUsStock?.(listing.symbol);
 }
 
-/** A listing's code typed bare: letters and digits alone (O8A, 2222, SXR8), with no venue, suffix, pair or index mark. */
 const BARE_LISTING_CODE = /^[A-Z0-9]{1,10}$/;
 
-/**
- * A bare code no source quotes, read on the listing `quote` reads it on, so
- * every command asks that listing for its data and names it: O8A, which
- * Pelican Aqua lists in Frankfurt alone, is O8A:FWB2, saying "O8A -> FWB2",
- * where the data service answers "Not a ticker" for the bare code. As in
- * `quote`, a word the service marks as a company's name is that company
- * first (`serviceNamedCompany`). Null, so the symbol stays as typed, for a
- * code with a quote of its own, whatever venue the service reads it on (AAPL;
- * SXR8, which it reads on Xetra), for one the shipped listings know as a US
- * stock, which costs no request, for a code several companies list (2222),
- * which a command asks about once its own request fails, and when the quote
- * or the search cannot answer.
- */
+/** Resolves an unquoted bare code to a service-marked company or a foreign exchange listing via `quoteBareListing`. */
 async function readBareListingAbroad(listing: CliListing, deps: ListingDeps, ownQuote: BareQuote): Promise<CliListing | null> {
   if (!BARE_LISTING_CODE.test(listing.symbol) || deps.dataProvider.knownUsStock?.(listing.symbol)) return null;
   const own = await ownQuote(listing.symbol);
-  // Only a source's answer that nothing lists the code: one that failed (a timeout, a refusal) says nothing of it.
   if (own.quote || !isNoSourceAnswer(own.error)) return null;
   try {
     const named = listing.typed ? await serviceNamedCompany(listing.typed, deps) : null;
@@ -470,19 +398,7 @@ async function readBareListingAbroad(listing: CliListing, deps: ListingDeps, own
   }
 }
 
-/**
- * How a symbol and a market code read when the words are also a company's name
- * before its legal form, SE being both SIX Swiss's code and a European
- * company's form: "ZURN SE" is Zurich Insurance on SIX as a code and Zurn
- * Elkay Water Solutions as a name, "NOVN SE" Novartis and Novan, "SAP SE" SAP
- * either way. Two companies: the code names one listing on one venue, as a
- * desk typing a terminal's codes means it, so it wins, and the note names the
- * company the words would be ("Read "ZURN SE" as ZURN:SWX (Zurich Insurance
- * Group AG), not ZWS:NYSE (Zurn Elkay ...)"). One company, by the service's
- * company ids or by name: null, so the name reads the company's home listing
- * (SAP on Xetra, not its SIX line). Null too when the code's venue lists
- * nothing under the symbol.
- */
+/** Prefers an explicit terminal code (`ZURN SE` -> `ZURN:SWX`) when a legal-form suffix matches a different company by name. */
 async function codeOverCompanyName(code: TerminalListingCode, found: CompanyNameListing, deps: ListingDeps): Promise<string | null> {
   if (!code.exchange) return null;
   const venues = await listingVenues(code.symbol, deps).catch(logFailure("cli.listing-arg", "Read a market code's listing failed", [] as ListingVenue[]));
@@ -497,27 +413,11 @@ async function codeOverCompanyName(code: TerminalListingCode, found: CompanyName
   return `${terminalCodeReadAs(code).replace(/\.$/, "")} (${line.name.trim()}), not ${key} (${company.name.trim()}).`;
 }
 
-/** A US share class typed with a space for its mark: `BRK B`, `brk b`. */
 const SPACED_SHARE_CLASS = /^([A-Za-z]{1,5})\s+([A-Za-z])$/;
-
-/** A US share class typed with no mark at all, in capitals: `BRKB`, `BFB`. */
 const JOINED_SHARE_CLASS = /^([A-Z]{2,5})([A-Z])$/;
-
-/** Lines of the joined code abroad a read names. */
 const SHARE_CLASS_OTHER_LINES = 3;
 
-/**
- * A US share class typed without its mark, read as that class's listing:
- * `BRK B` and `BRKB` are BRK.B, the row saved for it first, then the US line
- * search lists for it (a listing exchange before IEX), as `search` ranks it.
- * The answer says so and names the joined code's lines abroad ("Read "BRKB"
- * as BRK.B (Berkshire Hathaway Inc.); also BRKB:BMV, BRKB:WSE."). The
- * spaced form reads so wherever the class trades. The joined form is a code
- * of its own first: one saved under it, one a US venue lists, or one abroad
- * of another company (HEIA is Heineken, not HEI.A) stays as typed, and
- * without `unsaved` only a saved class reads it, so a plain ticker costs no
- * search. Null for anything else, and when no US line of the class is found.
- */
+/** Resolves spaced/joined US share-class inputs (`BRK B`, `BRKB` -> `BRK.B`) without shadowing distinct tickers. */
 export async function readShareClassCode(
   typed: string,
   deps: ListingDeps,
@@ -563,12 +463,7 @@ async function usShareClassLine(dotted: string, deps: ListingDeps): Promise<{ sy
   return venue ? { symbol: dotted, exchange: venue.exchange, name: venue.name } : null;
 }
 
-/**
- * A two-letter symbol written with London's trailing dot (`BP.`, `RR.`) as its
- * London line, said as "Read BP. as BP:LSE.", where search lists it on LSE or
- * its quote there says it trades. Elsewhere the dot was a slip after the
- * ticker, dropped as a stray edge is (`GE.` is GE).
- */
+/** Resolves London trailing-dot tickers (`BP.` -> `BP:LSE`) when LSE lists them, else strips the dot. */
 async function londonDottedListing(dotted: NearMissListing, deps: ListingDeps): Promise<ListingArg> {
   const london = { symbol: dotted.symbol, exchange: "LSE" };
   const venues = await listingVenues(dotted.symbol, deps).catch(logFailure("cli.listing-arg", "Read listing venues failed", []));
@@ -578,18 +473,11 @@ async function londonDottedListing(dotted: NearMissListing, deps: ListingDeps): 
   return { ...parseListingArg(key), readAs: `Read ${dotted.typed} as ${key}.` };
 }
 
-/**
- * Fails a line written as a Bloomberg code whose market code no venue answers
- * to (`AAPL GP`), suggesting the code of the symbol's own listing (`AAPL
- * US`), where else it trades, and, when the words could be two symbols, how
- * to write them as two. A real market no source quotes (`SM PM`) says so.
- * Run once no company's name was found in the words. Returns for anything else.
- */
+/** Rejects unrecognized Bloomberg market codes (`AAPL GP`) with valid venue suggestions or comma-list hint. */
 async function refuseUnknownMarketCode(typed: string, deps: ListingDeps): Promise<void> {
   const unknown = unknownBloombergMarket(typed);
   if (!unknown) return;
   const twoSymbols = unknown.keyed ? null : `For two symbols, separate them with a comma: ${unknown.symbol}, ${unknown.market}.`;
-  // A real market no source quotes (PM): the symbol's listings elsewhere are as likely another company's (SM US is SM Energy).
   if (unknown.unquoted) throw new ListingArgError(`${unknown.market} is the ${unknown.unquoted}, which has no quotes here.`, twoSymbols ?? undefined);
   const venues = await listingVenues(unknown.symbol, deps).catch(logFailure("cli.listing-arg", "Read listing venues failed", []));
   const codes = [...new Set(venues.flatMap((venue) => bloombergCodeOf(unknown.symbol, venue.exchange) ?? []))];
@@ -598,37 +486,25 @@ async function refuseUnknownMarketCode(typed: string, deps: ListingDeps): Promis
   throw new ListingArgError(`${unknown.market} is not a market code; did you mean ${codes[0] ?? unknown.symbol}?`, details || undefined);
 }
 
-/**
- * A code's venue where the exchange table has no entry for it (`BBCA IJ` is
- * JAKARTA) or Bloomberg's ticker is not the venue's code (`MAY MK`, Bursa's
- * 1155): "MAY does not trade on BURSAMY", with where it does and what to
- * type instead, rather than an unknown exchange. Returns for a venue the table
- * knows, which the listing's own request checks, and when search lists the
- * symbol there or cannot say.
- */
+/** Validates search-only or numeric-code Bloomberg venues (`BBCA IJ`, `MAY MK`) and suggests local codes when mismatched. */
 async function checkTerminalCodeVenue(listing: ListingArg, market: string, deps: ListingDeps): Promise<void> {
   const hint = bloombergMarketHint(market);
   if (!hint && !isSearchOnlyVenue(listing.exchange)) return;
-  // Only what search answers refuses the code: a busy or unreachable search leaves the listing's own request to speak.
   const venues = await listingVenues(listing.symbol, deps, { failTransient: true })
     .catch(logFailure("cli.listing-arg", "Read listing venues failed", null));
   if (!venues) return;
   const there = venues.filter((venue) => venue.exchange === listing.exchange);
   const own = (venue: ListingVenue) => !venue.symbol || venue.symbol.toUpperCase() === listing.symbol.toUpperCase();
   if (there.some(own) || (there.length > 0 && !hint)) return;
-  // Where the codes differ, Bloomberg's ticker can name the company search lists there under the venue's code
-  // (ARAMCO AB is Saudi Aramco, 2222 on Tadawul): say which one to type.
   const listed = there.find((venue) => !own(venue));
   const line = !hint ? null : listed ? { symbol: listed.symbol!, name: listed.name.trim() } : await venueLineNamed(listing, deps);
   if (line) {
     throw new ListingArgError(`${listing.symbol} is not a ${listing.exchange} code; did you mean ${line.symbol} ${market}${line.name ? ` (${line.name})` : ""}?`, hint!);
   }
-  // Search lists the symbol nowhere: the request's own answer says what it finds, as it did before codes were checked.
   if (venues.length === 0) return;
   throw new ListingArgError(await notTradedText(listing, venues, deps), hint ?? undefined);
 }
 
-/** The one line search lists on the listing's venue for its symbol read as a name (ARAMCO: 2222 on TADAWUL); null for none or several. */
 async function venueLineNamed(listing: ListingArg, deps: ListingDeps): Promise<{ symbol: string; name: string } | null> {
   const found = await deps.dataProvider.search(listing.symbol).catch(logFailure("cli.listing-arg", "Search a code's company failed", []));
   const lines = found.filter((result) => canonicalExchange(result.exchange || result.primaryExchange) === listing.exchange);
@@ -636,15 +512,7 @@ async function venueLineNamed(listing: ListingArg, deps: ListingDeps): Promise<{
   return symbols.length === 1 && symbols[0] !== listing.symbol.toUpperCase() ? { symbol: symbols[0]!, name: lines[0]!.name.trim() } : null;
 }
 
-/**
- * A bare index root (NDX, VIX) no security trades as, read as its index: the
- * listing the service marks for the word (^NDX:NIM), else the ^ symbol, with
- * the line that says so ("Read "NDX" as ^NDX:NIM (NASDAQ-100)."). A source
- * can still serve old bars for the bare code (a stopped Frankfurt line's),
- * which no command means. A code a security trades as (MOVE, Corvex) or a
- * row saved under it stays as typed, as does one whose quote failed another
- * way (the network). Null for any other symbol.
- */
+/** Resolves an unquoted bare index root (`NDX`, `VIX`) to its `^` index when no security trades under that bare ticker. */
 async function readBareIndexRoot(parsed: ListingArg, typed: string, deps: ListingDeps, ownQuote: BareQuote): Promise<ListingArg | null> {
   const root = indexRootFor(parsed.symbol);
   const word = typed.trim();

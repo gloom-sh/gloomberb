@@ -7,17 +7,12 @@ export type SessionConfidence = "explicit" | "derived" | "unknown";
 export type QuoteDataSource = "live" | "delayed" | "snapshot";
 export type QuoteDelivery = "stream" | "poll";
 
-/**
- * The regular sessions an index quote carries, dated by its source: the
- * calendar its publisher's name does not give (SNP, DJI, NASDAQ GIDS). Times
- * are ms.
- */
+/** Exchange regular sessions for an index quote (epoch ms). */
 export interface QuoteIndexSession {
-  /** The zone the sessions' dates are read in. */
   timeZone: string;
-  /** The regular session the quote's day follows: today's, or the next one while it has not opened. */
+  /** Active or next upcoming regular session. */
   current: { start: number; end: number };
-  /** The latest regular sessions, oldest first. */
+  /** Recent regular sessions, oldest first. */
   regular: Array<{ start: number; end: number }>;
 }
 
@@ -36,29 +31,16 @@ export interface QuoteProvenance {
   rejectedPriceProviders?: string[];
 }
 
-/**
- * A US listing that no longer trades, as Gloom Cloud states it: TWTR, last
- * traded 2022-10-27. Its daily history ends on that session; the last trade
- * date is not the effective delisting date. Dates are New York trading dates.
- */
+/** Inactive/delisted US security record (New York trading dates `YYYY-MM-DD`). */
 export interface ListingDelisting {
-  /** "delisted": the exchange's removal of the listing is on record; "inactive": only its last trade is known. */
   status: "delisted" | "inactive";
-  /** The last session with a trade (YYYY-MM-DD). */
   lastTradeDate: string;
-  /** The first session served (YYYY-MM-DD). */
   historyStart: string;
 }
 
-/**
- * A listing its exchange withdrew, as its company announced it: Hang Seng
- * Bank's 0011 left HKEX on 2026-01-27, privatised by HSBC. No source prices
- * it any more, so only this is known.
- */
+/** Exchange withdrawal/privatization notice when no source prices the listing anymore. */
 export interface ListingWithdrawal {
-  /** The day the listing went (YYYY-MM-DD); null when the notice does not say. */
   on: string | null;
-  /** Why, in words: "Privatised by The Hongkong and Shanghai Banking Corporation Limited". */
   reason: string | null;
 }
 
@@ -80,65 +62,37 @@ export interface QuoteMetadata {
   fieldSources?: Partial<Record<"currency" | "instrumentType", QuoteMetadataSource>>;
 }
 
-/**
- * What a record's share counts count: depositary receipts or the ordinary
- * shares behind them. Gloom Cloud states it only when it established it.
- */
+/** Share count basis when established by Gloom Cloud. */
 export type ShareBasis = "depositary_receipt" | "ordinary";
 
-/**
- * A depositary receipt and the listings of the ordinary shares it represents,
- * as Gloom Cloud serves it on both sides' records: GGAL with ratio 10 and
- * GGAL.BA, on GGAL's quote and on GGAL.BA's alike.
- */
+/** Link between a US depositary receipt (`receipt`) and its underlying ordinary listings (`ordinary`, home line first) at `ratio` ordinary shares per receipt. */
 export interface DepositaryPair {
-  /** The receipt's US symbol. */
   receipt: string;
-  /** Ordinary shares one receipt represents. */
   ratio: number;
-  /** Listings of the ordinary shares (GGAL.BA), the home line first. */
   ordinary: string[];
 }
 
-/**
- * A Buenos Aires CEDEAR's ratio from BYMA's published list, as Gloom Cloud
- * serves it: 20 AAPL:BYMA are 1 Apple share. Its market cap is the company's,
- * in the currency of the listing it stands for.
- */
+/** BYMA CEDEAR conversion ratio (`receipts` CEDEARs = `shares` of `underlying`). */
 export interface CedearRatio {
-  /** The CEDEAR's listing: AAPL:BYMA. */
   listing: string;
-  /** CEDEARs that make `shares` of the company's shares: 20 for Apple. */
   receipts: number;
-  /** The company's shares `receipts` CEDEARs stand for: 1 for Apple, 8 for BABA's 9 (one receipt of 8 shares). */
   shares: number;
-  /** The company as the list names it: "Apple Inc.". */
   company: string;
-  /** The listing it stands for, as a ticker: AAPL, VALE3.SA. */
   underlying: string;
-  /** The date of BYMA's list. */
   listedAt: string;
 }
 
-/** How a depositary receipt relates to the ordinary shares, as Gloom Cloud states it. */
 interface DepositaryReceiptFacts {
-  /** Whether the listing is a depositary receipt; absent when unknown. */
   isDepositaryReceipt?: boolean;
-  /** Ordinary shares per receipt, on a receipt's own records. */
   adrRatio?: number;
-  /** The receipt and its home lines, on the receipt's records and each home line's. */
   depositaryPair?: DepositaryPair;
-  /** A Buenos Aires CEDEAR's ratio, on its records. */
   cedearRatio?: CedearRatio;
 }
 
-/** A split in a quote's own session (Quote.sessionSplit). */
+/** Same-session split adjustment applied to `Quote.previousClose`. */
 export interface QuoteSessionSplit {
-  /** The first session on the new basis, YYYY-MM-DD. */
   exDate: string;
-  /** What a price from before the split is multiplied by. */
   priceFactor: number;
-  /** The previous close the source stated, on the old basis. */
   sourcePreviousClose: number;
 }
 
@@ -158,43 +112,16 @@ export interface Quote extends DepositaryReceiptFacts {
   providerPriceDivisor?: number;
   change: number;
   changePercent: number;
-  /**
-   * What change and changePercent measure from when it is not previousClose,
-   * as Gloom Cloud says of a coin whose previous close it cannot date to the
-   * last two days: the last 24 hours ("24h", previousClose absent), or
-   * nothing ("none", no move). A live US quote with no previous close also
-   * has no move.
-   */
+  /** Non-previousClose change baseline: `"24h"` (rolling crypto) or `"none"` (no valid reference). */
   changeBasis?: "24h" | "none";
   previousClose?: number;
-  /**
-   * A split took effect in the quote's session, so the source's previous close
-   * was on the old share basis: previousClose is the close before it on the
-   * price's basis, the source's `sourcePreviousClose` times `priceFactor`
-   * (1/3 for a 3-for-1 split, 10 for a 1-for-10 reverse one), and change is
-   * measured from it. Gloom Cloud sets it; absent on any other quote.
-   */
+  /** Present when a same-session split adjusted `previousClose` by `priceFactor` onto the current share basis. */
   sessionSplit?: QuoteSessionSplit;
-  /**
-   * Exchange-local date of previousClose. The app's quote router reads it
-   * from the listing's own daily closes where the venue's calendar cannot
-   * date the close (PreviousCloseDates); a source may set it too.
-   */
+  /** Exchange-local date of `previousClose`, resolved from daily closes when calendar dating is unavailable. */
   previousCloseDate?: string;
-  /**
-   * A thin listing that did not trade in the session its venue's calendar
-   * puts before the move's, and whose daily closes do not say which day its
-   * previousClose is from (PreviousCloseDates): its move names no day.
-   */
+  /** True for thin listings whose `previousClose` session date cannot be established (`PreviousCloseDates`). */
   previousCloseUndated?: boolean;
-  /**
-   * A listing that did not trade in the session its price is from: the price
-   * and previous close are the venue's nominal prices (an HKEX counter's
-   * USD line, untraded for days), dated by its daily bars
-   * (PreviousCloseDates). `session` is the venue date whose nominal price it
-   * is; `lastTraded` the latest day its bars show a trade, null when they
-   * reach back to none. `lastUpdated` stays the last print.
-   */
+  /** Nominal venue price for an untraded session (`session` date and latest traded bar date `lastTraded`, while `lastUpdated` stays last print). */
   nominalPrice?: { session: string; lastTraded: string | null };
   /** Official close of a completed regular session, in this quote's currency. */
   regularClose?: number;
@@ -211,66 +138,38 @@ export interface Quote extends DepositaryReceiptFacts {
   dayRangeSessionDate?: string | null;
   high52w?: number;
   low52w?: number;
-  /**
-   * The 52-week range is the high and low of the stored daily bars over 52
-   * weeks, the source's own having been unusable (an index's that only
-   * repeated the day's range, or reached zero): said beside it.
-   */
+  /** Set when 52-week range fell back to stored daily bars because the provider range was unusable. */
   yearRangeBasis?: "daily-bars";
-  /**
-   * What a coin's day range and volume measure, as the service says: the
-   * composite's across exchanges, or one exchange's own day (a real-time
-   * crypto feed's). Said beside each, so a source switch is never silent.
-   */
+  /** Crypto day-range/volume scope: multi-exchange `"composite"` or single `"exchange"`. */
   statsBasis?: "composite" | "exchange";
-  /** The composite's day range was widened to take in `priceVenue`'s price, which fell outside it. */
+  /** True when the composite day range was widened to include `priceVenue`'s price. */
   rangeWidened?: boolean;
-  /**
-   * No live quote: the price is the close of the latest stored daily bar of
-   * `session` (an exchange-local date), said beside the price.
-   */
+  /** Fallback price from the latest stored daily bar (`session` exchange-local date) when no live quote exists. */
   dailyClose?: { session: string };
   marketCap?: number;
   volume?: number;
   name?: string;
-  lastUpdated: number; // timestamp ms
-  receivedAt?: number; // local receipt timestamp ms for streamed/display freshness
-  /**
-   * When Gloom fetched this quote from its source (epoch ms): Gloom Cloud's
-   * own fetch time for a copy it kept, a stale one included, else when this
-   * app read it. A quote served from a saved copy keeps the time that copy
-   * was fetched, so a cached quote can be told from a feed that stopped:
-   * `lastTradeTime` behind with `retrievedAt` recent is the feed,
-   * `retrievedAt` old is the copy.
-   */
+  lastUpdated: number;
+  receivedAt?: number;
+  /** Upstream fetch epoch ms (preserved on cached copies so stale cache can be distinguished from a stalled feed). */
   retrievedAt?: number;
   delivery?: QuoteDelivery;
   stale?: boolean;
-  /**
-   * The price is the close of this intraday bar of a currency pair's, not a
-   * print: Gloom Cloud took the bar because the pair's print had stopped
-   * behind it. lastUpdated is the bar's end.
-   */
+  /** FX fallback bar used when spot prints stalled; `lastUpdated` is bar end. */
   intradayBar?: QuoteIntradayBar;
-  /** Why a stale currency pair's price stands, in Gloom Cloud's words: its bars have nothing newer, or could not be read in time. */
+  /** Reason a stale FX quote stands. */
   staleReason?: string;
-  /** The listing no longer trades: the price is its last trade (ListingDelisting). */
   delisting?: ListingDelisting;
   exchangeName?: string;
   fullExchangeName?: string;
   listingExchangeName?: string;
   listingExchangeFullName?: string;
-  /**
-   * The board whose line priced the quote, when Gloom Cloud read another one
-   * than the listing asked for: a KOSDAQ code saved as 247540:KRX is quoted
-   * from KOSDAQ and still named KRX in the listing fields (quoteTradingExchange).
-   */
+  /** Actual pricing venue when different from the requested listing venue (e.g., KOSDAQ quoted for a KRX code). */
   tradingExchangeName?: string;
   routingExchangeName?: string;
   routingExchangeFullName?: string;
   marketState?: MarketState;
   sessionConfidence?: SessionConfidence;
-  /** An index's own regular sessions, for the open its pre-market waits for and the close its last print was. */
   indexSession?: QuoteIndexSession;
   preMarketPrice?: number;
   preMarketChange?: number;
@@ -278,38 +177,18 @@ export interface Quote extends DepositaryReceiptFacts {
   postMarketPrice?: number;
   postMarketChange?: number;
   postMarketChangePercent?: number;
-  /**
-   * Whether the quote holds a trade from the pre-market or after-hours
-   * session in progress (marketState PRE or POST). False when nothing has
-   * traded in it yet: the extended fields, or the price, are then the regular
-   * price carried forward, and their flat move is no move. Absent in the other
-   * sessions and when the source does not say.
-   */
+  /** In PRE/POST, false indicates no extended trade has printed yet (extended fields carry forward regular close). */
   extendedSessionPrint?: boolean;
-  /**
-   * The overnight session's price (a US listing trading 20:00 to 04:00 New
-   * York, Sunday night to Friday morning, while its exchange is closed): set
-   * only while that session is in progress and `price` is an observation from
-   * it, beside the closed exchange's marketState. Like an after-hours print,
-   * the quote keeps the last regular session's close, move and range.
-   */
+  /** US overnight session (20:00-04:00 ET) price while exchange `marketState` is closed; regular close/change/range stay intact. */
   overnightPrice?: number;
-  /** overnightPrice against the completed regular session's close, as postMarketChange is. */
   overnightChange?: number;
   overnightChangePercent?: number;
-  /** A trade printed in the session, or the midpoint of its bid and ask while nothing has traded in it. */
   overnightPriceKind?: "trade" | "mark";
   bid?: number;
   ask?: number;
   bidSize?: number;
   askSize?: number;
-  /**
-   * When the bid and ask were quoted, in milliseconds, as the source stamps
-   * the book; absent when it sends a book without a time. A book can be hours
-   * from the trade beside it (an after-hours quote left at 19:55 New York
-   * against the 16:00 close), so it is never dated by lastUpdated or
-   * lastTradeTime (formatQuoteBookTime).
-   */
+  /** Book quote timestamp (epoch ms), kept separate from `lastUpdated`/`lastTradeTime` (`formatQuoteBookTime`). */
   bidAskTime?: number;
   open?: number;
   high?: number;
@@ -317,21 +196,12 @@ export interface Quote extends DepositaryReceiptFacts {
   mark?: number;
   /** Executed trade, separate from a midpoint or indicative mark. */
   lastTradePrice?: number;
-  /** Timestamp of that trade in milliseconds. */
   lastTradeTime?: number;
   provenance?: QuoteProvenance;
-  /** Freshness class for the quote data. Provider identity lives in providerId/provenance. */
   dataSource?: QuoteDataSource;
-  /**
-   * The spot exchange whose own last trade the price is (Coinbase, Kraken), on a coin's quote; absent on the
-   * composite price, which blends several exchanges. Sources name the quote by it (`quoteSourceName`).
-   */
+  /** Single spot exchange backing a crypto quote (`quoteSourceName`); absent on multi-exchange composites. */
   priceVenue?: string;
-  /**
-   * A perpetual contract's whole market row as of this quote (funding, open
-   * interest, premium), so every view of the contract reads the figures that
-   * came with its price, streamed or fetched.
-   */
+  /** Full perpetual contract snapshot (funding, open interest, premium) bundled with its quote. */
   perpetual?: PerpBoardRow;
 }
 
@@ -360,54 +230,34 @@ export interface TtmConversion {
 }
 
 /**
- * How a served enterprise value ties to market cap + total debt (+ leases, `leases`) - cash from the latest balance sheet
- * served beside it.
- * `matches` within 5%; `differs` beyond it (or beyond 2% on the other side of the market cap from net debt), within
- * 0.7x to 1.5x, shown labelled as the provider's; `withdrawn` outside that band, with no EV or EV/revenue; `unchecked`
- * without a recent balance sheet carrying both lines, or where that balance sheet has no minority interest and an
- * earlier one's accounts for the gap (`minorityUnreported`): the provider's figure stands. `computed`: an insurer's or a holding company's EV, which is
- * `computed` itself, its investment book kept in (`investmentsKept`). `not-meaningful`: the EV comes out at or below
- * zero, served as no EV or EV/revenue, with `reason`; shown N/M.
+ * Reconciliation of provider EV against `marketCap + totalDebt + leases + minorityAndPreferred - cash`:
+ * `matches` (<=5%), `differs` (0.7x-1.5x, labeled as provider's), `withdrawn` (outside band, EV omitted),
+ * `unchecked` (missing balance sheet or `minorityUnreported`), `computed` (insurers/holding cos keeping investments),
+ * `not-meaningful` (<=0, rendered N/M with `reason`).
  */
 export interface EnterpriseValueCheck {
   status: "matches" | "differs" | "withdrawn" | "unchecked" | "computed" | "not-meaningful";
-  /** The provider's enterprise value, served as `enterpriseValue` unless withdrawn, computed or not meaningful; absent when it served none. */
   source?: number;
-  /** The currency of the EV and the market cap. Absent, with `marketCap`, only on a not-meaningful source EV the block names no currency for. */
   currency?: string;
-  /** The market cap the EV is measured on; absent only on a not-meaningful source EV served without one. */
   marketCap?: number;
   totalDebt?: number;
-  /** The balance sheet's lease liabilities the bridge adds to total debt, as FA's net debt does (utils/lease-liabilities); absent when none were added. */
   leases?: number;
   cash?: number;
-  /** YYYY-MM-DD of the balance sheet the debt and cash come from. */
   balanceSheetDate?: string;
-  /** marketCap + totalDebt + leases - cash. */
+  /** `marketCap + totalDebt + leases - cash`. */
   computed?: number;
-  /**
-   * Minority interest and preferred equity on the same balance sheet (total equity including minority interest less
-   * common equity, else what the company's filing tags for its date, `minorityFiled`), where it is positive.
-   * `computed` plus this is the EV the provider's is checked against and that stands in for it (bridgeEnterpriseValue).
-   */
+  /** Positive minority interest and preferred equity added to `computed` (`bridgeEnterpriseValue`). */
   minorityAndPreferred?: number;
-  /** `minorityAndPreferred` comes from the company's filing: the balance sheet has no equity lines. */
   minorityFiled?: true;
-  /**
-   * On an `unchecked` check: the balance sheet and its filing give no minority interest, and this earlier balance sheet's
-   * accounts for the provider's EV above `computed`, so the provider's figure stands.
-   */
+  /** Prior-sheet minority interest explaining the gap on an `unchecked` check. */
   minorityUnreported?: { balanceSheetDate: string; value: number };
-  /** `cash` is cash and equivalents alone: an insurer's or a holding company's investments stay in its EV. */
+  /** True when `cash` excludes an insurer/holding company's investment book. */
   investmentsKept?: true;
-  /** Why the EV is not meaningful (`not-meaningful`), or why a withdrawn EV no balance sheet checked is withdrawn. */
   reason?: string;
-  /** A balance sheet in another currency than the market cap: its currency and the rate at its date
-   * (`currency` per unit of `from`) that `totalDebt`, `leases` and `cash` were converted at. */
+  /** FX rate (`currency` per `from`) used to convert balance-sheet lines to market-cap currency. */
   fx?: { from: string; rate: number };
-  /** The provider converted its EV from the statements' currency. */
   convertedFrom?: string;
-  /** Withdrawn because the provider applied that conversion twice: its EV over `computed` is the conversion rate. */
+  /** True when provider EV was withdrawn for double-converting FX. */
   convertedTwice?: true;
 }
 
@@ -452,54 +302,31 @@ export interface Fundamentals extends DepositaryReceiptFacts {
   epsCurrency?: string;
   /** Set when `trailingPE` divides the price by the trailing EPS converted from another currency. */
   trailingPEConversion?: TrailingPEConversion;
-  /**
-   * What the trailing EPS was worked out from where Gloom Cloud did not take
-   * its source's: `statements` (net income over shares), `home` (a receipt's
-   * home line, per receipt), `cpo` (a CPO line's company, per CPO).
-   */
+  /** Derivation source when Gloom Cloud replaced provider trailing EPS (`statements`, `home`, or `cpo`). */
   trailingEpsBasis?: "statements" | "home" | "cpo";
-  /**
-   * `YYYY-MM-DD`, the last day of the twelve months `revenue`, `netIncome` and
-   * `profitMargin` are: the statements' trailing window (Financials' TTM)
-   * when they are its figures. Absent when Gloom Cloud cannot tie them to one.
-   */
+  /** Period end (`YYYY-MM-DD`) of the 12-month statements window for `revenue`, `netIncome`, and `profitMargin`. */
   trailingPeriodEnd?: string;
-  /** `statements`: the trailing revenue, net income and margin are the statements' window, in place of figures on no twelve months the EPS is on. */
+  /** `"statements"` when trailing revenue/netIncome/margin come from the statements TTM window. */
   trailingIncomeBasis?: "statements";
-  /** Provider-reported issuer market cap; marketCapCurrency identifies its units when known. */
+  /** Provider-reported issuer market cap; `marketCapCurrency` identifies its units when known. */
   marketCap?: number;
   marketCapCurrency?: string;
   trailingPE?: number;
-  /** The price over next fiscal year's consensus EPS; absent when that EPS is not positive or there is none. */
+  /** Price over next fiscal year's positive consensus EPS. */
   forwardPE?: number;
-  /**
-   * Next fiscal year's consensus EPS behind `forwardPE`, per share in the
-   * unit of the multiple's price, so the multiple can be repriced from a live
-   * quote. Served negative without a multiple (N/M); absent otherwise.
-   */
+  /** Next fiscal year consensus EPS in the listing's price currency (may be negative while `forwardPE` is omitted). */
   forwardEps?: number;
-  /** The currency `forwardEps` is in. */
   forwardEpsCurrency?: string;
-  /**
-   * The end of the fiscal year the consensus is for (`2027-12-31` is FY27).
-   * Null when the source was asked and had no consensus for next year, or
-   * only one from before the listing's last split; absent from a block
-   * served before Gloom Cloud read consensus.
-   */
+  /** Fiscal year end (`YYYY-MM-DD`) for `forwardEps`, or `null` if unavailable/pre-split. */
   forwardEpsPeriodEnd?: string | null;
-  /** When the consensus was read. */
   forwardEpsObservedAt?: string;
   pegRatio?: number;
   enterpriseValue?: number;
   enterpriseToRevenue?: number;
-  /** Set where Gloom Cloud checked `enterpriseValue` against market cap + total debt - cash; pairs with that value only. */
   enterpriseValueCheck?: EnterpriseValueCheck;
   /** Explicit provider retractions; omitted fields alone remain eligible for fallback. */
   unavailableFields?: Array<"enterpriseValue" | "enterpriseToRevenue" | "marketCap">;
-  /**
-   * Why `marketCap` is retracted, with "marketCap" in `unavailableFields`: a depositary receipt its source priced as
-   * an ordinary share (the receipt's price times the company's ordinary shares), with no ratio to convert them.
-   */
+  /** Set when `marketCap` was retracted because the provider multiplied receipt price by ordinary shares without a ratio. */
   marketCapUnavailable?: "receipt-priced-as-ordinary";
   operatingCashFlow?: number;
   freeCashFlow?: number;
@@ -507,40 +334,18 @@ export interface Fundamentals extends DepositaryReceiptFacts {
   dividendYield?: number;
   dividendYieldBasis?: "forward" | "trailing";
   dividendYieldSource?: "gloom";
-  /**
-   * Annual dividend per share behind `dividendYield`, in the listing's major
-   * currency unit. Served only when its basis matches the yield, so the yield
-   * can be repriced from a live quote; absent otherwise.
-   */
+  /** Annual dividend per share in major listing currency matching `dividendYieldBasis` for live-quote repricing. */
   dividendRate?: number;
-  /**
-   * `uneven-regular-payments`: `dividendRate` (a forward one) is the trailing
-   * year's regular payments summed, as DVD's forward rate reads a year whose
-   * payments differ too widely for one to stand for it (HSBC's three interims
-   * beside its final). Absent where the latest distribution is annualized.
-   */
+  /** `"uneven-regular-payments"` when forward `dividendRate` sums trailing regular payments instead of annualizing the latest. */
   dividendRateBasis?: "uneven-regular-payments";
   revenue?: number;
   netIncome?: number;
   eps?: number;
-  /**
-   * Where `eps` and `trailingPE` come from: `filed-quarters` when `eps` is the
-   * diluted EPS of the last four filed quarters (or the fiscal year they end
-   * with), as PEB and GE read the statements, its last period ending
-   * `trailingEpsPeriodEnd`, and `trailingPE` the price over it; `served` when
-   * those quarters give none (or one that cannot be priced: see
-   * time-series/filed-trailing-eps) and both are Gloom Cloud's trailing
-   * figures, including a P/E it serves with no EPS (a fund's). Absent when
-   * there is neither an EPS nor a P/E.
-   */
+  /** `"filed-quarters"` when `eps`/`trailingPE` derive from the last 4 filed quarters (`trailingEpsPeriodEnd`), else `"served"`. */
   trailingEpsSource?: "filed-quarters" | "served";
   trailingEpsPeriodEnd?: string;
   scopedEarnings?: { eps: number; currency: string; periodEnd: string; epsAvailableAt: string; priced: boolean } | null;
-  /**
-   * Why a multiple is withdrawn though its figures are numbers (utils/share-multiples): a warrant's price over its
-   * company's EPS, a receipt's with no ratio on record, an EPS that is not net income over the shares. The multiple
-   * itself is absent; every view reads it as N/M with this reason.
-   */
+  /** Reasons withdrawn valuation multiples render as N/M (`utils/share-multiples`). */
   notMeaningful?: Partial<Record<"trailingPE" | "forwardPE" | "pegRatio", string>>;
   operatingMargin?: number;
   profitMargin?: number;
@@ -1175,20 +980,12 @@ export interface FinancialStatement {
   withdrawnObservations?: string[];
   /** SEC EPS share basis; raw source values remain available in the evidence. */
   epsBasis?: import("../utils/sec-eps-basis").SecEpsBasis;
-  /**
-   * Share splits that went ex after every filing on file, so no figure here reflects them, while the listing's
-   * prices and served share count do (market-data/statement-split-basis): `adjusted` when the row's EPS and share
-   * counts were moved onto the basis the listing trades on, `withheld` when they could not be told to be from
-   * before the splits and were left out.
-   */
+  /** Post-filing share splits handled by `market-data/statement-split-basis` (`adjusted`, `withheld`, or `kept`). */
   tradingBasis?: StatementTradingBasis;
   date: string;
   /** Source of the fiscal period date; does not establish metric publication dates. */
   dateSource?: "sec" | "provider";
-  /**
-   * The accounting standard the issuer reports in, from the taxonomy of its latest annual report to the SEC (10-K,
-   * 20-F or 40-F): BABA's 20-F is US GAAP, NVO's IFRS. Absent for a company that files none with the SEC.
-   */
+  /** Accounting taxonomy from the issuer's latest SEC annual report (`10-K`/`20-F`/`40-F`). */
   accountingStandard?: "us-gaap" | "ifrs";
   /** Original vendor period date when independent filing evidence changes it. */
   providerDate?: string;
@@ -1386,43 +1183,29 @@ export interface PricePoint {
   priceAsOf?: string;
   priceDelayMinutes?: number;
   volume?: number;
-  /**
-   * The trades of one venue alone, when the market's volume for the bar is unavailable: never its volume, so no sum
-   * or comparison with a day's count takes it.
-   */
+  /** Single-venue volume when consolidated volume is unavailable; kept separate from `volume`. */
   venueVolume?: { venue: string; volume: number };
-  /**
-   * What the bar's volume counts, when the source says: `aggregate` for a
-   * total across venues (a coin's daily bar), `3 spot venues` for a sum over
-   * those (a coin's intraday bar).
-   */
+  /** Volume scope label when provided (e.g., `aggregate`, `3 spot venues`). */
   volumeBasis?: string;
-  /** The bar's period had not ended when it was served: its close is the latest price, and it may have no volume yet. */
+  /** In-progress bar whose close is the latest price and volume may still be missing. */
   partial?: boolean;
   quoteOnly?: true;
   quoteDerived?: true;
-  /** The bar's prices were rebuilt from shorter bars where the source left it empty or too coarse. */
+  /** Rebuilt from finer bars where the source left gaps or coarser data. */
   filled?: boolean;
-  /** A future's session that has closed but whose settlement is not confirmed yet: its close is the last trade. */
+  /** Closed futures session whose settlement is unconfirmed (close is last trade). */
   unsettled?: boolean;
-  /** A separately dated closing observation, not another intraday bar. */
+  /** Separately dated closing observation, not an intraday bar. */
   sessionClose?: boolean;
-  /** An index session's last intraday bar, which ends before its close: its closing print was not at hand. */
+  /** Final intraday index bar ending before official close. */
   beforeClose?: boolean;
-  /**
-   * The source served the bar in the wrong unit (a tenth or a hundredth of its price, ten or a hundred times its
-   * volume): the factor its prices were multiplied by to match the bars around it; its volume was divided by it.
-   */
+  /** Scale factor applied to fix unit-mismatched source bars (prices multiplied, volume divided). */
   rescaled?: number;
-  /** A continuous future's bar (NG=F): the contract it closes on (NGZ26). A change from the bar before is a roll. */
+  /** Active contract code on a continuous futures bar (`NGZ26`); changes denote a roll. */
   contract?: string;
-  /** A currency pair's daily bar whose source repeated its open as its close: the close is the next session's open. */
+  /** FX daily bar whose copied close was rebuilt from the next session's open. */
   closeRebuilt?: boolean;
-  /**
-   * A currency pair's daily bar whose source repeated its open as its close, which no next open in its week rebuilds
-   * (none, or one over 5% away): its close is no day's close, and returns leave the bar out
-   * (pricePointCloseCopied).
-   */
+  /** FX daily bar whose source repeated open as close with no valid replacement; excluded from returns (`pricePointCloseCopied`). */
   closeCopied?: boolean;
 }
 
@@ -1564,37 +1347,15 @@ export interface OptionContract {
   lastTradeDate: number;
   /** Millisecond timestamp for the latest streamed quote applied to this snapshot. */
   lastUpdated?: number;
-  /**
-   * The quote cannot be priced: it is from before the chain's session, or its
-   * ask is under intrinsic value. Its bid and ask are shown, marked stale; no
-   * implied volatility, greek or surface point is read from it.
-   */
+  /** Unpriceable quote (pre-session or ask below intrinsic): shown marked stale and excluded from IV/greeks/surface. */
   quoteStale?: boolean;
-  /**
-   * The source's bid was above its ask, which no one can trade. After a
-   * stock's options close at 16:00 New York some exchanges keep quoting while
-   * the others' closing quotes stand, and a move after the close crosses the
-   * two. Gloom Cloud serves such a quote with bid and ask 0, `quoteStale` set.
-   */
+  /** Crossed bid > ask quote (typically post-16:00 ET); served with 0 bid/ask and `quoteStale`. */
   quoteCrossed?: boolean;
-  /**
-   * A contract adjusted for a corporate action (root ETHA1 beside ETHA): it
-   * prices another deliverable, so a chain lists it only when asked to, with
-   * what it delivers ("15 ETHA + 120.5 USD cash"; null when the source does not say).
-   */
+  /** Non-standard corporate-action-adjusted contract (e.g., `ETHA1`) and its deliverable terms. */
   adjusted?: { root: string; deliverable: string | null };
-  /**
-   * A venue's own mark, for a venue that marks every contract (Deribit): the
-   * premium in `currency`, its implied volatility (a decimal) and Black-76
-   * greeks at the expiry's forward (delta per 1.00, gamma per 1.00, vega per
-   * volatility point, theta per calendar day). These replace the solved ones.
-   */
+  /** Venue-supplied mark price, IV (decimal), and Black-76 greeks (e.g., Deribit), overriding local solver output. */
   mark?: OptionMark;
-  /**
-   * The premiums in the coin a venue quotes them in (Deribit's BTC and ETH
-   * options); null where there is none. The contract's own prices are these
-   * at the expiry's forward.
-   */
+  /** Coin-denominated option quotes (e.g., Deribit BTC/ETH). */
   coin?: { currency: string; bid: number | null; ask: number | null; mark: number; last: number | null };
 }
 

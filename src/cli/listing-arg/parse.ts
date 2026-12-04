@@ -26,13 +26,11 @@ import { listingAbroadVenue } from "../../utils/sec";
 import { savedAbroadForBareSymbol, savedUsListingOf } from "../../tickers/search/bare-symbol";
 import { listingSuffixCandidate, tickerHasListingSuffix, hongKongWorkingCode, listingSuffixVenue } from "../../sources/listing-symbols";
 
-/** The `--exchange` option of every command that takes a ticker. */
 export const EXCHANGE_OPTION = {
   flags: "--exchange <code>",
   description: "Listing exchange, for a symbol that trades in several places (same as SYMBOL:CODE)",
 };
 
-/** One listing a symbol's question names: BDI:TSX and its company. */
 export interface ListingChoice {
   key: string;
   name: string | null;
@@ -42,7 +40,6 @@ export class ListingArgError extends Error {
   constructor(
     message: string,
     readonly details?: string,
-    /** The listings it asks to choose between, when it asks which. */
     readonly choices?: readonly ListingChoice[],
   ) {
     super(message);
@@ -51,46 +48,22 @@ export class ListingArgError extends Error {
 }
 
 export interface ListingArg {
-  /** The symbol without a venue: SAN. */
   symbol: string;
-  /** The canonical code of the exchange the user named, or "" when none was. */
   exchange: string;
-  /** SAN:EPA, or SAN when no exchange was named. */
   key: string;
-  /**
-   * The code as typed when it names several venues (TSE: Toronto or Tokyo),
-   * until `resolveCliListing` reads it as the one the symbol trades on.
-   * `exchange` is meanwhile the code's first venue.
-   */
+  /** Ambiguous exchange code (e.g. `TSE`) kept until `resolveCliListing` settles the venue. */
   sharedCode?: string;
-  /** What a shared code was read as, when not its first venue: "Read 7203:TSE as 7203:JPX: ...". */
   readAs?: string;
-  /**
-   * The company's common stock a name read as a fund or an index means
-   * (`CompanyNameListing.meant`): JPM for "JP Morgan" read as ^JTEK:NIM.
-   * `readAs` asks about it, and a command the listing fails asks too.
-   */
+  /** Common stock suggested when a company name resolved to a fund/index. */
   meant?: { symbol: string; name: string };
-  /**
-   * A bare symbol a company's name was read as still says what it was read
-   * as (`listingChoiceNotes`): GETYQ for "getty images", whose NYSE line
-   * became GETYQ. Other bare symbols say where the data service chose instead.
-   */
+  /** True when a bare ticker came from company-name/alias resolution so `listingChoiceNotes` keeps `readAs`. */
   readFromName?: true;
-  /**
-   * One word typed alone, read as a company's name (`Group` as UNH:NYSE):
-   * the words typed beside it are tried with it as one name first
-   * (`joinCompanyNameWords`), so "MTN Group" is MTN Group's listing.
-   */
+  /** Single word resolved as a company name; adjacent words may still be joined first. */
   wordAsName?: true;
-  /**
-   * The venue is the one search lists the company's name on (`companyListingArg`), so a quote that answers
-   * there is the listing's own, even on a US venue, whose quote answers as whichever one is asked.
-   */
+  /** Venue came from search (so a quote on that venue belongs to this listing). */
   venueFromSearch?: true;
 }
 
-/** "Did you mean JPM (JPMorgan Chase & Co.)?", for a name read as a fund or an index; empty for any other listing. */
 export function meantQuestion(listing: Pick<ListingArg, "meant">): string {
   const meant = listing.meant;
   if (!meant) return "";
@@ -98,17 +71,9 @@ export function meantQuestion(listing: Pick<ListingArg, "meant">): string {
 }
 
 /**
- * `SAN:EPA` and `SAN --exchange EPA` name the same listing. Both spellings of
- * an exchange go through the app's alias table, so `SAN:XPAR` is `SAN:EPA`.
- * A symbol's own exchange and `--exchange` that disagree are an error, unless
- * the command takes several symbols and `--exchange` only fills in the ones
- * without an exchange of their own. A code that names several venues (TSE)
- * agrees with any of them. A futures board code no listed security uses is
- * its future: TTF is TTF=F, while NG stays NovaGold. A currency pair is the
- * one listing the service has for it, however it is written: EUR/USD,
- * EURUSD:CCY and JPY=X are EURUSD=X and USDJPY=X, so every spelling asks for
- * the same quote. USD-NGN and USDNGN could be a security's symbol, so
- * `resolveCliListing` asks search before reading them as USDNGN=X.
+ * Parses a ticker + optional `--exchange` into canonical `SYMBOL` / `SYMBOL:EXCHANGE`,
+ * normalizing exchange aliases, terminal/venue-first codes, FX pairs, and non-colliding futures codes.
+ * Rejects conflicting inline vs `--exchange` venues unless `ownExchangeWins` is set.
  */
 export function parseListingArg(
   rawArg: string,
@@ -116,30 +81,18 @@ export function parseListingArg(
   { ownExchangeWins = false, terminalCode, listingSuffix = false, currentSnapshot = false }: {
     ownExchangeWins?: boolean;
     currentSnapshot?: boolean;
-    /**
-     * The terminal code `readTerminalCodeArg` read the text as, or null for
-     * words that read as a Bloomberg code but are a name. Read here when not given.
-     */
+    /** Pre-parsed terminal code from `readTerminalCodeArg`, or null if resolved as a name. */
     terminalCode?: TerminalListingCode | null;
-    /**
-     * Read a vendor's venue suffix as the venue it names (GARAN.IS as
-     * GARAN:BIST, `listingSuffixVenue`), so what is saved, found or removed is
-     * the listing's one row. Commands that store a listing ask for it.
-     */
+    /** Parse vendor suffixes (`GARAN.IS` -> `GARAN:BIST`) without network lookups. */
     listingSuffix?: boolean;
   } = {},
 ): ListingArg {
-  // A pasted ticker can bring the separator or quote marks that sat beside it (`UPST;`); search would ask for them.
   const stripped = stripStrayEdges(rawArg);
   const raw = stripped.text || rawArg;
-  // A terminal's code (WFC.N, "VOD LN", "JPM US Equity") is that listing (WFC:NYSE, VOD:LSE, JPM), a symbol
-  // written nearly as one is (700.HK, 6758.JP, BRK/B) its working form (0700.HK, 6758.T, BRK-B), and one written
-  // venue first, as spreadsheets write it (TYO:7203, LON:LSEG), the symbol on that venue (7203:JPX, LSEG:LSE).
   const terminal = terminalCode === undefined ? readTerminalListingCode(raw) : terminalCode;
   const nearMiss = terminal ? null : readNearMissListing(raw) ?? (typedPerpetualListing(raw) ? null : readVenueFirstListing(raw));
   const reading = terminal ?? (nearMiss ? { typed: nearMiss.typed, key: nearMiss.symbol } : null);
   const parsed = parseCleanListingArg(reading?.key ?? raw, exchangeOption, { ownExchangeWins, currentSnapshot });
-  // A vendor's suffix is the symbol's own exchange too: in a list, 9988.HK stays on HKEX under --exchange JPX.
   const own = listingSuffix && ownExchangeWins && exchangeOption
     ? readListingSuffix(parseCleanListingArg(reading?.key ?? raw, null, { ownExchangeWins, currentSnapshot })) : null;
   const listing = own ?? (listingSuffix ? readListingSuffix(parsed) ?? parsed : parsed);
@@ -209,16 +162,9 @@ function tradesOn(symbol: string, venues: readonly ListingVenue[]): string {
   return venues.length > 0 ? ` ${symbol} trades on: ${venues.map((venue) => venue.exchange).join(", ")}.` : "";
 }
 
-/** The companies a symbol's venues are asked about for their line on another venue: the first few, home lines first. */
 const MAX_COMPANIES_ASKED = 4;
 
-/**
- * " Prudential plc trades on HKEX as 2378:HKEX." when a company that lists
- * as `symbol` elsewhere has a line of its own on `exchange`: PRU on LSE is
- * Prudential plc, whose Hong Kong line is 2378, and HSBC on NYSE is HSBC
- * Holdings, whose is 0005. Each company is asked once, by one of its venues;
- * empty when none has a line there or the service cannot say.
- */
+/** Finds whether an issuer listed as `symbol` elsewhere trades under another code on `exchange`. */
 async function companyLineOn(symbol: string, exchange: string, venues: readonly ListingVenue[], deps: ListingDeps): Promise<string> {
   const { getIssuerListings } = deps.dataProvider;
   if (!getIssuerListings) return "";
@@ -236,13 +182,11 @@ async function companyLineOn(symbol: string, exchange: string, venues: readonly 
     const line = issuer?.listings.find((listing) => canonicalExchange(listing.exchange) === exchange);
     if (!issuer || !line) return;
     const key = parsePublicTickerKey(line.symbol).exchange ? displayTickerKey(line.symbol) : `${line.symbol}:${exchange}`;
-    // The name search writes the line asked about under, its home line first (Prudential plc), as ADR names it.
     lines.set(key, `${companyLinesName(asked[index]!.name, issuer.name)} trades on ${exchange} as ${key}.`);
   });
   return [...lines.values()].map((line) => ` ${line}`).join("");
 }
 
-/** "PRU does not trade on HKEX. Prudential plc trades on HKEX as 2378:HKEX. PRU trades on: LSE, NYSE." */
 export async function notTradedText(
   listing: Pick<ListingArg, "symbol" | "exchange"> & { typed?: string },
   venues: readonly ListingVenue[],
@@ -253,13 +197,7 @@ export async function notTradedText(
     ?? `${listing.symbol} does not trade on ${listing.exchange}.${companyLine}${tradesOn(listing.symbol, venues)}`;
 }
 
-/**
- * "IS is Bloomberg's code for NSE, where AKBNK does not trade. Did you mean
- * AKBNK TI (AKBNK:BIST)?" for a listing typed as a Bloomberg code (`AKBNK IS`,
- * read as AKBNK on NSE) whose symbol trades elsewhere: the code says which
- * venue it named, and each venue the symbol is on is written the way it was
- * typed, so the next try is one step. Null for a listing not typed so.
- */
+/** Suggests Bloomberg-formatted alternatives when a typed Bloomberg market code doesn't list `symbol`. */
 function marketCodeNotTradedText(
   listing: Pick<ListingArg, "symbol" | "exchange"> & { typed?: string },
   venues: readonly ListingVenue[],
@@ -277,21 +215,12 @@ function marketCodeNotTradedText(
   return `${code.market} is Bloomberg's code for ${listing.exchange}, where ${symbol} does not trade.${companyLine} Did you mean ${meant}?`;
 }
 
-/** "Toronto Stock Exchange (TSX) or Tokyo Stock Exchange (JPX)". */
 function venueChoices(venues: readonly string[]): string {
   const labels = venues.map(exchangeLabel);
   return labels.length > 1 ? `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}` : labels[0] ?? "";
 }
 
-/**
- * A listing typed with a code that names several venues (7203:TSE), read as
- * the one of them its symbol trades on: the venues the `7203:` picker lists,
- * else the one its own quote prices (search can leave a venue out). The
- * listing says so in `readAs` when that is not the code's first venue. A
- * symbol on several of them asks which; one on none of them says where it
- * trades. When neither search nor a quote knows the symbol, the code's first
- * venue stands and the request's own failure speaks.
- */
+/** Resolves an ambiguous exchange code (e.g. `7203:TSE`) to the venue where `symbol` actually trades. */
 export async function settleSharedCode(listing: ListingArg, deps: ListingDeps): Promise<ListingArg> {
   const code = listing.sharedCode;
   if (!code) return listing;
@@ -311,43 +240,31 @@ export async function settleSharedCode(listing: ListingArg, deps: ListingDeps): 
   const { exchange } = reading;
   const key = `${symbol}:${exchange}`;
   const why = exchange === meanings[0] ? "." : `: ${code} is ${venueChoices(meanings)}, and ${symbol} trades on ${exchange}.`;
-  // Written venue first (TSE:7203), one reading says where it went: "Read TSE:7203 as 7203:JPX: ...".
   const typedAs = ` as ${symbol}:${code}.`;
   const readAs = listing.readAs?.endsWith(typedAs) ? `${listing.readAs.slice(0, -typedAs.length)} as ${key}${why}`
     : [listing.readAs, why === "." ? null : `Read ${symbol}:${code} as ${key}${why}`].filter(Boolean).join(" ");
   return { symbol, exchange, key, ...readAs ? { readAs } : {} };
 }
 
-/**
- * The keys a listing can be saved under: SAN:EPA, or for a code that names
- * several venues (7203:TSE) each of theirs, as local rows are looked up before
- * the code is read.
- */
+/** All candidate storage keys for a listing (expands shared exchange codes like `TSE`). */
 export function listingKeys(listing: ListingArg): string[] {
   return listing.sharedCode
     ? exchangeCodeVenues(listing.sharedCode).map((exchange) => `${listing.symbol}:${exchange}`)
     : [listing.key];
 }
 
-/**
- * An exchange code the app does not know is accepted only when the symbol is
- * listed there, so a typo never falls back to another venue's line. A code
- * Gloom Cloud reads as a venue (IDX, KLSE, BKK: `typedExchangeVenue`) is that
- * venue's listing, said so, unless a row is saved on the code itself.
- */
+/** Validates an unknown exchange code against saved rows, aliases, search venues, or live quotes. */
 export async function checkListingExchange(listing: ListingArg, deps: ListingDeps): Promise<ListingArg> {
   if (listing.symbol.endsWith(":")) {
     const symbol = listing.symbol.slice(0, -1);
     throw new ListingArgError(`Choose an exchange for ${symbol}.${tradesOn(symbol, await listingVenues(symbol, deps))}`);
   }
   if (!listing.exchange || isKnownExchangeCode(listing.exchange)) return listing;
-  // A row saved on that venue says it is real (GARAN:BIST, which the exchange table lacks), with no request.
   if (await loadSavedListing(deps.store, listing)) return listing;
   const typed = typedExchangeVenue(listing.exchange);
   if (typed) return typedVenueListing(listing, typed);
   const venues = await listingVenues(listing.symbol, deps);
   if (venues.some((venue) => venue.exchange === listing.exchange)) return listing;
-  // Search busy, or missing the venue: the listing's own quote there settles it, as `quote` reads it.
   if (await quotedOnVenue(listing, deps)) return listing;
   throw new ListingArgError(
     `Unknown exchange ${listing.exchange} for ${listing.symbol}.${tradesOn(listing.symbol, venues)}`,
@@ -355,7 +272,6 @@ export async function checkListingExchange(listing: ListingArg, deps: ListingDep
   );
 }
 
-/** INTP:IDX read as INTP:JAKARTA: "Read INTP:IDX as INTP:JAKARTA.", or one reading of IDX:INTP typed venue first. */
 function typedVenueListing(listing: ListingArg, exchange: string): ListingArg {
   const key = `${listing.symbol}:${exchange}`;
   const typedAs = ` as ${listing.key}.`;
@@ -364,45 +280,29 @@ function typedVenueListing(listing: ListingArg, exchange: string): ListingArg {
   return { ...listing, exchange, key, readAs };
 }
 
-/**
- * "SAN does not trade on TSX. SAN trades on: NYSE, EPA." for a listing whose
- * exchange the symbol is not listed on, from the same picker `SAN:` opens.
- * A venue the picker leaves out but the listing's quote prices (CAR:ASX) is
- * traded, as `quote` says. Null when no exchange was named, when the symbol is
- * listed there, or when its venues cannot be found, so the request's own
- * failure stands. It searches, so ask only after a request came back empty.
- */
+/** Returns a withdrawn/renamed/wrong-exchange message after an empty load, or null if traded/unknown. */
 export async function notTradedMessage(
   listing: Pick<ListingArg, "symbol" | "exchange"> & { typed?: string },
   deps: ListingDeps,
 ): Promise<string | null> {
   if (!listing.exchange) return null;
   const venues = await listingVenues(listing.symbol, deps).catch(logFailure("cli.listing-arg", "Read listing venues failed", []));
-  // A line its exchange withdrew is on record, and says when it went and why.
   const withdrawn = venues.find((venue) => venue.exchange === listing.exchange && venue.withdrawal);
   if (withdrawn) return withdrawnListingMessage(listing, withdrawn);
   if (venues.length === 0 || venues.some((venue) => venue.exchange === listing.exchange)) return null;
   if (await quotedOnVenue(listing, deps)) return null;
-  // A code its venue renamed is named by the line it trades as now: ROG on SWX is Roche's ROP:SWX.
   const renamed = await serviceRenamedLine(deps.dataProvider, listing.symbol, listing.exchange)
     .catch(logFailure("cli.listing-arg", "Read a renamed code's line failed", null));
   if (renamed) return `${listing.symbol}:${listing.exchange} now trades as ${renamed.symbol}:${renamed.exchange}${renamed.name ? ` (${renamed.name})` : ""}.`;
   return notTradedText(listing, venues, deps);
 }
 
-/**
- * "0011:HKEX (Hang Seng Bank Limited): Delisted Jan 27, 2026 (Privatised by
- * The Hongkong and Shanghai Banking Corporation Limited)." for a line its
- * exchange withdrew: no source prices it any more.
- */
 function withdrawnListingMessage(listing: Pick<ListingArg, "symbol" | "exchange">, venue: ListingVenue): string {
-  // The venue's name carries the day it went for a choice between listings; here the label says it.
   const name = venue.name.split(" · ")[0]?.trim();
   const key = `${listing.symbol}:${listing.exchange}`;
   return `${key}${name && name.toUpperCase() !== listing.symbol.toUpperCase() ? ` (${name})` : ""}: ${withdrawalLabel(venue.withdrawal!)}.`;
 }
 
-/** Fails the command with `notTradedMessage`; returns when the symbol does trade there. */
 export async function failIfNotTraded(
   listing: Pick<ListingArg, "symbol" | "exchange"> & { typed?: string },
   deps: ListingDeps,
@@ -412,47 +312,21 @@ export async function failIfNotTraded(
   if (message) ctx.fail(message);
 }
 
-/** What a command asked a listing for, to name it when the listing has none: `history` asks for "history". */
 export interface ListingDataRequest {
-  /** The command a retry runs, with any options to repeat: `history`, `history --range 5Y`. */
   command: string;
-  /** What the listing has none of: "history", "a quote". */
   noun: string;
-  /**
-   * The retry for one listing, when the key does not go right after the
-   * command (`gloom watchlist add Growth SAN:EPA`); null names the listings alone.
-   */
   retry?: ((key: string) => string) | null;
-  /**
-   * What became of the symbol (`loadListingFate`), for a command a listing
-   * that stopped trading has nothing for (history, options): a request no
-   * source serves fails with `fate.note` instead of the source's miss, and the
-   * change line leads any listings the failure names. A symbol whose company
-   * moved, with nothing new listed under it, fails naming its new symbol
-   * whatever came back (`failMovedSymbol`).
-   */
+  /** Optional fate loader used to report delisted/moved symbols on empty or failed requests. */
   fate?: () => Promise<ListingFate>;
-  /**
-   * The listing's own quote, as the command reads it for itself: what says,
-   * without the fate, whether the line can have moved at all. A line whose
-   * quote trades is served as it comes back, with no lookup of its own.
-   */
+  /** Command's own quote; active quotes skip extra fate lookups unless explicitly requested. */
   quote?: Promise<Quote | null>;
 }
 
-/**
- * The router's answer when no source serves a symbol: "No history provider available for 2222",
- * or "Not a ticker: 2222." when the service found no listing for it.
- */
 export function isNoProviderError(error: unknown): boolean {
   return isNoProviderMessage(error instanceof Error ? error.message : String(error ?? ""));
 }
 
-/**
- * The router's answer that no source served a request because one failed (a
- * timeout, a rate limit, a refused session) rather than missed: it says
- * nothing about whether the symbol exists, unlike "Not a ticker".
- */
+/** True when a no-provider error came from a transient failure (timeout/rate-limit) rather than a clean miss. */
 export function isUnsettledNoProvider(error: unknown): boolean {
   return isNoProviderError(error) && !isNoSourceAnswer(error);
 }
@@ -547,14 +421,7 @@ async function loadSavedSpelling(store: ListingStore, listing: ListingArg): Prom
   return null;
 }
 
-/**
- * The listings a typed symbol may be saved as, most likely first. With a
- * vendor's suffix, its venue's listing (GARAN.IS as GARAN:BIST, 7203.T as
- * 7203:JPX), then the suffixed key as typed, for a row saved under it: a
- * broker's, or MKC.V, a US share class the suffix only looks like. A
- * one-letter suffix's venue is a guess that a row saved there confirms
- * (`loadSavedListingOf`). One listing for anything else.
- */
+/** Candidate saved keys (venue-qualified suffix form first, then literal form). */
 export function savedListingCandidates(raw: string, exchangeOption?: string | null, options: { ownExchangeWins?: boolean } = {}): ListingArg[] {
   const literal = parseListingArg(raw, exchangeOption, options);
   const venue = literal.exchange ? null : listingSuffixCandidate(literal.symbol);
@@ -562,10 +429,6 @@ export function savedListingCandidates(raw: string, exchangeOption?: string | nu
   return [{ symbol: venue.symbol, exchange: venue.exchange, key: `${venue.symbol}:${venue.exchange}`, ...literal.readAs ? { readAs: literal.readAs } : {} }, literal];
 }
 
-/**
- * The first of the listings that is saved, with its row; one `wanted` says is
- * meant (held in the list a command changes) before any other. Null when none is.
- */
 export async function loadSavedListingOf(
   store: ListingStore,
   listings: readonly ListingArg[],
@@ -578,12 +441,11 @@ export async function loadSavedListingOf(
   for (const listing of listings) {
     if (found.some((entry) => entry.listing.key === listing.key)) continue;
     const ticker = await loadSavedListing(store, listing);
-    // A bare symbol's US listing comes before a row abroad saved under its bare key (SHEL, saved from SHEL.L).
+    // Prefer a saved US listing over a non-US row stored under the bare key.
     if (ticker && !listing.exchange && savedAbroadForBareSymbol(listing.symbol, ticker)) {
       add(listing, savedUsListingOf(listing.symbol, await store.loadAllTickers()));
     }
     add(listing, ticker);
-    // A suffixed key as typed may be saved with a venue (7203.T:JPX, GARAN.IS:XNYS): any row of that symbol.
     if (!ticker && !listing.exchange && tickerHasListingSuffix(listing.symbol)) {
       for (const row of await store.loadAllTickers()) {
         if (parsePublicTickerKey(row.metadata.ticker).symbol === listing.symbol) add(listing, row);
@@ -593,7 +455,6 @@ export async function loadSavedListingOf(
   return (wanted && found.find((entry) => wanted(entry.ticker))) || found[0] || null;
 }
 
-/** A row saved under a vendor's suffixed key (RY.TO) for the listing it was read as: on that venue, or on none it names. */
 export async function loadSuffixedRow(store: ListingStore, key: string, exchange: string): Promise<TickerRecord | null> {
   const ticker = await store.loadTicker(key);
   const savedExchange = canonicalExchange(ticker?.metadata.exchange);
@@ -602,30 +463,14 @@ export async function loadSuffixedRow(store: ListingStore, key: string, exchange
 
 export interface CliListing extends ListingArg {
   saved: TickerRecord | null;
-  /** What was typed for it, as written (`Apple`), so a word no listing trades as can be read as a company's name. */
   typed?: string;
-  /**
-   * What data requests take: a named listing goes by its key (SAN:EPA), never
-   * the bare symbol's cache; a bare symbol goes on its saved venue, as the
-   * command bar opens it.
-   */
+  /** Symbol/exchange pair sent to data requests (named listings use `key`, bare listings use saved exchange). */
   request: { symbol: string; exchange: string };
-  /**
-   * A code typed bare that the resolver read on a venue, so that everything
-   * reading it by key gets the listing it names: SOL as SOL:ASX, past its own
-   * quote's NYSE line that stopped (`readPastStoppedListing`), or SAN as
-   * SAN:NYSE, Banco Santander's US line, past Sanofi's Euronext Paris row the
-   * profile saved under the bare key. Its venue was not typed, so its commands
-   * name the choice as for any bare code.
-   */
+  /** True when a bare input was auto-qualified to a venue so downstream choice notes still treat it as bare. */
   bareRead?: true;
 }
 
-/**
- * `XYZ:BRENTOIL`, which reads as a symbol on an exchange no venue has, as Hyperliquid's name for a market on one
- * of its builder dexes (`xyz:BRENTOIL`, its listing XYZ-BRENTOIL:HYPERLIQUID), when that market exists. Asked only
- * after the exchange was not found, so a mistyped exchange still says so.
- */
+/** Resolves Hyperliquid builder-dex syntax (`XYZ:BRENTOIL` -> `XYZ-BRENTOIL:HYPERLIQUID`) when search confirms it. */
 export async function builderDexMarket(listing: ListingArg, deps: ListingDeps): Promise<ListingArg | null> {
   if (!/^[A-Z][A-Z0-9]{0,11}$/.test(listing.symbol) || !/^[A-Z0-9]{1,32}$/.test(listing.exchange)) return null;
   const market = perpetualListingOfMarket(`hyperliquid:${listing.symbol.toLowerCase()}:${listing.exchange}`);
@@ -636,17 +481,9 @@ export async function builderDexMarket(listing: ListingArg, deps: ListingDeps): 
     : null;
 }
 
-/** A symbol written with a venue's suffix, as data vendors write a listing abroad: RY.TO, 7203.T, VOD.L, 0700.HK. */
 const VENUE_SUFFIX = /^([A-Z0-9][A-Z0-9&-]*)\.([A-Z]{1,3})$/;
 
-/**
- * RY.TO, 7203.T, VOD.L: a listing abroad written with a data vendor's venue
- * suffix, read as the listing its own quote names (RY:TSX, 7203:JPX,
- * VOD:LSE), the way `quote` names it, so data that is read by venue (a
- * company's SEC filings, data that covers US listings only) finds the same
- * listing the quote is for. A US share class (BRK.B, quoted on NYSE), a
- * suffix no quote answers and a named venue stay as typed.
- */
+/** Resolves a vendor-suffixed foreign symbol (`RY.TO` -> `RY:TSX`) using its quote's canonical venue. */
 export async function readVenueSuffix(listing: ListingArg, deps: Pick<ListingDeps, "dataProvider">): Promise<ListingArg | null> {
   const match = listing.exchange ? null : VENUE_SUFFIX.exec(listing.symbol);
   if (!match) return null;
@@ -654,7 +491,6 @@ export async function readVenueSuffix(listing: ListingArg, deps: Pick<ListingDep
   try {
     quote = await deps.dataProvider.getQuote(listing.symbol, "");
   } catch (error) {
-    // The command's own request then says what is wrong with the symbol.
     if (!isNoProviderError(error)) logFailure("cli.listing-arg", "Quote venue suffix failed")(error);
     return null;
   }
@@ -664,16 +500,9 @@ export async function readVenueSuffix(listing: ListingArg, deps: Pick<ListingDep
   return { symbol: match[1]!, exchange: venue, key, readAs: `Read ${listing.symbol} as ${key}.` };
 }
 
-/** One to three digits: a Hong Kong code written without its leading zeros (700, 5, 388). */
 const SHORT_HONG_KONG_CODE = /^\d{1,3}$/;
 
-/**
- * A Hong Kong code written without its leading zeros as its HKEX listing,
- * "Read 700 as 0700:HKEX.", where search marks that listing with the code as
- * typed (`searchAliases`) as it does for 700 and 5. A row saved under the
- * code keeps it. Null for any other symbol, and when search marks no HKEX
- * listing with it, cannot search or is too busy to say.
- */
+/** Resolves unpadded HKEX codes (`700` -> `0700:HKEX`) when marked by search and not saved locally. */
 export async function readHongKongShortCode(listing: ListingArg, deps: ListingDeps): Promise<ListingArg | null> {
   if (listing.exchange || !SHORT_HONG_KONG_CODE.test(listing.symbol)) return null;
   const symbol = hongKongWorkingCode(listing.symbol);
@@ -685,7 +514,6 @@ export async function readHongKongShortCode(listing: ListingArg, deps: ListingDe
   return { symbol, exchange: "HKEX", key, readAs };
 }
 
-/** 7203.T as 7203:JPX when a row of 7203 on JPX is saved: a suffix `readListingSuffix` leaves to be confirmed. Null otherwise. */
 export async function savedSuffixVenue(listing: ListingArg, store: ListingStore): Promise<ListingArg | null> {
   const venue = listing.exchange ? null : listingSuffixCandidate(listing.symbol);
   if (!venue) return null;
@@ -694,16 +522,13 @@ export async function savedSuffixVenue(listing: ListingArg, store: ListingStore)
   return listing.readAs ? { ...candidate, readAs: listing.readAs } : candidate;
 }
 
-/** GARAN.IS as GARAN:BIST: a vendor's venue suffix read as the venue it names (`listingSuffixVenue`), with no request. */
 function readListingSuffix(listing: ListingArg): ListingArg | null {
   const venue = listing.exchange ? null : listingSuffixVenue(listing.symbol);
   return venue ? { symbol: venue.symbol, exchange: venue.exchange, key: `${venue.symbol}:${venue.exchange}` } : null;
 }
 
-/** A bare code's own quote (`getQuote(symbol, "")`), or the error it failed with. */
 export type BareQuote = (symbol: string) => Promise<{ quote: Quote | null; error?: unknown }>;
 
-/** `BareQuote` asked once per code, for one resolution: every reading of the code that asks gets the same answer. */
 export function bareQuoteOnce(deps: Pick<ListingDeps, "dataProvider">): BareQuote {
   const asked = new Map<string, Promise<{ quote: Quote | null; error?: unknown }>>();
   return (symbol) => {
@@ -716,7 +541,6 @@ export function bareQuoteOnce(deps: Pick<ListingDeps, "dataProvider">): BareQuot
   };
 }
 
-/** Whether the sources answer that no security trades as `symbol`: no quote, or a no-provider miss. */
 export async function nothingTradesAs(symbol: string, ownQuote: BareQuote): Promise<boolean> {
   const { quote, error } = await ownQuote(symbol);
   if (error === undefined) return !quote;
@@ -725,13 +549,7 @@ export async function nothingTradesAs(symbol: string, ownQuote: BareQuote): Prom
   return false;
 }
 
-/**
- * Symbols at most whose venues a command looks up to name the company each
- * bare one went to, and whose words it checks as companies' names
- * (`companyWord`, a quote each): a desk's morning list of a dozen names (the
- * DAX names it covers) still says which company each one read. A longer
- * list is a batch of tickers.
- */
+/** Max batch size for per-symbol company-name and choice lookups before treating input as raw tickers. */
 export const MAX_CHOICE_LOOKUPS = 12;
 
 export interface ListingIdentity {

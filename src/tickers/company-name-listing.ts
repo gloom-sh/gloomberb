@@ -23,131 +23,66 @@ export interface CompanyNameListing {
   named?: true;
   /** The service marks the listing as its company's home line (`homeListing`). */
   home?: true;
-  /**
-   * When the listing is a fund or an index carrying the name ("JP Morgan" read
-   * as ^JTEK, JP MORGAN ETF TRUS), the company's common stock the name says
-   * run together (JPM, JPMorgan Chase & Co.), which the reader is asked about.
-   */
+  /** Common stock matching the run-together name when the primary match is a fund/index (e.g., "JP Morgan" -> JPM). */
   meant?: Omit<CompanyNameListing, "meant">;
-  /**
-   * When the company's US line, which search still lists, moved to another
-   * symbol and this is the line it trades as now (GETY became GETYQ): the
-   * change in one line, "GETY became GETYQ on 2026-10-22".
-   */
+  /** One-line symbol-move notice when the US line moved to a new ticker (e.g., "GETY became GETYQ on 2026-10-22"). */
   moved?: string;
-  /**
-   * The company's own lines on other venues, where it is listed more than
-   * once under one symbol and name (ESLT:TASE beside ESLT:NASDAQ), as
-   * `SYM:EXCH`: never a line quoting
-   * shares listed elsewhere (a regional German venue, OTC), a receipt, or a US
-   * line's other US venues, which quote the same shares.
-   */
+  /** Same-company dual listings under the same symbol (`SYM:EXCH`), excluding OTC, receipts, and secondary US venues. */
   otherLines?: string[];
 }
 
-/**
- * Where a listing's company trades now when it moved off the symbol (GETY
- * became GETYQ on 2026-10-22), from the line's quote (null when it has none)
- * and the name search gives it: the symbol it took, and the change in one
- * line. Null when it did not move, or that cannot be told.
- */
+/** Looks up whether a listing's issuer moved to another symbol; returns the new symbol and notice, or null. */
 export type MovedLineLookup = (
   listing: { symbol: string; exchange: string; quote: Quote | null; name: string | null },
 ) => Promise<{ symbol: string; note: string } | null>;
 
-/** Share lines that are not the company's common stock, though search may type them as such. */
+/** Non-common share classes even if search tags them as equity. */
 const NOT_COMMON = /preferred|warrant|right|unit|note|bond|debenture/i;
-/**
- * A bond a venue lists under its issuer's name and types as common stock
- * ("Turkiye Is Bankasi A.S. 9.125% Perpetual Junior Subordinated Notes" in
- * Munich): a coupon, a maturity or subordinated debt in the name. Never a stock's name.
- */
+/** Bond/debt name patterns (coupon %, subordinated, maturity date) misclassified by venues as equity. */
 const DEBT_NAME = /\d(?:[.,]\d+)?\s?%|\bsubordinated\b|\b(?:notes?|bonds?|debentures?)\s+due\b|\bdue\s+(?:\d{1,2}\s+\p{L}+\s+)?(?:19|20)\d{2}\b/iu;
 
-/** Whether a search row is a bond or another line that is not the common share, by its type or by its name. */
+/** True when a search row is a bond or non-common instrument by type or name. */
 export function isDebtLine(type: string, name: string | null | undefined): boolean {
   return NOT_COMMON.test(type) || DEBT_NAME.test(name ?? "");
 }
 
-/** Venues past which a company counts as listed broadly: its home market and at least two more lines abroad or by receipt. */
+/** Minimum listing lines across venues to treat a company as broadly listed. */
 const BROAD_COMPANY_LINES = 3;
 const RECEIPT = /depositary|^(?:ADR|ADS|GDR|CDR|BDR)$/i;
 
-/**
- * The searches `findListingOfCompanyName` asks for a name: as typed, without
- * its legal form, and in plain letters (Sabanci for Sabancı), as search finds
- * a name venues spell without its accents.
- */
+/** Search query variants: raw input, stripped legal form, and accent-folded form. */
 export function companyNameQueries(typed: string): string[] {
   const name = typed.trim();
   return [...new Set([name, shortCompanyName(name), foldNameLetters(shortCompanyName(name))])].filter(Boolean);
 }
 
-/**
- * The search asked when the first answers list a company of three words or
- * more only abroad or by receipts: its name without the first word, which
- * finds the home line search misses under the whole name ("Hava Yollari"
- * lists Türk Hava Yolları in Istanbul, "Is Bankasi" Türkiye İş Bankası).
- * Null for a shorter name.
- */
+/** Fallback query dropping the first word for 3+ word names whose full query only returned foreign/ADR lines. */
 function homeLineQuery(typed: string): string | null {
   const words = foldNameLetters(shortCompanyName(typed.trim())).split(/\s+/).filter(Boolean);
   return words.length >= 3 ? words.slice(1).join(" ") : null;
 }
 
-/** A word written as a ticker: capitals and digits, short, with a class or venue mark after a dot, dash, slash or colon. */
 const TICKER_WORD = /^\$?[A-Z0-9]{1,6}(?:[.\-/:][A-Z0-9]{1,6})*$/;
 
-/**
- * Whether every word of a line is written as a ticker (`V MCO CPRT`, `0700 0005`), as a company's name, which has
- * words longer than a ticker or in lower case (`Turk Hava Yollari`, `TURK HAVA YOLLARI`), is not.
- */
+/** True when every whitespace-separated token looks like a ticker rather than a company name. */
 function wordsAreTickers(typed: string): boolean {
   const words = typed.trim().split(/\s+/).filter(Boolean);
   return words.length > 0 && words.every((word) => TICKER_WORD.test(word));
 }
 
-/** A list entry with a space inside is a company's name, never a symbol: "Whirlpool Corporation". */
+/** Multi-word list entries are treated as company names rather than symbols. */
 export function isCompanyNameInput(input: string): boolean {
   return /\S\s+\S/.test(input.trim());
 }
 
 /**
- * The listing a company's name stands for when it is typed where a symbol
- * goes, as an entry of a comma list ("Whirlpool Corporation" is WHR on
- * NYSE). Of search's listings whose names have every word of it, or a word
- * it shortens ("philip morris intl" is Philip Morris International; the name
- * is also searched without its legal form, which can find more), the company
- * whose name says no more than the one typed goes first, so a subsidiary that
- * shares the word (Whirlpool of India) does not, and of those a name matched
- * word for word before one a short form matched; then a company's shares
- * (its stock or a receipt) before a fund or an index named alike; then its
- * primary listing, the line the service marks as its home (SIE on XETRA for
- * "SIEMENS AG"), before
- * its other plain lines, those before a line that only quotes shares listed
- * elsewhere (4SIE in Milan, OTC, a regional German venue) and those before a
- * depositary receipt (SAP's NYSE line for "SAP SE"), so a receipt is the
- * listing only of a company listed by receipts alone (PDD); then the row the
- * service marks with the name, a US line, the shortest symbol (WHR before
- * WHR-A) and search's order. The first then gives way to the line `search`
- * calls the company's primary listing (`primaryCompanyLine`), though its name
- * says more: "lufthansa" is LHA on XETRA, not LUFTHANSA on Budapest, a
- * cross-listing with no search score. The row the service marks with the name as typed
- * (`searchAliases`: JPM for "JP Morgan", SIE for "SIEMENS AG", though its name
- * is Siemens Aktiengesellschaft) is named by it exactly. Contracts, preferred
- * shares and notes are never the listing. With `quoted`, a listing with no
- * quote (a line search keeps for a venue that no longer prices it) gives way
- * to the next of the same company's lines that has one, never to another
- * company's home line; when none has, or the source is too busy to say, the
- * first stands. With `meant`, a fund or an index found for a name its
- * company's stock says run together ("JP Morgan" for JPMorgan Chase & Co.)
- * names that stock as `meant`, searched under the run-together name when the
- * answer lacks it. With `oneWord`, for a name typed as one word, which many
- * listings' names have ("oil", "steel"): only search's top result, a row the
- * service marks with the word, or a name that is the word and nothing more
- * (Apple Inc. for "apple") is the listing, never a short form ("grp" for any
- * Group) or a coin, whose name is the crypto board's. Null when none matches;
- * when none does because search was too busy to answer, `ProviderBusyError`.
+ * Resolves a typed company name to its primary listing, excluding derivatives, preferreds, and debt.
+ * Ranking: exact word count (no extra words) -> exact vs abbreviated match -> stock/receipt over fund/index ->
+ * home listing -> plain lines -> cross-listings -> receipts -> service alias -> US venue -> shortest symbol -> search order.
+ * Then prefers `primaryCompanyLine` for the matched company.
+ * Options: `quoted` falls back within the same company to the first priced line; `meant` attaches run-together US stock
+ * for fund/index matches; `oneWord` restricts single-word matches to top result, alias, or exact name (never crypto/abbreviations).
+ * Throws `ProviderBusyError` if search was rate-limited and produced no match.
  */
 export async function findListingOfCompanyName(
   dataProvider: Pick<DataProvider, "search"> & Partial<Pick<DataProvider, "getQuote">>,
@@ -220,14 +155,7 @@ type RankedCompanyLine = ReturnType<typeof rankCompanyLines>[number];
 /** At most this many of a company's other lines are named (`CompanyNameListing.otherLines`). */
 const MAX_OTHER_LINES = 2;
 
-/**
- * The listing `findListingOfCompanyName` settles on from its first pick: the
- * company's primary line, a quoted one, or the line it moved to.
- * The company the service answers the name with first, and marks the home line of, is the one it means, though
- * another line's name is nearer the one typed: "Panasonic" is Panasonic Holdings on JPX, not a Frankfurt line
- * under the name it had before (Panasonic Corporation), whose lines would lead it to a Malaysian subsidiary.
- * The row the service marks with the name outranks that answer, and a line whose symbol is the word typed is no answer to a name.
- */
+/** Settles the winning candidate to its primary line, a quoted line, or a moved US symbol. */
 async function settleCompanyListing(
   dataProvider: Pick<DataProvider, "search"> & Partial<Pick<DataProvider, "getQuote">>,
   name: string,
@@ -294,14 +222,7 @@ async function settleCompanyListing(
   return meant ? { ...listing, meant } : listing;
 }
 
-/**
- * A company that merged away, found by its old name typed where a symbol goes
- * ("Comerica"): search lists the company it merged into with the old one as
- * its former issuer (FITB, formerly CMA, COMERICA INC). Its line, as `search`
- * says it ("CMA was COMERICA until 2026, now Fifth Third Bancorp: FITB"), and
- * the symbol it trades as now. Null when no row's former issuer is the name
- * typed, and when search fails or is busy.
- */
+/** Finds a merged-away company via `formerIssuer` metadata on its successor listing, or null. */
 export async function findFormerIssuerOfName(
   dataProvider: Pick<DataProvider, "search">,
   typed: string,
@@ -335,14 +256,7 @@ function isUsVenue(exchange: string): boolean {
   return isUsListingExchange(exchange) || exchange.startsWith("OTC") || exchange === "PNK";
 }
 
-/**
- * The first of a company's lines, in their order, that has a quote: the first
- * itself, or when it has none, the first of the next few that does, asked
- * together. A first US line whose company moved to another symbol (GETY
- * became GETYQ) is followed there before any other line, so a name never lands
- * on a listing abroad that still quotes the old shares. The first stands when none has a quote,
- * when the source is too busy to say, and when nothing here can ask for quotes.
- */
+/** Returns the first line in `lines` with a live quote, following moved US tickers before foreign fallbacks. */
 async function firstQuoted<T extends RankedListing>(
   dataProvider: Partial<Pick<DataProvider, "getQuote">>,
   lines: readonly T[],
@@ -390,15 +304,7 @@ async function firstQuoted<T extends RankedListing>(
   return only(next.find((_, index) => priced[index]) ?? first);
 }
 
-/**
- * For a word that names several companies on one market ("Garanti"), the one
- * the answer lists broadly when its top answer is a company it lists once:
- * Türkiye Garanti Bankası, listed in Istanbul, over the counter and by
- * receipts in New York and Frankfurt, is GARAN rather than Garanti Faktoring,
- * the top answer. The company's line on the top answer's market is the
- * listing. Undefined when the top answer is no lone company's stock or no
- * other company named with the word, word for word, is listed broadly there.
- */
+/** For single-word queries where the top match is a single-venue stock, prefers a broadly listed company on that same venue (e.g., GARAN over Garanti Faktoring). */
 function broadlyListedInstead<T extends { result: InstrumentSearchResult; exchange: string; stock: number; namesCompany: boolean; rank: number[] }>(
   listed: readonly T[],
 ): T | undefined {
@@ -412,8 +318,6 @@ function broadlyListedInstead<T extends { result: InstrumentSearchResult; exchan
     && new Set(linesOf(listing).map((line) => line.exchange)).size >= BROAD_COMPANY_LINES - 1);
 }
 
-/** A name as two venues may spell it alike: "SIEMENS LTD" for Siemens Ltd. */
-/** A listing as `companyLines` weighs it. */
 function lineFacts({ result, exchange, home }: { result: InstrumentSearchResult; exchange: string; home: boolean }) {
   return { name: result.name, exchange, receipt: RECEIPT.test(listedType(result)), home };
 }
@@ -423,6 +327,7 @@ function suffixFree(symbol: string, exchange: string): string {
   return own && own.exchange === exchange ? own.symbol : symbol;
 }
 
+/** Normalized uppercase name for cross-venue comparison ("SIEMENS LTD"). */
 function plainName(name: string | null | undefined): string {
   return foldNameLetters(name ?? "").toUpperCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
@@ -435,26 +340,15 @@ function hasPrice(quote: { price?: number } | null | undefined): boolean {
   return !!quote && Number.isFinite(quote.price) && quote.price !== 0;
 }
 
-/**
- * Whether search marks a listing under another symbol with the word as typed
- * (`searchAliases`): "siemens" marks SIE on XETRA, whose symbol is not the
- * word. One search, the one `findListingOfCompanyName` asks first, so asking
- * this before it costs nothing more.
- */
+/** True if search aliases `word` to a listing with a different symbol (`searchAliases`). */
 export async function marksAnotherListing(dataProvider: Partial<Pick<DataProvider, "search">>, word: string): Promise<boolean> {
-  // A source that cannot search marks nothing.
   if (typeof dataProvider.search !== "function") return false;
   const answer = await searchListings(dataProvider as Pick<DataProvider, "search">, word.trim());
   return Array.isArray(answer) && answer.some((result) =>
     result.symbol.toUpperCase() !== word.trim().toUpperCase() && namedByService(word, result));
 }
 
-/**
- * The listing under another symbol the service marks with the word as typed
- * (`searchAliases`), off `exchange`: "NTT" marks 9432 on JPX (NTT, Inc.),
- * which a bare NTT read on Warsaw is not. The search `marksAnotherListing`
- * asks; null when it marks none, cannot search or is too busy to say.
- */
+/** Returns a listing aliased by `word` under another symbol off `exchange`, or null. */
 export async function serviceMarkedOtherListing(dataProvider: Partial<Pick<DataProvider, "search">>, word: string,
   exchange: string): Promise<{ symbol: string; exchange: string; name: string } | null> {
   if (typeof dataProvider.search !== "function") return null;
@@ -465,11 +359,7 @@ export async function serviceMarkedOtherListing(dataProvider: Partial<Pick<DataP
   return marked ? { symbol: marked.symbol.toUpperCase(), exchange: listedExchange(marked), name: marked.name } : null;
 }
 
-/**
- * The listing of `symbol` the service marks with `word` (`^VIX` on CXI for
- * "VIX"), as `marksAnotherListing` reads the same search; null when search
- * marks no listing of it, cannot search or is too busy to say.
- */
+/** Returns the listing of `symbol` aliased by `word` (e.g., `^VIX` for "VIX"), or null. */
 export async function serviceMarkedListing(dataProvider: Partial<Pick<DataProvider, "search">>, word: string,
   symbol: string): Promise<{ symbol: string; exchange: string; name: string } | null> {
   if (typeof dataProvider.search !== "function") return null;
@@ -479,12 +369,7 @@ export async function serviceMarkedListing(dataProvider: Partial<Pick<DataProvid
   return marked ? { symbol: marked.symbol.toUpperCase(), exchange: listedExchange(marked), name: marked.name } : null;
 }
 
-/**
- * The line a code its venue renamed trades as now there: the row of another
- * symbol on `exchange` that search for `code:exchange` marks with the code
- * (ROP on SWX for ROG, Roche's since SIX renamed it). Null when search marks
- * none, cannot search or is too busy to say.
- */
+/** Returns a renamed symbol on `exchange` aliased by `code:exchange` (e.g., ROG -> ROP on SWX), or null. */
 export async function serviceRenamedLine(dataProvider: Partial<Pick<DataProvider, "search">>, code: string,
   exchange: string): Promise<{ symbol: string; exchange: string; name: string } | null> {
   if (typeof dataProvider.search !== "function") return null;
@@ -512,12 +397,7 @@ function listedType(result: InstrumentSearchResult): string {
   return result.brokerContract?.secType || result.type || "";
 }
 
-/**
- * The company's common stock on a US exchange whose name starts with the
- * typed words run together ("JPMorgan Chase & Co." for "JP Morgan"), first in
- * search's order; the answer at hand is searched first, then the run-together
- * name itself. Null when none is, or when a single word was typed.
- */
+/** Finds a US common stock whose name starts with the multi-word input run together (e.g., "JP Morgan" -> JPMorgan). */
 async function stockNamedRunTogether(
   dataProvider: Pick<DataProvider, "search">,
   typed: string,
@@ -542,47 +422,24 @@ async function stockNamedRunTogether(
 /** `BRK.B`, `BRK-B` and `BRK/B` alike. */
 const shareClassSymbol = (symbol: string) => symbol.trim().toUpperCase().replace(/[-/]/g, ".");
 
-/**
- * A terminal's code typed where a symbol goes, when it is one, on the listing
- * search knows it by. A Reuters code (WFC.N), an index, a currency and a
- * future always are. A Bloomberg equity code is words, which a fund's name can
- * be too ("Putnam US Equity", "Global US Equity"), so one for the US, or typed
- * in lower case, is one only when search lists its root there (JPM on a US
- * exchange, VOD on LSE); otherwise it is the name it reads as, and is searched
- * as one. One in capitals naming a venue abroad (`MC FP`), or the US with its
- * yellow key as the terminal writes it (`SEAS US Equity`, never all in
- * capitals), is one as typed: the venue's own check speaks
- * when the symbol is not there. A code that can name
- * several listings (`VOLVB SS` is VOLVB or VOLV.B in Stockholm, `RY CN`
- * Toronto or the Venture exchange) is the first of them search lists. A
- * search that fails says nothing either way, and the code stands. Null for
- * anything else.
- */
-/**
- * Whether a terminal code is looked for in search before it is taken: its
- * root in capitals and its yellow key typed as the terminal shows it (`SEAS
- * US Equity`), a US code is one as typed, as a code abroad is: a line that
- * stopped trading is one search no longer lists, and it is still that symbol,
- * never a name. All in capitals (`PUTNAM US EQUITY`) it may be a fund's name,
- * so search decides; so it does for a root in lower case.
- */
+/** True when a Bloomberg-style equity code must be verified via search (US without mixed-case `Equity` suffix, or lowercase root). */
 function terminalCodeVerified(code: TerminalListingCode): boolean {
   const us = !code.exchange || isUsListingExchange(code.exchange);
   const keyed = /\s[Ee]quity$/.test(code.typed) && !/\p{Ll}/u.test(code.typed.split(" ")[0]!);
   return (us && !keyed) || /\p{Ll}/u.test(code.typed.split(" ")[0]!);
 }
 
-/**
- * A terminal's code read as its listing with no search (`VOD LN`, `7203 JT`,
- * `SAFE LN Equity`), as `readTerminalCodeArg` takes it; null for a code it
- * looks for in search first, and for anything that is no code. A pasted
- * list asks nothing for these but their quotes.
- */
+/** Parses a terminal listing code that needs no search verification or alternative disambiguation (e.g., `VOD LN`, `7203 JT`). */
 export function settledTerminalCode(typed: string): TerminalListingCode | null {
   const code = readTerminalListingCode(typed);
   return code?.market && !code.alternatives && !terminalCodeVerified(code) ? code : null;
 }
 
+/**
+ * Parses a Reuters or Bloomberg terminal code (`WFC.N`, `MC FP`, `SEAS US Equity`).
+ * Verifies ambiguous US/lowercase equity codes and multi-listing alternatives via search;
+ * keeps the parsed code if search fails.
+ */
 export async function readTerminalCodeArg(
   dataProvider: Pick<DataProvider, "search">,
   typed: string,

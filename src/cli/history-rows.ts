@@ -32,23 +32,16 @@ import { futuresBoardContract } from "../market-data/futures-board";
 import { futuresPriceUnit, isFuturesInstrument } from "../market-data/futures-contract";
 import { ADJUSTMENT_FLAG, DEMERGER_FLAG, SPIN_OFF_FLAG, SPLIT_FLAG } from "./history-demergers";
 
-/** A float32 price as the decimal it is, which a quote's dated close is cleaned with too (utils/float32-price). */
 export { cleanFloat32Price };
 
 const PRICE_KEYS = ["open", "high", "low", "close"] as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Daily bars are a day apart even when stamped at the session open. */
 const INTRADAY_MAX_GAP_MS = 20 * 60 * 60 * 1000;
 const INTRADAY_RESOLUTIONS = ["1m", "5m", "15m", "30m", "45m", "1h"] as const;
-/** A first bar later than this after the range's start is a late start, not a weekend or holiday. */
 const LATE_START_MIN_MS = 10 * DAY_MS;
 const LATE_START_MIN_BARS = 3;
-/** A close more than this many times the close before it, or less than its hundredth, follows a jump. */
 const BREAK_JUMP_RATIO = 100;
-/**
- * Flag codes for a break before a bar, whose prices stay as served; every other code blanks them. A demerger is one:
- * the bar trades without a business the closes before it held.
- */
+/** Series-break flags whose bar prices are preserved (contradiction flags blank them). */
 const BREAK_FLAGS: ReadonlySet<string> = new Set(["gap", "jump", DEMERGER_FLAG]);
 const FIRST_MONDAY_MS = Date.UTC(1970, 0, 5);
 
@@ -71,90 +64,50 @@ export interface HistoryRow {
   low: number | null;
   close: number | null;
   volume: number | null;
-  /** Currency code of the prices; null for index points or when no source says. */
   currency: string | null;
-  /** What one price is, as `historyUnit` names it: `USD`, `index points`, `ZAR per USD`; null when no source says. */
+  /** Price unit (`USD`, `index points`, `ZAR per USD`), or null if unknown. */
   unit: string | null;
-  /** Bar size, in the codes of `resolution`: 5m, 1h, 1d, 1wk, 1mo. */
   interval: ManualChartResolution | null;
-  /**
-   * Each way the bar's prices contradict each other, such as `high<open`, and
-   * `gap` or `jump` for a break in the series just before it; null when none.
-   */
+  /** Comma-joined integrity/break flags (e.g. `high<open`, `gap`, `jump`), or null. */
   flag: string | null;
-  /** The bar's period had not ended when it was served: the close is the latest price. */
   partial?: true;
-  /** The bar's prices were rebuilt from hourly bars where the source left the day empty. */
+  /** Rebuilt from hourly bars where the source left a daily bar empty. */
   filled?: true;
-  /** A future's session has closed but its settlement is not confirmed yet: the close is the last trade. */
+  /** Closed futures session whose close is last trade pending settlement confirmation. */
   unsettled?: true;
-  /** An index session's closing print, its daily close, as its last intraday bar. */
+  /** Index closing print appended as the final intraday bar. */
   sessionClose?: true;
-  /** An index session's last intraday bar, ending before its close, whose print was not at hand. */
+  /** Final intraday bar ended before the closing print. */
   beforeClose?: true;
-  /** What the volume counts, when the history says: a coin's is traded value in its quote currency (`USD`). */
   volumeUnit?: string;
-  /** Why a coin's bar has no volume: `day in progress`, `rebuilt from hourly bars`, `latest trade` (not a bar), `not reported`. */
   volumeNote?: string;
-  /** A bar without the market's volume: the trades of one venue alone (`volumeVenue`), never its volume. */
+  /** Single-venue volume (e.g. IEX) when total market volume is unavailable. */
   venueVolume?: number;
-  /**
-   * `history --currency`: the units of the currency asked for one unit of
-   * the listing's buys at the FX close of `fxDate`, which the prices were
-   * converted at; null where no close was in the week before the bar.
-   */
+  /** `--currency` conversion FX close rate as of `fxDate`. */
   fxRate?: number | null;
-  /** The UTC day of that FX close: the bar's, or the last before it (a Sunday bar on Tadawul). */
   fxDate?: string | null;
-  /** The bar's close in the listing's own currency, before it was converted. */
   localClose?: number | null;
   volumeVenue?: string;
-  /**
-   * What the bar's volume counts, where the source says: `aggregate` across venues on a coin's daily bar,
-   * `3 spot venues` on its intraday bar, whose volume is summed over those venues.
-   */
   volumeBasis?: string;
-  /** A continuous future's bar (NG=F): the contract it closes on (NGZ26), where the source says. */
+  /** Underlying contract code on a continuous future bar (e.g. `NGZ26`). */
   contract?: string;
-  /** The first bar on a contract after another's: the series rolled into `contract` at this bar. */
   roll?: true;
-  /** The bar traded far below the bars around it (THIN_VOLUME_SHARE of their median): a price on few trades. */
+  /** Volume below `THIN_VOLUME_SHARE` of neighboring bars' median. */
   thin?: true;
-  /**
-   * A continuous future's bar that is its contract's settlement alone, with no
-   * open, high or low: the source no longer charts the contract (PL=F's
-   * September 2026 bars, October platinum, after it expired).
-   */
+  /** Settlement-only continuous futures bar (close without OHL). */
   settleOnly?: true;
-  /**
-   * A monthly bar whose prices contradict each other (`flag`) keeps its close;
-   * its open, high and low were rebuilt from the month's daily bars
-   * (withDailyRebuiltBars), else they are blank.
-   */
+  /** Monthly bar whose OHL was rebuilt from daily bars after a source contradiction. */
   rebuilt?: "daily bars";
 }
 
-/** A coin's volume: traded value in its quote currency, per UTC day on daily bars. */
 export interface HistoryVolume {
   unit: string;
 }
 
-/**
- * The finest step a venue that quotes in a sub-unit prices in, in decimals of
- * that unit: a ten-thousandth of a penny, the smallest tick London's tick
- * tables use (for its lowest-priced shares).
- */
 const SUB_UNIT_TICK_DECIMALS = 4;
-/** The decimals of that sub-unit a table of bars shows: a tenth of a penny, 638.5p as 6.385. */
 const SUB_UNIT_SHOWN_DECIMALS = 1;
 
-/**
- * A bar's price as the decimal it is (`cleanFloat32Price`). A price served in
- * a sub-unit and divided into its currency (`divisor` 100: a London line's
- * pence, as pounds) carries the float32 noise of the pence it was quoted in
- * (623.59998p is 6.2359998), so it is cleaned in pence, kept to the venue's
- * finest tick there, then divided: 6.236.
- */
+/** Cleans float32 noise in the original sub-unit (e.g. GBX pence) before dividing into major units. */
 export function cleanBarPrice(value: number, divisor = 1): number {
   if (!(divisor > 1) || !Number.isFinite(divisor) || !Number.isFinite(value) || value === 0) return cleanFloat32Price(value);
   const subUnit = cleanFloat32Price(value * divisor);
@@ -163,12 +116,7 @@ export function cleanBarPrice(value: number, divisor = 1): number {
   return Number((Number(subUnit.toFixed(places)) / divisor).toFixed(places + unitPlaces));
 }
 
-/**
- * How many of the unit a quote's prices were served in make one of the
- * currency it shows them in: 100 for a London line priced in pence and shown
- * in pounds, 1 for any other. A quote in a sub-unit itself (`GBp`) shows the
- * prices as served: they are cleaned as they are.
- */
+/** Returns `providerPriceDivisor` when converted from a sub-unit to major currency, else 1. */
 export function quotedPriceDivisor(quote: { currency?: string; providerPriceDivisor?: number } | null | undefined): number {
   const divisor = quote?.providerPriceDivisor;
   if (resolveCurrencyUnit(quote?.currency).divisor > 1) return 1;
@@ -200,46 +148,25 @@ function historyInterval(times: readonly number[], resolution: ManualChartResolu
   return barSizeFromGap(gap);
 }
 
-/**
- * The calendar period a bar falls in, numbered so that consecutive periods
- * differ by one: its month for monthly bars, its week (Monday to Sunday, UTC)
- * for weekly and anything finer. Daily and intraday bars are counted in weeks
- * because a market's own closures leave holes that are no break in the
- * series: nights, weekends, holidays (Lunar New Year and Golden Week close
- * Chinese markets for up to nine days, Eid the Gulf markets about as long),
- * and a thin listing that goes a week or two without a trade. A daily series
- * then breaks exactly where its weekly bars would.
- */
+/** Monotonic period index: UTC month for `1mo`, UTC Mon-Sun week for weekly and finer (avoids holiday false breaks). */
 function barPeriod(time: number, interval: ManualChartResolution): number {
   if (interval !== "1mo") return Math.floor((time - FIRST_MONDAY_MS) / (7 * DAY_MS));
   const date = new Date(time);
   return date.getUTCFullYear() * 12 + date.getUTCMonth();
 }
 
-/**
- * How many periods (`barPeriod`) in a row without a bar break the series: a
- * single month in monthly bars, since no market closes for a calendar month
- * (GF=F's monthly chart went from 2002-08 to 2002-10); three weeks for weekly
- * and finer bars, which a market's own closures do not reach.
- */
+/** Missing periods required to flag a series break: 1 month for `1mo`, 3 weeks for finer intervals. */
 function breakGapPeriods(interval: ManualChartResolution): number {
   return interval === "1mo" ? 1 : 3;
 }
 
-/** A run of periods without a bar: the bars on either side of it, and how many periods it spans. */
 interface HistoryHole {
   before: number;
   after: number;
   periods: number;
 }
 
-/**
- * The runs of periods without a bar between consecutive bars, oldest first:
- * every missing month of monthly bars and every missing week of weekly bars,
- * a closed week included, and for daily and finer bars each break in the
- * series (breakGapPeriods), since their sessions follow a calendar the bars
- * do not carry. `times` oldest first.
- */
+/** Finds missing period runs between consecutive bars (`times` oldest first). */
 function historyHoles(times: readonly number[], interval: ManualChartResolution): HistoryHole[] {
   const least = interval === "1mo" || interval === "1wk" ? 1 : breakGapPeriods(interval);
   const finite = times.filter(Number.isFinite);
@@ -250,13 +177,7 @@ function historyHoles(times: readonly number[], interval: ManualChartResolution)
   });
 }
 
-/**
- * The breaks before each bar: `gap` after a month with no bar in monthly
- * bars, or more than three weeks in finer ones (breakGapPeriods), `jump`
- * when its close is over 100 times the last
- * close before it, or under a hundredth of it. Closes that are blank, zero or
- * negative are skipped.
- */
+/** Flags per-bar `gap` (exceeding `breakGapPeriods`) and `jump` (>100x close ratio). */
 function historyBreakFlags(
   times: readonly number[],
   closes: readonly (number | null)[],
@@ -299,22 +220,13 @@ export function historyBarFlags(point: PricePoint): string[] {
 /** Whether a flag code marks a close its source repeated from the open (CLOSE_REBUILT_FLAG, CLOSE_COPIED_FLAG), whose prices stay. */
 const isCopiedCloseFlag = (code: string) => code === CLOSE_REBUILT_FLAG || code === CLOSE_COPIED_FLAG;
 
-/** Days a month's daily bars may leave out at either end or between two of them and still say its range: a week. */
 const REBUILD_MAX_HOLE_DAYS = 7;
-
-/** Flagged months a few apart are read in one span of daily bars: the months between cost less than another read. */
 const REBUILD_SPAN_GAP_MONTHS = 3;
-/** The longest span one read of daily bars covers: a year. */
 const REBUILD_SPAN_MONTHS = 12;
 
 const monthIndex = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 
-/**
- * The spans of daily bars that rebuild the flagged `months` (YYYY-MM), each
- * read once: neighbouring months, up to REBUILD_SPAN_GAP_MONTHS apart, share
- * a span of at most a year, so ZC=F's twelve flagged months since 2000 take
- * six reads rather than twelve.
- */
+/** Merges flagged `YYYY-MM` months within `REBUILD_SPAN_GAP_MONTHS` into <=12-month daily-bar fetch spans. */
 export function dailyRebuildSpans(months: readonly string[]): Array<{ from: string; to: string }> {
   const spans: Array<{ from: string; to: string }> = [];
   for (const month of [...new Set(months)].filter((value) => /^\d{4}-\d{2}$/.test(value)).sort()) {
@@ -327,14 +239,8 @@ export function dailyRebuildSpans(months: readonly string[]): Array<{ from: stri
 }
 
 /**
- * Monthly bars whose prices contradict each other, their close kept
- * (historyRows), with open, high and low rebuilt from the month's daily bars:
- * the first open, the highest high and the lowest low. A month is rebuilt
- * only when its daily bars cover it, no week of it without one, and their
- * range holds the kept close; otherwise its open, high and low stay blank.
- * Daily bars whose own prices contradict each other are not read. A daily
- * bar's day is the one the listing's `exchange` trades it on (dailyBarDate):
- * a Sydney session stamped 23:00 UTC the evening before is still the 1st.
+ * Rebuilds OHL for contradictory monthly bars (whose close was kept) from clean daily bars
+ * when daily coverage has no gap > `REBUILD_MAX_HOLE_DAYS` and its range contains `row.close`.
  */
 export function withDailyRebuiltBars(rows: readonly HistoryRow[], daily: readonly PricePoint[], priceDivisor = 1, exchange = ""): HistoryRow[] {
   const byMonth = new Map<string, Array<{ day: number; open: number | null; high: number; low: number }>>();
@@ -386,21 +292,13 @@ export function isRescaleFlag(code: string): boolean {
   return code.startsWith("rescaled");
 }
 
-/**
- * Intraday bars keep their UTC time; daily and longer bars are trading dates.
- * A bar whose prices contradict each other is blanked exactly as HP blanks it,
- * and says why in `flag`. A low or high too far from the open and close to
- * have traded is left blank, the rest of the bar kept, flagged `low<close/2`
- * or `high>2*open`. A bar after a gap or a jump in the series keeps its
- * prices and is flagged `gap` or `jump`.
- */
+/** Builds normalized history rows with integrity/wick/break flags, contract rolls, and thin-bar markers. */
 export function historyRows(
   points: readonly PricePoint[],
   resolution: ManualChartResolution | null,
   currency: string | null = null,
   unit: string | null = null,
   volume: HistoryVolume | null = null,
-  /** The listing's `quotedPriceDivisor`: prices served in pence are cleaned in pence. */
   priceDivisor = 1,
 ): HistoryRow[] {
   const times = points.map(getPricePointTimestamp);
@@ -469,17 +367,13 @@ export function historyRows(
   });
 }
 
-/** Bars a volume step is read from, how many of them must have one, and the newest bars that may differ from it. */
 const VOLUME_STEP_BARS = 20;
 const VOLUME_STEP_MIN_BARS = 5;
 const VOLUME_STEP_NEWEST = 2;
 
 /**
- * The volumes a text table prints at the step the rest of the column is in, by bar date: daily or longer bars whose
- * source serves volume in whole hundreds (round lots) and the newest one or two as exact counts (the session's own
- * feed) print those at the hundred too, so the column reads at one precision, never 6,764,700 above 4,650,114.
- * Only the text rounds: the rows, `--json` and `--csv` keep every count as served. Empty for bars of another step
- * and for intraday bars.
+ * Rounds the newest 1-2 daily+ text-table volumes to whole hundreds when preceding bars
+ * are served in round lots (display only; JSON/CSV keep exact values).
  */
 export function historyTextVolumes(rows: ReadonlyArray<{ date: string; volume: number | null }>, intraday: boolean): Map<string, number> {
   const shown = new Map<string, number>();
@@ -493,20 +387,10 @@ export function historyTextVolumes(rows: ReadonlyArray<{ date: string; volume: n
   return shown;
 }
 
-/** Bars on each side of a bar whose volumes it is held against. */
 const THIN_NEIGHBOURS = 5;
-/** A bar under this share of its neighbours' median volume traded thin. */
 const THIN_VOLUME_SHARE = 0.05;
 
-/**
- * For each bar of a continuous future, whether it traded far below the bars
- * around it: a volume under THIN_VOLUME_SHARE of the median of up to
- * THIN_NEIGHBOURS bars either side that have one (at least four). NG=F's
- * 2026-10-28 bar on 15 lots between days of 150,000 is a price few trades
- * made. Only a bar naming its contract is judged, against others that do: a
- * stock's or a coin's quiet day is not a contract's thin one. A bar still
- * forming, or with no trade at all (no volume, or 0), is not judged.
- */
+/** Flags contract-attributed non-partial futures bars below `THIN_VOLUME_SHARE` of neighboring median volume. */
 function thinVolumeBars(rows: readonly (Pick<HistoryRow, "volume" | "partial"> & { contract?: string })[]): boolean[] {
   const judged = (row: (typeof rows)[number]): row is (typeof rows)[number] & { volume: number } =>
     !!row.contract && !row.partial && row.volume != null && Number.isFinite(row.volume) && row.volume > 0;
@@ -559,12 +443,7 @@ function historyContractRuns<Row extends Pick<HistoryRow, "contract" | "roll">>(
   return runs;
 }
 
-/**
- * The largest drawdown of a history's bars within one contract: each run
- * between rolls read on its own (historyContractRuns), the deepest kept and
- * named by its contract when the bars roll. A history naming no contract is
- * one run, its drawdown `maxDrawdown`'s.
- */
+/** Deepest drawdown measured within each contract run (never across a futures roll). */
 export function historyContractDrawdown(
   rows: readonly Pick<HistoryRow, "date" | "close" | "contract" | "roll">[],
   scale: DrawdownScale = "return",
@@ -581,12 +460,7 @@ export function historyContractDrawdown(
   return deepest;
 }
 
-/**
- * "NG=F is the front month: rolled from NGX26 to NGZ26 on 2026-10-26 (marked
- * roll)": the rolls a continuous future's bars make, the latest few by date,
- * the rest counted. A symbol that follows the most traded month (`mostTraded`,
- * GC=F) is "the most traded month", as its quote's roll says. Null without one.
- */
+/** Summarizes continuous-futures rolls (latest few by date, earlier counted) and unattributed spans. */
 export function historyRollNote(
   symbol: string,
   rows: readonly HistoryRollRow[],
@@ -606,10 +480,6 @@ export function historyRollNote(
     + `rolled ${listItems(listed)} (marked roll).${unattributed ? ` ${unattributed}` : ""}`;
 }
 
-/**
- * "2026-10-28 traded thin: under 5% of the volume of the bars around it", the
- * bars marked `thin`, the latest few by date. Null without one.
- */
 export function historyThinNote(rows: readonly Pick<HistoryRow, "date" | "thin">[]): string | null {
   const thin = rows.filter((row) => row.thin).map((row) => historyDate(row.date));
   if (thin.length === 0) return null;
@@ -619,13 +489,7 @@ export function historyThinNote(rows: readonly Pick<HistoryRow, "date" | "thin">
   return `${dates} traded thin: under ${THIN_VOLUME_SHARE * 100}% of the volume of the bars around ${thin.length === 1 ? "it" : "them"}`;
 }
 
-/**
- * The newest weekly or monthly bar while its period has not ended at `now`
- * (barPeriodToDate): marked `partial`, as a bar its source marks is, with
- * how far into its period it runs, which the status line names (`month to
- * date, through Thu 15 Oct 2026`). Daily and intraday bars are left as the
- * source marks them. Null when the newest bar is complete.
- */
+/** Marks the newest weekly/monthly bar `partial` when its calendar period is still in progress at `now`. */
 export function formingPeriodBar(
   rows: readonly HistoryRow[],
   venue: string | undefined,
@@ -638,12 +502,7 @@ export function formingPeriodBar(
   return { rows: [...rows.slice(0, -1), { ...last!, partial: true }], periodToDate: forming };
 }
 
-/**
- * The day the newest weekly or monthly bar closed on once its period has
- * ended (barLastSession), which dates the history instead of the day its
- * period starts: Fri 16 Oct 2026 for the week of Mon 12 Oct. Null while it
- * forms (formingPeriodBar), and for daily and intraday bars.
- */
+/** Returns the final session date of the newest completed weekly/monthly bar, or null if forming/finer. */
 export function closedPeriodBarDay(
   rows: readonly HistoryRow[],
   venue: string | undefined,
@@ -711,18 +570,7 @@ export function venueTradingDay(venue: string | undefined, now: number): string 
   return trading ? zonedDateKey(now, zone) : null;
 }
 
-/**
- * What the partial, filled and unsettled bars are: "2026-10-12 is still
- * forming (partial), with no volume until the day closes", a day whose
- * session has closed that "closes on the session's last price until the
- * day's bar is final (partial)", the bars rebuilt from hourly bars, a
- * future's closed session that "closes on its last trade until its
- * settlement is confirmed (unsettled)", and the latest trade an intraday
- * history ends with when it has no volume (priceOnlyPoint). Null when no
- * bar is any of them. `tradingDay`: the venue's day in session now, null
- * when none is; left out when the venue's hours are not known, every
- * partial bar is then still forming.
- */
+/** Formats status notes for partial, filled, unsettled, closing-print, and latest-trade bars. */
 export function historyBarStatusNote(
   rows: readonly Pick<HistoryRow,
     "date" | "open" | "high" | "low" | "close" | "partial" | "filled" | "unsettled" | "sessionClose" | "beforeClose" | "volume" | "interval">[],
@@ -818,17 +666,8 @@ function neededDecimals(value: number, cap: number): number {
 }
 
 /**
- * One decimal count for the whole table so the price columns line up: the
- * count nine in ten prices need, so a stray long value does not widen every
- * row. A known asset kind caps it with the app's price display rules; without
- * one, the largest price sets a seven significant digit ceiling (BTC keeps
- * cents, FX keeps pips, sub-cent coins keep their digits). Cents at least above 1.
- * Prices served in a sub-unit (`priceDivisor` 100, a London line's pence) may
- * keep a tenth of it too: 6.385 for 638.5p. Finer ticks stay in the export.
- * A listing that trades finer than cents (`listingTickTable`, an HKEX line's
- * half cents under 10) prints its tick's decimals once any price carries one:
- * that price is a trade, not a stray value, and rounding it would show a close
- * the quote does not.
+ * Picks one table-wide decimal count (90th percentile needed digits) bounded by asset/7-sig-digit rules,
+ * preserving sub-unit tenths (`priceDivisor > 1`) and sub-cent listing tick tables (`listingTickTable`).
  */
 export function historyPriceDecimals(
   rows: readonly Pick<HistoryRow, typeof PRICE_KEYS[number]>[],
@@ -859,7 +698,6 @@ export function historyPriceDecimals(
   return largest >= 1 ? Math.max(2, decimals, tick) : decimals;
 }
 
-/** A bar's prices as a table lists them; a bar without a close adds nothing to the decimals. */
 interface BarPrices {
   open?: number | null;
   high?: number | null;
@@ -867,13 +705,7 @@ interface BarPrices {
   close?: number | null;
 }
 
-/**
- * The decimals one table of bars prints its prices with (`history`, HP's pane
- * and `fn HP`): historyPriceDecimals over the float32-cleaned prices, so a
- * feed's 4013.39990234 reads as the 4013.4 it is and the count follows the
- * asset's display rules (two for gold, three for silver, cents for a US equity,
- * and a London line's pence: 6.385 for 638.5p, with `priceDivisor` 100).
- */
+/** Computes table decimal precision after float32 cleaning (`history`, HP pane, `fn HP`). */
 export function barPriceDecimals(
   bars: readonly BarPrices[],
   assetCategory?: string,
@@ -914,17 +746,10 @@ export interface HistoryUnit {
   unit: string | null;
 }
 
-/**
- * What the prices are in. An FX pair is named by its listing (ZAR=X is ZAR per
- * USD; EURUSD=X, EUR/USD and EURUSD:CCY are USD per EUR), an index is in
- * points, and anything else is in the currency its quote states, a sub-unit
- * named as such. Without one the unit is unknown rather than guessed from the
- * exchange.
- */
+/** Resolves price unit from FX pair syntax, yield/level index, futures contract terms, or quote currency. */
 export function historyUnit(
   listing: string,
   quote: { currency?: string; instrumentType?: string } | null | undefined,
-  /** A future's unit from its contract terms (`US cents / bushel`), else the futures catalog's. */
   priceUnit?: string | null,
 ): HistoryUnit {
   const pair = currencyPairCode(listing.trim().toUpperCase());
@@ -987,13 +812,7 @@ function startsLate(range: TimeRange, interval: ManualChartResolution | null, fi
   return Number.isFinite(first) && first - subtractTimeRange(new Date(now), range).getTime() > tolerance;
 }
 
-/**
- * Where an ALL history starts when that is its source's first bar, well
- * after the window ALL asks for (fifty years): BTC-USD's
- * monthly bars start 2014-09, though it traded from 2010. A monthly bar's
- * month, otherwise its day. Null for other ranges, and for a history the
- * window cuts.
- */
+/** Returns the start month/date of an `ALL` history when it begins later than the full lookback window. */
 export function historyAllStart(
   range: TimeRange,
   interval: ManualChartResolution | null,
@@ -1004,18 +823,11 @@ export function historyAllStart(
   return interval === "1mo" ? firstDate.slice(0, 7) : firstDate.slice(0, 10);
 }
 
-/** "ALL starts 2014-09; the source has no earlier bar", for the start historyAllStart finds. */
 export function historyAllStartNote(start: string): string {
   return `ALL starts ${start}; the source has no earlier bar`;
 }
 
-/**
- * What an export should know that its rows do not show: bars coarser than the
- * range is served in, a first bar well after the start asked for, as for a
- * listing younger than the range, and where an ALL history starts when that
- * is the source's first bar, unless a coverage line already says where the
- * source starts (`coverageStated`). Weekends and holidays are within tolerance.
- */
+/** Notes coarser bar resolution, late listing start, or `ALL` source start (unless `coverageStated`). */
 export function historyNotes(
   range: TimeRange,
   interval: ManualChartResolution | null,
@@ -1167,14 +979,7 @@ export function historyJumpNote(rows: readonly Pick<HistoryRow, "date" | "close"
 /** Instruments whose daily bars follow no venue's stock calendar: a future's trade dates, a pair's or coin's days. */
 const OFF_CALENDAR_KINDS = new Set(["future", "crypto", "currency", "perpetual", "prediction"]);
 
-/**
- * "No bar for 2026-11-23, a scheduled NASDAQ session": the days between a
- * listing's first and last daily bar that its venue's published calendar
- * holds a session on (hasPublishedSessionCalendar) and no bar has, the
- * latest by date, the rest as a count. A venue whose closures are not
- * published (Xetra, Euronext, the LSE) would read each of its holidays as a
- * missing session, so it is not checked; nor are futures, pairs and coins.
- */
+/** Reports scheduled exchange sessions missing a daily bar (only for venues with published holiday calendars). */
 function missingSessionsNote(
   rows: readonly Pick<HistoryRow, "date" | "interval">[],
   market: { listing: string; exchange?: string; instrumentType?: string },
@@ -1191,7 +996,7 @@ function missingSessionsNote(
   const missing: string[] = [];
   for (let time = first + DAY_MS; time < last; time += DAY_MS) {
     const day = utcDay(time);
-    // A special session on a day off (NSE's Sunday Muhurat hour) has no daily bar of its own at most sources.
+    // Special weekend sessions (e.g. NSE Muhurat) usually have no daily bar at upstream sources.
     if (!days.has(day) && isTradingWeekday(canonical, new Date(time).getUTCDay()) && hasPublishedSessionCalendar(venue, day) && isVenueTradingDay(venue, day)) missing.push(day);
   }
   if (!missing.length) return null;
@@ -1201,14 +1006,7 @@ function missingSessionsNote(
   return `${missing.length === 1 ? "No bar" : "No bars"} for ${listItems(listed)}, ${missing.length === 1 ? "a scheduled session" : "scheduled sessions"} of ${canonical}`;
 }
 
-/**
- * "No bar for 2026-10-10": the days a coin, which trades every day, has no
- * daily bar for between its first and last bar. Days before the first bar are
- * before the listing. A market that closes skips weekends and holidays, so its
- * daily gaps say nothing on their own: for it, and for a coin's other bar
- * sizes, the note names every month or week without a bar and each break in
- * daily or finer bars (historyMissingPeriodsNote), "No bar for 2026-02".
- */
+/** Reports missing daily bars for 24/7 crypto, or missing scheduled sessions + period gaps for other instruments. */
 export function historyGapNote(
   rows: readonly Pick<HistoryRow, "date" | "interval" | "flag">[],
   market: { listing: string; exchange?: string; instrumentType?: string },
@@ -1239,13 +1037,7 @@ export function historyGapNote(
   return `${length(gaps) === 1 ? "No bar" : "No bars"} for ${listItems(listed)}`;
 }
 
-/**
- * "37 of 251 bars have high below open or close in the source data; ...", or
- * null when every bar agrees. Bars flagged only for a gap or jump before them
- * keep their prices and are not counted. Without `dailyRebuild` (HP, which
- * reads no daily bars for them) a kept close's open, high and low are just
- * blank.
- */
+/** Summarizes OHLC contradiction bars (and whether OHL was rebuilt from daily bars). */
 export function historyFlagNote(
   rows: readonly (Pick<HistoryRow, "close" | "rebuilt"> & { flag?: string | null })[],
   { dailyRebuild = false }: { dailyRebuild?: boolean } = {},
@@ -1261,7 +1053,6 @@ export function historyFlagNote(
   ].filter(Boolean);
   const count = `${flagged.length} of ${rows.length} ${flagged.length === 1 && rows.length === 1 ? "bar" : "bars"}`;
   const said = `${count} ${flagged.length === 1 ? "has" : "have"} ${kinds.join(", or ")} in the source data`;
-  // A monthly bar keeps its close; its open, high and low come from the month's daily bars where they cover it.
   const kept = flagged.filter((row) => row.close != null);
   if (kept.length === 0) return `${said}; open, high and low are blank, and no close was reported`;
   const rebuilt = kept.filter((row) => row.rebuilt).length;
@@ -1274,10 +1065,7 @@ export function historyFlagNote(
   return `${said}; ${keep}${ohl}${blank > 0 ? `; ${blank} had no reported close` : ""}`;
 }
 
-/**
- * "2026-03-30 and 2026-03-31 came from the source at 1/10 of their price and 10x their volume; shown scaled back": the
- * bars flagged `rescaled*N` or `rescaled/N` (rescaleFlags), or null when none is.
- */
+/** Summarizes bars rescaled back from wrong-unit source data (`rescaled*N` / `rescaled/N`). */
 export function historyRescaleNote(rows: readonly Pick<HistoryRow, "date" | "flag">[]): string | null {
   const byCode = new Map<string, string[]>();
   for (const row of rows) {
@@ -1294,11 +1082,7 @@ export function historyRescaleNote(rows: readonly Pick<HistoryRow, "date" | "fla
   return `${parts.join("; ")}; shown scaled back (flag rescaled)`;
 }
 
-/**
- * "The open of 2026-10-30 is outside its high and low in the source data;
- * withheld, the rest of the bar kept (flag open withheld)", or null when no
- * bar's open is (pricePointOpenWithheld). Three or more bars are counted.
- */
+/** Summarizes bars whose open fell outside high/low and was withheld. */
 export function historyOpenNote(rows: readonly Pick<HistoryRow, "date" | "flag">[]): string | null {
   const flagged = rows.filter((row) => flagCodes(row).includes(OPEN_WITHHELD_FLAG));
   if (flagged.length === 0) return null;
@@ -1308,15 +1092,7 @@ export function historyOpenNote(rows: readonly Pick<HistoryRow, "date" | "flag">
   return `${flagged.length} of ${rows.length} bars have an open outside their high and low in the source data${dates}; ${kept}`;
 }
 
-/**
- * What a pair's history says of the closes its source repeated from the open
- * (EUR/USD's 5 Jul 2022 came as open and close 1.043319 on a day that closed
- * near 1.026): the ones rebuilt from the next session's open (flag close
- * rebuilt), and the ones nothing could rebuild (the last session of their
- * week, or a next open over 5% away), which returns leave out
- * (flag close copied). Three or more of either are counted. Null when no bar
- * is either.
- */
+/** Summarizes FX bars whose source copied open as close (`close rebuilt` or `close copied`). */
 export function historyCopiedCloseNote(rows: readonly Pick<HistoryRow, "date" | "flag">[]): string | null {
   const dated = (code: string) => rows.filter((row) => flagCodes(row).includes(code)).map((row) => row.date);
   const listed = (dates: readonly string[]) => dates.length <= LISTED_GAPS ? listItems(dates) : `${dates.length} bars`;
@@ -1333,11 +1109,7 @@ export function historyCopiedCloseNote(rows: readonly Pick<HistoryRow, "date" | 
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : null;
 }
 
-/**
- * "The low of 2021-11-29 is under half its open and close, too far to have
- * traded; left blank and out of ranges", or null when no bar has such a wick
- * (pricePointWickFlags). Three or more bars are counted.
- */
+/** Summarizes bars with implausible wicks (<0.5x or >2x open/close) blanked out of ranges. */
 export function historyWickNote(rows: readonly Pick<HistoryRow, "date" | "flag">[]): string | null {
   const flagged = rows.filter((row) => flagCodes(row).some(isWickFlag));
   if (flagged.length === 0) return null;
