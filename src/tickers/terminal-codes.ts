@@ -484,10 +484,10 @@ const MARKET_SUFFIX_CODES: ReadonlySet<string> = new Set([
 
 /** `SHY.US`, `BRK-B.US`: a US listing with the `.US` many data sites and downloads put after it. */
 const US_SUFFIX = /^([A-Z0-9][A-Z0-9.-]{0,9})\.US$/;
-/** `mbg-de`, `700-hk`, `mc-pa`: a listing suffix typed after a dash instead of a dot. Single-letter suffixes stay share classes (`BRK-B`). */
+/** `mbg-de`, `700-hk`, `bmw-de`: a listing suffix typed after a dash instead of a dot. Single-letter suffixes stay share classes (`BRK-B`). */
 const DASHED_LISTING_SUFFIX = /^([A-Z0-9][A-Z0-9.]{0,9})-([A-Z]{2,3})$/;
-/** Suffixes left alone after a dash: US preferred series notation (`BAC-PR`, `BAC-PS`). */
-const DASHED_SUFFIX_EXCLUDED: ReadonlySet<string> = new Set(["PR", "PS"]);
+/** US preferred stock series notation (`USB-PA`, `BAC-PL`, `BAC-PR`, `BAC-PS`): never rewrite to a foreign listing suffix. */
+const US_PREFERRED_DASH_SUFFIX = /^P[A-Z]$/;
 /** `vow3 de`, `bmw de`, `700 hk`: a listing suffix typed after a space instead of a dot. */
 const SPACED_LISTING_SUFFIX = /^([A-Z0-9][A-Z0-9.-]{0,9}) ([A-Z]{2,3})$/;
 /** Suffixes that collide with English words or other venues when typed lowercase after a space (`go to`, `what is`, `wall st`). */
@@ -537,14 +537,16 @@ export function readNearMissListing(raw: string): NearMissListing | null {
     return tickerHasListingSuffix(symbol) ? { typed, symbol } : null;
   }
   const dashed = DASHED_LISTING_SUFFIX.exec(upper);
-  if (dashed && !tickerHasListingSuffix(upper) && !DASHED_SUFFIX_EXCLUDED.has(dashed[2]!)) {
+  if (dashed && !tickerHasListingSuffix(upper) && !US_PREFERRED_DASH_SUFFIX.test(dashed[2]!)) {
     const resolved = readListingSuffixNearMiss(typed, dashed[1]!, dashed[2]!);
     if (resolved) return resolved;
   }
   const spaced = SPACED_LISTING_SUFFIX.exec(upper);
   if (spaced && !endsInLegalForm(typed) && readTerminalListingCode(typed) == null) {
     const [, root, spaceSuffix] = spaced as unknown as [string, string, string];
-    if (!SPACED_FIRST_WORDS.has(root)) {
+    // Lowercase multi-letter names like `nestle sw` stay company-name searches; short ticker roots, digit roots (`vow3 de`, `700 hk`), and all-caps codes (`BMW DE`) rewrite.
+    const plausibleRoot = writtenAsCode(typed) || /\d/.test(root) || root.length <= 4;
+    if (plausibleRoot && !SPACED_FIRST_WORDS.has(root)) {
       if (spaceSuffix === "SS") {
         // Uppercase `VOLVB SS` is Stockholm (readTerminalListingCode above); Shanghai codes are 6 digits.
         if (/^\d{6}$/.test(root)) return { typed, symbol: `${root}.SS` };

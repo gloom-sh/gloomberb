@@ -107,7 +107,7 @@ export function SelectButton<T extends string = string>({
   const openDialog = useCallback((event?: { stopPropagation?: () => void; preventDefault?: () => void }) => {
     event?.stopPropagation?.();
     event?.preventDefault?.();
-    focusOwningPane();
+    if (event) focusOwningPane();
     if (disabled) return;
     onFocus?.();
     if (isDesktopWeb) {

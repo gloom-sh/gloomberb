@@ -548,7 +548,7 @@ function MultiSelectDialogButtonInner({
   const buttonText = ` ${buttonLabel} `;
   const openDialog = useCallback((event?: DialogTriggerEvent, anchorPoint?: MultiSelectPopoverAnchorPoint) => {
     stopMouseEvent(event);
-    focusOwningPane();
+    if (event) focusOwningPane();
     if (disabled) return;
     if (isDesktopWeb && !ordered && !rowAction && !rowChoice && !searchable) {
       setPopoverAnchorPoint(anchorPoint ?? null);

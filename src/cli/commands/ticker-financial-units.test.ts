@@ -91,12 +91,16 @@ test("fundamentals aligns trailing Net Income and Profit Margin with the trailin
     fundamentals: {
       financialCurrency: "EUR", revenue: 316.62e9, netIncome: 1.076e9,
       operatingMargin: 0.0112, profitMargin: 0.00535,
+      // Provider dated an older window while statements run through 2026-09-30: note must date the substituted window.
+      trailingPeriodEnd: "2026-06-30",
     },
   };
   const text = plainText(renderFundamentalsReport(vw, "fundamentals"));
   expect(text).toContain("Revenue (TTM) 316.62B EUR");
   expect(text).toContain("Net Income (TTM) 1.69B EUR");
   expect(text).toContain("Profit Margin 0.54%");
+  expect(text).toContain("TTM figures: the twelve months to 2026-09-30.");
+  expect(text).not.toContain("2026-06-30");
   expect(text).not.toContain("1.08B");
 });
 

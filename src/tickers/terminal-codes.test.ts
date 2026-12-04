@@ -376,11 +376,12 @@ test("spaced and dashed exchange suffixes inside one argument or line stay one l
   expect(readNearMissListing("VOW3 DE")).toMatchObject({ symbol: "VOW3.DE" });
   expect(readNearMissListing("mbg-de")).toMatchObject({ symbol: "MBG.DE" });
   expect(readNearMissListing("700 hk")).toMatchObject({ symbol: "0700.HK" });
-  expect(readNearMissListing("air-pa")).toMatchObject({ symbol: "AIR.PA" });
+  expect(readNearMissListing("700-hk")).toMatchObject({ symbol: "0700.HK" });
+  expect(readNearMissListing("air pa")).toMatchObject({ symbol: "AIR.PA" });
   expect(parseListingArg("vow3 de")).toMatchObject({ key: "VOW3.DE" });
   expect(parseListingArg("mbg-de")).toMatchObject({ key: "MBG.DE" });
-  // Legal forms, English words, share-class dashes and US preferred syntax stay untouched.
-  for (const input of ["SAP SE", "SIEMENS AG", "Mercedes-Benz", "BRK-B", "BAC-PR", "BAC-PS", "USD-EUR", "bmw at", "AAPL MSFT"]) {
+  // Legal forms, English words, lowercase company-name queries, share-class dashes and US preferred syntax stay untouched.
+  for (const input of ["SAP SE", "SIEMENS AG", "Mercedes-Benz", "BRK-B", "USB-PA", "MS-PA", "BAC-PL", "BAC-PR", "BAC-PS", "USD-EUR", "bmw at", "nestle sw", "apple us", "siemens de", "AAPL MSFT"]) {
     expect(readNearMissListing(input), input).toBeNull();
   }
   // One quoted argument or file line never splits into a second US ticker ("DE").

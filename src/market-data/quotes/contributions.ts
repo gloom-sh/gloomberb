@@ -263,21 +263,27 @@ export function mergeQuoteContribution(
       delete merged.previousCloseDate;
     }
   }
-  if (
-    samePriceBasis &&
-    current.previousCloseSource === "history" &&
-    next.previousCloseSource !== "history" &&
-    current.lastUpdated != null &&
-    next.lastUpdated === current.lastUpdated &&
-    next.price === current.price
-  ) {
+  const sameSession = !isOtherTradingDay(current, next)
+    && (
+      current.changeSessionDate == null
+      || next.changeSessionDate == null
+      || current.changeSessionDate === next.changeSessionDate
+    );
+  const preserveHistoryBaseline =
+    samePriceBasis
+    && sameSession
+    && current.previousCloseSource === "history"
+    && next.previousCloseSource !== "history"
+    && current.lastUpdated != null
+    && next.lastUpdated === current.lastUpdated
+    && next.price === current.price;
+  if (preserveHistoryBaseline) {
     merged.previousClose = current.previousClose;
     merged.previousCloseDate = current.previousCloseDate;
     merged.previousCloseSource = current.previousCloseSource;
     merged.change = current.change;
     merged.changePercent = current.changePercent;
-  }
-  if (next.previousCloseSource === undefined && merged.previousCloseSource !== "history") {
+  } else if (next.previousCloseSource === undefined) {
     const sameClose = next.previousClose === undefined || next.previousClose === current.previousClose;
     if (samePriceBasis && sameClose && merged.previousClose === current.previousClose && current.previousCloseSource && isSameTradingDay(current, next)) {
       merged.previousCloseSource = current.previousCloseSource;

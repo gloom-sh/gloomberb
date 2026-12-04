@@ -5,6 +5,8 @@ import type { InstrumentSearchResult } from "../../../../types/instrument";
 import { orderListResults } from "../../list/model";
 import { exactMatchAfterCommands } from "../../view-model";
 import { DID_YOU_MEAN_CATEGORY, formatInstrumentBadge, mergePlainRootTickerResults, mergeShortcutTickerResults, mergeTickerSearchResultItems, readRootTickerQuery, venueDropdownResults, withMajorCoinCandidate, withTypedInstrumentCandidates, wordNamesCommand } from "./results";
+import { resolveTickerSearchRouteQueries, searchTickerRouteCandidates } from "./route";
+import { createTestDataProvider } from "../../../../test-support/data-provider";
 import searchAnswers from "../../../../tickers/search/fixtures/search-answers-2026-11-13.json";
 import { createTestTicker } from "../../../../test-support/ticker";
 
@@ -443,8 +445,8 @@ test("a Bloomberg code's listing is the exact match; an unknown market code or a
   expect(merged("700.HK", [search("tencent", "0700", "HKEX")])[0]).toEqual(["tencent", DID_YOU_MEAN_CATEGORY]);
   expect(merged("6758.JP", [search("sony", "6758", "JPX")])[0]).toEqual(["sony", DID_YOU_MEAN_CATEGORY]);
   expect(merged("BRK/B", [search("brk", "BRK.B", "NYSE")])[0]).toEqual(["brk", DID_YOU_MEAN_CATEGORY]);
-  // A name before a legal form is searched as typed, so search finds the company: SE is also SIX Swiss's code.
-  for (const query of ["AAPL", "apple", "VOD.L", "AAPL MSFT", "vod ln", "SAP SE", "SIEMENS AG", "P/E"]) expect(readRootTickerQuery(query), query).toBeNull();
+  // A name before a legal form, lowercase company-name phrases (`nestle sw`), and US preferred tickers (`USB-PA`) stay untouched.
+  for (const query of ["AAPL", "apple", "VOD.L", "AAPL MSFT", "vod ln", "nestle sw", "apple us", "USB-PA", "BAC-PL", "SAP SE", "SIEMENS AG", "P/E"]) expect(readRootTickerQuery(query), query).toBeNull();
   // Spaced and dashed exchange suffixes ("mbg-de", "vow3 de") promote the intended venue listing even beyond top 5.
   const mbgRows = [
     search("otc1", "MBGNF", "OTC"),
@@ -457,4 +459,66 @@ test("a Bloomberg code's listing is the exact match; an unknown market code or a
   expect(readRootTickerQuery("mbg-de")).toMatchObject({ search: "MBG.DE" });
   expect(merged("mbg-de", mbgRows)[0]).toEqual(["xetra", DID_YOU_MEAN_CATEGORY]);
   expect(readRootTickerQuery("vow3 de")).toMatchObject({ search: "VOW3.DE" });
+});
+
+test("ticker-search route preserves literal US preferreds and company-name lookups alongside suffix rewrites", async () => {
+  const seenQueries: string[] = [];
+  const dataProvider = createTestDataProvider({
+    search: async (query) => {
+      seenQueries.push(query);
+      const q = query.trim().toUpperCase();
+      if (q === "USB-PA") return [{ providerId: "test", symbol: "USB-PA", name: "U.S. Bancorp Series A Preferred", exchange: "NYSE", currency: "USD", type: "Preferred Stock" }];
+      if (q === "USB.PA") return [{ providerId: "test", symbol: "USB", name: "USB Paris Listing", exchange: "EPA", currency: "EUR", type: "Common Stock" }];
+      if (q === "NESTLE SW") return [{ providerId: "test", symbol: "NESN", name: "Nestle S.A.", exchange: "SWX", currency: "CHF", type: "Common Stock" }];
+      if (q === "NESTLE.SW") return [{ providerId: "test", symbol: "NESTLE", name: "Wrong Rewrite Listing", exchange: "SWX", currency: "CHF", type: "Common Stock" }];
+      if (q === "MBG.DE") return [{ providerId: "test", symbol: "MBG", name: "Mercedes-Benz Group AG", exchange: "XETRA", currency: "EUR", type: "Common Stock" }];
+      if (q === "MBG-DE") return [{ providerId: "test", symbol: "MBGNF", name: "Many Bright Ideas Technologies Inc.", exchange: "OTC", currency: "USD", type: "Common Stock" }];
+      if (q === "VOW3.DE") return [{ providerId: "test", symbol: "VOW3", name: "Volkswagen AG", exchange: "XETRA", currency: "EUR", type: "Common Stock" }];
+      if (q === "FORD DE") return [{ providerId: "test", symbol: "F", name: "Ford Deutschland Motor Co.", exchange: "NYSE", currency: "USD", type: "Common Stock" }];
+      if (q === "XYZ-DE") return [{ providerId: "test", symbol: "XYZ-DE", name: "XYZ Series DE Preferred", exchange: "NYSE", currency: "USD", type: "Preferred Stock" }];
+      if (q === "XYZ.DE") return [{ providerId: "test", symbol: "XYZ", name: "XYZ Xetra AG", exchange: "XETRA", currency: "EUR", type: "Common Stock" }];
+      return [];
+    },
+  });
+  const tickers = new Map();
+
+  // Literal US preferred USB-PA is never rewritten to USB.PA, and its exact NYSE preferred beats any `.PA` alias hit.
+  expect(resolveTickerSearchRouteQueries("USB-PA")).toEqual({ rawQuery: "USB-PA", rewrittenQuery: null });
+  seenQueries.length = 0;
+  const pref = await searchTickerRouteCandidates({ routeQuery: "USB-PA", tickers, dataProvider });
+  expect(pref.effectiveQuery).toBe("USB-PA");
+  expect(pref.candidates[0]).toMatchObject({ symbol: "USB-PA", exchangeLabel: "NYSE" });
+  expect(seenQueries[0]).toBe("USB-PA");
+
+  // Existing company-name query `nestle sw` is never rewritten to NESTLE.SW, so the company match leads.
+  expect(resolveTickerSearchRouteQueries("nestle sw")).toEqual({ rawQuery: "nestle sw", rewrittenQuery: null });
+  seenQueries.length = 0;
+  const nestle = await searchTickerRouteCandidates({ routeQuery: "nestle sw", tickers, dataProvider });
+  expect(nestle.effectiveQuery).toBe("nestle sw");
+  expect(nestle.candidates[0]).toMatchObject({ symbol: "NESN", exchangeLabel: "SWX" });
+  expect(seenQueries[0]).toBe("nestle sw");
+
+  // Intended dashed/spaced suffix forms promote the exact XETRA listing while keeping fallback hits.
+  expect(resolveTickerSearchRouteQueries("mbg-de")).toEqual({ rawQuery: "mbg-de", rewrittenQuery: "MBG.DE" });
+  const mbg = await searchTickerRouteCandidates({ routeQuery: "mbg-de", tickers, dataProvider });
+  expect(mbg.effectiveQuery).toBe("MBG.DE");
+  expect(mbg.candidates[0]).toMatchObject({ symbol: "MBG", exchangeLabel: "XETRA" });
+
+  expect(resolveTickerSearchRouteQueries("vow3 de")).toEqual({ rawQuery: "vow3 de", rewrittenQuery: "VOW3.DE" });
+  const vow3 = await searchTickerRouteCandidates({ routeQuery: "vow3 de", tickers, dataProvider });
+  expect(vow3.effectiveQuery).toBe("VOW3.DE");
+  expect(vow3.candidates[0]).toMatchObject({ symbol: "VOW3", exchangeLabel: "XETRA" });
+
+  // When a literal ticker exists verbatim (`XYZ-DE`), the literal match wins even though a suffix rewrite (`XYZ.DE`) also matches.
+  expect(resolveTickerSearchRouteQueries("XYZ-DE")).toEqual({ rawQuery: "XYZ-DE", rewrittenQuery: "XYZ.DE" });
+  const literalWins = await searchTickerRouteCandidates({ routeQuery: "XYZ-DE", tickers, dataProvider });
+  expect(literalWins.effectiveQuery).toBe("XYZ-DE");
+  expect(literalWins.candidates[0]).toMatchObject({ symbol: "XYZ-DE", exchangeLabel: "NYSE" });
+  expect(literalWins.candidates.some((item) => item.symbol === "XYZ" && item.exchangeLabel === "XETRA")).toBe(true);
+
+  // Even when a short two-word query triggers a rewrite with no listing match (`ford de` -> `FORD.DE`), company-name lookup survives.
+  expect(resolveTickerSearchRouteQueries("ford de")).toEqual({ rawQuery: "ford de", rewrittenQuery: "FORD.DE" });
+  const ford = await searchTickerRouteCandidates({ routeQuery: "ford de", tickers, dataProvider });
+  expect(ford.effectiveQuery).toBe("ford de");
+  expect(ford.candidates[0]).toMatchObject({ symbol: "F", exchangeLabel: "NYSE" });
 });

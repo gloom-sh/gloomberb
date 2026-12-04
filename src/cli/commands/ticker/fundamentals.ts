@@ -658,7 +658,7 @@ function withStatementAlignedTrailingIncome(snapshot: FundamentalsReportData): F
       ...(income.operatingMargin !== undefined
         ? { operatingMargin: income.operatingMargin === NOT_MEANINGFUL ? fundamentals.operatingMargin : income.operatingMargin }
         : {}),
-      trailingPeriodEnd: fundamentals.trailingPeriodEnd ?? income.end,
+      trailingPeriodEnd: income.end,
     },
   };
 }
