@@ -74,9 +74,9 @@ export const BUILTIN_EDITORIAL: Readonly<Record<string, BuiltinEditorial>> = {
   },
   "global-markets": {
     categories: ["markets"],
-    tagline: "World indices, map, sectors, FX, rotation.",
-    highlights: ["WEI", "MAP", "RRG"],
-    screenshots: ["MAP", "RRG", "WEI"],
+    tagline: "World indices, chokepoints, sectors, FX, rotation.",
+    highlights: ["WEI", "CHOKE", "RRG"],
+    screenshots: ["RRG", "WEI"],
   },
   "ipo-calendar": { categories: ["macro", "markets"], icon: "plugin-icons/ipo-calendar.webp", tagline: "Upcoming and recent IPOs worldwide." },
   "market-halts": { categories: ["markets"], icon: "plugin-icons/market-halts.webp", tagline: "US trading halts, current and recent." },

@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from "fs/promises";
 import { dirname, join, relative } from "path";
 import { WEB_BUNDLED_PLUGIN_PACKAGES } from "../src/plugins/web-bundled";
-import { ES2023_ARRAY_METHODS, es2023ArrayMethodsScript, WORLD_MAP_DATA_SPECIFIER } from "../src/renderers/dom/build-assets";
+import { ES2023_ARRAY_METHODS, es2023ArrayMethodsScript } from "../src/renderers/dom/build-assets";
 import { isProxiedHost } from "../src/utils/plugin-proxy-hosts";
 import { IMMUTABLE_ASSET_PATH, SECURITY_HEADERS } from "../src/renderers/cloudflare/worker";
 import { WEB_LINK_ONLY_HOSTS } from "./web-link-hosts";
@@ -142,8 +142,12 @@ for (const path of outputFiles.filter((file) => file.endsWith(".js"))) {
     }
   }
 }
-if (!appBundle.includes(`import(${JSON.stringify(WORLD_MAP_DATA_SPECIFIER)})`)) {
-  failures.push(`${appBundleName}: the world map's land data is not wired in`);
+const mapPluginName = named("assets/plugins/gloom-map", "index", ".js")[0];
+if (mapPluginName) {
+  const mapPlugin = await readFile(join(root, ...mapPluginName.split("/")), "utf8");
+  if (!mapPlugin.includes('import("./natural-earth/index.chunk.js")')) {
+    failures.push(`${mapPluginName}: the world map's land data is not wired in as a lazy chunk`);
+  }
 }
 
 /**

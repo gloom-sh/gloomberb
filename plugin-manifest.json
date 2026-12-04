@@ -766,8 +766,8 @@
     {
       "id": "global-markets",
       "name": "Global Markets",
-      "description": "World indices, the world map with chokepoint transits, sector and thematic performance, the FX matrix, and relative rotation.",
-      "tagline": "World indices, map, sectors, FX, rotation.",
+      "description": "World indices, chokepoint transits, sector and thematic performance, the FX matrix, and relative rotation.",
+      "tagline": "World indices, chokepoints, sectors, FX, rotation.",
       "categories": [
         "markets"
       ],
@@ -783,8 +783,7 @@
           "fx-matrix",
           "relative-rotation",
           "sectors",
-          "world-indices",
-          "world-venue-map"
+          "world-indices"
         ],
         "capabilities": [
           "geo-series"
@@ -795,11 +794,6 @@
             "code": "WEI",
             "name": "World Equity Indices",
             "description": "Monitor global equity indices grouped by region."
-          },
-          {
-            "code": "MAP",
-            "name": "World Map",
-            "description": "A world map with trading venues and their hours; ships, ports, energy, airports and AI buildout facilities as layers."
           },
           {
             "code": "CHOKE",
@@ -830,11 +824,10 @@
       },
       "highlights": [
         "WEI",
-        "MAP",
+        "CHOKE",
         "RRG"
       ],
       "screenshots": [
-        "MAP",
         "RRG",
         "WEI"
       ]
@@ -1924,6 +1917,10 @@
     {
       "id": "twitter",
       "repo": "gloom-sh/gloom-twitter"
+    },
+    {
+      "id": "world-map",
+      "repo": "gloom-sh/gloom-map"
     }
   ]
 }

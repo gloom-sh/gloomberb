@@ -84,7 +84,7 @@ export const globalMarketsPluginMeta = {
   stateId: "market-overview",
   name: "Global Markets",
   version: "1.0.0",
-  description: "World indices, the world map with chokepoint transits, sector and thematic performance, the FX matrix, and relative rotation.",
+  description: "World indices, chokepoint transits, sector and thematic performance, the FX matrix, and relative rotation.",
   toggleable: true,
 };
 

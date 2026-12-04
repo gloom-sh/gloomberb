@@ -65,7 +65,7 @@ export function syncTheme(id: string): void {
   applyTheme(id);
 }
 
-export { blendHex } from "./color-utils";
+export { blendHex, parseHex, relativeLuminance } from "./color-utils";
 
 export function getChartIndicatorColor(index: number): string {
   const accent = higherContrast(colors.warning, colors.borderFocused, colors.bg);

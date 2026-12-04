@@ -36,6 +36,10 @@ export type {
 // are the same helpers the host's gauges and sparklines use to do that.
 export type { ProjectedChartPoint } from "./chart/core/data";
 export { resolveChartPalette } from "./chart/core/palette";
+export { getLocalPlotPointer, type ChartMouseEvent } from "./chart/core/pointer";
+export { resolveNativeBitmapSize, shouldRenderNativeBitmap } from "./chart/native/bitmap-support";
+export { drawCircle, drawLine, fillOpaque, parseHex } from "./chart/native/raster/primitives";
+export type { NativeChartBitmap } from "./chart/native/chart-rasterizer";
 export {
   buildMetricTreemapNavigationTiles,
   findMetricTreemapNeighbor,
@@ -106,12 +110,13 @@ export type { PaneTabs, PaneTabsOptions } from "./layout/pane/pane-tabs";
 export { usePaneStatusFooter, usePaneStatusLinkFooter } from "./layout/pane/status-footer";
 export { useSavedCopyFooter } from "./layout/pane/footer/registration";
 export { usePaneNoticeFooter, type UsePaneNoticeFooterOptions } from "./use-pane-notice-footer";
-export { handleRefreshKey, loadingErrorFooterInfo } from "./data-table/table-pane";
+export { handleRefreshKey, loadingErrorFooterInfo, usePaneRefreshKey } from "./data-table/table-pane";
 export { usePinnedList } from "./use-pinned-moment";
 export { ClippedText, NATIVE_CLIP_STYLE } from "./ui/display";
+export { FLAT_SURFACE_STYLE, TOOLTIP_SURFACE_STYLE } from "./ui/frame";
 export { cardSurfaceStyle } from "./ui/card";
 export { statGridWithin } from "./ui/stat-grid";
-export { dropColumnsToFit } from "./ui/table-layout";
+export { dropColumnsToFit, getTableWidth } from "./ui/table-layout";
 export type { PaneFooterPressEvent, PaneFooterSegment, PaneHint } from "./layout/pane/footer";
 // Data a source delivers late: the footer's yellow clock, its detail on hover.
 export { DELAYED_SEGMENT, delayedFooterSegment, splitDelayedStatus } from "./layout/pane/footer";

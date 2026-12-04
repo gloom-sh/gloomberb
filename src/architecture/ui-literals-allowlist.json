@@ -114,18 +114,6 @@
     },
     "why": "A graph node's dot is a data mark."
   },
-  "src/plugins/builtin/world-venue-map/geo-svg.tsx": {
-    "literals": {
-      "font weight": 1
-    },
-    "why": "Map labels are fitted to the map's shapes."
-  },
-  "src/plugins/builtin/world-venue-map/map.tsx": {
-    "literals": {
-      "radius": 1
-    },
-    "why": "A legend swatch is the series' line, drawn as a data mark."
-  },
   "src/renderers/dom/build-assets.ts": {
     "literals": {
       "grey": 1

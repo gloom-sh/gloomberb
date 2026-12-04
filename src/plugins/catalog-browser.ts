@@ -100,7 +100,7 @@ import { tickerDetailModule } from "./builtin/ticker-detail";
 import { treasuryAuctionsModule } from "./builtin/treasury-auctions";
 import { volatilityModule } from "./builtin/volatility";
 import { worldIndicesModule } from "./builtin/world-indices";
-import { worldVenueMapModule } from "./builtin/world-venue-map";
+import { geoSeriesModule } from "./builtin/geo-series";
 import { bondCalculatorModule } from "./builtin/bond-calculator";
 import { yieldCurveModule } from "./builtin/yield-curve";
 import { centralBankRatesModule } from "./builtin/central-bank-rates";
@@ -183,7 +183,7 @@ const browserNewsPlugin = composeBuiltinPlugin({
 
 const browserGlobalMarketsPlugin = composeBuiltinPlugin({
   ...globalMarketsPluginMeta,
-  modules: [worldIndicesModule, worldVenueMapModule, sectorsModule, fxMatrixModule, relativeRotationModule],
+  modules: [worldIndicesModule, geoSeriesModule, sectorsModule, fxMatrixModule, relativeRotationModule],
 });
 
 const browserFuturesCommoditiesPlugin = composeBuiltinPlugin({

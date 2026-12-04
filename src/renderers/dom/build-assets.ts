@@ -58,13 +58,6 @@ function minifyOption(keepNames: boolean | undefined) {
 // any folder (`gloom shot` run from a checkout or a package install) finds
 // the sources.
 const ELECTROBUN_VIEW_DIR = join(import.meta.dir, "..", "electrobun", "view");
-
-/**
- * Where the world map finds its land data, relative to the map's
- * `basemap.ts`. Only view bundles define it, so the terminal binary, which
- * never draws that map, leaves the data out.
- */
-export const WORLD_MAP_DATA_SPECIFIER = "./natural-earth/index.chunk.js";
 const DOM_RENDERER_DIR = import.meta.dir;
 
 /** Array methods that browsers before Chrome 110 and Firefox 115 lack, which `es2023-array-methods.ts` installs. */
@@ -118,7 +111,6 @@ export async function buildViewBundle({
     banner,
     define: {
       "process.env.NODE_ENV": "\"production\"",
-      __GLOOM_WORLD_MAP_DATA__: JSON.stringify(WORLD_MAP_DATA_SPECIFIER),
       ...define,
     },
     plugins: [
@@ -134,7 +126,7 @@ export async function buildViewBundle({
 
   const script = result.outputs.find((output) => output.kind === "entry-point" && output.path.endsWith(".js"));
   if (!script) throw new Error(missingEntryMessage);
-  await buildLazyChunks(outdir, chunks, failureMessage, keepNames);
+  await buildLazyChunks(outdir, chunks, failureMessage, { minify: minifyOption(keepNames) });
 
   const stylesheet = result.outputs.find((output) => output.path.endsWith(".css"))?.path ?? null;
   if (stylesheet) await writeFile(stylesheet, withTitlebarOverlayHeight(await readFile(stylesheet, "utf8")));
@@ -227,12 +219,23 @@ ${bootstrapScript}
  * data only some panes draw, such as the world map's coastlines. The terminal
  * and the tests run the source, where the same `import()` loads the module.
  */
-function lazyChunkPlugin(rootOutdir: string, emitDir: string, chunks: Map<string, string>): BunPlugin {
+export function lazyChunkPlugin(
+  rootOutdir: string,
+  emitDir: string,
+  chunks: Map<string, string>,
+  sourceRoot?: string,
+): BunPlugin {
   return {
     name: "lazy-chunks",
     setup(build) {
       build.onResolve({ filter: /\.chunk(\.js|\.ts)?$/ }, (args) => {
-        if (args.kind.startsWith("entry-point") || /[\\/]node_modules[\\/]/.test(args.importer)) return undefined;
+        if (args.kind.startsWith("entry-point")) return undefined;
+        if (sourceRoot) {
+          const rel = relative(sourceRoot, args.importer);
+          if (rel.startsWith("..") || /(?:^|[\\/])node_modules[\\/]/.test(rel)) return undefined;
+        } else if (/[\\/]node_modules[\\/]/.test(args.importer)) {
+          return undefined;
+        }
         if (args.kind !== "dynamic-import") {
           throw new Error(`${args.path} is a lazy chunk; load it with import() (from ${args.importer})`);
         }
@@ -252,7 +255,12 @@ function lazyChunkPlugin(rootOutdir: string, emitDir: string, chunks: Map<string
 }
 
 /** Builds each lazy chunk on its own, and the chunks those load in turn. */
-async function buildLazyChunks(rootOutdir: string, chunks: Map<string, string>, failureMessage: string, keepNames?: boolean): Promise<void> {
+export async function buildLazyChunks(
+  rootOutdir: string,
+  chunks: Map<string, string>,
+  failureMessage: string,
+  options: { minify?: boolean | { whitespace?: boolean; syntax?: boolean; identifiers?: boolean }; sourceRoot?: string } = {},
+): Promise<void> {
   const built = new Set<string>();
   let pending = [...chunks.entries()];
   while (pending.length) {
@@ -268,8 +276,8 @@ async function buildLazyChunks(rootOutdir: string, chunks: Map<string, string>, 
         format: "esm",
         splitting: false,
         sourcemap: "none",
-        minify: minifyOption(keepNames),
-        plugins: [lazyChunkPlugin(rootOutdir, dirname(output), nested)],
+        minify: options.minify ?? true,
+        plugins: [lazyChunkPlugin(rootOutdir, dirname(output), nested, options.sourceRoot)],
       });
       if (!result.success) {
         const details = result.logs.map((log) => log.message).filter(Boolean).join("\n");

@@ -160,7 +160,13 @@ export async function derivedColours(themeId: string): Promise<Record<string, st
 async function componentIndex(root: string, extraDirs: readonly string[]): Promise<Map<string, string>> {
   const index = new Map<string, string>();
   const glob = new Bun.Glob("**/*.tsx");
-  const dirs = [join(root, "src"), join(root, "node_modules/gloom-polls"), join(root, "node_modules/gloom-prediction-markets"), ...extraDirs];
+  const dirs = [
+    join(root, "src"),
+    join(root, "node_modules/gloom-map"),
+    join(root, "node_modules/gloom-polls"),
+    join(root, "node_modules/gloom-prediction-markets"),
+    ...extraDirs,
+  ];
   for (const dir of dirs) {
     if (!existsSync(dir)) continue;
     for await (const file of glob.scan({ cwd: dir })) {

@@ -40,6 +40,7 @@ export const EXTRACTED_PLUGINS = [
   { id: "byok-ai", name: "BYOK AI", repo: "gloom-sh/gloom-byok-ai", directory: "gloom-byok-ai", codes: ["AGENT", "AI"], previousOwnerIds: ["ai"] },
   { id: "buildout", name: "TheBuildout", repo: "gloom-sh/gloom-buildout", directory: "gloom-buildout", codes: ["TBO", "TBOC"], previousOwnerIds: ["gloomberb-cloud"] },
   { id: "twitter", name: "X Feed", repo: "gloom-sh/gloom-twitter", directory: "gloom-twitter", codes: ["TWIT"], previousOwnerIds: ["gloomberb-cloud"] },
+  { id: "world-map", name: "World Map", repo: "gloom-sh/gloom-map", directory: "gloom-map", codes: ["MAP"], previousOwnerIds: ["global-markets", "market-overview"] },
 ] as const;
 
 type ExtractedPlugin = (typeof EXTRACTED_PLUGINS)[number];

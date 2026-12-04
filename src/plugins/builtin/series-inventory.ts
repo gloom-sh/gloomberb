@@ -105,5 +105,5 @@ export const SERIES_INVENTORY: readonly SeriesInventoryEntry[] = [
   { module: "holders", chart: "Holders treemap", notInCatalog: "not-a-time-series", reason: "A treemap of one filing date." },
   { module: "market-heatmap", chart: "Market heat map", notInCatalog: "not-a-time-series", reason: "A treemap of today's moves." },
   { module: "portfolio-list", chart: "Portfolio treemap", notInCatalog: "not-a-time-series", reason: "A treemap of current positions." },
-  { module: "world-venue-map", chart: "Chokepoint transits and the map's place series", series: ["geo:*"] },
+  { module: "geo-series", chart: "Chokepoint transits and the map's place series", series: ["geo:*"] },
 ];

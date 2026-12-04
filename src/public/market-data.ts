@@ -43,3 +43,7 @@ export { regularSessionValuationPrice } from "../market-data/quotes/regular-sess
 export { computeTickerPriceReturns } from "../market-data/ticker-price-returns";
 export { selectMarketCapitalization } from "../utils/market-capitalization";
 export type { MarketCapitalization } from "../utils/market-capitalization";
+
+// Published holiday and early-close exchange session calendars.
+export { hasPublishedApacCalendar, isPublishedApacClosure, publishedApacEarlyClose } from "../market-data/published-apac-sessions";
+export { getPublishedUsEquityCalendarYears, getPublishedUsEquitySession } from "../market-data/published-us-sessions";

@@ -42,9 +42,8 @@
     "src/renderers/electrobun/view/native-stubs/backend-rpc.ts",
     "src/renderers/browser/main.tsx",
     "src/renderers/share/main.tsx",
-    // Built by path in es2023ArrayMethodsScript and WORLD_MAP_DATA_SPECIFIER (src/renderers/dom/build-assets.ts).
-    "src/renderers/dom/es2023-array-methods.ts",
-    "src/plugins/builtin/world-venue-map/natural-earth/index.chunk.ts"
+    // Built by path in es2023ArrayMethodsScript (src/renderers/dom/build-assets.ts).
+    "src/renderers/dom/es2023-array-methods.ts"
   ],
   "project": [
     "scripts/**/*.ts",
@@ -61,6 +60,7 @@
     // electrobun ships TypeScript source that imports three, which has no types of its own.
     "@types/three",
     // Loaded by package name through WEB_BUNDLED_PLUGIN_PACKAGES in src/plugins/web-bundled.ts.
+    "gloom-map",
     "gloom-polls",
     "gloom-prediction-markets"
   ]

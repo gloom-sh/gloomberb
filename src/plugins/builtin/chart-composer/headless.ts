@@ -5,7 +5,7 @@ import { graphRowsForFinancials, summarizeResolvedSeries } from "../../../time-s
 import { priceHistoryIntegrityNotices, chartPriceHistoryIntegrityNotices, mixedDailyReadings } from "../../../time-series/market";
 import type { HeadlessPaneContext, HeadlessPaneDefinition, HeadlessPaneFreshness, HeadlessSeries, HeadlessSeriesResult } from "../../../types/headless";
 import type { CapabilitySeriesSource, ChartResolutionResult, ChartSeriesSource, ChartSeriesSpec, ChartSpec, ChartViewportSpec, ResolvedSeries } from "../../../time-series/types";
-import { resolveGeoChartSeries } from "../world-venue-map/geo-series";
+import { resolveGeoChartSeries } from "../geo-series/geo-series";
 import { GEO_SERIES_CAPABILITY_ID, parseSeriesExpression } from "./series-expression";
 import { bareCatalogCandidate, registryCatalogLookups, withCatalogLabel, type CatalogSeriesLookups } from "./catalog-series";
 import { notATickerSymbol } from "../../../sources/provider-errors";

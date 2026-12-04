@@ -11,6 +11,7 @@ import {
   pluginProcessDeclaration,
   pluginProcessModuleSource,
 } from "./plugin-process";
+import { buildLazyChunks, lazyChunkPlugin } from "../renderers/dom/build-assets";
 
 /**
  * Compiles an external plugin for a renderer that cannot read the filesystem.
@@ -175,6 +176,12 @@ export async function bundleExternalPlugin(
      * a separate browser entry.
      */
     target?: "browser" | "bun";
+    /**
+     * Emit `*.chunk.ts` dynamic imports as separate chunk files next to the
+     * bundle instead of inlining them. Used by the hosted web build so large
+     * map data stays lazy-loaded over HTTP.
+     */
+    lazyChunks?: boolean;
   } = {},
 ): Promise<BundlePluginResult> {
   // The browser entry when the plugin ships one, so a plugin with a native
@@ -193,6 +200,7 @@ export async function bundleExternalPlugin(
   const pluginName = options.pluginName ?? basename(pluginDir);
 
   const shared = new Set<string>();
+  const chunks = options.lazyChunks ? new Map<string, string>() : null;
   // A sibling plugin it imports is compiled from the sibling's folder, as
   // the loader imports it, not through the plugin's link (peer-imports.ts).
   const siblings = siblingImportsBundlerPlugin(pluginDir);
@@ -220,6 +228,7 @@ export async function bundleExternalPlugin(
         (specifier) => shared.add(specifier),
         { providesProcess },
       ),
+      ...(chunks ? [lazyChunkPlugin(outDir, outDir, chunks, pluginDir)] : []),
       ...(siblings ? [siblings] : []),
     ],
   });
@@ -228,6 +237,13 @@ export async function bundleExternalPlugin(
 
   const output = result.outputs.find((entryOutput) => entryOutput.kind === "entry-point");
   if (!output) throw new Error(`Bundling ${pluginDir} produced no entry point`);
+
+  if (chunks?.size) {
+    await buildLazyChunks(outDir, chunks, `Failed to bundle lazy chunks for ${pluginName}`, {
+      minify: options.minify === true,
+      sourceRoot: pluginDir,
+    });
+  }
 
   // Only a bundle that reads `process` carries the stand-in, so the rest of
   // the plugins the web app serves stay as small as they were.

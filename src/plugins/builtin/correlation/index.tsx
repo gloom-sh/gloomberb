@@ -16,7 +16,7 @@ import { formatTickerListInput } from "../../../tickers/list";
 import { isPlainKey } from "../../../utils/keyboard";
 import { logFailure } from "../../../utils/log-failure";
 import { useAsyncResource } from "../../../react/async-resource";
-import { cloudGeoRequest } from "../world-venue-map/client";
+import { cloudGeoRequest } from "../geo-series/client";
 import { geoSeriesToken, loadGeoCorrelationHistory } from "./geo";
 import type { DailyClose } from "./compute";
 import {

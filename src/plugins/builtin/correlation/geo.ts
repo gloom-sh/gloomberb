@@ -5,7 +5,7 @@
 import { loadGeoCatalog, type GeoRequest } from "../../../api-client/geo";
 import type { TimeRange } from "../../../time-series/range";
 import { GEO_SERIES_CAPABILITY_ID, parseSeriesExpression } from "../chart-composer/series-expression";
-import { resolveGeoChartSeries } from "../world-venue-map/geo-series";
+import { resolveGeoChartSeries } from "../geo-series/geo-series";
 import { dailyValues, type DailyClose } from "./compute";
 import { CORRELATION_HISTORY_RESOLUTION } from "./history";
 

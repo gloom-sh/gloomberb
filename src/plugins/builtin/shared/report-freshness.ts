@@ -85,9 +85,6 @@ export const SEC_FILINGS_VIEW: Pick<HeadlessPaneFreshness, "source" | "status" |
   basis: "filed data",
 };
 
-/** Places and listings that change only when someone edits them: venues, ports, pipelines. */
-export const REFERENCE_DATA: HeadlessPaneFreshness = { status: "not-a-feed", basis: "reference data", oldest: null };
-
 /** Company fundamentals, estimates and calendars: reported figures, not a feed. */
 export const REPORTED_DATA: HeadlessPaneFreshness = { status: "not-a-feed", basis: "reported data" };
 
