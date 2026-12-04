@@ -9,9 +9,9 @@ import type { RegistryPlugin } from "../../src/plugins/marketplace/model";
 import { isRecord } from "../../src/utils/guards";
 import { runCommand, type CommandResult } from "./data-sweep-command";
 import { createSweepShot } from "./data-sweep-shot";
-import { pluginDirectory, pluginInstallRef, pluginLaneEnv, planPlugins, type FunctionCard } from "./data-sweep-plugins";
+import { attributeCards, pluginDirectory, pluginInstallRef, pluginLaneEnv, planPlugins, signedInPlugins, type FunctionCard } from "./data-sweep-plugins";
 
-const READ_ONLY = new Set(`adverse-events analyst-research apps attention-trending awards backtest buildout buildout-company
+const READ_ONLY = new Set(`adverse-events alt-kpis analyst-research apps attention-trending awards backtest buildout buildout-company
  catalysts ccass-market central-bank-rates chart-composer comment-letters commodities-energy company-kpis congress-trades corporate-actions
  correlation cpi crypto-board crypto-etf-flows csp-screen custom-view data-catalog disclosures dividend-yield earnings-calendar earnings-calls
  earnings-estimates earnings-ripple econ-calendar econ-statistics equity-dilution equity-screener estimate-revisions executives exposure fear-greed
@@ -20,7 +20,7 @@ const READ_ONLY = new Set(`adverse-events analyst-research apps attention-trendi
  money-markets news-breaking news-feed news-industry news-top options options-calculator options-positioning options-scenario pe-band
  perps power quote-monitor rate-path realized-vol relationship-graph relative-rotation relative-valuation research-search returns
  reverse-dcf revenue-breakdown risk-factors scanner-flow scanner-hilo scanner-live seasonality sec sectors short-interest short-watch
- social-mentions supply-chain thirteenf-funds ticker-news ticker-research time-sales trials twitter-feed vol-surface
+ social-mentions store-footprints supply-chain thirteenf-funds ticker-news ticker-research time-sales trials twitter-feed vol-surface
  volatility-term-structure world-indices world-venue-map yield-curve`.split(/\s+/));
 /** Catalog panes the sweep never captures, each with why: account, portfolio, alert and chat data, generative, media and app surfaces. */
 const EXCLUDED: Record<string, string> = {
@@ -49,8 +49,9 @@ const EXCLUDED: Record<string, string> = {
 /**
  * Reviewed inputs where the catalog's own example is not the one to measure:
  * CAT lists a bare code first (an empty search), the X Feed has no help entry
- * under its catalog name, and VIEW reads a data function its card names,
- * MOST's most-active board, through MOST's own columns.
+ * under its catalog name, VIEW reads a data function its card names, MOST's
+ * most-active board, through MOST's own columns, and STORES and AKPI take an
+ * optional ticker or name but open on their market board, which is measured.
  */
 const MOST_VIEW_SPEC = JSON.stringify({ version: 1, source: { kind: "inline", pane: "MOST" },
   projection: { columns: ["symbol", "name", "price", "changePercent", "volume"], limit: 20 } });
@@ -60,6 +61,9 @@ const REVIEWED_INPUTS: Record<string, string[]> = {
   // One X search a run.
   "twitter-feed": ["$NVDA"],
   "custom-view": [MOST_VIEW_SPEC],
+  // Gloom Cloud reads: every tracked brand and KPI series past the free preview's top rows, on Pro.
+  "store-footprints": [],
+  "alt-kpis": [],
 };
 /**
  * Function cards whose code the catalog lists under another token. TWIT is the
@@ -92,9 +96,12 @@ const CARD_ONLY: Record<string, string> = {
   FB: "Sends feedback with logs and an optional screenshot (an outward action, no pane)",
 };
 
-/** The function cards gloom.sh shows, from the docs snapshot the app ships (refreshed by scripts/update-docs-snapshot.ts). */
+/**
+ * The function cards gloom.sh shows, from the docs snapshot the app ships (refreshed by scripts/update-docs-snapshot.ts),
+ * with the ones a reviewed plugin provides counted as that plugin's.
+ */
 export function functionCards(): FunctionCard[] {
-  return (snapshot.functions as unknown as FunctionCard[]).map(({ code, category, plugin }) => ({ code, category, ...(plugin ? { plugin } : {}) }));
+  return attributeCards((snapshot.functions as unknown as FunctionCard[]).map(({ code, category, plugin }) => ({ code, category, ...(plugin ? { plugin } : {}) })));
 }
 const EQUITY_MATRIX = new Set(`ADR ANR APPS BT BTST BUZZ CALLS CATL CN COVN CRDOC DDIS EE EM EVT EVTS FA GE GF GIP GP
  GS GUIDE HDS HIRE HP HVG HVT JOBS KELLY KPIS LITI MA PEB RDCF RETURN RIPL RISK RV SEAS SEG SPLC T TBOC`.split(/\s+/));
@@ -108,8 +115,10 @@ export interface SweepCase {
   code?: string;
   lane: string;
   args: string[];
-  /** The plugin that provides the function: the case runs only in the plugin lane. */
+  /** The plugin that provides the function: the case runs only in a plugin lane. */
   plugin?: string;
+  /** The plugin reads Gloom Cloud with the session: the case runs in the signed-in plugin lane, not the sessionless one. */
+  signedIn?: true;
   status?: "missing" | "skipped" | "unsupported" | "excluded";
   reason?: string;
 }
@@ -195,6 +204,28 @@ export function planSweep(entries: readonly PaneCatalogEntry[], cards: readonly 
   })];
 }
 
+/**
+ * The signed-in plugin lane's cases: the functions its catalog has and the
+ * built-in catalog (`builtIn`, by token) does not, planned like built-in ones
+ * and each run by the reviewed plugin that provides its code. A plugin that
+ * did not load (`failed`) gets a case per code, which reports why; a code
+ * nobody reviewed, or one a loaded plugin no longer provides, is missing.
+ */
+export function planSignedIn(entries: readonly PaneCatalogEntry[], builtIn: ReadonlySet<string>, failed: ReadonlySet<string>,
+  plugins: readonly { id: string; codes: readonly string[] }[] = signedInPlugins()): SweepCase[] {
+  const owners = new Map(plugins.flatMap(({ id, codes }) => codes.map((code) => [code, id] as const)));
+  const planned = planSweep(entries.filter((entry) => !builtIn.has(entry.token))).map((item): SweepCase => {
+    const plugin = owners.get(item.code ?? item.token);
+    return plugin ? { ...item, plugin, signedIn: true } : { ...item, signedIn: true, status: "missing",
+      reason: "The signed-in plugin lane lists a function no reviewed signed-in plugin provides; needs read-only and input review" };
+  });
+  const listed = new Set(planned.map((item) => item.code ?? item.token));
+  return [...planned, ...[...owners].filter(([code]) => !listed.has(code)).map(([code, plugin]): SweepCase => ({
+    id: `${code}/plugin`, token: code, lane: `plugin:${plugin}`, args: [], plugin, signedIn: true,
+    ...(failed.has(plugin) ? {} : { status: "missing" as const, reason: `${plugin} loaded without ${code}; needs review` }),
+  }))];
+}
+
 export interface Assessment {
   status: "pass" | "partial" | "pending" | "expected-empty" | "no-coverage" | "market-closed" | "partner-lock" | "unsupported" | "failure" | "timeout" | "invalid-output" | "command-error";
   reason: string | null;
@@ -238,8 +269,9 @@ export const REVIEWED_EMPTY: Record<string, ["no-coverage" | "expected-empty" | 
   HILO: ["market-closed", /^Markets closed(?: until [^.]+)?\. New highs and lows resume at the open\.$/],
   // The default scan's conditions (a move and a volume spike over 5 minutes) only hold in the session.
   SCAN: ["market-closed", /^Nothing matched at the close\. The scan runs again at the open\.$/],
-  // Collection is on (a disabled one says so) and no hour yet has activity that passes the privacy threshold.
-  "gloom-trending": ["expected-empty", /^Waiting for privacy-qualified research activity\.$/],
+  // The feed is on (one that is off says it is not available, and fails) and no hour is published yet; ATTN names the ticker asked for.
+  "gloom-trending": ["expected-empty", /^No research attention data published yet\.$/],
+  ATTN: ["expected-empty", /^No research attention data (?:published yet|is published yet for \S+)\.$/],
   JOBS: ["no-coverage", /^No careers system found for \S+\. Gloom reads companies' own careers systems\. This one either has none we can read or lists roles only on third-party job boards\.$/],
   LITI: ["no-coverage", /^No cases linked to \S+\. US court dockets are not collected yet, so only agency and regulator actions show\.$/],
   MA: ["expected-empty", /^No deals involving \S+\.$/],
@@ -438,11 +470,13 @@ export function selectCases(plan: SweepCase[], selection: Selection): SweepCase[
   });
 }
 
-/** A plugin the plugin lane installed, as results.json records it. */
+/** A plugin a plugin lane installed, as results.json records it. */
 interface InstalledPluginRecord {
   id: string;
   repo: string;
   directory: string;
+  /** Installed in the signed-in plugin lane, whose captures have the session. */
+  signedIn: boolean;
   /** The tag and commit the registry reviewed, which the installer lands on; null where the registry follows the default branch. */
   registryRef: string | null;
   registryCommit: string | null;
@@ -467,10 +501,19 @@ export function sessionlessAssessment<T extends Pick<Assessment, "status" | "rea
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
+function catalogEntries(listing: CommandResult): PaneCatalogEntry[] {
+  if (listing.timedOut || listing.exitCode !== 0) throw new Error("Catalog failed or timed out; no pane coverage");
+  const envelope: unknown = JSON.parse(listing.stdout);
+  if (!isRecord(envelope) || envelope.ok !== true || !Array.isArray(envelope.data) || !envelope.data.length
+    || envelope.data.some((entry) => !isRecord(entry) || typeof entry.token !== "string" || typeof entry.paneId !== "string" || !isRecord(entry.capability))) throw new Error("Invalid catalog output");
+  return envelope.data as PaneCatalogEntry[];
+}
+
 async function main(signal: AbortSignal) {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log("bun run check:pane-data --out DIR [--lanes pro|plugins|pro,plugins] [--only ANR,MOST] [--shard 1/8] [--max-cases 40] [--max-seconds 600] [--timeout-seconds 90]");
+    console.log("The pro lane brings the signed-in plugin lane with it: reviewed plugins that read Gloom Cloud with the session.");
     return;
   }
   if (args.includes("--cli")) throw new Error("--cli is no longer supported: run check:pane-data from the source checkout whose CLI you want to sweep.");
@@ -532,7 +575,7 @@ async function main(signal: AbortSignal) {
     await mkdir(env.HOME!, { recursive: true });
     return { profile, env };
   }, signal);
-  // One strict capture, saved and judged the same way in either lane.
+  // One strict capture, saved and judged the same way in every lane.
   const capture = async (item: SweepCase, run: (argv: string[], evidencePath: string) => Promise<CommandResult>) => {
     signal.throwIfAborted();
     if (Date.now() >= deadline) { results.set(item.id, { ...item, status: "skipped", reason: "Global time budget exhausted" }); return; }
@@ -546,8 +589,84 @@ async function main(signal: AbortSignal) {
     await writeFile(join(out, `${stem}.stderr`), raw.stderr);
     const file = Bun.file(evidencePath);
     const assessment = await captureEvidence(raw, item.token, png, await file.exists() ? file : new Blob());
-    results.set(item.id, { ...item, ...(item.plugin ? sessionlessAssessment(assessment) : assessment), exitCode: raw.exitCode });
+    results.set(item.id, { ...item, ...(item.plugin && !item.signedIn ? sessionlessAssessment(assessment) : assessment), exitCode: raw.exitCode });
     await Bun.sleep(Math.min(500, Math.max(0, deadline - Date.now())));
+  };
+  /**
+   * A plugin lane: reviewed gloom-sh plugins (`ids`), installed by the app's
+   * own installer into a profile of their own and each checked against what
+   * the registry reviewed. Installs, the listing and the catalog run with no
+   * credential; `laneSession` goes to captures alone, and only the signed-in
+   * lane has one. `failed` and `unstarted` are the plugins that did not load.
+   */
+  const openPluginLane = async (prefix: string, ids: readonly string[], feed: readonly RegistryPlugin[] | null, laneSession?: string) => {
+    const profile = await newProfile(prefix);
+    const env = pluginLaneEnv(process.env, profile);
+    await mkdir(env.HOME!, { recursive: true });
+    const captureEnv = laneSession ? { ...env, GLOOMBERB_SESSION_TOKEN: laneSession } : env;
+    const pluginsDir = join(profile, "plugins");
+    const expected = new Set<string>();
+    const command = async (argv: string[], limitMs: number, evidencePath?: string) => {
+      await mkdir(pluginsDir, { recursive: true });
+      const unexpected = (await readdir(pluginsDir)).filter((name) => !expected.has(name));
+      if (unexpected.length) throw new Error(`Refusing to run beside plugin folders nobody reviewed: ${unexpected.join(", ")}`);
+      return evidencePath ? shot.run(argv, { ...captureEnv, [PANE_SWEEP_EVIDENCE_PATH]: evidencePath }, remaining(limitMs))
+        : runCommand([...cli, ...argv], env, remaining(limitMs), { signal });
+    };
+    const records: InstalledPluginRecord[] = [];
+    const failed = new Map<string, string>();
+    const unstarted = new Set<string>();
+    for (const id of ids) {
+      signal.throwIfAborted();
+      const ref = pluginInstallRef(id);
+      const listed = feed?.find((candidate) => candidate.id === id);
+      const record: InstalledPluginRecord = { id, repo: ref.slice("https://github.com/".length), directory: pluginDirectory(id), signedIn: !!laneSession,
+        registryRef: listed?.ref ?? null, registryCommit: listed?.commit ?? null, commit: null, version: null, exitCode: null, error: null };
+      records.push(record);
+      plugins.push(record);
+      if (Date.now() >= deadline) { record.error = "Global time budget exhausted"; unstarted.add(id); continue; }
+      expected.add(record.directory);
+      const install = await command(["install", ref], Math.max(timeoutSeconds, 180) * 1_000);
+      await writeFile(join(out, `install-${id}.stdout`), redact(install.stdout));
+      await writeFile(join(out, `install-${id}.stderr`), redact(install.stderr));
+      record.exitCode = install.exitCode;
+      if (install.timedOut || install.exitCode !== 0) {
+        record.error = install.timedOut ? "Install timed out" : redact(install.stderr.trim().split("\n").at(-1) || `Install exited ${install.exitCode}`);
+        failed.set(id, `Install failed: ${record.error}`);
+      }
+    }
+    const listing = await command(["plugins", "--json"], timeoutSeconds * 1_000);
+    await writeFile(join(out, laneSession ? "plugins-signed-in.json" : "plugins.json"), redact(listing.stdout));
+    const envelope: unknown = JSON.parse(listing.stdout);
+    if (!isRecord(envelope) || envelope.ok !== true || !Array.isArray(envelope.data)) throw new Error("Invalid plugin listing");
+    const rows = envelope.data.filter(isRecord);
+    for (const record of records) {
+      if (failed.has(record.id) || unstarted.has(record.id)) continue;
+      const row = rows.find((candidate) => candidate.name === record.directory);
+      const listedCommit = typeof row?.commit === "string" ? row.commit : "";
+      // The listing shortens the commit; the record keeps all of it.
+      const head = await runCommand(["git", "-C", join(pluginsDir, record.directory), "rev-parse", "HEAD"], env, remaining(10_000), { signal });
+      const full = head.stdout.trim();
+      record.commit = /^[0-9a-f]{40}$/.test(full) && listedCommit && full.startsWith(listedCommit) ? full : listedCommit || null;
+      record.version = typeof row?.version === "string" && row.version ? row.version : null;
+      const problem = !row ? "Not listed after its install"
+        : row.id !== record.id ? `Installed plugin is ${String(row.id)}, not the reviewed ${record.id}`
+          : typeof row.blocked === "string" && row.blocked ? `Not loaded: ${row.blocked}`
+            : record.registryCommit && record.commit && !record.registryCommit.startsWith(record.commit.slice(0, 7))
+              ? `Checked out ${record.commit}, not the registry's reviewed ${record.registryCommit}` : null;
+      if (problem) { record.error = problem; failed.set(record.id, problem); }
+    }
+    return { profile, command, failed, unstarted };
+  };
+  type PluginLane = Awaited<ReturnType<typeof openPluginLane>>;
+  // A plugin lane's captures: each case of a plugin that did not load says why instead.
+  const capturePlugins = async (items: readonly SweepCase[], lane: PluginLane | null, problems: ReadonlyMap<string, string>) => {
+    for (const item of items) {
+      const problem = problems.get(item.plugin!);
+      if (lane?.unstarted.has(item.plugin!)) results.set(item.id, { ...item, status: "skipped", reason: "Global time budget exhausted" });
+      else if (problem || !lane) results.set(item.id, { ...item, status: "command-error", reason: problem ?? "The plugin lane did not open" });
+      else await capture(item, (argv, evidencePath) => lane.command(argv, timeoutSeconds * 1_000, evidencePath));
+    }
   };
   try {
     // Read once, with no credential: the plugins to plan, and the commit the registry reviewed for each.
@@ -592,11 +711,7 @@ async function main(signal: AbortSignal) {
         if (!proVerified) throw new Error("Current account read did not verify Pro; no Pro coverage");
         const listing = await proCommand(["catalog", "--all", "--json"]);
         await writeFile(join(out, "catalog.json"), redact(listing.stdout));
-        if (listing.timedOut || listing.exitCode !== 0) throw new Error("Catalog failed or timed out; no pane coverage");
-        const envelope: unknown = JSON.parse(listing.stdout);
-        if (!isRecord(envelope) || envelope.ok !== true || !Array.isArray(envelope.data) || !envelope.data.length
-          || envelope.data.some((entry) => !isRecord(entry) || typeof entry.token !== "string" || typeof entry.paneId !== "string" || !isRecord(entry.capability))) throw new Error("Invalid catalog output");
-        catalog = envelope.data as PaneCatalogEntry[];
+        catalog = catalogEntries(listing);
       } catch (error) {
         fatal.push(redact(message(error)));
         if (pro) await removeProfile(pro.profile);
@@ -605,10 +720,31 @@ async function main(signal: AbortSignal) {
     }
     signal.throwIfAborted();
 
+    // The signed-in plugin lane, beside a verified Pro lane: reviewed gloom-sh plugins that read Gloom Cloud with
+    // the session, as the app runs them for everyone it seeds them for. Their functions come from its own catalog.
+    const signedInIds = signedInPlugins().map(({ id }) => id);
+    const signedInProblems = new Map<string, string>();
+    let signedIn: PluginLane | null = null;
+    let signedInEntries: PaneCatalogEntry[] = [];
+    if (pro && catalog && signedInIds.length) {
+      try {
+        signedIn = await openPluginLane("pane-data-signed-in-", signedInIds, feed, session);
+        const listing = await signedIn.command(["catalog", "--all", "--json"], timeoutSeconds * 1_000);
+        await writeFile(join(out, "catalog-signed-in.json"), redact(listing.stdout));
+        signedInEntries = catalogEntries(listing);
+      } catch (error) {
+        signal.throwIfAborted();
+        for (const id of signedInIds) signedInProblems.set(id, `Signed-in plugin lane: ${redact(message(error))}`);
+      }
+      for (const [id, problem] of signedIn?.failed ?? []) signedInProblems.set(id, problem);
+    }
+
     const cards = functionCards();
     const pluginPlan = planPlugins(feed, cards).map((item): SweepCase => item.id === "registry/feed" && registryError ? { ...item, reason: `${item.reason}: ${registryError}` }
       : !item.status && !lanes.has("plugins") ? { ...item, status: "skipped", reason: "Plugin lane not selected (--lanes plugins)" } : item);
-    const plan = [...(catalog ? planSweep(catalog, cards) : []), ...pluginPlan];
+    const signedInPlan = pro && catalog && signedInIds.length ? planSignedIn(signedInEntries, new Set(catalog.map((entry) => entry.token)),
+      new Set([...signedInProblems.keys(), ...signedIn?.unstarted ?? []])) : [];
+    const plan = [...(catalog ? planSweep(catalog, cards) : []), ...signedInPlan, ...pluginPlan];
     for (const requested of only) if (!plan.some((item) => [item.token, item.id, item.code].includes(requested))) throw new Error(`Unknown --only selection: ${requested}`);
     planned = selectCases(plan, { only, shard: [shard[0]!, shard[1]!], maxCases });
     await writeFile(join(out, "plan.json"), JSON.stringify(planned, null, 2));
@@ -621,71 +757,21 @@ async function main(signal: AbortSignal) {
     }
     signal.throwIfAborted();
 
-    // The plugin lane: reviewed gloom-sh plugins, installed by the app's own installer into a profile with no session.
-    const pluginItems = planned.filter((item) => !item.status && item.plugin);
+    try {
+      await capturePlugins(planned.filter((item) => !item.status && item.signedIn), signedIn, signedInProblems);
+    } catch (error) { fatal.push(`Signed-in plugin lane: ${redact(message(error))}`); }
+    finally { if (signedIn) await removeProfile(signedIn.profile); }
+    signal.throwIfAborted();
+
+    // The plugin lane: reviewed gloom-sh plugins in a profile with no session.
+    const pluginItems = planned.filter((item) => !item.status && item.plugin && !item.signedIn);
     if (pluginItems.length) {
-      const profile = await newProfile("pane-data-plugins-");
+      let lane: PluginLane | null = null;
       try {
-        const env = pluginLaneEnv(process.env, profile);
-        await mkdir(env.HOME!, { recursive: true });
-        const pluginsDir = join(profile, "plugins");
-        const expected = new Set<string>();
-        const pluginCommand = async (argv: string[], limitMs: number, evidencePath?: string) => {
-          await mkdir(pluginsDir, { recursive: true });
-          const unexpected = (await readdir(pluginsDir)).filter((name) => !expected.has(name));
-          if (unexpected.length) throw new Error(`Refusing to run beside plugin folders nobody reviewed: ${unexpected.join(", ")}`);
-          return evidencePath ? shot.run(argv, { ...env, [PANE_SWEEP_EVIDENCE_PATH]: evidencePath }, remaining(limitMs))
-            : runCommand([...cli, ...argv], env, remaining(limitMs), { signal });
-        };
-        const failed = new Map<string, string>();
-        const unstarted = new Set<string>();
-        for (const id of new Set(pluginItems.map((item) => item.plugin!))) {
-          signal.throwIfAborted();
-          const ref = pluginInstallRef(id);
-          const listed = feed?.find((candidate) => candidate.id === id);
-          const record: InstalledPluginRecord = { id, repo: ref.slice("https://github.com/".length), directory: pluginDirectory(id),
-            registryRef: listed?.ref ?? null, registryCommit: listed?.commit ?? null, commit: null, version: null, exitCode: null, error: null };
-          plugins.push(record);
-          if (Date.now() >= deadline) { record.error = "Global time budget exhausted"; unstarted.add(id); continue; }
-          expected.add(record.directory);
-          const install = await pluginCommand(["install", ref], Math.max(timeoutSeconds, 180) * 1_000);
-          await writeFile(join(out, `install-${id}.stdout`), redact(install.stdout));
-          await writeFile(join(out, `install-${id}.stderr`), redact(install.stderr));
-          record.exitCode = install.exitCode;
-          if (install.timedOut || install.exitCode !== 0) {
-            record.error = install.timedOut ? "Install timed out" : redact(install.stderr.trim().split("\n").at(-1) || `Install exited ${install.exitCode}`);
-            failed.set(id, `Install failed: ${record.error}`);
-          }
-        }
-        const listing = await pluginCommand(["plugins", "--json"], timeoutSeconds * 1_000);
-        await writeFile(join(out, "plugins.json"), redact(listing.stdout));
-        const envelope: unknown = JSON.parse(listing.stdout);
-        if (!isRecord(envelope) || envelope.ok !== true || !Array.isArray(envelope.data)) throw new Error("Invalid plugin listing");
-        const rows = envelope.data.filter(isRecord);
-        for (const record of plugins) {
-          if (failed.has(record.id) || unstarted.has(record.id)) continue;
-          const row = rows.find((candidate) => candidate.name === record.directory);
-          const listedCommit = typeof row?.commit === "string" ? row.commit : "";
-          // The listing shortens the commit; the record keeps all of it.
-          const head = await runCommand(["git", "-C", join(pluginsDir, record.directory), "rev-parse", "HEAD"], env, remaining(10_000), { signal });
-          const full = head.stdout.trim();
-          record.commit = /^[0-9a-f]{40}$/.test(full) && listedCommit && full.startsWith(listedCommit) ? full : listedCommit || null;
-          record.version = typeof row?.version === "string" && row.version ? row.version : null;
-          const problem = !row ? "Not listed after its install"
-            : row.id !== record.id ? `Installed plugin is ${String(row.id)}, not the reviewed ${record.id}`
-              : typeof row.blocked === "string" && row.blocked ? `Not loaded: ${row.blocked}`
-                : record.registryCommit && record.commit && !record.registryCommit.startsWith(record.commit.slice(0, 7))
-                  ? `Checked out ${record.commit}, not the registry's reviewed ${record.registryCommit}` : null;
-          if (problem) { record.error = problem; failed.set(record.id, problem); }
-        }
-        for (const item of pluginItems) {
-          const problem = failed.get(item.plugin!);
-          if (unstarted.has(item.plugin!)) results.set(item.id, { ...item, status: "skipped", reason: "Global time budget exhausted" });
-          else if (problem) results.set(item.id, { ...item, status: "command-error", reason: problem });
-          else await capture(item, (argv, evidencePath) => pluginCommand(argv, timeoutSeconds * 1_000, evidencePath));
-        }
+        lane = await openPluginLane("pane-data-plugins-", [...new Set(pluginItems.map((item) => item.plugin!))], feed);
+        await capturePlugins(pluginItems, lane, lane.failed);
       } catch (error) { fatal.push(`Plugin lane: ${redact(message(error))}`); }
-      finally { await removeProfile(profile); }
+      finally { if (lane) await removeProfile(lane.profile); }
     }
   } catch (error) {
     fatal.push(redact(message(error)));
@@ -708,8 +794,10 @@ async function main(signal: AbortSignal) {
   const attempted = ordered.filter((result) => result.exitCode !== undefined).length;
   const breakdown = Object.entries(counts).map(([status, count]) => `${count} ${status}`).join(", ") || "no pane coverage";
   const proText = lanes.has("pro") ? `Pro ${proVerified ? "verified" : "NOT verified"}` : "Pro lane not run";
-  const pluginText = lanes.has("plugins") ? `plugin lane without a session (${plugins.filter((plugin) => plugin.commit).length} installed)` : "plugin lane not run";
-  const total = `${attempted} attempted / ${ordered.length} planned: ${breakdown}; ${proText}; ${pluginText}; ${profileRemoved ? "profiles removed" : "profile NOT removed"}`;
+  const installed = (signedIn: boolean) => plugins.filter((plugin) => plugin.signedIn === signedIn && plugin.commit).length;
+  const signedInText = lanes.has("pro") ? `signed-in plugin lane (${installed(true)} of ${signedInPlugins().length} installed)` : "signed-in plugin lane not run";
+  const pluginText = lanes.has("plugins") ? `plugin lane without a session (${installed(false)} installed)` : "plugin lane not run";
+  const total = `${attempted} attempted / ${ordered.length} planned: ${breakdown}; ${proText}; ${signedInText}; ${pluginText}; ${profileRemoved ? "profiles removed" : "profile NOT removed"}`;
   const findings = ordered.filter((result) => result.status !== "pass" || result.evidenceError).map((result) => {
     const evidence = [result.reason, result.evidenceError, result.states?.length ? `states: ${result.states.join(", ")}` : "", ...Object.values(result.stateText ?? {}).flat(),
       result.states?.some((state) => state === "loading" || state.startsWith("access:")) ? result.visibleText : "",
@@ -722,7 +810,7 @@ async function main(signal: AbortSignal) {
     return warnings.length ? [`${result.id} (${result.status}): ${warnings.join("; ")}`] : [];
   });
   await writeFile(join(out, "results.md"), [`# Rendered pane data sweep`, "", total, ...(stopped ? [`Fatal: ${stopped}`] : []), "",
-    ...plugins.map((plugin) => `- Plugin ${plugin.repo} at ${plugin.commit ?? "no commit"}${plugin.error ? `: ${plugin.error}` : ""}`),
+    ...plugins.map((plugin) => `- Plugin ${plugin.repo}${plugin.signedIn ? " (signed in)" : ""} at ${plugin.commit ?? "no commit"}${plugin.error ? `: ${plugin.error}` : ""}`),
     ...findings.map((finding) => `- ${finding.text.replaceAll("\n", " ")}`),
     ...(clipping.length ? ["", "## Clipping warnings", ...clipping.map((warning) => `- ${warning.replaceAll("\n", " ")}`)] : [])].join("\n"));
   console.log(total);
