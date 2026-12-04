@@ -13,13 +13,13 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MACRO_RELEASE_TABLE } from "../src/plugins/builtin/macro-day/release-table";
+import { MACRO_RELEASE_TABLE } from "../src/plugins/builtin/quant/macro-day/release-table";
 import {
   US_MACRO_EVENT_KINDS, MACRO_RELEASE_SOURCES, MACRO_RELEASES_STALE_DAYS, macroReleasesBehind, type UsMacroEventKind,
-} from "../src/plugins/builtin/macro-day/releases";
+} from "../src/plugins/builtin/quant/macro-day/releases";
 import { zonedDateTimeParts } from "../src/utils/zoned-date-time";
 
-const TABLE_PATH = join(import.meta.dir, "../src/plugins/builtin/macro-day/release-table.ts");
+const TABLE_PATH = join(import.meta.dir, "../src/plugins/builtin/quant/macro-day/release-table.ts");
 const FIRST_YEAR = 2021;
 /** The longest wait between two releases of one kind on record is 76 days (payrolls through the 2025 shutdown). */
 const MAX_SILENCE_DAYS = 120;

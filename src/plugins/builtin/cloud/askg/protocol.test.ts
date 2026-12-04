@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { HeadlessPaneDefinition } from "../../../../types/headless";
-import { marketValuationHeadless } from "../../market-valuation/headless";
+import { marketValuationHeadless } from "../../macro/market-valuation/headless";
 import { artifactUrlDestination } from "./artifacts";
 import { askgReducer, EMPTY_ASKG_CONVERSATION } from "./model";
 import {

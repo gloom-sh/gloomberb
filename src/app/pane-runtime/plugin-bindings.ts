@@ -6,7 +6,7 @@ import {
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
 import { openFormModal } from "../../components/form-modal";
 import { t } from "../../i18n";
-import { openBrokerAddFlow } from "../../plugins/builtin/broker-manager/add-request";
+import { openBrokerAddFlow } from "../../plugins/builtin/broker/broker-manager/add-request";
 import { getPanelFocusTarget } from "../../core/state/app/layout";
 import { getVisiblePaneCycleOrder } from "../../components/layout/pane/cycle-order";
 import {
@@ -15,7 +15,7 @@ import {
   restoreShellHiddenPanes,
 } from "../../components/layout/shell/visible-layout";
 import { applyPluginToggles } from "../../plugins/ownership";
-import { setLayoutManagerDispatch } from "../../plugins/builtin/layout-manager";
+import { setLayoutManagerDispatch } from "../../plugins/builtin/app/layout-manager";
 import { setMarketplaceHost } from "../../plugins/marketplace/store";
 import { deactivatePluginForRemoval } from "../../plugins/marketplace/deactivation";
 import type { InstalledPlugin } from "../../plugins/marketplace/model";

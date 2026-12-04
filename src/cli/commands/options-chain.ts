@@ -4,16 +4,16 @@ import type { DataProvider } from "../../types/data-provider";
 import type { CliListing } from "../listing-arg";
 import { cliStyles, cliTerminalWidth, wrapText } from "../../utils/cli-output";
 import { isFiniteNumber } from "../../utils/guards";
-import { calculateOptionGreeks, ivSolvedNote, solveChainVolatilities } from "../../plugins/builtin/options/analytics";
-import { isStaleOptionLast, optionQuoteSide } from "../../plugins/builtin/options/market-reference";
+import { calculateOptionGreeks, ivSolvedNote, solveChainVolatilities } from "../../plugins/builtin/derivatives/options/analytics";
+import { isStaleOptionLast, optionQuoteSide } from "../../plugins/builtin/derivatives/options/market-reference";
 import { withQuotesUnderIntrinsicMarked } from "../../plugins/builtin/shared/volatility";
 import {
   formatModelSpotPrice, formatSpotTime, modelSpotLabel, optionModelSpot, type OptionModelSpot,
-} from "../../plugins/builtin/options/model-spot";
+} from "../../plugins/builtin/derivatives/options/model-spot";
 import {
   chainOpenInterestAsOf, loadListedOpenInterest, openInterestAsOfLabel, type OpenInterestAsOf, statedOpenInterestAsOf, volumeSessionLabel,
-} from "../../plugins/builtin/options/open-interest-as-of";
-import { DEFAULT_OPTION_CALC_DRAFT } from "../../plugins/builtin/options-calculator/model";
+} from "../../plugins/builtin/derivatives/options/open-interest-as-of";
+import { DEFAULT_OPTION_CALC_DRAFT } from "../../plugins/builtin/derivatives/options-calculator/model";
 import { isMarkedChain, optionChainAsOf, optionIvFields } from "../../plugins/builtin/shared/volatility/option-export";
 import { expiryIsoDate, OPTION_EXPIRATION_PLACEHOLDER, parseOptionExpiration, settlementStampTime } from "../../utils/option-expiry";
 import { loadModelDividendYield } from "../../market-data/model-dividend-yield";

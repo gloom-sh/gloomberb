@@ -1,18 +1,18 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { rendererOnly } from "./shared";
 import { tickerCorePluginMeta } from "../builtin-plugin-meta";
-import { chartComposerModule } from "../chart-composer";
-import { userSeriesModule } from "../chart-composer/user-series";
-import { companyKpisModule } from "../company-kpis";
-import { dividendYieldModule } from "../dividend-yield";
-import { estimateRevisionsModule } from "../estimate-revisions";
-import { executivesModule } from "../executives";
-import { peBandModule } from "../pe-band";
-import { researchModule } from "../research";
-import { revenueBreakdownModule } from "../revenue-breakdown";
-import { reverseDcfModule } from "../reverse-dcf";
-import { tickerDetailModule } from "../ticker-detail";
-import { timeSalesModule } from "../time-sales";
+import { chartComposerModule } from "../equities/chart-composer";
+import { userSeriesModule } from "../equities/chart-composer/user-series";
+import { companyKpisModule } from "../equities/company-kpis";
+import { dividendYieldModule } from "../equities/dividend-yield";
+import { estimateRevisionsModule } from "../equities/estimate-revisions";
+import { executivesModule } from "../equities/executives";
+import { peBandModule } from "../equities/pe-band";
+import { researchModule } from "../equities/research";
+import { revenueBreakdownModule } from "../equities/revenue-breakdown";
+import { reverseDcfModule } from "../equities/reverse-dcf";
+import { tickerDetailModule } from "../equities/ticker-detail";
+import { timeSalesModule } from "../equities/time-sales";
 
 export const tickerCorePlugin = composeBuiltinPlugin({
   ...tickerCorePluginMeta,

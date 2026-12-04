@@ -12,9 +12,9 @@ import { AppPersistence } from "../../../data/app-persistence";
 import { TickerRepository } from "../../../data/ticker-repository";
 import { PluginRegistry } from "../../../plugins/registry";
 import { PluginOffError } from "../../../plugins/plugin-off";
-import { holdersModule } from "../../../plugins/builtin/holders";
-import { CCASS_MARKET_PANE_ID, CCASS_MARKET_TEMPLATE_ID } from "../../../plugins/builtin/holders/ccass-market-pane";
-import { insiderModule } from "../../../plugins/builtin/insider";
+import { holdersModule } from "../../../plugins/builtin/filings/holders";
+import { CCASS_MARKET_PANE_ID, CCASS_MARKET_TEMPLATE_ID } from "../../../plugins/builtin/filings/holders/ccass-market-pane";
+import { insiderModule } from "../../../plugins/builtin/filings/insider";
 import { openTypedDescription } from "../commands/direct/runtime";
 
 type TemplateDeps = Parameters<typeof createPaneTemplateOrThrow>[2];

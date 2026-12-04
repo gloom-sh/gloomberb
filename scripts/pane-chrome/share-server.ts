@@ -1,6 +1,6 @@
 import { join } from "path";
 import { createDefaultConfig, cloneLayout } from "../../src/types/config";
-import { buildPriceChartPreset } from "../../src/plugins/builtin/chart-composer/presets";
+import { buildPriceChartPreset } from "../../src/plugins/builtin/equities/chart-composer/presets";
 
 /** Invented data only. No request is forwarded to a real service. Also used by the terminal smoke. */
 export function shareFixtureConfig(dataDir: string) {

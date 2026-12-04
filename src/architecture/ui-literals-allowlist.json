@@ -67,6 +67,19 @@
     },
     "why": "Split bar segments are data marks rounded at their ends."
   },
+  "src/plugins/builtin/alt-data/gpu/ladder.tsx": {
+    "literals": {
+      "radius": 4,
+      "spacing": 6
+    },
+    "why": "Ladder rungs, ranges and markers are data marks, centred on their values by negative margins."
+  },
+  "src/plugins/builtin/alt-data/supply-chain/graph-pane.tsx": {
+    "literals": {
+      "radius": 1
+    },
+    "why": "A graph node's dot is a data mark."
+  },
   "src/plugins/builtin/cloud/chat/attachments/desktop.tsx": {
     "literals": {
       "font size": 3,
@@ -82,37 +95,24 @@
     },
     "why": "Chat has its own owner and conventions; reported, not changed."
   },
-  "src/plugins/builtin/credit-documents/gauge.tsx": {
+  "src/plugins/builtin/credit/credit-documents/gauge.tsx": {
     "literals": {
       "radius": 1
     },
     "why": "The gauge's fill is a data mark rounded at its end."
   },
-  "src/plugins/builtin/executives/pane.tsx": {
+  "src/plugins/builtin/equities/executives/pane.tsx": {
     "literals": {
       "radius": 1
     },
     "why": "A legend swatch is a data mark."
   },
-  "src/plugins/builtin/gpu/ladder.tsx": {
-    "literals": {
-      "radius": 4,
-      "spacing": 6
-    },
-    "why": "Ladder rungs, ranges and markers are data marks, centred on their values by negative margins."
-  },
-  "src/plugins/builtin/revenue-breakdown/bars.tsx": {
+  "src/plugins/builtin/equities/revenue-breakdown/bars.tsx": {
     "literals": {
       "radius": 1,
       "spacing": 3
     },
     "why": "Revenue bars are data marks, spaced by their own gaps."
-  },
-  "src/plugins/builtin/supply-chain/graph-pane.tsx": {
-    "literals": {
-      "radius": 1
-    },
-    "why": "A graph node's dot is a data mark."
   },
   "src/renderers/dom/build-assets.ts": {
     "literals": {

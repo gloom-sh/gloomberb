@@ -3,7 +3,7 @@ import type { AccountProfile, PublicPortfolioAnalytics } from "../../../../api-c
 import type { Portfolio, TickerRecord } from "../../../../types/ticker";
 import { formatNumber } from "../../../../utils/format";
 import { t, tf } from "../../../../i18n";
-import { compoundReturns } from "../../analytics/risk-math";
+import { compoundReturns } from "../../portfolio/analytics/risk-math";
 
 export type AccountFieldKey =
   | "username"

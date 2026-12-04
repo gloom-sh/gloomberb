@@ -7,7 +7,7 @@ import {
 import { BROKER_SIGN_IN_CAPABILITY_ID } from "../../../capabilities/service-capabilities";
 import { localBrokerLoopbackHost } from "../../../brokers/signed-in/loopback";
 import type { AppServices } from "../../../core/app-services";
-import { diskNotesFilesIO, isNotesFile } from "../../../plugins/builtin/notes/files";
+import { diskNotesFilesIO, isNotesFile } from "../../../plugins/builtin/app/notes/files";
 import type { BrokerAdapter } from "../../../types/broker";
 import type { AppConfig, BrokerInstanceConfig } from "../../../types/config";
 import { errorMessage } from "../../../utils/errors";

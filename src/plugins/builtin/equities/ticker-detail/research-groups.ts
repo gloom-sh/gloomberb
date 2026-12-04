@@ -1,0 +1,125 @@
+import { everyTranslation } from "../../../../i18n";
+import { ADR_PAIR_TAB_ID } from "./adr-pair/model";
+import { PHARMA_SIGNALS_TAB_ID } from "./pharma-signals/eligibility";
+
+/** What the grouping reads of a research tab. */
+export interface TickerResearchTabSummary {
+  id: string;
+  name: string;
+  order: number;
+  /** The tab's names for other kinds of instrument (`instrumentNames`), which open it too. */
+  otherNames?: readonly string[];
+}
+
+interface TickerResearchGroupDef {
+  id: string;
+  name: string;
+  /** Research tab ids, in the order the group offers them. */
+  views: readonly string[];
+}
+
+/** Ticker Research's top strip, in order. */
+const TICKER_RESEARCH_GROUPS: readonly TickerResearchGroupDef[] = [
+  { id: "overview", name: "Overview", views: ["overview"] },
+  { id: "chart", name: "Chart", views: ["chart", "broker-trade"] },
+  { id: "financials", name: "Financials", views: ["financials", "revenue", "equity-diagnostic", "dividend-yield", ADR_PAIR_TAB_ID] },
+  { id: "analysts", name: "Analysts", views: ["analyst-research", "earnings-calls"] },
+  { id: "options", name: "Options", views: ["options"] },
+  { id: "events", name: "Events", views: ["corporate-actions", "event-dividends", "catalysts", "mna", PHARMA_SIGNALS_TAB_ID] },
+  { id: "filings", name: "Filings", views: ["sec", "filing-events", "risk-factors"] },
+  { id: "ownership", name: "Ownership", views: ["holders", "insider", "buybacks", "thirteenf", "congress", "short-interest"] },
+  { id: "people", name: "People", views: ["executives", "jobs", "hiring-momentum"] },
+  { id: "buzz", name: "Buzz", views: ["news", "ticker-tweets", "app-attention"] },
+  { id: "notes", name: "Notes", views: ["thesis", "notes"] },
+];
+
+/**
+ * What a view was called before it was named apart from its group (Financials > Financials, Analysts >
+ * Analyst, Notes > Notes): `--tab analyst` and a typed label still open it.
+ */
+const FORMER_VIEW_NAMES: Readonly<Record<string, readonly string[]>> = {
+  financials: ["Financials"],
+  "analyst-research": ["Analyst"],
+  notes: ["Notes"],
+  sec: ["SEC"],
+  [ADR_PAIR_TAB_ID]: ["ADR vs Home"],
+};
+
+/**
+ * The names a typed tab (`--tab`, `?tab=`) opens a view, a group or Dividends by besides its id: its
+ * name in every language the app ships, as the pane labels it in any of them (`Resumen` is Overview), and the view's former names.
+ */
+export function researchTabNames(id: string, name: string, otherNames: readonly string[] = []): string[] {
+  return [...everyTranslation(name), ...otherNames.flatMap((other) => everyTranslation(other)), ...FORMER_VIEW_NAMES[id] ?? []];
+}
+
+/**
+ * Every name `--tab` opens on some ticker: a registered view by id, name or former name, a group
+ * (Ownership), and Dividends, each in any language (`researchTabNames`).
+ */
+export function researchTabChoices(tabs: readonly { id: string; name: string; otherNames?: readonly string[] }[]): Array<{ value: string; label: string; aliases?: readonly string[] }> {
+  return [
+    ...tabs.map((tab) => ({ value: tab.id, label: tab.name, aliases: researchTabNames(tab.id, tab.name, tab.otherNames) })),
+    ...TICKER_RESEARCH_GROUPS.filter((group) => !tabs.some((tab) => tab.id === group.id))
+      .map((group) => ({ value: group.id, label: group.name, aliases: researchTabNames(group.id, group.name) })),
+    ...(tabs.some((tab) => tab.name === "Dividends") ? [] : [{ value: "Dividends", label: "Dividends", aliases: researchTabNames("Dividends", "Dividends") }]),
+  ];
+}
+
+/** One top tab: a group with the views this ticker has, or a view of its own. */
+export interface TickerResearchTabGroup {
+  id: string;
+  name: string;
+  /** At least one; with more, the group shows them as choices. */
+  views: TickerResearchTabSummary[];
+}
+
+/** A plugin's tab id, kept apart from the group ids. */
+const OWN_GROUP_PREFIX = "tab:";
+
+/**
+ * The top tabs for the views a ticker has (`buildVisibleTickerResearchTabs`): a group with none of
+ * them is left out, and a plugin's tab that belongs to no group is a top tab of its own after the built-in ones, by its `order`.
+ */
+export function groupTickerResearchTabs(tabs: readonly TickerResearchTabSummary[]): TickerResearchTabGroup[] {
+  const byId = new Map(tabs.map((tab) => [tab.id, tab]));
+  const grouped = new Set<string>();
+  const groups: TickerResearchTabGroup[] = [];
+  for (const group of TICKER_RESEARCH_GROUPS) {
+    const views = group.views.flatMap((id) => byId.get(id) ?? []);
+    for (const view of views) grouped.add(view.id);
+    if (views.length > 0) groups.push({ id: group.id, name: group.name, views });
+  }
+  const own = tabs.filter((tab) => !grouped.has(tab.id)).sort((left, right) => left.order - right.order);
+  for (const tab of own) groups.push({ id: `${OWN_GROUP_PREFIX}${tab.id}`, name: tab.name, views: [tab] });
+  return groups;
+}
+
+/** The group a view is shown in. */
+export function findTickerResearchGroup(groups: readonly TickerResearchTabGroup[], viewId: string): TickerResearchTabGroup | undefined {
+  return groups.find((group) => group.views.some((view) => view.id === viewId));
+}
+
+/**
+ * Views a group never reopens on. Trade is the order ticket, opened on
+ * purpose (`b`/`s`, Overview's order links, choosing it), so coming back to
+ * Chart shows the chart.
+ */
+const NOT_REOPENED = new Set(["broker-trade"]);
+
+/**
+ * Views only a verified account opens: Thesis keeps its theses in the
+ * account, so without one it is a sign-in wall, and Notes opens on its
+ * Notebook, kept on this device, instead.
+ */
+const SIGN_IN_VIEWS = new Set(["thesis"]);
+
+/**
+ * The view a group opens on: the one last chosen in it while it is there,
+ * else its first, or without a verified account (`signedIn` false) its first
+ * that needs none.
+ */
+export function tickerResearchGroupView(group: TickerResearchTabGroup, remembered: string | undefined, signedIn = true): string {
+  if (remembered && !NOT_REOPENED.has(remembered) && group.views.some((view) => view.id === remembered)) return remembered;
+  return (group.views.find((view) => signedIn || !SIGN_IN_VIEWS.has(view.id)) ?? group.views[0]!).id;
+}

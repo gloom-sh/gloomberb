@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { showsAllFilings } from "../plugins/builtin/sec/exchange-filings";
+import { showsAllFilings } from "../plugins/builtin/filings/sec/exchange-filings";
 import type { TickerRecord } from "../types/ticker";
 import { isKnownNonUsEquityTicker, mayBeUsEquityTicker, secAccessionNumber, secFilingFocusStep, secFilingLink, secFilingRoute, secPaneSymbol } from "./sec";
 

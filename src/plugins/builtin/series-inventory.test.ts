@@ -3,15 +3,17 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { getLoadablePlugins } from "../catalog";
 import { SeriesRegistry, seriesExpression } from "../../series/registry";
-import { parseSeriesExpression } from "./chart-composer/series-expression";
-import { parseFormulaExpression } from "./chart-composer/formula";
+import { parseSeriesExpression } from "./equities/chart-composer/series-expression";
+import { parseFormulaExpression } from "./equities/chart-composer/formula";
 import { SERIES_INVENTORY } from "./series-inventory";
 
 const BUILTIN_DIR = import.meta.dir;
 /** What drawing a chart looks like in a module's source. */
 const CHART_USE = /\b(?:CompositeChart|StaticChartSurface|CurveSurface|ScatterChartSurface|TrailChartSurface|PriceSparkline|MetricTreemapSurface|SeriesDetailChart|Surface3DChart)\b|\bstaticSeries\(/;
-/** Folders that hold shared code rather than a module. */
-const NOT_MODULES = new Set(["shared"]);
+/** Folders that hold shared or bundle wiring rather than a domain module. */
+const NOT_MODULES = new Set(["shared", "composite"]);
+/** Top-level built-in folders that are a module themselves rather than a domain container. */
+const DIRECT_MODULES = new Set(["cloud"]);
 /** The public bodies built-in series may name as their publisher. */
 // Ember publishes open energy data under CC-BY-4.0, whose attribution the day-ahead series carry; EEX is
 // the EU ETS common auction platform, which publishes the auction results; the BIS publishes the central
@@ -36,11 +38,23 @@ function sourceFiles(dir: string): string[] {
 }
 
 function chartModules(): string[] {
-  return readdirSync(BUILTIN_DIR).filter((name) => {
+  const modules: string[] = [];
+  for (const name of readdirSync(BUILTIN_DIR)) {
+    if (NOT_MODULES.has(name)) continue;
     const path = join(BUILTIN_DIR, name);
-    return !NOT_MODULES.has(name) && statSync(path).isDirectory()
-      && sourceFiles(path).some((file) => CHART_USE.test(readFileSync(file, "utf8")));
-  });
+    if (!statSync(path).isDirectory()) continue;
+    if (DIRECT_MODULES.has(name)) {
+      if (sourceFiles(path).some((file) => CHART_USE.test(readFileSync(file, "utf8")))) modules.push(name);
+      continue;
+    }
+    for (const child of readdirSync(path)) {
+      const childPath = join(path, child);
+      if (statSync(childPath).isDirectory() && sourceFiles(childPath).some((file) => CHART_USE.test(readFileSync(file, "utf8")))) {
+        modules.push(`${name}/${child}`);
+      }
+    }
+  }
+  return modules.sort();
 }
 
 function matches(pattern: string, id: string): boolean {

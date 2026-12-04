@@ -7,8 +7,8 @@ import {
   resolveFinancialPeriod,
   resolveFinancialPeriodOption,
   type FinancialPeriod,
-} from "../../plugins/builtin/ticker-detail/financials/model";
-import { PERIOD_END_HISTORY_RESOLUTION } from "../../plugins/builtin/ticker-detail/financials/period-end-history";
+} from "../../plugins/builtin/equities/ticker-detail/financials/model";
+import { PERIOD_END_HISTORY_RESOLUTION } from "../../plugins/builtin/equities/ticker-detail/financials/period-end-history";
 import {
   findRatioTab,
   oldestRatioPeriodEnd,
@@ -19,7 +19,7 @@ import {
   resolveFinancialSectionKey,
   type RatioTabDef,
   type RatioTableModel,
-} from "../../plugins/builtin/ticker-detail/financials/ratios";
+} from "../../plugins/builtin/equities/ticker-detail/financials/ratios";
 
 export interface PaneScreenshotFinancialRatioEvidence {
   kind: "financial-ratios";

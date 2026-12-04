@@ -1,9 +1,9 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { tickerResearchModule } from "./shared";
 import { earningsPluginMeta } from "../builtin-plugin-meta";
-import { earningsModule } from "../earnings";
-import { earningsCallsModule } from "../earnings-calls";
-import { earningsRippleModule } from "../earnings-ripple";
+import { earningsModule } from "../equities/earnings";
+import { earningsCallsModule } from "../equities/earnings-calls";
+import { earningsRippleModule } from "../equities/earnings-ripple";
 
 export const earningsPlugin = composeBuiltinPlugin({
   ...earningsPluginMeta,

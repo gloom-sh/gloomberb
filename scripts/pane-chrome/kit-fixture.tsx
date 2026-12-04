@@ -35,7 +35,7 @@ import { ArticleReader } from "../../src/components/reader/article-reader";
 import { parseArticle } from "../../src/components/reader/article-text";
 import { DetailReader } from "../../src/components/reader/detail-reader";
 import type { DocsBlock } from "../../src/docs/content";
-import { DocsBlocks, DocsReadingColumn } from "../../src/plugins/builtin/docs/blocks";
+import { DocsBlocks, DocsReadingColumn } from "../../src/plugins/builtin/app/docs/blocks";
 import { PaneHeader } from "../../src/components/layout/pane/header";
 import { DELAYED_SEGMENT, delayedFooterSegment, PaneFooterBar, savedCopyFooterSegment } from "../../src/components/layout/pane/footer";
 import { combinePaneFooterRegistrations } from "../../src/components/layout/pane/footer/model";

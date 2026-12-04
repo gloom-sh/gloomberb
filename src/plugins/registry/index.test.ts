@@ -23,7 +23,7 @@ import { filingsPlugin } from "../builtin/composite/filings";
 import { optionsVolatilityPlugin } from "../builtin/composite/options-volatility";
 import { ownershipPlugin } from "../builtin/composite/ownership";
 import { tickerCorePlugin } from "../builtin/composite/ticker-core";
-import { newsPlugin } from "../builtin/news";
+import { newsPlugin } from "../builtin/markets/news";
 import { hashString } from "../../news/rss-hash";
 import { createTestArticle } from "../../test-support/news";
 import { registeredStateNamespace } from "../test-fixture";

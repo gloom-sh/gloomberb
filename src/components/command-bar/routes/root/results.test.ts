@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PaneTemplateDef } from "../../../../types/plugin";
 import type { PluginRegistry } from "../../../../plugins/registry";
-import { tickerDetailModule } from "../../../../plugins/builtin/ticker-detail";
+import { tickerDetailModule } from "../../../../plugins/builtin/equities/ticker-detail";
 import type { Command } from "../../commands/registry";
 import { resolveRowBadge } from "../../list/badge";
 import { orderListResults, type ResultItem } from "../../list/model";

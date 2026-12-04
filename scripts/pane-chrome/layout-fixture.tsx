@@ -30,13 +30,13 @@ import { buildSectionedRows, isSectionedItemRow, renderSectionedRowHeader, secti
 import { MarkdownText } from "../../src/components/markdown-text";
 import { ArticleReader } from "../../src/components/reader/article-reader";
 import { parseArticle } from "../../src/components/reader/article-text";
-import { changelogModule } from "../../src/plugins/builtin/changelog";
-import { EarningsCallsPane } from "../../src/plugins/builtin/earnings-calls/pane";
+import { changelogModule } from "../../src/plugins/builtin/app/changelog";
+import { EarningsCallsPane } from "../../src/plugins/builtin/equities/earnings-calls/pane";
 import { ASKGPane } from "../../src/plugins/builtin/cloud/askg/pane";
 import { askgConversationListStore } from "../../src/plugins/builtin/cloud/askg/conversation-store";
-import { RiskFactorsPane } from "../../src/plugins/builtin/risk-factors/pane";
-import { FilingEventsPane } from "../../src/plugins/builtin/filing-events/pane";
-import { JobsPane } from "../../src/plugins/builtin/jobs/pane";
+import { RiskFactorsPane } from "../../src/plugins/builtin/filings/risk-factors/pane";
+import { FilingEventsPane } from "../../src/plugins/builtin/filings/filing-events/pane";
+import { JobsPane } from "../../src/plugins/builtin/alt-data/jobs/pane";
 import { createTestJobsSummary } from "../../src/test-support/jobs";
 import { apiClient, setCloudApiFetchTransport, type CloudEarningsCallPayload, type CloudEarningsTranscriptPayload, type CloudTranscriptTurnPayload } from "../../src/api-client";
 import { setSharedRegistryForTests, type PluginRegistry } from "../../src/plugins/registry";

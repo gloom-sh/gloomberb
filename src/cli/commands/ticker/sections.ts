@@ -27,13 +27,13 @@ import type { BaseConverter } from "../../base-converter";
 import { formatFxRate } from "../../fx-pair";
 import type { MarketContext } from "../../types";
 import { formatPriceRange, formatBidAsk, formatSignedCurrency, formatTimestamp } from "../../helpers";
-import { getFormDescription } from "../../../plugins/builtin/sec/model";
-import { rowSummaryTarget, ownerNames, rowSummary } from "../../../plugins/builtin/sec/row-summaries";
+import { getFormDescription } from "../../../plugins/builtin/filings/sec/model";
+import { rowSummaryTarget, ownerNames, rowSummary } from "../../../plugins/builtin/filings/sec/row-summaries";
 import { isKnownNonUsListing } from "../../../utils/sec";
 import { type HiddenFilings, loadLatestFilings, currentReportItemsLabel, form4TradeText } from "../../../utils/sec-filings";
 import { liveFiftyTwoWeekRange } from "../../../market-data/quotes/live-valuation";
 import type { FundFactsPayload } from "../../../api-client/fund-facts";
-import type { TickerIpo } from "../../../plugins/builtin/ipo-calendar/listing-ipo";
+import type { TickerIpo } from "../../../plugins/builtin/markets/ipo-calendar/listing-ipo";
 
 export const NEWS_ITEM_LIMIT = 5;
 

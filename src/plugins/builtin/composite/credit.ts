@@ -1,18 +1,18 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { tickerResearchModule } from "./shared";
-import { bondCalculatorModule } from "../bond-calculator";
+import { bondCalculatorModule } from "../credit/bond-calculator";
 import { creditPluginMeta } from "../builtin-plugin-meta";
-import { cdsModule } from "../cds";
-import { creditBoardsModule } from "../credit-boards";
-import { creditConditionsModule } from "../credit-conditions";
-import { creditDocumentsModule } from "../credit-documents";
-import { debtMaturitiesModule } from "../debt-maturities";
-import { fixedIncomeModule } from "../fixed-income";
-import { FIXED_INCOME_HOSTS } from "../fixed-income/model";
-import { primaryDealersModule } from "../primary-dealers";
-import { traceBondsModule } from "../trace-bonds";
-import { treasuryAuctionsModule } from "../treasury-auctions";
-import { treasuryDailyModule } from "../treasury-daily";
+import { cdsModule } from "../credit/cds";
+import { creditBoardsModule } from "../credit/credit-boards";
+import { creditConditionsModule } from "../credit/credit-conditions";
+import { creditDocumentsModule } from "../credit/credit-documents";
+import { debtMaturitiesModule } from "../credit/debt-maturities";
+import { fixedIncomeModule } from "../credit/fixed-income";
+import { FIXED_INCOME_HOSTS } from "../credit/fixed-income/model";
+import { primaryDealersModule } from "../credit/primary-dealers";
+import { traceBondsModule } from "../credit/trace-bonds";
+import { treasuryAuctionsModule } from "../credit/treasury-auctions";
+import { treasuryDailyModule } from "../credit/treasury-daily";
 
 export const creditPlugin = composeBuiltinPlugin({
   ...creditPluginMeta,

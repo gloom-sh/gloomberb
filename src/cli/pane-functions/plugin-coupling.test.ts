@@ -72,7 +72,7 @@ function setupEffects(path: string): Map<string, string> {
 /** The file that defines each plugin, and the module files it is made of. */
 const PLUGINS: Record<string, string> = {
   ownership: join(BUILTIN, "composite", "ownership.ts"),
-  news: join(BUILTIN, "news", "index.tsx"),
+  news: join(BUILTIN, "markets", "news", "index.tsx"),
   screeners: join(BUILTIN, "composite", "screeners.ts"),
 };
 
@@ -101,7 +101,7 @@ test("a plugin `fn` sets up alone loads no code that depends on what another plu
 
 test("the check sees a plugin that depends on another's setup, as the chart composer does on the FRED cache and 13F persistence", () => {
   const tickerCore = join(BUILTIN, "composite", "ticker-core.ts");
-  expect(foreignEffects(tickerCore)).toContain("src/plugins/builtin/thirteenf/api.ts");
+  expect(foreignEffects(tickerCore)).toContain("src/plugins/builtin/filings/thirteenf/api.ts");
   expect(reachableFrom(tickerCore).has(join(SRC, "sources", "gloomberb-cloud", "fred-series.ts"))).toBe(true);
   expect(SELF_CONTAINED_PLUGINS).not.toContain("ticker-core");
 });

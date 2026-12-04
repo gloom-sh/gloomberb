@@ -19,7 +19,7 @@ import {
   trialLoadViewSource,
   UnknownViewKeysError,
   type ViewSpec,
-} from "../plugins/builtin/custom-view";
+} from "../plugins/builtin/app/custom-view";
 import { findPaneInstance, getPlacedPaneInstanceIds, type PaneInstanceConfig, resolvePaneInstance } from "../types/config";
 import type { DesktopWindowBridge } from "../types/desktop-window";
 import { settleTypedListingKey } from "../tickers/listing-venues";

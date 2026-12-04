@@ -24,10 +24,10 @@ import { parseListingDelisting } from "../quotes/delisting";
 import { changeBasisLabel, quoteChangeBasis } from "./change-basis";
 import { colors } from "../../theme/colors";
 import { quoteBoardFooterInfo, quoteBoardStatus, renderQuoteBoardCell, type BoardQuoteState } from "../../plugins/builtin/shared/use-quote-board";
-import { worldIndicesHeadless } from "../../plugins/builtin/world-indices/headless";
-import { worldIndexDisplayQuotes } from "../../plugins/builtin/world-indices/model";
-import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/market-halts/model";
-import { flattenMoverQuote, moverRegularSession } from "../../plugins/builtin/market-movers/model";
+import { worldIndicesHeadless } from "../../plugins/builtin/markets/world-indices/headless";
+import { worldIndexDisplayQuotes } from "../../plugins/builtin/markets/world-indices/model";
+import { filterHalts, parseEtDateTime, resolveHaltStatus, type HaltRecord } from "../../plugins/builtin/markets/market-halts/model";
+import { flattenMoverQuote, moverRegularSession } from "../../plugins/builtin/markets/market-movers/model";
 import { resolveMarketSummaryFit } from "../../components/layout/market-summary";
 import { resolveHeaderPromptGeometry } from "../../components/layout/shell/chrome";
 

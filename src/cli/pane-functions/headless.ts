@@ -2,7 +2,7 @@ import { currencyRateUnitText } from "../../time-series/price-units";
 import { formatBasisPoints } from "../../utils/basis-points";
 import { getSharedRegistry } from "../../plugins/registry";
 import { seriesExpression, seriesNamedBy } from "../../series/registry";
-import { findCachedPortfolioAccount } from "../../plugins/builtin/portfolio-list/cached-account";
+import { findCachedPortfolioAccount } from "../../plugins/builtin/portfolio/portfolio-list/cached-account";
 import { findNamedCollection } from "../../portfolio/collection-name";
 import { readBareListing } from "../listing-arg";
 import { apiClient } from "../../api-client";

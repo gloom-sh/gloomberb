@@ -9,7 +9,7 @@ import { AssetDataRouter } from "../sources/provider-router";
 import { GloomberbCloudProvider } from "../sources/gloomberb-cloud";
 import { chartSeriesSourceKey } from "../capabilities";
 import type { FredSeriesData, FredSeriesLoadResult } from "../sources/gloomberb-cloud/fred-series";
-import { buildCustomChartPreset, buildPriceChartPreset } from "../plugins/builtin/chart-composer/presets";
+import { buildCustomChartPreset, buildPriceChartPreset } from "../plugins/builtin/equities/chart-composer/presets";
 import { createTestDataProvider, createTestFinancials } from "../test-support/data-provider";
 import type { TickerFinancials } from "../types/financials";
 import { chartQuoteOverrideKeyForSource } from "./live-quotes";

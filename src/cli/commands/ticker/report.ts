@@ -41,7 +41,7 @@ import { providerMissReason } from "../../../sources/provider-errors";
 import { atLivePriceEarnings } from "../../../market-data/quotes/live-valuation";
 import { type StatementFilingsReport, statementPeriodText, resultsReleaseText } from "../../statement-filings";
 import type { FundBondFacts, FundFactsPayload } from "../../../api-client/fund-facts";
-import { type TickerIpo, ipoMetricRows, ipoDetailNotes } from "../../../plugins/builtin/ipo-calendar/listing-ipo";
+import { type TickerIpo, ipoMetricRows, ipoDetailNotes } from "../../../plugins/builtin/markets/ipo-calendar/listing-ipo";
 import { newsFallbackNotice } from "../../../sources/gloomberb-cloud/news";
 import { type DividendDistributions, TRAILING_MONEY_METRICS, consolidatedRangeBasis, enterpriseValueCurrency, exportedDividendFundamentals, fundFactsNote, fundamentalsMetrics, fundamentalsNotes, listingEnterpriseView, metricLines, metricName, withNearParCoinDigits, withoutStockRows } from "./fundamentals";
 import { METADATA_SEPARATOR, NOTHING_HIDDEN, type RecentFiling, type ReportBaseConverter, type ReportRateNotes, appendDescription, appendFeedSection, appendMetricSection, appendTextSection, appendTickerPositions, bidAskText, boughtRateCurrencies, buildStatementMetrics, conversionNotes, filingItemsMeta, filingMeaning, futuresContractMetrics, getFilingDescription, ttmCurrencySplitNote, writesCurrencyCodes, yearRangeText } from "./sections";

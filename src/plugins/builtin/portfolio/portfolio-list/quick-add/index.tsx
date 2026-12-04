@@ -1,0 +1,607 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Box, Text, type InputRenderable } from "../../../../../ui";
+import { usePaneFooter } from "../../../../../components";
+import { choiceDialog, InlineQuickAddRow } from "../../../../../components/ui";
+import { useShortcut } from "../../../../../react/input";
+import { isPlainKey } from "../../../../../utils/keyboard";
+import { useAppDispatch, useAppGetState, useAppSelector } from "../../../../../state/app/context";
+import { useAppInputCapture } from "../../../../../state/app/input-capture";
+import { t, tf } from "../../../../../i18n";
+import { getSharedRegistry } from "../../../../registry";
+import { usePluginAppActions } from "../../../../runtime";
+import { isDialogOpen } from "../../../../../ui/dialog-stack";
+import { useDialog } from "../../../../../ui/dialog";
+import { colors, priceColor } from "../../../../../theme/colors";
+import { MISSING_VALUE, formatPercentRaw } from "../../../../../utils/format";
+import { formatMarketPrice, quoteFormatOptions } from "../../../../../market-data/market/format";
+import { listingChoiceQuery, upsertTickerFromSearchResult } from "../../../../../tickers/search";
+import type { TickerRecord } from "../../../../../types/ticker";
+import { addTickerToPortfolio, addTickerToWatchlist } from "../../../../../portfolio/mutations";
+import { displayTickerKey } from "../../../../../utils/exchanges";
+import { tickerChangeLine } from "../../../../../tickers/ticker-changes";
+import { logFailure } from "../../../../../utils/log-failure";
+import { addSymbolList, describeListAdd, refuseTypedChoice, withSavedTickers } from "../../../../../components/command-bar/commands/collection-list";
+import type { SymbolRow } from "../../../../../cli/symbol-rows";
+import { symbolInputKey } from "../../../../../cli/symbol-args";
+import { listAddLookups } from "../../../../../tickers/batched-lookups";
+import type { DataProvider } from "../../../../../types/data-provider";
+import {
+  checkQuickAddList,
+  IDLE_VALIDATION,
+  isPlausibleListingQuery,
+  exchangeLabelFromValidation,
+  mayBeQuickAddList,
+  normalizeQuickAddQuery,
+  QUICK_ADD_REFUSAL,
+  resolveQuickAddValidation,
+  tickerNameFromValidation,
+  type QuickAddCollectionKind,
+  type QuickAddValidation,
+} from "./resolution";
+
+const QUICK_ADD_DEBOUNCE_MS = 300;
+/** The pane key that opens the add row, as its footer hint shows it. */
+export const QUICK_ADD_KEY = "a";
+
+export type { QuickAddCollectionKind } from "./resolution";
+
+function QuickAddPreview({
+  validation,
+  collectionKind,
+  submitting,
+  cleared,
+}: {
+  validation: QuickAddValidation;
+  collectionKind: QuickAddCollectionKind;
+  submitting: boolean;
+  /** The field was emptied after the add failed: the line names what was typed. */
+  cleared: boolean;
+}) {
+  if (submitting) {
+    return <Text fg={colors.textDim}>{t("adding...")}</Text>;
+  }
+
+  if (validation.status === "idle") {
+    return <Text fg={colors.textMuted}> </Text>;
+  }
+
+  if (validation.status === "checking") {
+    const progress = validation.progress;
+    return <Text fg={colors.textDim}>{progress
+      ? tf("Checking {looked} of {total}...", { looked: progress.looked, total: progress.total })
+      : tf("{query} checking...", { query: validation.query })}</Text>;
+  }
+
+  if (validation.status === "missing" || validation.status === "error") {
+    const message = t(validation.message);
+    return <Text fg={colors.textMuted}>{cleared && validation.message !== QUICK_ADD_REFUSAL ? `${validation.query}  ${message}` : message}</Text>;
+  }
+
+  if (validation.status === "choose") {
+    return <Text fg={colors.textMuted}>{t("Multiple listings")}</Text>;
+  }
+
+  if (validation.status === "list") {
+    // What Enter adds, then what it leaves out, in the order they were pasted.
+    const { ready, left } = splitListRows(validation.rows);
+    return (
+      <Box flexDirection="row" overflow="hidden">
+        <Text fg={ready.length > 0 ? colors.textDim : colors.textMuted} flexShrink={0}>
+          {ready.length === 0
+            ? t("Nothing to add")
+            // "of 3" says some are left out even where a narrow row cuts the reasons after it.
+            : left.length > 0
+              ? tf("Add {count} of {total}: {symbols}", { count: ready.length, total: validation.rows.length, symbols: ready.map(rowSymbol).join(" ") })
+              : tf("Add {count}: {symbols}", { count: ready.length, symbols: ready.map(rowSymbol).join(" ") })}
+        </Text>
+        {left.length > 0 ? <Text fg={colors.warning}>{`  ${listLeftOutText(left, collectionKind)}`}</Text> : null}
+      </Box>
+    );
+  }
+
+  if (validation.status === "duplicate") {
+    return <Text fg={colors.textMuted}>{tf("{symbol} already in {collection}", {
+      symbol: validation.symbol,
+      collection: t(collectionKind === "portfolio" ? "Portfolio" : "Watchlist"),
+    })}</Text>;
+  }
+
+  const quote = validation.quote;
+  const assetCategory = validation.ticker?.metadata.assetCategory
+    ?? (validation.resolved.kind === "provider" ? validation.resolved.result.type : undefined);
+  const priceText = quote?.price != null
+    ? formatMarketPrice(quote.price, { ...quoteFormatOptions(quote, assetCategory), maxWidth: 12 })
+    : MISSING_VALUE;
+  const changeValue = quote?.changePercent;
+  const name = tickerNameFromValidation(validation);
+  const exchange = exchangeLabelFromValidation(validation);
+  const showSymbol = normalizeQuickAddQuery(validation.symbol) !== validation.query;
+  const symbolPrefix = showSymbol ? `${validation.symbol} ` : "";
+  // A symbol whose company moved on says where it went before it is added, ahead of the
+  // name of what lists there now; the add notice prints the whole line.
+  const change = validation.change?.kind === "moved" ? validation.change : null;
+  const moved = change?.listed ? `${change.issuer ?? `the former ${change.symbol}`} trades as ${change.tradesAs}` : change?.note;
+
+  return (
+    <Box flexDirection="row" overflow="hidden">
+      <Text fg={colors.textDim} flexShrink={0}>{`${symbolPrefix}${priceText} `}</Text>
+      <Text fg={changeValue == null ? colors.textDim : priceColor(changeValue)} flexShrink={0}>
+        {formatPercentRaw(changeValue)}
+      </Text>
+      {moved ? <Text fg={colors.warning} flexShrink={0}>{`  ${moved}`}</Text> : null}
+      {name && (!change || change.listed) ? <Text fg={colors.textMuted}>{`  ${name}`}</Text> : null}
+      {exchange && !change ? <Text fg={colors.textDim}>{`  ${exchange}`}</Text> : null}
+    </Box>
+  );
+}
+
+/** A list's rows Enter adds, and the others. */
+function splitListRows(rows: readonly SymbolRow[]): { ready: SymbolRow[]; left: SymbolRow[] } {
+  return {
+    ready: rows.filter((row) => row.status === "added"),
+    left: rows.filter((row) => row.status !== "added"),
+  };
+}
+
+/** The symbol a row adds, as the list shows it: its listing's symbol, else the entry as typed. */
+function rowSymbol(row: SymbolRow): string {
+  return row.symbol ?? symbolInputKey(row.input);
+}
+
+/**
+ * What a list leaves out and why, as `watchlist add` names them: `needs a choice: DISH PSKY · not found: ROG.SW ·
+ * already in Watchlist: AAPL · not added: GPS · not a symbol: N/A --`.
+ */
+function listLeftOutText(left: readonly SymbolRow[], collectionKind: QuickAddCollectionKind): string {
+  const named = (statuses: SymbolRow["status"][]) => left.filter((row) => statuses.includes(row.status))
+    .map((row) => row.status === "already_listed" ? rowSymbol(row) : row.status === "not_a_symbol" ? row.input.trim() : symbolInputKey(row.input));
+  const parts: [string, string[]][] = [
+    [t("needs a choice"), named(["needs_choice"])],
+    [t("not found"), named(["not_found"])],
+    [tf("already in {collection}", { collection: t(collectionKind === "portfolio" ? "Portfolio" : "Watchlist") }), named(["already_listed"])],
+    [t("not added"), named(["failed"])],
+    [t("not looked up"), named(["not_looked_up"])],
+    [t("not a symbol"), named(["not_a_symbol"])],
+  ];
+  return parts.filter(([, symbols]) => symbols.length > 0).map(([label, symbols]) => `${label}: ${symbols.join(" ")}`).join(" · ");
+}
+
+export function QuickAddTickerInput({
+  collectionId,
+  collectionKind,
+  collectionName,
+  focused,
+  width,
+  onAdded,
+  onFocusChange,
+}: {
+  collectionId: string;
+  collectionKind: QuickAddCollectionKind;
+  collectionName: string;
+  focused: boolean;
+  width: number;
+  onAdded: (symbol: string) => void;
+  onFocusChange?: (focused: boolean) => void;
+}) {
+  const dispatch = useAppDispatch();
+  const getState = useAppGetState();
+  const { notify } = usePluginAppActions();
+  const tickers = useAppSelector((state) => state.tickers);
+  const financials = useAppSelector((state) => state.financials);
+  const inputRef = useRef<InputRenderable | null>(null);
+  const validationSeqRef = useRef(0);
+  const [inputFocused, setInputFocused] = useState(false);
+  const [inputValue, setInputValue] = useState("");
+  const [validation, setValidation] = useState<QuickAddValidation>(IDLE_VALIDATION);
+  const [submitting, setSubmitting] = useState(false);
+  useAppInputCapture(inputFocused && focused);
+
+  const focusInput = useCallback(() => {
+    if (!focused) return;
+    setInputFocused(true);
+    queueMicrotask(() => inputRef.current?.focus?.());
+  }, [focused]);
+
+  const blurInput = useCallback(() => {
+    setInputFocused(false);
+  }, []);
+
+  // A symbol with no listing leaves the field, so the next one typed replaces
+  // it instead of running on (OMV.VIREP.MC); the line under it still says what
+  // failed until something is typed.
+  const keepFailureRef = useRef(false);
+  // What a pasted list's check read, for this collection, so the next edit and the add that Enter makes ask only
+  // what is new; a cleared row starts anew.
+  const lookupsRef = useRef<Promise<DataProvider> | null>(null);
+  const listLookups = useCallback(() => {
+    const registry = getSharedRegistry();
+    if (!registry) return null;
+    lookupsRef.current ??= listAddLookups(registry.marketData);
+    return lookupsRef.current;
+  }, []);
+  useEffect(() => { lookupsRef.current = null; }, [collectionId, collectionKind]);
+  const resetInput = useCallback(() => {
+    keepFailureRef.current = false;
+    lookupsRef.current = null;
+    setInputValue("");
+    // The field keeps its own text, cursor and scroll until told: an add that left them read the next symbol
+    // scrolled by one ("+ SDTRY=X" for USDTRY=X).
+    inputRef.current?.editBuffer?.setText?.("");
+    inputRef.current?.setCursorOffset?.(0);
+    setValidation(IDLE_VALIDATION);
+  }, []);
+
+  /** An add is done: the row closes, empty, and `a` opens it again. */
+  const closeAfterAdd = useCallback(() => {
+    resetInput();
+    inputRef.current?.blur?.();
+    setInputFocused(false);
+  }, [resetInput]);
+
+  const clearFailedInput = useCallback((failure: QuickAddValidation) => {
+    keepFailureRef.current = true;
+    validationSeqRef.current += 1;
+    setInputValue("");
+    // The focused field keeps its own text and cursor until told, as the chart composer's add field is.
+    inputRef.current?.editBuffer?.setText?.("");
+    inputRef.current?.setCursorOffset?.(0);
+    setValidation(failure);
+  }, []);
+
+  // `NET:` is the command bar's venue dropdown. Choosing a row adds it here.
+  const handOffListingChoice = useCallback((query: string) => {
+    validationSeqRef.current += 1;
+    if (!isDialogOpen()) {
+      dispatch({
+        type: "SET_COMMAND_BAR",
+        open: true,
+        query,
+        launch: { kind: "add-listing", collectionId, collectionKind },
+      });
+    }
+    resetInput();
+    blurInput();
+  }, [blurInput, collectionId, collectionKind, dispatch, resetInput]);
+
+  useEffect(() => {
+    onFocusChange?.(inputFocused && focused);
+  }, [focused, inputFocused, onFocusChange]);
+
+  useEffect(() => {
+    if (!focused && inputFocused) {
+      blurInput();
+    }
+  }, [blurInput, focused, inputFocused]);
+
+  // Read when a lookup runs, so a quote tick does not look the typed symbol up again.
+  const tickersRef = useRef(tickers);
+  tickersRef.current = tickers;
+  const financialsRef = useRef(financials);
+  financialsRef.current = financials;
+  const validateQuery = useCallback((query: string): Promise<QuickAddValidation> => {
+    return resolveQuickAddValidation({
+      query,
+      collectionId,
+      collectionKind,
+      tickers: tickersRef.current,
+      financials: financialsRef.current,
+    });
+  }, [collectionId, collectionKind]);
+  // Words or a pasted list are read and decided as `watchlist add` reads and decides them, in the case typed, every
+  // entry of it; one symbol among them is checked as one typed alone.
+  const validateInput = useCallback(async (
+    value: string,
+    onProgress?: (looked: number, total: number) => void,
+  ): Promise<QuickAddValidation> => {
+    const query = normalizeQuickAddQuery(value);
+    if (!mayBeQuickAddList(value)) return validateQuery(query);
+    const registry = getSharedRegistry();
+    const lookups = listLookups();
+    if (!registry || !lookups) return { status: "error", query, message: "Ticker lookup unavailable" };
+    try {
+      const checked = await checkQuickAddList({
+        value,
+        collectionId,
+        collectionKind,
+        dataProvider: await lookups,
+        tickerRepository: registry.tickerRepository,
+        getTickers: () => tickersRef.current,
+        onProgress,
+      });
+      if ("entry" in checked) return validateQuery(normalizeQuickAddQuery(checked.entry));
+      return { status: "list", query, ...checked };
+    } catch (error) {
+      logFailure("portfolio-list.quick-add", "Check a pasted list failed")(error);
+      return { status: "error", query, message: "Ticker lookup failed" };
+    }
+  }, [collectionId, collectionKind, listLookups, validateQuery]);
+
+  useEffect(() => {
+    const query = normalizeQuickAddQuery(inputValue);
+    validationSeqRef.current += 1;
+    const seq = validationSeqRef.current;
+
+    if (!query) {
+      if (!keepFailureRef.current) setValidation(IDLE_VALIDATION);
+      return;
+    }
+    keepFailureRef.current = false;
+
+    if (listingChoiceQuery(query)) {
+      setValidation(IDLE_VALIDATION);
+      const timeoutId = setTimeout(() => {
+        if (validationSeqRef.current !== seq) return;
+        handOffListingChoice(query);
+      }, QUICK_ADD_DEBOUNCE_MS);
+      return () => clearTimeout(timeoutId);
+    }
+
+    // A pasted list's separators are no symbol's: each entry is checked on its own.
+    if (!mayBeQuickAddList(inputValue) && !isPlausibleListingQuery(query)) {
+      setValidation({ status: "missing", query, message: QUICK_ADD_REFUSAL });
+      return;
+    }
+
+    setValidation({ status: "checking", query });
+    const value = inputValue;
+    // A long list says how far its check has got.
+    const progress = (looked: number, total: number) => {
+      if (validationSeqRef.current === seq && total > 1) setValidation({ status: "checking", query, progress: { looked, total } });
+    };
+    const timeoutId = setTimeout(() => {
+      void validateInput(value, progress).then((result) => {
+        if (validationSeqRef.current === seq) {
+          setValidation(result);
+        }
+      });
+    }, QUICK_ADD_DEBOUNCE_MS);
+
+    return () => clearTimeout(timeoutId);
+  }, [handOffListingChoice, inputValue, validateInput]);
+
+  /** Adds one checked symbol; null when the collection already had it. */
+  const addReady = useCallback(async (
+    ready: Extract<QuickAddValidation, { status: "ready" | "duplicate" }>,
+  ): Promise<{ symbol: string; note: string | null } | null> => {
+    const registry = getSharedRegistry();
+    if (!registry) throw new Error("Ticker lookup unavailable.");
+    let ticker: TickerRecord;
+    let created = false;
+    if (ready.resolved.kind === "local") {
+      ticker = ready.resolved.ticker;
+    } else {
+      const result = await upsertTickerFromSearchResult(registry.tickerRepository, ready.resolved.result);
+      ticker = result.ticker;
+      created = result.created;
+    }
+
+    const result = collectionKind === "portfolio"
+      ? addTickerToPortfolio(ticker, collectionId)
+      : addTickerToWatchlist(ticker, collectionId);
+    if (!result.changed) return null;
+
+    await registry.tickerRepository.saveTicker(result.ticker);
+    dispatch({ type: "UPDATE_TICKER", ticker: result.ticker });
+    if (created) {
+      registry.events.emit("ticker:added", {
+        symbol: result.ticker.metadata.ticker,
+        ticker: result.ticker,
+      });
+    }
+    // As `watchlist add` prints it: FB now lists another security, Meta trades as META;
+    // GOGL was Golden Ocean, now CMB.Tech's CMBT.
+    return { symbol: result.ticker.metadata.ticker, note: tickerChangeLine(ready.change) ?? ready.formerIssuer?.note ?? null };
+  }, [collectionId, collectionKind, dispatch]);
+
+  /**
+   * A pasted list: added as `watchlist add` adds it (`addSymbolList`), through the answers its check got, and one
+   * notice in the CLI's words says what was added and what was left out, and why.
+   */
+  const submitList = useCallback(async (
+    list: Extract<QuickAddValidation, { status: "list" }>,
+  ) => {
+    const registry = getSharedRegistry();
+    const lookups = listLookups();
+    if (!registry || !lookups) throw new Error("Ticker lookup unavailable.");
+    const before = new Map(tickersRef.current);
+    const { rows } = await addSymbolList({
+      list: list.list,
+      collection: { kind: collectionKind, id: collectionId },
+      dataProvider: await lookups,
+      tickerRepository: registry.tickerRepository,
+      getTickers: () => tickersRef.current,
+      onSaved: (saved) => {
+        dispatch({ type: "SET_TICKERS", tickers: withSavedTickers(getState().tickers, saved) });
+        for (const ticker of saved) {
+          const previous = before.get(ticker.metadata.ticker);
+          if (!previous) registry.events.emit("ticker:added", { symbol: ticker.metadata.ticker, ticker });
+        }
+      },
+    });
+    const added = rows.filter((row) => row.status === "added");
+    if (added.length > 0) onAdded(added[added.length - 1]!.symbol ?? symbolInputKey(added[added.length - 1]!.input));
+    const report = describeListAdd(rows, { kind: collectionKind, name: collectionName }, list.list.repeated, list.list.notes);
+    notify({ type: report.type, body: report.body, ...report.duration ? { duration: report.duration } : {} });
+    // Something added, or nothing left to fix: done. Entries left out keep the row open on what to fix.
+    const left = rows.some((row) => row.status !== "added" && row.status !== "already_listed");
+    if (added.length > 0 || !left) closeAfterAdd();
+    else {
+      setValidation({ ...list, rows });
+      queueMicrotask(() => inputRef.current?.focus?.());
+    }
+  }, [closeAfterAdd, collectionId, collectionKind, collectionName, dispatch, getState, listLookups, notify, onAdded]);
+
+  const dialog = useDialog();
+  const submitInput = useCallback(async (submittedValue?: string) => {
+    const value = submittedValue ?? inputValue;
+    const query = normalizeQuickAddQuery(value);
+    if (!query || submitting) return;
+    if (listingChoiceQuery(query)) {
+      handOffListingChoice(query);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      let currentValidation = (
+        validation.query === query
+        && (validation.status === "ready" || validation.status === "duplicate" || validation.status === "list" || validation.status === "choose")
+      )
+        ? validation
+        : await validateInput(value);
+      if (currentValidation.status === "list") {
+        await submitList(currentValidation);
+        return;
+      }
+      if (currentValidation.status === "choose") {
+        if (!currentValidation.listings) {
+          handOffListingChoice(`${query}:`);
+          return;
+        }
+        const key = await choiceDialog(dialog, {
+          title: tf("Choose listing for {symbol}", { symbol: currentValidation.query }),
+          choices: currentValidation.listings.map(({ key, name }) => ({ id: key, label: displayTickerKey(key), detail: name })),
+        });
+        if (!key) return;
+        currentValidation = await validateQuery(key);
+        if (currentValidation.status === "list" || currentValidation.status === "choose") return;
+      }
+      setValidation(currentValidation);
+
+      if (currentValidation.status === "duplicate") {
+        notify({
+          type: "info",
+          body: tf("{symbol} is already in {collection}.", {
+            symbol: currentValidation.symbol,
+            collection: collectionName,
+          }),
+        });
+        closeAfterAdd();
+        return;
+      }
+      if (currentValidation.status !== "ready") {
+        const body = currentValidation.status === "idle"
+          ? "Ticker symbol is required."
+          : currentValidation.status === "checking"
+            ? "Ticker lookup is still in progress."
+            : currentValidation.message;
+        if (body !== QUICK_ADD_REFUSAL || width < 48) notify({ type: "error", body });
+        // Only a symbol nothing lists leaves the field. A lookup that failed (offline) keeps what was typed, to try again.
+        if (currentValidation.status === "missing") clearFailedInput(currentValidation);
+        return;
+      }
+
+      const registry = getSharedRegistry();
+      if (!registry) {
+        notify({ type: "error", body: t("Ticker lookup unavailable.") });
+        return;
+      }
+      // A symbol a pasted list leaves for a choice (its company moved or its line stopped trading) is not added alone
+      // either: the notice says why and what to add instead, as the command bar's add says it.
+      const choice = await refuseTypedChoice(currentValidation.query, { tickerRepository: registry.tickerRepository, dataProvider: registry.marketData },
+        (body, options) => notify({ body, ...options }));
+      if (choice.refused) return;
+      const added = await addReady(currentValidation);
+      if (!added) {
+        notify({
+          type: "info",
+          body: tf("{symbol} is already in {collection}.", {
+            symbol: currentValidation.symbol,
+            collection: collectionName,
+          }),
+        });
+        closeAfterAdd();
+        return;
+      }
+
+      onAdded(added.symbol);
+      const body = tf("Added {symbol} to {collection}.", {
+        symbol: added.symbol,
+        collection: collectionName,
+      });
+      notify({ type: "success", body: added.note ? `${body} ${added.note}.` : body });
+      closeAfterAdd();
+    } catch {
+      setValidation({ status: "error", query, message: "Ticker add failed" });
+      notify({ type: "error", body: tf("Failed to add {symbol}.", { symbol: query }) });
+    } finally {
+      setSubmitting(false);
+    }
+  }, [
+    addReady,
+    clearFailedInput,
+    closeAfterAdd,
+    collectionName,
+    dialog,
+    handOffListingChoice,
+    inputValue,
+    notify,
+    onAdded,
+    submitList,
+    submitting,
+    validateInput,
+    validateQuery,
+    validation,
+    width,
+  ]);
+
+  useShortcut((event) => {
+    if (!focused) return;
+
+    if (inputFocused) {
+      if (event.name === "escape") {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        resetInput();
+        blurInput();
+      }
+      return;
+    }
+
+    if (event.targetEditable) return;
+
+    // `a` is the footer's hint below; `n` reaches the same row.
+    if (isPlainKey(event, "a", "n")) {
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      focusInput();
+    }
+  }, { phase: "before", allowEditable: true });
+
+  // The row shows only its placeholder, so the footer says which key reaches it.
+  usePaneFooter("portfolio-list:quick-add", () => ({
+    hints: inputFocused ? [] : [{ id: "add", key: QUICK_ADD_KEY, label: "dd", onPress: focusInput }],
+  }), [focusInput, inputFocused]);
+
+  return (
+    <InlineQuickAddRow
+      value={inputValue}
+      active={inputFocused}
+      paneFocused={focused}
+      width={width}
+      placeholder={t("ticker")}
+      inputRef={inputRef}
+      // A pasted column or sheet row is one line of its entries, each line and cell one (Apple Inc, VOD LN).
+      joinPastedLines="list"
+      onFocusRequest={focusInput}
+      // As typed: a list is read in its case (Apple Inc is a name, AAPL MSFT symbols); a query is normalized.
+      onChange={setInputValue}
+      onSubmit={(value) => { void submitInput(value); }}
+      onFocus={() => setInputFocused(true)}
+      onBlur={blurInput}
+      onCancel={() => {
+        inputRef.current?.blur?.();
+        resetInput();
+        blurInput();
+      }}
+      preview={(
+        <QuickAddPreview
+          validation={validation}
+          collectionKind={collectionKind}
+          submitting={submitting}
+          cleared={!inputValue}
+        />
+      )}
+    />
+  );
+}

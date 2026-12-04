@@ -2,7 +2,7 @@ import type {
   ConnectionHealthRegistry,
   ConnectionHealthSnapshot,
 } from "../../../../core/connection-health";
-import { CONNECTION_HEALTH_CAPABILITY_ID } from "../../../../plugins/builtin/connections";
+import { CONNECTION_HEALTH_CAPABILITY_ID } from "../../../../plugins/builtin/app/connections";
 import { subscribeBackendCapability } from "../backend-rpc";
 
 function isSnapshot(value: unknown): value is ConnectionHealthSnapshot {

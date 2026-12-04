@@ -1,6 +1,6 @@
 import { composeBuiltinPlugin } from "../plugin-module";
-import { brokerManagerModule } from "../broker-manager";
-import { brokerTradingModule } from "../broker-trading";
+import { brokerManagerModule } from "../broker/broker-manager";
+import { brokerTradingModule } from "../broker/broker-trading";
 
 export const brokerPlugin = composeBuiltinPlugin({
   id: "broker",

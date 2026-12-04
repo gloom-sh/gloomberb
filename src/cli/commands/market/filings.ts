@@ -14,7 +14,7 @@ import { areDifferentCompanies, SecRegistrantMismatchError, secRegistrantMismatc
 import { isUsListingExchange } from "../../../utils/exchanges";
 import { secFilingItemCodes, nonUsSecListingVenue, noSecReportsNotice } from "../../../utils/sec";
 import type { MarketContext } from "../../types";
-import { loadShownSecFilings } from "../../../plugins/builtin/sec/forms";
+import { loadShownSecFilings } from "../../../plugins/builtin/filings/sec/forms";
 import { currentReportItemsLabel, form4TradeText, type HiddenFilings, hiddenFilingsNote, hiddenFilingsMetadata } from "../../../utils/sec-filings";
 import { listingMetadata } from "./shared";
 import { errorMessage } from "../../../utils/errors";

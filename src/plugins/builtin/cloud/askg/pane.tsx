@@ -63,7 +63,7 @@ import { truncateWithEllipsis, wrapTextLines } from "../../../../utils/text-wrap
 import { usePluginAppActions, usePluginTickerActions } from "../../../runtime";
 import { usePlanAccess } from "../../../../api-client/plan-access";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
-import { describePortfolioTab } from "../../analytics/portfolio-selection";
+import { describePortfolioTab } from "../../portfolio/analytics/portfolio-selection";
 import {
   buildASKGSourceShare,
   type ASKGSourceShare,
