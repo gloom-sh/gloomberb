@@ -1,7 +1,7 @@
 import { apiClient } from "../../../api-client";
 import type { GloomPluginContext } from "../../../types/plugin";
 import { requestAccountManagementTab } from "./account-management/navigation";
-import { openCloudUpgradeUrl } from "../shared/cloud-upgrade";
+import { openCloudUpgradeUrl } from "../../cloud-ui";
 import { resolvePlanAccess } from "../../../api-client/plan-access";
 import { requestAuthDialog } from "../../../account/auth-dialog";
 

@@ -1,4 +1,4 @@
-import { CLOUD_PLAN_KEY } from "../../shared/cloud-upgrade";
+import { CLOUD_PLAN_KEY } from "../../../cloud-ui";
 import {
   useCallback,
   useEffect,
@@ -62,7 +62,7 @@ import { isPlainKey } from "../../../../utils/keyboard";
 import { truncateWithEllipsis, wrapTextLines } from "../../../../utils/text-wrap";
 import { usePluginAppActions, usePluginTickerActions } from "../../../runtime";
 import { usePlanAccess } from "../../../../api-client/plan-access";
-import { SignInWall } from "../auth-actions";
+import { SignInWall } from "../../../cloud-ui";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
 import { describePortfolioTab } from "../../analytics/portfolio-selection";
 import {

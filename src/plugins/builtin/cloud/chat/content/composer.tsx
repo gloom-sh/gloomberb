@@ -6,7 +6,7 @@ import { t } from "../../../../../i18n";
 import { ClippedText } from "../../../../../components/ui/display";
 import { NATIVE_CLIP_STYLE } from "../../../../../components/ui/clip-style";
 import type { ChatMessage } from "../../../../../api-client";
-import { InlineAuthActions } from "../../auth-actions";
+import { InlineAuthActions } from "../../../../cloud-ui";
 import { Button, ListView } from "../../../../../components/ui";
 import { COMPOSER_ACTION_WIDTH } from "../layout";
 import { isManagedBot } from "../ghost-user";

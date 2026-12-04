@@ -8,7 +8,7 @@ import { Box, Text, useCommandBarShortcut, useUiCapabilities } from "../../../ui
 import { useViewport } from "../../../react/input";
 import { useThemeColors } from "../../../theme/theme-context";
 import { chatController, type ChatController } from "./chat/controller";
-import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useCloudPlanAction, useCloudUpgradeAction } from "../../cloud-ui";
 import { CLOUD_QUOTE_DELAY_MINUTES, resolvePlanAccess } from "../../../api-client/plan-access";
 import { logFailure } from "../../../utils/log-failure";
 import {

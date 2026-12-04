@@ -2,10 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { apiClient, type PaidCloudPlan } from "../../api-client";
 import type { AppConfig, OnboardingProgress, OnboardingStage } from "../../types/config";
 import { useAppActive } from "../../state/app/activity";
-import { chatController } from "../../plugins/builtin/cloud/chat/controller";
 import type { CloudBillingInterval } from "../../account/billing";
 import { loadUpgradeOffer, plusOffered, type UpgradeOffer } from "../../account/upgrade-dialog";
-import { useCloudUpgradeAction } from "../../plugins/builtin/shared/cloud-upgrade";
+import { refreshCloudChatSession, useCloudUpgradeAction } from "../../plugins/cloud-ui";
 import { usePlanAccess } from "../../api-client/plan-access";
 import { logFailure } from "../../utils/log-failure";
 
@@ -46,7 +45,7 @@ export function useOnboardingUpgrade({
   useEffect(() => {
     if (stage !== "upgrade" || !progress.checkoutOpenedAt || !appActive) return;
     void apiClient.getSession()
-      .then(() => chatController.refreshSession())
+      .then(() => refreshCloudChatSession())
       .catch(logFailure("onboarding.upgrade", "Refresh session after checkout failed"));
   }, [appActive, progress.checkoutOpenedAt, stage]);
 

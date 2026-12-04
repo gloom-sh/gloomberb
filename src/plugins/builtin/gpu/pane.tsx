@@ -1,7 +1,7 @@
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { isAccessDenied } from "../../../api-client/errors";
-import { SignInWall } from "../cloud/auth-actions";
-import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { SignInWall } from "../../cloud-ui";
+import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { useCallback, useMemo } from "react";
 import { PaneStatusBody, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs } from "../../../components";

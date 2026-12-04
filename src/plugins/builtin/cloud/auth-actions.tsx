@@ -22,12 +22,11 @@ import { NATIVE_STATE_INSET } from "../../../components/ui/status";
 import { usePluginAppActions } from "../../runtime";
 import { colors } from "../../../theme/colors";
 import { t, tf } from "../../../i18n";
-import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useCloudPlanAction, useCloudUpgradeAction, type InlineAuthActionsProps, type ProWallProps, type SignInWallProps } from "../../cloud-ui";
 import { requestAuthDialog, requestEmailConfirmation } from "../../../account/auth-dialog";
 import type { AccountMode } from "../../../account/auth-model";
 import { recordWallCtaClicked } from "../../../api-client/research-activity";
-import { useLockWall } from "../shared/lock-wall";
-import type { ProLock } from "../shared/pro-lock-note";
+import { useLockWall } from "./lock-wall";
 import { useCloudPromptsActive } from "../../cloud-prompts";
 
 function openAuth(
@@ -78,19 +77,7 @@ function AuthButtons({ showSignup, needsVerification, onAuth, onResend, stopProp
   );
 }
 
-export interface InlineAuthActionsProps {
-  showSignup?: boolean;
-  /** The session exists but the address is unconfirmed: the resend replaces the sign-in buttons. */
-  needsVerification?: boolean;
-  /**
-   * `buttons` is the wall's buttons in the wall's row, for a surface such as
-   * the chat composer where the actions must read as controls. `plain` is
-   * clickable text, for chrome that is itself a row of text (a status bar).
-   */
-  variant?: "buttons" | "plain";
-}
-
-export function InlineAuthActions({ showSignup = true, needsVerification = false, variant = "buttons" }: InlineAuthActionsProps) {
+export function CloudInlineAuthActions({ showSignup = true, needsVerification = false, variant = "buttons" }: InlineAuthActionsProps) {
   const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
   const authenticate = (mode: AccountMode) => openAuth(openCommandBar, mode);
@@ -137,29 +124,8 @@ function LockState({ none }: { none?: string }) {
   return none ? <PaneStatusBody empty emptyTitle={none} /> : <PaneStatusBody loading align="center" />;
 }
 
-export interface SignInWallProps {
-  /** A fixed, content-free id for this wall, ending in -signin. */
-  placement: string;
-  width?: number;
-  height?: number;
-  symbol?: string | null;
-  exchange?: string;
-  /**
-   * Finishes the headline: "Sign in to {action}." / "Verify your email to
-   * {action}.". A lowercase verb phrase, no trailing period.
-   */
-  action: string;
-  /** The session exists but the address is unconfirmed, so signing in again solves nothing. */
-  needsVerification?: boolean;
-  pro?: boolean;
-  /** One line for anything the pane still has to explain; most panes need none. */
-  hint?: string;
-  /** The pane's lock, as its `fn` note has it: the wall names its free route for `symbol` after the hint. */
-  lock?: ProLock;
-}
-
 /** The account wall for a pane body that cannot render until the account is right. */
-export function SignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, symbol, exchange }: SignInWallProps) {
+export function CloudSignInWall({ placement, action, needsVerification = false, pro = false, hint: paneHint, lock, symbol, exchange }: SignInWallProps) {
   const cloudPrompts = useCloudPromptsActive();
   const { openCommandBar } = usePluginAppActions();
   const { nativePaneChrome } = useUiCapabilities();
@@ -203,23 +169,8 @@ export function SignInWall({ placement, action, needsVerification = false, pro =
   );
 }
 
-export interface ProWallProps {
-  width: number;
-  height: number;
-  symbol?: string | null;
-  exchange?: string;
-  /** The upgrade intent's placement id, e.g. "jobs-wall"; see `CloudUpgradeOptions.placement`. */
-  placement: string;
-  /** The headline, e.g. "Hiring data is part of Gloom Cloud Pro." */
-  title: string;
-  /** What Pro unlocks here. */
-  message: string;
-  /** The pane's lock, as its `fn` note has it: the wall names its free route for `symbol` in a line under the message. */
-  lock?: ProLock;
-}
-
 /** The upgrade wall for a pane body that needs Pro; Manage account covers a plan the account already has. */
-export function ProWall({ placement, title, message, lock, symbol, exchange }: ProWallProps) {
+export function CloudProWall({ placement, title, message, lock, symbol, exchange }: ProWallProps) {
   const cloudPrompts = useCloudPromptsActive();
   const openUpgrade = useCloudUpgradeAction(placement);
   const openPlan = useCloudPlanAction();

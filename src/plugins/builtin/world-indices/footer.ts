@@ -1,6 +1,6 @@
 import { usePaneFooter, type PaneFooterSegment } from "../../../components";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
+import { useQuoteDelayFooter } from "../../cloud-ui";
 import {
   boardErrorMessage,
   boardQuotes,

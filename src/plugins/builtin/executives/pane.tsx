@@ -28,11 +28,11 @@ import {
 import { isPermanentClientError } from "../../../api-client/errors";
 import type { IssuerListingParams } from "../../../api-client/paths";
 import { useCloudDisplayScope, usePlanAccess } from "../../../api-client/plan-access";
-import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
 import { useFilingYearReader } from "../shared/filing-year-reader";
-import { UpgradeLabel } from "../shared/locked-rows";
+import { UpgradeLabel } from "../../cloud-ui";
 import { useOpenFilingLink } from "../shared/open-filing";
-import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
+import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../../cloud-ui";
 import { useBoundTicker, useIssuerListing } from "../shared/ticker-request";
 import { SplitBar } from "../../../components/ui/split-bar";
 import { loadProxyStatement, loadProxyStatements, readProxyStatement, readProxyStatements, type ProxyTier } from "./data";

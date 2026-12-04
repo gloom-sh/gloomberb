@@ -18,7 +18,7 @@ import { useMarketData, usePluginPaneState } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box } from "../../../ui";
 import { nextHeaderSort, sortRowsBy } from "../../../utils/sort-values";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import type { CloudResource } from "../shared/cloud-resource";
 import { listingCell, missingCell, signedColor } from "../shared/research-cells";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";

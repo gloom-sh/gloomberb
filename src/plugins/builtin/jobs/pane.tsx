@@ -39,7 +39,7 @@ import { withCountryFlag } from "../../../components/ui/country-flag";
 import { MISSING_VALUE, formatNumber } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
 import { nextHeaderSort } from "../../../utils/sort-values";
-import { ProWall, SignInWall } from "../cloud/auth-actions";
+import { ProWall, SignInWall } from "../../cloud-ui";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { usePluginPaneState, usePluginTickerActions } from "../../runtime";
 import { fetchJobs, fetchJobsMovers, fetchJobsPostings, type JobsCompanyState } from "./client";

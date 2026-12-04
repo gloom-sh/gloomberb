@@ -20,16 +20,42 @@ export type {
 
 export { normalizedHttpUrl } from "../utils/url";
 
-export { formatDetailDate, formatRelativeAge, formatRelativeTime, formatShortDate, formatTimeAgo, parseDisplayDate } from "../utils/datetime-format";
+export { formatDetailDate, formatFeedTime, formatRelativeAge, formatRelativeTime, formatShortDate, formatTimeAgo, parseDisplayDate } from "../utils/datetime-format";
 export { formatUtcDayTime } from "../utils/utc-time";
 export { clamp } from "../utils/math";
-export { formatDay } from "../utils/day-format";
+export { formatDay, isoDay } from "../utils/day-format";
+export { DATE_OPTION_EXAMPLES } from "../utils/calendar-date";
 export { toTimestampMillis } from "../utils/timestamp";
-export { isRecord } from "../utils/guards";
+export {
+  asRecord,
+  finiteOrNull,
+  hasUniqueIds,
+  isCalendarDay,
+  isCurrencyCode,
+  isFiniteNumber,
+  isFraction,
+  isHttpUrl,
+  isIsoInstant,
+  isNonEmptyText,
+  isNonNegative,
+  isNonNegativeInt,
+  isNullableCalendarDay,
+  isNullableFinite,
+  isNullableIsoInstant,
+  isNullableString,
+  isNullableText,
+  isPositiveNumber,
+  isRecord,
+  isStringArray,
+  recordOrNull,
+  textOrNull,
+} from "../utils/guards";
 export { logFailure } from "../utils/log-failure";
 export { tokenizeInlineContent } from "../utils/inline-content-tokenizer";
-export { createTtlCache } from "../data/ttl-cache";
+export { createTtlCache, type TtlCache } from "../data/ttl-cache";
 export { deleteSavedCopy, readSavedCopy, writeSavedCopy } from "../data/pane-saved-copies";
+export { markSavedCopy, retrievedAtOf, stampRetrievedAt, withSavedCopyMarkOf } from "../data/saved-copies";
+export { isDetailBackNavigationKey } from "../utils/back-navigation";
 
 export { decodeHtmlEntities } from "../utils/html-entities";
 
@@ -41,6 +67,7 @@ export {
   clipToDisplayWidth,
   displayWidth,
   formatCompact,
+  formatCompactAmount,
   formatCompactCurrency,
   formatCurrency,
   formatGrowthShort,
@@ -50,6 +77,7 @@ export {
   formatWithDivisor,
   padTo,
   pickUnit,
+  signedFixed,
   truncateToDisplayWidth,
 } from "../utils/format";
 
@@ -74,7 +102,9 @@ export type { CurrencyUnitInfo } from "../utils/currency-units";
 export {
   canonicalExchange,
   canonicalTickerKey,
+  displayTickerKey,
   isKnownExchangeCode,
+  isUsListingExchange,
   normalizeSymbol,
   parsePublicTickerKey,
   publicExchange,
@@ -96,8 +126,20 @@ export type { PluginCacheResult } from "../data/plugin-cache";
 
 // Table sorting, so a plugin table cycles its sort the same way built-in ones
 // do and orders mixed null/number/string columns identically.
-export { compareSortValues, cycleSortPreference, nextHeaderSort } from "../utils/sort-values";
-export type { HeaderSortOptions, SortDirection, SortPreference } from "../utils/sort-values";
+export { compareSortValues, cycleSortPreference, nextHeaderSort, sortRowsBy } from "../utils/sort-values";
+export type { HeaderSortOptions, SortComparableValue, SortDirection, SortPreference } from "../utils/sort-values";
+export { argumentText, dateOption, enumOption, intOption, limitOption, offsetOption, REPORT_PAGE, REPORT_ROWS } from "../plugins/builtin/shared/headless-options";
+export { fixedCell } from "../plugins/builtin/shared/headless-columns";
+export { reportFooterInfo } from "../plugins/builtin/shared/source-footer";
+export { cachedSeriesNote } from "../plugins/builtin/shared/series-warning";
+export { MARKET_CAP_BAND_OPTIONS } from "../plugins/builtin/shared/market-cap-bands";
+export { companyNameExtraWords, shortCompanyName } from "../tickers/company-name";
+export { classifyInstrumentKind } from "../tickers/search/ranking";
+export { companyDataNotes } from "../types/company-from";
+export { isKnownNonUsListing } from "../utils/sec";
+export { notATickerSymbol } from "../sources/provider-errors";
+export { resolveHeadlessInstrument } from "../plugins/builtin/shared/headless-market-data";
+export { listingIdentity } from "../plugins/builtin/shared/ticker-request";
 
 // Exchange schedules are published as wall-clock times in a named zone.
 export { zonedDateKey, zonedDateTimeParts, zonedDayStart, zonedWallClockToUtcMs } from "../utils/zoned-date-time";

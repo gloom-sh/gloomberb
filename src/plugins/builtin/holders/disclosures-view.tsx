@@ -6,7 +6,7 @@ import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/da
 import { useAsyncResource } from "../../../react/async-resource";
 import { MISSING_VALUE } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { disclosureColumns, disclosureEmpty, disclosureWarnings } from "./disclosures";

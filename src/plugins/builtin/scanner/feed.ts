@@ -7,7 +7,7 @@ import type {
 } from "../../../api-client";
 import type { PaneFooterSegment } from "../../../components";
 import { tf } from "../../../i18n";
-import { useCloudAccessFooter } from "../shared/cloud-upgrade";
+import { useCloudAccessFooter } from "../../cloud-ui";
 import { usePaneStatusFooter } from "../../../components/layout/pane/status-footer";
 import { CLOUD_QUOTE_DELAY_MINUTES, useCloudDisplayScope } from "../../../api-client/plan-access";
 import { useAppVisible } from "../../../state/app/activity";

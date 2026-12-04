@@ -43,7 +43,7 @@ import { formatShortDate } from "../../../utils/datetime-format";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { createTickerSurfacePaneTemplate } from "../shared/ticker-surface";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { getSharedMarketDataCoordinator } from "../../../market-data/coordinator";
 import { formatFilingFormLabel, renderFilingNotice } from "../sec/filing-display";
 import { useInsiderFilingRows } from "./filing-rows";

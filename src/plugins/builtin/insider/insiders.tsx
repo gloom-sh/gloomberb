@@ -14,7 +14,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { Box, useUiCapabilities } from "../../../ui";
 import { formatShortDate } from "../../../utils/datetime-format";
 import { nextHeaderSort, sortRowsBy, type SortDirection } from "../../../utils/sort-values";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import type { CloudResource } from "../shared/cloud-resource";
 import { missingCell } from "../shared/research-cells";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";

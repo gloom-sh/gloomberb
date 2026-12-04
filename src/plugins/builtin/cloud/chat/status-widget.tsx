@@ -14,7 +14,7 @@ import { Box, Span, Text, useUiCapabilities } from "../../../../ui";
 import { clipToDisplayWidth, displayWidth } from "../../../../utils/format";
 import { usePluginAppActions } from "../../../runtime";
 import { getNotificationLog, subscribeNotificationLog } from "../../../../notifications/notification-log";
-import { InlineAuthActions } from "../auth-actions";
+import { InlineAuthActions } from "../../../cloud-ui";
 import {
   getPreferredChatOpenChannelId,
 } from "./channels";

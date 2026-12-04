@@ -23,7 +23,7 @@ import { formatShortDate } from "../../../utils/datetime-format";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { nextHeaderSort, sortRowsBy, type SortDirection } from "../../../utils/sort-values";
 import { usePluginPaneState } from "../../runtime";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { listingCell } from "../shared/research-cells";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { FORM4_CURRENCY } from "./base-values";

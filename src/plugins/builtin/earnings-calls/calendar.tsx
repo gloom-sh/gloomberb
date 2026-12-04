@@ -31,7 +31,7 @@ import { useSearchUpRootKeyDown } from "../../../components/input-search-bar";
 import { useTickerColumn } from "../shared/column-fit";
 import { usePluginPaneState } from "../../runtime";
 import { newYorkToday } from "../earnings/board-model";
-import { ProWall, SignInWall } from "../cloud/auth-actions";
+import { ProWall, SignInWall } from "../../cloud-ui";
 import { cachedUpcomingCalls, calendarAway, loadUpcomingCalls, statusOf, upcomingCutNotice, type UpcomingCallsResult } from "./data";
 import { callPeriod, callPeriodMayBeBlank } from "./format";
 import { CALLS_LOCK } from "./lock-note";

@@ -123,7 +123,7 @@ export { useAsyncResource } from "../react/async-resource";
 // that goes with it, so plugin panes refresh on the same cadence as built-ins
 // and stop while they cannot be seen. `AGE_TICK_MS` is that cadence, for
 // a pane that re-renders its own age column on the same clock.
-export { AGE_TICK_MS, useAutoRefresh, useUpdatedAgo } from "../react/auto-refresh";
+export { AGE_TICK_MS, useAutoRefresh, useUpdatedAgo, useUtcDay } from "../react/auto-refresh";
 export type { AutoRefreshOptions } from "../react/auto-refresh";
 
 // Whether market data should flow: `usePaneVisible()` is true while the app
@@ -141,5 +141,9 @@ export { useNavigationKey } from "../app/keybindings/react";
 export type { NavigationAction } from "../app/keybindings";
 export { useThemeColors } from "../theme/theme-context";
 export { useRemoteUiNode } from "../remote/semantic-tree";
-export { useOpenDescription } from "../plugins/builtin/shared/open-description";
-export { createTickerSurfacePaneTemplate } from "../plugins/builtin/shared/ticker-surface";
+export { useOpenDescription, useTickerJumpHints } from "../plugins/builtin/shared/open-description";
+export { useOpenFilingLink } from "../plugins/builtin/shared/open-filing";
+export { usePaneResource } from "../plugins/builtin/shared/pane-resource";
+export { useMineTickers } from "../plugins/builtin/shared/mine-tickers";
+export { COLUMN_GAP, fitColumnWidth, fitTickerColumn, sumColumnWidths, TABLE_PADDING, tickerCells, useTickerColumn } from "../plugins/builtin/shared/column-fit";
+export { createOptionalTickerPaneTemplate, createQueryPaneTemplate, createTickerSurfacePaneTemplate } from "../plugins/builtin/shared/ticker-surface";

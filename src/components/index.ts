@@ -12,7 +12,7 @@ export { CompositeChart, pricePointsToResolvedSeries } from "./chart/composite";
 // Figures, then a chart, then a table: the header zone, its size rule at every
 // pane size, and the selection the chart and the table share.
 export {
-  ChartRead, ChartStrip, ChartTableHeader, chartTableChromeRows, chartTableLayout, formatBpAxis, formatPercentAxis,
+  ChartRead, ChartStrip, ChartTableHeader, chartTableChromeRows, chartTableLayout, formatBpAxis, formatCompactAxis, formatPercentAxis,
   spanAxisFormatter, spanDigits, useChartReadRows, useChartTableLayout, useChartTableSelection,
 } from "./chart-table";
 export type {
@@ -63,7 +63,17 @@ export { TickerBadgeText } from "./ticker/badge/text";
 // rather than the document around it.
 export { InlineTickerBadge } from "./ticker/badge";
 export type { InlineTickerBadgeProps } from "./ticker/badge";
-export { InputSearchBar, useSearchFocusUp } from "./input-search-bar";
+export { InputSearchBar, useSearchFocusUp, useSearchUpRootKeyDown } from "./input-search-bar";
+export { DetailReader, type DetailFact } from "./reader/detail-reader";
+export { PriceSparkline } from "./price-sparkline/view";
+export { SplitBar } from "./ui/split-bar";
+export { openFormModal } from "./form-modal/request";
+export { compositeAxisTicks } from "./chart/composite/format";
+export { statToneColor } from "./ui/stat-grid";
+export {
+  humanLabel, listingCell, missingCell, NO_VALUE, PartsBar, shareCell, signedColor, toneColor, withoutQuietColumns,
+  type StateTone,
+} from "../plugins/builtin/shared/research-cells";
 export { isTableScrollNearEnd, useTableLoadMore } from "./table-view-shared";
 // An offset-paged list behind that scroll trigger: first page, appended pages,
 // dedupe, aborts and a failed page that keeps what is loaded.
@@ -107,7 +117,8 @@ export { usePaneTabs } from "./layout/pane/pane-tabs";
 export type { PaneTabs, PaneTabsOptions } from "./layout/pane/pane-tabs";
 // The common footer shapes on top of `usePaneFooter`: a status segment that
 // changes with loading/error state, and one that also carries a link.
-export { usePaneStatusFooter, usePaneStatusLinkFooter } from "./layout/pane/status-footer";
+export { useCompanyDataFooter, usePaneStatusFooter, usePaneStatusLinkFooter } from "./layout/pane/status-footer";
+export { timestampFooterSegment } from "./layout/pane/footer/freshness";
 export { useSavedCopyFooter } from "./layout/pane/footer/registration";
 export { usePaneNoticeFooter, type UsePaneNoticeFooterOptions } from "./use-pane-notice-footer";
 export { handleRefreshKey, loadingErrorFooterInfo, usePaneRefreshKey } from "./data-table/table-pane";
@@ -116,7 +127,7 @@ export { ClippedText, NATIVE_CLIP_STYLE } from "./ui/display";
 export { FLAT_SURFACE_STYLE, TOOLTIP_SURFACE_STYLE } from "./ui/frame";
 export { cardSurfaceStyle } from "./ui/card";
 export { statGridWithin } from "./ui/stat-grid";
-export { dropColumnsToFit, getTableWidth } from "./ui/table-layout";
+export { dropColumnsToFit, getTableWidth, keepUnfittedTableColumns, markHiddenTableColumns, unfittedTableColumns } from "./ui/table-layout";
 export type { PaneFooterPressEvent, PaneFooterSegment, PaneHint } from "./layout/pane/footer";
 // Data a source delivers late: the footer's yellow clock, its detail on hover.
 export { DELAYED_SEGMENT, delayedFooterSegment, splitDelayedStatus } from "./layout/pane/footer";

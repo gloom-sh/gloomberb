@@ -1,4 +1,4 @@
-import { ProWall, SignInWall } from "../cloud/auth-actions";
+import { ProWall, SignInWall } from "../../cloud-ui";
 import { FLOW_PRO_NOTE } from "../shared/options-pro-copy";
 import { FLOW_LOCK } from "./lock-note";
 

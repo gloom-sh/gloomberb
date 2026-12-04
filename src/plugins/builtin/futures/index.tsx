@@ -26,7 +26,7 @@ import type { PluginModule } from "../plugin-module";
 import { FUTURES_SERIES } from "./series";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { quoteObservation } from "../shared/report-freshness";
-import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
+import { useQuoteDelayFooter } from "../../cloud-ui";
 import {
   boardErrorMessage,
   boardHeadlineQuote,

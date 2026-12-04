@@ -25,7 +25,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { isPlainKey } from "../../../utils/keyboard";
 import { logFailure } from "../../../utils/log-failure";
 import { useDebouncedPluginPaneState, usePluginPaneState } from "../../runtime";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import {
   type DisclosureReaderDocumentState,
   type DisclosureReaderSummaryState,

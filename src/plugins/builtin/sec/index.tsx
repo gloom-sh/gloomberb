@@ -63,7 +63,7 @@ import {
 } from "./filing-content";
 import { usePaneStatusLinkFooter } from "../../../components/layout/pane/status-footer";
 import { CLOUD_SESSION_REQUIRED, isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { ETF_FORMS_SETTING, filterFilingsByForms, fundSeriesFilings, parseFormsSetting, SEC_FILING_FETCH_LIMIT } from "./forms";
 import { fundHeadless, secHeadless } from "./headless";
 import { FundFactsSummary, FundViewNotice, useFundFacts } from "./fund-facts-view";

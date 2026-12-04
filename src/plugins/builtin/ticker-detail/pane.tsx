@@ -36,7 +36,7 @@ import { TICKER_RESEARCH_BUILTIN_TABS } from "./research-tabs";
 import { findTickerResearchGroup, groupTickerResearchTabs, researchTabNames, tickerResearchGroupView } from "./research-groups";
 import { isRecord } from "../../../utils/guards";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
-import { useCloudAccessFooter } from "../shared/cloud-upgrade";
+import { useCloudAccessFooter } from "../../cloud-ui";
 import { CLOUD_QUOTE_DELAY_MINUTES, freeQuoteDelayMinutes, usePlanAccess } from "../../../api-client/plan-access";
 import { shownPaneChoice } from "../../../core/state/app/pane-choices";
 import { displayTickerKey, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";

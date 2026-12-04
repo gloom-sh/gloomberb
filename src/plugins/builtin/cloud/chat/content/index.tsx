@@ -79,7 +79,7 @@ import {
 import { applyCommandSuggestion, detectChatCommandTrigger, filterCommandSuggestions } from "./command-suggestions";
 import { getComposerCursorOffset } from "./composer-cursor";
 import { ChatHandlePrompt, chatHandlePromptRows, handleSavedMessage, useChatHandlePrompt } from "./handle-prompt";
-import { SignInWall } from "../../auth-actions";
+import { SignInWall } from "../../../../cloud-ui";
 
 interface ChatContentProps {
   width: number;

@@ -19,7 +19,7 @@ import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, Text, useUiCapabilities } from "../../../ui";
 import { isPlainKey } from "../../../utils/keyboard";
-import { useCloudAccessFooter } from "../shared/cloud-upgrade";
+import { useCloudAccessFooter } from "../../cloud-ui";
 import { listingIdentity } from "../shared/ticker-request";
 import { loadAltStores } from "./client";
 import {

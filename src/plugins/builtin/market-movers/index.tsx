@@ -19,7 +19,7 @@ import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useQuoteBoard } from "../shared/use-quote-board";
 import { useTickerColumn } from "../shared/column-fit";
-import { useListDelayFooter } from "../shared/cloud-upgrade";
+import { useListDelayFooter } from "../../cloud-ui";
 import {
   attachMarketMoversPersistence,
   MARKET_SUMMARY_SYMBOLS,

@@ -10,7 +10,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { Box, ScrollBox, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { publicTickerKey } from "../../../utils/exchanges";
 import { useOpenFilingLink } from "../shared/open-filing";
-import { UpgradeLabel } from "../shared/locked-rows";
+import { UpgradeLabel } from "../../cloud-ui";
 import { CATALYST_DATE_WITHHELD, catalystAgency, catalystChangeText, catalystDateBasis, catalystDateText, catalystDateWithheld, catalystFacts, catalystLabel, catalystShownStatus } from "./model";
 import { humanLabel } from "../shared/research-cells";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
