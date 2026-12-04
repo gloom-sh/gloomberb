@@ -71,7 +71,7 @@ import {
   kellyTrailingHistoryRequest,
 } from "./history";
 import { historyReadUnanswered } from "../../../time-series/calendar-month-returns";
-import { formatKellySizingPrice, kellyCount, kellyCountMultiplier, kellySizingPrice } from "./units";
+import { formatKellySizingPrice, kellyCount, kellyCountMultiplier, kellyFxRate, kellySizingPrice } from "./units";
 import { KELLY_PANE_ID } from "./constants";
 import {
   buildKellyCurveXAxisLabels,
@@ -307,8 +307,10 @@ export function KellySizerPane({ focused, width, height }: PaneProps) {
   }, [count, tickerSymbol]);
   const multiplier = count !== "contracts" ? 1 : contractMultiplier?.symbol === tickerSymbol ? contractMultiplier.value : null;
   // Counts divide a base-currency size by one count's value in that currency, at the rate the portfolio values holdings at.
-  const basePrice = price == null || multiplier == null ? null : convertCurrency(price, priceCurrency, config.baseCurrency, exchangeRates) * multiplier;
+  const rate = convertCurrency(1, priceCurrency, config.baseCurrency, exchangeRates);
+  const basePrice = price == null || multiplier == null ? null : price * rate * multiplier;
   const unitPrice = basePrice != null && Number.isFinite(basePrice) && basePrice > 0 ? basePrice : null;
+  const fx = kellyFxRate(priceCurrency, config.baseCurrency, unitPrice != null && bankroll > 0 ? rate : null);
   // The same daily closes, through the same request, as the KELLY report reads.
   const historyRequest = useMemo(
     () => mode === "history" && ticker
@@ -565,7 +567,7 @@ export function KellySizerPane({ focused, width, height }: PaneProps) {
   const resultRows = statGridRows(resultItems, width, gridColumns);
   const priceLine = sizingPrice ? formatKellySizingPrice(sizingPrice) : null;
   const splitPriceLine = sizingPrice?.asOf != null && priceLine != null && width < priceLine.length + 8;
-  const priceRows = priceLine ? splitPriceLine ? 2 : 1 : 0;
+  const priceRows = (priceLine ? splitPriceLine ? 2 : 1 : 0) + (fx ? 1 : 0);
   const bodyRows = Math.max(0, height - 1 - tabRows - gridRows - resultRows - priceRows);
   const chartHeight = showSensitivity ? 0 : bodyRows;
   const showChart = !showSensitivity && chartHeight >= 6 && curvePoints.length > 0;
@@ -653,6 +655,7 @@ export function KellySizerPane({ focused, width, height }: PaneProps) {
             labelWidth={6} width={width - 2} emphasis={false} />
           {splitPriceLine && sizingPrice.asOf != null && <KeyValueRow label="As of" value={formatUtcTime(sizingPrice.asOf)}
             labelWidth={6} width={width - 2} emphasis={false} />}
+          {fx && <KeyValueRow label="FX rate" value={fx.text} labelWidth={7} width={width - 2} emphasis={false} />}
         </Box>
       )}
 

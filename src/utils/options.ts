@@ -1,4 +1,5 @@
 import type { OptionsRequest } from "../market-data/request-types";
+import { isCoinWithoutOptions } from "../market-data/options-alternatives";
 import type { BrokerContractRef } from "../types/instrument";
 import type { TickerRecord } from "../types/ticker";
 import { listingAbroadVenue } from "./sec";
@@ -190,7 +191,7 @@ export function optionsTabOffer(
   target: ResolvedOptionsTarget | null,
   index: { abroad: boolean; answer: OptionsChainAnswer },
 ): boolean | "pending" {
-  if (!target?.effectiveTicker || index.abroad || optionsListingAbroad(target)) return false;
+  if (!target?.effectiveTicker || index.abroad || optionsListingAbroad(target) || isCoinWithoutOptions(target.effectiveTicker)) return false;
   if (!asksIndexChain(target.effectiveTicker)) return true;
   if (index.answer === "none") return false;
   return index.answer === "pending" ? "pending" : true;

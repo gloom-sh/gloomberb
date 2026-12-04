@@ -5,7 +5,12 @@ import { formatExpDate } from "../../../utils/options";
 
 /** A saved contract observation, never a claim that its prices are executable. */
 export type OptionMarketReference = Pick<OptionContract,
-  "contractSymbol" | "expiration" | "currency" | "bid" | "ask" | "lastPrice" | "lastTradeDate" | "lastUpdated">;
+  "contractSymbol" | "expiration" | "currency" | "bid" | "ask" | "lastPrice" | "lastTradeDate" | "lastUpdated"> & { lastStale?: boolean };
+
+export function isStaleOptionLast(contract: Pick<OptionContract, "lastPrice" | "bid" | "ask" | "volume">): boolean {
+  const { lastPrice, bid, ask, volume } = contract;
+  return volume === 0 && lastPrice > 0 && bid > 0 && ask >= bid && (lastPrice < bid / 2 || lastPrice > ask * 2);
+}
 
 export function optionMarketReference(value: unknown): OptionMarketReference | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -20,6 +25,8 @@ export function optionMarketReference(value: unknown): OptionMarketReference | u
     expiration: raw.expiration,
     currency: typeof raw.currency === "string" ? raw.currency : "",
     bid: number("bid"), ask: number("ask"), lastPrice: number("lastPrice"), lastTradeDate: number("lastTradeDate"),
+    ...(raw.lastStale === true || (raw.volume === 0 && isStaleOptionLast({ volume: 0, bid: number("bid"), ask: number("ask"), lastPrice: number("lastPrice") }))
+      ? { lastStale: true } : {}),
     ...(number("lastUpdated") > 0 ? { lastUpdated: number("lastUpdated") } : {}),
   };
 }
@@ -88,6 +95,6 @@ export function optionMarketReferenceLines(reference: OptionMarketReference): st
   return [
     `${reference.contractSymbol} · ${reference.currency || "currency unknown"} · expires ${formatExpDate(reference.expiration)}`,
     `Bid ${price(bid)} · Ask ${price(ask)} · ${market}`,
-    `Quote ${quoteTime ?? "time unavailable"} · Last ${price(reference.lastPrice)} · trade ${tradeTime ?? "time unavailable"}`,
+    `Quote ${quoteTime ?? "time unavailable"} · Last ${reference.lastStale ? "stale" : price(reference.lastPrice)} · trade ${tradeTime ?? "time unavailable"}`,
   ];
 }

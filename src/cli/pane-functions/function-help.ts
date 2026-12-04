@@ -275,7 +275,8 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
   },
   OMON: {
     summary: "Calls and puts by expiry with bid, ask, spread, volume, open interest, implied volatility, Greeks, extrinsic per year and a put's cost as a percent of spot. "
-      + "The Strikes filter lists every strike, a count either side of the money, or a delta band such as .70 to .90 for deep in-the-money LEAPS.",
+      + "The Strikes filter lists every strike, a count either side of the money, or a delta band such as .70 to .90 for deep in-the-money LEAPS. "
+      + "For adjusted contracts, run gloom options TICKER --adjusted.",
     usage: ["OMON NVDA", "gloom fn OMON NVDA --expiration 2028-01-21"],
     keys: [key("c", "alc"), key("a", "dd to OSA"), key("s", "urface")],
     data: OPTIONS,
@@ -306,9 +307,8 @@ export const FUNCTION_HELP: Readonly<Record<string, FunctionHelp>> = defineFunct
       + "With a NAV and a budget in bps it sizes the position as a hedge: contracts, premium, notional protected and coverage of an equity sleeve. "
       + "--strategy csp sells a cash-secured put: cash secured, premium, yield on cash and annualised, the bid, ask and spread with the yield at the bid, "
       + "distance out of the money, break-even, days to expiry and an earnings flag. CSP ranks the same put across several names.",
-    usage: ["OSA AAPL", "gloom fn OSA AAPL --strategy vertical --expiration 2027-01-15",
-      "gloom fn OSA KO --strategy csp --strike 85 --expiration 2026-11-20",
-      "gloom fn OSA SPY --strategy put --strike 700 --expiration 2027-01-15 --nav 100m --budget-bps 50 --sleeve 100m"],
+    usage: ["OSA AAPL", "gloom fn OSA AAPL --strategy put", "gloom fn OSA KO --strategy csp",
+      "gloom fn OSA SPY --strategy put --delta 0.30 --nav 100m --budget-bps 50 --sleeve 100m"],
     keys: [key("a", "dd leg"), key("c", "hain"), key("d", "ate"), key("v", "ol shift")],
     data: OPTIONS,
     bloomberg: true,

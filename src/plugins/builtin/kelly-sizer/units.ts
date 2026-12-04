@@ -38,6 +38,11 @@ export function formatKellySizingPrice(price: NonNullable<ReturnType<typeof kell
   return [amount, price.session, price.asOf == null ? null : formatUtcTime(price.asOf)].filter(Boolean).join(" · ");
 }
 
+export function kellyFxRate(currency: string | null | undefined, base: string, rate: number | null) {
+  if (!currency || currency === base || rate == null || !Number.isFinite(rate) || rate <= 0) return null;
+  return { pair: `${currency}/${base}`, rate, text: `${currency}/${base} ${formatNumber(rate, rate < 0.001 ? 8 : 6)}` };
+}
+
 /**
  * What one of the count is worth per unit of price: a future's contract
  * multiplier from the exchange's terms (ES's $50 a point, ZC's 5,000 bushels

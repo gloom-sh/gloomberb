@@ -124,19 +124,16 @@ export interface CryptoRow extends CryptoRowSupply {
 
 /** The board's price that is no one exchange's: several blended by the source. */
 const COMPOSITE_PRICE_VENUE = "composite";
-/** An extreme whose exchanges' own candles the server is still reading: the board's refresh brings them. */
-export const CHECKING_EXCHANGES = "checking";
 /** An extreme none of the exchanges read reached. */
 const OTHER_EXCHANGE = "other exchange";
 
 /**
  * Whose an extreme is: the exchange that alone reached it among several read (`Coinbase only`), the one read when
  * only one was, how many of those read did (`2 of 3`, `both`, `all 3`), and when none did, another exchange's. An
- * exchange that could not be read is not among those counted. While the server is still reading them it says so,
- * never that none was read. A price newer than the range that widened it is the row's own price venue's.
+ * exchange that could not be read is not among those counted. A price newer than the range that widened it is the row's own price venue's.
  */
-function extremeVenueText(reached: readonly string[] | undefined, checked: readonly string[] | undefined, pending = false): string {
-  if (!checked?.length || !reached) return pending ? CHECKING_EXCHANGES : MISSING_VALUE;
+function extremeVenueText(reached: readonly string[] | undefined, checked: readonly string[] | undefined): string {
+  if (!checked?.length || !reached) return MISSING_VALUE;
   // The composite blends exchanges not read here: an extreme none of those read reached was one of theirs.
   if (reached.length === 0) return OTHER_EXCHANGE;
   if (reached.length === 1) return checked.length > 1 ? `${reached[0]} only` : reached[0]!;
@@ -333,8 +330,8 @@ function dayRange(asset: CryptoMarketAsset, price: number, updatedAt: number | n
   let high24h = range.high;
   let high24hAt: number | null = Date.parse(range.highAt);
   // The raw extremes stay; each says whose it is.
-  let low24hVenueText = extremeVenueText(range.lowVenues, range.venuesChecked, range.venuesPending === true);
-  let high24hVenueText = extremeVenueText(range.highVenues, range.venuesChecked, range.venuesPending === true);
+  let low24hVenueText = extremeVenueText(range.lowVenues, range.venuesChecked);
+  let high24hVenueText = extremeVenueText(range.highVenues, range.venuesChecked);
   const widens = !!priceVenue || (updatedAt != null && updatedAt > Date.parse(range.end));
   const ownVenue = priceVenue ? `+ ${priceVenue}` : COMPOSITE_PRICE_VENUE;
   const low24hWidened = widens && price < low24h;
@@ -384,11 +381,8 @@ export function buildCryptoRows(
 const suppliedRows = new WeakMap<CryptoRow, { supply: CryptoRowSupply; row: CryptoRow }>();
 
 /**
- * Each row with its coin's supply, matched by code. A row keeps its identity
- * while its price and its supply hold, so the table still skips it. A row with
- * a supply is valued on it: its market cap is its price times the supply it
- * shows, so the row counts one supply (USDT's Supply 178.16B at 0.9984 read
- * beside a market cap on another supply, 177.42B).
+ * Join each coin's daily USD supply history without replacing its market cap.
+ * The price board already values circulating units at the current price.
  */
 export function withCryptoSupply(rows: readonly CryptoRow[], supply: ReadonlyMap<string, CryptoRowSupply>): CryptoRow[] {
   if (supply.size === 0) return rows as CryptoRow[];
@@ -397,7 +391,7 @@ export function withCryptoSupply(rows: readonly CryptoRow[], supply: ReadonlyMap
     if (!own) return row;
     const cached = suppliedRows.get(row);
     if (cached && cached.supply === own) return cached.row;
-    const supplied = { ...row, ...own, ...(own.supply != null && own.supply > 0 ? { marketCap: own.supply * row.price } : {}) };
+    const supplied = { ...row, ...own };
     suppliedRows.set(row, { supply: own, row: supplied });
     return supplied;
   });
@@ -495,7 +489,7 @@ export interface CryptoSortPreference {
   direction: SortDirection;
 }
 
-export const DEFAULT_CRYPTO_SORT: CryptoSortPreference = { columnId: null, direction: "asc" };
+export const DEFAULT_CRYPTO_SORT: CryptoSortPreference = { columnId: "marketCap", direction: "desc" };
 
 /**
  * `--sort` of `fn CRYP` and `shot CRYP` as the pane's header sorts it: the
@@ -512,7 +506,7 @@ export function readCryptoSort(value: unknown): CryptoSortPreference {
   const { columnId, direction } = value as Partial<CryptoSortPreference>;
   return (columnId === null || (typeof columnId === "string" && SORTABLE_COLUMNS.has(columnId)))
     && (direction === "asc" || direction === "desc")
-    ? { columnId: columnId as CryptoColumnId | null, direction }
+    ? columnId === null ? DEFAULT_CRYPTO_SORT : { columnId: columnId as CryptoColumnId, direction }
     : DEFAULT_CRYPTO_SORT;
 }
 
@@ -534,9 +528,12 @@ function sortValue(row: CryptoRow, columnId: Exclude<CryptoColumnId, "trend">) {
 }
 
 export function sortCryptoRows(rows: CryptoRow[], sort: CryptoSortPreference): CryptoRow[] {
-  const columnId = sort.columnId;
-  if (!columnId || columnId === "trend") return rows;
-  return [...rows].sort((left, right) => compareSortValues(sortValue(left, columnId), sortValue(right, columnId), sort.direction));
+  const columnId = sort.columnId ?? "marketCap";
+  if (columnId === "trend") return rows;
+  const ranked = [...rows].sort((left, right) => compareSortValues(left.marketCap, right.marketCap, "desc"))
+    .map((row, index) => row.rank === index + 1 ? row : { ...row, rank: index + 1 });
+  if (columnId === "marketCap" && (sort.columnId == null || sort.direction === "desc")) return ranked;
+  return ranked.sort((left, right) => compareSortValues(sortValue(left, columnId), sortValue(right, columnId), sort.direction));
 }
 
 // Columns ---------------------------------------------------------------------
@@ -575,10 +572,10 @@ const STABLECOIN_COLUMN_SPECS: CryptoColumnSpec[] = [
   { id: "offPegBp", label: "OFF PEG", width: 8, align: "right" },
   { id: "low24h", label: "24H LOW", width: 8, align: "right" },
   { id: "low24hAt", label: "LOW UTC", width: 9, align: "left" },
-  { id: "low24hVenueText", label: "LOW VENUE", title: "The exchange that alone reached the low, how many of those read did, or another exchange; + an exchange whose price outside the range widened it", width: 14, align: "left", optional: 0.6 },
+  { id: "low24hVenueText", label: "LOW VENUE", title: "Where the low traded; a dash means the venue is unavailable", width: 14, align: "left", optional: 0.6 },
   { id: "high24h", label: "24H HIGH", width: 8, align: "right", optional: 1 },
   { id: "high24hAt", label: "HIGH UTC", width: 9, align: "left", optional: 2 },
-  { id: "high24hVenueText", label: "HIGH VENUE", title: "The exchange that alone reached the high, how many of those read did, or another exchange; + an exchange whose price outside the range widened it", width: 14, align: "left", optional: 2.5 },
+  { id: "high24hVenueText", label: "HIGH VENUE", title: "Where the high traded; a dash means the venue is unavailable", width: 14, align: "left", optional: 2.5 },
   { id: "changePercent", label: "CHG% UTC", title: "Change since 00:00 UTC", width: 8, align: "right", optional: 5 },
   { id: "return7d", label: "7D%", width: 8, align: "right", optional: 6 },
   { id: "return30d", label: "30D%", width: 8, align: "right", optional: 8 },
@@ -596,7 +593,7 @@ const STABLECOIN_COLUMN_SPECS: CryptoColumnSpec[] = [
  */
 const STABLECOIN_SUPPLY_COLUMN_SPECS: CryptoColumnSpec[] = [
   ...STABLECOIN_COLUMN_SPECS,
-  { id: "supply", label: "SUPPLY", width: 8, align: "right", optional: 3.2 },
+  { id: "supply", label: "SUPPLY USD", title: "Circulating supply valued at the daily close in USD", width: 10, align: "right", optional: 3.2 },
   { id: "supply7dPercent", label: "SUP 7D%", width: 8, align: "right", optional: 3.4 },
   { id: "supply7d", label: "SUP 7D", width: 8, align: "right", optional: 4.6 },
   { id: "supply30dPercent", label: "SUP 30D%", width: 8, align: "right", optional: 3.6 },

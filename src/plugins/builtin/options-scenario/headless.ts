@@ -22,7 +22,9 @@ import { modelDividendYieldNote } from "../../../market-data/model-dividend-yiel
 import { listingFateEmpty, loadListingFate } from "../../../tickers/listing-fate";
 
 // Float noise at a flat origin or a breakeven prints as 0.00, not -0.00.
-const money = (value: unknown) => typeof value === "number" ? (Math.abs(value) < 0.005 ? 0 : value).toFixed(2) : MISSING_VALUE;
+const money = (value: unknown) => typeof value === "number" && Number.isFinite(value)
+  ? (Math.abs(value) < 0.005 ? 0 : value).toLocaleString("en-US", { useGrouping: false, minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  : MISSING_VALUE;
 const percent = (value: unknown) => typeof value === "number" ? `${(value * 100).toFixed(2)}%` : MISSING_VALUE;
 const supplied = (value: unknown) => value != null && value !== "";
 // A seeded entry is a quote midpoint, often to the half cent (5.495), so it keeps up to four decimals.
@@ -44,7 +46,7 @@ const VALUATION_UNITS: Record<string, (currency: string, per: string) => string>
 };
 
 export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
-  shape: "bundle", argument: { kind: "ticker", description: "Underlying ticker" },
+  shape: "bundle", argument: { kind: "ticker", description: "Underlying ticker", examples: ["AAPL --strategy put"] },
   usListingsOnly: "Options data",
   describe: (args) => `OSA ${args.symbols[0] ?? ""}`,
   description: "A typed or chain-seeded options position valued across spot, date and volatility: its legs, value and Greeks, expiry risk and a "
@@ -59,22 +61,22 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
       description: "Initial view", pluginState: { pluginId: "ticker-research", key: "activeTabId" } },
     { key: "legs", type: "string", description: "Semicolon-separated side,strike,YYYY-MM-DD,signed quantity,entry price per share,IV percent[,multiplier]" },
     { key: "strategy", type: "enum", values: SCENARIO_STRATEGIES.map((value) => ({ value })),
-      example: "--strategy collar --put-strike 345 --call-strike 420 --expiration 2027-09-30",
+      example: "AAPL --strategy collar --shares 100", exampleWithoutArgument: true,
       description: "Build a position from current two-sided chain quotes: a call vertical, a straddle, one long put (a protective put), "
         + "csp, one short put sold at its midpoint with the cash to buy the shares set aside (a cash-secured put), "
         + "or collar, one long put and one short call on the same expiry with the shares they cover" },
     { key: "strike", type: "string", description: "The --strategy strike: the put, the vertical's long call or the straddle. Nearest the money when omitted" },
-    { key: "delta", type: "string", placeholder: "0.30", example: "--strategy csp --delta 0.30 --expiration 2026-11-20",
+    { key: "delta", type: "string", placeholder: "0.30", example: "AAPL --strategy csp --delta 0.30", exampleWithoutArgument: true,
       description: "The --strategy csp or put put by its delta instead of --strike: the one whose delta is nearest this, as a put's delta reads without its sign" },
     { key: "putStrike", aliases: ["put-strike"], type: "string",
       description: "The --strategy collar put bought. The quoted strike nearest 10% below spot when omitted" },
     { key: "callStrike", aliases: ["call-strike"], type: "string",
       description: "The --strategy collar call sold, on the put's expiry. The quoted strike nearest 10% above spot when omitted" },
-    { key: "shares", type: "string", example: "--strategy collar --shares 0",
+    { key: "shares", type: "string", example: "--shares 100",
       description: "Shares of the underlying held with the options; negative for short. Typed --legs buy them at the position's spot (--spot when typed), "
         + "a --strategy seed at the spot its quotes imply, where --spot is a what-if. "
         + "A collar defaults to 100 shares. With nonzero shares, a collar or protective put uses whole contracts and reports any unhedged remainder; 0 values the options alone" },
-    { key: "expiration", aliases: ["expiry"], type: "string", placeholder: OPTION_EXPIRATION_PLACEHOLDER, example: "--strategy vertical --expiration 2027-01-15",
+    { key: "expiration", aliases: ["expiry"], type: "string", placeholder: OPTION_EXPIRATION_PLACEHOLDER,
       description: `Chain expiry for --strategy, as ${OPTION_EXPIRATION_FORMAT}`, normalize: (value) => expirationOptionSeconds(value) },
     { key: "spot", type: "string", description: "Underlying price override, per share" },
     { key: "rate", type: "string", description: "Continuously compounded annual risk-free rate, percent" },
@@ -85,7 +87,7 @@ export const optionsScenarioHeadless: HeadlessPaneDefinition<"bundle"> = {
     { key: "volShift", aliases: ["vol-shift"], type: "string", defaultValue: "0", description: "Parallel volatility shift, percentage points" },
     { key: "spotRange", aliases: ["spot-range"], type: "string", defaultValue: "30", description: "Spot grid range above and below current spot, percent" },
     { key: "nav", type: "string", description: "Portfolio NAV for a hedge budget, such as 100m, 2.5bn, 250k, 1,000,000 or $100m. Needs --budget-bps" },
-    { key: "budgetBps", aliases: ["budget-bps"], type: "string", example: "--strategy put --strike 700 --expiration 2027-01-15 --nav 100m --budget-bps 50",
+    { key: "budgetBps", aliases: ["budget-bps"], type: "string", example: "--nav 100m --budget-bps 50",
       description: "Hedge budget in basis points of --nav (50 is 0.5%): the report says how many of the position it buys, the premium, and the notional protected" },
     { key: "sleeve", aliases: ["equity-sleeve"], type: "string", description: "Equity sleeve the hedge protects, for coverage = notional / sleeve. Same amount forms as --nav" },
   ],

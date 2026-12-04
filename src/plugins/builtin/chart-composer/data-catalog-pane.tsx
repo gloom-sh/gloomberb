@@ -13,7 +13,6 @@ import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import type { PaneProps } from "../../../types/plugin";
 import { colors } from "../../../theme/colors";
 import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
-import { rankTickerMatches } from "../../../utils/ticker-match-order";
 import { useSearchUpRootKeyDown } from "../../../components/input-search-bar";
 import { usePaneSettingValue } from "../../../state/app/context";
 import { usePluginAppActions, usePluginPaneState } from "../../runtime";
@@ -34,6 +33,7 @@ import {
   compareCatalogGroups,
   compareCatalogText,
   filterCatalogRows,
+  rankCatalogMatches,
   frequencyRank,
   looksLikeCatalogTickerQuery,
   mergeCatalogRows,
@@ -142,7 +142,7 @@ export function DataCatalogPane({ focused, width, height }: PaneProps) {
       : [];
     const merged = mergeCatalogRows(catalogRows, [...resolvedRows, ...listedCrypto]);
     const sorted = sortRows(filterCatalogRows(merged, filter, searchQuery), sortPreference);
-    return rankTickerMatches(sorted, searchQuery, (row) => [row.symbol, row.instrumentName, row.seriesName]);
+    return rankCatalogMatches(sorted, searchQuery);
   }, [catalogRows, filter, instruments, listedCrypto, searchQuery, sortPreference, tickerQuery]);
 
   useEffect(() => {

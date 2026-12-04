@@ -8,7 +8,7 @@ import { createDefaultConfig } from "../../types/config";
 import type { MarketContext } from "../types";
 import type { PaneTemplateDef } from "../../types/plugin";
 import {
-  buildPaneCatalogEntries, buildTemplateContext, correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, functionsForQuestion, limitationSentence,
+  buildPaneCatalogEntries, buildTemplateContext, catalogExampleCommands, correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, functionsForQuestion, limitationSentence,
   paneFunctionCode, renderPaneCatalogReport, suggestedFunctionCodes, type PaneFunctionCatalog,
 } from "./catalog";
 import { GLOSSARY, lookupGlossary, reportGlossary } from "../glossary";
@@ -17,9 +17,42 @@ import type { PluginRegistry } from "../../plugins/registry";
 import { fuzzyFilter } from "../../utils/fuzzy-search";
 import { createPaneCatalog } from "./discovery";
 import { parsePaneCatalogArgs } from "./options";
+import { parseCliGlobalArgs } from "../options";
 import { parseViewSpec } from "../../plugins/builtin/custom-view/view-spec";
-import { findPaneFunction } from "./resolver";
-import { normalizeCapabilityOptions } from "./capabilities";
+import { findPaneFunction, parsePaneFunctionArgsFor } from "./resolver";
+import { getHeadlessPaneDefinition, normalizeCapabilityOptions } from "./capabilities";
+import { buildHeadlessPaneLoadArgs } from "./headless";
+
+test("catalog examples supply runnable arguments and use supported options across functions", async () => {
+  const context = { config: createDefaultConfig("/synthetic/catalog-examples") } as MarketContext;
+  const registry = await createPaneCatalog(context, getLoadablePlugins());
+  try {
+    const invalid: string[] = [];
+    const entries = await buildPaneCatalogEntries(registry, context, { unlisted: true });
+    for (const entry of entries) {
+      const pane = registry.panes.get(entry.paneId);
+      const template = entry.templateId ? registry.paneTemplates.get(entry.templateId) : undefined;
+      const definition = pane ? getHeadlessPaneDefinition(template, pane) : undefined;
+      for (const command of catalogExampleCommands(entry)) {
+        const words = command.match(/(?:[^\s"'\\]+|\\.|"[^"]*"|'[^']*')+/g)!.map((word) =>
+          word.replace(/'([^']*)'|"([^"]*)"|\\(.)/g, (_match, single, double, escaped) => single ?? double ?? escaped));
+        try {
+          const global = parseCliGlobalArgs(words.slice(1));
+          const parsed = parsePaneFunctionArgsFor(registry, global.args.slice(1), global.options);
+          const normalized = normalizeCapabilityOptions(entry.capability, parsed.options, { strict: true, code: parsed.target, argument: parsed.arg });
+          if (definition && words[1] === "fn") buildHeadlessPaneLoadArgs(definition, parsed.target, parsed.arg, normalized);
+          if (entry.token === "OSA" && !parsed.options.strategy && !parsed.options.legs) throw new Error("A position is required");
+        } catch (error) {
+          invalid.push(`${command}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+    }
+    expect(catalogExampleCommands(entries.find((entry) => entry.token === "OSA")!)[0]).toBe("gloom fn OSA AAPL --strategy put");
+    expect(invalid).toEqual([]);
+  } finally {
+    registry.destroy();
+  }
+});
 import { appCommandPointer, appCommandStop, commandPointer, commandPointerLeads } from "../known-gaps";
 import { buildRegistryHelpIndex, parseHelpArgument } from "../../plugins/builtin/help/function-index";
 import { resolveCommandShortcuts } from "../../plugins/builtin/help/shortcut-model";

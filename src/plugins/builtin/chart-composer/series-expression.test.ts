@@ -9,6 +9,17 @@ import {
 import { buildSeriesSpec } from "./chart-spec-edit";
 import { buildCustomChartPreset, buildPriceChartPreset } from "./presets";
 import { getSelectedPairStudies } from "./studies";
+import { catalogRowsForResolvedInstruments, catalogRowsFromEntries, rankCatalogMatches } from "./catalog-inventory";
+
+test("an exact named series precedes fields synthesized for the same ticker", () => {
+  const rows = catalogRowsFromEntries([
+    { id: "close", pluginId: "charts", name: "Close", group: "Securities", unit: "price", frequency: "daily", expression: "{ticker}", input: "ticker" },
+    { id: "rate:sora", pluginId: "rates", name: "SORA (Singapore overnight rate average)", group: "Rates", unit: "%", frequency: "daily", expression: "RATE:SORA" },
+  ]);
+  const synthesized = catalogRowsForResolvedInstruments(rows, [{ symbol: "SORA", name: "AsiaStrategy", assetCategory: "EQUITY" }]);
+  expect(synthesized).toHaveLength(1);
+  expect(rankCatalogMatches([...synthesized, rows[1]!], "SORA").map(({ id }) => id)).toEqual(["rate:sora", "close@SORA"]);
+});
 
 describe("chart composer expressions", () => {
   test("round-trips bounded provider-neutral capability expressions", () => {

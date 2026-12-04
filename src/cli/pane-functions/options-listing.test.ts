@@ -8,10 +8,12 @@ import { realizedVolModule } from "../../plugins/builtin/realized-vol";
 import { realizedVolHeadless } from "../../plugins/builtin/realized-vol/headless";
 import { shortInterestModule } from "../../plugins/builtin/short-interest";
 import { volSurfaceModule } from "../../plugins/builtin/vol-surface";
+import { buildVisibleTickerResearchTabs } from "../../plugins/builtin/ticker-detail/settings";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createTestTicker } from "../../test-support/ticker";
 import { createDefaultConfig } from "../../types/config";
 import type { HeadlessPaneContext, HeadlessPaneLoadArgs } from "../../types/headless";
+import type { GloomPluginContext, TickerResearchTabDef } from "../../types/plugin";
 import { ListingArgError } from "../listing-arg";
 import { asksIndexChain, defaultOptionsChainRequest, optionsListingAbroad, optionsTabOffer, resolveOptionsTarget } from "../../utils/options";
 import { MarketDataCoordinator } from "../../market-data/coordinator";
@@ -169,6 +171,20 @@ test("an index keeps its Options tab where the options path lists a chain and lo
   expect(optionsListingAbroad(foreignStock)).toBe("JPX");
   expect(optionsTabOffer(foreignStock, { abroad: true, answer: "unknown" })).toBe(false);
   expect(asked).toEqual(["^XAU", "^SOX", "^DJI", "^OSX", "^MXEF"]);
+});
+
+test("only supported crypto pairs offer the Options tab", () => {
+  for (const [symbol, supported] of [["ETH-USD", true], ["BTC-USD", true], ["SOL-USD", false]] as const) {
+    const target = resolveOptionsTarget(createTestTicker(symbol, symbol, { exchange: "CCC" }));
+    expect(optionsTabOffer(target, { abroad: false, answer: "unknown" }), symbol).toBe(supported);
+  }
+});
+
+test("the Options research tab is not shown for listed futures", () => {
+  const tabs: TickerResearchTabDef[] = [];
+  optionsModule.setup!({ registerTickerResearchTab: (tab: TickerResearchTabDef) => tabs.push(tab) } as GloomPluginContext);
+  const future = createTestTicker("ETHZ26", "Ether futures", { exchange: "CME", assetCategory: "FUT" });
+  expect(buildVisibleTickerResearchTabs(tabs, future, null, { config: createDefaultConfig("/synthetic/options-tabs"), hasOptionsChain: true })).toEqual([]);
 });
 
 test("GEX reports missing expiry coverage and provider errors without calling a full read incomplete", async () => {

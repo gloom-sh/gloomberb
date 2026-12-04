@@ -1009,13 +1009,34 @@ function packNames(names: readonly string[], width: number): string[] {
   return lines;
 }
 
+export function catalogExampleCommands(entry: PaneCatalogEntry): string[] {
+  const { capability, token } = entry;
+  const examples = entry.argExamples ?? [];
+  const needsArgument = Boolean(argumentHint(entry));
+  const invocation = [token, examples[0]].filter(Boolean).join(" ");
+  const commands: string[] = [];
+  if (capability.reportReadiness !== "unsupported") {
+    if (!needsArgument && examples.length === 0) commands.push(`gloom fn ${token}`);
+    for (const example of examples) commands.push(`gloom fn ${token} ${example}`);
+    for (const option of capability.options) {
+      for (const example of [option.example, ...(option.examples ?? [])]) {
+        if (example && (option.exampleWithoutArgument || !needsArgument || examples.length > 0)) {
+          commands.push(`gloom fn ${option.exampleWithoutArgument ? token : invocation} ${example}`);
+        }
+      }
+    }
+  }
+  if ((!needsArgument || examples.length > 0) && !entry.shotArgument && capability.screenshotReadiness !== "unsupported") {
+    commands.push(`gloom shot ${invocation} --output ${token.toLowerCase()}.png`);
+  }
+  return [...new Set(commands)].filter((command) => !/<[\w][\w -]*>/.test(command));
+}
+
 function renderCatalogEntry(entry: PaneCatalogEntry): string {
   const width = Math.min(cliTerminalWidth() ?? CATALOG_TEXT_WIDTH, CATALOG_TEXT_WIDTH);
   const capability = entry.capability;
   const argument = argumentHint(entry);
-  const examples = entry.argExamples ?? [];
-  const primaryExample = entry.argKind === "free-text" ? examples[0] : undefined;
-  const invocation = [entry.token, primaryExample ?? argument].filter(Boolean).join(" ");
+  const invocation = [entry.token, argument].filter(Boolean).join(" ");
   const lines = [
     `${cliStyles.accent(entry.token)}  ${cliStyles.bold(entry.label)}`,
     ...wrapText(entry.description, width),
@@ -1053,18 +1074,21 @@ function renderCatalogEntry(entry: PaneCatalogEntry): string {
     lines.push("", renderSection(title), ...packNames(items, width - 2).map((line) => `  ${line}`));
   }
 
-  lines.push("", renderSection("Examples"));
-  if (capability.reportReadiness !== "unsupported") {
-    lines.push(...wrapCommandLine(`gloom fn ${invocation}`, width));
-    for (const example of primaryExample ? examples.slice(1) : examples) lines.push(...wrapCommandLine(`gloom fn ${entry.token} ${example}`, width));
+  const examples = catalogExampleCommands(entry);
+  if (examples.length > 0) lines.push("", renderSection("Examples"), ...examples.flatMap((example) => wrapCommandLine(example, width)));
+  lines.push("", renderSection("Usage"));
+  if (capability.reportReadiness !== "unsupported") lines.push(...wrapCommandLine(`gloom fn ${invocation}`, width));
+  const shotInvocation = entry.shotArgument ? `${entry.token} ${entry.shotArgument}` : invocation;
+  if (capability.screenshotReadiness !== "unsupported") {
+    lines.push(...wrapCommandLine(`gloom shot ${shotInvocation} --output ${entry.token.toLowerCase()}.png`, width));
+  }
+  if (capability.reportReadiness !== "unsupported" && argument && !entry.argExamples?.length) {
     for (const option of capability.options) {
       for (const example of [option.example, ...(option.examples ?? [])]) {
-        if (example) lines.push(...wrapCommandLine(`gloom fn ${option.exampleWithoutArgument ? entry.token : invocation} ${example}`, width));
+        if (example && !option.exampleWithoutArgument) lines.push(...wrapCommandLine(`gloom fn ${invocation} ${example}`, width));
       }
     }
   }
-  const shotInvocation = entry.shotArgument ? `${entry.token} ${entry.shotArgument}` : invocation;
-  lines.push(...wrapCommandLine(`gloom shot ${shotInvocation} --output ${entry.token.toLowerCase()}.png`, width));
   return lines.join("\n");
 }
 

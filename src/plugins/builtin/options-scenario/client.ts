@@ -16,7 +16,7 @@ import type { YieldPoint } from "../yield-curve/treasury-data";
 import { optionExpirationClose, parseLegs, scenarioCurrency, validatePosition, type ScenarioControls, type ScenarioLeg, type ScenarioPosition } from "./model";
 import { loadModelDividendYield, type ModelDividendYield } from "../../../market-data/model-dividend-yield";
 import { abortable, abortError } from "../../../utils/async-deadline";
-import { extendedSession, modelSpotStamp, modelSpotStampVariants, type OptionModelSpot } from "../options/model-spot";
+import { extendedSession, latestOptionSpot, modelSpotStamp, modelSpotStampVariants, type OptionModelSpot } from "../options/model-spot";
 import { errorMessage } from "../../../utils/errors";
 import { optionsListingCoverageTitle } from "../../../market-data/options-alternatives";
 import { isTransientFailure } from "../../../api-client/errors";
@@ -213,7 +213,7 @@ export async function loadScenarioMarket(
     symbolMatches(financialsSymbol, symbol) ? financials?.quote?.currency : undefined,
     chain?.calls[0]?.currency, chain?.puts[0]?.currency].find((value) => !!value?.trim())?.trim().toUpperCase() ?? "";
   return {
-    symbol, exchange: request.instrument.exchange, spot: quoteCurrent ? quote!.price : null, currency,
+    symbol, exchange: request.instrument.exchange, spot: quoteCurrent ? latestOptionSpot(quote!).price : null, currency,
     asOf: quoteCurrent && positive(quote!.lastUpdated) ? quote!.lastUpdated : now,
     chain, expirationDates, rate: rate.rate, dividendYield: dividend?.value ?? null, dividendYieldBasis: dividend?.basis ?? null,
     ...(dividend?.basis === "stopped" ? { dividendLastPaid: dividend.lastPaid ?? null } : {}),

@@ -28,8 +28,7 @@ const basisValue = (value: number | null) => value == null ? null : Number(value
  * settlement session (a past curve's settled rows have no separate trade).
  * `change` is `price` less `settlement`; `noTradeSince` dates the settlement
  * a contract has not traded since, whose change is therefore blank, and
- * `settleShown` the one it is shown at in the table (no trade since, or none
- * at all). `openInterestAsOf` is the session the open interest counts, a day
+ * `settleShown` dates a row that shows only settlement. `openInterestAsOf` is the session the open interest counts, a day
  * or so before the trade in `asOf`; null when the server cannot date it. A crypto
  * root adds the basis: the spot in the minute of `price`'s trade and that
  * minute (`spot`, `spotTime`), the fractional days from the trade to final
@@ -43,7 +42,6 @@ function contractRow(row: FuturesContract, data: FuturesCurvePayload, root: stri
     settlement: price(row.settlement), settlementDate: row.settlement != null ? data.settlementDate ?? null : null,
     price: past && row.settlement != null ? null : price(row.price), change: price(row.change),
     noTradeSince: past ? null : curveNoTradeSince(row, data),
-    // The settlement session a live contract is shown at, when it has no trade since (or none at all): its curve point is that settlement.
     settleShown: past ? null : curveSettleShown(row, data),
     asOf: row.asOf, stale: row.stale, volume: row.volume, openInterest: row.openInterest,
     // The session the open interest counts, not the trade beside it; null when the server cannot date it.
@@ -83,8 +81,6 @@ function contractColumns(root: string, settlementDate: string | null, options: {
       { key: "vsSpotPct", header: "Vs Spot", align: "right" as const, format: (value: unknown) => curveBasisPercent(typeof value === "number" ? value : null, 2) },
       { key: "daysToExpiry", header: "Days to Expiry", textHeader: "Days", align: "right" as const, format: (value: unknown) => typeof value === "number" ? value.toFixed(1) : MISSING_VALUE },
       { key: "annualisedBasisPct", header: "Ann Basis", align: "right" as const, format: (value: unknown) => curveBasisPercent(typeof value === "number" ? value : null, 1) }] : [],
-    // A month with no trade since the settlement it shows is dated by that settlement, never read as an old print:
-    // the text says so, an export leaves the cell empty (settle_date dates it).
     { key: "asOf", header: "As Of UTC", shrink: false,
       format: (value, row) => typeof row.settleShown === "string" ? MISSING_VALUE : typeof value === "string" ? curveTimestamp(value) : MISSING_VALUE,
       textFormat: (value, row) => typeof row.settleShown === "string" ? `settle ${formatDay(row.settleShown)}` : typeof value === "string" ? curveStampText(value) : MISSING_VALUE },

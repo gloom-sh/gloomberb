@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import type { FuturesCurveAsOfPayload } from "../../../api-client/futures-curve";
-import { archivedFuturesCurve, curveContractChanges, curvePrice, curveRootForTicker, curveSettleBehind, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
+import { archivedFuturesCurve, curveContractChanges, curveNoTradeSince, curvePrice, curveRootForTicker, curveSettleBehind, curveSettleShown, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
+
+test("a dated trade retains its own timestamp beside the settlement", () => {
+  const curve = { source: "gloom" as const, settlementDate: "2026-12-03" };
+  const row = { price: 1650, settlement: 1630, asOf: "2026-12-03T19:58:00Z" };
+  expect(curveNoTradeSince(row, curve)).toBe(curve.settlementDate);
+  expect(curveSettleShown(row, curve)).toBeNull();
+  expect(curveSettleShown({ ...row, price: row.settlement }, curve)).toBeNull();
+  expect(curveSettleShown({ ...row, price: null, asOf: null }, curve)).toBe(curve.settlementDate);
+});
 
 test("archived carry skips delivery and thin months and never changes the pair to find comparable prices", () => {
   const date = "2026-12-01";

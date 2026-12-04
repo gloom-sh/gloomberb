@@ -38,7 +38,7 @@ import { baseConversionLabel } from "../../../cli/base-conversion-label";
 import { cashSecuredPut, cspStatItems, loadNextEarningsDate } from "./csp";
 import { collarStatItems, scenarioCollar } from "./collar";
 import { useAssetData } from "../../runtime";
-import { extendedSession, formatSpotTime } from "../options/model-spot";
+import { extendedSession, formatSpotTime, latestOptionSpot } from "../options/model-spot";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { buildScenario, currencyLabel, EMPTY_POSITION_TITLE, scenarioCurrency, scenarioDateLabels, scenarioDayText, scenarioValueUnit, UNKNOWN_CURRENCY, type ScenarioLeg, type ScenarioPosition,
   type ScenarioControls, validatePosition } from "./model";
@@ -149,8 +149,9 @@ export function OptionsScenarioPane({ width, height, focused }: PaneProps) {
       quotes.set(id, { bid: quote!.bid!, ask: quote!.ask! });
       delayed ||= quote!.dataSource !== "live";
     }
-    return { position: liveScenarioPosition(storedPosition, spotQuote.price, Date.now(), mids), quotes,
-      observedAt: spotQuote.lastUpdated, basis: delayed ? "delayed" : "real-time", session: extendedSession(spotQuote) };
+    const spot = latestOptionSpot(spotQuote);
+    return { position: liveScenarioPosition(storedPosition, spot.price, Date.now(), mids), quotes,
+      observedAt: spotQuote.lastUpdated, basis: delayed ? "delayed" : "real-time", session: spot.session };
   }, [follow, storedPosition, liveEntries, underlying, exchange, legSymbols, freshnessNow, subscriptionStartedAt]);
   const position = live?.position ?? storedPosition;
   const [controlState, setControls] = usePluginPaneState<ScenarioControls | null>("controls", null);

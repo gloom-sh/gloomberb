@@ -136,7 +136,7 @@ export const optionsModule: PluginModule = {
       id: "options-pane",
       paneId: "options",
       label: "Options",
-      description: "Options chain for the selected ticker.",
+      description: "Options chain for the selected ticker. For adjusted contracts, run gloom options TICKER --adjusted.",
       // Where a put seller picks the strike; CSP and OSA own the exact put-selling phrases and rank first on them.
       keywords: ["options", "chain", "calls", "puts", "omon", "cash-secured puts", "selling puts", "short-put strikes", "csp strikes", "wheel strikes"],
       shortcut: "OMON",
@@ -154,7 +154,7 @@ export const optionsModule: PluginModule = {
       name: "Options",
       order: 35,
       component: OptionsResearchTab,
-      instruments: ["equity", "fund", "index", "future", "option"],
+      instruments: ["equity", "fund", "index", "crypto", "option"],
       isVisible: ({ ticker, financials, hasOptionsChain }) => hasOptionsChain && !isKnownMutualFund(ticker, financials),
     });
   },
