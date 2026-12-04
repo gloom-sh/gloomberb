@@ -1,5 +1,5 @@
-import { requestFunctionHelp, type FunctionHelpRequest } from "../../../../plugins/builtin/help/function-card";
-import { buildRegistryHelpIndex, parseHelpArgument, type HelpFunction } from "../../../../plugins/builtin/help/function-index";
+import { requestFunctionHelp, type FunctionHelpRequest } from "../../../../plugins/builtin/app/help/function-card";
+import { buildRegistryHelpIndex, parseHelpArgument, type HelpFunction } from "../../../../plugins/builtin/app/help/function-index";
 import { getSharedRegistry } from "../../../../plugins/registry";
 import { recordFunctionOpen } from "../../../../telemetry/usage-counts";
 import { t, tf } from "../../../../i18n";

@@ -115,17 +115,17 @@ describe("selectTestsForChanges", () => {
     const root = resolve(import.meta.dir, "..");
     const graph = buildRepoImportGraph(root);
 
-    const backtest = selectTestsForChanges(["src/plugins/builtin/backtest/engine.ts"], graph);
+    const backtest = selectTestsForChanges(["src/plugins/builtin/quant/backtest/engine.ts"], graph);
     expect(backtest.mode).toBe("scoped");
     expect(backtest.tests.length).toBeLessThan(35);
-    expect(backtest.tests).toContain("src/plugins/builtin/backtest/engine.test.ts");
+    expect(backtest.tests).toContain("src/plugins/builtin/quant/backtest/engine.test.ts");
     expect(backtest.tests).toContain("src/architecture/ui-literals.test.ts");
     expect(backtest.tests).toContain("src/cli/pane-functions/catalog-snapshot.test.ts");
 
     // Cross-plugin imports still propagate across plugin boundaries.
-    const binomial = selectTestsForChanges(["src/plugins/builtin/options-calculator/binomial.ts"], graph);
+    const binomial = selectTestsForChanges(["src/plugins/builtin/derivatives/options-calculator/binomial.ts"], graph);
     expect(binomial.mode).toBe("scoped");
-    expect(binomial.tests).toContain("src/plugins/builtin/options/analytics.test.ts");
+    expect(binomial.tests).toContain("src/plugins/builtin/derivatives/options/analytics.test.ts");
 
     // Directly editing a catalog registration barrel bypasses the barrier and fails closed.
     expect(selectTestsForChanges(["src/plugins/catalog.ts"], graph).mode).toBe("full");
@@ -199,9 +199,9 @@ describe("selectFloatingPromiseFiles and scoped comparison", () => {
     const root = resolve(import.meta.dir, "..");
     const graph = buildRepoImportGraph(root);
     const runtime = runtimeFiles(resolve(root, "src")).map((p) => p.slice(root.length + 1).replace(/\\/g, "/"));
-    const result = selectFloatingPromiseFiles(["src/plugins/builtin/pe-band/pane.tsx"], graph, runtime);
+    const result = selectFloatingPromiseFiles(["src/plugins/builtin/equities/pe-band/pane.tsx"], graph, runtime);
     expect(result.mode).toBe("scoped");
-    expect(result.files).toContain("src/plugins/builtin/pe-band/pane.tsx");
+    expect(result.files).toContain("src/plugins/builtin/equities/pe-band/pane.tsx");
     expect(result.files.length).toBeLessThan(10);
   });
 });

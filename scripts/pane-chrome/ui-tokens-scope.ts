@@ -46,7 +46,7 @@ const BASE_FULL_SWEEP_DIRS = new Set(["shared", "composite", "cloud"]);
 
 /** Shell views in ui-audit.ts that mount panes from specific built-in directories. */
 const SHELL_VIEWS_BY_BUILTIN_DIR: Readonly<Record<string, readonly string[]>> = {
-  "world-indices": [
+  "markets/world-indices": [
     "command-bar",
     "command-bar-search",
     "theme-picker",
@@ -55,8 +55,8 @@ const SHELL_VIEWS_BY_BUILTIN_DIR: Readonly<Record<string, readonly string[]>> = 
     "position-form",
     "pane-menu",
   ],
-  "portfolio-list": ["foreign-listing"],
-  "ticker-detail": ["foreign-listing", "session-cards", "session-cards-menu", "index-history"],
+  "portfolio/portfolio-list": ["foreign-listing"],
+  "equities/ticker-detail": ["foreign-listing", "session-cards", "session-cards-menu", "index-history"],
 };
 
 const shellViewIds = new Set<string>(SHELL_VIEW_IDS);
@@ -66,7 +66,19 @@ const MAX_SCOPED_TOKENS = 24;
 const SHARD_COUNT = 2;
 const RELATIVE_IMPORT_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)["'](\.[^"']+)["']/g;
 const DYNAMIC_PANE_RE = /registerPane(?:Template)?\s*\([\s\S]{0,400}?\b(?:id|paneId)\s*:\s*["']([a-z0-9-]+)["']/g;
-const BUILTIN_DIR_RE = /^src\/plugins\/builtin\/([^/]+)\/(.+)$/;
+const BUILTIN_FILE_RE = /^src\/plugins\/builtin\/(.+)$/;
+
+function parseBuiltinModuleFile(file: string): { dir: string; rest: string } | null {
+  const match = BUILTIN_FILE_RE.exec(file);
+  if (!match) return null;
+  const parts = match[1]!.split("/");
+  if (parts.length < 2) return null;
+  if (BASE_FULL_SWEEP_DIRS.has(parts[0]!)) {
+    return { dir: parts[0]!, rest: parts.slice(1).join("/") };
+  }
+  if (parts.length < 3) return null;
+  return { dir: `${parts[0]}/${parts[1]}`, rest: parts.slice(2).join("/") };
+}
 
 export interface BuiltinScopeIndex {
   /** Every non-test source/JSON file under `src/`, repo-relative POSIX paths. */
@@ -156,9 +168,20 @@ export async function buildBuiltinScopeIndex(
   }
 
   const builtinRoot = join(root, "src/plugins/builtin");
-  const builtinDirs = existsSync(builtinRoot)
-    ? readdirSync(builtinRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
-    : [];
+  const builtinDirs: string[] = [];
+  if (existsSync(builtinRoot)) {
+    for (const entry of readdirSync(builtinRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      if (BASE_FULL_SWEEP_DIRS.has(entry.name)) {
+        builtinDirs.push(entry.name);
+        continue;
+      }
+      for (const child of readdirSync(join(builtinRoot, entry.name), { withFileTypes: true })) {
+        if (child.isDirectory()) builtinDirs.push(`${entry.name}/${child.name}`);
+      }
+    }
+    builtinDirs.sort();
+  }
 
   const fullSweepDirs = new Set(BASE_FULL_SWEEP_DIRS);
   const dirTokens = new Map<string, Set<string>>();
@@ -251,18 +274,18 @@ export function resolveUiTokensScope(
   const queue: string[] = [];
 
   for (const file of relevantFiles) {
-    const match = BUILTIN_DIR_RE.exec(file);
-    if (!match) {
+    const parsed = parseBuiltinModuleFile(file);
+    if (!parsed) {
       return fullResult(`Changed shared or non-plugin UI file (${file}); running full UI tokens sweep.`);
     }
-    const [, dir, rest] = match;
-    if (/\.css$/i.test(rest!)) {
+    const { dir, rest } = parsed;
+    if (/\.css$/i.test(rest)) {
       return fullResult(`Changed stylesheet (${file}); running full UI tokens sweep.`);
     }
-    if (index.fullSweepDirs.has(dir!)) {
+    if (index.fullSweepDirs.has(dir)) {
       return fullResult(`Changed shared built-in directory (${dir}); running full UI tokens sweep.`);
     }
-    if (!index.dirTokens.has(dir!)) {
+    if (!index.dirTokens.has(dir)) {
       return fullResult(`Changed unknown built-in directory (${dir}); running full UI tokens sweep.`);
     }
     if (!index.sourceFiles.has(file)) {
@@ -276,11 +299,11 @@ export function resolveUiTokensScope(
 
   while (queue.length > 0) {
     const current = queue.shift()!;
-    const match = BUILTIN_DIR_RE.exec(current);
-    if (!match) {
+    const parsed = parseBuiltinModuleFile(current);
+    if (!parsed) {
       return fullResult(`Changed file reaches shared UI module (${current}); running full UI tokens sweep.`);
     }
-    const dir = match[1]!;
+    const { dir } = parsed;
     if (index.fullSweepDirs.has(dir)) {
       return fullResult(`Changed file reaches shared built-in directory (${dir}); running full UI tokens sweep.`);
     }

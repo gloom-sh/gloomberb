@@ -1,10 +1,10 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { rendererOnly } from "./shared";
-import { backtestModule } from "../backtest";
+import { backtestModule } from "../quant/backtest";
 import { quantPluginMeta } from "../builtin-plugin-meta";
-import { correlationModule } from "../correlation";
-import { macroDayModule } from "../macro-day";
-import { seasonalityModule } from "../seasonality";
+import { correlationModule } from "../quant/correlation";
+import { macroDayModule } from "../quant/macro-day";
+import { seasonalityModule } from "../quant/seasonality";
 
 export const quantPlugin = composeBuiltinPlugin({
   ...quantPluginMeta,

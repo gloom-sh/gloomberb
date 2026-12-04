@@ -6,8 +6,8 @@ import { useLiveTickerFinancialsMap } from "../../../../state/hooks/live-ticker-
 import type { TickerRecord } from "../../../../types/ticker";
 import { getPortfolioPositionValue } from "../../../../portfolio/position-value";
 import { isFuturesTicker } from "../../../../portfolio/futures-positions";
-import { calculatePortfolioSummaryTotals } from "../../portfolio-list/metrics";
-import { buildTrackedCurrencies, getCollectionTickersFromConfig } from "../../portfolio-list/pane/data";
+import { calculatePortfolioSummaryTotals } from "../../portfolio/portfolio-list/metrics";
+import { buildTrackedCurrencies, getCollectionTickersFromConfig } from "../../portfolio/portfolio-list/pane/data";
 import type { SymbolExposure } from "./model";
 
 const NO_INSTRUMENT_OPTIONS = {};

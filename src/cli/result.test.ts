@@ -13,16 +13,16 @@ import { captureStatusLine, formatFreshnessLine, paneFooterDelay, paneFooterLine
 import { fitStatusLine, statusLineCuts, statusLineWithin } from "../utils/status-line-fit";
 import { quotesFreshness, rowsFreshness } from "./freshness";
 import { quoteSourceFooterSegment, reportFooterInfo } from "../plugins/builtin/shared/source-footer";
-import { quarterFallbackFooter } from "../plugins/builtin/thirteenf/signals";
-import { econStatisticsHeadless } from "../plugins/builtin/econ-statistics/headless";
-import { statValueText } from "../plugins/builtin/econ-statistics/defs";
-import { STATS } from "../plugins/builtin/econ-statistics/stats";
+import { quarterFallbackFooter } from "../plugins/builtin/filings/thirteenf/signals";
+import { econStatisticsHeadless } from "../plugins/builtin/macro/econ-statistics/headless";
+import { statValueText } from "../plugins/builtin/macro/econ-statistics/defs";
+import { STATS } from "../plugins/builtin/macro/econ-statistics/stats";
 import type { HeadlessPaneContext } from "../types/plugin";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import type { PaneFooterSegment } from "../components/layout/pane/footer";
 import { combinePaneFooterRegistrations, fitPaneFooterInfo, footerTimeText, hasPaneFooterContent, savedCopyFooterSegment } from "../components/layout/pane/footer/model";
 import { displayTimeZone, setDisplayTimeZone, setReaderClockZone, subscribeReaderClockZone } from "../utils/utc-time";
-import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/news/wire/news/row";
+import { newsTimeCell, newsTimeZoneLabel } from "../plugins/builtin/markets/news/wire/news/row";
 
 test("mixed quotes name the venue for each calendar reopen, including the first to reopen", () => {
   const fixtures = [["CL=F", "NYM"], ["GC=F", "CMX"], ["LMT", "NYSE"], ["TLT", "NASDAQ"], ["0883", "HKEX"]] as const;
@@ -51,12 +51,12 @@ import { runPaneFunction } from "./pane-functions";
 import { DEFAULT_CLI_OPTIONS } from "./options";
 import { formatDistributionAmount } from "../utils/format";
 import { forwardDividendBasis } from "../utils/forward-dividend";
-import { dividendYearAmounts } from "../plugins/builtin/research/event-charts";
+import { dividendYearAmounts } from "../plugins/builtin/equities/research/event-charts";
 import { withBridgeAtMarketCap } from "../market-data/quotes/regular-session-valuation";
 import { enterpriseValueReconciliationNote } from "../utils/fundamentals";
-import { buildDividendMetrics, toDividendPayment } from "../plugins/builtin/dividend-yield/client";
-import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/dividend-yield/headless";
-import { themesHeadless } from "../plugins/builtin/themes/headless";
+import { buildDividendMetrics, toDividendPayment } from "../plugins/builtin/equities/dividend-yield/client";
+import { dividendYieldHeadless, projectDividendYieldHeadless } from "../plugins/builtin/equities/dividend-yield/headless";
+import { themesHeadless } from "../plugins/builtin/markets/themes/headless";
 import { exportRowsTable } from "./report-tables";
 import { serializeHeadlessPaneResult } from "./pane-functions/headless";
 import { THEME_PERIODS, type ThemeSummary } from "../api-client/themes";

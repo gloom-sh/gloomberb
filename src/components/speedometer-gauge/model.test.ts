@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fearGreedGaugeSegments } from "../../plugins/builtin/fear-greed/format";
+import { fearGreedGaugeSegments } from "../../plugins/builtin/markets/fear-greed/format";
 import { colors } from "../../theme/colors";
 import { compactSegmentLabel, DESKTOP_GAUGE, desktopGaugeLabel } from "./model";
 

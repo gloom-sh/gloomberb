@@ -70,5 +70,5 @@ Every UI change is verified across all panes and plugins:
 - Works in terminal, desktop, and web with keyboard and mouse.
 - Footer follows [What a footer says](#what-a-footer-says) (no provider ids, no `"Gloom Cloud"`, no load ages).
 - No title/header duplication inside body; scrollable body (`ScrollBox` / `DetailScrollBody`) so nothing clips at 480 px or 110x24.
-- Supports `r` refresh, `?` docs target (`src/plugins/builtin/docs/targets.ts`), and `headless` definition when applicable.
+- Supports `r` refresh, `?` docs target (`src/plugins/builtin/app/docs/targets.ts`), and `headless` definition when applicable.
 - Registered in `plugin-manifest.json` (`bun run plugins:manifest`) and covered by `src/cli/pane-functions/catalog-snapshot.test.ts`.

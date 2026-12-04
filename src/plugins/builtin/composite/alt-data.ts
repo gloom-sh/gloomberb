@@ -1,11 +1,11 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { rendererOnly } from "./shared";
-import { attentionModule } from "../attention";
+import { attentionModule } from "../alt-data/attention";
 import { altDataPluginMeta } from "../builtin-plugin-meta";
-import { exposureModule } from "../exposure";
-import { gpuModule } from "../gpu";
-import { jobsModule } from "../jobs";
-import { supplyChainModule } from "../supply-chain";
+import { exposureModule } from "../alt-data/exposure";
+import { gpuModule } from "../alt-data/gpu";
+import { jobsModule } from "../alt-data/jobs";
+import { supplyChainModule } from "../alt-data/supply-chain";
 
 export const altDataPlugin = composeBuiltinPlugin({
   ...altDataPluginMeta,

@@ -1,6 +1,6 @@
 // Identity of the built-in composite plugins, shared by the native catalog and the browser catalog (catalog-browser.ts).
 
-import { ATTENTION_LISTED } from "./attention/listing";
+import { ATTENTION_LISTED } from "./alt-data/attention/listing";
 
 export const applicationPluginMeta = {
   id: "application",

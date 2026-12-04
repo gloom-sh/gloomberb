@@ -1,7 +1,7 @@
 import type { AppConfig } from "../../../../types/config";
 import type { TickerRecord } from "../../../../types/ticker";
 import type { BrokerAccount } from "../../../../types/trading";
-import { describePortfolioTab } from "../../analytics/portfolio-selection";
+import { describePortfolioTab } from "../../portfolio/analytics/portfolio-selection";
 import type { ASKGUserData } from "./protocol";
 
 /** The bounds the platform accepts; more is cut here rather than refused there. */

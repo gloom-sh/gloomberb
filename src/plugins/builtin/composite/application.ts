@@ -1,12 +1,12 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { applicationPluginMeta } from "../builtin-plugin-meta";
-import { changelogModule } from "../changelog";
-import { connectionsModule } from "../connections";
-import { docsModule } from "../docs";
-import { helpModule } from "../help";
-import { layoutManagerModule } from "../layout-manager";
-import { pluginMarketplaceModule } from "../plugin-marketplace";
-import { roadmapModule } from "../roadmap";
+import { changelogModule } from "../app/changelog";
+import { connectionsModule } from "../app/connections";
+import { docsModule } from "../app/docs";
+import { helpModule } from "../app/help";
+import { layoutManagerModule } from "../app/layout-manager";
+import { pluginMarketplaceModule } from "../app/plugin-marketplace";
+import { roadmapModule } from "../cloud/roadmap";
 
 export const applicationPlugin = composeBuiltinPlugin({
   ...applicationPluginMeta,

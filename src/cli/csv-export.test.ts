@@ -7,7 +7,7 @@ import { printCliResult, takeCliFileExport } from "./result";
 import { exportTextTable } from "./report-tables";
 import { createTestQuote } from "../test-support/data-provider";
 import { futuresContractByCode } from "../market-data/futures-board";
-import { renderFuturesCell, type FuturesColumn } from "../plugins/builtin/futures/table";
+import { renderFuturesCell, type FuturesColumn } from "../plugins/builtin/commodities/futures/table";
 import { quoteBoardStatus } from "../plugins/builtin/shared/use-quote-board";
 
 afterEach(() => setCsvDecimal("dot"));

@@ -5,7 +5,7 @@ import { AppPersistence } from "../data/app-persistence";
 import { JsonTickerRepository } from "../data/json-ticker-repository";
 import { TickerRepository } from "../data/ticker-repository";
 import { getLoadablePlugins } from "../plugins/catalog";
-import { latestFilingRows, localFilingRows } from "../plugins/builtin/sec/exchange-filings";
+import { latestFilingRows, localFilingRows } from "../plugins/builtin/filings/sec/exchange-filings";
 import { noProviderError } from "../sources/provider-errors";
 import { resolveTickerOpenTarget } from "../tickers/open-target";
 import { createDefaultConfig } from "../types/config";

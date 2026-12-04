@@ -1,7 +1,7 @@
 import { instrumentFromTicker, type InstrumentRef } from "../../market-data/request-types";
-import { readFiredAlerts, type FiredAlert } from "../../plugins/builtin/alerts/fired-log";
-import { boardKey, boardRowMatcher } from "../../plugins/builtin/earnings/board-model";
-import type { ReportedEarnings, ReportedEarningsSnapshot } from "../../plugins/builtin/earnings/data/reported";
+import { readFiredAlerts, type FiredAlert } from "../../plugins/builtin/app/alerts/fired-log";
+import { boardKey, boardRowMatcher } from "../../plugins/builtin/equities/earnings/board-model";
+import type { ReportedEarnings, ReportedEarningsSnapshot } from "../../plugins/builtin/equities/earnings/data/reported";
 import { hasValidQuoteObservationTime, isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
 import { savedCopyAt } from "../../data/saved-copies";
 import type { AppConfig } from "../../types/config";

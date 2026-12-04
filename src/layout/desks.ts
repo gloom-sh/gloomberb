@@ -5,12 +5,12 @@ import {
   getPaneFunctionCapability,
   normalizeCapabilityOptions,
 } from "../cli/pane-functions/capabilities";
-import { CHART_SPEC_SETTING_KEY, parseChartSpec } from "../plugins/builtin/chart-composer/chart-spec";
+import { CHART_SPEC_SETTING_KEY, parseChartSpec } from "../plugins/builtin/equities/chart-composer/chart-spec";
 import {
   getSelectedBuiltinStudies,
   setBuiltinStudies,
   type BuiltinStudySelection,
-} from "../plugins/builtin/chart-composer/studies";
+} from "../plugins/builtin/equities/chart-composer/studies";
 import type { PaneRuntimeState } from "../core/state/app/types";
 import { materializeMarketplaceLayout } from "../shares/portable-layout";
 import {

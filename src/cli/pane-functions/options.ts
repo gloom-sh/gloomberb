@@ -1,12 +1,12 @@
 import type { HeadlessPaneDefinition, PaneDef, PaneTemplateCreateOptions, PaneTemplateDef } from "../../types/plugin";
 import { parseTickerListInput } from "../../tickers/list";
 import { normalizeTickerInput } from "../../tickers/search";
-import { resolveFinancialPeriodOption } from "../../plugins/builtin/ticker-detail/financials/model";
+import { resolveFinancialPeriodOption } from "../../plugins/builtin/equities/ticker-detail/financials/model";
 import {
   FINANCIAL_SECTIONS,
   RATIO_TAB_KEYS,
   resolveFinancialSectionKey,
-} from "../../plugins/builtin/ticker-detail/financials/ratios";
+} from "../../plugins/builtin/equities/ticker-detail/financials/ratios";
 import type { PaneRuntimeState } from "../../core/state/app/state";
 import type { NormalizedPaneFunctionOptions } from "./capabilities";
 import type { CliListing } from "../listing-arg";

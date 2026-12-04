@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createTestDataProvider, createTestQuote } from "../../../test-support/data-provider";
 import type { HeadlessPaneContext } from "../../../types/headless";
-import { riskFactorsLock } from "../risk-factors/lock-note";
+import { riskFactorsLock } from "../filings/risk-factors/lock-note";
 import { filesForm } from "./free-routes";
 import { knownLockOffer, lockOffer, lockWallCopy, proLockNote } from "./pro-lock-note";
 

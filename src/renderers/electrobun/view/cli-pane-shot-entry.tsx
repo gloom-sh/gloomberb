@@ -1,8 +1,8 @@
 /** @jsxImportSource react */
 import { createRoot } from "react-dom/client";
 import { useEffect, useState, type ReactNode } from "react";
-import { TapeClientContext } from "../../../plugins/builtin/time-sales/use-tape";
-import { createSnapshotTapeClient } from "../../../plugins/builtin/time-sales/snapshot-client";
+import { TapeClientContext } from "../../../plugins/builtin/equities/time-sales/use-tape";
+import { createSnapshotTapeClient } from "../../../plugins/builtin/equities/time-sales/snapshot-client";
 import { createSnapshotScannerClient, ScannerClientContext } from "../../../plugins/builtin/shared/scanner-capture";
 import type { TapeSnapshot } from "../../../api-client/tape";
 import { AppProvider, useAppDispatch, useAppSelector } from "../../../state/app/context";
@@ -73,8 +73,8 @@ import {
 } from "../../../utils/http-proxy-response";
 import type { AppState } from "../../../core/state/app/state";
 import { canonicalTickerKey, parsePublicTickerKey } from "../../../utils/exchanges";
-import { valuationCache } from "../../../plugins/builtin/market-valuation/cache";
-import { statsCache } from "../../../plugins/builtin/econ-statistics/cache";
+import { valuationCache } from "../../../plugins/builtin/macro/market-valuation/cache";
+import { statsCache } from "../../../plugins/builtin/macro/econ-statistics/cache";
 import { apiClient, setCloudApiFetchTransport } from "../../../api-client";
 import { createGloomberbCloudCapabilities, createGloomberbCloudProvider } from "../../../sources/gloomberb-cloud";
 import { logFailure } from "../../../utils/log-failure";

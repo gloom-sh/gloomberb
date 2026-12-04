@@ -1,4 +1,4 @@
-import { filingFormMatches } from "../sec/forms";
+import { filingFormMatches } from "../filings/sec/forms";
 import { readIssuerListing, resolveHeadlessInstrument } from "./headless-market-data";
 import type { FreeRouteContext } from "./pro-lock-note";
 

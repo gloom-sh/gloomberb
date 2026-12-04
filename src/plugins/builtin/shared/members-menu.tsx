@@ -10,9 +10,9 @@ import { useOptionalDialog } from "../../../ui/dialog";
 import { canonicalExchange, publicTickerKey } from "../../../utils/exchanges";
 import { slugifyName } from "../../../utils/slugify";
 import { getSharedRegistry } from "../../registry";
-import { MAX_CORRELATION_TICKERS } from "../correlation/settings";
-import { ROTATION_LIMIT } from "../relative-rotation/model";
-import { SHORT_WATCH_LIMIT } from "../short-interest/watch-model";
+import { MAX_CORRELATION_TICKERS } from "../quant/correlation/settings";
+import { ROTATION_LIMIT } from "../markets/relative-rotation/model";
+import { SHORT_WATCH_LIMIT } from "../filings/short-interest/watch-model";
 
 /** One member of a theme, a fund or a screen's matches, in the order its list shows it. */
 interface MemberListing {

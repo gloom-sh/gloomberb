@@ -1,5 +1,5 @@
 import type { HeadlessPaneContext, HeadlessPaneOptionDef } from "../../../types/headless";
-import { conversionNote, convertMarketCaps, loadFxLegs, normalizeCapCurrency } from "../research/relative-valuation-currency";
+import { conversionNote, convertMarketCaps, loadFxLegs, normalizeCapCurrency } from "../equities/research/relative-valuation-currency";
 
 export const STATEMENT_CURRENCY_OPTION: HeadlessPaneOptionDef = {
   key: "currency", type: "string", placeholder: "code", normalize: normalizeCapCurrency,

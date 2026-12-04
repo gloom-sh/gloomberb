@@ -10,7 +10,7 @@ import type {
   RemoteWriteTier,
 } from "../../../../remote/types";
 import { getSharedRegistry } from "../../../registry";
-import { describeViewSources, type ViewSourceCatalog } from "../../custom-view/sources";
+import { describeViewSources, type ViewSourceCatalog } from "../../app/custom-view/sources";
 import {
   operationPolicy,
   patchPolicy,

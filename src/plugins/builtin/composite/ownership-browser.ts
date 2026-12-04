@@ -1,12 +1,12 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { ownershipPluginMeta } from "../builtin-plugin-meta";
-import { buybacksModule } from "../buybacks";
-import { dilutionModule } from "../dilution";
-import { holdersModule } from "../holders";
-import { insiderModule } from "../insider";
-import { shortInterestModule } from "../short-interest";
-import { shortVolumeModule } from "../short-volume";
-import { thirteenFModule } from "../thirteenf";
+import { buybacksModule } from "../filings/buybacks";
+import { dilutionModule } from "../filings/dilution";
+import { holdersModule } from "../filings/holders";
+import { insiderModule } from "../filings/insider";
+import { shortInterestModule } from "../filings/short-interest";
+import { shortVolumeModule } from "../filings/short-volume";
+import { thirteenFModule } from "../filings/thirteenf";
 
 /** The web app's Ownership & Insiders plugin. */
 export const browserOwnershipPlugin = composeBuiltinPlugin({

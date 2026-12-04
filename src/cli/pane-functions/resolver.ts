@@ -8,9 +8,9 @@ import type {
   PaneTemplateCreateOptions,
   PaneTemplateDef,
 } from "../../types/plugin";
-import { applyChartComposerCapabilityOptions } from "../../plugins/builtin/chart-composer/cli-options";
-import { parseChartSpec } from "../../plugins/builtin/chart-composer/chart-spec";
-import { CHART_COMPOSER_TEMPLATE_ID } from "../../plugins/builtin/chart-composer/catalog-inventory";
+import { applyChartComposerCapabilityOptions } from "../../plugins/builtin/equities/chart-composer/cli-options";
+import { parseChartSpec } from "../../plugins/builtin/equities/chart-composer/chart-spec";
+import { CHART_COMPOSER_TEMPLATE_ID } from "../../plugins/builtin/equities/chart-composer/catalog-inventory";
 import { normalizeTickerInput } from "../../tickers/search";
 import { slugifyName } from "../../utils/slugify";
 import { fredSeriesArgument } from "../../series/fred-argument";

@@ -7,7 +7,7 @@ import {
   parseViewSpec,
   setViewRefResolver,
   type ViewSpec,
-} from "../../custom-view";
+} from "../../app/custom-view";
 import { teamPrefix } from "../../../../team/model";
 import { teamStore } from "../../../../team/store";
 import { logFailure } from "../../../../utils/log-failure";

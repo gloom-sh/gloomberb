@@ -28,7 +28,7 @@ import { Box, Text, TextAttributes, useUiCapabilities } from "../../../../ui";
 import { formatFeedTime } from "../../../../utils/datetime-format";
 import { displayWidth, truncateToDisplayWidth } from "../../../../utils/format";
 import { usePluginAppActions, usePluginPaneState } from "../../../runtime";
-import { useOpenFiredAlert } from "../../alerts/targets";
+import { useOpenFiredAlert } from "../../app/alerts/targets";
 import { LIVE_SCAN_TEMPLATE_ID } from "../../shared/scanner-capture";
 import { SignInWall } from "../../../cloud-ui";
 import { openTeamPane } from "../../../../team/pane-request";

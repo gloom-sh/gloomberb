@@ -10,8 +10,8 @@ import {
   resolvePriceHistoryCurrencyUnit,
 } from "./currency-units";
 import { createTestQuote } from "../test-support/data-provider";
-import { createPositionColumns, fundamentalsGridShowsConverted } from "../plugins/builtin/ticker-detail/overview/components";
-import { buildOverviewStats } from "../plugins/builtin/ticker-detail/overview/model";
+import { createPositionColumns, fundamentalsGridShowsConverted } from "../plugins/builtin/equities/ticker-detail/overview/components";
+import { buildOverviewStats } from "../plugins/builtin/equities/ticker-detail/overview/model";
 
 describe("currency unit helpers", () => {
   test("names a minor unit's sign and shows US cents as US¢, a major currency as its code", () => {

@@ -13,13 +13,13 @@ import type { PluginRegistry } from "../../../plugins/registry";
 import { PluginOffError } from "../../../plugins/plugin-off";
 import { formatTickerListInput } from "../../../tickers/list";
 import { PANE_LOCK_SETTING_KEY, setPaneLocked, updatePaneInstance, setPaneSettings } from "../../../pane-settings";
-import { cleanPortfolioPaneSettings, resolvePortfolioPaneCollectionId } from "../../../plugins/builtin/portfolio-list/settings";
+import { cleanPortfolioPaneSettings, resolvePortfolioPaneCollectionId } from "../../../plugins/builtin/portfolio/portfolio-list/settings";
 import {
   DEFAULT_RELATIONSHIP_SECOND_SYMBOL,
   RELATIONSHIP_GRAPH_PANE_ID,
   buildRelationshipGraphPaneTitle,
-} from "../../../plugins/builtin/correlation/relationship/model";
-import { buildQuoteMonitorPaneTitle } from "../../../plugins/builtin/ticker-detail/settings";
+} from "../../../plugins/builtin/quant/correlation/relationship/model";
+import { buildQuoteMonitorPaneTitle } from "../../../plugins/builtin/equities/ticker-detail/settings";
 import { getPaneTemplateDisplayLabel, paneTemplateArgError } from "../pane-templates/items";
 import { automationActive, describeUsageFunction, recordFunctionOpen } from "../../../telemetry/usage-counts";
 import { keysClearedByChange } from "./fields";

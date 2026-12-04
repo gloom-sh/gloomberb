@@ -1,6 +1,6 @@
 import type { PaneFunctionCatalog } from "../../../../cli/pane-functions/catalog";
 import { stableStringify } from "../../../../utils/hash";
-import { describeViewSources } from "../../custom-view/sources";
+import { describeViewSources } from "../../app/custom-view/sources";
 import {
   REMOTE_OPERATIONS,
   REMOTE_RESOURCES,

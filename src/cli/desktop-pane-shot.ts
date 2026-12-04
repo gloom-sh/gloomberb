@@ -1,5 +1,5 @@
 import type { ScannerCapture } from "../plugins/builtin/shared/scanner-capture";
-import type { TapeCapture } from "../plugins/builtin/time-sales/snapshot-client";
+import type { TapeCapture } from "../plugins/builtin/equities/time-sales/snapshot-client";
 import { randomBytes, timingSafeEqual } from "crypto";
 import { join } from "path";
 import { withShotTempDir } from "./shot-temp-dir";
@@ -14,7 +14,7 @@ import type { TickerRecord } from "../types/ticker";
 import type { BrokerAccount } from "../types/trading";
 import type { PaneRuntimeState } from "../core/state/app/state";
 import type { RemoteUiNodeSnapshot } from "../remote/types";
-import type { DatedObservation } from "../plugins/builtin/market-valuation/series";
+import type { DatedObservation } from "../plugins/builtin/macro/market-valuation/series";
 import type { DesktopExternalPluginBundle } from "../renderers/electrobun/shared/protocol";
 import type { HttpProxyRequestEnvelope, HttpProxyResponseEnvelope } from "../utils/http-proxy-response";
 import type { PaneAccessGate } from "./pane-functions/access-gate";
