@@ -5,8 +5,6 @@ import { listingIdentity } from "../shared/ticker-request";
 import { DataTableView, EmptyState, PaneStatusBody, QueryBar, usePaneFooter, usePaneNoticeFooter, usePaneTicker, type DataTableColumn } from "../../../components";
 import { instrumentFromTicker } from "../../../market-data/request-types";
 import { fxVolatilityNote } from "../../../market-data/options-alternatives";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useAsyncResource } from "../../../react/async-resource";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { useShortcut } from "../../../react/input";
 import { usePaneSettingValue, usePluginAppActions } from "../../../public/react";
@@ -15,7 +13,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
 import { isPlainKey } from "../../../utils/keyboard";
 import { usListingsOnlyNote } from "../../../utils/sec";
-import { useAutoRefresh } from "../../../react/auto-refresh";
+import { usePaneResource } from "../shared/pane-resource";
 import { loadRealizedVolatilityHistory } from "../realized-vol/client";
 import { IvHistoryChart } from "./charts";
 import { loadIvHistory } from "./client";
@@ -66,11 +64,11 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   const exchange = instrument?.exchange || quote?.listingExchangeName || quote?.exchangeName;
   const coverageNote = symbol ? fxVolatilityNote(symbol, exchange) ?? usListingsOnlyNote("Implied volatility history", symbol, exchange) : null;
   const scope = useCloudDisplayScope();
-  const resource = useAsyncResource(scope && instrument && !coverageNote ? loader : null, {
+  const resource = usePaneResource(scope && instrument && !coverageNote ? loader : null, {
+    focused,
     savedCopy: scope && !instrument?.instrument ? { key: ["iv-history", scope, instrumentKey] } : null,
   });
   useEffect(() => () => controller.current?.abort(), [loader, coverageNote]);
-  useAutoRefresh(resource.updatedAt, resource.load);
   // The quote can verify a US cash close at the bell for HV; only what decides that is a dependency, not every tick.
   const quoteRef = useRef(quote);
   quoteRef.current = quote;
@@ -93,7 +91,6 @@ export function IvHistoryPane({ width, height, focused }: PaneProps) {
   const openSurface = () => { if (symbol) createPaneFromTemplate("vol-surface-pane", { symbol, ticker, instrument: instrument?.instrument }); };
   // These answer in every state, including while the history backfills and
   // no table is on screen; the footer hints bind their own keys.
-  usePaneRefreshKey(() => resource.reload(), { focused });
   useShortcut((event) => {
     if (event.defaultPrevented) return;
     if (isPlainKey(event, "y")) cycleLookback();

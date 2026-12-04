@@ -12,7 +12,7 @@ import {
   type ASKGTurnRequest,
   type ToolResultPayload,
 } from "../plugins/builtin/cloud/askg/protocol";
-import { ApiRequestError } from "./errors";
+import { ApiRequestError, nullOnNotFound } from "./errors";
 import { STREAMING_UNSUPPORTED_STATUS } from "./request";
 
 /** Client-side failure codes, layered on top of the wire error codes. */
@@ -636,56 +636,39 @@ export class CloudASKGApi implements ASKGTransport {
     }
   }
 
-  async loadConversation(
+  loadConversation(
     id: string,
     options: { signal?: AbortSignal } = {},
   ): Promise<ASKGConversationDetail | null> {
-    try {
-      return await this.options.request<ASKGConversationDetail>(
-        `/askg/conversations/${encodeURIComponent(id)}`,
-        { signal: options.signal },
-      );
-    } catch (error) {
-      // A row the sidebar still shows may already be gone elsewhere.
-      if (error instanceof ApiRequestError && error.status === 404) return null;
-      throw classifyASKGRequestError(error);
-    }
+    return nullOnNotFound(
+      this.options.request<ASKGConversationDetail>(`/askg/conversations/${encodeURIComponent(id)}`, { signal: options.signal }),
+      classifyASKGRequestError,
+    );
   }
 
-  async renameConversation(
+  renameConversation(
     id: string,
     title: string | null,
     options: { signal?: AbortSignal } = {},
   ): Promise<ASKGConversationSummary | null> {
-    try {
-      return await this.options.request<ASKGConversationSummary>(
-        `/askg/conversations/${encodeURIComponent(id)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ title }),
-          signal: options.signal,
-        },
-      );
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return null;
-      throw classifyASKGRequestError(error);
-    }
+    return nullOnNotFound(
+      this.options.request<ASKGConversationSummary>(`/askg/conversations/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+        signal: options.signal,
+      }),
+      classifyASKGRequestError,
+    );
   }
 
   async deleteConversation(
     id: string,
     options: { signal?: AbortSignal } = {},
   ): Promise<boolean> {
-    try {
-      await this.options.request<void>(
-        `/askg/conversations/${encodeURIComponent(id)}`,
-        { method: "DELETE", signal: options.signal },
-      );
-      return true;
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return false;
-      throw classifyASKGRequestError(error);
-    }
+    return (await nullOnNotFound(
+      this.options.request<void>(`/askg/conversations/${encodeURIComponent(id)}`, { method: "DELETE", signal: options.signal }).then(() => true),
+      classifyASKGRequestError,
+    )) ?? false;
   }
 
   async sendFeedback(
@@ -693,24 +676,19 @@ export class CloudASKGApi implements ASKGTransport {
     request: ASKGFeedbackRequest,
     options: { signal?: AbortSignal } = {},
   ): Promise<ASKGFeedback | null> {
-    try {
-      const stored = await this.options.request<Partial<ASKGFeedback> | null>(
-        `/askg/turns/${encodeURIComponent(turnId)}/feedback`,
-        {
-          method: "PUT",
-          body: JSON.stringify(request),
-          signal: options.signal,
-        },
-      );
-      // What the server stored, read defensively: the control shows it.
-      return {
-        rating: stored?.rating === "down" ? "down" : stored?.rating === "up" ? "up" : request.rating,
-        reason: stored?.reason ?? null,
-        shared: stored?.shared === true,
-      };
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return null;
-      throw classifyASKGRequestError(error);
-    }
+    const stored = await nullOnNotFound(
+      this.options.request<Partial<ASKGFeedback> | null>(`/askg/turns/${encodeURIComponent(turnId)}/feedback`, {
+        method: "PUT",
+        body: JSON.stringify(request),
+        signal: options.signal,
+      }).then((value) => ({ value })),
+      classifyASKGRequestError,
+    );
+    if (!stored) return null;
+    return {
+      rating: stored.value?.rating === "down" ? "down" : stored.value?.rating === "up" ? "up" : request.rating,
+      reason: stored.value?.reason ?? null,
+      shared: stored.value?.shared === true,
+    };
   }
 }

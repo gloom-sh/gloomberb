@@ -1,6 +1,6 @@
 import type { HeadlessPaneDefinition } from "../../../../types/headless";
 import type { Quote } from "../../../../types/financials";
-import { dollarPairLabel, issuerDepositaryPair, listingDepositaryPair, spotFromUsdValue, spotRateKind } from "../../../../market-data/depositary-pair";
+import { dollarPairLabel, issuerDepositaryPair, listingDepositaryPair, spotFromUsdValue, spotRateKind, pairPriceInput } from "../../../../market-data/depositary-pair";
 import { loadHeadlessFinancials, resolveHeadlessInstrument } from "../../shared/headless-market-data";
 import { quoteObservation } from "../../shared/report-freshness";
 import { heldCurrencyUnit } from "../../../../utils/currency-units";
@@ -16,7 +16,6 @@ import {
   ahPairOf, ahPairSide, compareAhPair, compareDSharePair,
   type AhComparison, type AhPair, type AhSpot, type DShareComparison,
 } from "../../../../market-data/ah-pair";
-import { pairPriceInput } from "../../../../market-data/depositary-pair";
 import { mayBeAhLine } from "./ah";
 
 /** Words that ask for this report's figures without being its code: `fn CCL` answers with ADR. */

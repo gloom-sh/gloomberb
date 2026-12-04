@@ -1,4 +1,4 @@
-import { CLOUD_PLAN_KEY } from "../../../cloud-ui";
+import { CLOUD_PLAN_KEY, SignInWall } from "../../../cloud-ui";
 import {
   useCallback,
   useEffect,
@@ -52,7 +52,7 @@ import { useRemoteControlHandler } from "../../../../remote/app-host";
 import { RemoteUiScope } from "../../../../remote/semantic-tree";
 import { ASKG_PROMPT_SCOPE } from "../terminal-relay/policy";
 import { useThemeColors } from "../../../../theme/theme-context";
-import type { PaneProps } from "../../../../types/plugin";
+import type { PaneProps, PanePersonalData } from "../../../../types/plugin";
 import type { ContextMenuItem } from "../../../../types/context-menu";
 import type { AppConfig } from "../../../../types/config";
 import type { TickerRecord } from "../../../../types/ticker";
@@ -62,7 +62,6 @@ import { isPlainKey } from "../../../../utils/keyboard";
 import { truncateWithEllipsis, wrapTextLines } from "../../../../utils/text-wrap";
 import { usePluginAppActions, usePluginTickerActions } from "../../../runtime";
 import { usePlanAccess } from "../../../../api-client/plan-access";
-import { SignInWall } from "../../../cloud-ui";
 import { afterLayout, revealInScrollBox } from "../../../../components/ui/reveal-in-scroll-box";
 import { describePortfolioTab } from "../../analytics/portfolio-selection";
 import {
@@ -92,7 +91,6 @@ import { createShare, openLiveShareUrl } from "../../../../shares/api";
 import { ApiRequestError } from "../../../../api-client/errors";
 import { personalDataNotice } from "../../../../shares/pane-image";
 import { readyToShare } from "../../../../shares/ready";
-import type { PanePersonalData } from "../../../../types/plugin";
 import {
   askgConversationLabel,
   askgConversationListStore,

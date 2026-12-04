@@ -1,4 +1,4 @@
-import { ApiRequestError, RevisionConflictError } from "./errors";
+import { nullOnNotFound, RevisionConflictError } from "./errors";
 import { putWithRevision, type CloudApiRequest } from "./request";
 import type { TeamPluginStateEntry, TeamView } from "./types";
 
@@ -15,13 +15,8 @@ export class CloudViewsApi {
     return Array.isArray(body?.items) ? body.items : [];
   }
 
-  async getTeamView(viewId: string): Promise<TeamView | null> {
-    try {
-      return await this.request<TeamView>(`/views/${encodeURIComponent(viewId)}`);
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return null;
-      throw error;
-    }
+  getTeamView(viewId: string): Promise<TeamView | null> {
+    return nullOnNotFound(this.request<TeamView>(`/views/${encodeURIComponent(viewId)}`));
   }
 
   async createTeamView(teamId: string, input: { name: string; spec: Record<string, unknown> }): Promise<TeamView> {
@@ -54,15 +49,10 @@ export class CloudViewsApi {
     return body.items;
   }
 
-  async getTeamPluginState(teamId: string, pluginId: string, key: string): Promise<TeamPluginStateEntry | null> {
-    try {
-      return await this.request<TeamPluginStateEntry>(
-        `/teams/${encodeURIComponent(teamId)}/plugin-state/${encodeURIComponent(pluginId)}/${encodeURIComponent(key)}`,
-      );
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return null;
-      throw error;
-    }
+  getTeamPluginState(teamId: string, pluginId: string, key: string): Promise<TeamPluginStateEntry | null> {
+    return nullOnNotFound(this.request<TeamPluginStateEntry>(
+      `/teams/${encodeURIComponent(teamId)}/plugin-state/${encodeURIComponent(pluginId)}/${encodeURIComponent(key)}`,
+    ));
   }
 
   async putTeamPluginState(
@@ -85,14 +75,9 @@ export class CloudViewsApi {
   }
 
   async deleteTeamPluginState(teamId: string, pluginId: string, key: string): Promise<void> {
-    try {
-      await this.request(
-        `/teams/${encodeURIComponent(teamId)}/plugin-state/${encodeURIComponent(pluginId)}/${encodeURIComponent(key)}`,
-        { method: "DELETE" },
-      );
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return;
-      throw error;
-    }
+    await nullOnNotFound(this.request(
+      `/teams/${encodeURIComponent(teamId)}/plugin-state/${encodeURIComponent(pluginId)}/${encodeURIComponent(key)}`,
+      { method: "DELETE" },
+    ));
   }
 }

@@ -1,11 +1,10 @@
-import { Box, Text, useContextMenu, useRendererHost, useUiCapabilities } from "../../../../../ui";
+import { Box, Text, useContextMenu, useRendererHost, useUiCapabilities, type InputRenderable, type ScrollBoxRenderable, type TextareaRenderable } from "../../../../../ui";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore } from "react";
 import { PageStackView } from "../../../../../components/ui";
 import { choiceDialog } from "../../../../../components/ui/choice-dialog";
 import { useOptionalDialog } from "../../../../../ui/dialog";
 import { useAnyDialogOpen } from "../../../../../ui/dialog-context";
 import { canReactToMessage, terminalReactionChoices } from "../reactions";
-import { type InputRenderable, type ScrollBoxRenderable, type TextareaRenderable } from "../../../../../ui";
 import { useAppDispatch, useAppSelector } from "../../../../../state/app/context";
 import { useInlineTickers } from "../../../../../state/hooks/inline-tickers";
 import { blendHex, colors } from "../../../../../theme/colors";

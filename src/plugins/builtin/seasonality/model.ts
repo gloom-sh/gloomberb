@@ -4,6 +4,7 @@ import { listingSuffixExchange, tickerHasListingSuffix } from "../../../sources/
 import { calendarBarStart } from "../../../time-series/chart-data";
 import type { PricePoint } from "../../../types/financials";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
+import { median } from "../../../utils/math";
 
 export const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 /** Year overlays share one calendar; 2000 is a leap year, so Feb 29 has a place. */
@@ -63,13 +64,6 @@ const YEAR_START = new Date(Date.UTC(OVERLAY_YEAR, 0, 1));
 const overlayMonthEnd = (month: number) => new Date(Date.UTC(OVERLAY_YEAR, month + 1, 0));
 const DAY_MS = 86_400_000;
 const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
-}
 
 function medianGapDays(points: readonly { date: Date }[]): number {
   const gaps = points.slice(1).map((point, index) => (point.date.getTime() - points[index]!.date.getTime()) / DAY_MS);

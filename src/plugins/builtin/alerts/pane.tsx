@@ -3,29 +3,19 @@ import { METRIC_ALERTS_KEY, RELATIVE_ALERTS_KEY, closeBasis, metricReadingText }
 import { metricAvailabilityError } from "./metric-data";
 import { relativeAlertText } from "./metric-command";
 import { levelAlertStoreKey, readLevelAlertStores } from "./storage";
-import { Box, type ScrollBoxRenderable } from "../../../ui";
-import { Button, DetailScrollBody, KeyValueRow, Notice, PaneStatusBody, PaneFooterScope, QueryBar, usePaneTabs } from "../../../components";
+import { Box, type ScrollBoxRenderable, TextAttributes } from "../../../ui";
+import { Button, DetailScrollBody, KeyValueRow, Notice, PaneStatusBody, PaneFooterScope, QueryBar, usePaneTabs, confirmDialog, DataTableStackView, usePaneFooter, type DataTableCell, type DataTableColumn, type DataTableKeyEvent } from "../../../components";
 import { alertSessionLabel } from "./session";
-import { usePluginPaneState, usePluginState } from "../../runtime";
+import { usePluginPaneState, usePluginState, usePluginAppActions, usePluginConfigState } from "../../runtime";
 import { EventAlertsPane } from "./events-pane";
 import { AlertStarterButtons } from "./starter-buttons";
 import { AlertHistoryPane } from "./history-pane";
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import {
-  confirmDialog,
-  DataTableStackView,
-  usePaneFooter,
-  type DataTableCell,
-  type DataTableColumn,
-  type DataTableKeyEvent,
-} from "../../../components";
 import { TextFieldDialog } from "../../../components/pane-settings-dialog/field-dialogs";
 import { colors } from "../../../theme/colors";
 import { isPlainKey } from "../../../utils/keyboard";
-import { TextAttributes } from "../../../ui";
 import { useDialog, type AlertContext } from "../../../ui/dialog";
 import type { PaneProps } from "../../../types/plugin";
-import { usePluginAppActions, usePluginConfigState } from "../../runtime";
 import { useTickerColumn } from "../shared/column-fit";
 import {
   deserializeAlerts,
@@ -36,7 +26,7 @@ import {
   serializeAlerts,
 } from "./alert-engine";
 import { parseAlertEdit } from "./command";
-import { levelInQuoteUnit } from "./quotes";
+import { levelInQuoteUnit, moveQuoteFields, quoteAlertFields } from "./quotes";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { MOVE_CHECKS_KEY, readMoveChecks, withMoveChecks } from "./move-checks";
 import { ALERT_TABS, ALERTS_KEY } from "./constants";
@@ -62,7 +52,6 @@ import type { AlertRule } from "./types";
 import { useQuoteEntries } from "../../../market-data/hooks";
 import { buildQuoteKey, resolveEntryData } from "../../../market-data/selectors";
 import { alertInstrument, streamedAlertQuote, syncAlertQuoteStream } from "./live";
-import { moveQuoteFields, quoteAlertFields } from "./quotes";
 import { getAlertFocus, subscribeAlertFocus, useAlertRowSelection } from "./focus";
 import { levelRuleNextLevel } from "./next-level";
 import { openPluginCommandForm } from "../../../ui/context-menu";

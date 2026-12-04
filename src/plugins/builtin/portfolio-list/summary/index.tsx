@@ -1,5 +1,4 @@
-import { Box, Text } from "../../../../ui";
-import { TextAttributes } from "../../../../ui";
+import { Box, Text, TextAttributes } from "../../../../ui";
 import { colors, priceColor, shownPriceColor } from "../../../../theme/colors";
 import type { AppState } from "../../../../state/app/context";
 import { savedCopyFooterSegment, type PaneFooterSegment } from "../../../../components/layout/pane/footer/model";

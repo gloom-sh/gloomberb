@@ -1,10 +1,9 @@
 import { formatDay } from "../../../../utils/day-format";
 import { statementTradingBasisNote } from "../../../../market-data/statement-split-basis";
 import { regularSessionValuationStamp, valuationColumnsPriceNote, valuationPriceFooter } from "../../../../market-data/quotes/regular-session-valuation";
-import { Box, Text, useRendererHost, useUiCapabilities } from "../../../../ui";
+import { Box, Text, useRendererHost, useUiCapabilities, TextAttributes, type ScrollBoxRenderable } from "../../../../ui";
 import { useOptionalDialog } from "../../../../ui/dialog";
 import { choiceDialog } from "../../../../components/ui";
-import { TextAttributes, type ScrollBoxRenderable } from "../../../../ui";
 import { useShortcut } from "../../../../react/input";
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
 import { usePaneStateValue, usePaneTicker } from "../../../../state/app/context";

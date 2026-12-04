@@ -1,7 +1,6 @@
-import { Box, Text, type ScrollBoxRenderable } from "../../../ui";
+import { Box, Text, type ScrollBoxRenderable, TextAttributes } from "../../../ui";
 import { useState, useEffect, useCallback, useMemo, useRef, type RefObject } from "react";
 import { useShortcut } from "../../../react/input";
-import { TextAttributes } from "../../../ui";
 import type { AppNotificationRequest, GloomPlugin, PaneProps } from "../../../types/plugin";
 import {
   DataTableStackView,

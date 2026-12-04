@@ -1,12 +1,12 @@
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { isAccessDenied } from "../../../api-client/errors";
-import { SignInWall } from "../../cloud-ui";
-import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
+import { SignInWall, proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { useCallback, useMemo } from "react";
 import { PaneStatusBody, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs } from "../../../components";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
+import { useAsyncResource, useAutoRefresh, usePluginAppActions, usePluginPaneState } from "../../../public/react";
+import { useSeededPaneState } from "../shared/pane-resource";
 import { usePaneInstance } from "../../../state/app/context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
@@ -28,8 +28,7 @@ function GpuView({ width, height, focused, accessReady }: PaneProps & { accessRe
   const session = useResearchCloudSession();
   const upgrade = useCloudUpgradeAction("gpu");
   const params = usePaneInstance()?.params;
-  const [openingTab] = usePaneSettingValue<string>("tab", "board");
-  const [storedTab, setTab] = usePluginPaneState<string>("tab", openingTab);
+  const [storedTab, setTab] = useSeededPaneState<string>("tab", "tab", "board");
   const tab = gpuTab(storedTab);
   const [model, setModel] = usePluginPaneState<string>("model", params?.gpuModel ?? "");
   const [selectedId, setSelectedId] = usePluginPaneState<string>("series", "");

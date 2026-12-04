@@ -1,6 +1,5 @@
 import { useKeybindings } from "../../../app/keybindings";
-import { Box, Text, useUiCapabilities, type InputRenderable } from "../../../ui";
-import { TextAttributes } from "../../../ui";
+import { Box, Text, useUiCapabilities, type InputRenderable, TextAttributes } from "../../../ui";
 import { useShortcut, useViewport } from "../../../react/input";
 import { type AlertContext, useDialog, useDialogKeyboard } from "../../../ui/dialog";
 import {

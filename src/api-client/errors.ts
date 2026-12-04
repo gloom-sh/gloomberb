@@ -220,3 +220,16 @@ export function isHardSessionInvalidMessage(message: string): boolean {
     pattern.test(normalized),
   );
 }
+
+/** Resolves to `null` on a 404 `ApiRequestError`; rethrows all other errors. */
+export async function nullOnNotFound<T>(
+  request: Promise<T>,
+  mapError?: (error: unknown) => unknown,
+): Promise<T | null> {
+  try {
+    return await request;
+  } catch (error) {
+    if (error instanceof ApiRequestError && error.status === 404) return null;
+    throw mapError ? mapError(error) : error;
+  }
+}

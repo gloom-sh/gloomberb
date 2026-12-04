@@ -4,16 +4,15 @@ import { isAccessDenied } from "../../../api-client/errors";
 import type { CreditDocumentsPayload, CreditHeadroom, CreditInstrument, CreditScreenPayload, CreditScreenRow } from "../../../api-client/credit-documents";
 import { ChartTableHeader, DataTableView, EmptyState, Notice, PageStackView, QueryBar, useChartTableSelection, usePaneFooter, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, type DataTableCell, type DataTableColumn, type PaneHint } from "../../../components";
 import { formatCompactAxis } from "../../../components/chart-table";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
+import { usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
+import { usePaneResource, useSeededPaneState } from "../shared/pane-resource";
+import { sortRowsBy } from "../../../utils/sort-values";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, Text, useUiCapabilities } from "../../../ui";
-import { SignInWall } from "../../cloud-ui";
-import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
+import { SignInWall, proUpgradeHints, useCloudUpgradeAction, Blurred, LockedOverlay, UpgradeLabel } from "../../cloud-ui";
 import { useOpenDescription } from "../shared/open-description";
-import { Blurred, LockedOverlay, UpgradeLabel } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { cachedCredit, creditIssuerSymbol, CREDIT_UNAVAILABLE, fetchCreditScreen, loadCredit, validateCreditDocuments } from "./client";
 import { CreditInstrumentDetail } from "./detail";
@@ -39,17 +38,12 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   const { createPaneFromTemplate } = usePluginAppActions();
   const openDescription = useOpenDescription();
   const openUpgrade = useCloudUpgradeAction("crdoc");
-  const [openingTab] = usePaneSettingValue("tab", "capital");
-  const [savedTab, setTab] = usePluginPaneState<string>("credit:tab", openingTab);
+  const [savedTab, setTab] = useSeededPaneState<string>("tab", "credit:tab", "capital");
   const tab = creditTab(savedTab);
-  const [openingInstrument] = usePaneSettingValue<string | null>("instrument", null);
-  const [openId, setOpen] = usePluginPaneState<string | null>("credit:instrument", openingInstrument);
-  const [openingView] = usePaneSettingValue("view", "terms");
-  const [view, setView] = usePluginPaneState<string>("credit:view", openingView);
-  const [headroomSetting] = usePaneSettingValue("headroom", 20);
-  const [headroom, setHeadroom] = usePluginPaneState<number>("credit:headroom", headroomSetting);
-  const [monthsSetting] = usePaneSettingValue("months", 12);
-  const [months, setMonths] = usePluginPaneState<number>("credit:months", monthsSetting);
+  const [openId, setOpen] = useSeededPaneState<string | null>("instrument", "credit:instrument", null);
+  const [view, setView] = useSeededPaneState<string>("view", "credit:view", "terms");
+  const [headroom, setHeadroom] = useSeededPaneState<number>("headroom", "credit:headroom", 20);
+  const [months, setMonths] = useSeededPaneState<number>("months", "credit:months", 12);
   const [currency, setCurrency] = usePluginPaneState<string>("credit:currency", "");
   const [sort, setSort] = usePluginPaneState<{column: string | null; direction: "asc" | "desc"}>(`credit:sort:${tab}`, {column: tab === "maturities" ? "year" : null, direction: "asc"});
   const [selectedId, setSelected] = usePluginPaneState<string | null>(`credit:selected:${tab}`, null);
@@ -58,10 +52,15 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   const [instrumentSnapshot] = usePaneSettingValue<CreditInstrument | null>("creditInstrumentSnapshot", null);
   const snapshot = useMemo(() => { try { return snapshotSetting ? validateCreditDocuments(snapshotSetting, symbol ? creditIssuerSymbol(symbol) : undefined) : null; } catch (error) { return logFailure("credit-documents.pane", "Validate credit documents snapshot failed", null)(error); } }, [snapshotSetting, symbol]);
   const loader = useCallback((force: boolean) => snapshot ? Promise.resolve({ payload: snapshot, stale: false, refreshError: null }) : loadCredit(symbol!, accessKey, force), [symbol, accessKey, snapshot]);
-  const resource = useAsyncResource(symbol ? loader : null, { initialData: () => symbol ? cachedCredit(symbol, accessKey) : null, clearOnError: isAccessDenied });
-  const data = resource.data?.payload ?? null;
   const screenLoader = useCallback(() => screenSnapshot ? Promise.resolve(screenSnapshot) : fetchCreditScreen({ headroomBelow: headroom, springingWithinMonths: months, limit: 100 }), [screenSnapshot, headroom, months, accessKey]);
-  const screen = useAsyncResource(tab === "screen" ? screenLoader : null, { clearOnError: isAccessDenied });
+  const screen = usePaneResource(tab === "screen" ? screenLoader : null, { focused, clearOnError: isAccessDenied, refreshKey: false });
+  const resource = usePaneResource(symbol ? loader : null, {
+    focused,
+    initialData: () => symbol ? cachedCredit(symbol, accessKey) : null,
+    clearOnError: isAccessDenied,
+    refreshKey: { onReload: () => { resource.reload(); if (tab === "screen") screen.reload(); } },
+  });
+  const data = resource.data?.payload ?? null;
   const screenData = screen.data;
   const currencies = data ? creditCurrencies(data) : [];
   const selectedCurrency = currencies.includes(currency) ? currency : currencies[0] ?? "";
@@ -79,21 +78,18 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
     const shares = preview ? new Map() : maturityShares(maturityRows);
     return maturityRows.flatMap((row) => row.instruments.map((instrument) => { const id = `${row.year}:${instrument.id}`, share = shares.get(id); return { id, instrumentId: instrument.id, year: row.year, numbers: {year:row.year,principal:instrument.principal,share:share?.share ?? null,cumulative:share?.cumulative ?? null}, values: { year: String(row.year), principal: creditFigure(instrument.principal), share: creditPercent(share?.share), cumulative: creditPercent(share?.cumulative), instruments: instrument.name } }; }));
   }, [data, screenData, tab, maturityRows, preview]);
-  const rows = useMemo(() => !sort.column ? unsortedRows : [...unsortedRows].sort((a,b) => {
-    const column=sort.column!;
-    const left=a.numbers && column in a.numbers ? a.numbers[column] : a.values[column]?.toLowerCase();
-    const right=b.numbers && column in b.numbers ? b.numbers[column] : b.values[column]?.toLowerCase();
-    return left == null || right == null ? left == right ? a.id.localeCompare(b.id) : left == null ? 1 : -1
-      : left === right ? a.id.localeCompare(b.id) : (left < right ? -1 : 1)*(sort.direction === "asc" ? 1 : -1);
-  }),[unsortedRows,sort]);
+  const rows = useMemo(() => {
+    if (!sort.column) return unsortedRows;
+    const column = sort.column;
+    return sortRowsBy(unsortedRows, sort.direction, (row) => (row.numbers && column in row.numbers ? row.numbers[column] : row.values[column]?.toLowerCase()));
+  }, [unsortedRows, sort]);
   const selected = rows.find((row) => row.id === selectedId) ?? rows[0] ?? null;
   // The status says Uncomputable; the selected row says why, on the row, as the detail does.
   const selectedCovenant = tab === "covenants" ? selected?.covenant : undefined;
   const whyNoHeadroom = selectedCovenant ? covenantReason(selectedCovenant, data?.instruments.find((row) => row.id === selectedCovenant.instrumentId)?.facts ?? []) : null;
   const screenOpen = rows.find((row) => row.id === openId)?.screen;
   const openInstrument = data?.instruments.find((row) => row.id === openId) ?? (screenOpen ? { id: screenOpen.instrumentId, key: screenOpen.instrumentId, name: screenOpen.instrumentName, currency: screenOpen.currency, facilityType: null, principal: null, commitment: null, drawn: null, maturity: null, facts: screenOpen.evidence } : null);
-  const [initialFact] = usePaneSettingValue<string | null>("fact", null);
-  const [openFactId, setOpenFact] = usePluginPaneState<string | null>(`credit:fact:open:${openInstrument?.id ?? "none"}`, initialFact);
+  const [openFactId, setOpenFact] = useSeededPaneState<string | null>("fact", `credit:fact:open:${openInstrument?.id ?? "none"}`, null);
   const activeSymbol = screenOpen?.symbol ?? symbol;
   // An issuer with nothing in any section says why once, in each tab, instead of a different empty line per tab.
   const emptyCause = data ? creditEmptyCause(data) : null;
@@ -104,9 +100,6 @@ function CreditView({ symbol, width, height, focused, accessKey, needsVerificati
   const { strip, rows: tabRows } = usePaneTabs({ tabs: [...CREDIT_TABS], activeValue: tab, onSelect: (value) => { setTab(value); setOpen(null); }, focused: focused && !openInstrument, dense: true });
   const bodyHeight = Math.max(3, height - tabRows);
   const link = useChartTableSelection({ rows: rows.filter((row) => row.year !== undefined), getId: rowId, getDate: (row) => new Date(Date.UTC(row.year!, 0, 1)), selectedId: selected?.id ?? null, onSelect: setSelected, focused: focused && !openInstrument, enabled: tab === "maturities" });
-  useAutoRefresh(resource.updatedAt, resource.load);
-  useAutoRefresh(screen.updatedAt, screen.load);
-  usePaneRefreshKey(() => { resource.reload(); if (tab === "screen") screen.reload(); }, { focused });
   const currentError = tab === "screen" ? screen.error : resource.error;
   const available = tab === "screen" ? !!screenData : !!data;
   const loading = tab === "screen" ? screen.loading : resource.loading;

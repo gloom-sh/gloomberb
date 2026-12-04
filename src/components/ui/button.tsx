@@ -1,5 +1,4 @@
-import { Box, Span, Text, useUiHost } from "../../ui";
-import { TextAttributes } from "../../ui";
+import { Box, Span, Text, useUiHost, TextAttributes } from "../../ui";
 import { Children, cloneElement, isValidElement, type ComponentType, type ReactNode } from "react";
 import type { ThemeColors } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";

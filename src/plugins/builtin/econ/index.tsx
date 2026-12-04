@@ -1,6 +1,5 @@
-import { Box, useShortcutLabel, useUiCapabilities } from "../../../ui";
+import { Box, useShortcutLabel, useUiCapabilities, TextAttributes, type ScrollBoxRenderable } from "../../../ui";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { TextAttributes, type ScrollBoxRenderable } from "../../../ui";
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import {
   Button,

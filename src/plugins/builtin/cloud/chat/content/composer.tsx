@@ -1,13 +1,12 @@
 import type { ReactNode } from "react";
 import { Box, Text, TextAttributes, type TextareaRenderable } from "../../../../../ui";
-import { getMessageComposerBlockHeight, MessageComposer } from "../../../../../components/ui";
+import { getMessageComposerBlockHeight, MessageComposer, Button, ListView } from "../../../../../components/ui";
 import { colors } from "../../../../../theme/colors";
 import { t } from "../../../../../i18n";
 import { ClippedText } from "../../../../../components/ui/display";
 import { NATIVE_CLIP_STYLE } from "../../../../../components/ui/clip-style";
 import type { ChatMessage } from "../../../../../api-client";
 import { InlineAuthActions } from "../../../../cloud-ui";
-import { Button, ListView } from "../../../../../components/ui";
 import { COMPOSER_ACTION_WIDTH } from "../layout";
 import { isManagedBot } from "../ghost-user";
 import { ChatBotIcon } from "../message/person-icons";

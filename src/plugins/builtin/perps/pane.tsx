@@ -8,18 +8,16 @@ import { buildSectionedRows, ChartTableHeader, DataTableView, EmptyState, KeyVal
   type StatItem } from "../../../components";
 import { openFormModal } from "../../../components/form-modal";
 import { tf } from "../../../i18n";
-import { usePaneResource } from "../shared/pane-resource";
+import { usePaneResource, useSeededPaneState } from "../shared/pane-resource";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { usePaneSettingValue, usePaneTitle, usePluginAppActions, usePluginPaneState } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, useRendererHost, useUiCapabilities } from "../../../ui";
 import { getSharedRegistry } from "../../registry/shared";
-import { SignInWall } from "../../cloud-ui";
-import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
+import { SignInWall, proUpgradeHints, useCloudUpgradeAction, UpgradeLabel } from "../../cloud-ui";
 import { useCommandValue } from "../shared/command-tab";
 import { useOpenDescription } from "../shared/open-description";
-import { UpgradeLabel } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { boardSearchText, cachedPerpSelection, cachedPerpsBoard, cachedPerpsCompare, cachedPerpsRankings, loadPerpSelection, loadPerpsBoard, loadPerpsCompare,
   loadPerpsHistoryForRange, loadPerpsRankings } from "./client";
@@ -248,12 +246,9 @@ function Board({ accessKey, width, height, focused, onPick, onOpen }: ListTabPro
   const colors = useThemeColors();
   const upgrade = useCloudUpgradeAction("perp");
   const session = useResearchCloudSession();
-  const [openingAsset] = usePaneSettingValue("assetClass", "all");
-  const [asset, setAsset] = usePluginPaneState<string>("perps:asset", openingAsset);
-  const [openingVenue] = usePaneSettingValue("venue", "all");
-  const [venue, setVenue] = usePluginPaneState<string>("perps:venue", openingVenue);
-  const [openingSort] = usePaneSettingValue("sort", "oi");
-  const [sort, setSort] = usePluginPaneState<string>("perps:sort", openingSort);
+  const [asset, setAsset] = useSeededPaneState<string>("assetClass", "perps:asset", "all");
+  const [venue, setVenue] = useSeededPaneState<string>("venue", "perps:venue", "all");
+  const [sort, setSort] = useSeededPaneState<string>("sort", "perps:sort", "oi");
   const [search, setSearch] = usePluginPaneState<string>("perps:board-search", "");
   const [selectedId, setSelected] = usePluginPaneState<string | null>("perps:board-selected", null);
   const querySearch = useQueryBarSearch();
@@ -312,8 +307,7 @@ function Rankings({ accessKey, width, height, focused, onPick, onOpen }: ListTab
   const session = useResearchCloudSession();
   const [selectedId, setSelected] = usePluginPaneState<string | null>("perps:rank-selected", null);
   // The board's asset class: a class picked on either tab ranks and lists the same markets.
-  const [openingAsset] = usePaneSettingValue("assetClass", "all");
-  const [asset, setAsset] = usePluginPaneState<string>("perps:asset", openingAsset);
+  const [asset, setAsset] = useSeededPaneState<string>("assetClass", "perps:asset", "all");
   const loader = useCallback((force: boolean) => loadPerpsRankings(accessKey, force, asset), [accessKey, asset]);
   const resource = usePaneResource(loader, { focused, initialData: () => cachedPerpsRankings(accessKey, asset), clearOnError: isAccessDenied, keepPreviousData: session.displayScope, autoRefresh: { intervalMs: 60_000 } });
   const data = resource.data?.payload;

@@ -14,11 +14,13 @@ const traceToStderr = typeof process !== "undefined"
   && !!process.env?.GLOOMBERB_PERF_TRACE
   && typeof process.stderr?.write === "function";
 
-function now(): number {
+export function monotonicNow(): number {
   return typeof performance !== "undefined" && typeof performance.now === "function"
     ? performance.now()
     : Date.now();
 }
+
+const now = monotonicNow;
 
 // Scalars rather than an object: every measured section writes them, and
 // only the stall monitor ever reads them. The metadata is the caller's own

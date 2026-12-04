@@ -1,8 +1,7 @@
 import { getDefaultKeybindings, matchesNavigationKey, type ResolvedKeybindings } from "../../app/keybindings";
 import { useThemeColors } from "../../theme/theme-context";
-import { Box, ScrollBox, Text, useUiHost } from "../../ui";
+import { Box, ScrollBox, Text, useUiHost, TextAttributes, type ScrollBoxRenderable } from "../../ui";
 import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
-import { TextAttributes, type ScrollBoxRenderable } from "../../ui";
 import { hoverBg, inactiveSelectedText } from "../../theme/colors";
 import { useSelectionFill } from "./selection-fill";
 import { t } from "../../i18n";

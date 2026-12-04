@@ -1,7 +1,5 @@
-import { Textarea, useSyntaxStyleFactory } from "../ui";
-import { type SyntaxStyleLike } from "../ui";
+import { Textarea, useSyntaxStyleFactory, type SyntaxStyleLike, type Highlight, type TextareaRenderable } from "../ui";
 import { useRef, useEffect, useCallback } from "react";
-import { type Highlight, type TextareaRenderable } from "../ui";
 import { colors, placeholderText } from "../theme/colors";
 
 interface LinePattern {

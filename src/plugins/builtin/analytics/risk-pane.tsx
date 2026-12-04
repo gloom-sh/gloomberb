@@ -83,12 +83,11 @@ import {
 } from "./portfolio-selection";
 import { startBrokerAdd } from "../broker-manager/add-request";
 import { CorrelationMatrixGrid, correlationMatrixFits, useCorrelationMatrixNavigation } from "../correlation/matrix/grid";
-import { usePluginTickerActions } from "../../runtime";
+import { usePluginTickerActions, useAssetData } from "../../runtime";
 import { TICKER_RESEARCH_PANE_ID } from "../../../types/config";
 import { formatTickerListInput } from "../../../tickers/list";
 import { getTableWidth } from "../../../components/ui/table-layout";
 import { apiClient } from "../../../api-client";
-import { useAssetData } from "../../runtime";
 import { portfolioSectorReport } from "./risk-sectors";
 import type { HeadlessPaneRow } from "../../../types/headless";
 

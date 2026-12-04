@@ -1,5 +1,5 @@
 import { logFailure } from "../../utils/log-failure";
-import { isNoSourceAnswer } from "../../sources/provider-errors";
+import { isNoSourceAnswer, isPriceHistoryLocked } from "../../sources/provider-errors";
 import { fetchTape } from "../../plugins/builtin/time-sales/client";
 import { captureScannerEvent, SCANNER_PANE_KINDS, usScannerSessionClosed, type ScannerCapture } from "../../plugins/builtin/shared/scanner-capture";
 import { isOptionsUnavailableError } from "../../market-data/options-alternatives";
@@ -60,7 +60,6 @@ import {
 } from "./data";
 import { loadShotValuationFx, shotRatioTab } from "./financial-ratio-shot";
 import { stripDesktopShotCredentials } from "./screenshot-bridge";
-import { isPriceHistoryLocked } from "../../sources/provider-errors";
 
 const DEFAULT_SHOT_DEVICE_SCALE_FACTOR = 2;
 

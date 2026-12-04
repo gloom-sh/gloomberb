@@ -15,9 +15,9 @@ import {
   type DataTableColumn,
   type PaneFooterSegment,
 } from "../../../components";
-import { usePaneResource } from "../shared/pane-resource";
+import { usePaneResource, useSeededPaneState } from "../shared/pane-resource";
 import { savedCopyFooterSegment } from "../../../components/layout/pane/footer";
-import { usePaneSettingValue, usePluginPaneState } from "../../../public/react";
+import { usePluginPaneState } from "../../../public/react";
 import { usePaneInstance } from "../../../state/app/context";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { useThemeColors } from "../../../theme/theme-context";
@@ -129,8 +129,7 @@ function DoeBoard({ payload, tab, initialSeries, width, height, focused }: {
 
 export function DoePane({ width, height, focused }: PaneProps) {
   // The template, `--tab` and the settings menu choose the first tab; the strip moves it after.
-  const [openingTab] = usePaneSettingValue<string>("tab", "crude");
-  const [storedTab, setTab] = usePluginPaneState<string>("tab", openingTab);
+  const [storedTab, setTab] = useSeededPaneState<string>("tab", "tab", "crude");
   const tab = doeTab(storedTab);
   const params = usePaneInstance()?.params;
   const initialSeries = params?.series ?? null;

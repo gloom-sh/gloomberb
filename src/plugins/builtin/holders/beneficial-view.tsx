@@ -11,9 +11,8 @@ import {
   type DataTableCell,
   type DataTableKeyEvent,
 } from "../../../components";
-import { useCompanyDataFooter } from "../../../components/layout/pane/status-footer";
+import { useCompanyDataFooter, STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import { handleRefreshKey, loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
-import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";
 import type { IssuerListingParams } from "../../../api-client/paths";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useAutoRefresh } from "../../../react/auto-refresh";

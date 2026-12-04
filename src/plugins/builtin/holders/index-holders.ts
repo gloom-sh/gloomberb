@@ -2,6 +2,7 @@ import { apiClient } from "../../../api-client";
 import type { HolderData, HolderPercentBasis, HolderRecord, ShareBasis } from "../../../types/financials";
 import type { TickerHoldings } from "../thirteenf/signals";
 import { logFailure } from "../../../utils/log-failure";
+import { median } from "../../../utils/math";
 import { nonUsHolderCaveat } from "./report-header";
 
 /**
@@ -179,13 +180,6 @@ export function indexedHoldersPartialNote(list: IndexedHolderList | null | undef
 export interface IndexedHolderUnits {
   /** The price a position's shares are valued at. */
   price?: number;
-}
-
-function median(values: number[]): number | undefined {
-  if (values.length === 0) return undefined;
-  const sorted = [...values].sort((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
 /**

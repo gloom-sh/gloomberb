@@ -1,10 +1,7 @@
 import { MISSING_VALUE, formatCompact, formatCurrency } from "../../../utils/format";
 import { comparablePriceEarnings, forwardFiscalYear, notMeaningfulMultiples } from "../../../utils/price-earnings";
 import { marketCapBasisNote, viewMarketCapitalization, withheldMarketCap } from "../../../utils/market-capitalization";
-import {
-  enterpriseValueNotMeaningful, enterpriseValueReconciliationNote, enterpriseValueWithdrawn, fundamentalsCurrency,
-  financialEnterpriseValue, reportedEnterpriseToRevenue, reportedEnterpriseValue, withFinancialEnterpriseValue,
-} from "../../../utils/fundamentals";
+import { enterpriseValueNotMeaningful, enterpriseValueReconciliationNote, enterpriseValueWithdrawn, fundamentalsCurrency, financialEnterpriseValue, reportedEnterpriseToRevenue, reportedEnterpriseValue, withFinancialEnterpriseValue, trailingEpsFiscalYear } from "../../../utils/fundamentals";
 import { filedTrailingFreeCashFlow } from "../../../time-series/filed-trailing-free-cash-flow";
 import { extendedPrintTime, getExtendedSessionDisplay, getQuoteSessionFields, quoteHeadlineTime } from "../../../market-data/market/status";
 import { atRegularSessionPrice, movePriceDerivedFigures, regularSessionValuationPrice } from "../../../market-data/quotes/regular-session-valuation";
@@ -13,7 +10,6 @@ import { latestFinancialPeriod, latestReportedPeriod } from "../../../utils/late
 import { areNearbyFinancialPeriodEnds, halfYearGrowthPeriod, quarterRows } from "../../../utils/financial-statements";
 import { servedRatesNotMeaningful } from "../../../utils/served-rates";
 import { isNotMeaningful, rateValue, revenueMargin } from "../../../utils/growth";
-import { trailingEpsFiscalYear } from "../../../utils/fundamentals";
 import { enterpriseValueBridgeBasis, listingEnterpriseValue } from "../../../market-data/quotes/listing-enterprise-value";
 import type { Quote, TickerFinancials } from "../../../types/financials";
 

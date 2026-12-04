@@ -9,15 +9,14 @@ import { buildSectionedRows, DataTableView, EmptyState, EMPTY_TABLE_CELL, PageSt
   type DataTableCell, type PageLoader, type PageRequest, type PaneHint, type SectionedRow } from "../../../components";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
+import { useSeededPaneState } from "../shared/pane-resource";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, Text, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { withCountryFlag } from "../../../components/ui/country-flag";
-import { SignInWall } from "../../cloud-ui";
-import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
+import { SignInWall, proUpgradeHints, useCloudUpgradeAction, lockedTableCell, lockedTableOverlay } from "../../cloud-ui";
 import { useTickerJumpHints } from "../shared/open-description";
-import { lockedTableCell, lockedTableOverlay } from "../../cloud-ui";
 import { listingCell, toneColor } from "../shared/research-cells";
 import { logFailure } from "../../../utils/log-failure";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
@@ -57,13 +56,11 @@ export function CatalystView({ width, height, focused, symbol, litigation = fals
   const { createPaneFromTemplate, openPluginCommandWorkflow } = usePluginAppActions();
   const jumpHints = useTickerJumpHints();
   const openUpgrade = useCloudUpgradeAction("catl");
-  const [initialTab] = usePaneSettingValue("tab", "calendar");
-  const [savedTab, setTab] = usePluginPaneState("catalyst:tab", initialTab);
+  const [savedTab, setTab] = useSeededPaneState("tab", "catalyst:tab", "calendar");
   const tab = catalystTab(savedTab);
   // The calendar is one kind of event at a time; litigation is its own list.
   const kinds = !litigation;
-  const [initialKind] = usePaneSettingValue<string>("kind", "");
-  const [chosenKind, setKind] = usePluginPaneState<string>("catalyst:kind", initialKind);
+  const [chosenKind, setKind] = useSeededPaneState<string>("kind", "catalyst:kind", "");
   const [initialFilters] = usePaneSettingValue<Record<string, unknown>>("filters", EMPTY_FILTERS);
   const defaultFilters = useMemo(() => ({ ...catalystQuery(instance?.settings ?? {}), ...initialFilters }), [instance?.settings, initialFilters]);
   const [filters, setFilters] = usePluginPaneState<Record<string, unknown>>("catalyst:filters", defaultFilters);

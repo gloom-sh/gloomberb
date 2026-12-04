@@ -10,9 +10,9 @@ import {
   type PaneHint,
 } from "../../../components";
 import { usePaneStatusFooter } from "../../../components/layout/pane/status-footer";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import type { IpoDeal } from "../../../api-client/ipo";
-import { useAsyncResource, useAutoRefresh, usePluginPaneState } from "../../../public/react";
+import { usePluginPaneState } from "../../../public/react";
+import { usePaneResource } from "../shared/pane-resource";
 import { priceColor, type ThemeColors } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import { TICKER_RESEARCH_PANE_ID } from "../../../types/config";
@@ -97,7 +97,8 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
   const colors = useThemeColors();
   const { pinTicker } = usePluginTickerActions();
   const loader = useCallback((force: boolean) => loadIpoCalendar(force), []);
-  const resource = useAsyncResource(loader, { initialData: getCachedIpoCalendar });
+  const { active: searching, focus: focusSearch, blur: blurSearch, searchProps } = useQueryBarSearch();
+  const resource = usePaneResource(loader, { focused, initialData: getCachedIpoCalendar, refreshKey: { enabled: !searching } });
   const payload = resource.data?.payload ?? null;
   const deals = payload?.deals ?? NO_DEALS;
   const [storedTab, setTab] = usePluginPaneState<IpoTab>("region", "all");
@@ -109,10 +110,6 @@ export function IpoCalendarPane({ focused, width, height }: PaneProps) {
   const [sort, setSort] = useState<IpoSortPreference>(DEFAULT_IPO_SORT);
   // `IPO japan` opens on that search, as `fn IPO japan` reads it.
   const [query, setQuery] = useCommandValue(IPO_CALENDAR_PANE_ID, "query", (params) => params.search ?? null, "");
-  const { active: searching, focus: focusSearch, blur: blurSearch, searchProps } = useQueryBarSearch();
-
-  useAutoRefresh(resource.updatedAt, resource.load);
-  usePaneRefreshKey(() => resource.reload(), { focused, enabled: !searching });
 
   // One clock per board, so a deal's status, its place and a search for it agree.
   const now = useMemo(() => new Date(), [deals, resource.updatedAt]);

@@ -8,14 +8,7 @@ import type { TickerRecord } from "../types/ticker";
 import type { AppTickerRepositoryPort } from "../core/app-service-ports";
 import { connectionHealth, GLOOM_CLOUD_HTTP_CONNECTION_ID } from "../core/connection-health";
 import { mapWithConcurrency } from "../utils/concurrency";
-import {
-  AmbiguousContractError,
-  AmbiguousTickerError,
-  listingExchange,
-  resolveTickerSearch,
-  upsertTickerFromSearchResult,
-  type ResolvedTickerSearch,
-} from "../tickers/search";
+import { AmbiguousContractError, AmbiguousTickerError, listingExchange, resolveTickerSearch, upsertTickerFromSearchResult, type ResolvedTickerSearch, providerSearchQueries } from "../tickers/search";
 import { getSearchResultSymbol, isLowQualityTickerName } from "../tickers/search/result";
 import { sameCompanyName } from "../tickers/company-name";
 import { canonicalExchange, isUsListingExchange, parsePublicTickerKey } from "../utils/exchanges";
@@ -61,7 +54,6 @@ import {
   type TickerChangeLookup,
 } from "../tickers/ticker-changes";
 import { batchedListLookups, type ListLookupPlan } from "../tickers/batched-lookups";
-import { providerSearchQueries } from "../tickers/search";
 import { coinElsewhereNote, savedListingCoinNote } from "./commands/crypto-hints";
 import { NotASymbolError, notASymbolError } from "./symbol-cells";
 import { kindFromListingSyntax } from "../tickers/instrument-kind";

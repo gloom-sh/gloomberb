@@ -1,4 +1,4 @@
-import type { HeadlessPaneDefinition } from "../../../types/headless";
+import type { HeadlessPaneDefinition, HeadlessPaneContext } from "../../../types/headless";
 import type { TimeRange } from "../../../time-series/range";
 import { MISSING_VALUE, formatNumber, formatSignificant } from "../../../utils/format";
 import { logFailure } from "../../../utils/log-failure";
@@ -9,7 +9,6 @@ import { geoSeriesToken, loadGeoCorrelationHistory } from "./geo";
 import { buildRelationshipAnalysis, DEFAULT_RELATIONSHIP_SECOND_SYMBOL } from "./relationship/model";
 import { paneSchemas } from "./headless-schema";
 import { CORRELATION_PRICE_RETURN_NOTE, CORRELATION_RETURN_BASIS, GEO_CORRELATION_CHANGE_BASIS, contradictoryBarsNote, correlationBarFreshness, loadCorrelationHistory, thinCorrelationNote } from "./history";
-import type { HeadlessPaneContext } from "../../../types/headless";
 import { newestReportTime } from "../../../utils/utc-time";
 import { DAILY_CLOSES } from "../shared/report-freshness";
 

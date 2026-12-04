@@ -1,8 +1,7 @@
 import { Button, Popover } from "../../../../../components/ui";
 import { ClippedText } from "../../../../../components/ui/display";
 import { NATIVE_CLIP_STYLE } from "../../../../../components/ui/clip-style";
-import { Box, Text, useUiCapabilities } from "../../../../../ui";
-import { TextAttributes } from "../../../../../ui";
+import { Box, Text, useUiCapabilities, TextAttributes } from "../../../../../ui";
 import { colors } from "../../../../../theme/colors";
 import type { ChatUserSummary, PublicPortfolioAnalytics } from "../../../../../api-client";
 import { displayWidth, formatNumber, truncateToDisplayWidth } from "../../../../../utils/format";

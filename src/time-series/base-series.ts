@@ -19,12 +19,11 @@ import {
   valuationCurrencyWarning,
   valuationPriceIssues,
 } from "./fundamentals";
-import { extractSecuritySeries } from "./market";
+import { extractSecuritySeries, marketSeriesFrequency } from "./market";
 import type { ValuationCurrencyContext } from "./valuation-currency";
 import { activeStudyInputSeriesIds } from "./studies/resolve";
 import { reportingCurrencySeries } from "./reporting-currency";
 import { chartBellPairOf, compareChartQuoteRecency } from "./live-quotes";
-import { marketSeriesFrequency } from "./market";
 import { canonicalExchange, resolveExchangeTimeZone } from "../utils/exchanges";
 import { futuresGenericCaption, futuresGenericListing, futuresListingPriceBasis } from "../utils/futures-generic";
 import { contractPriceUnit, currencyPairPriceUnit } from "./price-units";

@@ -71,14 +71,8 @@ export interface PortfolioSummaryTotals {
   allocationHoldings?: AllocationHolding[];
 }
 
-const CURRENCY_CODE = /^[A-Z]{3}$/;
-
-function currencyCode(value: string | undefined): string | null {
-  const code = value?.trim().toUpperCase() ?? "";
-  return CURRENCY_CODE.test(code) ? code : null;
-}
-
-export { resolvePortfolioTotalsCurrency } from "../../../../portfolio/totals-currency";
+import { currencyCode, resolvePortfolioTotalsCurrency } from "../../../../portfolio/totals-currency";
+export { resolvePortfolioTotalsCurrency };
 
 /** From here a book's totals read in whole units (1,588), as `portfolio show` prints market values; below it, to the minor unit (101.10). */
 const WHOLE_AMOUNT_FROM = 1_000;

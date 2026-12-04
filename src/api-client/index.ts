@@ -22,7 +22,7 @@ import { CloudASKGApi } from "./askg";
 import { CloudAuthApi } from "./auth";
 import { CloudChatApi } from "./chat";
 import { CloudDataApi } from "./data";
-import { ApiRequestError } from "./errors";
+import { ApiRequestError, nullOnNotFound } from "./errors";
 import { CloudApiRequestTransport, putWithRevision } from "./request";
 import { CloudApiSocket } from "./socket";
 import { CloudCollectionsApi } from "./collections";
@@ -978,12 +978,8 @@ class GloomApiClient {
 
   async #fetchLayoutById<T>(id: string, query: string, parse: (raw: unknown) => T | null, options?: { signal?: AbortSignal }): Promise<T | null> {
     if (!isMarketplaceLayoutId(id)) return null;
-    try {
-      return parse(await this.request<unknown>(`/layouts/${encodeURIComponent(id)}${query}`, { method: "GET", signal: options?.signal }));
-    } catch (error) {
-      if (error instanceof ApiRequestError && error.status === 404) return null;
-      throw error;
-    }
+    const raw = await nullOnNotFound(this.request<unknown>(`/layouts/${encodeURIComponent(id)}${query}`, { method: "GET", signal: options?.signal }));
+    return raw === null ? null : parse(raw);
   }
 
   getMarketplaceLayout(id: string, options?: { signal?: AbortSignal }): Promise<LayoutMarketplaceEntry | null> {

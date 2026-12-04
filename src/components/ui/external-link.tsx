@@ -1,11 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Box, Text } from "../../ui";
-import { TextAttributes } from "../../ui";
+import { Box, Text, TextAttributes, linkContextMenuItems, useContextMenu, useRendererHost, useUiCapabilities } from "../../ui";
 import { tf } from "../../i18n";
 import { hoverBg } from "../../theme/colors";
 import { useThemeColors } from "../../theme/theme-context";
 import { safeExternalUrl, systemOpenCommand } from "../../utils/external-url";
-import { linkContextMenuItems, useContextMenu, useRendererHost, useUiCapabilities } from "../../ui";
 import type { ContextMenuItem } from "../../types/context-menu";
 import { usePaneMenuItems } from "../layout/pane/footer/registration";
 import { logFailure } from "../../utils/log-failure";

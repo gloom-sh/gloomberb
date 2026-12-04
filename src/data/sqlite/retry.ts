@@ -1,4 +1,4 @@
-import { recordPerfSample } from "../../utils/perf-marks";
+import { monotonicNow as now, recordPerfSample } from "../../utils/perf-marks";
 
 const SQLITE_BUSY_RETRY_ATTEMPTS = 4;
 const SQLITE_BUSY_RETRY_INITIAL_DELAY_MS = 25;
@@ -16,12 +16,6 @@ export const SQLITE_BUSY_TIMEOUT_MS = 2000;
  * naming the statement that caused it rather than leaving a mystery pause.
  */
 const SQLITE_BLOCKING_REPORT_MS = 50;
-
-function now(): number {
-  return typeof performance !== "undefined" && typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
-}
 
 export interface SqliteBusyRetryOptions {
   attempts?: number;

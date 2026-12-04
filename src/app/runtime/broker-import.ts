@@ -4,6 +4,7 @@ import {
   restoreBrokerPortfoliosFromTickerPositions,
   syncBrokerInstance,
   syncBrokerInstances,
+  throwIfBrokerImportCancelled,
 } from "../../brokers/sync-broker-instance";
 import type { SyncBrokerInstanceResult } from "../../brokers/sync-broker-instance";
 import type { AppTickerRepositoryPort } from "../../core/app-service-ports";
@@ -31,12 +32,6 @@ interface BrokerImportOptions {
   signal?: AbortSignal;
   onCommitStart?: () => void;
   onCommitEnd?: () => void;
-}
-
-function throwIfBrokerImportCancelled(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw new Error("Broker import was cancelled.");
-  }
 }
 
 export function useBrokerImportRuntime({

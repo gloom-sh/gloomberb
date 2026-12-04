@@ -5,6 +5,7 @@ import type { CompositeAxisDomain } from "../../../components/chart/composite/ty
 import { scalarPoint, staticSeries } from "../../../components/chart/static/series";
 import type { ResolvedSeries } from "../../../time-series/types";
 import { formatCompact } from "../../../utils/format";
+import { median } from "../../../utils/math";
 import { sgxVolumeColumns } from "../short-volume/sgx";
 import { balanceColumns } from "./exchange-balances";
 import { formatSharesAxis } from "./model";
@@ -95,12 +96,6 @@ export function jpxDisclosedTotals(rows: readonly ExchangeReportRow[]): { day: s
     }
     return { day, percent: Number(total.toFixed(4)) };
   });
-}
-
-function median(values: readonly number[]): number {
-  const sorted = values.toSorted((left, right) => left - right);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
 /**

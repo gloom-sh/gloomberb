@@ -1,4 +1,4 @@
-import { lastPerfSample, recordPerfSample, takeHeldPerfSample, takePersonWaitMs, withoutLastStep } from "./perf-marks";
+import { lastPerfSample, monotonicNow, recordPerfSample, takeHeldPerfSample, takePersonWaitMs, withoutLastStep } from "./perf-marks";
 import { processActivityDelta, type ProcessActivityDelta, type ProcessActivityReading } from "./stall-process-activity";
 
 /** How often the monitor checks in. Short enough to date a stall precisely. */
@@ -152,11 +152,7 @@ export interface MainThreadStallMonitorOptions {
   clocks?: () => StallClockReading;
 }
 
-function defaultNow(): number {
-  return typeof performance !== "undefined" && typeof performance.now === "function"
-    ? performance.now()
-    : Date.now();
-}
+const defaultNow = monotonicNow;
 
 /**
  * Names the freezes. A timer that should fire every quarter second is a

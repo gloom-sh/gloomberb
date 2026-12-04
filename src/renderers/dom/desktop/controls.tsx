@@ -2,8 +2,7 @@
 import { matchesNavigationKey, useKeybindings } from "../../../app/keybindings";
 import { toKeyEventLike } from "../input-host";
 import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
-import { Box, Input, Text, Textarea, editableTextContextMenuItems, useRendererHost, useUiCapabilities } from "../../../ui";
-import { TextAttributes, type InputRenderable } from "../../../ui";
+import { Box, Input, Text, Textarea, editableTextContextMenuItems, useRendererHost, useUiCapabilities, TextAttributes, type InputRenderable } from "../../../ui";
 import { useShortcut } from "../../../react/input";
 import { blendHex, type ThemeColors } from "../../../theme/colors";
 import { contrastRatio } from "../../../theme/color-utils";

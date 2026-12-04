@@ -1,10 +1,5 @@
-import { KeyValueRow } from "../../../components";
+import { KeyValueRow, usePaneFooter, type DataTableCell, type QueryBarSelectFilter } from "../../../components";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  usePaneFooter,
-  type DataTableCell,
-  type QueryBarSelectFilter,
-} from "../../../components";
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
 import { savedCopyFooterInfo } from "../../../components/layout/pane/footer";
 import { STALE_SEGMENT } from "../../../components/layout/pane/status-footer";

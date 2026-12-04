@@ -32,6 +32,7 @@ import { formatCompactAxis } from "../../../components/chart-table";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { usePaneStatusFooter } from "../../../components/layout/pane/status-footer";
 import { useAsyncResource, usePaneSettingValue, usePluginPaneState, usePrunePluginPaneState } from "../../../public/react";
+import { useSeededPaneState } from "../shared/pane-resource";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useShortcut } from "../../../react/input";
 import { usePaneTickerIdentity } from "../../../state/hooks/pane-ticker";
@@ -236,8 +237,7 @@ function OptionsPositioningView({ width, height, focused, symbol }: PaneProps & 
   useEffect(() => {
     pruneState((key) => UNDERLYING_STATE_KEY.test(key) && !key.endsWith(`:${symbol}`));
   }, [pruneState, symbol]);
-  const [initialTab] = usePaneSettingValue("tab", "strikes");
-  const [savedTab, setTab] = usePluginPaneState<string>("opx:tab", initialTab);
+  const [savedTab, setTab] = useSeededPaneState<string>("tab", "opx:tab", "strikes");
   const [initialExpiry] = usePaneSettingValue("expiry", "");
   const [requestedExpiry, setRequestedExpiry] = usePluginPaneState<string | null>(own("opx:expiry"), initialExpiry || null);
   // An expiry the pane was opened with (shot --expiry) applies to gamma too.

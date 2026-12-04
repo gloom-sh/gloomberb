@@ -21,6 +21,7 @@ import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import type { CompositeAxisDomain } from "../../../components/chart/composite/types";
 import { useAsyncResource, useAutoRefresh, usePluginAppActions, usePluginPaneState } from "../../../public/react";
 import { useAppSelector, usePaneSettingValue, usePaneStateValue } from "../../../state/app/context";
+import { useSeededPaneState } from "../shared/pane-resource";
 import { colors } from "../../../theme/colors";
 import { usePinnedList } from "../../../components/use-pinned-moment";
 import type { ResolvedSeries } from "../../../time-series/types";
@@ -257,8 +258,7 @@ function FlowPane({ focused, width, height }: PaneProps) {
   const [symbolSetting] = usePaneSettingValue<string>("symbol", "");
   const symbol = flowScopeSymbol(symbolSetting);
   const tabItems = useMemo(() => flowTabs(symbol), [symbol]);
-  const [initialTab] = usePaneSettingValue<string>("tab", "prints");
-  const [savedTab, setTab] = usePluginPaneState<string>("flow:tab", initialTab);
+  const [savedTab, setTab] = useSeededPaneState<string>("tab", "flow:tab", "prints");
   const tab: FlowTab = tabItems.find((item) => item.value === savedTab)?.value ?? "prints";
   // Signed out or without Pro, every tab is the same wall.
   const { strip, rows: tabRows } = usePaneTabs(!feed.denied ? { tabs: tabItems, activeValue: tab, onSelect: setTab, focused, dense: true } : null);

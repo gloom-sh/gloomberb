@@ -10,8 +10,7 @@ import { resolveHeadlessIssuerListing } from "../shared/headless-market-data";
 import { companyQuery, fetchCompanyData, type CompanyDataset, type CompanyMode } from "./client";
 import { allGuidance, allObservations, companyCellDay, companyCellText, companyColumns, companyEmptyState, companyPreviewNote, guidanceIssueNote, KPI_COVERAGE_NOTE, kpiFreeLimitNote, QUIET_COLUMNS,
   type CompanyRow } from "./model";
-import type { KpiPeriod } from "../../../api-client/company-kpis";
-import type { KpiObservation } from "../../../api-client/company-kpis";
+import type { KpiPeriod, KpiObservation } from "../../../api-client/company-kpis";
 import { currentKpiSeries } from "./latest";
 
 /** What the server takes as a metric; anything else is not a metric id and is not sent. */

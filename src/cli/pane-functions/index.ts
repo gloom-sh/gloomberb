@@ -4,17 +4,7 @@ import type { CliCommandContext, GloomPlugin, HeadlessArgumentExpansion } from "
 import type { MarketContext } from "../types";
 import { withConfigData, withMarketData } from "../context";
 import { buildForFile, cliPlainEnabled, cliStyles, renderCliText, renderForFile, renderStats, type CliStatEntry } from "../../utils/cli-output";
-import {
-  correctCatalogQuery,
-  filterPaneCatalogEntries,
-  findFunctionCode,
-  nearFunctionCodes,
-  renderFunctionHelp,
-  renderPaneCatalogReport,
-  selectPaneCatalogMatches,
-  suggestPaneFunctions,
-  type PaneFunctionCatalog,
-} from "./catalog";
+import { correctCatalogQuery, filterPaneCatalogEntries, findFunctionCode, nearFunctionCodes, renderFunctionHelp, renderPaneCatalogReport, selectPaneCatalogMatches, suggestPaneFunctions, type PaneFunctionCatalog, buildPaneCatalogEntries, exampleListName, type PaneCatalogEntry } from "./catalog";
 import { createPaneCatalog } from "./discovery";
 import { getHeadlessPaneDefinition } from "./capabilities";
 import { catalogFredSeriesIds, findCatalogSeries, findSeriesFacts, type SeriesMatch } from "../series-search";
@@ -39,11 +29,6 @@ import { renderDesktopShot } from "./screenshot-render";
 import { shotLeftReadsBehind } from "../desktop-pane-shot";
 import { shotCutColumnsWarning, shotStatusIssues } from "./screenshot-assessment";
 import { PANE_SWEEP_EVIDENCE_PATH } from "./screenshot-types";
-import {
-  buildPaneCatalogEntries,
-  exampleListName,
-  type PaneCatalogEntry,
-} from "./catalog";
 import { readCatalogSnapshot, snapshotEntries } from "./catalog-snapshot";
 import { loadBuiltinPlugin } from "../../plugins/catalog-lazy";
 import { incompleteReportGateMessage } from "./access-gate";

@@ -6,16 +6,14 @@ import type { AttentionGroup, AttentionPayload, AttentionPoint, AttentionRow } f
 import { ActionRow, ChartTableHeader, DataTableView, EmptyState, KeyValueRow, PaneStatusBody, QueryBar, SectionHeading,
   useChartTableSelection, usePaneNoticeFooter, usePaneStatusFooter, usePaneTabs, useQueryBarSearch, type DataTableCell, type DataTableColumn, type PaneHint, type StatItem } from "../../../components";
 import { staticSeries } from "../../../components/chart/static/series";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useAsyncResource, useAutoRefresh, usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
+import { useAsyncResource, usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
+import { usePaneResource, useSeededPaneState } from "../shared/pane-resource";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, Text, TextAttributes, useRendererHost, useUiCapabilities } from "../../../ui";
 import { withCountryFlag } from "../../../components/ui/country-flag";
-import { SignInWall } from "../../cloud-ui";
-import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
+import { SignInWall, proUpgradeHints, useCloudUpgradeAction, Blurred, LockedOverlay } from "../../cloud-ui";
 import { useOpenDescription } from "../shared/open-description";
-import { Blurred, LockedOverlay } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { useAttentionEvidence } from "./evidence";
 import { cachedAttention, loadAttention } from "./client";
@@ -95,12 +93,10 @@ export function AttentionPane({ width, height, focused }: PaneProps) {
   const access = usePlanAccess();
   const accessKey = `${session.requestKey}:${access.hasProAccess ? "pro" : "preview"}`;
   const openUpgrade = useCloudUpgradeAction("attention");
-  const [initialWindow] = usePaneSettingValue("window", "now");
-  const [savedWindow, setWindow] = usePluginPaneState("attention:window", initialWindow);
+  const [savedWindow, setWindow] = useSeededPaneState("window", "attention:window", "now");
   const window = attentionWindow(savedWindow);
   const [initialSymbol] = usePaneSettingValue("symbol", "");
-  const [initialTab] = usePaneSettingValue("tab", initialSymbol ? "history" : "ranking");
-  const [savedTab, setTab] = usePluginPaneState("attention:tab", initialTab);
+  const [savedTab, setTab] = useSeededPaneState("tab", "attention:tab", initialSymbol ? "history" : "ranking");
   const tab = attentionTab(savedTab);
   const [groupFilter, setGroupFilter] = usePluginPaneState<{ field: "sector" | "country"; value: string } | null>("attention:group-filter", null);
   const [query, setQuery] = usePluginPaneState("attention:query", "");
@@ -109,7 +105,12 @@ export function AttentionPane({ width, height, focused }: PaneProps) {
   const [groupSelectedId, setGroupSelected] = usePluginPaneState<string | null>("attention:group", null);
   const [sort, setSort] = usePluginPaneState<{ column: string; direction: "asc" | "desc" }>("attention:sort", { column: "rank", direction: "asc" });
   const loader = useCallback((force: boolean) => loadAttention(window, accessKey, undefined, force), [window, accessKey]);
-  const resource = useAsyncResource(loader, { initialData: () => cachedAttention(window, accessKey), clearOnError: isAccessDenied });
+  const resource = usePaneResource(loader, {
+    focused,
+    initialData: () => cachedAttention(window, accessKey),
+    clearOnError: isAccessDenied,
+    refreshKey: { onReload: () => { resource.reload(); if (detailMode) detail.reload(); } },
+  });
   const data = resource.data?.payload;
   const rows = useMemo(() => attentionRows((data?.rows ?? []).filter((row) => !groupFilter || (row[groupFilter.field] ?? "Unknown") === groupFilter.value), tab, query, tab === "abnormal" ? "zScore" : sort.column, tab === "abnormal" ? "desc" : sort.direction), [data, tab, query, sort, groupFilter]);
   const selectedSymbol = data?.rows.find((row) => row.symbol === selectedId || row.ticker === selectedId)?.symbol ?? selectedId ?? rows[0]?.symbol ?? "";
@@ -127,8 +128,6 @@ export function AttentionPane({ width, height, focused }: PaneProps) {
   useAttentionEvidence((detailMode ? detailData : data) ?? null, tab, selectedSymbol, tab === "history" ? selected?.history.length ?? 0 : rows.length);
   const signInWall = !data && isCloudSessionRequired(resource.error);
   const { strip, rows: tabRows } = usePaneTabs(!signInWall ? { tabs: [...ATTENTION_TABS], activeValue: tab, onSelect: setTab, focused, dense: true } : null);
-  useAutoRefresh(resource.updatedAt, resource.load);
-  usePaneRefreshKey(() => { resource.reload(); if (detailMode) detail.reload(); }, { focused });
   const hints: PaneHint[] = [
     ...(selected && !groupMode ? [
       { id: "description", key: "d", label: "es", onPress: () => openDescription(selected.symbol) },

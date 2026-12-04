@@ -46,7 +46,7 @@ function signedPercent(value: number | null): DataTableCell {
   return { text: formatCryptoPercent(value), color: value == null ? colors.textDim : priceColor(value) };
 }
 
-function signedAmount(value: number | null): DataTableCell {
+export function signedAmount(value: number | null): DataTableCell {
   return {
     text: value == null ? MISSING_VALUE : formatCompactAmount(value, { signed: true }),
     color: value == null ? colors.textDim : priceColor(value),

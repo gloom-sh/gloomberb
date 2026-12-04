@@ -64,7 +64,7 @@ import {
   type AppState,
 } from "../../../state/app/context";
 import { colors } from "../../../theme/colors";
-import { isUsListingExchange, parsePublicTickerKey, publicTickerKey } from "../../../utils/exchanges";
+import { isUsListingExchange, parsePublicTickerKey, publicTickerKey, canonicalExchange } from "../../../utils/exchanges";
 import { getTimeSeriesField, isMarketFieldId } from "../../../time-series/field-catalog";
 import { isDatasetChart, isOhlcSeriesStyle } from "../../../time-series/spec";
 import { useThemeColors } from "../../../theme/theme-context";
@@ -80,18 +80,7 @@ import { SeriesEditorDialog } from "./editor";
 import { chartComposerSemanticMetadata } from "./semantic";
 import { comparedFundTickers, LEVERAGE_FACTS_PANE_TIMEOUT_MS, loadDailyObjectives, withLeverageOverlay } from "./leverage-overlay";
 import { loadFundFacts } from "../sec/fund-facts";
-import {
-  canToggleChartSeries,
-  CHART_INTERACTION_VIEWPORT_SETTING_KEY,
-  CHART_LEVERAGE_PENDING_SETTING_KEY,
-  CHART_PINNED_MOMENT_SETTING_KEY,
-  CHART_SPEC_SETTING_KEY,
-  parseChartInteractionViewport,
-  parseSharedPinnedMoment,
-  parseChartSpecOr,
-  projectVisibleChartSeries,
-  toggleChartSeries,
-} from "./chart-spec";
+import { canToggleChartSeries, CHART_INTERACTION_VIEWPORT_SETTING_KEY, CHART_LEVERAGE_PENDING_SETTING_KEY, CHART_PINNED_MOMENT_SETTING_KEY, CHART_SPEC_SETTING_KEY, parseChartInteractionViewport, parseSharedPinnedMoment, parseChartSpecOr, projectVisibleChartSeries, toggleChartSeries, comparisonPresetResolution, type ChartInteractionViewport } from "./chart-spec";
 import {
   futuresGenericNotice,
   futuresGenericRollFromValue,
@@ -130,7 +119,6 @@ import {
   type PairStudySelection,
 } from "./studies";
 import { buildEmptyChartPreset, buildPriceChartPreset } from "./presets";
-import { comparisonPresetResolution, type ChartInteractionViewport } from "./chart-spec";
 import {
   CHART_FORMULA_OPTIONS,
   CHART_BAR_SIZE_PRESETS,
@@ -164,7 +152,6 @@ import { useQuoteEntries } from "../../../market-data/hooks";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { useQuoteDelayFooter } from "../../cloud-ui";
 import { editPriceLevels, parsePriceLevels, PRICE_LEVELS_KEY, priceLevelTickerKey } from "./price-levels";
-import { canonicalExchange } from "../../../utils/exchanges";
 import { resolveInstrumentForPane } from "../../../core/state/app/instrument";
 import { CHART_FOLLOW_SERIES_SETTING_KEY, rebindFollowChartSpec, resolveFollowSeriesIds } from "./follow-binding";
 import { retitledChart } from "./chart-title";

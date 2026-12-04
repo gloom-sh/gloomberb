@@ -1,10 +1,9 @@
-import type { HeadlessPaneDefinition } from "../../../types/headless";
+import type { HeadlessPaneDefinition, HeadlessPaneOptionDef, HeadlessPaneOptionValue } from "../../../types/headless";
 import { FINANCIAL_PERIOD_OPTION, HISTORY_RANGE_VALUES } from "../shared/headless-options";
 import { historyIntervalsByRange } from "../../../cli/history-rows";
 import { HISTORY_DEFAULT_RANGE } from "./data-panes/history-bars";
 import { RETURN_INTERVAL_VALUES, RETURN_RANGES } from "./data-panes/returns-model";
 import { PRICE_WINDOW_FROM_HELP, PRICE_WINDOW_TO_HELP } from "../../../utils/price-window";
-import type { HeadlessPaneOptionDef, HeadlessPaneOptionValue } from "../../../types/headless";
 import { QUOTE_MONITOR_MAX_TICKERS } from "../../../tickers/list";
 import { STATEMENT_CURRENCY_OPTION } from "../shared/statement-currency";
 import { RATIO_TABS } from "./financials/ratios";
