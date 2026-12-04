@@ -26,12 +26,23 @@ test("options share the after-hours print during the closed span before pre-mark
   expect(latestOptionSpot({ ...quote, marketState: "REGULAR" }).session).toBeNull();
 });
 
-test("a non-trading strike's dislocated last is stale independently of its book", () => {
-  const book = { lastPrice: 0.68, volume: 0, bid: 10.25, ask: 11.6 };
-  expect(isStaleOptionLast(book)).toBe(true);
+test("a zero-volume Last well outside either side of the book is stale", () => {
+  expect(isStaleOptionLast({ lastPrice: 0.68, volume: 0, bid: 10.25, ask: 11.6 })).toBe(true);
+  expect(isStaleOptionLast({ lastPrice: 5.12, volume: 0, bid: 1.49, ask: 2.7 })).toBe(true);
+});
+
+test("a Last in or near the book is not stale", () => {
+  const tightBook = { volume: 0, bid: 1, ask: 1.02 };
+  expect(isStaleOptionLast({ ...tightBook, lastPrice: 1.01 })).toBe(false);
+  expect(isStaleOptionLast({ ...tightBook, lastPrice: 1.03 })).toBe(false);
+  expect(isStaleOptionLast({ ...tightBook, ask: 1, lastPrice: 0.99 })).toBe(false);
+  expect(isStaleOptionLast({ lastPrice: 10, volume: 0, bid: 10.25, ask: 11.6 })).toBe(false);
+});
+
+test("a stale Last requires zero session volume and a bid", () => {
+  const book = { lastPrice: 5.12, volume: 0, bid: 1.49, ask: 2.7 };
   expect(isStaleOptionLast({ ...book, volume: 1 })).toBe(false);
-  expect(isStaleOptionLast({ ...book, lastPrice: 10 })).toBe(false);
-  expect(isStaleOptionLast({ ...book, bid: 0 })).toBe(false);
+  expect(isStaleOptionLast({ ...book, bid: 0, ask: 2 })).toBe(false);
 });
 
 function contract(
