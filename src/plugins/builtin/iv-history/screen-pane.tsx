@@ -1,15 +1,15 @@
 import { MISSING_VALUE } from "../../../utils/format";
 import { useCallback, useMemo, useState } from "react";
 import { DataTableView, PaneStatusBody, Prose, QueryBar, usePaneFooter, usePaneNoticeFooter, type DataTableColumn, type DataTableKeyEvent } from "../../../components";
-import { useAsyncResource } from "../../../react/async-resource";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import { usePaneResource } from "../shared/pane-resource";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { usePaneCollection, usePaneSettingValue, usePluginAppActions, useTickers } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, Text, useUiCapabilities } from "../../../ui";
 import { wrapTextLines } from "../../../utils/text-wrap";
-import { useAutoRefresh } from "../../../react/auto-refresh";
-import { compareSortValues, nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
+import { compareSortValues, type SortDirection } from "../../../utils/sort-values";
 import { loadIvScreen, loadScreenVolatilities, type ScreenHv } from "./client";
 import { useTickerColumn } from "../shared/column-fit";
 import { formatPoints, formatRank, formatSpot, formatVol, readingLabel, readingValue, sharedDates, shortDate, vcaDefinitions, verdictLabel } from "./format";
@@ -125,11 +125,12 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
     return { ...payload, refused, allRefused: !instruments.length };
   }, [key, scope, assetData]);
   const access = useCloudDisplayScope();
-  const resource = useAsyncResource(access && universe.instruments.length ? loader : null, {
+  const resource = usePaneResource(access && universe.instruments.length ? loader : null, {
+    focused,
+    refreshKey: false,
     savedCopy: access ? { key: ["iv-screen", access, key] } : null,
   });
-  useAutoRefresh(resource.updatedAt, resource.load);
-  const [sort, setSort] = useState<{ columnId: SortId; direction: SortDirection }>({ columnId: "percentile", direction: "desc" });
+  const { sort, sortProps } = useTableSort<{ columnId: SortId; direction: SortDirection }>({ columnId: "percentile", direction: "desc" }, { firstDirection: "desc" });
   const rows = useMemo(() => {
     const projected = projectRichCheap(resource.data?.rows ?? [], hv);
     return projected.sort((left, right) => compareSortValues(left[sort.columnId], right[sort.columnId], sort.direction));
@@ -201,8 +202,8 @@ export function IvScreenPane({ paneId, width, height, focused }: PaneProps) {
       empty={!!refusal} emptyTitle={refusal} error={universe.error && !universe.instruments.length ? universe.error : !resource.data ? resource.error : null}>
       <DataTableView<RichCheapRow> focused={focused && !symbolsActive} columns={columns} columnDropOrder={VCA_COLUMN_DROP_ORDER} items={rows} rootWidth={width}
         rootHeight={Math.max(2, height - 1 - definitions.length)}
-        getItemKey={(row) => row.symbol} sortColumnId={sort.columnId} sortDirection={sort.direction} emptyStateTitle="No symbols to screen."
-        onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id as SortId, { firstDirection: "desc" }))}
+        getItemKey={(row) => row.symbol} emptyStateTitle="No symbols to screen."
+        {...sortProps}
         selection={{ kind: "id", selectedId: selected ?? rows[0]?.symbol ?? "", getId: (row) => row.symbol, onChange: (id) => setSelected(id) }}
         onActivate={openHistory} onRootKeyDown={handleKey}
         getExportMetadata={() => [["universe", universe.label], ["as of", fullDatesText || undefined],

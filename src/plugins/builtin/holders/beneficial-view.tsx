@@ -19,8 +19,8 @@ import { useAutoRefresh } from "../../../react/auto-refresh";
 import { colors, priceColor } from "../../../theme/colors";
 import { MISSING_VALUE } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
-import { nextHeaderSort } from "../../../utils/sort-values";
-import { usePluginAppActions, usePluginPaneState } from "../../runtime";
+import { usePersistedTableSort } from "../shared/pane-resource";
+import { usePluginAppActions } from "../../runtime";
 import { SignInWall } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { openSecFilingInPane } from "../sec/command-bar-search";
@@ -39,7 +39,6 @@ import {
   sortBeneficialRows,
   stakeMarker,
   type BeneficialColumn,
-  type BeneficialColumnId,
   type BeneficialOwnerRow,
   type BeneficialSortPreference,
 } from "./beneficial-model";
@@ -98,9 +97,10 @@ export function BeneficialOwnersView({
   const openFilingLink = useOpenFilingLink();
   const { createPaneFromTemplate } = usePluginAppActions();
   const session = useResearchCloudSession();
-  const [sortPreference, setSortPreference] = usePluginPaneState<BeneficialSortPreference>(
+  const { sort: sortPreference, sortProps } = usePersistedTableSort<BeneficialSortPreference>(
     "beneficialSort",
     DEFAULT_BENEFICIAL_SORT,
+    { firstDirection: (id) => (id === "filer" || id === "form" ? "asc" : "desc") },
   );
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -156,12 +156,6 @@ export function BeneficialOwnersView({
     }
     return false;
   }, [onCycleView, refresh]);
-
-  const handleHeaderClick = useCallback((columnId: string) => {
-    setSortPreference((current) => nextHeaderSort(current, columnId as BeneficialColumnId, {
-      firstDirection: (id) => id === "filer" || id === "form" ? "asc" : "desc",
-    }));
-  }, [setSortPreference]);
 
   const renderTodayLine = useCallback((item: BeneficialItem) => (
     item.kind === "today" && item.row.today
@@ -288,9 +282,7 @@ export function BeneficialOwnersView({
         ) : undefined}
         columns={columns}
         items={items}
-        sortColumnId={sortPreference.columnId}
-        sortDirection={sortPreference.direction}
-        onHeaderClick={handleHeaderClick}
+        {...sortProps}
         getItemKey={(item) => item.id}
         renderSectionHeader={renderTodayLine}
         renderCell={renderCell}

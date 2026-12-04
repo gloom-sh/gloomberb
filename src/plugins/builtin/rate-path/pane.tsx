@@ -10,7 +10,8 @@ import { usePluginPaneState } from "../../../public/react";
 import { blendHex, colors, shownPriceColor } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
-import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import type { SortDirection } from "../../../utils/sort-values";
 import { usePaneResource } from "../shared/pane-resource";
 import { futuresSessionRefreshInterval } from "../shared/futures-session";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
@@ -96,7 +97,7 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
   });
   const [tab, setTab] = usePluginPaneState("tab", "path");
   const [selected, setSelected] = usePluginPaneState<string | null>("meeting", null);
-  const [sort, setSort] = useState<{ columnId: string; direction: SortDirection }>({ columnId: "date", direction: "asc" });
+  const { sort, sortProps } = useTableSort<{ columnId: string; direction: SortDirection }>({ columnId: "date", direction: "asc" });
   const [contract, setContract] = useState<string | null>(null);
   const { strip: tabStrip, rows: tabRows } = usePaneTabs({ tabs: TABS, activeValue: tab, onSelect: setTab, focused, dense: true });
   const data = resource.data;
@@ -180,7 +181,6 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
     stale: data?.stale,
   });
   const selection = { kind: "id" as const, selectedId, getId: meetingKey, onChange: setSelected };
-  const onHeaderClick = (id: string) => setSort((current) => nextHeaderSort(current, id));
   const halfWidth = data?.current.targetLower.value != null && data.current.targetUpper.value != null
     ? (data.current.targetUpper.value - data.current.targetLower.value) / 2 : null;
   const probabilityColumns: DataTableColumn[] = [MEETING_COLUMNS[0]!, ...targets.map((target) => ({ id: String(target),
@@ -190,7 +190,7 @@ export function RatePathPane({ width, height, focused }: PaneProps) {
     {tabStrip}
     <PaneStatusBody loading={resource.loading && !data} error={!data ? resource.error : null} empty={!resource.loading && !resource.error && !data} subject="rate path">
       {data ? tab === "path" ? <DataTableView columns={meetingColumns} items={meetings} selection={selection} focused={focused}
-          sortColumnId={sort.columnId} sortDirection={sort.direction} onHeaderClick={onHeaderClick} getItemKey={meetingKey}
+          {...sortProps} getItemKey={meetingKey}
           renderCell={(row, column) => meetingCell(row, column, moves)}
           rootWidth={width} rootHeight={bodyHeight} emptyStateTitle="No scheduled FOMC meetings"
           // A column left out because every meeting shares it still belongs in the export.

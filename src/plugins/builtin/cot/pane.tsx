@@ -13,7 +13,8 @@ import type { CotBoardRow, CotClass, CotClassSummary, CotFamily, CotPositions } 
 import { isAccessDenied } from "../../../api-client/errors";
 import { Box } from "../../../ui";
 import { useAutoRefresh } from "../../../react/auto-refresh";
-import { compareSortValues, nextHeaderSort, type SortPreference } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import { compareSortValues, type SortPreference } from "../../../utils/sort-values";
 import { rankTickerMatches } from "../../../utils/ticker-match-order";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
 import { cachedCotBoard, loadCotBoard, loadCotDetail, loadCotPriceUnit } from "./client";
@@ -82,7 +83,7 @@ function CotBoard({ width, height, focused, family, initialCode }: PaneProps & {
   const positions = cotPositions(storedPositions);
   const [query, setQuery] = useState("");
   const { active: searching, focus: focusSearch, searchProps } = useQueryBarSearch();
-  const [sort, setSort] = useState<SortPreference<string>>({ columnId: null, direction: "desc" });
+  const { sort, sortProps } = useTableSort<SortPreference<string>>({ columnId: null, direction: "desc" }, { firstDirection: "desc" });
   const control = useRef<SelectControl>(null);
   const scopeControl = useRef<SelectControl>(null);
   const positionsControl = useRef<SelectControl>(null);
@@ -126,7 +127,7 @@ function CotBoard({ width, height, focused, family, initialCode }: PaneProps & {
     status={data ? undefined : { loading: resource.loading, error: resource.error, empty: !resource.loading && !resource.error, subject: "COT history" }}
     rootWidth={width} rootHeight={height} selection={{ kind: "id", selectedId: selected, getId: (row) => row.contractCode, onChange: setSelected }}
     getItemKey={(row) => row.contractCode} onActivate={(row) => setOpen(row.contractCode)} freezeFirstColumn
-    sortable sortColumnId={sort.columnId} sortDirection={sort.direction} onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id, { firstDirection: "desc" }))}
+    sortable {...sortProps}
     renderCell={(row, column) => {
       if (column.id === "name") return { text: cotMarketName(row.marketName) };
       if (column.id === "code") return { text: row.contractCode, color: colors.textMuted };

@@ -3,6 +3,7 @@ import type { StallEvent } from "../utils/main-thread-stall";
 import { formatProcessActivity, formatProcessActivitySummary, type ProcessActivityDelta } from "../utils/stall-process-activity";
 import { VERSION } from "../version";
 import { reportCrash } from "./crash-reports";
+import { reportArch, reportPlatform } from "./update-failures";
 
 /** Freezes, made visible outside the app's own Debug Log. */
 
@@ -235,17 +236,6 @@ function formatStallLogLine(process: StallProcess, event: StallEvent, context: S
     ...(event.processActivity ? formatProcessActivity(event.processActivity) : []),
   ].join(" ");
   return `${time}  ${process.padEnd(8)}  froze ${formatSeconds(event.blockedMs).padStart(6)}  ${last}${sqlite}  [${facts}]`;
-}
-
-function reportPlatform(platform: string): StallReport["platform"] {
-  if (platform === "darwin") return "macos";
-  if (platform === "win32") return "windows";
-  if (platform === "linux") return "linux";
-  return "other";
-}
-
-function reportArch(arch: string): StallReport["arch"] {
-  return arch === "arm64" || arch === "x64" ? arch : "other";
 }
 
 /**

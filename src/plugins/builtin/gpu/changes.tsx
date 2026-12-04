@@ -5,8 +5,8 @@ import {
   Badge, buildSectionedRows, DataTableView, EMPTY_TABLE_CELL, isSectionedItemRow, renderSectionedRowHeader,
   usePaneNoticeFooter, usePaneStatusFooter, type DataTableCell, type DataTableColumn, type SectionedRow,
 } from "../../../components";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
-import { useAsyncResource, useAutoRefresh, usePluginPaneState } from "../../../public/react";
+import { usePluginPaneState } from "../../../public/react";
+import { usePaneResource } from "../shared/pane-resource";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box, Text, TextAttributes } from "../../../ui";
 import { GpuModelQuery, GpuVariantChips } from "./board";
@@ -37,10 +37,13 @@ export function GpuChanges({ models, model, setModel, reloadBoard, width, height
 }) {
   const colors = useThemeColors();
   const loader = useCallback((force: boolean) => loadGpuEvents(model || undefined, force), [model]);
-  const resource = useAsyncResource(loader, { initialData: () => getCachedGpuEvents(model || undefined), clearOnError: isAccessDenied });
+  const resource = usePaneResource(loader, {
+    focused,
+    initialData: () => getCachedGpuEvents(model || undefined),
+    clearOnError: isAccessDenied,
+    refreshKey: { onReload: (reload) => { reloadBoard(); reload(); } },
+  });
   const [selected, setSelected] = usePluginPaneState<string | null>("eventSelected", null);
-  useAutoRefresh(resource.updatedAt, resource.load);
-  usePaneRefreshKey(() => { reloadBoard(); resource.reload(); }, { focused });
   usePaneStatusFooter({ registrationId: "gpu:changes", loading: resource.loading, error: resource.error, stale: resource.data?.stale });
   usePaneNoticeFooter({ registrationId: "gpu:change-notices", focused, notices: resource.data?.refreshError ? [resource.data.refreshError] : [] });
   const events = resource.data?.payload.events;

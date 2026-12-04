@@ -9,11 +9,12 @@ import {
   type DataTableCell,
   type QueryBarFilter,
 } from "../../../components";
+import { useTableSort } from "../../../components/data-table/table-pane";
 import { usePaneResource } from "../shared/pane-resource";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box, useUiCapabilities } from "../../../ui";
 import { formatShortDate } from "../../../utils/datetime-format";
-import { nextHeaderSort, sortRowsBy } from "../../../utils/sort-values";
+import { sortRowsBy } from "../../../utils/sort-values";
 import { usePluginPaneState } from "../../runtime";
 import { SignInWall } from "../../cloud-ui";
 import type { CloudResource } from "../shared/cloud-resource";
@@ -118,10 +119,13 @@ export function InsiderSignalsView({ width, height, focused, renderCompany }: In
   const [openView, setOpenView] = usePluginPaneState<InsiderViewMode>("insider:signals:openView", "insiders");
   const [openWindow, setOpenWindow] = usePluginPaneState<number>("insider:signals:openWindow", DEFAULT_INSIDER_SIGNAL_WINDOW);
   const [transactionOpen, setTransactionOpen] = useState(false);
-  const [sort, setSort] = useState<{ columnId: InsiderSignalColumnId; direction: "asc" | "desc" }>({ columnId: "score", direction: "desc" });
+  const { sort, sortProps } = useTableSort<{ columnId: InsiderSignalColumnId; direction: "asc" | "desc" }>(
+    { columnId: "score", direction: "desc" },
+    { firstDirection: insiderSignalFirstDirection },
+  );
 
   const loader = useCallback(
-    async (force: boolean): Promise<InsiderSignalsAnswer> => ({ query, resource: await loadInsiderSignals(query, { force }) }),
+    async (force: boolean, signal: AbortSignal): Promise<InsiderSignalsAnswer> => ({ query, resource: await loadInsiderSignals(query, { force, signal }) }),
     [query, session.displayScope],
   );
   const detailOpen = !!openTicker;
@@ -340,11 +344,7 @@ export function InsiderSignalsView({ width, height, focused, renderCompany }: In
         onChange: (ticker) => setSelectedTicker(ticker),
       }}
       onActivate={openCompany}
-      sortColumnId={sort.columnId}
-      sortDirection={sort.direction}
-      onHeaderClick={(columnId) => setSort((current) => nextHeaderSort(current, columnId as InsiderSignalColumnId, {
-        firstDirection: insiderSignalFirstDirection,
-      }))}
+      {...sortProps}
       renderCell={renderCell}
       selectedTextOverridesCellColor
       showHorizontalScrollbar={false}

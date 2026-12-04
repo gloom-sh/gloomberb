@@ -22,7 +22,7 @@ import type { PaneProps } from "../../../types/plugin";
 import type { PluginModule } from "../plugin-module";
 import { colors } from "../../../theme/colors";
 import { convertCurrency, formatCompactAmount } from "../../../utils/format";
-import { nextHeaderSort } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
 import {
   getFocusedCollectionId,
   useAppSelector,
@@ -58,7 +58,6 @@ import {
   DEFAULT_SECTOR_SORT,
   sortSectorRows,
   type SectorSortPreference,
-  type SectorTableColumn,
 } from "./sector-model";
 import { describePortfolioTab, resolvePortfolioId, resolveTemplatePortfolioId } from "./portfolio-selection";
 import { findNamedCollection, unknownCollectionArgError } from "../../../portfolio/collection-name";
@@ -92,7 +91,10 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
 
   const [currentPortfolioId, setCurrentPortfolioId] = usePaneStateValue<string>("portfolioId", fallbackPortfolioId);
   const [selectedSectorId, setSelectedSectorId] = useState<string | null>(null);
-  const [sectorSort, setSectorSort] = useState<SectorSortPreference>(DEFAULT_SECTOR_SORT);
+  const { sort: sectorSort, onHeaderClick: handleSectorHeaderClick } = useTableSort<SectorSortPreference>(
+    DEFAULT_SECTOR_SORT,
+    { resetTo: { columnId: null, direction: "asc" } },
+  );
 
   const activePortfolioId = resolvePortfolioId(portfolios, currentPortfolioId) ?? fallbackPortfolioId;
   const activePortfolio = useMemo(
@@ -305,12 +307,6 @@ function LegacyPortfolioAnalyticsPane({ focused, width, height }: PaneProps) {
       remoteKind: "portfolio-account-history",
     };
   }, [brokerPerformance.loading, historyValues, performance, performanceChartPoints, performancePalette]);
-
-  const handleSectorHeaderClick = useCallback((columnId: string) => {
-    setSectorSort((current) => nextHeaderSort(current, columnId as SectorTableColumn["id"], {
-      resetTo: { columnId: null, direction: "asc" },
-    }));
-  }, []);
 
   useEffect(() => {
     if (activePortfolioId !== currentPortfolioId) {

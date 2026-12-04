@@ -11,14 +11,14 @@ import {
 import { loadingErrorFooterInfo } from "../../../components/data-table/table-pane";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { useTickerColumn } from "../shared/column-fit";
-import { usePaneResource } from "../shared/pane-resource";
+import { usePaneResource, usePersistedTableSort } from "../shared/pane-resource";
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState, useTickers } from "../../../public/react";
 import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, TextAttributes } from "../../../ui";
 import { formatShortDate } from "../../../utils/datetime-format";
 import { MISSING_VALUE, displayWidth, formatCompact, formatNumber } from "../../../utils/format";
-import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
+import type { SortDirection } from "../../../utils/sort-values";
 import { shortInterestPublicationSegments } from "./schedule";
 import { loadShortWatch } from "./watch-client";
 import {
@@ -83,7 +83,11 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
     savedCopy: access ? { key: ["short-watch", access, key] } : null,
   });
 
-  const [sort, setSort] = usePluginPaneState<{ columnId: ShortWatchSortId; direction: SortDirection }>("short-watch:sort", DEFAULT_SORT);
+  const { sort, sortProps } = usePersistedTableSort<{ columnId: ShortWatchSortId; direction: SortDirection }>(
+    "short-watch:sort",
+    DEFAULT_SORT,
+    { firstDirection: "desc" },
+  );
   const rows = useMemo(() => sortShortWatchRows(resource.data ?? [], sort.columnId, sort.direction), [resource.data, sort]);
   // A date every row shares moves to the query bar; a column no row fills is left out.
   const settled = useMemo(() => sharedDate(rows, "settlementDate"), [rows]);
@@ -157,9 +161,7 @@ export function ShortWatchPane({ width, height, focused }: Pick<PaneProps, "widt
         rootHeight={Math.max(2, height - 1)}
         freezeFirstColumn
         getItemKey={rowKey}
-        sortColumnId={sort.columnId}
-        sortDirection={sort.direction}
-        onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id as ShortWatchSortId, { firstDirection: "desc" }))}
+        {...sortProps}
         selection={{ kind: "id", selectedId: rows.some((row) => row.symbol === selected) ? selected! : rows[0]?.symbol ?? "",
           getId: rowKey, onChange: (id) => setSelected(id) }}
         onActivate={(row) => createPaneFromTemplate("short-interest-pane", { symbol: row.symbol })}

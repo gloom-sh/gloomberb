@@ -30,8 +30,8 @@ import type { HolderData } from "../../../types/financials";
 import { displayWidth, formatCompact } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
 import { logFailure } from "../../../utils/log-failure";
-import { nextHeaderSort } from "../../../utils/sort-values";
-import { useAssetData, usePluginAppActions, usePluginPaneState } from "../../runtime";
+import { usePersistedTableSort } from "../shared/pane-resource";
+import { useAssetData, usePluginAppActions } from "../../runtime";
 import { THIRTEENF_TEMPLATE_ID } from "../thirteenf/model";
 import { quarterFallbackFooter, quarterFallbackText } from "../thirteenf/signals";
 import { SEC_FILINGS } from "../shared/report-freshness";
@@ -66,7 +66,7 @@ import { CcassStockView } from "./ccass-view";
 import { BeneficialOwnersView } from "./beneficial-view";
 import { useCommandTab } from "../shared/command-tab";
 import { useIssuerListing } from "../shared/ticker-request";
-import type { HolderColumn, HolderColumnId, HolderRow, SortPreference, ViewMode } from "./types";
+import type { HolderColumn, HolderRow, SortPreference, ViewMode } from "./types";
 import { loadHolder13FMatches, type Holder13FMatch } from "./thirteenf-match";
 import { indexedHolderUnits, indexHolderTicker, loadIndexedHolderPage, withIndexedHolders } from "./index-holders";
 import { useSampledValue, useTickerQuoteStream } from "../../../state/hooks/live-ticker-financials";
@@ -138,7 +138,9 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
     ["table", "chart", "13dg", "disclosures", "ccass"],
     "table",
   );
-  const [sortPreference, setSortPreference] = usePluginPaneState<SortPreference>("sortPreference", DEFAULT_SORT);
+  const { sort: sortPreference, sortProps } = usePersistedTableSort<SortPreference>("sortPreference", DEFAULT_SORT, {
+    firstDirection: (id) => (id === "holder" || id === "reportDate" ? "asc" : "desc"),
+  });
   const [fundMatches, setFundMatches] = useState<Map<string, Holder13FMatch>>(() => new Map());
   const [fundMatching, setFundMatching] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -320,12 +322,6 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
       },
     });
   }, [createPaneFromTemplate, fundMatches]);
-
-  const handleHeaderClick = useCallback((columnId: string) => {
-    setSortPreference((current) => nextHeaderSort(current, columnId as HolderColumnId, {
-      firstDirection: (id) => id === "holder" || id === "reportDate" ? "asc" : "desc",
-    }));
-  }, [setSortPreference]);
 
   const toggleView = useCallback(() => {
     pickView(nextViewMode(viewMode, tabs));
@@ -511,9 +507,7 @@ export function HoldersView({ focused, width, height }: { focused: boolean; widt
           rootWidth={width}
           columns={columns}
           items={sortedRows}
-          sortColumnId={sortPreference.columnId}
-          sortDirection={sortPreference.direction}
-          onHeaderClick={handleHeaderClick}
+          {...sortProps}
           getItemKey={(row) => row.id}
           renderCell={renderCell}
           selectedTextOverridesCellColor

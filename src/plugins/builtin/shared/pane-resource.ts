@@ -1,9 +1,10 @@
 import type { SetStateAction } from "react";
-import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
+import { useHeaderSortHandler, usePaneRefreshKey, type TableSortOptions } from "../../../components/data-table/table-pane";
 import { usePluginPaneState } from "../../runtime/state";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useAutoRefresh, type AutoRefreshOptions } from "../../../react/auto-refresh";
 import { usePaneSettingValue } from "../../../state/app/context";
+import type { SortPreference } from "../../../utils/sort-values";
 
 type AsyncResourceOptions<T> = NonNullable<Parameters<typeof useAsyncResource<T>>[1]>;
 
@@ -17,7 +18,7 @@ export type UsePaneResourceOptions<T> = AsyncResourceOptions<T> & {
   refreshKey?: boolean | {
     enabled?: boolean;
     skipWhileLoading?: boolean;
-    onReload?: () => void;
+    onReload?: (reload: () => void) => void;
   };
 };
 
@@ -39,7 +40,8 @@ export function usePaneResource<T>(
   });
   const keyOpts = typeof refreshKey === "object" ? refreshKey : undefined;
   const keyEnabled = refreshKey !== false && (keyOpts?.enabled ?? true) && (!keyOpts?.skipWhileLoading || !resource.loading);
-  usePaneRefreshKey(keyOpts?.onReload ?? resource.reload, { focused, enabled: keyEnabled });
+  const onRefreshKey = keyOpts?.onReload ? () => keyOpts.onReload!(resource.reload) : resource.reload;
+  usePaneRefreshKey(onRefreshKey, { focused, enabled: keyEnabled });
   return resource;
 }
 
@@ -52,4 +54,21 @@ export function useSeededPaneState<T>(
 ): [T, (value: SetStateAction<T>) => void] {
   const [openingValue] = usePaneSettingValue<T>(settingKey, defaultValue);
   return usePluginPaneState<T>(stateKey, openingValue, paneId);
+}
+
+/** Persisted table sort state + spreadable `sortProps` (`sortColumnId`, `sortDirection`, `onHeaderClick`). */
+export function usePersistedTableSort<S extends SortPreference<string>>(
+  stateKey: string,
+  initial: S,
+  options?: TableSortOptions<NonNullable<S["columnId"]>, S>,
+  paneId?: string,
+) {
+  const [sort, setSort] = usePluginPaneState<S>(stateKey, initial, paneId);
+  const onHeaderClick = useHeaderSortHandler(setSort, options);
+  return {
+    sort,
+    setSort,
+    onHeaderClick,
+    sortProps: { sortColumnId: sort.columnId, sortDirection: sort.direction, onHeaderClick },
+  };
 }

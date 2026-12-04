@@ -38,7 +38,7 @@ import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities, type Scr
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import { MISSING_VALUE, formatNumber } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
-import { nextHeaderSort } from "../../../utils/sort-values";
+import { usePersistedTableSort } from "../shared/pane-resource";
 import { ProWall, SignInWall } from "../../cloud-ui";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { usePluginPaneState, usePluginTickerActions } from "../../runtime";
@@ -64,11 +64,9 @@ import {
   sortMoverRows,
   sortPostingRows,
   type MoverColumn,
-  type MoverColumnId,
   type MoverRow,
   type MoverSort,
   type PostingColumn,
-  type PostingColumnId,
   type PostingRow,
   type PostingSort,
   type ShareBarRow,
@@ -309,7 +307,9 @@ function CompanyView({
   // Roles read under another line of the company (an H share's A share, a receipt's home line) say so, as HIRE does.
   useCompanyDataFooter(summary.companyFrom);
   const [tab, setTab] = usePluginPaneState<DetailTab>("jobs:tab", "roles");
-  const [sort, setSort] = usePluginPaneState<PostingSort>("jobs:sort", DEFAULT_POSTING_SORT);
+  const { sort, sortProps } = usePersistedTableSort<PostingSort>("jobs:sort", DEFAULT_POSTING_SORT, {
+    firstDirection: (columnId) => (columnId === "title" || columnId === "location" || columnId === "function" ? "asc" : "desc"),
+  });
   // Keyed by posting, not by position, so a reload or a shared layout keeps the row.
   const [selectedKey, setSelectedKey] = usePluginPaneState<string | null>("rolesSelectedKey", null);
   const rolesScrollRef = useRef<ScrollBoxRenderable | null>(null);
@@ -486,11 +486,7 @@ function CompanyView({
             columns={columns}
             freezeFirstColumn
             items={rows}
-            sortColumnId={sort.columnId}
-            sortDirection={sort.direction}
-            onHeaderClick={(columnId) => setSort((current) => nextHeaderSort(current, columnId as PostingColumnId, {
-              firstDirection: columnId === "title" || columnId === "location" || columnId === "function" ? "asc" : "desc",
-            }))}
+            {...sortProps}
             getItemKey={(row) => row.key}
             renderCell={renderCell}
             selectedTextOverridesCellColor
@@ -636,7 +632,9 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
   const request = useCallback(() => fetchJobsMovers(undefined, MOVERS_PAGE), []);
   const resource = useAsyncResource(request);
   const { data, status, error, reload, reloadAndWait } = resource;
-  const [sort, setSort] = usePluginPaneState<MoverSort>("jobs:movers-sort", DEFAULT_MOVER_SORT);
+  const { sort, sortProps } = usePersistedTableSort<MoverSort>("jobs:movers-sort", DEFAULT_MOVER_SORT, {
+    firstDirection: (columnId) => (columnId === "ticker" || columnId === "company" || columnId === "function" ? "asc" : "desc"),
+  });
   // Keyed by company, not by position, so a reload or a shared layout keeps the row.
   const [selectedKey, setSelectedKey] = usePluginPaneState<string | null>("moversSelectedKey", null);
   const [open, setOpen] = usePluginPaneState<string | null>("jobs:open", null);
@@ -750,11 +748,7 @@ function HomeView({ width, height, focused, registrationId }: { width: number; h
         columns={columns}
         freezeFirstColumn
         items={rows}
-        sortColumnId={sort.columnId}
-        sortDirection={sort.direction}
-        onHeaderClick={(columnId) => setSort((current) => nextHeaderSort(current, columnId as MoverColumnId, {
-          firstDirection: columnId === "ticker" || columnId === "company" || columnId === "function" ? "asc" : "desc",
-        }))}
+        {...sortProps}
         getItemKey={(row) => row.key}
         renderCell={renderCell}
         selectedTextOverridesCellColor

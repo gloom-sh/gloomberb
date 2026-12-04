@@ -30,7 +30,8 @@ import { blendHex, type ThemeColors } from "../../../theme/colors";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps, TickerResearchTabProps } from "../../../types/plugin";
 import { Box, Text, useUiCapabilities, type InputRenderable, type ScrollBoxRenderable } from "../../../ui";
-import { compareSortValues, nextHeaderSort, type SortPreference } from "../../../utils/sort-values";
+import { useTableSort } from "../../../components/data-table/table-pane";
+import { compareSortValues, type SortPreference } from "../../../utils/sort-values";
 import { usePluginTickerActions } from "../../runtime";
 import { useCloudAccessFooter, Blurred, UpgradeLabel } from "../../cloud-ui";
 import { useResearchCloudSession } from "../shared/research-cloud-session";
@@ -289,7 +290,13 @@ function MnaDealsView({ focused, width, height, symbol }: {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
-  const [sort, setSort] = useState<SortPreference<ColumnId>>({ columnId: null, direction: "desc" });
+  const { sort, sortProps } = useTableSort<SortPreference<ColumnId>>(
+    { columnId: null, direction: "desc" },
+    {
+      firstDirection: (id) => (id === "target" || id === "acquirer" || id === "stage" || id === "close" ? "asc" : "desc"),
+      resetTo: { columnId: null, direction: "desc" },
+    },
+  );
   const statusControl = useRef<SelectControl>(null);
   const searchInput = useRef<InputRenderable | null>(null);
   const scrollRef = useRef<ScrollBoxRenderable | null>(null);
@@ -516,12 +523,7 @@ function MnaDealsView({ focused, width, height, symbol }: {
       }}
       onActivate={(item) => { if (item.kind === "deal") setOpen(item.deal.id); else openUpgrade(); }}
       sortable
-      sortColumnId={sort.columnId}
-      sortDirection={sort.direction}
-      onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id as ColumnId, {
-        firstDirection: id === "target" || id === "acquirer" || id === "stage" || id === "close" ? "asc" : "desc",
-        resetTo: { columnId: null, direction: "desc" },
-      }))}
+      {...sortProps}
       renderCell={renderCell}
       exportCsv={() => createDataTableCsv({ columns: exportColumns, items, renderCell })}
       scrollRef={scrollRef}

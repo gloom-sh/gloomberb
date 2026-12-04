@@ -17,7 +17,8 @@ import { resolveSavedInstrument } from "../../../tickers/saved-instrument";
 import { colors } from "../../../theme/colors";
 import type { HeadlessPaneColumn } from "../../../types/headless";
 import { TextAttributes } from "../../../ui";
-import { compareSortValues, nextHeaderSort, type SortComparableValue, type SortPreference } from "../../../utils/sort-values";
+import { compareSortValues, type SortComparableValue, type SortPreference } from "../../../utils/sort-values";
+import { usePersistedTableSort } from "../shared/pane-resource";
 import { displayWidth } from "../../../utils/format";
 import { SignInWall } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
@@ -98,7 +99,10 @@ export function DividendRankingView({ symbols, focused, width, height, loadData 
   const authWall = needsSignIn(resource.data);
   const { createPaneFromTemplate } = usePluginAppActions();
   const section = useMemo(() => resource.data ? projectDividendRanking(resource.data).sections[0] ?? null : null, [resource.data]);
-  const [sort, setSort] = usePluginPaneState<SortPreference<string>>("dividend-ranking:sort", RANKED_ORDER);
+  const { sort, sortProps } = usePersistedTableSort<SortPreference<string>>("dividend-ranking:sort", RANKED_ORDER, {
+    firstDirection: (id) => (id === "symbol" || id === "note" || id === "yieldBasis" ? "asc" : "desc"),
+    resetTo: RANKED_ORDER,
+  });
   const rows = useMemo(() => sortRankingRows((section?.rows ?? []) as RankingRow[], sort), [section, sort]);
   const columns = useMemo<RankingColumn[]>(() => (section?.columns ?? []).map((column) => ({
     id: column.key,
@@ -146,11 +150,7 @@ export function DividendRankingView({ symbols, focused, width, height, loadData 
         rootWidth={width}
         rootHeight={height}
         freezeFirstColumn
-        sortColumnId={sort.columnId}
-        sortDirection={sort.direction}
-        // A third click on a column returns to the ranking.
-        onHeaderClick={(id) => setSort((current) => nextHeaderSort(current, id, {
-          firstDirection: id === "symbol" || id === "note" || id === "yieldBasis" ? "asc" : "desc", resetTo: RANKED_ORDER }))}
+        {...sortProps}
         getItemKey={(row) => row.symbol}
         selection={{ kind: "id", selectedId: rows.some((row) => row.symbol === selected) ? selected! : rows[0]?.symbol ?? "",
           getId: (row) => row.symbol, onChange: (id) => setSelected(id) }}

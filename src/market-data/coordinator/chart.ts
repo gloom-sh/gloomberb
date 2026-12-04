@@ -4,6 +4,7 @@ import type { PricePoint } from "../../types/financials";
 import { isPriceHistoryStaleForCurrentWindow, normalizePriceHistory, priceHistoryIntervalMs } from "../../utils/price-history";
 import { parseHistorySession } from "../history-session";
 import { publicListingTarget } from "../../sources/listing-target";
+import { isCurrentHistoryWindow, isIntradayRange } from "../../sources/provider-router/cache";
 import type { ChartRequest, InstrumentRef } from "../request-types";
 import type { QueryEntry } from "../result-types";
 import { instrumentIdentityKey } from "../../utils/instrument-identity";
@@ -28,12 +29,6 @@ function getTimeRangeIndex(range: ChartRequest["bufferRange"]): number {
   return TIME_RANGE_INDEX.get(range) ?? 0;
 }
 
-function isCurrentHistoryWindow(endDate?: Date): boolean {
-  if (!endDate) return true;
-  const endMs = endDate.getTime();
-  return Number.isFinite(endMs) && Date.now() - endMs < 60 * 60_000;
-}
-
 function isIntradayChartRequest(request: ChartRequest, history?: QueryEntry<PricePoint[]>["history"]): boolean {
   const granularity = getChartGranularity(request);
   if (granularity === "detail" && !isCurrentHistoryWindow(request.endDate)) return false;
@@ -42,7 +37,7 @@ function isIntradayChartRequest(request: ChartRequest, history?: QueryEntry<Pric
   if (granularity === "resolution") {
     return request.resolution ? isIntradayResolution(request.resolution) : false;
   }
-  return request.bufferRange === "1D" || request.bufferRange === "1W" || request.bufferRange === "1M" || request.bufferRange === "3M";
+  return isIntradayRange(request.bufferRange);
 }
 
 /** Held bars that still answer for the current window. */

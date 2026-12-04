@@ -174,15 +174,16 @@ export function getTableWidth(
   );
 }
 
-/** Drops columns in `dropOrder` (single ids or atomic groups) until `getTableWidth <= width`, marking omitted ones hidden. */
+/** Drops columns in `dropOrder` (single ids or atomic groups) until `measure(shown) <= width`, marking omitted ones hidden. */
 export function dropColumnsToFit<C extends TableWidthColumn & { id: string }>(
   columns: readonly C[],
   width: number,
   dropOrder: readonly (string | readonly string[])[],
+  measure: (shown: readonly C[]) => number = getTableWidth,
 ): C[] {
   let shown = [...columns];
   for (const step of dropOrder) {
-    if (getTableWidth(shown) <= width) break;
+    if (measure(shown) <= width) break;
     const ids = typeof step === "string" ? [step] : step;
     shown = shown.filter((column) => !ids.includes(column.id));
   }

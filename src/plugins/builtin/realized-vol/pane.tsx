@@ -9,6 +9,7 @@ import { useQuoteUpdates } from "../../../state/hooks/quote-streaming";
 import { useAsyncResource } from "../../../react/async-resource";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
+import { useSeededPaneState } from "../shared/pane-resource";
 import { usePaneSettingValue, usePluginAppActions, usePluginPaneState } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
@@ -53,8 +54,7 @@ export function RealizedVolPane({ width, height, focused }: PaneProps) {
   const { nativePaneChrome } = useUiCapabilities();
   const { symbol, ticker, financials, error: identityError } = usePaneTicker();
   const { createPaneFromTemplate } = usePluginAppActions();
-  const [initialView] = usePaneSettingValue("initialView", "graph");
-  const [view, setView] = usePluginPaneState("activeTabId", initialView);
+  const [view, setView] = useSeededPaneState("initialView", "activeTabId", "graph");
   const [estimatorValue, setEstimator] = usePaneSettingValue("estimator", "close-to-close");
   const [windowValue] = usePaneSettingValue<string[] | string>("windows", DEFAULT_WINDOWS);
   const [lookback, setLookback] = usePaneSettingValue("lookbackYears", "1");
