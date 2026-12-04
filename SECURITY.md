@@ -31,10 +31,12 @@ local remote-control endpoint, and how plugins are installed, updated and
 loaded. Issues with the Gloom Cloud service behind the app can be reported here
 too.
 
-Plugins run with the same permissions as the app, by design. A plugin you
-chose to install misbehaving is not a vulnerability in Gloom, but a way to
-get plugin code installed or loaded without that choice is. A vulnerability in
-a plugin that lives in its own repository belongs to that repository.
+Plugins run with the same permissions as the app, by design. Automatic plugin
+dependency installation runs `bun install --production --ignore-scripts` so
+package lifecycle hooks do not execute during install. A plugin you chose to
+install misbehaving is not a vulnerability in Gloom, but a way to get plugin
+code installed or loaded without that choice is. A vulnerability in a plugin
+that lives in its own repository belongs to that repository.
 
 Gloom keeps broker connections and settings on your device, in
 `~/.gloomberb` (or `GLOOMBERB_HOME`, or the XDG folders on Linux). Anything that exposes that data to another

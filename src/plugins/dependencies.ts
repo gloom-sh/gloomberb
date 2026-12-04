@@ -101,6 +101,9 @@ export function describeDependencyInstalls(now: number = Date.now()): string[] {
       : `${entry.directory}:${entry.code ?? "?"}@${Math.round((now - entry.endedAt) / 1000)}s`);
 }
 
+/** Arguments passed to `bun` when installing an external plugin's runtime dependencies. */
+export const PLUGIN_DEPENDENCY_INSTALL_ARGS = ["install", "--production", "--ignore-scripts"] as const;
+
 /**
  * Installs the dependencies of a plugin that was installed without them, and
  * relinks `gloomberb` and `react`, which `bun install` prunes. Runs through
@@ -112,7 +115,7 @@ export async function installPluginDependencies(pluginDir: string): Promise<bool
   if (!bun) return false;
   const code = await recordDependencyInstall(pluginDir, async () => {
     try {
-      const child = Bun.spawn([bun.command, "install", "--production"], {
+      const child = Bun.spawn([bun.command, ...PLUGIN_DEPENDENCY_INSTALL_ARGS], {
         cwd: pluginDir,
         env: bun.env ?? process.env,
         stdout: "ignore",

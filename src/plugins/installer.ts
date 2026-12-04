@@ -6,7 +6,7 @@ import { promisify } from "util";
 import { findAbsorbedPlugin, type AbsorbedPlugin } from "./absorbed";
 import { checkPluginCompatibility, readPluginManifest } from "./compat";
 import type { PluginPin } from "./marketplace/store";
-import { bunCommand, missingPluginDependencies, recordDependencyInstall } from "./dependencies";
+import { bunCommand, missingPluginDependencies, PLUGIN_DEPENDENCY_INSTALL_ARGS, recordDependencyInstall } from "./dependencies";
 import { linkHostPackages, missingPeerPlugins } from "./host-link";
 import { importSiblingsFromTheirFolders } from "./peer-imports";
 import {
@@ -384,9 +384,10 @@ async function installDependencies(targetDir: string, quiet: boolean, timeoutMs?
   if (!existsSync(pkgPath)) return null;
   if (!quiet) console.log(cliStyles.muted("Installing plugin dependencies..."));
   // --production: plugin repos depend on `gloomberb` as a devDependency so their own CI can typecheck against the real API.
+  // --ignore-scripts: never run package postinstall hooks automatically during plugin installation.
   const bun = bunCommand();
   const result = bun
-    ? await recordDependencyInstall(recordAs, () => run(bun.command, ["install", "--production"], targetDir, { stdout: "pipe", stderr: "pipe" }, bun.env, timeoutMs)
+    ? await recordDependencyInstall(recordAs, () => run(bun.command, [...PLUGIN_DEPENDENCY_INSTALL_ARGS], targetDir, { stdout: "pipe", stderr: "pipe" }, bun.env, timeoutMs)
       .catch(logFailure("plugin-installer", "Plugin dependency installation failed", null)))
     : null;
   if (result?.code !== 0 && !quiet) {
