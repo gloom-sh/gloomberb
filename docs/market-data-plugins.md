@@ -139,6 +139,18 @@ gloom quote ESZ26:CME --json
 
 Expect `6251.25`, `snapshot`, `poll` and distinct trade/retrieval timestamps. The wrong venue returns `false`, then a deliberate provider miss.
 
+## Running without Gloom Cloud
+
+To run Gloom entirely on your own market-data or broker plugins with no Gloom Cloud data, sync, sign-in prompts, or upgrade banners, disable the built-in `gloomberb-cloud` plugin before reading quotes:
+
+```bash
+gloom plugin disable gloomberb-cloud
+gloom plugin link ./licensed-feed-demo
+gloom quote ESZ26:CME --json
+```
+
+Re-enable it anytime with `gloom plugin enable gloomberb-cloud`. Existing installable market-data and broker plugins (such as IBKR, Alpaca IEX, Equibles, and FXMacroData) plug into the same router alongside direct client-side sources (SEC filings, FRED, Treasury daily, NY Fed primary dealers, Nasdaq halts).
+
 In `quote --json`, check each row's `quote.providerId`, `dataSource`, `lastTradeTime` and `retrievedAt`. Restart running Gloom apps after linking or editing. Doctor checks compatibility/builds, not feed access.
 
 Ascending priority puts `50` before Gloom Cloud's `100`, not an exclusive override. `createProviderMiss` permits fallback; routed reads may contact other sources or return stale cached data, and financials may merge across sources.
