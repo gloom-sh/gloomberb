@@ -5,7 +5,7 @@ import type { NewsAccess } from "../../../../../news/types";
 import type { CloudAltLocalNewsPayload } from "../../../../../api-client/altdata";
 import { tf } from "../../../../../i18n";
 import { useAppLanguage } from "../../../../../i18n/react";
-import { CLOUD_PLAN_KEY, useCloudAccessFooter, useCloudUpgradeAction } from "../../../shared/cloud-upgrade";
+import { CLOUD_PLAN_KEY, useCloudAccessFooter, useCloudUpgradeAction } from "../../../../cloud-ui";
 import { cloudNewsFreshness, cloudPlanRealtimeAccess } from "../../../shared/report-freshness";
 import { apiClient } from "../../../../../api-client";
 import { CLOUD_NEWS_DELAY_HOURS } from "../../../../../api-client/plan-access";

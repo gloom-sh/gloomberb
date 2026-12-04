@@ -10,7 +10,7 @@ import type { PaneProps } from "../../../types/plugin";
 import type { TapeQuote, TapeSnapshot, TapeTrade } from "../../../api-client/tape";
 import { canonicalExchange } from "../../../utils/exchanges";
 import { listingIdentity } from "../shared/ticker-request";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { newestFirst, quoteKey, quoteSpread, stickyTapePriceDigits, tapeClockNewYork, tapeConditionWords, tapePrice, tapeQuantity, tapeStampNewYork, tapeStatistics, tapeTicks, tapeTime, tapeAfterMoment, tapeMoment, tapeTimeOrder, tapeVenue, tradeKey, type TapeDigits } from "./model";
 import { usePinnedList } from "../../../components/use-pinned-moment";

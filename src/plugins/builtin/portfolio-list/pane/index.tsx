@@ -63,7 +63,7 @@ import {
 } from "../summary";
 import { usePortfolioAccountState } from "../summary/live-accounts";
 import { useOfflineBrokerFooter } from "../../shared/broker-reconnect";
-import { useQuoteDelayFooter } from "../../shared/cloud-upgrade";
+import { useQuoteDelayFooter } from "../../../cloud-ui";
 import {
   getCollectionEntries,
   getPortfolioPaneSettings,

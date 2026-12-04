@@ -40,10 +40,13 @@ import { PaneHeader } from "../../src/components/layout/pane/header";
 import { DELAYED_SEGMENT, delayedFooterSegment, PaneFooterBar, savedCopyFooterSegment } from "../../src/components/layout/pane/footer";
 import { combinePaneFooterRegistrations } from "../../src/components/layout/pane/footer/model";
 import { PageStackView } from "../../src/components/ui/page-stack-view";
-import { UpgradeLabel } from "../../src/plugins/builtin/shared/locked-rows";
+import { UpgradeLabel } from "../../src/plugins/cloud-ui";
+import { registerBuiltinCloudPromptUi } from "../../src/plugins/builtin/cloud/prompt-ui";
 import { useThemeColors } from "../../src/theme/theme-context";
 import { TYPE } from "../../src/theme/ui-tokens";
 import { Box, Text } from "../../src/ui";
+
+registerBuiltinCloudPromptUi();
 
 export const KIT_FAMILIES = [
   ["type", "Type and colour"],

@@ -12,6 +12,7 @@ export type { AuthUser, PaidCloudPlan } from "../api-client";
 export {
   ApiRequestError,
   SHOT_UNAVAILABLE,
+  isAccessDenied,
   isPermanentClientError,
   isShotRequestRefused,
 } from "../api-client/errors";
@@ -22,9 +23,44 @@ export {
   type PlanAccess,
 } from "../api-client/plan-access";
 export { CLOUD_QUOTE_DELAY_MINUTES } from "../api-client/plan-rules";
-export { CLOUD_PLAN_KEY, proUpgradeHints, useCloudUpgradeAction } from "../plugins/builtin/shared/cloud-upgrade";
-export { UpgradeLabel } from "../plugins/builtin/shared/locked-rows";
-export { ProWall, SignInWall, type ProWallProps, type SignInWallProps } from "../plugins/builtin/cloud/auth-actions";
+export {
+  Blurred,
+  CLOUD_PLAN_KEY,
+  InlineAuthActions,
+  LockedOverlay,
+  ProWall,
+  SignInWall,
+  UpgradeLabel,
+  lockedTableCell,
+  lockedTableOverlay,
+  proUpgradeHints,
+  useCloudAccessFooter,
+  useCloudUpgradeAction,
+  useProFeatureWall,
+  type CloudAccessFooter,
+  type CloudAccessFooterOptions,
+  type InlineAuthActionsProps,
+  type ProFeatureWallCopy,
+  type ProWallProps,
+  type ReadGuard,
+  type SignInWallProps,
+} from "../plugins/cloud-ui";
+export {
+  CLOUD_SESSION_REQUIRED,
+  isCloudSessionRequired,
+  useResearchCloudSession,
+} from "../plugins/builtin/shared/research-cloud-session";
+export {
+  cachedCloudResource,
+  cloudDisplayCacheKey,
+  createCloudEndpoint,
+  loadCloudResource,
+  unavailableOnServer,
+  type CloudResource,
+} from "../plugins/builtin/shared/cloud-resource";
+export { countOf, freePreviewNote, previewCantFilter } from "../plugins/builtin/shared/free-preview";
+export { proLockNote, type FreeRoute, type ProLock } from "../plugins/builtin/shared/pro-lock-note";
+export { explainRefusal } from "../plugins/builtin/shared/cloud-denied";
 
 /** Calls a Gloom Cloud API path using the active session and renderer transport. */
 export function cloudRequest<T>(path: string, init?: RequestInit): Promise<T> {

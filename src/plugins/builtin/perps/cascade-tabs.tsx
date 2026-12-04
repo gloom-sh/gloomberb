@@ -7,9 +7,9 @@ import { usePluginPaneState } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box } from "../../../ui";
 import { formatDay } from "../../../utils/day-format";
-import { SignInWall } from "../cloud/auth-actions";
-import { useCloudUpgradeAction } from "../shared/cloud-upgrade";
-import { UpgradeLabel } from "../shared/locked-rows";
+import { SignInWall } from "../../cloud-ui";
+import { useCloudUpgradeAction } from "../../cloud-ui";
+import { UpgradeLabel } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { depthCell, depthColumns, depthFigures, depthFreshness, depthHistoryCount, depthSeries, depthStaleNote, LIQUIDATION_VIEWS, liquidationCell, liquidationColumns, liquidationFigures,
   liquidationFreshness, liquidationSeries, printCell, printColumns, printHour, printKey, type DepthColumnId, type LiquidationColumnId, type LiquidationView, type PrintColumnId } from "./cascade";

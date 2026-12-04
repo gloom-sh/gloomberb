@@ -18,7 +18,7 @@ import type { ExtendedSession } from "../../../market-data/market/status";
 import { useAutoRefresh } from "../../../react/auto-refresh";
 import { useLiveStreamingSetting } from "../../../state/hooks/live-streaming";
 import { isStreamCarryingQuote, useVisibleBoardSymbols } from "../shared/use-quote-board";
-import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
+import { useQuoteDelayFooter } from "../../cloud-ui";
 import { SectorMoveBar } from "./move-bar";
 import {
   SECTOR_COLLECTIONS,

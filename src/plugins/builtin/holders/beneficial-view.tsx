@@ -22,7 +22,7 @@ import { MISSING_VALUE } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
 import { nextHeaderSort } from "../../../utils/sort-values";
 import { usePluginAppActions, usePluginPaneState } from "../../runtime";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { openSecFilingInPane } from "../sec/command-bar-search";
 import { cachedBeneficialOwners, loadBeneficialOwners } from "./beneficial-client";

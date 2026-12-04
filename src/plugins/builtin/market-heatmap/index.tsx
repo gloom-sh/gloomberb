@@ -75,7 +75,7 @@ import {
   type HeatmapSizeBy,
 } from "./portfolio";
 import { useAutoRefresh } from "../../../react/auto-refresh";
-import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
+import { useQuoteDelayFooter } from "../../cloud-ui";
 import {
   LIVE_STREAMING_QUICK_SETTING,
   useLiveStreamingSetting,

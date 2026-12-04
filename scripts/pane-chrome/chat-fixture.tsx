@@ -43,6 +43,9 @@ import { attachChatPaneLinkPanes } from "../../src/plugins/builtin/cloud/chat/pa
 import { attachChatCommands, chatFunctionsFrom } from "../../src/plugins/builtin/cloud/chat/pane-links/commands";
 import { PluginRenderProvider } from "../../src/plugins/runtime";
 import { registerShareOpener } from "../../src/shares/open";
+import { registerBuiltinCloudPromptUi } from "../../src/plugins/builtin/cloud/prompt-ui";
+
+registerBuiltinCloudPromptUi();
 import { MemoryPluginPersistence } from "../../src/test-support/plugin-persistence";
 import { createTestPluginRuntime } from "../../src/test-support/plugin-runtime";
 import type { LayoutConfig } from "../../src/types/config";

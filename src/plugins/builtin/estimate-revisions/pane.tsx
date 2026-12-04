@@ -48,7 +48,7 @@ import { canonicalExchange } from "../../../utils/exchanges";
 import { isNotMeaningful, NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
 import { usePaneResource } from "../shared/pane-resource";
 import { beatMissSeries, slotAxis } from "../shared/beat-miss-chart";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import {
   isCloudSessionRequired,
   useResearchCloudSession,

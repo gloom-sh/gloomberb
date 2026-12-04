@@ -8,7 +8,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { Box, ScrollBox, Text, useRendererHost, useUiCapabilities, type ScrollBoxRenderable } from "../../../ui";
 import { fetchAward, loadAward } from "./client";
 import { amountWithheld, awardPeriod, awardTypeLabel, money, statementText, WITHHELD_AMOUNT } from "./model";
-import { UpgradeLabel } from "../shared/locked-rows";
+import { UpgradeLabel } from "../../cloud-ui";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { publicTickerKey } from "../../../utils/exchanges";
 

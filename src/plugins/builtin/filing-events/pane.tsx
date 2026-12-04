@@ -25,7 +25,7 @@ import {
 import { truncateToDisplayWidth } from "../../../utils/format";
 import { isPlainKey } from "../../../utils/keyboard";
 import { useOpenFilingLink } from "../shared/open-filing";
-import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
+import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../../cloud-ui";
 import { useBoundTicker, useIssuerListing, useTickerRequest } from "../shared/ticker-request";
 import { EK_LOCK } from "./lock-note";
 import {

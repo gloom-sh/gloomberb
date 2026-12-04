@@ -21,7 +21,7 @@ import { colors } from "../../../theme/colors";
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
 import { isPlainKey } from "../../../utils/keyboard";
-import { useCloudAccessFooter } from "../shared/cloud-upgrade";
+import { useCloudAccessFooter } from "../../cloud-ui";
 import { listingIdentity } from "../shared/ticker-request";
 import { loadAltKpis } from "./client";
 import {

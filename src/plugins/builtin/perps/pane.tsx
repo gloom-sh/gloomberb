@@ -15,11 +15,11 @@ import { useThemeColors } from "../../../theme/theme-context";
 import type { PaneProps } from "../../../types/plugin";
 import { Box, ScrollBox, useRendererHost, useUiCapabilities } from "../../../ui";
 import { getSharedRegistry } from "../../registry/shared";
-import { SignInWall } from "../cloud/auth-actions";
-import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { SignInWall } from "../../cloud-ui";
+import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
 import { useCommandValue } from "../shared/command-tab";
 import { useOpenDescription } from "../shared/open-description";
-import { UpgradeLabel } from "../shared/locked-rows";
+import { UpgradeLabel } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { boardSearchText, cachedPerpSelection, cachedPerpsBoard, cachedPerpsCompare, cachedPerpsRankings, loadPerpSelection, loadPerpsBoard, loadPerpsCompare,
   loadPerpsHistoryForRange, loadPerpsRankings } from "./client";

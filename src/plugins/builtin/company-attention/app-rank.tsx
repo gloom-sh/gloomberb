@@ -7,7 +7,7 @@ import { usePaneRefreshKey } from "../../../components/data-table/table-pane";
 import { useAsyncResource, usePaneSettingValue, usePluginPaneState } from "../../../public/react";
 import { useThemeColors } from "../../../theme/theme-context";
 import { Box, useRendererHost, type ScrollBoxRenderable } from "../../../ui";
-import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
 import { fetchAppRank, loadAppRank } from "./client";
 import { attentionSeries, count, type AppFocus } from "./model";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";

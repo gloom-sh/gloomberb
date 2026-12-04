@@ -24,7 +24,7 @@ import { formatFilingDate, formatShortDate } from "../../../utils/datetime-forma
 import { usePluginPaneState } from "../../runtime";
 import { useFilingYearReader } from "../shared/filing-year-reader";
 import { useOpenFilingLink } from "../shared/open-filing";
-import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../shared/pro-feature-wall";
+import { useProFeatureWall, type ProFeatureWallCopy, type ReadGuard } from "../../cloud-ui";
 import { useBoundTicker, useIssuerListing } from "../shared/ticker-request";
 import { getSavedRiskReport, getSavedRiskReports, loadRiskReport, loadRiskReports, noRiskFactorsTitle } from "./data";
 import { RISK_LOCK } from "./lock-note";

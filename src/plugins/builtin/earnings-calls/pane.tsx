@@ -35,7 +35,7 @@ import { isPlainArrowUp, stopSearchFocusNavigation } from "../../../utils/search
 import { useSearchUpRootKeyDown } from "../../../components/input-search-bar";
 import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
 import { usePluginPaneState } from "../../runtime";
-import { ProWall, SignInWall } from "../cloud/auth-actions";
+import { ProWall, SignInWall } from "../../cloud-ui";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import { listingAbroad } from "../../../api-client/paths";
 import { useAgeClock } from "../../../react/auto-refresh";

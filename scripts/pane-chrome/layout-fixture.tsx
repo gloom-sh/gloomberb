@@ -51,6 +51,9 @@ import type { PaneProps } from "../../src/types/plugin";
 import type { ScrollBoxRenderable } from "../../src/ui";
 import { Box, useUiCapabilities } from "../../src/ui";
 import { setHttpFetchTransport } from "../../src/utils/http-transport";
+import { registerBuiltinCloudPromptUi } from "../../src/plugins/builtin/cloud/prompt-ui";
+
+registerBuiltinCloudPromptUi();
 
 const SENTENCES = [
   "The registry lists a two-arm study of a home exercise program for adults recovering from a long hospital stay.",

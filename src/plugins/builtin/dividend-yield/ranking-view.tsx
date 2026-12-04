@@ -19,7 +19,7 @@ import type { HeadlessPaneColumn } from "../../../types/headless";
 import { TextAttributes } from "../../../ui";
 import { compareSortValues, nextHeaderSort, type SortComparableValue, type SortPreference } from "../../../utils/sort-values";
 import { displayWidth } from "../../../utils/format";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { fetchDividendData } from "./client";
 import { dividendRankingReads, type DividendReadContext } from "./headless";

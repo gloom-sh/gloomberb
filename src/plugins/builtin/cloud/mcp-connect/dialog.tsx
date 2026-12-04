@@ -27,7 +27,7 @@ import { Box, Text, TextAttributes, useRendererHost, useUiCapabilities } from ".
 import { useDialog, useDialogKeyboard, type DialogApi, type PromptContext } from "../../../../ui/dialog";
 import { displayWidth } from "../../../../utils/format";
 import { isPlainKey } from "../../../../utils/keyboard";
-import { useCloudUpgradeAction } from "../../shared/cloud-upgrade";
+import { useCloudUpgradeAction } from "../../../cloud-ui";
 import { requestAuthDialog } from "../../../../account/auth-dialog";
 import {
   currentMcpEndpointUrl,

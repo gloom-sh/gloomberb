@@ -11,11 +11,11 @@ import { Box, ScrollBox, Text, useRendererHost, useUiCapabilities } from "../../
 import { withCountryFlag } from "../../../components/ui/country-flag";
 import { daysInTextCell, formatDay } from "../../../components/ui/day-cell";
 import { logFailure } from "../../../utils/log-failure";
-import { SignInWall } from "../cloud/auth-actions";
-import { proUpgradeHints, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { SignInWall } from "../../cloud-ui";
+import { proUpgradeHints, useCloudUpgradeAction } from "../../cloud-ui";
 import { useTickerColumn } from "../shared/column-fit";
 import { useTickerJumpHints } from "../shared/open-description";
-import { lockedTableCell, lockedTableOverlay } from "../shared/locked-rows";
+import { lockedTableCell, lockedTableOverlay } from "../../cloud-ui";
 import { humanLabel, listingCell, missingCell } from "../shared/research-cells";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { ExposurePathDiagram, ExposureRanges } from "./charts";

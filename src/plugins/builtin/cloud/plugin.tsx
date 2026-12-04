@@ -27,6 +27,7 @@ import { TerminalRelayStatusWidget } from "./terminal-relay/indicator";
 import { thesisModule } from "./thesis/module";
 import { askgLockNote } from "./askg/lock-note";
 import { loadCloudSiteMode, registerCloudPrompts } from "../../cloud-prompts";
+import { registerBuiltinCloudPromptUi } from "./prompt-ui";
 import { fireAndForget } from "../../../utils/fire-and-forget";
 
 function createCloudDataModule(): PluginModule {
@@ -47,6 +48,7 @@ function createCloudDataModule(): PluginModule {
 }
 
 let removeCloudPrompts: (() => void) | null = null;
+let removeCloudPromptUi: (() => void) | null = null;
 
 /** Sign-in, upgrade and MCP setup commands, and the email verification and upgrade prompts. */
 const cloudAccountModule: PluginModule = {
@@ -61,12 +63,16 @@ const cloudAccountModule: PluginModule = {
   setup: (ctx) => {
     removeCloudPrompts?.();
     removeCloudPrompts = registerCloudPrompts();
+    removeCloudPromptUi?.();
+    removeCloudPromptUi = registerBuiltinCloudPromptUi();
     fireAndForget(loadCloudSiteMode(), "cloud.site-mode");
     registerCloudAuthCommands(ctx);
     registerCloudUpgradeCommand(ctx);
     registerMcpConnectCommand(ctx);
   },
   dispose: () => {
+    removeCloudPromptUi?.();
+    removeCloudPromptUi = null;
     removeCloudPrompts?.();
     removeCloudPrompts = null;
   },

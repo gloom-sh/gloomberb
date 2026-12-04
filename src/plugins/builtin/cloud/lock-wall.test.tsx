@@ -7,7 +7,7 @@ import { createTestPluginRuntime } from "../../../test-support/plugin-runtime";
 import type { DataProvider } from "../../../types/data-provider";
 import { PluginRenderProvider } from "../../runtime";
 import { useLockWall } from "./lock-wall";
-import type { ProLock } from "./pro-lock-note";
+import type { ProLock } from "../shared/pro-lock-note";
 
 const tui = createOpenTuiTestHarness({ width: 20, height: 2 });
 afterEach(() => { setSystemTime(); });

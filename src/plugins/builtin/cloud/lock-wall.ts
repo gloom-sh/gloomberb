@@ -5,7 +5,7 @@ import { displayTickerKey, parsePublicTickerKey } from "../../../utils/exchanges
 import { logFailure } from "../../../utils/log-failure";
 import { useAssetData } from "../../runtime";
 import type { PaneLock } from "../../../types/plugin";
-import { knownLockOffer, lockOffer, lockWallCopy, type LockOffer, type LockWallCopy, type ProLock } from "./pro-lock-note";
+import { knownLockOffer, lockOffer, lockWallCopy, type LockOffer, type LockWallCopy, type ProLock } from "../shared/pro-lock-note";
 
 /** A wall with nothing to add: it has no lock, or its routes could not be asked. */
 const NOTHING: LockOffer = { free: null, uncovered: false };

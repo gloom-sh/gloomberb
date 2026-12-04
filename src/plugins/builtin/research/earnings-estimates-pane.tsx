@@ -24,7 +24,7 @@ import { MISSING_VALUE, formatPercent } from "../../../utils/format";
 import { isNotMeaningful, NOT_MEANINGFUL_TEXT } from "../../../utils/growth";
 import { usePaneSettingValue } from "../../../state/app/context";
 import { usePluginPaneState } from "../../runtime";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { useEventRowDetail } from "./event-detail";
 import { useEventData } from "./event-data";

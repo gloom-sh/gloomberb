@@ -10,6 +10,7 @@ import {
 } from "./cloud-prompts";
 import { setSharedRegistryForTests } from "./registry/shared";
 import type { PluginRegistry } from "./registry";
+import { openCloudUpgradeUrl, refreshCloudChatSession, registerCloudPromptUi, type CloudPromptUiProvider } from "./cloud-ui";
 
 describe("cloud-prompts injection boundary", () => {
   test("disabling or disposing Gloom Cloud turns off all prompts and onboarding upgrades", () => {
@@ -65,5 +66,38 @@ describe("cloud-prompts injection boundary", () => {
     expect(isCloudPromptsActive([GLOOM_CLOUD_PLUGIN_ID])).toBe(false);
 
     setSharedRegistryForTests(null);
+  });
+
+  test("registerCloudPromptUi injects upgrade and chat actions and cleans them up on dispose", () => {
+    const opened: Array<[string, string]> = [];
+    let refreshed = 0;
+    expect(openCloudUpgradeUrl("header")).toBe(false);
+    refreshCloudChatSession();
+    expect(refreshed).toBe(0);
+
+    const disposePrompts = registerCloudPrompts();
+    const provider: CloudPromptUiProvider = {
+      SignInWall: () => null,
+      ProWall: () => null,
+      InlineAuthActions: () => null,
+      runUpgrade: async () => {},
+      registerOpener: () => () => {},
+      openUpgradeUrl: (placement, plan) => { opened.push([placement, plan]); return true; },
+      openBillingPortal: async () => {},
+      openPlan: () => {},
+      refreshChatSession: () => { refreshed += 1; },
+    };
+    const disposeUi = registerCloudPromptUi(provider);
+    expect(openCloudUpgradeUrl("header", "plus")).toBe(true);
+    expect(opened).toEqual([["header", "plus"]]);
+    refreshCloudChatSession();
+    expect(refreshed).toBe(1);
+
+    // Disposing removes the injected provider immediately.
+    disposeUi();
+    expect(openCloudUpgradeUrl("header")).toBe(false);
+    refreshCloudChatSession();
+    expect(refreshed).toBe(1);
+    disposePrompts();
   });
 });

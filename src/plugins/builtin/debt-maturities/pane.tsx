@@ -37,7 +37,7 @@ import type { PaneProps } from "../../../types/plugin";
 import { MISSING_VALUE, formatPercentileRank } from "../../../utils/format";
 import { useOpenFilingLink } from "../shared/open-filing";
 import { usePaneResource } from "../shared/pane-resource";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import {
   isCloudSessionRequired,
   useResearchCloudSession,

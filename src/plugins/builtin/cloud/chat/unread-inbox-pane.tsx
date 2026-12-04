@@ -30,7 +30,7 @@ import { displayWidth, truncateToDisplayWidth } from "../../../../utils/format";
 import { usePluginAppActions, usePluginPaneState } from "../../../runtime";
 import { useOpenFiredAlert } from "../../alerts/targets";
 import { LIVE_SCAN_TEMPLATE_ID } from "../../shared/scanner-capture";
-import { SignInWall } from "../auth-actions";
+import { SignInWall } from "../../../cloud-ui";
 import { openTeamPane } from "../../../../team/pane-request";
 import { teamStore } from "../../../../team/store";
 import { chatController, type ChatController } from "./controller";

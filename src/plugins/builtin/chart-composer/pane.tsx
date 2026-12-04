@@ -162,7 +162,7 @@ import { coinPriceVenueText } from "../../../market-data/quotes/export-identity"
 import { ChartBarStatusContext, chartBarStatuses } from "./bar-status";
 import { useQuoteEntries } from "../../../market-data/hooks";
 import { usePlanAccess } from "../../../api-client/plan-access";
-import { useQuoteDelayFooter } from "../shared/cloud-upgrade";
+import { useQuoteDelayFooter } from "../../cloud-ui";
 import { editPriceLevels, parsePriceLevels, PRICE_LEVELS_KEY, priceLevelTickerKey } from "./price-levels";
 import { canonicalExchange } from "../../../utils/exchanges";
 import { resolveInstrumentForPane } from "../../../core/state/app/instrument";

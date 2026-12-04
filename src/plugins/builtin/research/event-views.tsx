@@ -26,7 +26,7 @@ import { useAsyncResource } from "../../../react/async-resource";
 import { useRemoteUiNode } from "../../../remote/semantic-tree";
 import { usePluginAppActions, usePluginPaneState } from "../../runtime";
 import { useOpenResearchTab } from "../ticker-detail/research-tab-navigation";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
 import { loadCatalysts } from "../catalysts/client";
 import type { TickerResearchTabProps } from "../../../types/plugin-contributions";

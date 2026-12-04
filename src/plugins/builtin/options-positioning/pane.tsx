@@ -44,7 +44,7 @@ import { formatStrikeLabel } from "../../../utils/options";
 import { parsePublicTickerKey } from "../../../utils/exchanges";
 import { isPlainKey } from "../../../utils/keyboard";
 import { nextHeaderSort, type SortDirection } from "../../../utils/sort-values";
-import { useCloudAccessFooter } from "../shared/cloud-upgrade";
+import { useCloudAccessFooter } from "../../cloud-ui";
 import { useCloudDisplayScope } from "../../../api-client/plan-access";
 import {
   COIN_OPTIONS_HINT, isCoinWithoutOptions, optionsListingCoverageTitle, optionsUnavailableHint, optionsUnavailableTitle,

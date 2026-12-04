@@ -34,9 +34,9 @@ import type {
   CloudSearchHit,
   CloudSearchSort,
 } from "../../../api-client";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { useOpenFilingLink } from "../shared/open-filing";
-import { useCloudPlanAction, useCloudUpgradeAction } from "../shared/cloud-upgrade";
+import { useCloudPlanAction, useCloudUpgradeAction } from "../../cloud-ui";
 import { usePlanAccess } from "../../../api-client/plan-access";
 import {
   createSavedSearch,

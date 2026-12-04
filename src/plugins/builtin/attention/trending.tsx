@@ -7,7 +7,7 @@ import { useAsyncResource, useAutoRefresh, usePluginAppActions, usePluginPaneSta
 import type { PaneProps } from "../../../types/plugin";
 import { Box } from "../../../ui";
 import { isCloudSessionRequired, useResearchCloudSession } from "../shared/research-cloud-session";
-import { SignInWall } from "../cloud/auth-actions";
+import { SignInWall } from "../../cloud-ui";
 import { cachedAttention, loadAttention } from "./client";
 import { date, emptyAttention, number, signed } from "./model";
 import { useThemeColors } from "../../../theme/theme-context";
