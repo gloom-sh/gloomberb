@@ -35,20 +35,13 @@ export interface ShotBrowser {
 
 interface ShotBrowserOptions { widthPx: number; heightPx: number; userDataDir: string; useStartupPage?: boolean }
 
-export interface ShotBrowserProcess {
+interface ShotBrowserProcess {
   newPage(signal?: AbortSignal, useStartupPage?: boolean): Promise<ShotBrowser>;
   close(): Promise<void>;
 }
 
-type ShotPageFactory = (options: ShotBrowserOptions) => Promise<ShotBrowser>;
-let shotPageFactory: ShotPageFactory | undefined;
-
-export function installShotPageFactory(factory: ShotPageFactory): void {
-  shotPageFactory = factory;
-}
-
 export async function openShotPage(options: ShotBrowserOptions): Promise<ShotBrowser> {
-  return shotPageFactory ? shotPageFactory(options) : launchShotBrowser(await findChromeExecutable(), options);
+  return launchShotBrowser(await findChromeExecutable(), options);
 }
 
 const CDP_CALL_TIMEOUT_MS = 10_000;
@@ -395,7 +388,7 @@ async function launchShotBrowser(
   return { ...page, close: () => browser.close() };
 }
 
-export async function launchShotBrowserProcess(
+async function launchShotBrowserProcess(
   chrome: string,
   options: ShotBrowserOptions & { privatePipe?: boolean; env?: NodeJS.ProcessEnv; signal?: AbortSignal },
 ): Promise<ShotBrowserProcess> {
@@ -480,7 +473,7 @@ async function startShotBrowser(
 }
 
 /** The Chrome or Chromium a capture draws in: `CHROME_PATH`, or where each platform installs one. */
-export async function findChromeExecutable(override = process.env.CHROME_PATH): Promise<string> {
+async function findChromeExecutable(override = process.env.CHROME_PATH): Promise<string> {
   const candidates = [
     override,
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

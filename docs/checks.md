@@ -14,7 +14,6 @@
 - **What `gloom catalog` lists for a built-in plugin** (its functions, their options, descriptions and examples, the series it declares, or the plugin a function belongs to): `bun test src/cli/pane-functions/catalog-snapshot.test.ts`. It compares what the release builds write as `catalog-snapshot.json` (which `catalog` and `fn` read so they need not load every plugin) with the live catalog, in memory; the file is not in git, and a checkout without it asks the plugins. A new built-in plugin also goes in `src/plugins/catalog-lazy.ts`, and one that contributes an `asset-data` or `news` capability in `src/plugins/catalog-data.ts`; their tests fail without it.
 - **A plugin compiled into the web app, or the `hosts` it declares:** `bun run web:proxy-hosts:check`; `bun run web:proxy-hosts` regenerates the allowlist.
 - **A runtime export of the plugin API** (package.json `exports`): `bun test src/public/public-api.test.ts` and `bun run plugins:registry:check`. See [Plugin compatibility](../PLUGINS.md#plugin-compatibility) before removing or renaming one.
-- **A headless pane function Ask Gloom calls, or what one reads from Gloom Cloud** (local only): `bun run askg:tool-sweep` with a throwaway `GLOOMBERB_HOME` and a Pro session (`GLOOMBERB_SESSION_TOKEN`). It runs every tool on heavy, realistic inputs (the largest 13F filers, long histories, broad screens, many tickers, Hong Kong and mainland listings), three runs each, and fails a case that errors, comes back empty or takes longer than the 20 s a call gets inside an Ask Gloom script. A new function needs a case in `scripts/askg-tool-sweep-cases.ts`; `bun test` fails without one (`bun scripts/askg-tool-sweep.ts --check` runs that check alone).
 
 ## Builds
 
@@ -31,5 +30,4 @@
 ## Performance
 
 - **Tables, rendering, or market data stores:** `bun run benchmark:tui:compare --base <main checkout>` and `bun run benchmark:tui:memory` (both need tmux); the Performance workflow runs both on every pull request.
-- **What runs before the first frame** (local only; the terminal entry point, app startup, the desktop Bun process, or the page and launch frame of the desktop and web apps): `bun run benchmark:startup <tui|desktop|web> --base <main checkout>`. Add `--cold` for a first launch; the desktop needs Linux with Xvfb, the terminal tmux.
 - **Cloud sync, the portfolio analytics it values, or the desktop view's RPC path** (Electrobun's patch included): `bun scripts/pane-chrome/sync-poll.ts --check` (needs Playwright WebKit). It measures the longest main-thread block of a sync on a large invented workspace and of a 4 MB message through Electrobun's preload codec against a budget; the Performance workflow runs it for those paths.

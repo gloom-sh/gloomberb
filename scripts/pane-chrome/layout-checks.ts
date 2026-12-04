@@ -23,7 +23,7 @@ interface LayoutStep {
 }
 
 /** Window sizes: a laptop, a desktop, and a narrow window taller than it is wide. */
-export const LAYOUT_SIZES = [
+const LAYOUT_SIZES = [
   { width: 1280, height: 720 },
   { width: 1440, height: 900 },
   { width: 720, height: 900 },
