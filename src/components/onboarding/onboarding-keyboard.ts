@@ -16,6 +16,7 @@ import type { OnboardingSectionId } from "./onboarding-frame";
 import type { useOnboardingAccount } from "./wizard-account";
 import { POSITION_FIELDS, type useOnboardingPositions } from "./wizard-positions";
 import { toggleDeskChoice } from "./desks-step";
+import { ONBOARDING_RECOMMENDED_PLUGINS, toggleOnboardingPlugin } from "./plugins-step";
 import { DESKS, type DeskKey } from "../../layout/desks";
 import type { OnboardingTickersState } from "./wizard-tickers";
 import type { TickerPick } from "./tickers-step-model";
@@ -26,6 +27,7 @@ export const KEEP_FREE_KEY = "f";
 export const CONNECT_BROKER_KEY = "b";
 export const BROWSER_SIGN_IN_KEY = "b";
 export const SKIP_DESKS_KEY = "s";
+export const SKIP_PLUGINS_KEY = "s";
 /**
  * "Which tickers do you follow?" opens in its search field, where a letter is typed: Esc skips it once
  * the search is empty (the first Esc clears a typed search, as in the app's other search fields), and F10 skips it at once.
@@ -88,7 +90,9 @@ export function useOnboardingKeyboard({
   setDeskCursor, deskCursor, setChosenDesks, continueAccount, skipSetup, primaryUpgradeAction,
   setBillingInterval, togglePlan, keybindings, dialogOpen, commandBarOpen, saveProgressInBackground, goBack, coachAside = false,
   inputCaptured = false, positionsButtons = [], positionsButton = null, setPositionsButton = () => {},
-  tickers, finishTickers = () => {}, buildingWorkspace = false, cloudPrompts = true,
+  tickers, finishTickers = () => {}, chosenPlugins = [], setChosenPlugins = () => {}, pluginCursor = 0,
+  setPluginCursor = () => {}, installedPluginIds = new Set<string>(), finishPlugins = () => {},
+  buildingWorkspace = false, cloudPrompts = true,
 }: {
   stage: OnboardingStage;
   progress: OnboardingProgress;
@@ -150,12 +154,18 @@ export function useOnboardingKeyboard({
   tickers?: OnboardingTickersState;
   /** Leaves it with the picks, or with none when skipped. */
   finishTickers?: (picks: readonly TickerPick[], skipped: boolean) => void;
+  chosenPlugins?: string[];
+  setChosenPlugins?: Dispatch<SetStateAction<string[]>>;
+  pluginCursor?: number;
+  setPluginCursor?: Dispatch<SetStateAction<number>>;
+  installedPluginIds?: ReadonlySet<string>;
+  finishPlugins?: (pluginIds: readonly string[]) => void;
   /** The workspace is being built: the step's keys wait. */
   buildingWorkspace?: boolean;
   /** False when Gloom Cloud is disabled: suppresses the Connect free Cloud shortcut on the coach card. */
   cloudPrompts?: boolean;
 }) {
-  const activeSection: OnboardingSectionId = stage === "portfolio" || stage === "desks" || stage === "tickers"
+  const activeSection: OnboardingSectionId = stage === "portfolio" || stage === "desks" || stage === "tickers" || stage === "plugins"
     ? "portfolio"
     : stage === "upgrade" || (stage === "ready" && progress.accountStatus === "signed-in")
       ? "pro"
@@ -201,6 +211,10 @@ export function useOnboardingKeyboard({
         }
         if (stage === "desks" && !progress.rerun) {
           finishDesks([]);
+          return true;
+        }
+        if (stage === "plugins") {
+          finishPlugins([]);
           return true;
         }
         // The first run needs a holding; a run from Settings can be left as it was.
@@ -359,6 +373,24 @@ export function useOnboardingKeyboard({
           tickers.toggleRow(tickers.cursor);
         } else if (tab) {
           // Nothing to move to: the field keeps the keyboard.
+        } else {
+          return false;
+        }
+        return true;
+      }
+
+      if (stage === "plugins") {
+        if (enter) {
+          finishPlugins(chosenPlugins);
+        } else if (letter(SKIP_PLUGINS_KEY) || (!chord && name === "escape")) {
+          finishPlugins([]);
+        } else if (up()) {
+          setPluginCursor((index) => Math.max(0, index - 1));
+        } else if (down()) {
+          setPluginCursor((index) => Math.min(ONBOARDING_RECOMMENDED_PLUGINS.length - 1, index + 1));
+        } else if (!chord && (name === "space" || event.sequence === " ")) {
+          const plugin = ONBOARDING_RECOMMENDED_PLUGINS[pluginCursor];
+          if (plugin) setChosenPlugins((current) => toggleOnboardingPlugin(current, plugin.id, installedPluginIds));
         } else {
           return false;
         }

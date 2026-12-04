@@ -38,6 +38,12 @@ import { logFailure } from "../../utils/log-failure";
 import { getSharedMarketDataCoordinator, resolveEntryValue } from "../../market-data/coordinator";
 import { resolveCurrencyUnit } from "../../utils/currency-units";
 import { useViewport } from "../../react/input";
+import { getPluginManager } from "../../plugins/marketplace/store";
+import {
+  getInstalledOnboardingPluginIds,
+  hasInstallableOnboardingPlugins,
+  installOnboardingPlugins,
+} from "./plugins-step";
 
 const onboardingLog = debugLog.createLogger("onboarding");
 
@@ -234,6 +240,19 @@ export function useOnboardingWorkspace({
     pluginRegistry.events.emit("config:changed", { config: withProgress });
   }, [dispatch, pluginRegistry.events, setPersistenceError]);
 
+  const nextPostWorkspaceStage = useCallback((): "plugins" | "research" => (
+    hasInstallableOnboardingPlugins(getInstalledOnboardingPluginIds(pluginRegistry), getPluginManager() !== null)
+      ? "plugins"
+      : "research"
+  ), [pluginRegistry]);
+
+  const finishPlugins = useCallback((selectedIds: readonly string[]) => {
+    if (selectedIds.length > 0) {
+      void installOnboardingPlugins(selectedIds).catch(logFailure("onboarding.plugins", "Background plugin install failed"));
+    }
+    saveProgressInBackground({ stage: "research" });
+  }, [saveProgressInBackground]);
+
   // Continue with a ticker typed but not added adds it first, then goes on once its row is listed.
   const [continueAfterAdd, setContinueAfterAdd] = useState(false);
   const continueFromPositions = useCallback(() => {
@@ -315,7 +334,7 @@ export function useOnboardingWorkspace({
           desks,
         );
         if (finishingRef.current) return;
-        await commitWorkspaceProgress(nextConfig, { stage: "research", desks: [...desks] });
+        await commitWorkspaceProgress(nextConfig, { stage: nextPostWorkspaceStage(), desks: [...desks] });
       } catch (error) {
         setPersistenceError(error instanceof Error ? error.message : String(error));
       } finally {
@@ -323,7 +342,7 @@ export function useOnboardingWorkspace({
         setBuildingDesks(false);
       }
     })();
-  }, [buildFirstRunWorkspace, commitWorkspaceProgress, persistProgress, positions.portfolioId, saveProgressInBackground, stateRef]);
+  }, [buildFirstRunWorkspace, commitWorkspaceProgress, nextPostWorkspaceStage, persistProgress, positions.portfolioId, saveProgressInBackground, stateRef]);
 
   /**
    * The picks as the watchlist takes them: a saved ticker as it is, a search result saved through the
@@ -378,7 +397,7 @@ export function useOnboardingWorkspace({
           chosen,
         );
         if (finishingRef.current) return;
-        await commitWorkspaceProgress(nextConfig, { stage: "research", desks, tickerSymbol });
+        await commitWorkspaceProgress(nextConfig, { stage: nextPostWorkspaceStage(), desks, tickerSymbol });
       } catch (error) {
         setPersistenceError(error instanceof Error ? error.message : String(error));
       } finally {
@@ -386,7 +405,7 @@ export function useOnboardingWorkspace({
         setBuildingDesks(false);
       }
     })().catch(logFailure("onboarding.tickers", "Finishing the tickers step failed"));
-  }, [buildFirstRunWorkspace, commitWorkspaceProgress, positions.portfolioId, saveProgressInBackground, savePickedTickers, stateRef]);
+  }, [buildFirstRunWorkspace, commitWorkspaceProgress, nextPostWorkspaceStage, positions.portfolioId, saveProgressInBackground, savePickedTickers, stateRef]);
 
   const handleBrokerSynced = useCallback(async (
     result: SyncBrokerInstanceResult,
@@ -414,7 +433,7 @@ export function useOnboardingWorkspace({
 
   return {
     chosenDesks, setChosenDesks, deskCursor, setDeskCursor, buildingDesks, continueFromPositions,
-    skipPositions, finishDesks, finishTickers, handleBrokerSynced,
+    skipPositions, finishDesks, finishTickers, finishPlugins, handleBrokerSynced,
   };
 }
 

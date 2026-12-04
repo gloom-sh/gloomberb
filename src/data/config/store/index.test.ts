@@ -928,6 +928,22 @@ describe("loadConfig", () => {
 
     const invalidConfig = await loadConfig(invalidDir);
     expect(invalidConfig.onboardingProgress).toBeUndefined();
+
+    const pluginsDir = await createTempConfigDir();
+    await writeConfigJson(pluginsDir, createSavedConfig({
+      onboardingComplete: false,
+      onboardingProgress: {
+        version: 1,
+        stage: "plugins",
+        tickerSymbol: "AAPL",
+        desks: ["equities"],
+      },
+    }));
+
+    const pluginsConfig = await loadConfig(pluginsDir);
+    expect(pluginsConfig.onboardingComplete).toBe(false);
+    expect(pluginsConfig.onboardingProgress?.stage).toBe("plugins");
+    expect(pluginsConfig.onboardingProgress?.desks).toEqual(["equities"]);
   });
 
   test("keeps keybinding overrides, including ones that do not parse, and drops junk shapes", async () => {
