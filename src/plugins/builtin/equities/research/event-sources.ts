@@ -19,33 +19,45 @@ import { GLOOMBERB_CLOUD_PROVIDER_ID } from "../../../../sources/gloomberb-cloud
 import { loadEarningsHistory } from "../earnings/client";
 import { historyRows } from "../earnings/history-model";
 import type { EarningsEvent } from "../../../../types/data-provider";
+import type { EarningsHistoryPayload } from "../../../../api-client/earnings";
 import type { EventFinancials } from "./event-model";
 
-export function needsEventHistory(actions: CorporateActionsData | null, financials: EventFinancials | null): boolean {
+const needsEstimateBasis = (row: CorporateActionsData["earnings"][number], today: string) =>
+  row.date >= today && row.dateStatus !== "reported" && row.epsActual == null && row.epsBasis == null && row.epsEstimate != null;
+
+export function needsEventHistory(actions: CorporateActionsData | null, financials: EventFinancials | null, today: string): boolean {
   if (actions?.providerId !== GLOOMBERB_CLOUD_PROVIDER_ID) return false;
+  if (actions.earnings.some((row) => needsEstimateBasis(row, today))) return true;
   const latest = actions.earnings.find((row) => row.dateStatus === "reported" && row.dateType === "announcement" && row.fiscalPeriod);
   return !!latest && !latest.reportedRevenue && !financials?.quarterlyStatements?.some((statement) =>
     statement.date.slice(0, 7) === latest.fiscalPeriod && statement.totalRevenue != null);
 }
 
-export async function fillEventRevenueFromHistory(
+export function supplementEventEarnings(
+  actions: CorporateActionsData, payload: EarningsHistoryPayload, today: string, calendar: EarningsEvent | null,
+): CorporateActionsData {
+  const next = historyRows(payload, today, calendar).find((row) => row.epsActual == null && row.upcoming);
+  return { ...actions, earnings: actions.earnings.map((row) => {
+    if (needsEstimateBasis(row, today) && next?.epsBasis && row.date === next.date && row.epsEstimate === next.epsEstimate
+      && (row.epsAnalysts ?? null) === next.epsAnalysts && (!row.currency || !next.currency || row.currency === next.currency)
+      && (!row.fiscalPeriod || !next.fiscalPeriod || row.fiscalPeriod === next.fiscalPeriod)) {
+      return { ...row, epsBasis: next.epsBasis };
+    }
+    if (row.reportedRevenue || row.dateStatus !== "reported" || row.dateType !== "announcement" || !row.fiscalPeriod) return row;
+    const report = payload.reports.find((report) => report.date === row.date && report.fiscalPeriod === row.fiscalPeriod
+      && report.dateStatus === "reported" && (report.periodKind == null || report.periodKind === "quarter"));
+    return report?.reportedRevenue ? { ...row, reportedRevenue: { ...report.reportedRevenue, periodKind: "quarter", fiscalPeriod: row.fiscalPeriod } } : row;
+  }) };
+}
+
+export async function fillEventEarningsFromHistory(
   actions: CorporateActionsData, symbol: string, today: string, calendar: EarningsEvent | null, force = false,
 ): Promise<CorporateActionsData> {
   try {
     const { payload } = await loadEarningsHistory(symbol, force, 3);
-    const next = historyRows(payload, today, calendar).find((row) => row.epsActual == null && row.upcoming);
-    return { ...actions, earnings: actions.earnings.map((row) => {
-      if (row.epsActual == null && row.dateStatus !== "reported" && row.epsBasis == null && row.epsEstimate != null
-        && row.date === next?.date && row.epsEstimate === next.epsEstimate && row.epsAnalysts === next.epsAnalysts && next.epsBasis) {
-        return { ...row, epsBasis: next.epsBasis };
-      }
-      if (row.reportedRevenue || row.dateStatus !== "reported" || row.dateType !== "announcement" || !row.fiscalPeriod) return row;
-      const report = payload.reports.find((report) => report.date === row.date && report.fiscalPeriod === row.fiscalPeriod
-        && report.dateStatus === "reported" && (report.periodKind == null || report.periodKind === "quarter"));
-      return report?.reportedRevenue ? { ...row, reportedRevenue: { ...report.reportedRevenue, periodKind: "quarter", fiscalPeriod: row.fiscalPeriod } } : row;
-    }) };
+    return supplementEventEarnings(actions, payload, today, calendar);
   } catch (error) {
-    return logFailure("research.events", "Could not fill missing quarter revenue from earnings history", actions)(error);
+    return logFailure("research.events", "Could not supplement events from earnings history", actions)(error);
   }
 }
 
@@ -183,7 +195,7 @@ export async function loadEventSources(
   const { actions, financials, recordedActions, financialsData, fund } = await listingRead;
   const event = calendar.status === "fulfilled" ? calendarEventOf(calendar.value.events, symbol) : null;
   let actionsData = recordedActions ? (fund ? fundCorporateActions(recordedActions) : withResolvedEarnings(recordedActions, event, today)) : null;
-  if (actionsData && !fund && needsEventHistory(actionsData, financialsData)) actionsData = await fillEventRevenueFromHistory(actionsData, symbol, today, event);
+  if (actionsData && !fund && needsEventHistory(actionsData, financialsData, today)) actionsData = await fillEventEarningsFromHistory(actionsData, symbol, today, event);
   const estimatesData = !fund && estimates.status === "fulfilled" ? estimates.value : null;
   return {
     actions: actionsData,

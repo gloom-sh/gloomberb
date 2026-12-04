@@ -423,6 +423,11 @@ function valuationQuoteNote(series: readonly HeadlessSeries[], spec: ChartSpec, 
 /** What a chart of one past session's intraday bars is, said after its date. */
 const PAST_SESSION_TEXT = "intraday bars of a past session";
 
+function latestBarTime(series: readonly HeadlessSeries[]): string | undefined {
+  return series.flatMap((entry) => entry.points.at(-1)?.date ?? [])
+    .map((date) => new Date(date).toISOString()).sort().at(-1);
+}
+
 function chartFreshness(
   allSeries: readonly HeadlessSeries[],
   spec: ChartSpec,
@@ -456,14 +461,16 @@ function chartFreshness(
     return { ...barHistoryFreshness("1d"), prices: false, basis: "daily bars, separate session times", oldest: null };
   }
   const closedDay = closedPriceBarDay(series);
+  const intraday = !["1d", "1wk", "1mo"].includes(coarsest!);
   // A window that ended before today (`--to 2026-10-23`) is the history asked for, which no later close makes stale:
   // `daily closes through Fri 23 Oct`.
   const windowEnd = spec.viewport.dateWindow?.end;
   if (windowEnd && /^\d{4}-\d{2}-\d{2}$/.test(windowEnd) && windowEnd < new Date().toISOString().slice(0, 10)) {
-    const through = closedDay ?? series.flatMap((entry) => entry.points.at(-1)?.date ?? []).map((date) => new Date(date).toISOString().slice(0, 10)).sort().at(-1);
+    const asOf = intraday ? latestBarTime(series) : closedDay;
+    const through = asOf?.slice(0, 10) ?? latestBarTime(series)?.slice(0, 10);
     const basis = coarsest === "1d" ? "daily closes" : coarsest === "1wk" ? "weekly closes" : coarsest === "1mo" ? "monthly closes" : "intraday bars";
     return { status: "not-a-feed", basis: through ? `${basis} through ${periodDayText(through, new Date().getUTCFullYear())}` : basis,
-      ...(through && closedDay ? { asOf: through } : {}), oldest: null };
+      ...(asOf ? { asOf } : {}), oldest: null };
   }
   // Intraday bars of listings whose quotes carry them on are dated as their capture dates them: by those quotes,
   // with their delay and where their markets stand (GIP: `Tue 3 Nov 2026 17:10 UTC · 15 min delayed`).
@@ -478,7 +485,7 @@ function chartFreshness(
     const zone = intradaySessionTimeZone(entry.source.instrument.symbol, entry.source.instrument.exchange);
     return zonedDateKey(quoted, zone) === zonedDateKey(time, zone);
   };
-  if (!["1d", "1wk", "1mo"].includes(coarsest!) && visibleSecurities.length === visible.length && visible.length > 0
+  if (intraday && visibleSecurities.length === visible.length && visible.length > 0
     && visibleSecurities.every(carriedOn)) {
     return { prices: true, observations: visibleSecurities.map((entry) => {
       const observation = quoteObservation(quotes.get(entry.id)!);
@@ -493,9 +500,7 @@ function chartFreshness(
   const basis = coarsest === "1d" && priceComparisonEndsIntraday(comparison) ? { basis: LATEST_INTRADAY_TEXT }
     : coarsest === "1d" && formingDailyBar(series) ? { basis: "daily bars", note: `the newest bar is ${DAY_SO_FAR_TEXT}` } : {};
   // Daily bars are dated by the time of the newest point: a closed session's day, or when a session still trading was last quoted.
-  const intraday = !["1d", "1wk", "1mo"].includes(coarsest!);
-  const asOf = intraday ? series.flatMap((entry) => entry.points.at(-1)?.date ?? [])
-    .map((date) => new Date(date).toISOString()).sort().at(-1)
+  const asOf = intraday ? latestBarTime(series)
     : coarsest === "1d" ? newestDailyPoint(series, closedDay, quoteTimes) : closedDay;
   return { ...barHistoryFreshness(coarsest), ...basis, ...(asOf ? { asOf } : {}) };
 }
@@ -1129,8 +1134,7 @@ export function chartHeadless(template: keyof typeof paneSchemas): HeadlessPaneD
       const pastSession = template === "graph-intraday-price-pane" && (!model.freshness.observations || historicalCloses.size > 0)
         ? intradayHistories.find((window) => window.requestedSession && window.points.length)?.requestedSession : null;
       if (pastSession) {
-        const asOf = model.series.flatMap((entry) => entry.points.at(-1)?.date ?? [])
-          .map((date) => new Date(date).toISOString()).sort().at(-1);
+        const asOf = latestBarTime(model.series);
         model.freshness = { status: "not-a-feed", basis: PAST_SESSION_TEXT, asOf: asOf ?? pastSession, oldest: null };
       }
       if (historicalCloses.size) {

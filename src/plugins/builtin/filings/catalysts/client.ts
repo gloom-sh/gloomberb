@@ -1,5 +1,6 @@
 import { apiClient } from "../../../../api-client";
 import type { CatalystDetail, CatalystEvent, CatalystFilters, CatalystResponse } from "../../../../api-client/catalysts";
+import { ApiRequestError } from "../../../../api-client/errors";
 import { hasUniqueIds, isFraction, isIsoInstant, isNullableString } from "../../../../utils/guards";
 import { createCloudEndpoint } from "../../shared/cloud-resource";
 
@@ -21,7 +22,18 @@ function validateCatalystDetail(payload: CatalystDetail, id?: string): CatalystD
 }
 const catalystEndpoint = createCloudEndpoint<{ query: CatalystFilters; accessKey?: string }, CatalystResponse, Pick<typeof apiClient, "getCloudCatalysts">>({
   kind: "catalysts", schemaVersion: 1, policy, key: ({ accessKey, query }) => `${accessKey}:${JSON.stringify(query)}`,
-  defaultClient: apiClient, fetch: ({ query }, client, signal) => client.getCloudCatalysts(query, signal), validate: validateCatalysts,
+  defaultClient: apiClient,
+  async fetch({ query }, client, signal) {
+    try {
+      return await client.getCloudCatalysts(query, signal);
+    } catch (error) {
+      if (!query.sponsoredClinical || signal?.aborted || !(error instanceof ApiRequestError)
+        || (error.status !== 400 && error.status !== 422)) throw error;
+      const { sponsoredClinical: _unsupported, ...legacyQuery } = query;
+      return client.getCloudCatalysts(legacyQuery, signal);
+    }
+  },
+  validate: validateCatalysts,
 });
 const catalystDetailEndpoint = createCloudEndpoint<{ id: string; accessKey?: string; query?: { offset?: number; limit?: number } }, CatalystDetail, Pick<typeof apiClient, "getCloudCatalystEvent">>({
   kind: "catalyst-detail", schemaVersion: 1, policy, key: ({ accessKey, id, query }) => `${accessKey}:${id}:${query?.offset ?? 0}`,

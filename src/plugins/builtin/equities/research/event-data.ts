@@ -11,7 +11,7 @@ import { buildEventRows, eventSourceNotice, isFundListing, type EventFinancials 
 import { fundCorporateActions } from "../../../../market-data/fund-actions";
 import { delistingLabel } from "../../../../market-data/quotes/delisting";
 import { useAsyncResource } from "../../../../react/async-resource";
-import { fillEventRevenueFromHistory, needsEventHistory } from "./event-sources";
+import { fillEventEarningsFromHistory, needsEventHistory } from "./event-sources";
 
 /**
  * What every Events view reads for its ticker: the corporate actions feed resolved against the
@@ -87,10 +87,10 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
     () => recordedActions ? (fund ? fundCorporateActions(recordedActions) : withResolvedEarnings(recordedActions, calendarEvent, today)) : null,
     [calendarEvent, fund, recordedActions, today],
   );
-  const fillHistory = useCallback((force: boolean) => fillEventRevenueFromHistory(resolvedActionsData!, symbol!, today, calendarEvent, force),
+  const fillHistory = useCallback((force: boolean) => fillEventEarningsFromHistory(resolvedActionsData!, symbol!, today, calendarEvent, force),
     [resolvedActionsData, symbol, today, calendarEvent]);
   const { data: supplementedActions, loading: historyLoading, reload: reloadHistory } = useAsyncResource(
-    symbol && !fund && !calendarLoading && needsEventHistory(resolvedActionsData, financialsData) ? fillHistory : null,
+    symbol && !fund && !calendarLoading && needsEventHistory(resolvedActionsData, financialsData, today) ? fillHistory : null,
   );
   const actionsData = supplementedActions ?? resolvedActionsData;
   const {
