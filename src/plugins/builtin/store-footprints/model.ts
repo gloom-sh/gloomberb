@@ -29,6 +29,7 @@ export const STORE_BOARD_COLUMNS: DataTableColumn[] = [
   { id: "primarySymbol", label: "Ticker", width: 13, align: "left" },
   { id: "topCountry", label: "Top Mkt", width: 8, align: "left" },
   { id: "totalOpen", label: "Open", width: 9, align: "right" },
+  { id: "listedStoreCount", label: "Listed", width: 9, align: "right" },
   { id: "netChange30d", label: "30D Net", width: 9, align: "right" },
   { id: "avgRating", label: "Rating", width: 8, align: "right" },
   { id: "totalReviews", label: "Reviews", width: 10, align: "right" },
@@ -45,7 +46,7 @@ export const STORE_BRANCH_COLUMNS: DataTableColumn[] = [
 ];
 
 export type StoreBoardSort = {
-  column: "entityName" | "primarySymbol" | "topCountry" | "totalOpen" | "netChange30d" | "avgRating" | "totalReviews";
+  column: "entityName" | "primarySymbol" | "topCountry" | "totalOpen" | "listedStoreCount" | "netChange30d" | "avgRating" | "totalReviews";
   direction: "asc" | "desc";
 };
 
@@ -77,6 +78,7 @@ export function sortStoreBoard(rows: readonly CloudAltStoreBoardRow[], sort: Sto
       case "entityName": return dir * a.entityName.localeCompare(b.entityName);
       case "primarySymbol": return dir * (a.primarySymbol ?? "").localeCompare(b.primarySymbol ?? "");
       case "topCountry": return dir * (a.topCountry ?? "").localeCompare(b.topCountry ?? "");
+      case "listedStoreCount": return dir * ((a.listedStoreCount ?? -1) - (b.listedStoreCount ?? -1));
       case "netChange30d": return dir * (a.netChange30d - b.netChange30d);
       case "avgRating": return dir * ((a.avgRating ?? -1) - (b.avgRating ?? -1));
       case "totalReviews": return dir * (a.totalReviews - b.totalReviews);
@@ -103,8 +105,10 @@ export function sortStoreBranches(rows: readonly CloudAltStoreBranch[], sort: St
 export function boardTotals(payload: CloudAltStoresPayload | null) {
   if (!payload || payload.mode !== "board") return null;
   const open = payload.summaries.reduce((acc, r) => acc + r.totalOpen, 0);
+  const listedRows = payload.summaries.filter((row) => row.listedStoreCount != null);
+  const listed = listedRows.reduce((acc, row) => acc + (row.listedStoreCount ?? 0), 0);
   const net30d = payload.summaries.reduce((acc, r) => acc + r.netChange30d, 0);
   const opened30d = payload.summaries.reduce((acc, r) => acc + r.opened30d, 0);
   const closed30d = payload.summaries.reduce((acc, r) => acc + r.closed30d, 0);
-  return { brands: payload.summaries.length, open, net30d, opened30d, closed30d };
+  return { brands: payload.summaries.length, open, listed, listedCoverage: listedRows.length, net30d, opened30d, closed30d };
 }
