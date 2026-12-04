@@ -14,6 +14,7 @@ import { chartComposerModule } from ".";
 import { chartBarStatuses } from "./bar-status";
 import type { ChartPaneModel } from "./headless";
 import { buildIntradayPriceChartPreset } from "./presets";
+import { parseChartSpec } from "./chart-spec";
 import { sessionRangeReport } from "./session-range";
 
 const day = "2026-10-30";
@@ -27,6 +28,74 @@ const catalog = {
   paneTemplates: new Map((chartComposerModule.paneTemplates ?? []).map((entry) => [entry.id, entry])),
   destroy: () => {},
 };
+
+test("GIP's delayed CSV dates its series no earlier than the newest exported bar", async () => {
+  const raw = "VEEV:NYSE";
+  const date = "2026-12-04";
+  const bars = ["15:21", "15:22"].map((time, index) => ({ date: new Date(`${date}T${time}:00Z`), open: 271, high: 273, low: 270, close: 271 + index, volume: 100 }));
+  const provider = createTestDataProvider({
+    getQuote: async () => createTestQuote({ symbol: "VEEV", listingExchangeName: "NYSE", marketState: "REGULAR",
+      lastUpdated: Date.parse(`${date}T15:19:15Z`), dataSource: "delayed" }),
+    getPriceHistoryForResolutionWithMetadata: async () => ({ resolution: "1m", sourceKey: "test", points: bars }),
+  });
+  const market = { config: createDefaultConfig("."), dataProvider: provider, store: { loadTicker: async () => null } } as unknown as MarketContext;
+  setSystemTime(new Date(`${date}T15:38:00Z`));
+  try {
+    const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(["GIP", raw, "--chart-resolution", "1m", "--tail", "2"]), { command: "fn", rowWindow: true });
+    const report = await buildFunctionReport(resolved, market, raw, catalog);
+    const csv = renderReportCsv(report.tables!, report.data.freshness);
+    const lines = csv.split("\n");
+    const priceHeader = lines.findIndex((line) => line.startsWith("Time,Open,"));
+    const asOf = lines[priceHeader]?.split(",").indexOf("as_of") ?? -1;
+    expect(asOf, report.text).toBeGreaterThanOrEqual(0);
+    const records = lines.slice(priceHeader + 1, priceHeader + 3);
+    expect(Date.parse(records[1]!.split(",")[0]!)).toBe(bars.at(-1)!.date.getTime());
+    for (const record of records.slice(0, 2)) {
+      expect(Date.parse(record!.split(",")[asOf]!)).toBeGreaterThanOrEqual(bars.at(-1)!.date.getTime());
+    }
+  } finally {
+    setSystemTime();
+  }
+});
+
+test.each([
+  ["--to", ["CMP", "VEEV:NYSE,CRM:NYSE", "--axis-mode", "price", "--from", "2026-10-29", "--to", day]],
+  ["--session", ["GIP", "VEEV:NYSE", "--session", day, "--chart-resolution", "1m"]],
+] as const)("historical intraday bars in a %s window carry their last timestamp in CSV and JSON", async (window, args) => {
+  const bars = [prior, last];
+  const read = async () => ({ resolution: "1m" as const, points: bars });
+  const provider = createTestDataProvider({
+    getQuote: async (symbol) => createTestQuote({ symbol, listingExchangeName: "NYSE", marketState: "REGULAR",
+      lastUpdated: Date.parse("2026-11-03T17:00:00Z"), dataSource: "delayed" }),
+    getPriceHistoryForResolutionWithMetadata: read,
+    getDetailedPriceHistoryWithMetadata: read,
+  });
+  const market = { config: createDefaultConfig("."), dataProvider: provider, store: { loadTicker: async () => null } } as unknown as MarketContext;
+  setSystemTime(new Date("2026-11-03T17:15:00Z"));
+  try {
+    const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs([...args]), { command: "fn" });
+    if (window === "--to") {
+      const settings = resolved.instance.settings!;
+      const spec = parseChartSpec(settings.chartSpec)!;
+      expect(spec.viewport.dateWindow?.end).toBe(day);
+      settings.chartSpec = { ...spec, viewport: { ...spec.viewport, resolution: "1m" } };
+    }
+    const report = await buildFunctionReport(resolved, market, args[1], catalog);
+    const json = JSON.parse(JSON.stringify(report.data));
+    const asOf = last.date.toISOString();
+    expect(json.series[0]?.points.at(-1)?.date).toBe(asOf);
+    expect(json.freshness.asOf).toBe(asOf);
+    const csv = renderReportCsv(report.tables!, report.data.freshness);
+    const lines = csv.split("\n");
+    const header = lines.find((line) => line.startsWith("Time,"))!.split(",");
+    const asOfColumn = header.indexOf("as_of");
+    expect(asOfColumn).toBeGreaterThan(0);
+    const lastRow = lines.find((line) => Date.parse(line.split(",")[0] ?? "") === Date.parse(asOf));
+    expect(Date.parse(lastRow?.split(",")[asOfColumn] ?? "")).toBe(Date.parse(asOf));
+  } finally {
+    setSystemTime();
+  }
+});
 
 test("the settled daily range does not invent an intraday timestamp for a missing high", () => {
   const first = point("00:05", 4840, { high: 4843, low: 4824 });

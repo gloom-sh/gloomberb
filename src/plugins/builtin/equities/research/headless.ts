@@ -10,7 +10,7 @@ import { MISSING_VALUE, formatPercent } from "../../../../utils/format";
 import { isNotMeaningful, NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
 import { buildEarningsHeader, buildEventRows, estimateRate, eventSourceNotice, formatEventMetric, forwardEstimates, isFundListing, type EventRow } from "./event-model";
 import { earningsQuarters } from "./event-charts";
-import { EARNINGS_ESTIMATE_COLUMNS, eventSummarySection, loadEventSources, quarterTextColumns, quarterTextRows } from "./event-sources";
+import { EARNINGS_ESTIMATE_COLUMNS, eventSummarySection, loadEventSources, QUARTER_TEXT_COLUMNS, quarterTextRows } from "./event-sources";
 import { listingDay } from "../../shared/earnings-calendar";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
 import { REPORTED_DATA } from "../../shared/report-freshness";
@@ -32,13 +32,14 @@ interface EarningsEstimatesHeadlessDependencies {
   ): Promise<EarningsEstimateSources>;
 }
 
-const ESTIMATE_COLUMNS = [...EARNINGS_ESTIMATE_COLUMNS, { key: "epsBasis", header: "EPS basis" }];
+const ESTIMATE_COLUMNS = EARNINGS_ESTIMATE_COLUMNS;
 
 /** The Estimates view's table, as the text report prints it: the quarters ahead, then the years, nearest first. */
 const ESTIMATE_TEXT_COLUMNS: HeadlessPaneColumn[] = [
   { key: "period", header: "Period" },
   { key: "ends", header: "Ends" },
   { key: "eps", header: "EPS", align: "right" },
+  { key: "epsEstimateBasis", header: "Est basis" },
   { key: "epsLow", header: "EPS low", align: "right" },
   { key: "epsHigh", header: "EPS high", align: "right" },
   { key: "epsGrowth", header: "EPS y/y", align: "right" },
@@ -62,6 +63,7 @@ function estimateTextRow(row: EventRow): Record<string, string> {
   return {
     period: row.period, ends: row.date,
     eps: metric(eps, eps?.average, "eps"), epsLow: metric(eps, eps?.low, "eps"), epsHigh: metric(eps, eps?.high, "eps"),
+    epsEstimateBasis: row.epsEstimateBasis ?? "",
     epsGrowth: growthText(eps), epsAnalysts: eps?.analysts == null ? MISSING_VALUE : String(eps.analysts),
     revenue: metric(revenue, revenue?.average, "revenue"), revenueLow: metric(revenue, revenue?.low, "revenue"),
     revenueHigh: metric(revenue, revenue?.high, "revenue"), revenueGrowth: growthText(revenue),
@@ -114,18 +116,14 @@ function projectEarningsEstimatesHeadless(
   const today = listingDay(parsePublicTickerKey(symbol).exchange);
   const fund = isFundListing(sources.financials, sources.actions);
   const summary = buildEarningsHeader(all, { today, fund });
-  const rows = matching.slice(0, limit).map((row) => ({ ...row,
-    ...(row.status === "Q Est" || row.status === "FY Est" ? {
-      epsBasis: row.estimateInputs?.eps?.epsBasis === "gaap" ? "GAAP" : row.estimateInputs?.eps?.epsBasis === "adjusted" ? "adjusted" : "unknown",
-    } : {}),
-  }));
+  const rows = matching.slice(0, limit).map((row) => ({ ...row }));
   // As the pane reads: its Estimates view (quarters, then years) and its Reported view (EVT's quarters). The exports
   // keep every row of the kind asked for.
   const { quarters, years } = forwardEstimates(all);
   const estimateRows = [...quarters, ...years].map(estimateTextRow).slice(0, limit);
   const listedQuarters = fund ? [] : earningsQuarters(all, today).slice(0, limit);
   const quarterRows = quarterTextRows(listedQuarters);
-  const quarterColumns = quarterTextColumns(listedQuarters);
+  const quarterColumns = QUARTER_TEXT_COLUMNS;
   const quarterSection: HeadlessBundleSection = { title: "Reported quarters", columns: quarterColumns, rows: quarterRows };
   // `--view` prints one of the pane's views under Next up, as `shot` opens on it; without it, `--kind` says which.
   const view = args.options.view === "estimates" || args.options.view === "reported" ? args.options.view : null;

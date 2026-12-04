@@ -6,7 +6,7 @@ import { colors } from "../../../../theme/colors";
 import { notMeaningfulCell } from "../../../../components/ui/not-meaningful";
 import { isNotMeaningful } from "../../../../utils/growth";
 import { TextAttributes } from "../../../../ui";
-import { ACTUAL_PENDING, actualPending, epsBasisShort, showsEpsBasis } from "../../shared/earnings-report";
+import { ACTUAL_PENDING, actualPending, epsBasisName, epsBasisPair, estimateEarningsEpsBasis } from "../../shared/earnings-report";
 import { listingAbroadVenue } from "../../../../utils/sec";
 import type { BoardKind, BoardReport, BoardRow, BoardSort } from "./board-model";
 import { epsText, impliedText, moneyText, moveSize, signedPercent, TIMING_LABEL, weekday, type Surprise } from "./format";
@@ -38,7 +38,7 @@ const ALL_COLUMNS: BoardColumn[] = [
   { id: "analysts", label: "ESTS", width: 4, align: "right" },
   // A report out without its actual yet says it is pending.
   { id: "epsActual", label: "EPS ACT", width: 7, align: "right", mayBeBlank: true },
-  { id: "basis", label: "BASIS", width: 6, align: "left", mayBeBlank: true },
+  { id: "basis", label: "ACT/EST BASIS", width: 15, align: "left", mayBeBlank: true },
   { id: "epsSurprise", label: "EPS SURP", width: 8, align: "right", mayBeBlank: true },
   { id: "revenueEstimate", label: "SALES EST", width: 9, align: "right" },
   { id: "cap", label: "MKT CAP", width: 8, align: "right" },
@@ -46,15 +46,15 @@ const ALL_COLUMNS: BoardColumn[] = [
 
 /** Each kind of report has its own columns. */
 const KIND_COLUMNS: Record<BoardKind, ReadonlySet<BoardColumnId>> = {
-  upcoming: new Set(["owned", "symbol", "name", "when", "status", "implied", "average", "epsEstimate", "analysts", "revenueEstimate", "cap"]),
+  upcoming: new Set(["owned", "symbol", "name", "when", "status", "implied", "average", "epsEstimate", "basis", "analysts", "revenueEstimate", "cap"]),
   reported: new Set(["owned", "symbol", "name", "when", "implied", "move", "average", "epsEstimate", "epsActual", "basis", "epsSurprise", "revenueEstimate", "cap"]),
 };
 
 /** Dropped first when narrow, labels before figures. */
 const DROP_ORDER: Record<BoardKind, BoardColumnId[]> = {
-  upcoming: ["analysts", "status", "cap", "revenueEstimate", "epsEstimate", "owned"],
+  upcoming: ["analysts", "status", "cap", "revenueEstimate", "epsEstimate", "basis", "owned"],
   // Out, the report is the news: EPS ACT, then EPS SURP, outrank SALES EST, MKT CAP and AVG MOVE, which go first.
-  reported: ["basis", "average", "cap", "revenueEstimate", "epsSurprise", "epsActual", "epsEstimate", "owned"],
+  reported: ["average", "cap", "revenueEstimate", "epsSurprise", "epsEstimate", "epsActual", "basis", "owned"],
 };
 
 /** The columns in the report's currency. */
@@ -177,9 +177,8 @@ export function renderBoardCell(row: BoardRow, column: BoardColumn, context: Boa
       if (actualPending(report, listingAbroadVenue(report.symbol) != null)) return { text: ACTUAL_PENDING, color: dim };
       return inReportCurrency({ text: epsText(report.epsActual), color: report.epsActual == null ? dim : report.provisional ? colors.textMuted : colors.text }, report, report.epsActual);
     case "basis":
-      return !showsEpsBasis(report)
-        ? { text: MISSING_VALUE, color: dim }
-        : { text: epsBasisShort(report.epsBasis), color: report.epsBasis ? colors.textMuted : dim };
+      return { text: epsBasisPair(report.epsActual == null ? null : epsBasisName(report.epsBasis),
+        estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null })), color: dim };
     case "epsSurprise":
       return signedSurpriseCell(report.epsSurprise);
     case "revenueEstimate":

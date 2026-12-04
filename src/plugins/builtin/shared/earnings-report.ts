@@ -60,14 +60,21 @@ export function reportedEpsComparison(row: EpsComparisonRow): { difference: numb
   return surprise == null ? null : { difference: Math.round((epsActual - epsEstimate) * 100) / 100, surprise };
 }
 
+export function estimateEarningsEpsBasis(row: EpsComparisonRow): EpsBasisName | undefined {
+  if (row.epsEstimate == null) return undefined;
+  return epsBasisName(row.epsActual == null || reportedEpsComparison(row) ? displayEarningsEpsBasis(row) : null);
+}
+
+export function epsBasisPair(actual?: EpsBasisName | "basic" | null, estimate?: EpsBasisName | null): string {
+  return actual || estimate ? `${shortEpsBasisName(actual) || "–"}/${shortEpsBasisName(estimate) || "–"}` : "";
+}
+
+export const shortEpsBasisName = (basis?: EpsBasisName | "basic" | null) => basis === "company-adjusted" ? "coAdj"
+  : basis === "adjusted" ? "adj" : basis ?? "";
+
 /** The basis as rows, exports and tools name it. */
 export function epsBasisName(basis: EarningsEpsBasis | null): EpsBasisName {
   return basis === "gaap" ? "GAAP" : basis ?? "unknown";
-}
-
-/** Whether a row names a basis: a reported figure always does, an upcoming estimate only when Gloom Cloud labels it. */
-export function showsEpsBasis(row: { epsActual: number | null | undefined; epsBasis: EarningsEpsBasis | null | undefined }): boolean {
-  return row.epsActual != null || row.epsBasis != null;
 }
 
 /** Whether a reported EPS is the company's press release's: provisional until the calendar's figure replaces it the next day. */
@@ -113,11 +120,6 @@ export function lacksConsensus(row: { epsActual?: number | null; epsEstimate?: n
 
 /** What a provisional figure is, in every report's metadata. */
 export const PROVISIONAL_NOTE = "A provisional EPS (or sales) figure is the company's own press release's, read from its results filing minutes after it is out, on the basis the consensus is measured on. The earnings calendar's figure replaces it, usually the next day.";
-
-/** The basis in a table cell or a detail line. */
-export function epsBasisShort(basis: EarningsEpsBasis | null): string {
-  return basis === "company-adjusted" ? "coAdj" : basis === "gaap" ? "GAAP" : basis === "adjusted" ? "adj" : basis === "street" ? "street" : "?";
-}
 
 /**
  * A reported row's detail names a known basis as ERN's Basis column does. An

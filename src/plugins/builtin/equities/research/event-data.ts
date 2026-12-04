@@ -10,6 +10,8 @@ import { calendarEventOf, listingDay, withResolvedEarnings } from "../../shared/
 import { buildEventRows, eventSourceNotice, isFundListing, type EventFinancials } from "./event-model";
 import { fundCorporateActions } from "../../../../market-data/fund-actions";
 import { delistingLabel } from "../../../../market-data/quotes/delisting";
+import { useAsyncResource } from "../../../../react/async-resource";
+import { fillEventEarningsFromHistory, needsEventHistory } from "./event-sources";
 
 /**
  * What every Events view reads for its ticker: the corporate actions feed resolved against the
@@ -81,10 +83,16 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
   } = useTickerRequest(calendarLoader, symbol, exchange, ["corporate-actions-calendar"]);
   // The listing's own day, as `earnings` reads a report date: SIE:XETRA's has passed once Berlin's day has.
   const today = listingDay(exchange);
-  const actionsData = useMemo(
+  const resolvedActionsData = useMemo(
     () => recordedActions ? (fund ? fundCorporateActions(recordedActions) : withResolvedEarnings(recordedActions, calendarEvent, today)) : null,
     [calendarEvent, fund, recordedActions, today],
   );
+  const fillHistory = useCallback((force: boolean) => fillEventEarningsFromHistory(resolvedActionsData!, symbol!, today, calendarEvent, force),
+    [resolvedActionsData, symbol, today, calendarEvent]);
+  const { data: supplementedActions, loading: historyLoading, reload: reloadHistory } = useAsyncResource(
+    symbol && !fund && !calendarLoading && needsEventHistory(resolvedActionsData, financialsData, today) ? fillHistory : null,
+  );
+  const actionsData = supplementedActions ?? resolvedActionsData;
   const {
     data: analystData,
     loading: analystLoading,
@@ -108,7 +116,7 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
         estimatesError: fund ? null : analystError,
       })
   ), [actionsData, actionsError, actionsLoading, analystData, analystError, analystLoading, fund, symbol, variant]);
-  const loading = actionsLoading || analystLoading || (calendarLoading && !!recordedActions);
+  const loading = actionsLoading || analystLoading || historyLoading || (calendarLoading && !!recordedActions);
   const authWall = !loading && !actionsData && !analystData && (isCloudSessionRequired(actionsError) || isCloudSessionRequired(analystError));
   // Parallel requests fail with the same message ("No ticker selected"), so the
   // footer must report each distinct reason once.
@@ -118,7 +126,8 @@ export function useEventData(variant: "corporate-actions" | "earnings-estimates"
     reloadActions();
     reloadAnalyst();
     reloadCalendar();
-  }, [reloadActions, reloadAnalyst, reloadCalendar]);
+    reloadHistory();
+  }, [reloadActions, reloadAnalyst, reloadCalendar, reloadHistory]);
   return {
     ...binding,
     cloudSession,

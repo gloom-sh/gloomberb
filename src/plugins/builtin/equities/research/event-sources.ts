@@ -7,13 +7,59 @@ import type {
 import { formatEventMetric, isFundListing, type EventSummaryFigure } from "./event-model";
 import { fundCorporateActions } from "../../../../market-data/fund-actions";
 import type { HeadlessBundleSection, HeadlessPaneColumn } from "../../../../types/headless";
-import { quartersEpsBasis, type EarningsQuarter } from "./event-charts";
+import type { EarningsQuarter } from "./event-charts";
 import { loadAnalystResearch } from "./client";
 import { MISSING_VALUE, formatPercent, formatPercentRaw } from "../../../../utils/format";
 import { NOT_MEANINGFUL_TEXT } from "../../../../utils/growth";
 import { loadEarningsCalendar } from "../earnings/data/cache";
 import { calendarEventOf, listingDay, withResolvedEarnings } from "../../shared/earnings-calendar";
 import { parsePublicTickerKey } from "../../../../utils/exchanges";
+import { logFailure } from "../../../../utils/log-failure";
+import { GLOOMBERB_CLOUD_PROVIDER_ID } from "../../../../sources/gloomberb-cloud/normalizers";
+import { loadEarningsHistory } from "../earnings/client";
+import { historyRows } from "../earnings/history-model";
+import type { EarningsEvent } from "../../../../types/data-provider";
+import type { EarningsHistoryPayload } from "../../../../api-client/earnings";
+import type { EventFinancials } from "./event-model";
+
+const needsEstimateBasis = (row: CorporateActionsData["earnings"][number], today: string) =>
+  row.date >= today && row.dateStatus !== "reported" && row.epsActual == null && row.epsBasis == null && row.epsEstimate != null;
+
+export function needsEventHistory(actions: CorporateActionsData | null, financials: EventFinancials | null, today: string): boolean {
+  if (actions?.providerId !== GLOOMBERB_CLOUD_PROVIDER_ID) return false;
+  if (actions.earnings.some((row) => needsEstimateBasis(row, today))) return true;
+  const latest = actions.earnings.find((row) => row.dateStatus === "reported" && row.dateType === "announcement" && row.fiscalPeriod);
+  return !!latest && !latest.reportedRevenue && !financials?.quarterlyStatements?.some((statement) =>
+    statement.date.slice(0, 7) === latest.fiscalPeriod && statement.totalRevenue != null);
+}
+
+export function supplementEventEarnings(
+  actions: CorporateActionsData, payload: EarningsHistoryPayload, today: string, calendar: EarningsEvent | null,
+): CorporateActionsData {
+  const next = historyRows(payload, today, calendar).find((row) => row.epsActual == null && row.upcoming);
+  return { ...actions, earnings: actions.earnings.map((row) => {
+    if (needsEstimateBasis(row, today) && next?.epsBasis && row.date === next.date && row.epsEstimate === next.epsEstimate
+      && (row.epsAnalysts ?? null) === next.epsAnalysts && (!row.currency || !next.currency || row.currency === next.currency)
+      && (!row.fiscalPeriod || !next.fiscalPeriod || row.fiscalPeriod === next.fiscalPeriod)) {
+      return { ...row, epsBasis: next.epsBasis };
+    }
+    if (row.reportedRevenue || row.dateStatus !== "reported" || row.dateType !== "announcement" || !row.fiscalPeriod) return row;
+    const report = payload.reports.find((report) => report.date === row.date && report.fiscalPeriod === row.fiscalPeriod
+      && report.dateStatus === "reported" && (report.periodKind == null || report.periodKind === "quarter"));
+    return report?.reportedRevenue ? { ...row, reportedRevenue: { ...report.reportedRevenue, periodKind: "quarter", fiscalPeriod: row.fiscalPeriod } } : row;
+  }) };
+}
+
+export async function fillEventEarningsFromHistory(
+  actions: CorporateActionsData, symbol: string, today: string, calendar: EarningsEvent | null, force = false,
+): Promise<CorporateActionsData> {
+  try {
+    const { payload } = await loadEarningsHistory(symbol, force, 3);
+    return supplementEventEarnings(actions, payload, today, calendar);
+  } catch (error) {
+    return logFailure("research.events", "Could not supplement events from earnings history", actions)(error);
+  }
+}
 
 function metricFormat(currencyKey: "epsCurrency" | "revenueCurrency", kind: "eps" | "revenue") {
   return (value: unknown, row: Record<string, unknown>) => {
@@ -28,6 +74,9 @@ export const EVENT_COLUMNS = [
   { key: "status", header: "Event" },
   { key: "period", header: "Period" },
   { key: "qEps", header: "Q EPS", align: "right" as const, format: metricFormat("epsCurrency", "eps") },
+  { key: "epsBasis", header: "Actual EPS basis" },
+  { key: "epsEstimate", header: "EPS est", align: "right" as const, format: metricFormat("epsCurrency", "eps") },
+  { key: "epsEstimateBasis", header: "Est basis" },
   { key: "qRevenue", header: "Q revenue", align: "right" as const, format: metricFormat("revenueCurrency", "revenue") },
   { key: "annualEps", header: "Annual EPS", align: "right" as const, format: metricFormat("epsCurrency", "eps") },
   { key: "annualRevenue", header: "Annual revenue", align: "right" as const, format: metricFormat("revenueCurrency", "revenue") },
@@ -46,20 +95,13 @@ export function eventSummarySection(figures: readonly EventSummaryFigure[]): Hea
   };
 }
 
-/**
- * The Earnings view's table (EVT's, and EE's Reported), as the text reports
- * print it: one row per quarter, the next one first, the EPS heading naming
- * the basis most reported quarters share (`Adj EPS`), as the pane's does.
- */
-export function quarterTextColumns(quarters: readonly EarningsQuarter[]): HeadlessPaneColumn[] {
-  const basis = quartersEpsBasis(quarters);
-  return QUARTER_TEXT_COLUMNS.map((column) => column.key === "eps" && basis ? { ...column, header: basis === "GAAP" ? "GAAP EPS" : "Adj EPS" } : column);
-}
-const QUARTER_TEXT_COLUMNS: HeadlessPaneColumn[] = [
+export const QUARTER_TEXT_COLUMNS: HeadlessPaneColumn[] = [
   { key: "date", header: "Date" },
   { key: "period", header: "Quarter" },
   { key: "eps", header: "EPS", align: "right" },
+  { key: "basis", header: "EPS basis" },
   { key: "estimate", header: "Est", align: "right" },
+  { key: "estimateBasis", header: "Est basis" },
   { key: "surprise", header: "Surprise", align: "right" },
   { key: "revenue", header: "Revenue", align: "right" },
   { key: "detail", header: "Detail" },
@@ -69,7 +111,9 @@ export function quarterTextRows(quarters: readonly EarningsQuarter[]): Record<st
   return quarters.map((quarter) => ({
     date: quarter.date, period: quarter.period,
     eps: quarter.upcoming ? "" : formatEventMetric(quarter.eps, quarter.epsCurrency, "eps"),
+    basis: quarter.basis ?? "",
     estimate: formatEventMetric(quarter.estimate, quarter.epsCurrency, "eps"),
+    estimateBasis: quarter.estimateBasis ?? "",
     surprise: quarter.upcoming ? "" : quarter.surpriseNotMeaningful ? NOT_MEANINGFUL_TEXT
       : quarter.surprisePercent != null ? formatPercentRaw(quarter.surprisePercent) : MISSING_VALUE,
     revenue: quarter.upcoming ? "" : formatEventMetric(quarter.revenue, quarter.revenueCurrency, "revenue"),
@@ -150,7 +194,8 @@ export async function loadEventSources(
   ]);
   const { actions, financials, recordedActions, financialsData, fund } = await listingRead;
   const event = calendar.status === "fulfilled" ? calendarEventOf(calendar.value.events, symbol) : null;
-  const actionsData = recordedActions ? (fund ? fundCorporateActions(recordedActions) : withResolvedEarnings(recordedActions, event, today)) : null;
+  let actionsData = recordedActions ? (fund ? fundCorporateActions(recordedActions) : withResolvedEarnings(recordedActions, event, today)) : null;
+  if (actionsData && !fund && needsEventHistory(actionsData, financialsData, today)) actionsData = await fillEventEarningsFromHistory(actionsData, symbol, today, event);
   const estimatesData = !fund && estimates.status === "fulfilled" ? estimates.value : null;
   return {
     actions: actionsData,

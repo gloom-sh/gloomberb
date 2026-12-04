@@ -5,7 +5,7 @@ import { colors } from "../../../../theme/colors";
 import { TextAttributes } from "../../../../ui";
 import { datedYear, epsText, impliedText, moneyText, TIMING_LABEL, type Surprise } from "./format";
 import { signedSurpriseCell } from "./board-table";
-import { ACTUAL_PENDING, actualPending, epsBasisShort, lacksConsensus, NO_CONSENSUS_SHORT, showsEpsBasis } from "../../shared/earnings-report";
+import { ACTUAL_PENDING, actualPending, epsBasisName, epsBasisPair, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS_SHORT } from "../../shared/earnings-report";
 import { periodText, type HistoryRow } from "./history-model";
 
 type HistoryColumnId =
@@ -21,7 +21,7 @@ const ALL_COLUMNS: HistoryColumn[] = [
   { id: "epsEstimate", label: "EPS EST", width: 7, align: "right" },
   { id: "analysts", label: "ESTS", width: 4, align: "right" },
   { id: "epsActual", label: "EPS ACT", width: 7, align: "right" },
-  { id: "basis", label: "BASIS", width: 6, align: "left", mayBeBlank: true },
+  { id: "basis", label: "ACT/EST BASIS", width: 15, align: "left", mayBeBlank: true },
   { id: "epsSurprise", label: "EPS SURP", width: 8, align: "right" },
   { id: "revenueEstimate", label: "SALES EST", width: 9, align: "right" },
   { id: "revenueActual", label: "SALES ACT", width: 9, align: "right" },
@@ -33,7 +33,7 @@ const ALL_COLUMNS: HistoryColumn[] = [
 
 /** Dropped first when the pane is narrow: the table keeps dates, the two moves and EPS. */
 const DROP_ORDER: HistoryColumnId[] = [
-  "period", "analysts", "revenueSurprise", "ratio", "revenueEstimate", "when", "basis", "epsSurprise", "revenueActual", "epsEstimate",
+  "period", "analysts", "revenueSurprise", "ratio", "revenueEstimate", "when", "epsSurprise", "revenueActual", "epsEstimate",
 ];
 
 /** The sales columns and what fills them; a company with no revenue on record shows none of them. */
@@ -119,12 +119,8 @@ export function renderHistoryCell(row: HistoryRow, column: HistoryColumn, liveMo
       if (actualPending(row, row.currency != null)) return { text: ACTUAL_PENDING, color: dim };
       return { text: inCurrency(epsText(row.epsActual), row), color: row.provisional ? colors.textMuted : colors.text };
     case "basis":
-      // A listing abroad's basic EPS is not the statements' diluted figure: it says what it is.
-      return !showsEpsBasis(row)
-        ? { text: MISSING_VALUE, color: dim }
-        : !row.epsBasis && row.epsDilution === "basic"
-          ? { text: "basic", color: colors.textMuted }
-          : { text: epsBasisShort(row.epsBasis), color: row.epsBasis ? colors.textMuted : dim };
+      return { text: epsBasisPair(row.epsActual == null ? null : row.epsDilution === "basic" ? "basic" : epsBasisName(row.epsBasis),
+        estimateEarningsEpsBasis(row)), color: dim };
     case "epsSurprise":
       return signedSurpriseCell(row.epsSurprise);
     case "revenueEstimate":

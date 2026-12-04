@@ -32,12 +32,12 @@ import { loadCatalysts } from "../../filings/catalysts/client";
 import type { TickerResearchTabProps } from "../../../../types/plugin-contributions";
 import { useCompanyDisclosureLinks } from "../company-kpis/related";
 import { beatMissSeries, slotAxis, slotPoints } from "../../shared/beat-miss-chart";
-import { SURPRISE_BASIS_NOTE, type EpsBasisName } from "../../shared/earnings-report";
+import { shortEpsBasisName, SURPRISE_BASIS_NOTE } from "../../shared/earnings-report";
 import { useEventData } from "./event-data";
 import { useEventRowDetail } from "./event-detail";
 import { buildEarningsHeader, buildNextUp, formatEventMetric, nextCatalystOf, nextCatalystQuery, type EventSummaryFigure } from "./event-model";
 import { INCOMPLETE_DISTRIBUTIONS } from "../../../../market-data/fund-actions";
-import { dividendYearAmounts, dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsQuarters, epsHeading, quartersEpsBasis, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
+import { dividendYearAmounts, dividendYearDetail, dividendYearLabel, dividendYears, dividendYearSpan, earningsQuarters, splitMarks, type DividendYear, type EarningsQuarter } from "./event-charts";
 
 type ViewProps = { focused: boolean; width: number; height: number; footerPaneId?: string };
 type EventViewData = ReturnType<typeof useEventData>;
@@ -64,30 +64,31 @@ function sharedCurrency(values: ReadonlyArray<{ value: number | undefined; curre
 function useNextCatalyst(symbol: string | null, enabled: boolean, today: string) {
   const { accessKey } = useResearchCloudSession();
   const loader = useCallback((force: boolean) => (
-    loadCatalysts(nextCatalystQuery(symbol!), accessKey, force).then((result) => nextCatalystOf(result.payload, today))
+    loadCatalysts(nextCatalystQuery(symbol!), accessKey, force).then((result) => nextCatalystOf(result.payload, today, symbol!))
   ), [accessKey, symbol, today]);
   const { data, error, reload } = useAsyncResource(enabled && symbol ? loader : null);
   // Signed out, the Catalysts view says so; the opening block leaves the figure out.
   return { catalyst: data ?? null, error: error && !isCloudSessionRequired(error) ? `Catalysts unavailable: ${error}` : null, reload };
 }
 
-type QuarterColumnId = "date" | "period" | "eps" | "estimate" | "surprise" | "revenue" | "detail";
+type QuarterColumnId = "date" | "period" | "eps" | "basis" | "estimate" | "estimateBasis" | "surprise" | "revenue" | "detail";
 type QuarterColumn = DataTableColumn & { id: QuarterColumnId };
 
-/** The quarters' columns; the EPS heading names the basis most reported quarters share (`ADJ EPS USD`), once. */
-function quarterColumns(width: number, epsUnit: string | undefined, revenueUnit: string | undefined, basis: EpsBasisName | null): QuarterColumn[] {
+function quarterColumns(width: number, epsUnit: string | undefined, revenueUnit: string | undefined): QuarterColumn[] {
   const heading = (label: string, unit: string | undefined) => (unit ? `${label} ${unit}` : label);
-  const eps = heading(epsHeading(basis), epsUnit);
+  const eps = heading("EPS", epsUnit);
   const columns: QuarterColumn[] = [
     { id: "date", label: "DATE", width: 11, align: "left" },
     { id: "period", label: "QUARTER", width: 9, align: "left" },
     { id: "eps", label: eps, width: Math.max(7, eps.length), align: "right" },
+    { id: "basis", label: "EPS BASIS", width: 9, align: "left", mayBeBlank: true },
     { id: "estimate", label: "EST", width: 7, align: "right" },
+    { id: "estimateBasis", label: "EST BASIS", width: 9, align: "left", mayBeBlank: true },
     { id: "surprise", label: "SURPRISE", width: 9, align: "right" },
     { id: "revenue", label: heading("REVENUE", revenueUnit), width: Math.max(9, heading("REVENUE", revenueUnit).length), align: "right" },
     { id: "detail", label: "DETAIL", width: 16, align: "left", flexGrow: 1 },
   ];
-  return fitChartTableColumns(columns, width, ["detail", "revenue"]);
+  return fitChartTableColumns(columns, width, ["detail", "surprise", "period", "revenue"]);
 }
 
 type EarningsViewProps = ViewProps & {
@@ -124,8 +125,7 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
   const epsUnit = sharedCurrency(quarters.flatMap((quarter) => [
     { value: quarter.eps, currency: quarter.epsCurrency }, { value: quarter.estimate, currency: quarter.epsCurrency }]));
   const revenueUnit = sharedCurrency(quarters.map((quarter) => ({ value: quarter.revenue, currency: quarter.revenueCurrency })));
-  const basis = useMemo(() => quartersEpsBasis(quarters), [quarters]);
-  const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit, basis), [basis, epsUnit, revenueUnit, width]);
+  const columns = useMemo(() => quarterColumns(width, epsUnit, revenueUnit), [epsUnit, revenueUnit, width]);
 
   const bars = useMemo(() => quarters.toReversed(), [quarters]);
   // Each quarter is its estimate beside what was reported, in the beat or miss colour: EM's Surprises draws the same.
@@ -180,7 +180,9 @@ function EventsEarningsBody({ focused, width, height, footerPaneId = "corporate-
       case "date": return { text: formatFilingDate(quarter.date, quarter.date), value: quarter.date, color: colors.textDim };
       case "period": return { text: quarter.period, color: colors.textBright, attributes: TextAttributes.BOLD };
       case "eps": return { text: quarter.upcoming ? "" : metric(quarter.eps, quarter.epsCurrency, epsUnit, "eps"), mayBeBlank: quarter.upcoming, ...(quarter.eps != null ? { value: quarter.eps } : {}), color: colors.text };
+      case "basis": return { text: shortEpsBasisName(quarter.basis), color: colors.textDim };
       case "estimate": return { text: metric(quarter.estimate, quarter.epsCurrency, epsUnit, "eps"), mayBeBlank: quarter.withoutConsensus, ...(quarter.estimate != null ? { value: quarter.estimate } : {}), color: colors.textDim };
+      case "estimateBasis": return { text: shortEpsBasisName(quarter.estimateBasis), color: colors.textDim };
       case "surprise": {
         if (quarter.upcoming) return { text: "", mayBeBlank: true };
         if (quarter.surpriseNotMeaningful) return { text: NOT_MEANINGFUL_TEXT, color: colors.textDim };

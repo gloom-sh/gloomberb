@@ -173,6 +173,7 @@ function buildEventDetail({
       sections.push({
         title: `${label} consensus`,
         blocks: [
+          ...(key === "eps" ? [detailRow("Basis", row.epsEstimateBasis ?? "unknown")] : []),
           detailRow("Average", amount(estimate.average)),
           detailRow("Low", amount(estimate.low)),
           detailRow("High", amount(estimate.high)),
@@ -237,7 +238,7 @@ function buildEventDetail({
     // An upcoming estimate names its basis when it is adjusted (a REIT's FFO consensus).
     detailRow("Consensus", earningsInput(row.epsEstimate, row.epsCurrency),
       [row.epsAnalysts != null ? `${row.epsAnalysts} analysts` : null,
-        row.epsActual == null && row.epsBasis === "adjusted" ? "adjusted" : null].filter(Boolean).join(", ") || undefined),
+        row.epsEstimateBasis === "unknown" ? "basis unknown" : row.epsEstimateBasis].filter(Boolean).join(", ") || undefined),
   ];
   if (row.gaapEps != null) comparison.push(detailRow("GAAP diluted EPS", earningsInput(row.gaapEps, row.epsCurrency)));
   if (row.streetEps) comparison.push(

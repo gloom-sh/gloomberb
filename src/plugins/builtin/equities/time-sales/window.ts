@@ -1,5 +1,5 @@
 import type { TapeRange, TapeSnapshot } from "../../../../api-client/tape";
-import { isVenueTradingDay } from "../../../../market-data/market/freshness";
+import { isVenueTradingDay, regularSessionCloseOn } from "../../../../market-data/market/freshness";
 import { formatUtcDayTime } from "../../../../utils/utc-time";
 import { tapeTimeKey } from "./model";
 
@@ -176,8 +176,17 @@ export function tapeWindowRange(served: ServedWindow, from: TapeClock | null, to
   const elsewhere = [from, to].find((clock) => clock?.instant != null && newYorkParts(clock.instant).date !== served.date);
   if (elsewhere?.instant != null) {
     const day = newYorkParts(elsewhere.instant).date;
+    const close = regularSessionCloseOn("NYSE", day);
+    const open = newYorkInstant(day, 9.5 * 3600);
+    const regular = close != null && isVenueTradingDay("NYSE", day) && [from, to].every((clock, index) => {
+      if (clock == null) return true;
+      const bound = clock.instant ?? (clock.zone === "utc"
+        ? Date.parse(`${day}T00:00:00Z`) + clock.seconds * 1000 : newYorkInstant(day, clock.seconds));
+      return index === 0 ? bound >= open && bound < close : bound > open && bound <= close;
+    });
     throw new Error(`TAS serves the latest session only, ${sessionDay(served.date)}; ${sessionDay(day)} is not on it. `
-      + `That day's 1-minute bars: fn GIP ${symbol} --session ${day} --chart-resolution 1m.`);
+      + (regular ? `That day's regular-session 1-minute bars: fn GIP ${symbol} --session ${day} --chart-resolution 1m.`
+        : "GIP's historical 1-minute bars are regular-session only and do not cover the requested window."));
   }
   const instant = (clock: TapeClock) => clock.instant != null ? clock.instant : clock.zone === "utc"
     // A UTC time is on the UTC day the session's New York times fall on; 00:00 UTC is the evening before's end.

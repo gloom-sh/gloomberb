@@ -194,7 +194,7 @@ function definedFields<T extends object>(row: T): T {
 /** Corporate-actions earnings rows, as events, EE and the `earnings` resolution read them. */
 const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
   slot: (row) => ({ date: row.date, dateStatus: earningsDateStatus(row.dateStatus), epsActual: row.epsActual }),
-  reported({ reportedRevenue: _revenue, ...row }, epsActual, report) {
+  reported(row, epsActual, report) {
     if (epsActual == null) return { ...row, dateStatus: "reported" };
     const { epsActualSource: _source, difference: _difference, surprisePercent: _surprise, ...inputs } = row;
     return { ...inputs, dateStatus: "reported", epsActual, epsBasis: report?.epsBasis ?? "street" };
@@ -213,7 +213,10 @@ const ACTION_ROWS: ReportRowAdapter<EarningsAction> = {
       epsAnalysts: estimate ? report.epsAnalysts ?? undefined : row?.epsAnalysts,
       epsActual: report.epsActual ?? row?.epsActual,
       fiscalPeriod: row?.fiscalPeriod ?? report.fiscalPeriod ?? undefined,
-      epsBasis: report.epsActual != null || estimate ? report.epsBasis : row?.epsBasis,
+      epsBasis: report.epsActual != null ? report.epsBasis : estimate
+        ? report.epsBasis ?? (row?.epsActual == null && row?.epsEstimate === report.epsEstimate
+          && row.epsAnalysts === report.epsAnalysts ? row.epsBasis : null) : row?.epsBasis,
+      ...(report.dateStatus === "reported" && report.date === row?.date ? { reportedRevenue: row.reportedRevenue } : {}),
       dateStatus: report.dateStatus ?? undefined,
     });
   },
@@ -249,6 +252,7 @@ function needsRecordedQuarters(event: EarningsEvent, today: string): boolean {
 export interface ResolvedEarningsEvent extends EarningsEvent, FilingEpsDetails {
   /** Out, announced or projected, after resolution; null when no source says. */
   dateStatus: EarningsDateStatus | null;
+  epsActualSource?: EarningsAction["epsActualSource"] | "calendar";
   difference?: number;
   surpriseNotMeaningful?: true;
 }
@@ -306,6 +310,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
       epsEstimate,
       epsAnalysts: recordFigures ? row.epsAnalysts ?? null : base.epsAnalysts ?? row.epsAnalysts ?? null,
       epsActual,
+      epsActualSource: recordFigures ? row.epsActualSource : epsActual == null ? undefined : "calendar",
       epsBasis: recordFigures ? recordBasis : epsActual == null ? earningsEpsBasis(base.epsBasis) ?? recordBasis : report.epsBasis,
       ...(recordFigures ? comparison : { surprise: null }),
       timing: (ownDate && event.timing) || rowTiming || event.timing,
@@ -321,6 +326,7 @@ function eventOfRow(event: EarningsEvent, row: EarningsAction, report: CalendarR
     epsEstimate: row.epsEstimate ?? null,
     epsAnalysts: row.epsAnalysts ?? null,
     epsActual: row.epsActual ?? null,
+    epsActualSource: row.epsActualSource,
     ...(row.streetEps ? { streetEps: row.streetEps, gaapEps: row.gaapEps } : {}),
     epsBasis: recordBasis,
     revenueEstimate: null,

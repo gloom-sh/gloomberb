@@ -30,10 +30,11 @@ import { useEventRowDetail } from "./event-detail";
 import { useEventData } from "./event-data";
 import { buildEarningsHeader, estimateRate, formatEventMetric, forwardEstimates, type EventRow } from "./event-model";
 import { EventsEarningsView, toStat } from "./event-views";
+import { shortEpsBasisName } from "../../shared/earnings-report";
 
 type EstimateColumnId =
   | "period" | "ends"
-  | "eps" | "epsLow" | "epsHigh" | "epsGrowth" | "epsAnalysts"
+  | "eps" | "epsBasis" | "epsLow" | "epsHigh" | "epsGrowth" | "epsAnalysts"
   | "revenue" | "revenueLow" | "revenueHigh" | "revenueGrowth" | "revenueAnalysts";
 type EstimateColumn = DataTableColumn & { id: EstimateColumnId };
 type EstimateItem = SectionedRow<EventRow>;
@@ -58,6 +59,7 @@ function estimateColumns(width: number, units: { eps?: string; revenue?: string 
     { id: "period", label: "PERIOD", width: 9, align: "left" },
     { id: "ends", label: "ENDS", width: 11, align: "left" },
     { id: "eps", label: heading("EPS", units.eps), width: Math.max(7, heading("EPS", units.eps).length), align: "right" },
+    { id: "epsBasis", label: "BASIS", width: 7, align: "left" },
     { id: "epsLow", label: "EPS LOW", width: 7, align: "right", title: "Lowest EPS estimate" },
     { id: "epsHigh", label: "EPS HIGH", width: 8, align: "right", title: "Highest EPS estimate" },
     { id: "epsGrowth", label: "EPS Y/Y", width: 8, align: "right", title: "EPS estimate over the year-ago figure" },
@@ -136,6 +138,7 @@ function EstimatesView({ focused, width, height, footerPaneId }: { focused: bool
       // Day-first as the Reported view dates its quarters; the ISO day still sorts and exports.
       case "ends": return { text: formatFilingDate(row.date, row.date), value: row.date, color: colors.textDim };
       case "eps": return amount(eps, eps?.average, epsUnit, "eps", colors.text);
+      case "epsBasis": return { text: shortEpsBasisName(row.epsEstimateBasis) || MISSING_VALUE, color: colors.textDim };
       case "epsLow": return amount(eps, eps?.low, epsUnit, "eps", colors.textDim);
       case "epsHigh": return amount(eps, eps?.high, epsUnit, "eps", colors.textDim);
       case "epsGrowth": return growthCell(eps);

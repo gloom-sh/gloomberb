@@ -484,11 +484,15 @@ type UsdLeg = (currency: string) => AppFxRate | null | undefined;
 export function appTtmRate(fundamentals: Pick<Fundamentals, "financialCurrency" | "ttmConversion"> | undefined, usd: UsdLeg): AppFxRate | null {
   const from = ttmConvertedFrom(fundamentals);
   if (!from || !usableRate(fundamentals?.ttmConversion?.rate)) return null;
+  return appCrossRate(from, fundamentals!.financialCurrency!.trim(), usd);
+}
+
+export function appCrossRate(from: string, into: string, usd: UsdLeg): AppFxRate | null {
   const leg = (currency: string) => {
     const major = resolveCurrencyUnit(currency).currency;
     return major === "USD" ? { rate: 1, asOf: null } : usd(major);
   };
-  const source = leg(from), target = leg(fundamentals!.financialCurrency!.trim());
+  const source = leg(from), target = leg(into);
   if (!usableRate(source?.rate) || !usableRate(target?.rate)) return null;
   const dates = [source!.asOf, target!.asOf].filter((time): time is number => time != null && Number.isFinite(time));
   return { rate: source!.rate / target!.rate, asOf: dates.length > 0 ? Math.min(...dates) : null };
@@ -570,15 +574,13 @@ export function baseCurrencyFiguresNote(
   baseCurrency: string,
   rates: ReadonlyMap<string, UsdRateObservation>,
 ): string | undefined {
-  const from = currency?.trim().toUpperCase();
-  const into = baseCurrency.trim().toUpperCase();
+  const from = currency ? resolveCurrencyUnit(currency).currency : null;
+  const into = resolveCurrencyUnit(baseCurrency).currency;
   if (!from || !into || from === into) return undefined;
-  const leg = (code: string): UsdRateObservation | undefined => code === "USD" ? { rate: 1, asOf: null } : rates.get(code);
-  const source = leg(from), target = leg(into);
-  if (!source || !target || !usableRate(source.rate) || !usableRate(target.rate)) return undefined;
-  const quoted = quotedFxPair(from, into, source.rate / target.rate);
-  const times = [source.asOf, target.asOf].filter((time): time is number => time != null && Number.isFinite(time));
-  const time = times.length > 0 ? formatUtcTime(new Date(Math.min(...times))) : "";
+  const cross = appCrossRate(from, into, (code) => rates.get(code));
+  if (!cross) return undefined;
+  const quoted = quotedFxPair(from, into, cross.rate);
+  const time = cross.asOf == null ? "" : formatUtcTime(new Date(cross.asOf));
   return `${into} figures at ${quoted.pair} ${formatFxRate(quoted.rate)}${time ? `, as of ${time}` : ""}.`;
 }
 

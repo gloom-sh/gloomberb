@@ -1,7 +1,16 @@
-import { expect, mock, spyOn, test } from "bun:test";
+import { expect, mock, setSystemTime, spyOn, test } from "bun:test";
 import { apiClient } from "../../api-client";
+import type { CatalystEvent, CatalystResponse } from "../../api-client/catalysts";
+import type { EarningsHistoryPayload } from "../../api-client/earnings";
+import { ApiRequestError } from "../../api-client/errors";
 import { THEME_PERIODS } from "../../api-client/themes";
 import { getLoadablePlugins } from "../../plugins/catalog";
+import { buildEventRows, nextCatalystOf, nextCatalystQuery } from "../../plugins/builtin/equities/research/event-model";
+import { earningsQuarters } from "../../plugins/builtin/equities/research/event-charts";
+import { QUARTER_TEXT_COLUMNS, loadEventSources, quarterTextRows, supplementEventEarnings } from "../../plugins/builtin/equities/research/event-sources";
+import { historyRows } from "../../plugins/builtin/equities/earnings/history-model";
+import { historyColumns, renderHistoryCell } from "../../plugins/builtin/equities/earnings/history-table";
+import { fetchCatalysts } from "../../plugins/builtin/filings/catalysts/client";
 import { centralBankRatesModule } from "../../plugins/builtin/macro/central-bank-rates";
 import { futuresCurveModule } from "../../plugins/builtin/commodities/futures-curve";
 import { fxMatrixHeadless } from "../../plugins/builtin/markets/fx-matrix/headless";
@@ -22,7 +31,8 @@ import { dataTableDisplayColumns } from "../../components/ui/data-table/display-
 import { paneSchemas } from "../../plugins/builtin/equities/chart-composer/headless-schema";
 import { createDefaultConfig } from "../../types/config";
 import { createTestCliContext } from "../../test-support/cli-context";
-import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
+import { createTestDataProvider, createTestFinancials, createTestQuote } from "../../test-support/data-provider";
+import type { CorporateActionsData } from "../../types/financials";
 import type { HeadlessPaneDefinition, PaneDef, PaneTemplateDef } from "../../types/plugin";
 import type { MarketContext } from "../types";
 import { buildPaneCatalogEntries, findFunctionCode, type PaneFunctionCatalog } from "./catalog";
@@ -30,6 +40,7 @@ import { createPaneCatalog } from "./discovery";
 import { buildFunctionReport } from "./report";
 import { runPaneFunction } from "./index";
 import { serializeCliResult } from "../result";
+import { renderReportCsv } from "../report-tables";
 import type { CliGlobalOptions } from "../options";
 import { setCliColorEnabledOverride, setCliPlainOverride } from "../../utils/cli-output";
 import { buildCreateOptions, parsePaneFunctionArgs } from "./options";
@@ -92,6 +103,103 @@ const context = { config: createDefaultConfig("/tmp/gloomberb-resolver-test") } 
 const fn = (args: string[], tableSection = true) => resolvePaneFunction(
   registry, context, parsePaneFunctionArgs(args), { strictHeadlessOptions: true, tableSection },
 );
+
+test("earnings label mixed EPS figures independently and preserve revenue without a matched statement", () => {
+  const rows = buildEventRows({ symbol: "VEEV", splits: [], dividends: [], earnings: [
+    { date: "2027-03-10", dateStatus: "projected", fiscalPeriod: "2027-01", epsEstimate: 2.31, epsAnalysts: 24, epsBasis: "adjusted", currency: "USD" },
+    { date: "2026-12-03", dateType: "announcement", dateStatus: "reported", fiscalPeriod: "2026-10", epsActual: 1.79, epsEstimate: 1.68,
+      epsBasis: "street", currency: "USD", reportedRevenue: { amount: 953_436_000, currency: "USD", source: "press-release", periodKind: "quarter", fiscalPeriod: "2026-10" } },
+    { date: "2026-08-26", dateStatus: "reported", fiscalPeriod: "2026-07", epsActual: 2.05, epsEstimate: 2.01,
+      epsBasis: "adjusted", epsActualSource: "press-release", currency: "USD" },
+    { date: "2026-06-03", dateStatus: "reported", fiscalPeriod: "2026-04", epsActual: 1.59, epsEstimate: 1.55, currency: "USD" },
+  ] }, null, null, "USD");
+  const report = quarterTextRows(earningsQuarters(rows, "2026-12-04"));
+  expect(QUARTER_TEXT_COLUMNS.find((column) => column.key === "eps")?.header).toBe("EPS");
+  expect(report).toMatchObject([
+    { basis: "", estimateBasis: "adjusted" },
+    { basis: "street", estimateBasis: "unknown", revenue: "953.44M USD" },
+    { basis: "adjusted", estimateBasis: "adjusted" },
+    { basis: "unknown", estimateBasis: "unknown" },
+  ]);
+});
+
+test("ERN, DES and EVT use the same upcoming EPS basis even when quarter revenue is already available", async () => {
+  const ticker = "BASIS";
+  const today = "2026-12-04";
+  const next = "2027-03-10";
+  const actions: CorporateActionsData = { providerId: "gloomberb-cloud", symbol: ticker, dividends: [], splits: [], earnings: [
+    { date: next, dateStatus: "projected", fiscalPeriod: "2027-01", epsEstimate: 2.31, epsAnalysts: 24, currency: "USD" },
+    { date: "2026-12-03", dateType: "announcement", dateStatus: "reported", fiscalPeriod: "2026-10", epsActual: 1.79,
+      epsBasis: "street", currency: "USD", reportedRevenue: { amount: 953_436_000, currency: "USD", source: "press-release", periodKind: "quarter", fiscalPeriod: "2026-10" } },
+  ] };
+  const payload: EarningsHistoryPayload = { symbol: ticker, name: null, asOf: `${today}T16:00:00Z`, consensusBasis: "adjusted", reports: [
+    { symbol: ticker, name: null, date: next, dateStatus: "projected", fiscalPeriod: "2027-01", timing: "amc", timingSource: "history",
+      reportedAt: null, marketCap: null, epsEstimate: 2.31, epsAnalysts: 24, epsActual: null, revenueEstimate: null, revenueAnalysts: null,
+      revenueActual: null, implied: null, realized: null },
+  ] };
+  const quote = createTestQuote({ symbol: ticker, listingExchangeName: "NYSE" });
+  const provider = createTestDataProvider({ getQuote: async () => quote, getTickerFinancials: async () => createTestFinancials({ quote }),
+    getCorporateActions: async () => actions, getEarningsCalendar: async () => [] });
+  const market = { config: context.config, dataProvider: provider, store: { loadTicker: async () => null } } as unknown as MarketContext;
+  const modules = [researchModule, earningsModule];
+  const catalog: PaneFunctionCatalog = {
+    panes: new Map(modules.flatMap((module) => module.panes ?? []).map((entry) => [entry.id, entry])),
+    paneTemplates: new Map(modules.flatMap((module) => module.paneTemplates ?? []).map((entry) => [entry.id, entry])),
+    destroy: () => {},
+  };
+  const history = spyOn(apiClient, "getCloudEarningsHistory").mockResolvedValue(payload);
+  const catalysts = spyOn(apiClient, "getCloudCatalysts").mockRejectedValue(new ApiRequestError("Sign in required", 401));
+  setSystemTime(new Date(payload.asOf));
+  try {
+    const sources = await loadEventSources(provider, ticker, today);
+    expect(sources.actions?.earnings[1]?.reportedRevenue?.amount).toBe(953_436_000);
+    expect(earningsQuarters(buildEventRows(sources.actions, null, sources.financials, "USD"), today)[0]).toMatchObject({ date: next, estimateBasis: "adjusted" });
+    const otherEstimate = { ...actions, earnings: [{ ...actions.earnings[0]!, epsAnalysts: 25 }, actions.earnings[1]!] };
+    expect(supplementEventEarnings(otherEstimate, payload, today, null).earnings[0]?.epsBasis).toBeUndefined();
+    const rows = historyRows(payload, today, null);
+    const basis = historyColumns(160, rows).find((column) => column.id === "basis")!;
+    expect(renderHistoryCell(rows[0]!, basis).text).toBe("–/adj");
+    for (const args of [["ERN", ticker], ["EVT", ticker]]) {
+      const resolved = await resolvePaneFunction(catalog, market, parsePaneFunctionArgs(args), { command: "fn" });
+      const report = await buildFunctionReport(resolved, market, ticker, catalog);
+      const json = JSON.parse(JSON.stringify(report.data));
+      expect(json.rows.find((row: { date: string }) => row.date === next)?.epsEstimateBasis, args[0]).toBe("adjusted");
+      const csv = renderReportCsv(report.tables!, report.data.freshness).split("\n");
+      const basisIndex = csv.find((line) => line.includes("Est basis"))!.split(",").indexOf("Est basis");
+      expect(basisIndex).toBeGreaterThan(0);
+      expect(csv.find((line) => line.startsWith(`${next},`))?.split(",")[basisIndex], args[0]).toBe("adjusted");
+    }
+  } finally {
+    history.mockRestore();
+    catalysts.mockRestore();
+    setSystemTime();
+  }
+});
+
+test.each([undefined, 400, 422])("next catalyst excludes collaborators when the server ignores or rejects sponsoredClinical (%s)", async (status) => {
+  const ticker = "VEEV";
+  const today = "2026-12-04";
+  const event = (id: string, date: string, role: string) => ({
+    id, revisionId: `${id}:1`, title: id, type: "clinical", status: "scheduled", deadlineDate: date, announcedDate: null,
+    effectiveDate: null, observedAt: `${today}T16:00:00Z`, datePrecision: { deadline: "day" }, changes: [],
+    sourceUrl: "https://clinicaltrials.gov/", confidence: 1, parties: [{ name: ticker, ticker, role },
+      { name: "Other issuer", ticker: "OTHER", role: "lead sponsor" }],
+  }) as CatalystEvent;
+  const response = {
+    events: [event("Collaborator only", "2026-12-08", "collaborator"), event("Issuer-sponsored trial", "2026-12-09", "lead sponsor")],
+    total: 2, limit: 20, offset: 0, filters: { symbol: ticker, upcoming: true },
+    facets: { types: [], agencies: [], countries: [], sectors: [], statuses: [] },
+  } as CatalystResponse;
+  const requested: Array<boolean | undefined> = [];
+  const result = await fetchCatalysts(nextCatalystQuery(ticker), { async getCloudCatalysts(query) {
+    requested.push(query?.sponsoredClinical);
+    if (status && query?.sponsoredClinical) throw new ApiRequestError("Unknown query parameter", status);
+    return response;
+  } });
+  expect(requested).toEqual(status ? [true, undefined] : [true]);
+  expect(nextCatalystOf(result, today, ticker)).toEqual({ date: "2026-12-09", label: "Issuer-sponsored trial" });
+  expect(nextCatalystOf({ ...result, events: result.events.slice(0, 1) }, today, ticker)).toBeNull();
+});
 
 test.each([
   { view: "afterhours", sessionDate: "2026-11-27", usable: true },

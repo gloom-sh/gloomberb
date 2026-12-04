@@ -19,7 +19,7 @@ import { epsText, impliedText, moneyText, moveSize, signedPercent, TIMING_LABEL 
 import { historyRows, periodText } from "./history-model";
 import { fiscalPeriodText, fiscalQuarterText } from "./fiscal-quarter";
 import { loadNoEarningsText } from "./no-earnings";
-import { ACTUAL_PENDING, actualPending, EPS_BASIS_NOTE, epsBasisName, lacksConsensus, NO_CONSENSUS, PROVISIONAL_NOTE, showsEpsBasis } from "../../shared/earnings-report";
+import { ACTUAL_PENDING, actualPending, EPS_BASIS_NOTE, epsBasisName, estimateEarningsEpsBasis, lacksConsensus, NO_CONSENSUS, PROVISIONAL_NOTE } from "../../shared/earnings-report";
 import { lastReportOnRecord, listingDay, noNextReportText } from "../../shared/earnings-calendar";
 import { commandWord } from "../../../../utils/shell-word";
 import { listingAbroadVenue } from "../../../../utils/sec";
@@ -58,9 +58,10 @@ function surpriseColumn(key: "epsSurprise" | "revenueSurprise", header: string):
 /** The text report says a provisional figure's basis is provisional; exports keep the basis alone and `epsActualProvisional`. */
 const BASIS_COLUMN: HeadlessPaneColumn = {
   key: "epsBasis",
-  header: "Basis",
+  header: "Act basis",
   textFormat: (value, row) => (value == null ? MISSING_VALUE : row.epsActualProvisional === true ? `${String(value)}, provisional` : String(value)),
 };
+const ESTIMATE_BASIS_COLUMN: HeadlessPaneColumn = { key: "epsEstimateBasis", header: "Est basis" };
 
 /** A listing abroad's row (a board row naming one, an ERN row in its own currency) has no actual pending: see actualPending. */
 function pendingAbroad(row: Record<string, unknown>): boolean {
@@ -78,6 +79,7 @@ const BOARD_COLUMNS: HeadlessPaneColumn[] = [
   // The EPS and sales figures' currency: a listing abroad's own (CNY for Tencent).
   { key: "currency", header: "Ccy" },
   { key: "epsEstimate", header: "EPS est", align: right, format: (value) => epsText(num(value)) },
+  ESTIMATE_BASIS_COLUMN,
   { key: "epsAnalysts", header: "Ests", align: right },
   // A report out with no actual yet says so (exports: in the status column), never a bare blank.
   { key: "epsActual", header: "EPS act", align: right, format: (value, row) => actualPending({ date: typeof row.date === "string" ? row.date : null, epsActual: num(value), dateStatus: typeof row.dateStatus === "string" ? row.dateStatus : null }, pendingAbroad(row)) ? ACTUAL_PENDING : epsText(num(value)) },
@@ -127,6 +129,7 @@ const HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   { key: "fiscalQuarter", header: "Quarter", format: (value, row) => typeof value === "string" ? value : fiscalPeriodText(typeof row.fiscalPeriod === "string" ? row.fiscalPeriod : undefined) },
   // A reported quarter with no consensus on record says so (exports: in the status column), never a bare blank.
   { key: "epsEstimate", header: "EPS est", align: right, format: (value, row) => lacksConsensus({ epsActual: num(row.epsActual), epsEstimate: num(value), epsBasis: row.epsBasis }) ? NO_CONSENSUS : epsText(num(value)) },
+  ESTIMATE_BASIS_COLUMN,
   { key: "epsAnalysts", header: "Ests", align: right },
   // A report out with no actual yet says so (exports: in the status column), never a bare blank.
   { key: "epsActual", header: "EPS act", align: right, format: (value, row) => actualPending({ date: typeof row.date === "string" ? row.date : null, epsActual: num(value), dateStatus: typeof row.dateStatus === "string" ? row.dateStatus : null }, pendingAbroad(row)) ? ACTUAL_PENDING : epsText(num(value)) },
@@ -151,7 +154,7 @@ const LISTING_HISTORY_COLUMNS: HeadlessPaneColumn[] = [
   { key: "timing", header: "When" },
   { key: "period", header: "Period" },
   { key: "currency", header: "Ccy" },
-  ...HISTORY_COLUMNS.filter((column) => ["epsEstimate", "epsAnalysts", "epsActual", "epsBasis", "epsSurprise", "revenueEstimate", "revenueActual", "revenueSurprise"].includes(column.key)),
+  ...HISTORY_COLUMNS.filter((column) => ["epsEstimate", "epsEstimateBasis", "epsAnalysts", "epsActual", "epsBasis", "epsSurprise", "revenueEstimate", "revenueActual", "revenueSurprise"].includes(column.key)),
   { key: "filing", header: "Filing" },
 ];
 
@@ -276,7 +279,8 @@ async function boardRows(args: HeadlessPaneLoadArgs, context: HeadlessPaneContex
     ...(report.streetEps ? { streetEps: report.streetEps } : {}),
     ...(report.gaapEps != null ? { gaapEps: report.gaapEps } : {}),
     epsActualProvisional: report.provisional,
-    epsBasis: showsEpsBasis(report) ? epsBasisName(report.epsBasis) : null,
+    epsBasis: report.epsActual != null ? epsBasisName(report.epsBasis) : null,
+    epsEstimateBasis: estimateEarningsEpsBasis({ ...report, epsActualSource: report.provisional ? "press-release" : null }) ?? null,
     ...surpriseFields("epsSurprise", report.epsSurprise),
     revenueEstimate: report.revenueEstimate,
     impliedMove: report.impliedMove,
@@ -377,7 +381,8 @@ async function historyReport(symbol: string, context: HeadlessPaneContext, deps:
     ...(row.streetEps ? { streetEps: row.streetEps } : {}),
     ...(row.gaapEps != null ? { gaapEps: row.gaapEps } : {}),
     epsActualProvisional: row.provisional,
-    epsBasis: !showsEpsBasis(row) ? null : !row.epsBasis && row.epsDilution === "basic" ? "basic" : epsBasisName(row.epsBasis),
+    epsBasis: row.epsActual == null ? null : row.epsDilution === "basic" ? "basic" : epsBasisName(row.epsBasis),
+    epsEstimateBasis: estimateEarningsEpsBasis(row) ?? null,
     ...surpriseFields("epsSurprise", row.epsSurprise),
     revenueEstimate: row.revenueEstimate,
     revenueActual: row.revenueActual,

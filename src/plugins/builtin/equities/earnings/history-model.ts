@@ -5,7 +5,7 @@ import type { TimeSeriesPoint } from "../../../../time-series/types";
 import { formatMonthYear } from "../../../../utils/datetime-format";
 import type { EarningsEvent } from "../../../../types/data-provider";
 import type { EarningsDateStatus, EarningsEpsBasis, FilingEpsDetails } from "../../../../types/financials";
-import { displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
+import { displayEarningsEpsBasis, earningsDateStatus, earningsEpsBasis, estimateEarningsEpsBasis, isProvisionalActual, reportedEpsComparison } from "../../shared/earnings-report";
 import { resolveReportRows, type ReportRowAdapter } from "../../shared/earnings-calendar";
 import { addDays, MIN_AVERAGE_REPORTS } from "./board-model";
 import { fiscalQuarterOf, fiscalPeriodText, placedPeriod, type FiscalQuarter } from "./fiscal-quarter";
@@ -302,7 +302,7 @@ export function historyFigures(rows: readonly HistoryRow[], today: string, selec
   const beats = past.filter((row) => row.epsSurprise != null && row.epsActual != null && row.epsEstimate != null);
   const figures: StatItem[] = [];
   if (next) {
-    const estimate = next.epsEstimate == null ? null : `EPS est ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""}`;
+    const estimate = next.epsEstimate == null ? null : `EPS est ${epsText(next.epsEstimate)}${next.currency ? ` ${next.currency}` : ""} (${estimateEarningsEpsBasis(next)})`;
     figures.push({
       id: "next",
       label: "Next report",
