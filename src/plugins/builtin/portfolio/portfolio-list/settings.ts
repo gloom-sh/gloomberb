@@ -316,7 +316,7 @@ export function resolveVisibleColumns(
     .filter((column) => isPortfolioTab || !PORTFOLIO_ONLY_COLUMN_IDS.has(column.id));
 
   if (resolved.length > 0) {
-    return resolved.map((column) => ({ ...column, label: t(column.label) }));
+    return resolved.map((column) => ({ ...column, label: t(column.label), ...!isPortfolioTab && column.id === "as_of" ? { width: 16 } : {} }));
   }
 
   return DEFAULT_PORTFOLIO_COLUMN_IDS

@@ -537,7 +537,8 @@ function resolveReadFreshness({ declared, signals, observations, now }: Freshnes
 
   const note = declared.note?.trim();
   const noteVariants = note ? (declared.noteVariants ?? []).map((variant) => variant.trim()).filter((variant) => variant && variant !== note) : [];
-  const asOfLabel = asOf ? declared.asOfLabel?.trim() : undefined;
+  const mixedQuoteTimes = quoted && !declaredAsOf && asOf != null && observations.units.some((time) => time.time !== asOf.time);
+  const asOfLabel = asOf ? declared.asOfLabel?.trim() || (mixedQuoteTimes ? "newest observation" : undefined) : undefined;
   const barSize = asOf && !asOf.dateOnly && !declaredAsOf && declared.barMinutes != null && declared.barMinutes > 0 ? declared.barMinutes : undefined;
   const barVenue = declared.barSessionVenue ?? declared.cadenceExchange;
   const barStampedAfterClose = asOf && barSize && declared.barSession === "regular" ? regularCloseAtOrBefore(asOf.time, barVenue) : null;
@@ -1215,7 +1216,9 @@ export function footerDateText(freshness: ReportFreshness): string | null {
   const day = (freshness.asOfClose ?? iso).slice(0, 10);
   if (onRetrievalDay(day, retrievedAt)) return null;
   if (datesObservation(freshness) && freshness.observation) return `${freshness.observation} ${asOf.slice(0, 10)}`;
-  if (freshness.venueSessions?.length) return observedDayText(day, retrievedAt);
+  if (freshness.venueSessions?.length) {
+    return freshness.venueSessions.every((session) => session.date === day) ? observedDayText(day, retrievedAt) : null;
+  }
   const rarer = freshness.referencePeriod || freshness.periodToDate || freshness.asOfLastPrint
     || freshness.barStampedAfterClose || freshness.barMinutes || freshness.asOfTradeDate;
   if (rarer) return asOfText(freshness, true, false, true);

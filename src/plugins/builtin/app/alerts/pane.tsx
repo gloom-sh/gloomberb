@@ -89,7 +89,7 @@ const ALERT_COLUMNS: AlertColumn[] = [
   { id: "session", label: "Session", width: 12, align: "left" },
   // The quote's own time to the minute, as History writes its times (◷2026-11-20 23:20 for a delayed feed), or a
   // settled close by its session; wide enough to say "not checked yet" for an alert no check has read.
-  { id: "quote", label: "Quote (UTC)", width: 17, align: "left" },
+  { id: "quote", label: "Quote (UTC)", width: 23, align: "left" },
   { id: "triggered", label: "Alerted", width: 8, align: "left" },
   // When the alert was made, to the minute; the detail gives the second.
   { id: "created", label: "Since (UTC)", width: 16, align: "left" },

@@ -59,8 +59,9 @@ export function formatCurrentPrice(alert: AlertRule, maxWidth = 9, { words = fal
 }
 
 /** " after hours" after a reading that is an extended session's print; nothing for the regular session's. */
-export function readingSessionWords(alert: Pick<AlertRule, "lastQuoteSession" | "metric">): string {
-  return alert.lastQuoteSession && !alert.metric ? ` ${EXTENDED_PRINT_WORDS[alert.lastQuoteSession]}` : "";
+export function readingSessionWords(alert: Pick<AlertRule, "lastQuoteSession" | "lastQuoteClosed" | "metric">): string {
+  if (alert.metric) return "";
+  return alert.lastQuoteSession ? ` ${EXTENDED_PRINT_WORDS[alert.lastQuoteSession]}` : alert.lastQuoteClosed ? " (closed)" : "";
 }
 
 export function formatAlertTargetPrice(alert: AlertRule, maxWidth = 9): string {
@@ -111,8 +112,8 @@ export function formatQuoteChecked(alert: AlertRule): string {
   if (basis) return `on ${basis}`;
   if (alert.lastCheckError) return /\bstale\b/i.test(alert.lastCheckError) ? "Stale" : "No quote";
   // The quote's own time, never its age: a compliance record reads the instant the level was judged on.
-  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinuteUtc(alert.lastQuoteUpdatedAt)}`;
-  if (alert.lastCheckedAt) return relativeTime(alert.lastCheckedAt);
+  if (alert.lastQuoteUpdatedAt) return `${alert.lastQuoteSource === "delayed" ? "◷" : ""}${alertMinuteUtc(alert.lastQuoteUpdatedAt)}${alert.lastQuoteClosed ? " close" : ""}`;
+  if (alert.lastCheckedAt) return `Checked ${relativeTime(alert.lastCheckedAt)}`;
   return NOT_CHECKED_YET;
 }
 
@@ -127,7 +128,7 @@ export function quoteAsOfText(alert: AlertRule): string {
   if (basis && alert.lastDailyClose) return `${alert.lastDailyClose} ${basis === "weekly close" ? "weekly close" : "close"}`;
   if (!basis && alert.lastQuoteUpdatedAt) {
     const feed = quoteSourceWords(alert.lastQuoteSource);
-    return `${isoUtc(alert.lastQuoteUpdatedAt)}${feed ? ` · ${feed}` : ""}`;
+    return `${isoUtc(alert.lastQuoteUpdatedAt)}${alert.lastQuoteClosed ? " · closed" : ""}${feed ? ` · ${feed}` : ""}`;
   }
   return formatQuoteChecked(alert);
 }
@@ -200,7 +201,7 @@ export function alertBenchmarkListing(alert: Pick<AlertRule, "metric">): string 
 /** When the last reading is from: the quote's own time, or the daily close's; null with none. */
 export function alertReadingAt(alert: AlertRule): number | null {
   if (alert.lastCheckError || alert.lastCheckedPrice == null) return null;
-  return alert.lastQuoteUpdatedAt ?? alert.lastCheckedAt ?? null;
+  return alert.lastQuoteUpdatedAt ?? null;
 }
 
 export function alertReadingFeed(alert: AlertRule): string | null {

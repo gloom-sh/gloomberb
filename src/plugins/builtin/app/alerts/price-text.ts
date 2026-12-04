@@ -3,9 +3,8 @@ import { MISSING_VALUE } from "../../../../utils/format";
 // list`, `alerts add` and the toast): at the instrument's precision, as
 // `quote` prints it, and a London line in the pence it trades in.
 import { currencyMinorDigits, formatMarketPrice, type MarketFormatOptions } from "../../../../market-data/market/format";
-import { canonicalExchange, parsePublicTickerKey } from "../../../../utils/exchanges";
 import { isCurrencyPairListing } from "../../../../utils/fx-market-hours";
-import { listingSuffixCandidate } from "../../../../sources/listing-symbols";
+import { resolvedListingKey } from "../../../../sources/listing-symbols";
 import type { AlertRule } from "./types";
 import { formatUtcDayTime, localTimeSuffix } from "../../../../utils/utc-time";
 
@@ -62,10 +61,5 @@ export function alertQuoteTime(time: number | undefined): string {
  * once checked (AAPL:NASDAQ), else the symbol alone.
  */
 export function alertListingKey(alert: Pick<AlertRule, "symbol" | "exchange" | "lastQuoteExchange">): string {
-  const typed = parsePublicTickerKey(alert.symbol);
-  const venue = canonicalExchange(typed.exchange || alert.exchange || alert.lastQuoteExchange || "");
-  const suffix = listingSuffixCandidate(typed.symbol);
-  const symbol = suffix && (!venue || canonicalExchange(suffix.exchange) === venue) ? suffix.symbol : typed.symbol;
-  const exchange = venue || (suffix ? canonicalExchange(suffix.exchange) : "");
-  return exchange ? `${symbol}:${exchange}` : symbol;
+  return resolvedListingKey(alert.symbol, alert.exchange || alert.lastQuoteExchange);
 }

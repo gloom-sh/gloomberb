@@ -12,6 +12,8 @@ import type { TickerRecord } from "../../../../types/ticker";
 import type { Quote } from "../../../../types/financials";
 import { formatNumber, formatPercentRaw } from "../../../../utils/format";
 import { displayTickerKey } from "../../../../utils/exchanges";
+import { quoteExportFeed } from "../../../../market-data/quotes/export-identity";
+import { formatQuoteObservationClock } from "../../../../market-data/quotes/time";
 import {
   collectionQuoteHeadline,
   dayMoveLine,
@@ -40,7 +42,7 @@ import { futuresQuantityText, isFuturesTicker } from "../../../../portfolio/futu
 import { dailyFuturesHistory, loadPortfolioFuturesTerms } from "../../../../portfolio/futures-terms";
 import { loadPurchaseDateCostFx } from "../../../../portfolio/cost-fx";
 import {
-  extendedPrintTime, quoteHeadlineTime, regularSessionMove, type ExtendedSession,
+  extendedPrintTime, quoteHeadlineTime, quoteSessionStateLabel, regularSessionMove, type ExtendedSession,
 } from "../../../../market-data/market/status";
 import {
   BROKER_ACCOUNT_MISSING_NOTE,
@@ -186,6 +188,9 @@ const WATCHLIST_COLUMNS: HeadlessPaneColumn[] = [
   { key: "price", header: "Last", align: "right" },
   { key: "priceCurrency", header: "Ccy" },
   { key: "changePercent", header: "Regular %", align: "right", format: percent },
+  { key: "session", header: "Session" },
+  { key: "feed", header: "Feed", optional: true },
+  { key: "updatedAt", header: "Updated", textFormat: (value) => formatQuoteObservationClock(value) ?? "—" },
 ];
 
 /** A watchlist's columns; with an extended print, when it was observed ends an export's row, the text saying it beside the print. */
@@ -725,9 +730,10 @@ async function watchlistHoldings(
   const members = await ctx.resolveWatchlist?.(target.id);
   if (!members) throw new Error(`Watchlist ${target.id} is not available here.`);
   const tickers = [...members].sort(bySymbol);
-  const quotes = await loadCollectionQuotes(tickers, target, ctx.marketData);
+  const visible = tickers.slice(0, limit);
+  const quotes = await loadCollectionQuotes(visible, target, ctx.marketData);
   ctx.signal.throwIfAborted();
-  const rows = tickers.map((ticker) => {
+  const shown = visible.map((ticker) => {
     const quote = quotes.get(ticker.metadata.ticker);
     // As the watchlist pane shows it: the regular session, then any extended print from its close.
     const { headline, extended } = collectionQuoteHeadline(quote);
@@ -739,24 +745,25 @@ async function watchlistHoldings(
       exchange: ticker.metadata.exchange || null,
       price: finite(headline?.price ?? quote?.price),
       priceCurrency: quote?.currency ?? null,
+      session: quoteSessionStateLabel(quote),
+      feed: quoteExportFeed(quote),
       ...regularChangeFields(quote, headline ? headline.changePercent : quote?.changePercent),
       extendedChangeBasis: extended ? "from-regular-close" : null,
       ...extendedQuoteFields(extended),
       extendedUpdatedAt: extendedTime(extended, quote),
     };
   });
-  const shown = rows.slice(0, limit);
   return {
-    freshness: { source: bookSource("Local watchlist", quotes.values(), brokerNameOf(ctx)) },
+    freshness: { source: bookSource("Local watchlist", quotes.values(), brokerNameOf(ctx)), datesEachVenue: true },
     ...watchlistColumns(tickers, extendedSessionsOf(shown.map((row) => row.extendedSession))),
     rows: shown,
     // Each exported row is dated by its own quote: Hong Kong's close is no observation of New York's.
     rowAsOfKey: "updatedAt",
     metadata: {
       collection: { kind: "watchlist", id: target.id, name: target.name },
-      tickers: rows.length,
-      ...(rows.length > shown.length
-        ? { notices: [`${rows.length - shown.length} more ticker${rows.length - shown.length === 1 ? "" : "s"} not shown.`] }
+      tickers: tickers.length,
+      ...(tickers.length > shown.length
+        ? { notices: [`${tickers.length - shown.length} more ticker${tickers.length - shown.length === 1 ? "" : "s"} not shown.`] }
         : {}),
     },
   };

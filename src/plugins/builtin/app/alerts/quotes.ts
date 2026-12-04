@@ -1,7 +1,7 @@
 import type { DataProvider } from "../../../../types/data-provider";
 import { chunked } from "../../../../utils/concurrency";
 import type { Quote } from "../../../../types/financials";
-import { extendedPrintSession, getActiveQuoteDisplay } from "../../../../market-data/market/status";
+import { extendedPrintSession, extendedPrintTime, getActiveQuoteDisplay, quoteHeadlineTime, quoteSessionStateLabel } from "../../../../market-data/market/status";
 import { isPenceQuotedLine } from "../../../../market-data/market/format";
 import { isQuoteStaleForCurrentSession } from "../../../../market-data/quotes/freshness";
 import { canonicalExchange } from "../../../../utils/exchanges";
@@ -90,6 +90,11 @@ export function alertQuoteListingFields(quote: Quote): Pick<AlertRule, "lastQuot
   };
 }
 
+export function alertQuoteObservationTime(quote: Quote): number | undefined {
+  const time = extendedPrintSession(quote, quote.price) ? extendedPrintTime(quote) : quoteHeadlineTime(quote);
+  return time != null && Number.isFinite(time) && time > 0 ? time : undefined;
+}
+
 export function quoteAlertFields(
   quote: Quote,
   checkedAt = Date.now(),
@@ -104,16 +109,18 @@ export function quoteAlertFields(
   | "lastQuoteExchange"
   | "lastQuotePence"
   | "lastQuoteSession"
+  | "lastQuoteClosed"
 > & { lastCheckError?: undefined } {
   return {
     lastCheckedPrice: quote.price,
     lastCheckedAt: checkedAt,
-    lastQuoteUpdatedAt: quote.lastUpdated,
+    lastQuoteUpdatedAt: alertQuoteObservationTime(quote),
     lastQuoteSource: quote.dataSource,
     lastQuoteProviderId: quote.providerId,
     ...alertQuoteListingFields(quote),
     // An after-hours print says so wherever the reading is shown, as `quote` names it beside Last.
     lastQuoteSession: extendedPrintSession(quote, quote.price) ?? undefined,
+    lastQuoteClosed: quoteSessionStateLabel(quote, checkedAt) === "CLOSED" || undefined,
     lastCheckError: undefined,
   };
 }

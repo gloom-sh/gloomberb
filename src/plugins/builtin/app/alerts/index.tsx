@@ -63,6 +63,7 @@ import {
   quoteAlertFields,
   quoteErrorAlertFields,
   alertQuote,
+  alertQuoteObservationTime,
   resolveAlertQuote,
   resolveAlertQuotes,
 } from "./quotes";
@@ -122,7 +123,7 @@ export const alertsPlugin: GloomPlugin = {
         // The rule as every other entry of the log names it: the listing once, the level at its precision and in its unit.
         kind: "price", ruleId: alert.id, rule: alertLogRule(priced).rule,
         firedAt, value: price, ...(quote.currency ? { unit: quote.currency } : {}),
-        quoteAt: firedAlertTime(quote.lastUpdated), source: quoteSourceWords(quote.dataSource),
+        quoteAt: firedAlertTime(alertQuoteObservationTime(quote)), source: quoteSourceWords(quote.dataSource),
         symbol: alert.symbol, ...(alert.exchange ? { exchange: alert.exchange } : {}),
       };
       recordFired(entry);
@@ -151,7 +152,7 @@ export const alertsPlugin: GloomPlugin = {
       ctx.log.info("move: TRIGGERED", { symbol: alert.symbol, percent: reading.percent });
       const entry: FiredAlertInput = {
         kind: "move", ruleId: alert.id, rule: formatAlertDescription(alert), firedAt: now, value: Number(reading.percent.toFixed(4)), unit: "%",
-        detail: moveBasisText(reading.basis, now), quoteAt: firedAlertTime(quote.lastUpdated), source: quoteSourceWords(quote.dataSource),
+        detail: moveBasisText(reading.basis, now), quoteAt: firedAlertTime(alertQuoteObservationTime(quote)), source: quoteSourceWords(quote.dataSource),
         symbol: alert.symbol, ...(alert.exchange ? { exchange: alert.exchange } : {}),
       };
       recordFired(entry);

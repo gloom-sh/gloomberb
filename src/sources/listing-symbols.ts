@@ -1,4 +1,4 @@
-import { CANONICAL_EXCHANGE_ALIASES, canonicalExchange, parsePublicTickerKey } from "../utils/exchanges";
+import { CANONICAL_EXCHANGE_ALIASES, canonicalExchange, parsePublicTickerKey, usShareClassSpellings } from "../utils/exchanges";
 
 const EXCHANGE_SUFFIX_MAP: Record<string, string> = {
   NASDAQ: "", NMS: "", NYSE: "", AMEX: "", ARCA: "", NYSEArca: "", BATS: "", BYX: "", IEX: "", PINK: "", OTC: "",
@@ -133,7 +133,7 @@ export function getListingSymbolsToTry(
 }
 
 export function tickerHasListingSuffix(ticker: string): boolean {
-  const dot = ticker.indexOf(".");
+  const dot = ticker.lastIndexOf(".");
   if (dot < 0) return false;
   return KNOWN_SUFFIXES.has(ticker.slice(dot));
 }
@@ -145,7 +145,7 @@ export function listingSuffixConflictsWithExchange(ticker: string, exchange: str
   const suffixes = HOST_SUFFIX_ENTRIES
     .filter(([venue]) => venue === canonical)
     .map(([, suffix]) => suffix);
-  return suffixes.length > 0 && !suffixes.includes(ticker.slice(ticker.indexOf(".")));
+  return suffixes.length > 0 && !suffixes.includes(ticker.slice(ticker.lastIndexOf(".")));
 }
 
 /**
@@ -157,12 +157,26 @@ export function listingSuffixConflictsWithExchange(ticker: string, exchange: str
  */
 export function listingSuffixCandidate(ticker: string): { symbol: string; exchange: string } | null {
   if (!tickerHasListingSuffix(ticker)) return null;
-  const dot = ticker.indexOf(".");
+  const dot = ticker.lastIndexOf(".");
   const suffix = ticker.slice(dot);
   // The one host venue the suffix names, else the one venue the table names for it (BIST, which the host table lacks).
   const venues = new Set(HOST_SUFFIX_ENTRIES.filter(([, entry]) => entry === suffix).map(([venue]) => venue));
   const venue = listingSuffixExchange(ticker) ?? (venues.size === 1 ? [...venues][0] : undefined);
   return venue ? { symbol: ticker.slice(0, dot), exchange: venue } : null;
+}
+
+/** Identity of a resolved listing, independent of venue and share-class spelling. */
+export function resolvedListingKey(key: string, exchange?: string): string {
+  const parsed = parsePublicTickerKey(key);
+  const venue = parsed.exchange || canonicalExchange(exchange);
+  const suffix = listingSuffixCandidate(parsed.symbol);
+  const matchedSuffix = suffix && (!venue || canonicalExchange(suffix.exchange) === venue) ? suffix : null;
+  const market = venue || canonicalExchange(matchedSuffix?.exchange);
+  const symbol = hongKongListingCode(matchedSuffix?.symbol ?? parsed.symbol, market);
+  const shareClass = market === "LSE"
+    ? symbol.replace(/^([A-Z0-9]{1,5})[.-]([A-Z])$/, "$1.$2")
+    : market ? usShareClassSpellings(symbol, market)?.[0] ?? symbol : symbol;
+  return market ? `${shareClass}:${market}` : shareClass;
 }
 
 /**
@@ -177,7 +191,7 @@ export function listingSuffixCandidate(ticker: string): { symbol: string; exchan
 export function listingSuffixVenue(ticker: string, exchange?: string): { symbol: string; exchange: string } | null {
   const candidate = listingSuffixCandidate(ticker);
   if (!candidate) return null;
-  const suffix = ticker.slice(ticker.indexOf("."));
+  const suffix = ticker.slice(ticker.lastIndexOf("."));
   const given = canonicalExchange(exchange);
   // SMART routes for a broker; it names no venue.
   const suffixes = given && given !== "SMART" ? HOST_SUFFIX_ENTRIES.filter(([venue]) => venue === given).map(([, entry]) => entry) : [];
@@ -188,7 +202,7 @@ export function listingSuffixVenue(ticker: string, exchange?: string): { symbol:
 /** Infer a venue only when the suffix names one recognized host exchange. */
 export function listingSuffixExchange(ticker: string): string | undefined {
   if (!tickerHasListingSuffix(ticker)) return undefined;
-  const suffix = ticker.slice(ticker.indexOf("."));
+  const suffix = ticker.slice(ticker.lastIndexOf("."));
   const venues = new Set(HOST_SUFFIX_ENTRIES
     .filter(([, candidate]) => candidate === suffix)
     .map(([venue]) => venue)

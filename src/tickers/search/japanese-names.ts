@@ -108,6 +108,16 @@ export async function readJapaneseName(typed: string): Promise<JapaneseNameReadi
     ?? await reading(listed.filter((entry) => entry.folded.includes(word)), "within");
 }
 
+/** An exact Latin-script name of a major Tokyo listing, not a prefix or a transliteration guess. */
+export async function readMajorJapaneseName(typed: string): Promise<JapaneseNameReading | null> {
+  const word = foldTypedText(typed).trim().toUpperCase();
+  if (!/^[A-Z][A-Z0-9]{1,14}$/.test(word)) return null;
+  const exact = (await japaneseNames()).filter((entry) => entry.folded === word);
+  if (exact.length !== 1) return null;
+  const majors = await majorTokyoCodes();
+  return majors.has(exact[0]!.key.slice(0, -":JPX".length)) ? await reading(exact, "name") : null;
+}
+
 /**
  * The Tokyo listing a word in kanji alone is the whole name of (中電工 is
  * 1941:JPX), for when the service finds nothing for it; never the names it

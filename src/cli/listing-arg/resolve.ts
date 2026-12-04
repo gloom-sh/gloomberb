@@ -20,7 +20,7 @@ import { commodityNameFuture } from "../../market-data/commodity-names";
 import { indexRootFor } from "../../tickers/index-roots";
 import { unreadBloombergCode, endsInLegalForm, readLondonDottedSymbol, type TerminalListingCode, terminalCodeReadAs, type NearMissListing, unknownBloombergMarket, bloombergCodeOf, bloombergMarketHint, isSearchOnlyVenue } from "../../tickers/terminal-codes";
 import { unreadBloombergCodeMessage } from "../terminal-code-hints";
-import { readJapaneseName, isKanjiOnlyName, readExactJapaneseName, type JapaneseNameReading, japaneseNameChoice, japaneseNameReadAs } from "../../tickers/search/japanese-names";
+import { readJapaneseName, isKanjiOnlyName, readExactJapaneseName, readMajorJapaneseName, type JapaneseNameReading, japaneseNameChoice, japaneseNameReadAs } from "../../tickers/search/japanese-names";
 import { listingAbroadVenue } from "../../utils/sec";
 import { listingSuffixVenue, hongKongWorkingCode } from "../../sources/listing-symbols";
 import { fredSeriesArgument, fredSeriesNotListing } from "../../series/fred-argument";
@@ -217,7 +217,8 @@ export async function resolveCliListing(
   if (unreadCode) throw new ListingArgError(unreadBloombergCodeMessage(unreadCode));
   // A name typed in Japanese (ドル円, トヨタ自動車) is the listing it names, which is named in Latin letters; one several
   // companies' names start with (トヨタ) asks which. A name in kanji alone is the service's to read first, below.
-  const japanese = exchangeOption?.trim() || options.currentSnapshot ? null : await readJapaneseName(typed);
+  const japanese = exchangeOption?.trim() || options.currentSnapshot ? null : await readJapaneseName(typed)
+    ?? (deps.dataProvider.knownUsStock?.(typed.toUpperCase()) ? null : await readMajorJapaneseName(typed));
   if (japanese) return await japaneseNameListing(typed, japanese, deps, options);
   // A listing that moved to a new symbol (ELET3, "eletrobras") is the one it trades as now, saying so.
   const renamed = exchangeOption?.trim() ? null : renamedListingFor(typed);

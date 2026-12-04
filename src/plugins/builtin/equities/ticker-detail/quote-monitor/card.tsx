@@ -14,6 +14,7 @@ import {
   getCompletedRegularSessionDisplay,
   getExtendedSessionDisplay,
   getRegularSessionDisplay,
+  quoteHeadlineTime,
   EXTENDED_SESSION_MARKS,
   extendedSessionLineLabel,
   type ExtendedSessionDisplay,
@@ -21,7 +22,7 @@ import {
 import { t } from "../../../../../i18n";
 import { isQuoteStaleForDisplay } from "../../../../../market-data/quotes/freshness";
 import { delistingLabel, delistingStateLabel } from "../../../../../market-data/quotes/delisting";
-import { formatExtendedPrintAsOf, formatQuoteNavAsOf, formatQuoteSessionAsOf } from "../../../../../market-data/quotes/time";
+import { formatExtendedPrintAsOf, formatQuoteNavAsOf, formatQuoteObservationClock, formatQuoteSessionAsOf } from "../../../../../market-data/quotes/time";
 import { ClippedText } from "../../../../../components/ui/display";
 import { useSelectionFill } from "../../../../../components/ui/selection-fill";
 import { useQuoteFlashDirection } from "../../../../../components/quote-flash";
@@ -199,7 +200,8 @@ export function QuoteMonitorCard({
   const navAsOf = formatQuoteNavAsOf(quote);
   // Each card says what its own price is as of (`CLOSED · 08:09 UTC` beside `CLOSED · Fri 21:00 UTC`, a close
   // dated at the close while its after-hours print says its own time); a fund says its NAV's date instead.
-  const sessionAsOf = quoteStatus.ended ? null : formatQuoteSessionAsOf(quote);
+  const sessionAsOf = quoteStatus.ended ? null : formatQuoteSessionAsOf(quote)
+    ?? (quoteStatus.stale && quote ? formatQuoteObservationClock(quoteHeadlineTime(quote)) : null);
   const changeColor = quoteFailed ? colors.textDim : priceColor(display?.change ?? 0);
   const flashing = !!flashDirection && !headlineHolds;
   const currency = quote?.currency || ticker?.metadata.currency || "USD";

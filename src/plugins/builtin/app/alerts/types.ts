@@ -37,6 +37,7 @@ export interface AlertRule {
   lastCheckedPrice?: number;
   lastCheckedAt?: number;
   lastCheckError?: string;
+  /** Observation time of the price read, independent of when the rule was checked. */
   lastQuoteUpdatedAt?: number;
   lastQuoteSource?: QuoteDataSource;
   lastQuoteProviderId?: string;
@@ -48,5 +49,6 @@ export interface AlertRule {
   lastQuotePence?: boolean;
   /** The pre-market, after-hours or overnight session the last reading's price is a print of, which lists say beside it. */
   lastQuoteSession?: ExtendedSession;
+  lastQuoteClosed?: true;
   message?: string;
 }

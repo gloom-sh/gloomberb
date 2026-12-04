@@ -11,6 +11,7 @@ import type { PeriodPnlRow } from "./period-pnl";
 import type { ReportTime } from "../utils/utc-time";
 import { colors, priceColor, shownPriceColor } from "../theme/colors";
 import { formatQuoteAgeWithSource, formatQuoteBookCell, resolveQuoteAgeTimestamp } from "../market-data/quotes/time";
+import { isQuoteStaleForDisplay } from "../market-data/quotes/freshness";
 import { delistingStateLabel } from "../market-data/quotes/delisting";
 import { formatFeedTime, formatShortDate, parseDisplayDate, type ShortDateOptions } from "../utils/datetime-format";
 import { MISSING_VALUE, convertCurrency, formatCompact, formatCompactAmount, formatNumber, formatPercentRaw, formatTradeSize } from "../utils/format";
@@ -34,8 +35,10 @@ import {
   marketChangeColor,
   marketPriceColor,
   marketStateDot,
+  headlineCloseDate,
   quoteDotMarketState,
   quoteHeadlineTime,
+  quoteSessionStateLabel,
   type ActiveQuoteDisplay,
   type SessionPriceDisplay,
 } from "../market-data/market/status";
@@ -884,9 +887,13 @@ export function getColumnValue(
       const iso = new Date(time.time).toISOString();
       // A price nothing traded at says so; its export keeps the day of the session it is the venue's price for.
       if (valuesAtNominalPrice(quote, positionMetrics, ctx.valuationBasis)) return { text: "nominal", color: colors.warning, value: iso.slice(0, 10) };
+      const clock = time.dateOnly ? formatShortDate(time.time, MONTH_DAY) : formatFeedTime(time.time, ctx.now, MISSING_VALUE, { utc: true, dayToday: true });
+      const stale = ctx.valuationBasis == null && isQuoteStaleForDisplay(quote, ctx.now);
+      const closed = ctx.valuationBasis == null && (headlineCloseDate(quote) != null || quoteSessionStateLabel(quote, ctx.now) === "CLOSED");
       return {
         // Every row names its day: a bare 00:47 beside Fri 21:00 reads as the same evening.
-        text: time.dateOnly ? formatShortDate(time.time, MONTH_DAY) : formatFeedTime(time.time, ctx.now, MISSING_VALUE, { utc: true, dayToday: true }),
+        text: stale ? `${clock} stale` : closed ? `${clock} close` : clock,
+        ...(stale ? { color: colors.warning } : {}),
         value: time.dateOnly ? iso.slice(0, 10) : iso,
       };
     }

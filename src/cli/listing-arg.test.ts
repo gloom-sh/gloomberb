@@ -11,6 +11,7 @@ import { LISTING_SEARCH_LIMIT } from "../tickers/search";
 import { FUTURES_CONTRACTS } from "../market-data/futures-board";
 import { resetBoardCoins } from "./board-coins";
 import { sameListingKey } from "./symbol-args";
+import { readSymbolList } from "./symbol-list";
 
 const persistences: AppPersistence[] = [];
 
@@ -83,6 +84,29 @@ test("a separator or quote marks left on a pasted ticker never reach the listing
   // Quote marks alone say nothing; an exchange still has to agree with --exchange.
   expect(parseListingArg("'AAPL'")).toEqual({ symbol: "AAPL", exchange: "", key: "AAPL" });
   expect(() => parseListingArg("SAN:EPA;", "LON")).toThrow("SAN:EPA names exchange EPA, but --exchange names LSE.");
+});
+
+test("pasted prices and dates are not listings, but numeric codes and venue suffixes are", async () => {
+  const figures = ["106.2p", "4.12.2026", "2026-12-04", "4/12/2026", "£1.06", "1.234,5", "106,2p"];
+  const inputs = ["4502:JPX", "6098", "7203.L", ...figures];
+  const typed = await readSymbolList({ args: inputs, stdinPiped: false });
+  const pasted = await readSymbolList({ args: ["-"], readStdin: async () => inputs.join("\n") });
+  for (const result of [typed, pasted]) {
+    expect(result.symbols).toEqual(inputs.slice(0, 3));
+    for (const figure of figures) expect(result.notes.join(" ")).toContain(figure);
+  }
+});
+
+test("an exact major home-market name wins over a bare match abroad, not an explicit listing", async () => {
+  const deps = { store: { loadTicker: async () => null, loadAllTickers: async () => [] }, dataProvider: createTestDataProvider({
+    getQuote: async (symbol) => createTestQuote({ symbol, exchangeName: "WSE", currency: "PLN" }),
+  }) };
+  for (const [name, key] of [["NTT", "9432:JPX"], ["KDDI", "9433:JPX"]] as const) {
+    const listing = await resolveCliListing(name, null, deps, { companyWord: false, listingAbroad: false });
+    expect(listing.key).toBe(key);
+    expect(listing.readAs).toContain(key);
+  }
+  expect((await resolveCliListing("NTT:WSE", null, deps)).key).toBe("NTT:WSE");
 });
 
 test("a futures board code no security uses is its future; one a security keeps, or one with a venue, stays as typed", () => {
