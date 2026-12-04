@@ -648,16 +648,17 @@ function withStatementAlignedTrailingIncome(snapshot: FundamentalsReportData): F
   if (!fundamentals) return snapshot;
   const { income } = overviewTrailingIncome(snapshot, fundamentals, fundamentalsCurrency(snapshot));
   if (!income) return snapshot;
+  const samePeriod = fundamentals.trailingPeriodEnd === income.end;
   return {
     ...snapshot,
     fundamentals: {
       ...fundamentals,
       revenue: income.revenue,
       netIncome: income.netIncome,
-      profitMargin: income.profitMargin === NOT_MEANINGFUL ? fundamentals.profitMargin : income.profitMargin,
-      ...(income.operatingMargin !== undefined
-        ? { operatingMargin: income.operatingMargin === NOT_MEANINGFUL ? fundamentals.operatingMargin : income.operatingMargin }
-        : {}),
+      profitMargin: income.profitMargin === NOT_MEANINGFUL ? undefined : income.profitMargin,
+      operatingMargin: income.operatingMargin === NOT_MEANINGFUL ? undefined : income.operatingMargin ?? (samePeriod ? fundamentals.operatingMargin : undefined),
+      operatingCashFlow: samePeriod ? fundamentals.operatingCashFlow : undefined,
+      freeCashFlow: samePeriod ? fundamentals.freeCashFlow : undefined,
       trailingPeriodEnd: income.end,
     },
   };

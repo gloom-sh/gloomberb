@@ -101,7 +101,7 @@ export async function readPhraseArgument(
   phrase: string,
   dataProvider: Pick<DataProvider, "search" | "getQuotesBatch">,
 ): Promise<PhraseReading> {
-  if (unknownBloombergMarket(phrase) || unreadBloombergCode(phrase) || await readTerminalCodeArg(dataProvider, phrase)) {
+  if (unknownBloombergMarket(phrase) || unreadBloombergCode(phrase) || readNearMissListing(phrase) || await readTerminalCodeArg(dataProvider, phrase)) {
     return { kind: "symbols", symbols: [phrase] };
   }
   // A renamed company's former name ("Centrais Elétricas Brasileiras") is the listing it trades as now.

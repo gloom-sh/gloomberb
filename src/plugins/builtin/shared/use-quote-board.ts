@@ -147,6 +147,7 @@ export function overlayStreamQuote(base: BoardQuoteState, streamed: Quote | null
   if (base.quote && streamedTime < baseTime) return base;
   const baseDay = base.quote ? quoteTradingDay(base.quote) : null;
   const streamedDay = quoteTradingDay(streamed);
+  if (streamedTime === baseTime && baseDay != null && streamedDay != null && streamedDay < baseDay) return base;
   const sessionChanged =
     (base.quote?.changeSessionDate != null && streamed.changeSessionDate != null && streamed.changeSessionDate !== base.quote.changeSessionDate)
     || (baseDay != null && streamedDay != null && streamedDay !== baseDay);

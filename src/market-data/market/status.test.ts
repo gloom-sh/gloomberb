@@ -21,6 +21,7 @@ import {
   regularSessionMove,
 } from "./status";
 import { parseListingDelisting } from "../quotes/delisting";
+import { indexLevelMarketState } from "./index-level";
 import { mergeQuoteContribution, normalizeQuoteContribution } from "../quotes/contributions";
 import { resolveCanonicalQuote, upsertQuoteContributionMap } from "../quotes/resolution";
 import { PreviousCloseDates } from "./dated-previous-close";
@@ -619,7 +620,7 @@ test("a closed market's header keeps its bare state beside the level before the 
   expect(resolveHeaderPromptGeometry({ termWidth: 80, nativePaneChrome: true, allowMarketExpansion: false }).marketColumns).toBe(21);
 });
 
-test("cash indices without pre-market prints read as CLOSED during pre-market, and history-repaired closed index moves stay stable over stream", async () => {
+test("only cash indices without pre-market prints read as CLOSED during pre-market", async () => {
   const spx: Quote = {
     symbol: "^GSPC", price: 7405.98, currency: "USD", change: 4.72, changePercent: 0.06, previousClose: 7401.26,
     instrumentType: "INDEX", marketState: "PRE", exchangeName: "SNP", listingExchangeName: "SNP",
@@ -628,11 +629,20 @@ test("cash indices without pre-market prints read as CLOSED during pre-market, a
   const now = Date.parse("2026-12-04T11:30:00Z");
   expect(quoteSessionLabel(spx, now)).toBe("CLOSED");
   expect(quoteMarketStateLabel(spx, now)).toBe("CLOSED");
+  for (const marketState of ["PRE", "PREPRE"] as const) {
+    expect(indexLevelMarketState({ ...spx, marketState })).toBe("CLOSED");
+    expect(indexLevelMarketState({ ...spx, marketState, preMarketPrice: 7406 })).toBe(marketState);
+    for (const instrumentType of ["EQUITY", "ETF", "FUTURE"]) {
+      expect(indexLevelMarketState({ ...spx, marketState, instrumentType })).toBe(marketState);
+    }
+  }
   const marketData = { getQuotesBatch: async (targets: Array<{ symbol: string }>) => targets.map((target) => ({ target, quote: target.symbol === spx.symbol ? spx : null })) };
   const report = await worldIndicesHeadless.load({} as never, { marketData } as never);
   const spxRow = report.sections!.flatMap((section) => section.rows).find((row) => row.symbol === "^GSPC")!;
   expect(spxRow.marketState).toBe("CLOSED");
+});
 
+test("history-repaired closed index moves stay stable over stream", async () => {
   // Real history-repaired closed index quote produced by PreviousCloseDates from daily history bars (never hand-seeded),
   // flowing through normalization, canonical resolution, contribution merge, and quote-board overlay:
   const closedAt = Date.parse("2026-12-04T05:15:00Z");
@@ -684,6 +694,8 @@ test("cash indices without pre-market prints read as CLOSED during pre-market, a
   const overlaidRoll = overlayStreamQuote(base, flatSessionRoll).quote!;
   expect(overlaidRoll).toMatchObject({ changeSessionDate: "2026-12-05", previousClose: 9161.9, change: 0 });
   expect(overlaidRoll.previousCloseSource).toBeUndefined();
+  const rolledBase = { ...base, quote: { ...flatSessionRoll, previousCloseSource: "history" as const } };
+  expect(overlayStreamQuote(rolledBase, sameSessionUnrepaired)).toBe(rolledBase);
 
   // Same-session newer print whose incoming close changed without the history marker must also clear previousCloseSource.
   const newerChangedClose = mergeQuoteContribution(repairedInput, {
