@@ -1,15 +1,15 @@
 import { composeBuiltinPlugin } from "../plugin-module";
 import { ratesMacroPluginMeta } from "../builtin-plugin-meta";
-import { centralBankRatesModule } from "../central-bank-rates";
-import { cpiModule } from "../cpi";
-import { economicCalendarModule } from "../econ";
-import { econStatisticsModule } from "../econ-statistics";
+import { centralBankRatesModule } from "../macro/central-bank-rates";
+import { cpiModule } from "../macro/cpi";
+import { economicCalendarModule } from "../macro/econ";
+import { econStatisticsModule } from "../macro/econ-statistics";
 import { macroSharedResourcesModule } from "../macro-resources";
-import { marketValuationModule } from "../market-valuation";
-import { moneyMarketsModule } from "../money-markets";
-import { ratePathModule } from "../rate-path";
-import { volatilityModule } from "../volatility";
-import { yieldCurveModule } from "../yield-curve";
+import { marketValuationModule } from "../macro/market-valuation";
+import { moneyMarketsModule } from "../macro/money-markets";
+import { ratePathModule } from "../macro/rate-path";
+import { volatilityModule } from "../macro/volatility";
+import { yieldCurveModule } from "../macro/yield-curve";
 
 export const ratesMacroPlugin = composeBuiltinPlugin({
   ...ratesMacroPluginMeta,

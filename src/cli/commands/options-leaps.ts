@@ -13,10 +13,10 @@ import { dateOptionError, readCalendarDate } from "../../utils/calendar-date";
 import { isFundType } from "../../utils/sec";
 import { daysToExpiryFrom, optionMid, type OptionSide } from "../../plugins/builtin/shared/volatility";
 import { optionSnapshotFreshness } from "../../plugins/builtin/shared/volatility/option-snapshot";
-import { formatModelSpotPrice, formatSpotTime, type OptionModelSpot } from "../../plugins/builtin/options/model-spot";
-import { optionBreakeven, optionCarry, optionCarryNet, optionSpreadPercent } from "../../plugins/builtin/options/carry";
-import { parseDeltaBand } from "../../plugins/builtin/options/strike-window";
-import { ivRankReason, ivSymbol, loadIvScreen, type IvScreenRow } from "../../plugins/builtin/iv-history/client";
+import { formatModelSpotPrice, formatSpotTime, type OptionModelSpot } from "../../plugins/builtin/derivatives/options/model-spot";
+import { optionBreakeven, optionCarry, optionCarryNet, optionSpreadPercent } from "../../plugins/builtin/derivatives/options/carry";
+import { parseDeltaBand } from "../../plugins/builtin/derivatives/options/strike-window";
+import { ivRankReason, ivSymbol, loadIvScreen, type IvScreenRow } from "../../plugins/builtin/derivatives/iv-history/client";
 import { newYorkDay, resolveListingEvents, upcomingReportDate } from "../../plugins/builtin/shared/earnings-calendar";
 import {
   loadOptionModelInputs, loadUnderlyingFinancials, OPTION_MODEL_RATE, valueChainAtModelSpot,

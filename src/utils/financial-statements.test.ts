@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   coalesceFinancialPeriodAliases, fillDate, fillDateText, filledPeriodPublications, filledPeriodsNote, halfYearGrowthPeriod, mergeFinancialStatementRows, reportsHalfYearly, stalePeriodNote, statementHistoryNotes,
 } from "./financial-statements";
-import { computeTTM } from "../plugins/builtin/ticker-detail/financials/aggregation";
-import { filedSourceChoices } from "../plugins/builtin/ticker-detail/financials/filed-sources";
-import { financialColumnMonths } from "../plugins/builtin/ticker-detail/financials/model";
+import { computeTTM } from "../plugins/builtin/equities/ticker-detail/financials/aggregation";
+import { filedSourceChoices } from "../plugins/builtin/equities/ticker-detail/financials/filed-sources";
+import { financialColumnMonths } from "../plugins/builtin/equities/ticker-detail/financials/model";
 import { exchangeResultsNotes, matchExchangeResults } from "./exchange-results";
 import { filedFigureSource, filedFigureSourceText } from "./filed-figure-source";
 import type { FinancialStatement } from "../types/financials";

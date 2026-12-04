@@ -1,0 +1,93 @@
+import { truncateTextSegments } from "../../../../utils/format";
+
+export interface SnippetSegment {
+  text: string;
+  /** Inside a `<mark>` the server put around a matched term. */
+  marked: boolean;
+}
+
+const MARK_TAG = /<(\/?)mark\s*>/gi;
+const ENTITY = /&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos|nbsp));/gi;
+
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: "\"",
+  apos: "'",
+  nbsp: " ",
+};
+
+/** Decodes in one pass so `&amp;lt;` yields the literal `&lt;` rather than being decoded twice into `<`. */
+function decodeEntities(value: string): string {
+  return value.replace(ENTITY, (match, decimal?: string, hex?: string, name?: string) => {
+    if (decimal) return codePoint(Number.parseInt(decimal, 10)) ?? match;
+    if (hex) return codePoint(Number.parseInt(hex, 16)) ?? match;
+    return NAMED_ENTITIES[(name ?? "").toLowerCase()] ?? match;
+  });
+}
+
+function codePoint(value: number): string | null {
+  if (!Number.isFinite(value) || value < 0 || value > 0x10ffff) return null;
+  try {
+    return String.fromCodePoint(value);
+  } catch {
+    // Intentional ignore: a code point the runtime refuses leaves the entity as written.
+    return null;
+  }
+}
+
+/** Snippets are rendered on one line, so every run of whitespace becomes a space. */
+function flatten(value: string): string {
+  return value.replace(/\s+/g, " ");
+}
+
+function pushSegment(segments: SnippetSegment[], text: string, marked: boolean): void {
+  if (!text) return;
+  const last = segments[segments.length - 1];
+  if (last && last.marked === marked) {
+    last.text += text;
+    return;
+  }
+  segments.push({ text, marked });
+}
+
+/** Splits a server snippet into plain and matched runs. */
+export function parseMarkedSnippet(snippet: string): SnippetSegment[] {
+  const segments: SnippetSegment[] = [];
+  let depth = 0;
+  let cursor = 0;
+
+  MARK_TAG.lastIndex = 0;
+  for (let match = MARK_TAG.exec(snippet); match; match = MARK_TAG.exec(snippet)) {
+    pushSegment(segments, flatten(decodeEntities(snippet.slice(cursor, match.index))), depth > 0);
+    depth = match[1] === "/" ? Math.max(0, depth - 1) : depth + 1;
+    cursor = match.index + match[0].length;
+  }
+  pushSegment(segments, flatten(decodeEntities(snippet.slice(cursor))), depth > 0);
+
+  const first = segments[0];
+  if (first) first.text = first.text.replace(/^ +/, "");
+  const last = segments[segments.length - 1];
+  if (last) last.text = last.text.replace(/ +$/, "");
+  return segments.filter((segment) => segment.text.length > 0);
+}
+
+export function snippetPlainText(snippet: string): string {
+  return parseMarkedSnippet(snippet).map((segment) => segment.text).join("");
+}
+
+/** Distinct matched terms, so a document view can highlight them outside the snippet. */
+export function snippetMatchTerms(snippet: string): string[] {
+  const terms = new Set<string>();
+  for (const segment of parseMarkedSnippet(snippet)) {
+    const term = segment.marked ? segment.text.trim() : "";
+    if (term) terms.add(term.toLowerCase());
+  }
+  return [...terms];
+}
+
+/** Fits segments into a cell. */
+export function truncateSegments(segments: SnippetSegment[], width: number): SnippetSegment[] {
+  return truncateTextSegments(segments, width, (ellipsis) => ({ text: ellipsis, marked: false }));
+}

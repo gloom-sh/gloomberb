@@ -6,7 +6,7 @@ import { useThemeColors } from "../../../theme/theme-context";
 import { blendHex } from "../../../theme/colors";
 import { useShortcut } from "../../../react/input";
 import { isPlainKey } from "../../../utils/keyboard";
-import { ribbonY } from "../supply-chain/flow-layout";
+import { ribbonY } from "../alt-data/supply-chain/flow-layout";
 
 export interface BrailleRibbonSpec {
   id: string;

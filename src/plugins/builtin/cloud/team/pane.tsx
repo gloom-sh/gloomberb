@@ -96,7 +96,7 @@ import {
 } from "../../../../team/names";
 import { firstPartyTeamStorageId } from "../../../../team/state-keys";
 import { formatTickerListInput } from "../../../../tickers/list";
-import { openPrivateResearchSearch } from "../../research-search/focus-handoff";
+import { openPrivateResearchSearch } from "../../equities/research-search/focus-handoff";
 import { openThesisPane } from "../thesis/pane-request";
 
 type Message = { tone: "info" | "success" | "error"; text: string } | null;

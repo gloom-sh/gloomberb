@@ -8,7 +8,7 @@ import type { TimeRange } from "../../time-series/range";
 import { appendLiveQuotePoint } from "../../time-series/chart-data";
 import { subtractTimeRange } from "../../time-series/date-window";
 import { buildPresetDateWindow, getVisibleWindowForDateRange } from "../../components/chart/core/date-window";
-import { parseChartSpec } from "../../plugins/builtin/chart-composer/chart-spec";
+import { parseChartSpec } from "../../plugins/builtin/equities/chart-composer/chart-spec";
 import { publicTickerKey } from "../../utils/exchanges";
 import type { ResolvedSeries } from "../../time-series/types";
 import { clipPriceHistoryToRange } from "./data";

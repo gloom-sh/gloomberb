@@ -1,6 +1,6 @@
 import type { GloomPlugin, PluginTarget } from "../types/plugin";
 import type { LoadedExternalPlugin } from "./loader";
-import { debugPlugin } from "./builtin/debug";
+import { debugPlugin } from "./builtin/app/debug";
 import { uiBuiltinPlugins } from "./catalog-ui";
 
 export interface PluginCatalogEntry {

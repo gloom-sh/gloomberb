@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { reinvestDistributions } from "./total-return";
 import type { TimeSeriesPoint } from "./types";
-import { buildReturnRows, defaultReturnInterval, returnTotalsBasis } from "../plugins/builtin/ticker-detail/data-panes/returns-model";
+import { buildReturnRows, defaultReturnInterval, returnTotalsBasis } from "../plugins/builtin/equities/ticker-detail/data-panes/returns-model";
 
 test("intraday price returns and their reported basis use the same bar", () => {
   const points = [100, 110, 115].map((close, index) => ({

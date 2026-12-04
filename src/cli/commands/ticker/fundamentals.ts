@@ -38,7 +38,7 @@ import { readFundFacts } from "../../../market-data/fund-facts";
 import { type TaxEquivalentAnalysis, taxEquivalentLines } from "../../../market-data/tax-equivalent";
 import { isRoundTheClockCoin } from "../../../utils/crypto-pair";
 import { METADATA_SEPARATOR, appendDescription, appendMetricSection, datedCount, sharesOutstandingText } from "./sections";
-import { overviewTrailingIncome } from "../../../plugins/builtin/ticker-detail/overview/model";
+import { overviewTrailingIncome } from "../../../plugins/builtin/equities/ticker-detail/overview/model";
 
 /** A source's enterprise value is in the units of the capitalization it reports beside it,
  * which without a declared unit is the listing's quote currency (as the overview labels it). */

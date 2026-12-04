@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { AppPersistence } from "../../data/app-persistence";
 import { TickerRepository } from "../../data/ticker-repository";
-import { lookUpFilePositions } from "../../plugins/builtin/portfolio-list/positions-import/lookup";
+import { lookUpFilePositions } from "../../plugins/builtin/portfolio/portfolio-list/positions-import/lookup";
 import { createTestDataProvider, createTestQuote } from "../../test-support/data-provider";
 import { createDefaultConfig } from "../../types/config";
 import type { InstrumentSearchResult } from "../../types/instrument";

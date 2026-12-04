@@ -14,7 +14,7 @@ import { SNAPSHOT_FAILURE_RETRY_MS } from "./entries";
 import { AssetDataRouter } from "../../sources/provider-router";
 import { perpetualQuote, streamedPerpetualQuote } from "../../sources/gloomberb-cloud/perpetuals";
 import { perpetualListing } from "../../tickers/perpetual-listing";
-import { perpRow } from "../../plugins/builtin/perps/test-fixture";
+import { perpRow } from "../../plugins/builtin/crypto/perps/test-fixture";
 
 // Stream ticks apply on a data frame; these tests step that frame directly.
 const streamClock = createManualFrameDriver(0);

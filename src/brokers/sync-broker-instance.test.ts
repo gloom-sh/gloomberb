@@ -11,7 +11,7 @@ import { accountsShownFor, withoutExcludedAccountPortfolios } from "./broker-por
 import { AppPersistence } from "../data/app-persistence";
 import { TickerRepository } from "../data/ticker-repository";
 import { getColumnValue, getSortValue } from "../portfolio/column-values";
-import { showCollection } from "../plugins/builtin/portfolio-list/cli/render";
+import { showCollection } from "../plugins/builtin/portfolio/portfolio-list/cli/render";
 import { createTestDataProvider, createTestQuote } from "../test-support/data-provider";
 import { bindPluginRegistryRuntimeAccess } from "../app/runtime/plugin-bindings";
 import { MemoryResourceStore } from "../data/memory-resource-store";

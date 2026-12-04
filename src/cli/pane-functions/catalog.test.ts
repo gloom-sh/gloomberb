@@ -18,7 +18,7 @@ import { fuzzyFilter } from "../../utils/fuzzy-search";
 import { createPaneCatalog } from "./discovery";
 import { parsePaneCatalogArgs } from "./options";
 import { parseCliGlobalArgs } from "../options";
-import { parseViewSpec } from "../../plugins/builtin/custom-view/view-spec";
+import { parseViewSpec } from "../../plugins/builtin/app/custom-view/view-spec";
 import { findPaneFunction, parsePaneFunctionArgsFor } from "./resolver";
 import { getHeadlessPaneDefinition, normalizeCapabilityOptions } from "./capabilities";
 import { buildHeadlessPaneLoadArgs } from "./headless";
@@ -54,8 +54,8 @@ test("catalog examples supply runnable arguments and use supported options acros
   }
 });
 import { appCommandPointer, appCommandStop, commandPointer, commandPointerLeads } from "../known-gaps";
-import { buildRegistryHelpIndex, parseHelpArgument } from "../../plugins/builtin/help/function-index";
-import { resolveCommandShortcuts } from "../../plugins/builtin/help/shortcut-model";
+import { buildRegistryHelpIndex, parseHelpArgument } from "../../plugins/builtin/app/help/function-index";
+import { resolveCommandShortcuts } from "../../plugins/builtin/app/help/shortcut-model";
 import { matchesFunctionSearch } from "../../utils/function-search";
 
 test("limitations read as sentences, so one does not run into the next", () => {

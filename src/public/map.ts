@@ -37,7 +37,7 @@ export {
   type LocalEntityQuery,
   type LocalFeatureQuery,
   type LocalGeoLayer,
-} from "../plugins/builtin/geo-series/local-layers";
+} from "../plugins/builtin/markets/geo-series/local-layers";
 export {
   ENTITY_PAGE_SIZE,
   cloudGeoRequest,
@@ -46,5 +46,5 @@ export {
   loadMapCatalog,
   loadWorldVenues,
   scopedGeoRequest,
-} from "../plugins/builtin/geo-series/client";
-export { formatGeoSeriesExpression } from "../plugins/builtin/chart-composer/series-expression";
+} from "../plugins/builtin/markets/geo-series/client";
+export { formatGeoSeriesExpression } from "../plugins/builtin/equities/chart-composer/series-expression";

@@ -1,0 +1,87 @@
+import { expect, test } from "bun:test";
+import type { FuturesCurveAsOfPayload } from "../../../../api-client/futures-curve";
+import { archivedFuturesCurve, curveContractChanges, curveNoTradeSince, curvePrice, curveRootForTicker, curveSettleBehind, curveSettleShown, futuresCurvePrices, futuresCurveSeries, normalizeCurveRoot } from "./model";
+
+test("a dated trade retains its own timestamp beside the settlement", () => {
+  const curve = { source: "gloom" as const, settlementDate: "2026-12-03" };
+  const row = { price: 1650, settlement: 1630, asOf: "2026-12-03T19:58:00Z" };
+  expect(curveNoTradeSince(row, curve)).toBe(curve.settlementDate);
+  expect(curveSettleShown(row, curve)).toBeNull();
+  expect(curveSettleShown({ ...row, price: row.settlement }, curve)).toBeNull();
+  expect(curveSettleShown({ ...row, price: null, asOf: null }, curve)).toBe(curve.settlementDate);
+});
+
+test("archived carry skips delivery and thin months and never changes the pair to find comparable prices", () => {
+  const date = "2026-12-01";
+  const contract = (symbol: string, expiration: string, openInterest: number, price: number, inDelivery = false) => ({
+    symbol, contract: symbol, label: symbol, expiration, deliveryMonth: `${expiration.slice(0, 7)}-01`, openInterest, price,
+    inDelivery, settled: true, stale: false, tradeDate: date, asOf: date, volume: 100,
+  });
+  const archive: FuturesCurveAsOfPayload = { root: "GC", name: "Gold", date, asOf: date, currency: "USD", quoteUnit: "USD / troy oz",
+    archiveStart: date, gaps: [], contracts: [contract("GCZ26", "2026-12-29", 300_000, 3600.4, true),
+      contract("GCF27", "2027-01-27", 2977, 3614.7), contract("GCG27", "2027-02-24", 262_606, 3627.7),
+      contract("GCH27", "2027-03-29", 1151, 3641.6), contract("GCJ27", "2027-04-28", 35_246, 3657.4),
+      contract("GCM27", "2027-06-28", 26_396, 3689.7)] };
+  const read = () => archivedFuturesCurve("GC", archive, { "1W": null, "1M": null }, `${date}T23:00:00Z`);
+  const curve = read();
+  expect(curve.slope).toMatchObject({ frontSymbol: "GCG27", nextSymbol: "GCJ27", skippedSymbols: ["GCZ26", "GCF27", "GCH27"], basis: "settle", asOf: date });
+  expect(curve.slope.value).toBeCloseTo(29.7);
+
+  archive.contracts.forEach((row, index) => {
+    row.openInterest = null;
+    row.volume = [1076, 1044, 141_191, 103, 5673, 1851][index]!;
+  });
+  expect(read().slope).toMatchObject({ frontSymbol: "GCG27", nextSymbol: "GCJ27", basis: "settle" });
+
+  archive.contracts[4]!.settled = false;
+  const mixed = read();
+  expect(mixed.slope).toMatchObject({ nextSymbol: "GCJ27", state: "unavailable", annualizedRollYield: null });
+  const live = { ...mixed, contracts: mixed.contracts.map((row) => ({ ...row, price: row.price! + 20, asOf: "2026-12-02T10:00:00Z" })) };
+  const prices = futuresCurvePrices(live);
+  expect(prices).toMatchObject({ basis: "settle", asOf: date });
+  expect(prices.points[2]).toMatchObject({ price: 3627.7, asOf: date });
+  expect(prices.points[4]).toMatchObject({ price: null, asOf: null });
+  expect(futuresCurveSeries(live, undefined, "all")[0]!.points.map((point) => point.value)).toEqual(prices.points.map((point) => point.price));
+  expect(futuresCurveSeries({ ...live, settlementDate: null }, undefined, "all")[0]).toMatchObject({ label: "Last trades", style: "points" });
+  live.ghosts[0]!.points = [
+    { ...prices.points[2]!, price: 3600, asOf: "2026-11-24" }, { ...prices.points[4]!, price: 3610, asOf: "2026-11-24" },
+    { ...prices.points[5]!, price: 3630, asOf: "2026-11-23" },
+  ];
+  const changes = curveContractChanges(live);
+  expect(changes.get("GCG27")?.["1W"]).toBeCloseTo(27.7);
+  expect(changes.get("GCJ27")?.["1W"]).toBeNull();
+  expect(changes.get("GCM27")?.["1W"]).toBeNull();
+});
+
+test("routes curve-only contracts without making a bare security ticker a future", () => {
+  const roots = ["NES", "NNQ", "MBT"];
+  expect(roots.map((root) => normalizeCurveRoot(` ${root.toLowerCase()}=f `))).toEqual(roots);
+  expect(roots.map((root) => curveRootForTicker(`${root}=F`))).toEqual(roots);
+  expect(roots.map(curveRootForTicker)).toEqual([null, null, null]);
+  expect(curveRootForTicker("BTC-USD")).toBe("BTC");
+  expect([curvePrice(7198.5, "NES"), curvePrice(26094.5, "NNQ"), curvePrice(60340, "MBT")]).toEqual([
+    "7198.50",
+    "26094.50",
+    "60340.00",
+  ]);
+});
+
+test("a Treasury future's price written to four or five decimals reads on its eighth-of-a-32nd tick; one off the grid keeps decimals", () => {
+  // ZT's settle 102.15234 is 102-04⅞, its last 101.87891 is 101-28⅛, and the move between them (-0.27343) is -0-08¾.
+  expect([curvePrice(102.15234, "ZT"), curvePrice(101.87891, "ZT"), curvePrice(-0.27343, "ZT"), curvePrice(102.0117, "ZT")])
+    .toEqual(["102-04⅞", "101-28⅛", "-0-08¾", "102-00⅜"]);
+  // Exact ticks as before, a hair either side of nothing unsigned, and an adjusted generic 0.0004 off a tick stays off it.
+  expect([curvePrice(104.484375, "ZN"), curvePrice(-0.000004, "ZT"), curvePrice(104.4801, "ZN")]).toEqual(["104-15½", "0-00", "104-15.36"]);
+});
+
+test("a Change dates the settlement it runs from when sessions since are missing, but not across a weekend or holiday", () => {
+  const curve = (settlementDate: string, asOf: string) => ({ root: "SOL", source: "gloom" as const, settlementDate,
+    contracts: [{ asOf }, { asOf: "2026-11-20T15:00:00.000Z" }] });
+  // Tue 1 Dec's session against Wed 25 Nov's settle: 27 and 30 Nov settled since (26 Nov is a CME holiday).
+  expect(curveSettleBehind(curve("2026-11-25", "2026-12-01T20:07:00.000Z"))).toBe("2026-11-25");
+  expect(curveSettleBehind(curve("2026-11-30", "2026-12-01T20:07:00.000Z"))).toBeNull();
+  // Fri 27 Nov's session follows the Thanksgiving holiday; Monday's opens Sunday 18:00 New York, after Friday's settle.
+  expect(curveSettleBehind(curve("2026-11-25", "2026-11-27T15:00:00.000Z"))).toBeNull();
+  expect(curveSettleBehind(curve("2026-11-27", "2026-11-29T23:30:00.000Z"))).toBeNull();
+  expect(curveSettleBehind(curve("2026-11-25", "2026-11-29T23:30:00.000Z"))).toBe("2026-11-25");
+});

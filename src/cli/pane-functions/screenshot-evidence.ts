@@ -1,21 +1,21 @@
-import { creditScreenshotEvidence } from "../../plugins/builtin/credit-documents/evidence";
-import { attentionScreenshotEvidence } from "../../plugins/builtin/attention/evidence";
-import { catalystsScreenshotEvidence, litigationScreenshotEvidence } from "../../plugins/builtin/catalysts/evidence";
-import { companyKpisScreenshotEvidence, companyGuidanceScreenshotEvidence } from "../../plugins/builtin/company-kpis/screenshot-evidence";
-import { exposureScreenshotEvidence } from "../../plugins/builtin/exposure/evidence";
-import { supplyScreenshotEvidence } from "../../plugins/builtin/supply-chain/evidence";
+import { creditScreenshotEvidence } from "../../plugins/builtin/credit/credit-documents/evidence";
+import { attentionScreenshotEvidence } from "../../plugins/builtin/alt-data/attention/evidence";
+import { catalystsScreenshotEvidence, litigationScreenshotEvidence } from "../../plugins/builtin/filings/catalysts/evidence";
+import { companyKpisScreenshotEvidence, companyGuidanceScreenshotEvidence } from "../../plugins/builtin/equities/company-kpis/screenshot-evidence";
+import { exposureScreenshotEvidence } from "../../plugins/builtin/alt-data/exposure/evidence";
+import { supplyScreenshotEvidence } from "../../plugins/builtin/alt-data/supply-chain/evidence";
 import type { RemoteUiNodeSnapshot } from "../../remote/types";
 import type { TickerFinancials } from "../../types/financials";
 import type { DesktopPaneShotPayload, DesktopPaneShotRenderResult } from "../desktop-pane-shot";
 import type { MarketContext } from "../types";
 import type { LoadedHeadlessPaneModel } from "./headless";
 import type { ResolvedPaneFunction } from "./resolver";
-import { calculatorScreenshotEvidence } from "../../plugins/builtin/options-calculator/evidence";
-import { scenarioScreenshotEvidence } from "../../plugins/builtin/options-scenario/evidence";
-import { realizedVolScreenshotEvidence } from "../../plugins/builtin/realized-vol/evidence";
-import { volSurfaceScreenshotEvidence } from "../../plugins/builtin/vol-surface/evidence";
-import { volatilityScreenshotEvidence } from "../../plugins/builtin/volatility/evidence";
-import { marketHeatmapScreenshotEvidence } from "../../plugins/builtin/market-heatmap/evidence";
+import { calculatorScreenshotEvidence } from "../../plugins/builtin/derivatives/options-calculator/evidence";
+import { scenarioScreenshotEvidence } from "../../plugins/builtin/derivatives/options-scenario/evidence";
+import { realizedVolScreenshotEvidence } from "../../plugins/builtin/derivatives/realized-vol/evidence";
+import { volSurfaceScreenshotEvidence } from "../../plugins/builtin/derivatives/vol-surface/evidence";
+import { volatilityScreenshotEvidence } from "../../plugins/builtin/macro/volatility/evidence";
+import { marketHeatmapScreenshotEvidence } from "../../plugins/builtin/markets/market-heatmap/evidence";
 
 /** The envelope every pane's rendered chart-data evidence carries. */
 export interface PaneScreenshotEvidence {

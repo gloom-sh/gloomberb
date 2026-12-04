@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkCliCommandOptions, foldCommandArgs, type BuiltinCliCommandDef } from "./command-options";
-import { notesCliCommand } from "../plugins/builtin/notes/cli";
+import { notesCliCommand } from "../plugins/builtin/app/notes/cli";
 import { dispatchCli } from "./index";
 import { parseCliGlobalArgs } from "./options";
 import { captureConsole } from "../test-support/console";

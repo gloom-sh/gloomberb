@@ -47,7 +47,7 @@ import { getRendererPlugins } from "../../../plugins/catalog-ui";
 import { loadDesktopExternalPlugin, loadDesktopExternalPlugins } from "./external-plugins";
 import { activateUpdatedPlugins } from "../../../plugins/marketplace/activation";
 import { getMarketplaceHost, setPluginManager, type PluginManager } from "../../../plugins/marketplace/store";
-import { remoteNotesFilesIO, setNotesFilesIO } from "../../../plugins/builtin/notes/files";
+import { remoteNotesFilesIO, setNotesFilesIO } from "../../../plugins/builtin/app/notes/files";
 import { NOTES_FILES_CAPABILITY_ID } from "../../../capabilities";
 import { BROKER_SIGN_IN_CAPABILITY_ID } from "../../../capabilities/service-capabilities";
 import { remoteLoopbackHost, setBrokerLoopbackHost } from "../../../brokers/signed-in/loopback";

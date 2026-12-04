@@ -1,0 +1,41 @@
+import { expect, test } from "bun:test";
+import { groupTickerResearchTabs, researchTabChoices, researchTabNames, tickerResearchGroupView } from "./research-groups";
+import { matchOptionChoice } from "../../../../utils/option-choice";
+
+const tab = (id: string, name: string, order: number) => ({ id, name, order });
+
+// A signed-out DES opened Notes on Thesis, a sign-in wall where Enter opens the sign-up form, with the free
+// Notebook one choice away.
+test("a group opens on its remembered view, Chart never on Trade, and Notes on its Notebook without an account", () => {
+  const groups = groupTickerResearchTabs([
+    tab("overview", "Overview", 0), tab("chart", "Chart", 1), tab("broker-trade", "Trade", 2),
+    tab("notes", "Notebook", 90), tab("thesis", "Thesis", 89), tab("plugin-tab", "Plugin", 95),
+  ]);
+  expect(groups.map((group) => [group.id, group.views.map((view) => view.id)])).toEqual([
+    ["overview", ["overview"]], ["chart", ["chart", "broker-trade"]], ["notes", ["thesis", "notes"]], ["tab:plugin-tab", ["plugin-tab"]],
+  ]);
+  const [, chart, notes] = groups;
+  expect(tickerResearchGroupView(chart!, "broker-trade")).toBe("chart");
+  expect(tickerResearchGroupView(notes!, undefined)).toBe("thesis");
+  expect(tickerResearchGroupView(notes!, undefined, false)).toBe("notes");
+  // Thesis picked without an account is still where the group goes back to.
+  expect(tickerResearchGroupView(notes!, "thesis", false)).toBe("thesis");
+});
+
+// `fn DES D05:SGX --tab zz` opened a browser for 5 s before saying no tab had that name; the check then refused
+// `--tab Resumen`, the Overview a Spanish app labels and opens.
+test("--tab is checked against every view, group and former name, in any language the pane takes, before a pane opens", () => {
+  const choices = researchTabChoices([tab("overview", "Overview", 0), tab("analyst-research", "Coverage", 20), tab("risk-factors", "Risks", 50)]);
+  for (const typed of ["overview", "Coverage", "analyst", "risk factors", "Risks", "Ownership", "dividends"]) {
+    expect(matchOptionChoice(choices, typed)).toBeDefined();
+  }
+  // Each translated label the pane shows (t(name)) opens the same view: Spanish, Japanese, Chinese.
+  for (const [typed, value] of [["Resumen", "overview"], ["概要", "overview"], ["Cobertura", "analyst-research"], ["持股", "ownership"]]) {
+    expect(matchOptionChoice(choices, typed!)?.value, typed).toBe(value!);
+  }
+  expect(researchTabNames("analyst-research", "Coverage")).toEqual(expect.arrayContaining(["Coverage", "Cobertura", "カバレッジ", "机构评级", "Analyst"]));
+  expect(matchOptionChoice(choices, "__list__")).toBeUndefined();
+  // A fund's Events view is named Corporate Actions; the name it has for a company still opens it.
+  const fund = researchTabChoices([{ id: "corporate-actions", name: "Corporate Actions", otherNames: ["Earnings"] }]);
+  expect(["Corporate Actions", "earnings"].map((typed) => matchOptionChoice(fund, typed)?.value)).toEqual(["corporate-actions", "corporate-actions"]);
+});

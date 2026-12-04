@@ -1,6 +1,6 @@
 import { lookup } from "dns/promises";
 import { isIP } from "net";
-import { fetchTape } from "../../plugins/builtin/time-sales/client";
+import { fetchTape } from "../../plugins/builtin/equities/time-sales/client";
 import {
   encodeResponseBody,
   readRequestInit,

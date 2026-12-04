@@ -13,7 +13,7 @@ import {
   fetchTrending,
   MARKET_SUMMARY_SYMBOLS,
   type ScreenerCategory,
-} from "../../plugins/builtin/market-movers/screener";
+} from "../../plugins/builtin/markets/market-movers/screener";
 import {
   flattenMoverQuote,
   formatMoverPrice,
@@ -23,12 +23,12 @@ import {
   moverRegularSession,
   rankMoverQuotes,
   type MoverRankBasis,
-} from "../../plugins/builtin/market-movers/model";
-import { MOVER_CANDIDATES } from "../../plugins/builtin/market-movers/client";
+} from "../../plugins/builtin/markets/market-movers/model";
+import { MOVER_CANDIDATES } from "../../plugins/builtin/markets/market-movers/client";
 import { HONG_KONG_MOVERS_MARKET, hongKongMoverUniverse, hongKongUniverseNote, inHongKongUniverse, rankHongKongMovers, type HongKongMoversList } from "./hong-kong-movers";
 import { isQuoteStaleForCurrentSession } from "../../market-data/quotes/freshness";
-import { hasPartialFloat, meetsMinFloat, minFloatShares, normalizeMinFloat, PARTIAL_FLOAT_NOTE } from "../../plugins/builtin/market-movers/min-float";
-import { fetchEconCalendarFrom } from "../../plugins/builtin/econ/calendar-source";
+import { hasPartialFloat, meetsMinFloat, minFloatShares, normalizeMinFloat, PARTIAL_FLOAT_NOTE } from "../../plugins/builtin/markets/market-movers/min-float";
+import { fetchEconCalendarFrom } from "../../plugins/builtin/macro/econ/calendar-source";
 import {
   attachFredSeriesPersistence, computedFredSeriesNote, loadCachedFredSeries, resetFredSeriesPersistence, seriesNotOnFred,
 } from "../../sources/gloomberb-cloud/fred-series";
@@ -64,21 +64,21 @@ import {
   shortCalendarEnd,
   type CountryFilter,
   type ImpactFilter,
-} from "../../plugins/builtin/econ/calendar-model";
-import { hasNoReleaseTime, hasNoStatedTime, type EconEvent } from "../../plugins/builtin/econ/types";
-import { econRowFigures, figureWithCurrency } from "../../plugins/builtin/econ/figures";
+} from "../../plugins/builtin/macro/econ/calendar-model";
+import { hasNoReleaseTime, hasNoStatedTime, type EconEvent } from "../../plugins/builtin/macro/econ/types";
+import { econRowFigures, figureWithCurrency } from "../../plugins/builtin/macro/econ/figures";
 import { cpiCalendarYearGapReason } from "../../plugins/builtin/shared/cpi-year-gap";
-import { fredSeriesIdForName } from "../../plugins/builtin/econ/fred-catalog";
+import { fredSeriesIdForName } from "../../plugins/builtin/macro/econ/fred-catalog";
 import { isoDate, rejectExtraArgs, requireArg, requireOneArg, takeFlag, takeFlagOption, takeOption } from "./command-utils";
-import { buildCorrelationSeries } from "../../plugins/builtin/correlation/matrix/model";
-import { correlateDailyCloses } from "../../plugins/builtin/correlation/compute";
+import { buildCorrelationSeries } from "../../plugins/builtin/quant/correlation/matrix/model";
+import { correlateDailyCloses } from "../../plugins/builtin/quant/correlation/compute";
 import { mixedSessionCloseNote } from "../../market-data/market/session-close-note";
-import { contradictoryBarsNote, correlationBarFreshness, CORRELATION_RETURN_BASIS, loadCorrelationHistory, thinCorrelationNote } from "../../plugins/builtin/correlation/history";
+import { contradictoryBarsNote, correlationBarFreshness, CORRELATION_RETURN_BASIS, loadCorrelationHistory, thinCorrelationNote } from "../../plugins/builtin/quant/correlation/history";
 import { EXCHANGE_OPTION, failUnchosenListing, listingChoiceNotes, listingIdentity, loadBareVenues, loadForListing, loadListingQuoteAnswer, requireCliListing, type CliListing } from "../listing-arg";
 import { CLI_COMMAND_GROUPS } from "../help";
 import { formatChangePercentCell, formatCompactCell, roundedPercent } from "../helpers";
-import { WORLD_INDICES } from "../../plugins/builtin/world-indices/indices";
-import { getSectorCollection, SECTOR_COLLECTIONS } from "../../plugins/builtin/sectors/sector-data";
+import { WORLD_INDICES } from "../../plugins/builtin/markets/world-indices/indices";
+import { getSectorCollection, SECTOR_COLLECTIONS } from "../../plugins/builtin/markets/sectors/sector-data";
 import { DAILY_CLOSES } from "../../plugins/builtin/shared/report-freshness";
 import { canonicalTimeZone, localTimeSuffix, timeZoneCity, zonedClock } from "../../utils/utc-time";
 import { zonedDayStart } from "../../utils/zoned-date-time";

@@ -7,7 +7,7 @@ import { secFilingLink, secFilingRoute } from "../../../utils/sec";
 import { SEC_FILING_FETCH_LIMIT } from "../../../utils/sec-filings";
 import { getSharedRegistry } from "../../registry/shared";
 import { usePluginAppActions } from "../../runtime";
-import { openSecFilingInPane, SEC_PANE_TEMPLATE_ID } from "../sec/command-bar-search";
+import { openSecFilingInPane, SEC_PANE_TEMPLATE_ID } from "../filings/sec/command-bar-search";
 
 /** The listing a filing is read under in the SEC pane, and the accession a row carries beside its link, when known. */
 export interface FilingLinkTarget {

@@ -10,8 +10,8 @@ describe("verify-scope", () => {
 
   test("skips core binary builds and registry plugin checks on pure built-in plugin, browser UI, docs, and test PRs", () => {
     const cases: string[][] = [
-      ["src/plugins/builtin/econ/pane.tsx", "src/plugins/builtin/econ/pane.test.tsx"],
-      ["src/plugins/builtin/ticker-detail/overview-tab.tsx", "src/renderers/dom/styles.css"],
+      ["src/plugins/builtin/macro/econ/pane.tsx", "src/plugins/builtin/macro/econ/pane.test.tsx"],
+      ["src/plugins/builtin/equities/ticker-detail/overview-tab.tsx", "src/renderers/dom/styles.css"],
       ["src/renderers/browser/main.tsx", "src/renderers/electrobun/view/main.tsx"],
       ["docs/checks.md", "README.md"],
       ["src/api-client/quotes.ts", "src/sync/controller.ts"],

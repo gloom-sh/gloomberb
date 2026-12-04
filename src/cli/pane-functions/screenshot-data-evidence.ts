@@ -11,12 +11,12 @@ import {
   financialColumnPeriod,
   financialPeriodEnd,
   financialPeriodEndLabel,
-} from "../../plugins/builtin/ticker-detail/financials/model";
+} from "../../plugins/builtin/equities/ticker-detail/financials/model";
 import { fiscalYearEndMonth } from "../../utils/fiscal-period";
 import type { FundamentalPeriod, GraphKind, GraphMetricKey } from "../../time-series/reporting";
 import type { TimeRange } from "../../time-series/range";
 import { subtractTimeRange } from "../../time-series/date-window";
-import { parseChartSpec } from "../../plugins/builtin/chart-composer/chart-spec";
+import { parseChartSpec } from "../../plugins/builtin/equities/chart-composer/chart-spec";
 import { publicTickerKey } from "../../utils/exchanges";
 import { paneScreenshotEvidenceHook, renderedPaneEvidence } from "./screenshot-evidence";
 import { financialRatioShotEvidence, shotFirstRatioColumn, shotRatioTab } from "./financial-ratio-shot";
