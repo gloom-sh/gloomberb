@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import type { OptionContract, OptionsChain, PricePoint } from "../../../types/financials";
 import { valueOption } from "../shared/volatility";
+import { getExtendedSessionDisplay } from "../../../market-data/market/status";
+import { createTestQuote } from "../../../test-support/data-provider";
+import { latestOptionSpot } from "./model-spot";
+import { isStaleOptionLast } from "./market-reference";
 import {
   calculateOptionGreeks,
   calculateOptionsSummary,
@@ -12,6 +16,23 @@ import {
 } from "./analytics";
 
 const NO_VOLS: ChainVolatilities = { valuationTime: 0, byStrike: new Map(), filled: new Set(), forwards: new Map() };
+
+test("options share the after-hours print during the closed span before pre-market", () => {
+  const quote = createTestQuote({ symbol: "ETHA", exchangeName: "NASDAQ", marketState: "PREPRE",
+    regularClose: 36.45, regularCloseSessionDate: "2026-12-03", price: 36.39,
+    lastUpdated: Date.parse("2026-12-04T00:58:00Z") });
+  expect(getExtendedSessionDisplay(quote)).toMatchObject({ session: "POST", price: 36.39 });
+  expect(latestOptionSpot(quote)).toEqual({ session: "after hours", price: 36.39 });
+  expect(latestOptionSpot({ ...quote, marketState: "REGULAR" }).session).toBeNull();
+});
+
+test("a non-trading strike's dislocated last is stale independently of its book", () => {
+  const book = { lastPrice: 0.68, volume: 0, bid: 10.25, ask: 11.6 };
+  expect(isStaleOptionLast(book)).toBe(true);
+  expect(isStaleOptionLast({ ...book, volume: 1 })).toBe(false);
+  expect(isStaleOptionLast({ ...book, lastPrice: 10 })).toBe(false);
+  expect(isStaleOptionLast({ ...book, bid: 0 })).toBe(false);
+});
 
 function contract(
   strike: number,

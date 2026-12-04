@@ -2,13 +2,12 @@ import type { CryptoAssetKind, DefiTvlPayload, StablecoinSupplyPayload } from ".
 import type { HeadlessExportTable, HeadlessPaneColumn } from "../../../types/headless";
 import type { HeadlessPaneDefinition } from "../../../types/plugin";
 import { formatDay } from "../../../utils/day-format";
-import { formatCompactAmount } from "../../../utils/format";
+import { formatCompactAmount, MISSING_VALUE } from "../../../utils/format";
 import { errorMessage } from "../../../utils/errors";
 import { fetchCryptoMarkets, fetchDefiTvl, fetchStablecoinSupply } from "./client";
 import { buildDefiRows, defiHasIncome, defiHistoryRows, defiHistoryStart, defiProtocolsAtClose, defiSummaryLine, type DefiList, type DefiRow } from "./defi";
 import {
   buildCryptoRows,
-  CHECKING_EXCHANGES,
   CRYPTO_BOARD_FRESHNESS,
   CRYPTO_CHANGE_BASIS_LABEL,
   CRYPTO_SORT_OPTIONS,
@@ -78,7 +77,7 @@ const STABLECOIN_COLUMNS: HeadlessPaneColumn[] = [
  */
 const STABLECOIN_SUPPLY_COLUMNS: HeadlessPaneColumn[] = [
   ...STABLECOIN_COLUMNS,
-  { key: "supply", header: "Supply", align: "right", format: compact },
+  { key: "supply", header: "Supply USD", align: "right", format: compact },
   { key: "supply7dPercent", header: "Supply 7D %", align: "right", format: percent },
   { key: "supply7d", header: "Supply 7D", align: "right", format: signedCompact, stackPriority: 0.6, stackRows: 0 },
   { key: "supply30dPercent", header: "Supply 30D %", align: "right", format: percent },
@@ -178,12 +177,8 @@ function defiRecord(row: DefiRow, list: DefiList, income: boolean) {
   };
 }
 
-/**
- * A report is read once, and the server reads each extreme's exchanges in the background, its next refresh a minute
- * on: an extreme it is still reading has no venue in the report (null, a dash), never `checking`, and a note says why.
- */
-const settledVenue = (text: string): string | null => text === CHECKING_EXCHANGES ? null : text;
-const CHECKING_VENUES_NOTE = "Low venue and High venue are blank where the exchanges' own candles were still being read; run it again in a minute for them.";
+const settledVenue = (text: string): string | null => text === MISSING_VALUE ? null : text;
+const MISSING_VENUES_NOTE = "Low and high venues are not available where the venue columns are blank.";
 
 const defiColumns = (list: DefiList, income: boolean) =>
   list === "chain" ? CHAIN_COLUMNS : income ? PROTOCOL_INCOME_COLUMNS : PROTOCOL_COLUMNS;
@@ -431,11 +426,10 @@ export const cryptoBoardHeadless: HeadlessPaneDefinition<"rows"> = {
     const summary = supply ? supplySummaryLine(supply) : null;
     const history = supply ? supplyHistoryTable(supply, limit) : null;
     // A supply outage is a caveat, not a failure: the prices are the report, and they are complete.
-    const checking = rows.some((row) => row.low24hVenue === null || row.high24hVenue === null);
+    const venuesMissing = kind === "stablecoin" && rows.some((row) => row.low24hVenue === null || row.high24hVenue === null);
     const notes = [
-      // A coin with a supply is valued on it, so its row counts one supply.
-      ...(supply?.coins.length ? ["Market cap is price times the supply shown, else times circulating supply."] : capNote),
-      ...(checking ? [CHECKING_VENUES_NOTE] : []),
+      ...capNote,
+      ...(venuesMissing ? [MISSING_VENUES_NOTE] : []),
       ...(supply?.warnings ?? []),
       ...(supplyResult && "error" in supplyResult
         ? [`${supplyFailure(errorMessage(supplyResult.error)).replace(/\.$/, "")}; the prices are complete without it.`]

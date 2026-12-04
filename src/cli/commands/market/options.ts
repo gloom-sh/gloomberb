@@ -114,7 +114,7 @@ export async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDe
     });
     const loaded = withLiveExpiryList(read, now, expiryVenue);
     const inputs = await inputsPromise;
-    if (expirationDate != null && !chainHasExpiry(loaded, expirationDate)) {
+    if (!adjusted && expirationDate != null && !chainHasExpiry(loaded, expirationDate)) {
       // An unlisted date comes back as an empty chain; its own list of expiries, else the default chain's, says what to pick.
       const listed = loaded.expirationDates.length > 0 ? loaded.expirationDates : await market.dataProvider
         .getOptionsChain(symbol, exchange, undefined, { cacheMode: "default" })
@@ -193,8 +193,9 @@ export async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDe
       rows: (data) => optionRows(data).map((row) => ({ ...row, ...basisFields })),
       // Choosing an expiry needs the list; once one is chosen the table is that expiry.
       summary: (data) => [expiryFacts && expiry != null ? `Expiry ${expiryFacts.date} (${optionExpiryClock(expiry, now, expiryVenue, modelSpot?.valuationTime)})` : "",
-        expirationDate == null ? formatExpiryList(data.expirationDates) : ""].filter(Boolean).join("\n"),
-      empty: adjusted ? `No adjusted option contracts for ${listingTitle(identity)} on this expiry.` : `No option contracts for ${listingTitle(identity)}.`,
+        expirationDate == null || (adjusted && contractCount === 0) ? formatExpiryList(data.expirationDates) : "",
+        adjusted && contractCount === 0 ? `No adjusted option contracts for ${listingTitle(identity)}${expirationDate == null ? "" : ` on ${expiryIsoDate(expirationDate)}`}.` : ""].filter(Boolean).join("\n"),
+      empty: adjusted ? "" : `No option contracts for ${listingTitle(identity)}.`,
       ...(contractCount > 0 ? { footnote: optionsBasisFootnote(basis, chain) } : {}),
       exportIdentity: { symbolOrSeries: listing.key, currencyOrUnit: currency, interval: OPTIONS_EXPORT_INTERVAL },
       // Exports state each decimal's unit in its header and end every row with the spot and dates it is as of.
@@ -204,6 +205,7 @@ export async function runOptions(rawArgs: string[], ctx: Parameters<CliCommandDe
         { key: "expiration", header: "Expiry" },
         { key: "strike", header: "Strike" },
         { key: "last", header: "Last" },
+        { key: "lastStale", header: "Last stale" },
         { key: "bid", header: "Bid" },
         { key: "ask", header: "Ask" },
         { key: "iv", header: "IV (annualized decimal)" },

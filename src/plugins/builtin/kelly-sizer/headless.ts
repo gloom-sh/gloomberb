@@ -20,7 +20,7 @@ import { formatPct, formatSignedPct } from "./view";
 import { logFailure } from "../../../utils/log-failure";
 import { isoDayEntries } from "../shared/day-entries";
 import { loadFuturesContractTerms } from "../../../market-data/futures-contract";
-import { formatKellySizingPrice, kellyCount, kellyCountMultiplier, kellySizingPrice, type KellyCount } from "./units";
+import { formatKellySizingPrice, kellyCount, kellyCountMultiplier, kellyFxRate, kellySizingPrice, type KellyCount } from "./units";
 
 /** The fractions of full Kelly a report sizes, largest first. */
 const KELLY_FRACTIONS = [
@@ -135,6 +135,7 @@ export const kellyHeadless: HeadlessPaneDefinition<"bundle"> = {
       priceInBase(price, quote?.currency, baseCurrency, coordinator),
     ]);
     const unitPrice = basePrice == null || multiplier == null ? null : basePrice * multiplier;
+    const fx = kellyFxRate(quote?.currency, baseCurrency, unitPrice == null || price == null || basePrice == null ? null : basePrice / price);
     // A coin is divisible and sized to a hundredth; shares and contracts whole.
     const coin = count === "units";
     const units = COUNT_HEADER[count];
@@ -175,6 +176,7 @@ export const kellyHeadless: HeadlessPaneDefinition<"bundle"> = {
           ...(bankroll != null && sizingPrice ? [{ key: "sizingPrice", label: "Sizing price", value: sizingPrice.value,
             formatted: formatKellySizingPrice(sizingPrice), unit: sizingPrice.currency ?? undefined,
             asOf: typeof sizingPrice.asOf === "number" ? new Date(sizingPrice.asOf).toISOString() : sizingPrice.asOf }] : []),
+          ...(fx ? [{ key: "fxRate", label: "FX rate", value: fx.rate, unit: fx.pair, formatted: fx.text }] : []),
         ]) },
         {
           title: bankroll == null ? "Sizing" : `Sizing on ${formatNumber(bankroll, 0)} ${baseCurrency}`,

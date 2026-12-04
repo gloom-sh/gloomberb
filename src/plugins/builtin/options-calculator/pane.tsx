@@ -136,6 +136,7 @@ export function OptionsCalculatorPane({ focused, width, height }: PaneProps) {
     return { spot, price, delayed: (spotQuote != null && spotQuote.dataSource !== "live") || quote.dataSource !== "live",
       reference: { ...reference, bid: quote.bid ?? reference.bid, ask: quote.ask ?? reference.ask,
         lastPrice: trade?.price ?? reference.lastPrice, lastTradeDate: trade ? trade.time / 1000 : reference.lastTradeDate,
+        ...(trade && trade.time > reference.lastTradeDate * 1000 ? { lastStale: undefined } : {}),
         lastUpdated: quote.lastUpdated } };
   }, [priceLinked, spotLinked, reference, liveEntries, draft.symbol, draft.marketPriceSource, freshnessNow, subscriptionStartedAt]),
   draft.pricingModel === "american" ? 500 : 0, `${draft.symbol}|${reference?.contractSymbol ?? ""}`);

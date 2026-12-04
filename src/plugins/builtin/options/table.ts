@@ -6,7 +6,7 @@ import { blendForContrast, blendForSeparation, contrastRatio } from "../../../th
 import { getTableWidth, TABLE_COLUMN_GAP } from "../../../components/ui/table-layout";
 import { MISSING_VALUE, formatCompact } from "../../../utils/format";
 import { formatStrikeLabel } from "../../../utils/options";
-import { formatOptionPrice, optionQuoteSide, optionSpread } from "./market-reference";
+import { formatOptionPrice, isStaleOptionLast, optionQuoteSide, optionSpread } from "./market-reference";
 import { formatCarryPercent, formatCostOfSpot } from "./carry";
 import { OPTION_IV_UNIT, optionIvFields } from "../shared/volatility/option-export";
 import type {
@@ -349,7 +349,7 @@ function formatOptionContractCell(
   const greeks = optionGreeksForColumn(row, column);
   switch (column.field) {
     case "last":
-      return contract.lastPrice > 0 ? formatOptionPrice(contract.lastPrice, column.width) : MISSING_VALUE;
+      return isStaleOptionLast(contract) ? "stale" : contract.lastPrice > 0 ? formatOptionPrice(contract.lastPrice, column.width) : MISSING_VALUE;
     case "bid":
     case "ask": {
       const quote = optionQuoteSide(contract, column.field);
@@ -415,7 +415,8 @@ export function renderOptionCell(
     text: iv ? iv.ivSource === "stale quote" ? "stale" : formatIv(iv.iv ?? undefined, iv.ivSource === "filled") : formatOptionContractCell(row, contract, column),
     ...(iv ? { value: iv.iv === null ? null : iv.iv * 100, reportValueUnit: OPTION_IV_UNIT } : {}),
     ...(!contract ? { mayBeBlank: true } : {}),
-    color: contract && !contract.quoteStale ? optionRoleColor(optionColumnRole(column), surface) : optionMutedColor(surface),
+    color: contract && !contract.quoteStale && !(column.field === "last" && isStaleOptionLast(contract))
+      ? optionRoleColor(optionColumnRole(column), surface) : optionMutedColor(surface),
     keepColorWhenSelected: otherHalf,
     backgroundColor,
   };

@@ -5,6 +5,7 @@ import {
 } from "../../../time-series/field-catalog";
 import type { SeriesCatalogEntry, SeriesFrequency, SeriesInput, SeriesPlacement } from "../../../series/types";
 import { parseOptionSymbol } from "../../../utils/options";
+import { rankTickerMatches } from "../../../utils/ticker-match-order";
 import { hasCompanyFields, type SeriesCatalogInstrument } from "./series-catalog";
 import { macroReleaseTopic } from "../shared/macro-releases";
 
@@ -340,6 +341,19 @@ export function filterCatalogRows(
     (group === null || entry.group === group)
     && matchesCatalogQuery(entry, tokens)
   ));
+}
+
+export function rankCatalogMatches(rows: CatalogSeriesRow[], query: string): CatalogSeriesRow[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return rows;
+  const exact = (row: CatalogSeriesRow) => {
+    if (row.symbol || row.input) return false;
+    const label = row.label.toLowerCase();
+    const expression = row.expression.toLowerCase();
+    return label === needle || label.startsWith(`${needle} (`) || expression === needle || expression.split(":").at(-1) === needle;
+  };
+  return [...rows.filter(exact), ...rankTickerMatches(rows.filter((row) => !exact(row)), query,
+    (row) => [row.symbol, row.instrumentName, row.seriesName])];
 }
 
 /**

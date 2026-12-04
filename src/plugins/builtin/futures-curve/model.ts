@@ -752,7 +752,7 @@ export function curveNoTradeSince(row: Pick<FuturesContract, "price" | "settleme
 export function curveSettleShown(row: Pick<FuturesContract, "price" | "settlement" | "asOf">,
   data: Pick<FuturesCurvePayload, "source" | "settlementDate">): string | null {
   if (data.source === "cboe" || !data.settlementDate || row.settlement == null) return null;
-  return row.price == null ? data.settlementDate : curveNoTradeSince(row, data);
+  return row.price == null || (row.price === row.settlement && row.asOf === data.settlementDate) ? data.settlementDate : null;
 }
 
 export function curveInterestDate(row: Pick<FuturesContract, "openInterest" | "openInterestAsOf">): string {

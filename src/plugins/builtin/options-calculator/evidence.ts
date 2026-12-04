@@ -61,7 +61,7 @@ function normalizeCalculatorEvidenceDraft(draft: OptionCalcDraft): CalculatorEvi
     marketPriceSource: draft.marketPriceSource,
     marketReference: reference ? { contractSymbol: reference.contractSymbol, expiration: reference.expiration,
       currency: reference.currency, bid: reference.bid, ask: reference.ask, lastPrice: reference.lastPrice,
-      lastTradeDate: reference.lastTradeDate, lastUpdated: reference.lastUpdated } : undefined,
+      lastTradeDate: reference.lastTradeDate, lastUpdated: reference.lastUpdated, lastStale: reference.lastStale } : undefined,
     pricingModel: draft.pricingModel ?? "european", volSource: draft.volSource ?? "input",
     steps: draft.steps ?? DEFAULT_BINOMIAL_STEPS,
     dividends: (draft.dividends ?? []).map(({ days, amount }) => ({ days, amount })),

@@ -1,4 +1,5 @@
 import { getExtendedSessionDisplay, type ExtendedSession } from "../../../market-data/market/status";
+import { activeUsMarketSession } from "../../../market-data/market/freshness";
 import { getPublishedUsEquitySession } from "../../../market-data/published-us-sessions";
 import type { OptionsChain, Quote } from "../../../types/financials";
 import { zonedWallClockToUtcMs } from "../../../utils/zoned-date-time";
@@ -44,11 +45,14 @@ function regularCloseTime(exchange: string | undefined, date: string): number {
 
 /** The session a quote's price is from when it is not the regular one; null in the regular session or when nothing traded outside it. */
 export function extendedSession(quote: Quote): OptionModelSpot["session"] {
-  if (quote.overnightPrice != null && quote.price === quote.overnightPrice) return "overnight";
-  if (quote.extendedSessionPrint === false) return null;
-  if (quote.marketState === "PRE" || quote.marketState === "PREPRE") return "pre-market";
-  if (quote.marketState === "POST" || quote.marketState === "POSTPOST") return "after hours";
-  return null;
+  return latestOptionSpot(quote).session;
+}
+
+export function latestOptionSpot(quote: Quote) {
+  const display = quote.extendedSessionPrint !== false && quote.marketState !== "REGULAR" ? getExtendedSessionDisplay(quote) : null;
+  return display && !display.mark
+    ? { price: display.price, session: EXTENDED_SESSION_WORDS[display.session] }
+    : { price: quote.price, session: null };
 }
 
 /** The spot the chain is valued at; null without a current underlying price. */
@@ -65,8 +69,8 @@ export function optionModelSpot(
     return { price: quote.regularClose, observedAt: regularCloseTime(exchange, chainDate), valuationTime: chainTime,
       basis: "close", session: null };
   }
-  return { price: quote.price, observedAt: positive(quote.lastUpdated) ? quote.lastUpdated : now,
-    valuationTime: optionQuoteValuationTime(chain ?? {}, now), basis: "last", session: extendedSession(quote) };
+  return { ...latestOptionSpot(quote), observedAt: positive(quote.lastUpdated) ? quote.lastUpdated : now,
+    valuationTime: optionQuoteValuationTime(chain ?? {}, now), basis: "last" };
 }
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -116,8 +120,6 @@ export function modelSpotLabel(spot: SpotStampInput): string {
   return modelSpotStamp(spot) ?? `last ${formatSpotTime(spot.observedAt)}`;
 }
 
-const HOUR_MS = 60 * 60_000;
-
 /**
  * A spot known only by its price and when it was observed, such as the one
  * Gloom Cloud prices dealer gamma at: the session that time falls in on the
@@ -127,10 +129,9 @@ const HOUR_MS = 60 * 60_000;
  */
 export function observedModelSpot(price: number, observedAt: number, exchange?: string): OptionModelSpot {
   const day = Number.isFinite(observedAt) ? getPublishedUsEquitySession(exchange || "NYSE", newYorkDate.format(observedAt)) : null;
-  const session: OptionModelSpot["session"] = day?.kind !== "session" ? null
-    : observedAt < day.open ? (observedAt >= day.open - 5.5 * HOUR_MS ? "pre-market" : "overnight")
-    : observedAt < day.close ? null
-    : observedAt < day.close + 4 * HOUR_MS ? "after hours" : "overnight";
+  const active = day?.kind === "session" ? activeUsMarketSession(observedAt, exchange || "NYSE") : null;
+  const session = active === "PRE" || active === "POST" ? EXTENDED_SESSION_WORDS[active]
+    : day?.kind === "session" && active == null ? EXTENDED_SESSION_WORDS.OVERNIGHT : null;
   return { price, observedAt, valuationTime: observedAt, basis: "last", session };
 }
 

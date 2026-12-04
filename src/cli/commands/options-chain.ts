@@ -5,7 +5,7 @@ import type { CliListing } from "../listing-arg";
 import { cliStyles, cliTerminalWidth, wrapText } from "../../utils/cli-output";
 import { isFiniteNumber } from "../../utils/guards";
 import { calculateOptionGreeks, ivSolvedNote, solveChainVolatilities } from "../../plugins/builtin/options/analytics";
-import { optionQuoteSide } from "../../plugins/builtin/options/market-reference";
+import { isStaleOptionLast, optionQuoteSide } from "../../plugins/builtin/options/market-reference";
 import { withQuotesUnderIntrinsicMarked } from "../../plugins/builtin/shared/volatility";
 import {
   formatModelSpotPrice, formatSpotTime, modelSpotLabel, optionModelSpot, type OptionModelSpot,
@@ -288,6 +288,9 @@ export function optionsBasisFootnote(basis: OptionsChainBasis, chain?: OptionsCh
   if (chain && [...chain.calls, ...chain.puts].some((contract) => contract.quoteStale)) {
     parts.push("stale: quoted before the session or under intrinsic, no IV or delta");
   }
+  if (chain && [...chain.calls, ...chain.puts].some(isStaleOptionLast)) {
+    parts.push("stale Last: no session volume and the last trade is far outside the bid and ask");
+  }
   if (basis.volumeSession) parts.push(volumeSessionLabel(basis.volumeSession));
   const oi = basis.openInterest;
   parts.push(oi?.date ? openInterestAsOfLabel(oi)
@@ -330,6 +333,7 @@ export function optionRows(chain: ReturnType<typeof optionsChainExport>) {
       strike: contract.strike,
       // A contract that never traded has no last price, which the provider sends as 0: no 0 is shown or exported.
       last: Number.isFinite(contract.lastPrice) && contract.lastPrice > 0 ? contract.lastPrice : null,
+      lastStale: isStaleOptionLast(contract),
       bid: contract.bid,
       ask: contract.ask,
       volume: contract.volume,
@@ -372,7 +376,8 @@ export function formatOptionGammaCell(value: unknown): string {
 }
 
 /** The last trade's price; a dash for a contract that never traded, as the OMON table shows it. */
-export function formatOptionLastCell(value: unknown): string {
+export function formatOptionLastCell(value: unknown, row?: Record<string, unknown>): string {
+  if (row?.lastStale === true) return "stale";
   return isFiniteNumber(value) && value > 0 ? String(value) : "—";
 }
 

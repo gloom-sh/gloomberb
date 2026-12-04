@@ -352,7 +352,6 @@ function FuturesCurveView({ width, height, focused, root, ownsTitle, standInNote
     if (column.id === "oi") return { text: integer(row.openInterest) };
     if (column.id === "oiDate") return { ...dayCell(curveInterestDate(row), "no-year"), color: colors.textMuted };
     if (column.id === "volume") return { text: integer(row.volume) };
-    // A month with no trade since the settlement it shows is dated by that settlement, as the curve marks it.
     const settled = data && !requestedDate ? curveSettleShown(row, data) : null;
     if (settled) return { text: `settle ${settled}`, color: colors.textMuted };
     return { text: curveStampText(row.asOf), ...(row.asOf ? { value: row.asOf } : {}), color: row.stale ? colors.warning : colors.textMuted };
