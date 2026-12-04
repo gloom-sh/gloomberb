@@ -9,7 +9,9 @@ export type OptionMarketReference = Pick<OptionContract,
 
 export function isStaleOptionLast(contract: Pick<OptionContract, "lastPrice" | "bid" | "ask" | "volume">): boolean {
   const { lastPrice, bid, ask, volume } = contract;
-  return volume === 0 && lastPrice > 0 && bid > 0 && ask >= bid && (lastPrice < bid / 2 || lastPrice > ask * 2);
+  if (volume !== 0 || !(lastPrice > 0 && bid > 0 && ask >= bid)) return false;
+  const tolerance = Math.max(ask - bid, 0.02);
+  return lastPrice < bid - tolerance || lastPrice > ask + tolerance;
 }
 
 export function optionMarketReference(value: unknown): OptionMarketReference | undefined {
